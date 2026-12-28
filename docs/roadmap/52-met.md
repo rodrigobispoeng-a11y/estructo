@@ -56,6 +56,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9r Momento no plano da chapa do suporte: na mesa de quem a recebe ou, quando ela não aguenta, de volta na terça pelos parafusos (D-3776)
 - [x] MET.9s Macro que passa de uma repetição para várias, ou volta, guarda as barras e os suportes da primeira; a barra que sai leva a ligação dela
 - [x] MET.9t Torção que a chapa do suporte leva à viga, ao banzo ou ao pilar, e flexão da terça que segura a chapa no banzo em U de pé (D-3777)
+- [x] MET.9u Momento da calha do beiral na chapa do suporte da terça, nos parafusos, na mesa da viga e na alma da terça (D-3778)
 - [x] MET.9v Nervura central com chanfro na chapa do suporte da terça e da longarina, com os parafusos dos dois lados dela: cálculo, critério, 3D, prancha e importação (D-4070)
 - [x] MET.9w Unir duas ou mais terças com transpasse: no apoio entra o transpasse do encontro, no meio do vão o perfil volta a ser corrido (D-4071)
 - [x] MET.9x Suporte da terça e da longarina de tubo quadrado ou retangular, entre duas chapas, com parafusos passantes: cálculo, 3D, prancha e importação (D-4072)
@@ -331,6 +332,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2k Pilar de aço preso no lado da viga: reconhecido na leitura do IFC, na consistência, no pórtico e na grelha, com a excentricidade (D-4165)
 - [x] AS.2l Torção do pórtico, com o empenamento, na verificação das vigas de aço, e aviso na leitura do IFC do pilar com o pé bem acima da base (D-4166)
 - [x] AS.2m Peça do IFC feita de vários perfis soldados que não é pilar nem viga (escada, treliça inteira): uma barra por perfil, no pórtico e no 3D (D-4167)
+- [x] AS.2p Peso dos degraus e das outras chapas soldadas da peça do IFC como carga permanente nas barras dela, atualizado na revisão do arquivo (D-4470)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -446,12 +448,15 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   lado ou uma só que atravessa o tubo) e a ponta em bisel da diagonal da alma do joelho (D-4350 a D-4353). A emenda de pilar com talas e calços é da MET.14l
 - [ ] MET.38f2 Cálculo do tubo parafusado e da chapa que atravessa o tubo (D-4351, D-4352); rasgo no pilar lançado em planta; penetração total nas pontas da diagonal, chanfros dela na conta e bisel no Tekla (D-4353); o joelho entre
   duas barras sai na prancha com o nome de contraventamento
-- [ ] MET.39 [validação] Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
+- [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
-- [ ] MET.39b Chapa de ponta e esticador do tirante no 3D e nas pranchas, a partir da calculadora (MET.14j); cabo de aço; reações das fundações com os tirantes frouxos
+- [x] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)
+- [ ] MET.39c Cabo de aço no catálogo dos tirantes flexíveis
 - [x] MET.37 Folhas metálicas pelo projeto de exemplo e pelo manual do SENAI, um elemento de cada vez (pedido do Eng. Rodrigo, 26/12/2026): viga, pilar,
   conjunto, tesoura com banzos em U, chapa, chumbador, contraventamento, base e plantas aprovados; faltam o ok das elevações e da perspectiva (D-3830)
 - [ ] MET.37b Terça, escada e telhas nas folhas pelo exemplo e pelo manual, depois dos ramos do suporte da terça, da escada e do telhamento
+- [x] MET.40 Caixa cinza da ligação, como no Advance Steel (pedido do Eng. Rodrigo, 27/12/2026): as 12 arestas em volta das chapas, dos parafusos e dos chumbadores
+  aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Pronto com ok visual
 - [x] MET.39d Reações das fundações com os tirantes frouxos e, no X, com a força inteira na diagonal que puxa: sapatas, blocos, tubulões, brocas, radier,
   interação solo-estrutura, recalques e combinações da planta de cargas (D-4301)
 

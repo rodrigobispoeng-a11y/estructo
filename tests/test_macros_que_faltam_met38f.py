@@ -231,6 +231,31 @@ def test_o_lugar_das_duas_vigas_e_o_da_tampa_na_copia():
     assert not mesmo(tampa(lm.NO_COMECO), tampa(lm.NO_FIM)) and mesmo(tampa(lm.NAS_DUAS_PONTAS), tampa(lm.NO_FIM))
 
 
+def test_duas_vigas_em_u_espelhadas_se_refazem_com_o_recorte_na_mesma_mesa():
+    """D-4241: o espelho deixa o U de cabeça para baixo na seção dele, e o recorte de cima não pode ir para a mesa de baixo quando a ligação se refaz."""
+    from estructo.geometria.pecas_de_aco import prismas
+    from estructo.modelo import barras_metalicas as bm
+    projeto, e, _ids = fg.exemplo(ct.POR_ID["duas-vigas-pilar"])
+    h = cm.Historico(projeto)
+    barra = lambda nome, a, b, perfil: bm.BarraMetalica(nome, inicio=a, fim=b, perfil=perfil)  # noqa: E731
+    apoio = barra("AP", (50.0, 0.0, 9.0), (56.0, 0.0, 9.0), "W 310 × 38,7")
+    us = [barra(n, (53.0, 0.0, 9.0), (53.0, y, 9.0), "U 200 × 75 × 4,75") for n, y in (("U1", 3.0), ("U2", -3.0))]
+    e.barras_metalicas += [apoio, *us]
+    [x] = lp.candidatas(e, lm.DUAS, [us[0].id, apoio.id, us[1].id], {"recorte_cima": 50.0, "recorte_baixo": 0.0})
+    h.executar(lm.lancar(e, [x]))
+
+    def recortes():
+        x = e.ligacoes_metalicas[-1]
+        assert not x.problema
+        pecas = {i: prismas(e, {i}, inteiras=True)[0] for i in {r[0] for r in x.recortes}}
+        return sorted(round(float((r[1][2] + r[2][2]) / 2 + (r[3] + r[4]) / 2 * pecas[r[0]].R[2, 2]), 4) for r in x.recortes)
+    antes = recortes()
+    assert len(antes) == 2 and min(antes) > 9.0                                      # os dois na mesa de cima
+    h.executar(cm.espelhar(e, [apoio.id, *(u.id for u in us), e.ligacoes_metalicas[-1].id], (60.0, 0.0), (60.0, 1.0), apagar_originais=True))
+    h.executar(lm.ajustar_ligacoes(e, cm.alterar(e, us[0].id, perfil="U 200 × 75 × 3,00")))
+    assert recortes() == pytest.approx(antes, abs=0.003)
+
+
 # --- os tubos na chapa de nó --------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("ident, chapas", [("no-tubo-rasgada", 1), ("no-tubo-sanduiche", 3)])
 def test_tubo_parafusado(ident, chapas):

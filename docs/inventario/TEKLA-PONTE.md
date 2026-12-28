@@ -150,7 +150,9 @@ A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e o
 
 ## Conferência
 
-TK.4f: `tools/bench/tekla_faixas_da_laje.py`, ainda não rodado no Tekla.
+TK.4f (28/12/2026): `tools/bench/tekla_faixas_da_laje.py`, uma rodada sem salvar (37 s, 185 barras da laje L1). Tudo veio certo: 15 das 53 barras da N1 positiva com ø10
+viraram a N3, a N2 passou de 14 para 18 barras, a N1 negativa foi de ø6,3 a ø8 nas quatro armaduras e o reforço a 45° virou a N4. Depois de trazer, e depois de reenviar,
+nada apareceu como mudado. A primeira leitura trouxe de novo uma viga que não era do teste, V1 na fundação, como na TK.4e; a origem não foi confirmada.
 
 TK.4e (27/12/2026): `tools/bench/tekla_armaduras_parte.py`, uma rodada sem salvar. Tudo veio certo: parte das barras da sapata e do pilar, limites das faixas da viga e
 armadura nova na laje. A primeira leitura trouxe também uma viga que não era do teste, provavelmente a viga solta do modelo; não foi confirmado.

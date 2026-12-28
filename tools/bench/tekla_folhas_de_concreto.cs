@@ -1,6 +1,8 @@
 // TK.7c: cria no Tekla as folhas das peças de `tekla_pecas_de_concreto` com as propriedades do template do concreto, e abre uma folha para a
-// impressão. A folha abre mesmo sem numerar o modelo. Não salva o modelo.
+// impressão. A folha só abre com as peças numeradas: `selecionar` as marca
+// na tela, e Desenhos e relatórios > Numeração numera só as selecionadas. Não salva o modelo.
 //
+//   tekla_folhas_de_concreto selecionar
 //   tekla_folhas_de_concreto criar     (as folhas da viga e do pilar)
 //   tekla_folhas_de_concreto lista     (as folhas do modelo)
 //   tekla_folhas_de_concreto abrir=V1  (abre a folha cuja marca tem o texto; `fechar`, `apagar`: só as de `criar`)
@@ -45,7 +47,7 @@ static class Folhas
         var h = new DrawingHandler();
         if (!m.GetConnectionStatus() || !m.GetInfo().ModelName.StartsWith("EST-") || !h.GetConnectionStatus()) { Console.Error.WriteLine("abra um modelo de teste (EST-...)"); return 2; }
         string[] pedido = (a.Length > 0 ? a[0] : "lista").Split('=');
-        if (pedido[0] == "criar") Criar(m);
+        if (pedido[0] == "criar" || pedido[0] == "selecionar") Pecas(m, pedido[0] == "criar");
         if (pedido[0] == "fechar") Console.WriteLine("fechada " + h.CloseActiveDrawing(false));
         DrawingEnumerator en = h.GetDrawings();
         while (en.MoveNext())
@@ -58,8 +60,9 @@ static class Folhas
         return 0;
     }
 
-    static void Criar(Model m)
+    static void Pecas(Model m, bool criar)
     {
+        var escolhidas = new System.Collections.ArrayList();
         ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Beam) });
         while (en.MoveNext())
         {
@@ -67,8 +70,12 @@ static class Folhas
             string marca = "", numero = "";
             if (p == null || !p.GetUserProperty("comment", ref marca) || marca != PAI) continue;
             p.GetReportProperty("ASSEMBLY_POS", ref numero);
+            escolhidas.Add(p);
+            Console.WriteLine(p.Name + " " + numero + " numerada " + Tekla.Structures.Model.Operations.Operation.IsNumberingUpToDate(p));
+            if (!criar) continue;
             var d = new CastUnitDrawing(p.GetAssembly().Identifier, p.Name == "V1" ? "ESTRUCTO_VIGA" : "ESTRUCTO_PILAR") { Title3 = PAI };
-            Console.WriteLine(p.Name + " " + numero + " numerada " + Tekla.Structures.Model.Operations.Operation.IsNumberingUpToDate(p) + " folha " + d.Insert());
+            Console.WriteLine("folha " + d.Insert());
         }
+        if (!criar) Console.WriteLine("selecionadas " + new Tekla.Structures.Model.UI.ModelObjectSelector().Select(escolhidas));
     }
 }

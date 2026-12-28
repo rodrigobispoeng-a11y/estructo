@@ -13,7 +13,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from estructo.modelo import arcos
+from estructo.modelo import arcos, flambagem
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
@@ -25,7 +25,8 @@ DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, 
 FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3665, D-3712) ou no piso (D-3717)
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
 SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
-PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
+PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
+FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA, REQUADRO)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 APOIAM_A_TERCA = ("Viga de cobertura", "Banzo", "Montante", "Barra", MONTANTE, PILAR)
@@ -60,11 +61,14 @@ class BarraMetalica:
     carga_permanente: float = 0.0    # kN por metro de barra, para baixo, além do peso próprio
     carga_variavel: float = 0.0
     revisao: int = 0
-    so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
+    so_tracao: bool = False          # MET.21c: a barra que não conta à compressão, no par em X (`pares_em_x`) ou sozinha (MET.39)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     # MET.9g, terça contínua: (abscissa do apoio, quanto o perfil passa dele para trás, para a frente), em m. Ali há dois perfis encaixados
     transpasses: tuple[tuple[float, float, float], ...] = ()
     chapa_extremo: float = 0.0       # MET.9k, mm: a do primeiro e do último perfil da linha com transpasse, se for mais grossa; zero: a do perfil
+    cargas_3d: list = field(default_factory=list)            # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o início
+    sem_peso_proprio: bool = False   # D-3592: o peso do perfil não entra nas cargas
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
@@ -82,11 +86,32 @@ class BarraMetalica:
         return math.dist(self.inicio, self.fim)
 
 
+def do_tirante(perfil: str) -> dict:
+    """O que o perfil escolhido impõe à barra: a barra redonda é rotulada nas pontas e só trabalha à tração. Vazio nos outros."""
+    from estructo.modelo.perfis_metalicos import flexivel
+    return {"so_tracao": True, "articulada_inicio": True, "articulada_fim": True} if flexivel(perfil) else {}
+
+
+def erro_do_tirante(b: BarraMetalica) -> str:
+    """Por que a barra redonda não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    exige = do_tirante(b.perfil)
+    if not exige:
+        return ""
+    if b.funcao not in FLEXIVEIS:
+        return f"a barra redonda só trabalha esticada: a função dela é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
+    if any(getattr(b, c) != v for c, v in exige.items()):
+        return "a barra redonda só trabalha à tração, rotulada nas duas pontas."
+    if b.carga_permanente or b.carga_variavel or b.cargas_3d:
+        return "a barra redonda não recebe carga no vão: ela não resiste à flexão."
+    return ""
+
+
 def construir_barra(dados: dict, construir) -> BarraMetalica:
     dados = {**dados, **{c: tuple(dados[c]) for c in ("inicio", "fim") if isinstance(dados.get(c), list)}}
     if isinstance(dados.get("transpasses"), list):
         dados["transpasses"] = tuple(tuple(t) if isinstance(t, list) else t for t in dados["transpasses"])
-    return construir(BarraMetalica, dados, "barra")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(BarraMetalica, com_cargas(dados, construir), "barra")
 
 
 def validar_barra(b: BarraMetalica, base: str) -> list:
@@ -110,10 +135,14 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
     p = catalogo().get(b.perfil)
     if p is None or p.familia not in FAMILIAS_DE_ACO:
         erro("perfil", f"perfil fora do catálogo ({b.perfil or 'vazio'}).")
+    elif texto := erro_do_tirante(b):
+        erro("tirante", texto)
     if b.funcao not in FUNCOES:
         erro("funcao", f"função desconhecida ({b.funcao}).")
     if not isinstance(b.so_tracao, bool):
         erro("so_tracao", "«só à tração» deve ser verdadeiro ou falso.")
+    if not isinstance(b.sem_peso_proprio, bool):
+        erro("sem_peso_proprio", "«sem peso próprio» deve ser verdadeiro ou falso.")
     if not isinstance(b.angulo, (int, float)) or not math.isfinite(b.angulo):
         erro("angulo", "giro da seção inválido.")
     if b.pos_plano not in NO_PLANO or b.pos_altura not in NA_ALTURA:
@@ -127,6 +156,11 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("curva", texto)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
+        erro("flambagem", defeito)
+    if b.cargas_3d:
+        from estructo.modelo.cargas_3d import problemas_da_peca
+        saida += problemas_da_peca(b, base, "barra", desenvolvimento(b) if validos and b.comprimento >= COMPRIMENTO_MINIMO and not erro_da_curva(b) else None)
     if not isinstance(b.transpasses, tuple) or not all(
             isinstance(t, tuple) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t) and min(t[1:]) >= 0.0
             for t in b.transpasses):
@@ -229,7 +263,7 @@ def erro_da_curva(b: BarraMetalica) -> str:
     if b.so_tracao:
         return "o perfil curvo não trabalha só à tração."
     p = catalogo().get(b.perfil)
-    if p is not None and (p.alturas or p.familia in DOBRADOS or p.forma == "2L"):
+    if p is not None and (p.alturas or p.familia in DOBRADOS or p.forma in ("2L", "2LU")):
         return "perfil dobrado, dupla cantoneira e perfil de altura variável não são curvados (D-3507)."
     arco = arco_montado(b)
     if arco.raio <= 2.0 * max(meias_medidas(b.perfil, 0)):
@@ -527,7 +561,7 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
     """`ponto`: (x, y) → (x, y). A cota fica; no espelho o giro da seção troca de sentido."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
     antes, d, a = eixos_locais(b.inicio, b.fim, b.angulo)[1], _deslocamento_no_meio(b), arco(b)
-    p0 = ponto((0.0, 0.0))
+    p0, locais = ponto((0.0, 0.0)), eixos_locais(b.inicio, b.fim, b.angulo)
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
         b.angulo = math.remainder(-b.angulo + giro_do_espelho(b.perfil), 2 * math.pi) + 0.0
@@ -549,3 +583,10 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
             direita, cima, _q = quadro_da_posicao(b.inicio, b.fim, b.angulo)
             u, v = (sum(p * w for p, w in zip((q[0] - p0[0], q[1] - p0[1], 0.0), e)) for e in (direita, cima))
             b.curva_para = (DIREITA if u > 0.0 else ESQUERDA) if abs(u) > abs(v) else ACIMA if v > 0.0 else ABAIXO
+    if b.cargas_3d:                                     # MET.35
+        from estructo.modelo.cargas_3d import transformar
+
+        def levar(v):
+            q = ponto(v)
+            return q[0] - p0[0], q[1] - p0[1]
+        transformar(b.cargas_3d, locais, eixos_locais(b.inicio, b.fim, b.angulo), levar, espelho)

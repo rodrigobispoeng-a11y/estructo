@@ -64,6 +64,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_u_l", "perfis U e cantoneiras laminados", "ASTM A36"),
     _aco("metalicas_perfil_soldado", "perfis soldados", "ASTM A572 Gr. 50"),
     _aco("metalicas_perfil_tubo", "tubos", "ASTM A500 Gr. B"),
+    _aco("metalicas_perfil_redondo", "barras redondas dos tirantes", "ASTM A36"),
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
     DefinicaoCriterio("metalicas_tubo_fabricacao", "Metálicas: fabricação dos tubos, para a flambagem", _G, TUBO_A_FRIO, 0.0, 0.0, "adimensional",
                       "D-4420 (NBR 16239:2013, 5.2)", _ESC, _DIM, tipo="escolha", opcoes=(TUBO_A_FRIO, TUBO_ALIVIADO)),

@@ -87,6 +87,8 @@ class FiltroEsc(QObject):
         if not isinstance(objeto, QWidget):
             return False
         janela = objeto.window()
+        if getattr(objeto, "esc_proprio", False):
+            return False                                      # a tecla já chegou ao campo que trata o próprio Esc
         if janela is None or janela.windowType() == Qt.WindowType.Popup or _editando(QApplication.focusWidget()):
             return False
         if janela is self.principal:

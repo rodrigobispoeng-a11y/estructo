@@ -20,6 +20,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import trelicas_cobertura as tr
+from estructo.modelo.cargas_3d import da_barra_no_lugar
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.pecas_soldadas import GRADES, MADEIRAS, XADREZ
 
@@ -56,6 +57,7 @@ EM_ARCO = (ARCO, ARCO_CURVO)
 _BANZO_RETO = (("contorno", tuple(c for c in CONTORNOS if c != ARCO_CURVO)),)
 _BANZO_CURVO = (("contorno", (ARCO_CURVO,)),)
 ALMAS = tuple(dict.fromkeys(alma for alma, _c in tr.TIPOS.values()))
+AUTOMATICA = "Automática"
 ENGASTADO, SEM_MONTANTE = "Engastado embaixo", "Sem montante"
 RETO, PARALELO = "Reto", "Paralelo ao superior"
 IGUAL = "Igual à dos outros"
@@ -63,6 +65,7 @@ BIAPOIADAS, CONTINUAS, COM_TRANSPASSE = "Biapoiadas", "Contínuas", "Contínuas 
 NOS, ESPACAMENTO = "Nos nós da treliça", "Por espaçamento"
 X_TRACAO, X_DUPLO, DIAGONAL, V_INVERTIDO = "X só à tração", "X à tração e à compressão", "Diagonal simples", "V invertido"
 TODOS, EXTREMOS, LISTA = "Todos", "Primeiro e último", "Escolher"
+DUAS_EM_U, UMA = "Duas, em U por dentro dos banzos", "Uma"
 ZIGUE, MONTANTES, TRAVESSAS = "Zigue-zague", "Travessas e diagonais", "Só travessas"
 NA_CUMEEIRA, NAS_DUAS, SEM_INCLINADA = "Junto à cumeeira", "Na cumeeira e no beiral", "Sem inclinadas"
 DOIS_LADOS, UM_LADO = "Dos dois lados", "De um lado só"
@@ -221,7 +224,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _perfil("montante", "Montantes", 'L 2" × 3/16"'),
         _perfil("montante_do_apoio", "Montante no apoio", "W 150 × 22,5", se=(("montante_apoio", (ENGASTADO, "Articulado")),)),
         _perfil("diagonal", "Diagonais", 'L 2" × 1/4"'),
-        Parametro("alma", "Alma dos banzos", "De pé", opcoes=("De pé", "Deitada"), se=_BANZO_RETO, grupo="Perfis"),
+        Parametro("alma", "Alma dos banzos", AUTOMATICA, opcoes=(AUTOMATICA, "De pé", "Deitada"), se=_BANZO_RETO, grupo="Perfis",
+                  ajuda="Automática: o banzo em U fica deitado, com a alma para fora e as mesas para dentro da tesoura; os outros, de pé. No X e no K, todos de pé."),
+        Parametro("cantoneiras", "Cantoneiras dos montantes e diagonais", DUAS_EM_U, opcoes=(DUAS_EM_U, UMA), grupo="Perfis", se=(*_BANZO_RETO, ("alma", (AUTOMATICA, "Deitada"))),
+                  ajuda="As duas encostam por dentro das mesas dos banzos em U deitados. Com outro perfil ou com os banzos de larguras diferentes, fica uma."),
         Parametro("banzo_apoio", "Banzos no apoio", "Articulados", opcoes=("Articulados", "Engastados"), grupo="Perfis"), *_REPETIR),
     TERCAS: (
         Parametro("posicao", "Posição", NOS, opcoes=(NOS, ESPACAMENTO)),
@@ -632,9 +638,13 @@ def valendo(tipo: str, valores: dict) -> set[str]:
     return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
 
 
+# MET.39: as peças das macros que podem ser de barra redonda; as escoras das correntes e as inclinadas do fechamento também são comprimidas
+ESTICADAS = {(COBERTURA, "perfil"), (VERTICAL, "perfil"), (CORRENTES, "perfil"), (CORRENTES, "perfil_inclinada"), (FECHAMENTO, "perfil_corrente")}
+
+
 def conferir(tipo: str, parametros: dict) -> dict:
     """Os parâmetros completos com os padrões; `ConjuntoInvalido` com o motivo."""
-    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo
+    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo, flexivel
     if tipo not in PARAMETROS:
         raise ConjuntoInvalido(f"macro desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
@@ -648,6 +658,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
+        if p.perfil and flexivel(x) and (tipo, p.chave) not in ESTICADAS:
+            raise ConjuntoInvalido(f"{p.rotulo}: a barra redonda só trabalha esticada; escolha outra série")
         if p.perfil and catalogo()[x].alturas:
             raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.curvo and catalogo()[x].forma not in ("I", "TR", "TC"):
@@ -705,8 +717,8 @@ class _Barras(dict):
         giro = bm.giro_para(a, b, altura) if altura is not None else 0.0
         if len(self) >= MAXIMO_DE_BARRAS:
             raise ConjuntoInvalido(f"a macro passa de {MAXIMO_DE_BARRAS} barras; aumente o painel ou o espaçamento")
-        self[chave] = bm.BarraMetalica("", inicio=a, fim=b, perfil=perfil, funcao=funcao, angulo=giro, articulada_inicio=articulada[0],
-                                       articulada_fim=articulada[1], **k)
+        k = {"articulada_inicio": articulada[0], "articulada_fim": articulada[1], **k, **bm.do_tirante(perfil)}
+        self[chave] = bm.BarraMetalica("", inicio=a, fim=b, perfil=perfil, funcao=funcao, angulo=giro, **k)
 
 
 def _repeticoes(v: dict, normal):
@@ -774,8 +786,10 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
     t = _trelica(v, vao)
     desce, rampa = v["altura"] if v["apoio"] == "Banzo superior" else 0.0, (b[2] - a[2]) / vao
     curvo = v["contorno"] == ARCO_CURVO
-    preso, deitada = v["banzo_apoio"] == "Articulados", v["alma"] == "Deitada" and not curvo
+    preso = v["banzo_apoio"] == "Articulados"
     saida = _Barras()
+    em_pe = (-d[1], d[0], 0.0)                               # com a altura da seção para aí, a largura dela aponta para baixo
+    alma = _da_alma(v)
     for r, desvio in _repeticoes(v, n):
         def ponto(p):
             return _soma((a[0], a[1], a[2] - desce + p[1] + rampa * p[0]), (p[0], d), (1.0, desvio))
@@ -786,7 +800,7 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             if curvo and (nome == "BS" or v["inferior"] == PARALELO):
                 p, q, flecha = _corda(vao, v["flecha"], fora if fora >= MINIMA else 0.0, pts[0][1])
                 solta = preso and fora < MINIMA
-                saida.por(f"{r}{nome}1", ponto(p), ponto(q), perfil, funcao, (solta, solta), n if deitada else None, flecha=flecha, curva_para=bm.ACIMA)
+                saida.por(f"{r}{nome}1", ponto(p), ponto(q), perfil, funcao, (solta, solta), None, flecha=flecha, curva_para=bm.ACIMA)
                 if texto := bm.erro_da_curva(saida[f"{r}{nome}1"]):
                     raise ConjuntoInvalido(f"{funcao.lower()}: {texto.rstrip('.')}")
                 continue
@@ -795,8 +809,9 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
                 pts = [(x0 - fora, z0 - fora * (z1 - z0) / (x1 - x0)), *pts[1:-1], (x3 + fora, z3 + fora * (z3 - z2) / (x3 - x2))]
             trechos, solta = _retos(pts), preso and fora < MINIMA
             for k, (p, q) in enumerate(trechos, 1):
-                saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)), n if deitada else None)
-                if nome == "BI" and not deitada and _mesa_em_cima(perfil):          # as costas da dupla, ou a alma do T, para dentro da tesoura, como no de cima
+                saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)),
+                          None if not _deitado(perfil, v) else n if do_catalogo(perfil).forma not in ("U", "Ue") else em_pe if nome == "BS" else (d[1], -d[0], 0.0))
+                if nome == "BI" and not _deitado(perfil, v) and _mesa_em_cima(perfil):          # AS.4a: as costas da dupla, ou a alma do T, para dentro da tesoura, como no de cima
                     saida[f"{r}{nome}{k}"].angulo = math.pi
         montantes: dict = {}                                 # na K o montante é um só, com as diagonais no meio
         for papel, i, j in t.barras:
@@ -809,13 +824,35 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
                     montantes[round(p[0], 6)] = (min(pe, p, key=lambda x: x[1]), max(alto, q, key=lambda x: x[1]))
         for k, (p, q) in enumerate(sorted(montantes.values()), 1):
             no_apoio = p[0] <= tr.TOL or p[0] >= vao - tr.TOL
-            saida.por(f"{r}M{k}", ponto(p), ponto(q), v["montante_do_apoio" if no_apoio else "montante"], "Montante",
+            perfil = v["montante_do_apoio"] if no_apoio else alma["montante"]
+            saida.por(f"{r}M{k}", ponto(p), ponto(q), perfil, "Montante",
                       (not (no_apoio and v["montante_apoio"] == ENGASTADO), True),
                       ((1.0 if p[0] < vao / 2 else -1.0) * d[0], (1.0 if p[0] < vao / 2 else -1.0) * d[1], 0.0)
-                      if do_catalogo(v["montante_do_apoio" if no_apoio else "montante"]).forma in DE_COSTAS else None)          # as costas no plano da tesoura e os dois lados iguais
+                      if do_catalogo(perfil).forma in (*DE_COSTAS, "2LU") else None)          # as costas no plano da tesoura e os dois lados iguais
         for k, (p, q) in enumerate(sorted((t.nos[i], t.nos[j]) for papel, i, j in t.barras if papel == "Diagonal"), 1):
-            saida.por(f"{r}D{k}", ponto(p), ponto(q), v["diagonal"], "Diagonal")
+            saida.por(f"{r}D{k}", ponto(p), ponto(q), alma["diagonal"], "Diagonal")
     return saida
+
+
+def _deitado(perfil: str, v: dict) -> bool:
+    """MET.37: o U se deita, a não ser que se peça de pé; no X e no K as barras que se encontram no meio se prendem em chapas, com ele de pé."""
+    from estructo.modelo.perfis_metalicos import perfil as do_catalogo
+    if v["contorno"] == ARCO_CURVO:                          # AS.4o: o perfil I ou tubo que se curva fica de pé
+        return False
+    if do_catalogo(perfil).forma in ("U", "Ue"):
+        return v["alma"] != "De pé" and v["trelicado"] not in ("X", "K")
+    return v["alma"] == "Deitada"
+
+
+def _da_alma(v: dict) -> dict[str, str]:
+    """MET.37: o perfil dos montantes e das diagonais da tesoura: as duas cantoneiras em U por dentro das mesas dos banzos, se couberem, ou o escolhido."""
+    from estructo.modelo import perfis_metalicos as pf
+    escolhidos = {k: v[k] for k in ("montante", "diagonal")}
+    larguras = {pf.largura_interna(pf.perfil(v[k])) for k in ("banzo_superior", "banzo_inferior")}
+    if not _deitado(v["banzo_superior"], v) or v["cantoneiras"] != DUAS_EM_U or len(larguras) > 1 or not (largura := larguras.pop()):
+        return escolhidos
+    pares = {k: pf.em_u(p, largura) if pf.perfil(p).forma == "L" else "" for k, p in escolhidos.items()}
+    return pares if all(pares.values()) else escolhidos
 
 
 def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
@@ -1072,6 +1109,14 @@ def fundacoes_sem(edificio, ids: set[str]) -> list[tuple]:
                     depois.pilares = [i for i in f.pilares if i not in ids]
                     saida.append((pav.id, tipo, f, depois))
     return saida
+
+
+def banzos_na_fundacao(edificio) -> dict[str, str]:
+    """{banzo: o id do pilar treliçado dele}, dos que chegam ao nível mais baixo: na fundação, quem está na lista é o pilar inteiro (D-3146)."""
+    feitos = pilares_trelicados(edificio)[0] if getattr(edificio, "conjuntos_metalicos", None) else []
+    inst = edificio.instancias() if feitos else []
+    base = min((i.cota for i in inst), default=0.0)
+    return {b.id: q.id for q in feitos if inst and q.t[2] >= DE_PE and abs(q.pe[2] - base) <= PERTO_DA_BASE for b in q.banzos}
 
 
 def banzos_por_pilar(edificio) -> dict[str, set[str]]:
@@ -1615,14 +1660,15 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
     return acompanhar(edificio, lancar_so(edificio, conjunto, manter_perfis))
 
 
-def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
+def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, como_estao: bool = False):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
-    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar."""
+    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar. `como_estao`: os parâmetros não mudaram, e a barra que
+    continua guarda o perfil que tem; a do requadro do piso, também a cota do eixo dele (D-3669)."""
     if conjunto.tipo in SEM_BARRAS:
         return _lancar_chapas(edificio, copy.deepcopy(conjunto))
     novo = all(c.id != conjunto.id for c in edificio.conjuntos_metalicos)
-    return _mudar(edificio, f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", copy.deepcopy(conjunto), manter_perfis=manter_perfis)
+    return _mudar(edificio, f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", copy.deepcopy(conjunto), manter_perfis=manter_perfis, como_estao=como_estao)
 
 
 def com_as_barras(edificio, barras, descricao: str):
@@ -1631,7 +1677,8 @@ def com_as_barras(edificio, barras, descricao: str):
     return acompanhar(edificio, _mudar(edificio, descricao, barras=barras))
 
 
-def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, barras=(), manter_perfis: bool = False):
+def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, barras=(), manter_perfis: bool = False,
+           como_estao: bool = False):
     from estructo.modelo import comandos as cm
     from estructo.modelo import encosto_longarinas as el
     from estructo.modelo import ligacoes_modelo as lm
@@ -1679,7 +1726,14 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
                 continue
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
+            if como_estao and velha is not None and conjunto is not None and c.id == conjunto.id:
+                if c.tipo == PISO and b.perfil != velha.perfil:                    # em planta ela segue a viga de apoio; a cota é a do perfil que fica
+                    b.inicio, b.fim = ((*p[:2], q[2]) for p, q in ((b.inicio, velha.inicio), (b.fim, velha.fim)))
+                b.perfil = velha.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            b.cargas_3d = da_barra_no_lugar(velha, b) if velha is not None else []           # MET.35: nem tira as cargas lançadas na barra
+            b.sem_peso_proprio = velha is not None and velha.sem_peso_proprio       # D-3592
+            b.flambagem = dict(velha.flambagem) if velha is not None else {}        # MET.35d: nem os comprimentos digitados
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():

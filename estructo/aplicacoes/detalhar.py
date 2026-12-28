@@ -539,12 +539,13 @@ def _arredondado(v):
 
 def assinatura_sapata(d) -> tuple:
     """O que precisa coincidir para duas sapatas saírem no mesmo detalhe: os dados da aplicação sem o nome, com os
-    pilares pela ordem (sem os ids) e as faixas na ordem dos pilares."""
+    pilares pela ordem (sem os ids) e as faixas, os perfis e as placas de base na ordem dos pilares."""
     ids = [p[0] for p in d.pilares]
     pilares = tuple(_arredondado(p[1:]) for p in d.pilares)
     faixas = tuple(_arredondado(d.faixas.get(i)) for i in ids)
-    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas")}
-    return _arredondado(resto), pilares, faixas
+    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas", "perfis", "placas")}
+    metalicos = tuple(_arredondado((d.perfis.get(i), d.placas.get(i))) for i in ids)
+    return _arredondado(resto), pilares, faixas, metalicos
 
 
 def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
@@ -764,7 +765,8 @@ def _metalicas(projeto, edificio, escolha=None):
         return [], []
     from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
     modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo,
+                         getattr(projeto, "norte", 0.0))
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -981,7 +983,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
-                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
+                                               "vistas", "pecas_no_desenho", "soldas_dos_cortes",                        # MET.30: só para as cotas e marcas do editor
                                                "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas", "ampliadas", "textos_das_vistas", "passos_devidos",  # MET.30b
                                                "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):

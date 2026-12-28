@@ -317,7 +317,7 @@ class CotaAcumulada(CotaOrtogonal):
         saida = [dd.ObjetoDesenho(nivel, Primitiva("Linha", [q_(pts[0][k], linha), q_(pts[-1][k], linha)]))]
         for p in pts:
             fim = linha + sentido * cm.PASSA_MM * mm
-            saida.append(dd.ObjetoDesenho(nivel, Primitiva("Linha", [p, q_(p[k], fim)])))
+            saida.append(dd.ObjetoDesenho(nivel, Primitiva("Linha", [cm.comeco_da_chamada(p, q_(p[k], fim), mm), q_(p[k], fim)])))
             t = cm.escrever(cm.distancia(doc, zero, p, lado)) if math.dist(p, zero) > 1e-9 else "0"
             w, h = largura_do_texto(t, self.altura) * mm, self.altura * mm
             comeco = fim + sentido * 0.8 * mm if sentido > 0 else fim - 0.8 * mm - w

@@ -297,6 +297,21 @@ def test_o_banzo_curvo_nas_pranchas():
     assert "raio de 12750 no eixo" in textos and "desenvolvimento de 12493,9" in textos
 
 
+def test_a_folha_segue_o_arco_e_nao_a_corda():
+    """O nome do perfil fica junto do arco, sem o triângulo de inclinação, e as terças, nos nós a cada 1,50 m, se acham sobre ele, a até 1,50 m da corda."""
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_trelica as mt
+    _p, e, *_ = _coberto()
+    x = _trelicas(e)[1][0].peca
+    assert mt.tercas(e, [x], x, (1.0, 0.0), VAO) == pytest.approx([1500.0 * k for k in range(9)], abs=1.0)
+    doc = next(d for d in md.documentos(e)[0] if (d.aplicacao or {}).get("barras_do_desenho"))
+    textos = [q.anotacao for q in doc.objetos if q.anotacao is not None]
+    nomes = [q.pontos[0] for q in textos if q.texto == "TC 114,30 × 6,30"]
+    fora = [math.hypot(a - VAO / 2, b - (0.5 + 1.5 - R)) - R for a, b in nomes]
+    assert sum(0.057 < abs(v) < 0.25 for v in fora) == 1
+    assert "1000" not in [q.texto for q in textos]
+
+
 def test_painel_da_tesoura_de_banzo_curvo(qtbot):
     from estructo_ui.janela_principal import JanelaPrincipal
     janela = JanelaPrincipal()

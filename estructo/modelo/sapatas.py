@@ -660,12 +660,12 @@ def _alem(secao, lado: str) -> float:
 
 
 def _na_divisa(edificio, pavimento_id: str, sapata, lado: str) -> list:
-    """Os pilares da sapata com a face mais perto da divisa em `lado` (até 1 mm uma da outra): são os que decidem onde ela fica."""
+    """Os pilares da sapata com a face mais perto da divisa em `lado` (até 5 cm uma da outra): são os que decidem onde ela fica."""
     if lado not in PARA_FORA:
         raise ValueError(f"lado da divisa desconhecido ({lado})")
     pilares, locais = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
     alem = [_alem(s, lado) for s in locais]
-    return [p for p, a in zip(pilares, alem) if a >= max(alem) - 1e-3]
+    return [p for p, a in zip(pilares, alem) if a >= max(alem) - DA_PLACA_A_DIVISA - 1e-6]
 
 
 def sob_pilar_metalico(edificio, pavimento_id: str, sapata, lado: str | None = None) -> bool:
@@ -687,7 +687,7 @@ def afastamento_da_divisa(edificio, pavimento_id: str, sapata, divisa: bool, lad
     from estructo.modelo import placas_de_base
     if not divisa or not sob_pilar_metalico(edificio, pavimento_id, sapata, lado):
         if pedido:
-            raise ValueError("a sapata só se afasta da divisa sob pilar metálico")
+            raise ValueError("a sapata só se afasta da divisa sob pilar metálico" if divisa else "o afastamento da divisa é só da sapata na divisa")
         return 0.0
     if pedido is not None:
         return float(pedido)

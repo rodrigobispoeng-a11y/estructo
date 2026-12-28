@@ -47,9 +47,29 @@ def test_com_pilar_de_concreto():
     assert caixa(associada(None, "Abaixo", placas=False, concreto=(0,)))[2] == pytest.approx(-0.123)
     with pytest.raises(ValueError, match="sob pilar metálico"):
         associada(0.2, placas=False, concreto=(0,))
-    with pytest.raises(ValueError, match="sob pilar metálico"):
+    with pytest.raises(ValueError, match="só da sapata na divisa"):
         associada(0.2, com_divisa=False)
     assert caixa(associada(None, com_divisa=False)) == pytest.approx((-0.628, 6.628, -0.623, 0.623))
+
+
+def test_o_concreto_quase_na_mesma_divisa_tambem_segura():
+    """O P1 de concreto 2 cm para dentro: a base fica na face do P2."""
+    g = associada(None, "Abaixo", placas=False, concreto=(0,))
+    f = g.e.pavimentos[0]
+    for lc in g.e.pilares[0].lances:
+        lc.h = 0.206
+    s = sm.sapata_sob_pilares(g.e, f.id, [p.id for p in g.e.pilares[:2]], "Associada", lado_divisa="Abaixo", afastamento=None, **BASE)
+    assert min(v for _u, v in s.contorno) == pytest.approx(-0.123) and s.lado_divisa == ""
+
+
+def test_espelhada():
+    """No espelho em x a divisa passa para cima."""
+    g = associada(None, "Abaixo")
+    s = g.e.pavimentos[0].sapatas[0]
+    cm._espelhar_objeto(s, (0.0, 0.0), (1.0, 0.0))
+    assert s.lado_divisa == "Acima" and caixa(g)[2:] == pytest.approx((-0.623, 0.273))
+    v = sm.parametros_da_sapata(g.e, g.e.pavimentos[0].id, s)
+    assert v["divisa"] and v["lado_divisa"] == "Acima" and v["afastamento"] == pytest.approx(0.15)
 
 
 def test_na_resultante():
@@ -137,6 +157,9 @@ def test_a_janela(qapp):
     d.pela_placa.setChecked(False)
     d.afastamento.setValue(0.25)
     assert d.valores()["afastamento"] == 0.25
+    e = DialogoSapata({"divisa": True, "lado_divisa": "Direita", "afastamento": 0.0}, pilares=secoes, tipo_fixo="Associada", metalico=True, da_placa=d.da_placa)
+    e.lado.setCurrentIndex(e.lado.findData("Esquerda"))
+    assert e.pela_placa.isChecked() and e.afastamento.value() == 0.15
     d.lado.setCurrentIndex(d.lado.findData("Direita"))
     assert d.afastamento.isHidden() and d.valores()["afastamento"] is None and max(u for u, _v in d.previa.contorno) == pytest.approx(4.2)
 

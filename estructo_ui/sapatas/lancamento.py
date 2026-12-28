@@ -176,11 +176,11 @@ class DialogoSapata(QDialog):
             self.lado.addItem(lado, lado)
         self.lado.setCurrentIndex(max(self.lado.findData(v.get("lado_divisa", "Esquerda")), 0))
         self.lado.setToolTip("Lado da divisa no eixo do pilar (x local = eixo b do pilar): a face da sapata fica na face "
-                             "do pilar")
+                             "do pilar, ou afastada dela sob pilar metálico")
         # sapatas especiais, fatia 1 (27/11/2026): associada de divisa (pilar na divisa e pilar interno, sem alavanca)
         self.na_divisa = QCheckBox("Pilar na divisa")
         self.na_divisa.setChecked(bool(v.get("divisa", False)))
-        self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa. "
+        self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa (afastada, sob pilar metálico). "
                                   "Depois de calcular, «Centrar a base na resultante» acerta o comprimento para a "
                                   "pressão no solo ficar uniforme")
         self.metalico, self.da_placa = metalico, da_placa or (lambda _lado: sp.AFASTAMENTO_SEM_PLACA)
@@ -240,6 +240,7 @@ class DialogoSapata(QDialog):
         self.botoes.accepted.connect(self.accept)
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
+        self.lado.currentIndexChanged.connect(self._outro_lado)
         self.na_divisa.toggled.connect(self._atualizar)
         self.pela_placa.toggled.connect(self._atualizar)
         self.afastamento.valueChanged.connect(self._atualizar)
@@ -276,6 +277,11 @@ class DialogoSapata(QDialog):
             motivo = "h0 maior que h1"
         self.previa.mostrar(contorno, self.secoes, motivo, v["lado_divisa"] if divisa else "")
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not motivo)
+
+    def _outro_lado(self, *_args) -> None:
+        """A face rente ao pilar era a do outro lado: neste, a placa volta a decidir."""
+        if self.afastamento.value() == 0.0:
+            self.pela_placa.setChecked(True)
 
     def _afasta(self) -> bool:
         """MET.20s e MET.20x: há divisa, e o pilar junto dela é metálico (sob o de concreto, `da_placa` dá zero)."""

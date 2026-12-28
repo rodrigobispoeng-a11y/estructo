@@ -27,7 +27,6 @@ FERRO_LONGO, ESTRIBO = f"{td.NOME}_BARRA", f"{td.NOME}_ESTRIBO"
 TITULO_DO_CORTE_MM = round(10 * vd.T_CORTE, 1)                             # «Corte A», em pena de texto
 
 TITULO_AO_EIXO_MM = 14.0                 # do eixo da peça ao título, para ele não cair nas chamadas dos ferros
-
 CENTIMETRO, INTEIRO, UM_INTEIRO = 2, 0, 1
 METRO, DUAS_CASAS, UM_CENTESIMO = 3, 4, 100
 VISIVEL, ESCONDIDA = 0, 1

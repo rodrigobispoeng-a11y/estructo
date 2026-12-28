@@ -263,6 +263,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28q Torção da viga U com chapa de topo ou soldada: o empenamento que chega à ligação não depende do trecho de viga modelado (D-4374)
 - [x] MET.28r A mesma continuação na ligação da barra em I com torção (Mx) e nas bases de pilar em I e U (D-4375)
 - [x] MET.28r2 [validação] Opção «Travada contra a torção» na chapa de topo e na viga U soldada (D-4374). Ok visual em 28/12/2026
+- [x] MET.28r3 A viga recortada sem chapas na alma não continua além do corte; com chapas, continua (D-4379)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
@@ -352,6 +353,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2s A peça que muda muito de comprimento de uma revisão do IFC para a outra (de 6 para 4 m) continua a mesma, com as cargas do usuário; avisos de carga a conferir
 - [x] AS.2q Na revisão do IFC, a carga do usuário e a articulação ficam na ponta delas quando o arquivo passa a dar a barra a partir da outra ponta
 - [x] AS.2r Barra mudada ou apagada no programa antes de girar ou mover o edifício continua assim na revisão seguinte do IFC, na peça soldada de vários perfis
+- [x] AS.2t Peso das chapas soldadas também na peça do IFC de um perfil só, e na chapa corrida, repartido entre as barras em que um nó partiu o perfil (D-4470)
+- [x] AS.2u Chapa solta no meio de duas longarinas, na peça do IFC: metade do peso em cada uma, com qualquer giro do edifício (D-4470)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -434,11 +437,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
 - [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
 - [x] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (D-4449)
-- [ ] AS.11o Troca de perfis: avisar na proposta quando uma ligação das peças trocadas deixa de atender (hoje só aparece ao processar)
+- [x] AS.11o [validação] Troca de perfis: a proposta avisa as ligações que deixam de atender com os perfis novos
 - [x] AS.11n [validação] Guarda-corpo e escada helicoidal sem choques: o rodapé se recorta na placa do montante, a travessa da helicoidal sai em boca de lobo e o montante da chegada
   acaba debaixo dos dois corrimãos (D-3818). Pronto com ok visual
-- [ ] AS.11p [validação] Guarda-corpo sem choques nos cantos em planta, no joelho da escada e na viga de concreto; o corrimão mais baixo segue contínuo no canto (D-3819). Pronto, espera
-  o ok visual
+- [x] AS.11p [validação] Guarda-corpo sem choques nos cantos em planta, no joelho da escada e na viga de concreto; o corrimão mais baixo segue contínuo no canto (D-3819). Pronto com
+  ok visual
 - [ ] AS.11q Escada em L com o guarda-corpo numa linha só (a viga do patamar fica 28 mm fora da longarina do segundo lance); trecho de rodapé sem montante entre o canto e uma dobra; uma
   marca e um gabarito para as travessas iguais da helicoidal; boca de lobo da travessa no Tekla
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)

@@ -7,6 +7,7 @@ pórtico final. Nada muda no modelo aqui: `barras_de_aco.trocar_perfis` faz a di
 from __future__ import annotations
 
 import copy
+import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
@@ -266,13 +267,15 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
         proposta.impedimento = grande
     proposta.avisos = [a for a in final.avisos if a != grande and not a.startswith("S6-")]
     proposta.avisos += _deixam_de_atender(primeiro, final, {i for g in grupos if g.muda for i in g.alvos})
+    if any(g.muda for g in grupos):
+        proposta.avisos[:0] = _ligacoes_que_deixam(primeiro, final)
     return proposta
 
 
 def _deixam_de_atender(antes, depois, trocados) -> list[str]:
     """As peças que ficam com o perfil de agora e deixam de atender com os esforços novos."""
     ruins = {(p.elemento_id, p.nome) for p in antes.reprovados}
-    reprovam = [p for p in depois.reprovados if (p.elemento_id, p.nome) not in ruins]
+    reprovam = [p for p in depois.reprovados if (p.elemento_id, p.nome) not in ruins and (p.barras or p.banzos)]          # as outras: `_ligacoes_que_deixam`
     inteiros = [p.nome for p in reprovam if p.banzos]                # D-3144: cada barra atende, mas o pilar treliçado inteiro não
     novos = [p.nome for p in reprovam if p.elemento_id not in trocados and not p.banzos]
     saida = [f"Pilares treliçados que deixam de atender à flambagem do conjunto: {', '.join(inteiros)}. Mantenha o banzo ou a diagonal de "
@@ -280,4 +283,36 @@ def _deixam_de_atender(antes, depois, trocados) -> list[str]:
     if novos:
         saida.append(f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
                      + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + ".")
+    return saida
+
+
+def _locais(r) -> list:
+    """(linha, chaves) das ligações e dos outros detalhes verificados com o edifício. As chaves dizem onde ela vale: no suporte, cada lugar da chapa, porque
+    há uma linha por tamanho de chapa, todas com o mesmo nome; nas outras, o nome, porque a peça que responde pela linha pode mudar com os esforços."""
+    def lugares(p):
+        return {(p.tipo, x) for x in (p.detalhe.lugares if p.detalhe else (p.elemento_id, *p.banzos))}
+    saida = [(p, {(p.tipo, p.nome)}) for p in r.perfis if not p.barras and not p.banzos]
+    return saida + [(p, {(p.tipo, p.elemento_id, p.nome)}) for p in r.chapas] + [(p, lugares(p)) for p in r.suportes]
+
+
+def _ligacoes_que_deixam(antes, depois) -> list[str]:
+    """AS.11o: as ligações e os outros detalhes que atendem agora e não com os perfis propostos, e os que perdem a verificação."""
+    de, para = _locais(antes), _locais(depois)
+
+    def novas(ruim) -> list:
+        """Uma linha por nome, a pior."""
+        ja = set().union(*(chaves for p, chaves in de if ruim(p)))
+        lista = sorted((p for p, chaves in para if ruim(p) and not chaves <= ja), key=lambda p: (-(p.aproveitamento or 0.0), p.nome))
+        return list({p.nome: p for p in reversed(lista)}.values())[::-1]
+
+    def texto(p) -> str:
+        if not p.verificado:
+            return f"{p.nome} ({p.motivo})"
+        q, a = p.verificacoes[0].nome, p.aproveitamento
+        return f"{p.nome} ({q[:1].lower()}{q[1:]}, {f'{formatar_numero(100 * a, 0 if a > 1.1 else 1)} %' if math.isfinite(a) else 'não resiste'})"
+    saida = []
+    for comeco, lista, fim in (("Deixam de atender", novas(lambda p: p.verificado and not p.ok), "Reforce essas ligações e peças ou mantenha o perfil de agora."),
+                               ("Ficam sem verificação", novas(lambda p: not p.verificado), "Confira-as à parte ou mantenha o perfil de agora.")):
+        if lista:
+            saida.append(f"{comeco} com os perfis propostos: {', '.join(map(texto, lista[:6]))}{f' e mais {len(lista) - 6}' if len(lista) > 6 else ''}. {fim}")
     return saida

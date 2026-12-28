@@ -282,9 +282,16 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: esta ligação ainda não a aceita (D-3696)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
-        for i in x.viradas if x.tipo in (*lm.DE_PONTA, lm.ENCONTRO) else ():         # a seção em U é igual nas duas metades da altura: só o eixo dela troca
-            if i in self.de:
-                self.de[i] = [_altura_ao_contrario(q) for q in self.de[i]]
+        for i in x.pecas:
+            if i not in self.arcos:                              # o curvo já saiu assim de `na_tangente`
+                self.de[i] = [self._como_antes_do_espelho(i, q) for q in self.de[i]]
+
+    def _como_antes_do_espelho(self, i: str, q):
+        """O mesmo sólido, com os eixos que são o reflexo dos de antes: as medidas e os lados da macro continuam valendo (D-4241 e D-4245)."""
+        for campo, eixo in _EIXOS_DO_ESPELHO.items():
+            if i in getattr(self.x, campo) and self.x.tipo in _LEEM_O_EIXO[campo]:
+                q = _ao_contrario(q, eixo)
+        return q
 
     def perto(self, parafusos: bool, pontos, raio: float) -> list:
         """Os parafusos ou as chapas do edifício a até `raio` m destes pontos; com poucas ligações, todos."""
@@ -323,10 +330,11 @@ class _Obra:
     def na_tangente(self, i: str, a: float, fora: float):
         """O pedaço reto que toca o arco no ângulo `a` e dali vai para dentro da peça."""
         from estructo.geometria.solidos_metalicos import eixos_no_arco
-        b, arco, q = self.todas[i][1], self.arcos[i], self.de[i][0]
+        b, arco, q = self.todas[i][1], self.arcos[i], self.trechos[i][0]
         L = min(2.0, arco.comprimento, arco.raio / 2)
-        return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
-                       s1=0.0 if fora > 0 else L, n0=None, n1=None)
+        q = replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
+                    s1=0.0 if fora > 0 else L, n0=None, n1=None)
+        return self._como_antes_do_espelho(i, q)
 
     def no_ponto(self, i: str, p) -> None:
         """AS.4q: o perfil curvo que recebe a chapa de nó entra como o pedaço reto na tangente do arco em frente a `p`, até as pontas dele."""
@@ -361,12 +369,30 @@ def em_frente(b, q, p):
     return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=-s, s1=arco.comprimento - s, n0=None, n1=None)
 
 
-def _altura_ao_contrario(q):
-    """O mesmo sólido, com a altura da seção medida para o outro lado: o perfil em U que o espelho virou (D-4241)."""
-    n0, n1 = ((n[0], n[1], -n[2]) if n else n for n in (q.n0, q.n1))
+_EIXOS_DO_ESPELHO = {"invertidas": 0, "trocadas": 1, "viradas": 2}          # campo da ligação → coluna de R
+# as que têm lado, posição ou altura contados nos eixos da peça; a chapa de nó tem o seu jeito, em `_no`, e o suporte lê a figura no edifício
+_LEEM_O_EIXO = {"invertidas": (*lm.DE_EMENDA, lm.ENRIJECEDORES, lm.MONTADA),
+                "viradas": (*lm.DE_PONTA, *lm.DE_EMENDA, lm.ENCONTRO, lm.ENRIJECEDORES, lm.BASE),
+                "trocadas": (*lm.DE_PONTA, *lm.DE_EMENDA, lm.ENRIJECEDORES, lm.REFORCO, lm.BASE)}
+
+
+def _igual_dos_dois_lados(q, sinal) -> bool:
+    return all((round(u * sinal[1], 6) + 0.0, round(v * sinal[2], 6) + 0.0) in cantos for s in (q.secao, q.secao1)
+               for cantos in ({(round(u, 6) + 0.0, round(v, 6) + 0.0) for u, v in s},) for u, v in s)
+
+
+def _ao_contrario(q, eixo: int):
+    """O mesmo sólido, com um dos eixos da peça medido para o outro lado. A largura e a altura, só na seção igual nas duas metades: a outra não
+    tem reflexo, e o lado dela é o que se vê."""
+    sinal = np.array([-1.0 if k == eixo else 1.0 for k in range(3)])
+    n0, n1 = (tuple(float(a * b) for a, b in zip(n, sinal)) if n else n for n in (q.n0, q.n1))
+    if eixo == 0:
+        return replace(q, R=q.R * sinal, s0=-q.s1, s1=-q.s0, n0=n1, n1=n0, **({"secao": q.secao1, "secao1": q.secao} if q.secao1 else {}))
+    if not _igual_dos_dois_lados(q, sinal):
+        return q
     # de trás para a frente: o contorno continua no mesmo sentido, de que se tira o lado de fora das faces
-    secao, vazio, secao1 = (tuple((u, -v) for u, v in reversed(s)) for s in (q.secao, q.vazio, q.secao1))
-    return replace(q, R=q.R * np.array([1.0, 1.0, -1.0]), secao=secao, vazio=vazio, secao1=secao1, n0=n0, n1=n1)
+    secao, vazio, secao1 = (tuple((u * sinal[1], v * sinal[2]) for u, v in reversed(s)) for s in (q.secao, q.vazio, q.secao1))
+    return replace(q, R=q.R * sinal, secao=secao, vazio=vazio, secao1=secao1, n0=n0, n1=n1)
 
 
 def _raio(nome: str) -> float:
@@ -1925,6 +1951,8 @@ def _na_dupla(obra: _Obra, i: str, N, v: dict) -> tuple[np.ndarray, tuple[float,
 def _no(obra: _Obra, v: dict, f: Feito) -> None:
     ids = obra.x.pecas
     principal = ids[0]
+    if principal in (*obra.x.trocadas, *obra.x.viradas):         # D-4245: a frente da chapa sai do sentido da peça, que o espelho manteve
+        v = {**v, "desvio": -v["desvio"], "lado": {lm.FRENTE: lm.ATRAS, lm.ATRAS: lm.FRENTE}.get(v["lado"], v["lado"])}
     barras = [i for i in ids[1:] if obra.tipo(i) == ps.BARRA]
     outros = [i for i in ids[1:] if i not in barras]
     if not barras:
@@ -2889,8 +2917,9 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     obra = _Obra(edificio, x)
     obra.lados, obra.base, obra.tipica = lados or {}, base, lados is not None
     _DO_TIPO[x.tipo](obra, v, f)
-    if x.tipo in (*lm.DE_PONTA, lm.ENCONTRO):
-        f.recortes = [(i, a, b, -v1, -v0, *raio) if i in x.viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in f.recortes]
+    if x.tipo in _LEEM_O_EIXO["viradas"]:
+        viradas = {i for i in x.viradas if i in obra.de and _igual_dos_dois_lados(obra.de[i][0], (1.0, 1.0, -1.0))}
+        f.recortes = [(i, a, b, -v1, -v0, *raio) if i in viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in f.recortes]
     if lm.PROPRIAS in lm.valendo(x.tipo, v):
         _com_a_perna_propria(x, lm.pernas_proprias(v), f)
     _no_que_a_tampa_tirou(edificio, x, f)

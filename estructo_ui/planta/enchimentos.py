@@ -21,6 +21,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.geometria.solidos import retangulo_pilar
 from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR
 from estructo_ui.tema import CORES
+from estructo_ui.planta import cubetas_juntas
 from estructo_ui.planta.comum import (COMANDOS_ANOTACAO, COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_VOLUMETRIA, el_escada_largura)
 
 OPACIDADE_BLOQUEADO = 0.4          # IU.LM1: o elemento em layer bloqueado
@@ -214,6 +215,8 @@ class EnchimentosMixin:
         lm = self.layers_de(self.edificio)
         return None if lm.estado.padrao else lm
 
+    _claros: list = []                 # os itens esmaecidos por `_esmaecer_bloqueados`
+
     def _chave_dos_layers(self) -> tuple | None:
         """O que os layers decidem no desenho (entra no contexto do redesenho por partes)."""
         lm = self._layers_em_uso()
@@ -222,6 +225,8 @@ class EnchimentosMixin:
     def layers_mudaram(self) -> None:
         self._guarda_vizinhos = None
         self._contas_previas = None
+        if (lm := self._layers_em_uso()) is not None:       # o edifício pode ter mudado por fora dos comandos
+            lm.esquecer()
         self.selecao = frozenset(i for i in self.selecao if self._layer_deixa_escolher(i))
         self.redesenhar()
 
@@ -253,6 +258,7 @@ class EnchimentosMixin:
         lm = self._layers_em_uso()
         if lm is None or not lm.estado.prende:
             return
+        self._claros = claros = []
         tipos = {f.elemento_id: f.tipo for f in self.figuras if "#" in f.elemento_id}
         for grupo in (self.itens, getattr(self, "itens_desenho", {}), getattr(self, "rotulos", {}), getattr(self, "rotulos_dim", {})):
             for ident, itens in grupo.items():
@@ -260,6 +266,15 @@ class EnchimentosMixin:
                     for item in itens if isinstance(itens, (list, tuple)) else (itens,):
                         if item is not None and item.parentItem() is None:            # o filho segue a opacidade do pai
                             item.setOpacity(OPACIDADE_BLOQUEADO)
+                            claros.append(item)
+        cubetas_juntas.marcar_itens(self.cena, claros)      # as cubetas pintadas juntas se soltam para clarear
+
+    def _voltar_dos_bloqueados(self) -> None:
+        for item in self._claros:
+            if item.scene() is self.cena:
+                item.setOpacity(1.0)
+        cubetas_juntas.marcar_itens(self.cena, self._claros)
+        self._claros = []
 
     def _aplicar_isolamento(self) -> None:
         if not self.ids_ocultos and self.ids_isolados is None:

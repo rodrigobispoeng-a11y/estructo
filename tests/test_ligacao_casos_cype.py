@@ -70,6 +70,7 @@ def _joelho_dos_dois_lados(m1, m2, classe="6.8", chanfro=0.0):
                       casos={"LC1": (0, 0, -10, 0, m1, 0)}, furos=furos(1), portico=portico(10.0))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, m2, 0)}, furos=furos(-1), portico=portico(-10.0),
                       desnivel=200 * np.tan(np.radians(10)))
+    p.cantos_vivos = not chanfro
     return lt.montar(p)
 
 
@@ -135,6 +136,66 @@ def test_uma_cantoneira_so():
     assert _aproveitamentos(r, "Pressão de contato") == pytest.approx([71.10, 69.89], rel=0.02)
 
 
+def test_enrijecedor_de_cantos_vivos_nao_se_calcula():
+    """D-3697: com cantos vivos a solda na alma sai até 45 % abaixo da do CYPE. No HE 200 B vale o chanfro de 25 mm; numa mesa de 80 mm com alma de 6 cabem
+    (80 − 6)/2 − 20 = 17 mm, e servem 15."""
+    viga = lt.Barra("V1", IPE300, S275)
+    p = lt.sugerir(lt.TOPO, viga, lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275))
+    p.casos = {"LC1": (0, 0, -10, 0, 20, 0)}
+    for chanfro in (0.0, 20.0):
+        p.chanfro = chanfro
+        with pytest.raises(lm.LigacaoInvalida, match="25 mm"):
+            lt.montar(p)
+    p.chanfro = 0.0
+    assert lt.montar(replace(p, cantos_vivos=True)).pecas
+    p.enrijecedores = 0.0                                   # sem a chapa, o chanfro não importa
+    assert lt.montar(p).pecas
+    estreito = replace(p, tipo=lt.SOLDADA, enrijecedores=8.0, chanfro=0.0, pilar=lt.Barra("P2", se.secao_i(0.300, 0.080, 0.006, 0.010, 0.0), S275))
+    with pytest.raises(lm.LigacaoInvalida, match="15 mm"):
+        lt.montar(estreito)
+    assert lt.montar(replace(estreito, chanfro=15.0)).pecas
+    with pytest.raises(lm.LigacaoInvalida, match="no máximo 17 mm"):
+        lt.montar(replace(estreito, chanfro=25.0))
+    assert lt.sugerir(lt.SOLDADA, viga, estreito.pilar).chanfro == 15.0
+    fino = lt.Barra("P3", se.secao_i(0.100, 0.055, 0.0041, 0.0057, 0.007), S275)           # cabem 5 mm, e o raio pede 7
+    for chanfro in (0.0, 5.0, 10.0, 25.0):
+        with pytest.raises(lm.LigacaoInvalida, match="tire o enrijecedor"):
+            lt.montar(replace(estreito, pilar=fino, chanfro=chanfro))
+
+
+@pytest.mark.parametrize("larga,estreita", [("viga", "pilar"), ("pilar", "viga")])
+def test_na_chapa_deitada_o_chanfro_e_o_da_viga(larga, estreita):
+    """O enrijecedor fica na viga: numa mesa de 200 mm vão 25 mm e numa de 80 vão 15, seja qual for o pilar."""
+    b = {larga: 0.200, estreita: 0.080}
+    p = po.sugerir(lt.JOELHO, lt.Barra("V1", se.secao_i(0.300, b["viga"], 0.006, 0.0095, 0.0), S275), lt.Barra("P1", se.secao_i(0.300, b["pilar"], 0.006, 0.0095, 0.0), S275),
+                   po.Portico(angulo=5.0, chapa=po.HORIZONTAL, misula=po.NENHUMA, parafusada=False))
+    p.enrijecedores, p.casos, p.chanfro = 8.0, {"LC1": (0, 0, -10, 0, 20, 0)}, 25.0 if larga == "viga" else 15.0
+    assert any(q.nome.startswith("Enrijecedor") for q in lt.montar(p).pecas)
+    p.chanfro -= 5
+    with pytest.raises(lm.LigacaoInvalida, match="ao menos"):
+        lt.montar(p)
+
+
+@pytest.mark.parametrize("tipo", [lt.JOELHO, lt.CUMEEIRA])
+def test_o_enrijecedor_da_viga_nao_pede_chanfro(tipo):
+    pilar = lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275) if tipo == lt.JOELHO else None
+    p = po.sugerir(tipo, lt.Barra("V1", IPE300, S275), pilar, po.Portico(angulo=8.0, misula=po.SOLDADA, enrijecedor_viga=8.0) if pilar else
+                   po.Portico(angulo=-8.0, chapa=po.DIAGONAL, misula=po.SOLDADA, enrijecedor_viga=8.0))
+    p.enrijecedores, p.chanfro, p.casos = 0.0, 0.0, {"LC1": (0, 0, -10, 0, 20, 0)}
+    assert any("Enrijecedor da viga" in q.nome for q in lt.montar(p).pecas)
+
+
+def test_so_a_viga_com_enrijecedor_conta_no_chanfro():
+    p = lt.sugerir(lt.TOPO, lt.Barra("V1", IPE300, S275), lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275))
+    p.casos = {"LC1": (0, 0, -10, 0, 20, 0)}
+    p = lt.sugerir_outra(p)
+    p.outra.enrijecedores, p.outra.chanfro = 0.0, 0.0
+    assert lt.montar(p).pecas
+    p.chanfro, p.outra.chanfro = 0.0, 25.0
+    with pytest.raises(lm.LigacaoInvalida, match="cantos"):
+        lt.montar(p)
+
+
 def test_cantos_do_enrijecedor_e_do_recorte():
     """Os do CYPE Connect: chanfro de 25 × 25 mm no enrijecedor e raio de até 20 mm no recorte. HE 200 B, alma de 9 e mesas de 15: a chapa tem 170 × 95,5
     e perde dois triângulos; os cordões ficam com 170 − 50 = 120 mm na alma e 95,5 − 25 = 70,5 nas mesas."""
@@ -162,7 +223,7 @@ def test_cantos_do_enrijecedor_e_do_recorte():
 
 def _chapas_de_mesa(mesas, casos=None):
     """IPE 300 num HE 200 B com enrijecedores, 40 kN e 40 kN·m na face do pilar se nada for dito, chapas de mesa de 12 mm (D-3352)."""
-    p = lt.Parametros(**{**VIGA, "tipo": lt.CHAPAS_DE_MESA, "solda_alma": 4, "casos": casos or {"LC1": (0, 0, -40, 0, 40, 0)}}, solda_mesa=5, enrijecedores=10, t_tala=12,
+    p = lt.Parametros(**{**VIGA, "tipo": lt.CHAPAS_DE_MESA, "solda_alma": 4, "casos": casos or {"LC1": (0, 0, -40, 0, 40, 0)}}, solda_mesa=5, enrijecedores=10, cantos_vivos=True, t_tala=12,
                       pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), furos=_furos(),
                       furos_mesa=lt.Furacao(16, "8.8", 2, [(x, y) for x in (45, 95, 145) for y in (-40, 40)]))
     p.mesas = mesas
@@ -252,3 +313,36 @@ def test_duas_vigas_na_mesma_tampa():
         dela = [soldas[f"Tampa, {mesa}, {k}"] for k in ("por fora", "por dentro, esquerda", "por dentro, direita")]
         assert sum(dela) == pytest.approx(sum(cype), rel=0.06)
         assert dela[0] > cype[0]                                                      # o que governa, a favor da segurança
+
+
+# --- viga em viga, lidos em 26/12/2026 (D-3422, D-3670): IPE 300 com recorte na alma de uma IPE 400, topos iguais, S275, M16 8.8, V = 100 kN --------------
+def _na_viga(tipo, **mais):
+    return lm.calcular(lt.montar(lt.Parametros(
+        tipo=tipo, viga=lt.Barra("V1", IPE300, S275), pilar=lt.Barra("A1", IPE400, S275), apoio=lt.VIGA, aco_chapa=S275, recorte_cima=25, recorte_comprimento=100,
+        recorte_raio=0, fw=427.62, solda_alma=5 / 2 ** 0.5, casos={"LC1": (0, 0, -100, 0, 0, 0)}, **mais)), rigidez=False)
+
+
+def _soldas(r, trecho):
+    return sorted(100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete" and trecho in v.elemento)
+
+
+def test_chapa_de_topo_em_viga_com_viga():
+    r = _na_viga(lt.TOPO, t_chapa=10, sobra_sup=-35, sobra_inf=15, sobra_lat=0, solda_mesa=5 / 2 ** 0.5,
+                 furos=lt.Furacao(16, "8.8", 2, [(y, z) for z in (-50, 20, 90) for y in (-45, 45)]))
+    assert sorted(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx([34.39, 34.39, 34.98, 34.98, 35.53, 35.53], rel=0.01)
+    assert sorted(_aproveitamentos(r, "Pressão de contato")) == pytest.approx([20.77, 20.77, 21.10, 21.10, 26.80, 26.80], rel=0.01)
+    assert max(_soldas(r, "")) == pytest.approx(32.69, rel=0.03)
+
+
+@pytest.mark.parametrize("no_apoio, na_viga_cype, folga", [(False, (23.48, 31.35, 36.21), 0.06), (True, (23.40, 30.46, 36.16), 0.13)])
+def test_cantoneiras_soldadas_em_viga_com_viga(no_apoio, na_viga_cype, folga):
+    """2 L 80 × 8 com 180 mm. Os três cordões de cada cantoneira, do menor para o maior: na ponta, em cima e embaixo. O encosto da aba na alma, que a referência não
+    conta na peça soldada, punha 21,8 e 46,6 % em cima e embaixo. A maior diferença é no de baixo, a favor da segurança."""
+    r = _na_viga(lt.CANTONEIRAS, t_chapa=8, largura_chapa=80, altura_chapa=180, folga=10, solda_na_viga=True, solda_no_apoio=no_apoio, furos=lt.Furacao(),
+                 furos_mesa=lt.Furacao(16, "8.8", 2, [(y, z) for z in (-60, 0, 60) for y in (-55, 55)]))
+    assert _soldas(r, "na viga, esq.") == pytest.approx(na_viga_cype, rel=folga)
+    if no_apoio:
+        assert max(_soldas(r, "na viga de apoio")) == pytest.approx(44.56, rel=0.07)
+    else:
+        assert sorted(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx([34.72, 34.74, 34.90, 34.91, 35.29, 35.29], rel=0.01)
+        assert max(_aproveitamentos(r, "Pressão de contato")) == pytest.approx(28.13, rel=0.01)

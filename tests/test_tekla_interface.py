@@ -102,7 +102,7 @@ def test_enviar_com_as_armaduras(janela, monkeypatch):
     peca = next(p for p in ponte.recebido["pecas"] if p["tipo"] == "Viga")
     grupo = {"nome": "N1", "espacos": [100.0] * 9}
     monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False, False, True))
-    monkeypatch.setattr(arm, "armaduras_do_edificio", lambda _e: ([], ["V9: sem armadura 3D"]))
+    monkeypatch.setattr(arm, "armaduras_do_edificio", lambda _e, _d=None: ([], ["V9: sem armadura 3D"]))
     monkeypatch.setattr(arm, "armaduras_para_tekla", lambda *_a: (
         [{"id": peca["id"], "nome": "V1", "marca": "m", "barras": [grupo]}, {"id": "outra", "nome": "V7", "marca": "m", "barras": [grupo]}], []))
     gravar = ponte.gravar

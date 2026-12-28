@@ -36,8 +36,9 @@ CODIGOS = {
     "804": "cruzamento", "805": "contorno", "806": "no-envolve", "807": "no-uma",
     "808": "no-soldado-retangular", "901": "enrijecedores", "902": "enrijecedor-um", "903": "enrijecedores-tres",
     "904": "enrijecedores-curtos", "905": "enrijecedores-penetracao", "1001": "escada-reta", "1002": "escada-reta-grade",
-    "1003": "escada-reta-soldada", "1004": "escada-reta-patamar", "1007": "marinheiro-parede", "1008": "marinheiro-parede-aberta",
-    "1009": "marinheiro-perfil", "1010": "marinheiro-perfil-aberta", "1011": "helicoidal", "1012": "helicoidal-horaria",
+    "1003": "escada-reta-soldada", "1004": "escada-reta-patamar", "1005": "escada-em-l", "1006": "escada-em-u",
+    "1007": "marinheiro-parede", "1008": "marinheiro-parede-aberta", "1009": "marinheiro-perfil", "1010": "marinheiro-perfil-aberta",
+    "1011": "helicoidal", "1012": "helicoidal-horaria",
 }
 
 

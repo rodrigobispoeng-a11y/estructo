@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria import terca_no_apoio as tn
+from estructo.modelo.barras_metalicas import PILAR
 from estructo.modelo.perfis_metalicos import perfil
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
@@ -16,14 +18,16 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 PRUMO = 0.98                      # seno com a horizontal a partir do qual a peça é pilar para a escolha do tipo
 DEITADA = 0.02
 DE_TRELICA = ("Contraventamento", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")      # pedem chapa de nó
-_NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
+_NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
+             lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
              lm.SOBRE: ("Clique no apoio: o pilar ou a viga de baixo", "Clique na viga que passa por cima"),
              **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA},
              lm.SUPORTE: ("Clique na terça",), lm.SUPORTE_DA_LONGARINA: ("Clique na longarina",),
-             lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"), "": ("Clique na primeira peça", "Clique na segunda peça")}
+             lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"),
+             lm.MONTADA: ("Clique num dos perfis do detalhe guardado",), "": ("Clique na primeira peça", "Clique na segunda peça")}
 
 
 def passos(tipo: str) -> tuple[str, ...]:
@@ -76,7 +80,8 @@ def _preferidos(pecas) -> tuple[str, ...]:
     postura = [_postura(*p) for p in pecas]
     barras = sum(t == ps.BARRA for t, _o in pecas)
     if len(pecas) == 1:
-        return (lm.BASE,) if pecas[0][0] == ps.PILAR else ()
+        t, o = pecas[0]
+        return (lm.BASE, lm.REFORCO) if t == ps.PILAR or t == ps.BARRA and o.funcao == PILAR else ()
     if len(pecas) > 2:
         return (lm.NO, lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA) if barras else (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA)
     if any(t == ps.BARRA and (o.funcao in DE_TRELICA or perfil(o.perfil).forma.endswith("L")) for t, o in pecas):
@@ -104,6 +109,8 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
     """Por que as peças clicadas não formam a ligação."""
     todas = ps.pecas(edificio)
     nomes = [todas[i][1].nome for i in ordem]
+    if tipo == lm.SUPORTE and (em_i := [todas[i][1].nome for i in ordem if tn.e_terca_em_i(*todas[i])]):
+        return f"{_e(em_i[:3])}{f' e mais {len(em_i) - 3}' if len(em_i) > 3 else ''}: a terça de perfil I não leva chapa, ela se apoia pela mesa de baixo. Use «{lm.SOBRE}»"
     ja = [x for x in edificio.ligacoes_metalicas if set(x.pecas) == set(ordem)]
     if ja and not (tipo == lm.ENRIJECEDORES or tipo in lm.DE_EMENDA):
         return f"{_e(nomes)} já {'tem' if len(nomes) == 1 else 'estão ligadas por'} {_e([x.nome for x in ja])}; clique na chapa para mudar"

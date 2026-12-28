@@ -157,14 +157,14 @@ def _posicao_dos_pilares(edificio, doc) -> dict:
 
 def _posicao_das_pecas(edificio, ap: dict) -> dict:
     """PRE.13d: a armadura única do pilar pré-moldado, da ponta de baixo da peça, no pé do cálice; uma vez por pilar."""
-    from estructo.geometria.solidos import solidos_do_pilar
+    from estructo.modelo import topo_na_capa
     por_id, elementos = {p.id: p for p in edificio.pilares}, []
     consolos: dict[str, list] = {}
     for c in (c for pav in edificio.pavimentos for c in pav.consolos):
         consolos.setdefault(c.hospedeiro_id, []).append([round(float(v), 4) for v in (c.direcao, c.afastamento, c.rebaixo)])
     for ident in ap.get("elementos") or ():
         pilar = por_id.get(ident)
-        prismas = solidos_do_pilar(edificio, pilar) if pilar is not None else ()
+        prismas = topo_na_capa.solidos(edificio, pilar) if pilar is not None else ()
         pos = posicao_do_elemento("pilar", pilar) if prismas else None
         if pos is None:
             continue

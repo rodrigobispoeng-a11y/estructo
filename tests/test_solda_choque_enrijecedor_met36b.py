@@ -1,6 +1,8 @@
 """MET.36b: mudar a perna clicando na solda, ver os choques em vermelho e pôr o enrijecedor no ponto, sem sair do 3D.
 
 Contas à mão no galpão da MET.28: V1 e V2 em W 310 × 38,7 (d = 310, bf = 165, tw = 5,8, tf = 9,7 mm), pilares W 250 × 73, V3 chegando no meio da V1."""
+import math
+
 import pytest
 
 from estructo.aplicacoes import choques_da_ligacao as ch
@@ -82,6 +84,18 @@ def test_todas_as_soldas_do_joelho_aparecem():
         assert sum((m - n) ** 2 for m, n in zip(a, b)) ** 0.5 == pytest.approx(0.165, abs=1e-6)
     (a, _), (b, _) = da_quina[0][0], da_quina[1][0]
     assert abs(a[0] - b[0]) > 0.5                                                     # uma em cada ponta da mísula
+
+
+def test_mesa_da_misula_em_bisel_mostra_os_dois_cordoes():
+    """Em bisel a borda encosta inteira (D-4001): um cordão em cada canto da espessura, à distância t / cos φ, os dois com os 165 mm da mesa."""
+    p = portico()
+    [x] = fazer_p(p, lgm.JOELHO, p.V1, p.C1, misula=lgm.MISULA_EMBAIXO, misula_bisel=True)
+    mesa = next(c for c in p.e.chapas_metalicas if c.id == x.criadas["MM1"])
+    achados = [s.linhas for s in sd.da_ligacao(p.e, x) if mesa.id in s.par and len(s.linhas) == 2 and abs(math.dist(*s.linhas[0]) - 0.165) < 1e-6]
+    assert len(achados) == len(mesa.biseis) == 1                                      # a do pilar; a da viga segue no esquadro
+    for (a, b), (c, d) in achados:
+        assert math.dist(a, b) == pytest.approx(math.dist(c, d), abs=1e-6)
+        assert any(math.dist(a, c) == pytest.approx(mesa.espessura / 1000 / math.cos(math.radians(g)), abs=1e-4) for _lado, g in mesa.biseis)
 
 
 def test_enrijecedor_do_pilar_tem_perna_propria(g):  # noqa: F811

@@ -147,7 +147,7 @@ def test_reforco_divide_o_cortante_do_painel(lados):
     tensao = {}
     for n in (0, lados):
         p = lt.sugerir(lt.SOLDADA, _b(VIGA), _b(PILAR, "Pilar"))
-        p.casos, p.reforco, p.reforco_lados = {"A": (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)}, 9.5 if n else 0.0, max(n, 1)
+        p.casos, p.reforco_pilar, p.reforco_pilar_lados = {"A": (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)}, 9.5 if n else 0.0, max(n, 1)
         r = _calcular(p)
         meio = r.nos[r.quads].mean(axis=1)
         alma = next(i for i, q in enumerate(r.ligacao.pecas) if q.nome == "Pilar alma")
@@ -159,11 +159,11 @@ def test_reforco_divide_o_cortante_do_painel(lados):
 def test_onde_o_reforco_se_encaixa():
     """Entre os enrijecedores: ±(150,15 − t/2 − 2·perna − 5). Sem eles, 150 mm além do meio das mesas. Com outra viga mais baixa, uma chapa em cada intervalo."""
     p = lt.sugerir(lt.SOLDADA, _b(VIGA), _b(PILAR, "Pilar"))
-    p.casos, p.reforco = {"A": (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)}, 9.5
+    p.casos, p.reforco_pilar = {"A": (0.0, 0.0, 0.0, 0.0, 40.0, 0.0)}, 9.5
     zs = lambda p: [(round(1000 * q.poligonos[0][:, 2].min(), 2), round(1000 * q.poligonos[0][:, 2].max(), 2)) for q in lt.montar(p).pecas if q.nome.startswith("Reforço")]
     z = 150.15 - p.enrijecedores / 2 - 2 * p.solda_alma * math.sqrt(2) - 5
     assert zs(p) == [pytest.approx((-z, z), abs=0.02)]
-    assert zs(replace(p, reforco_lados=2)) == [pytest.approx((-z, z), abs=0.02)] * 2
+    assert zs(replace(p, reforco_pilar_lados=2)) == [pytest.approx((-z, z), abs=0.02)] * 2
     assert zs(replace(p, enrijecedores=0.0)) == [pytest.approx((-300.15, 300.15), abs=0.02)]
     baixa = lt.sugerir_outra(p, _b("W 200 × 26,6"), 0.0)
     assert baixa.outra.enrijecedores and len(zs(baixa)) == 2
@@ -183,12 +183,12 @@ def test_vigas_dos_dois_lados_com_chapas_de_mesa():
     (lambda p: setattr(p.mesas, "largura_sup", 160.0), "quase a largura da mesa"),
     (lambda p: setattr(p.mesas, "comprimento", 30.0), "curta demais"),
     (lambda p: setattr(p, "mesas", None), "como as mesas da viga"),
-    (lambda p: (setattr(p, "reforco", 9.5), setattr(p, "apoio", lt.ALMA)), "não se faz com o apoio"),
+    (lambda p: (setattr(p, "reforco_pilar", 9.5), setattr(p, "apoio", lt.ALMA)), "não se faz com o apoio"),
     (lambda p: (setattr(p, "outra", lt.sugerir_outra(p).outra), setattr(p.mesas, "tampa", 12.5)), "lugar da viga do outro lado"),
     (lambda p: (setattr(p.mesas, "tampa", 12.5), setattr(p.mesas, "furos_tampa", lt.Furacao())), "não tem parafusos na tampa"),
     (lambda p: (setattr(p, "mesas", lt.sugerir(lt.CHAPAS_DE_MESA, p.viga, p.pilar, mesas=ms.Mesas(tampa=1.0)).mesas), setattr(p.mesas, "tampa", 50.0), setattr(p, "altura_chapa", 260.0)), "bate na tampa"),
-    (lambda p: (setattr(p, "reforco", 9.5), p.livres.append(liv.Enrijecedor("Pilar", 0.0, 0.0))), "não recebe cortes nem enrijecedores livres"),
-    (lambda p: (setattr(p, "reforco", 9.5), p.cortes.append(liv.Corte("Pilar alma"))), "não recebe cortes nem enrijecedores livres"),
+    (lambda p: (setattr(p, "reforco_pilar", 9.5), p.livres.append(liv.Enrijecedor("Pilar", 0.0, 0.0))), "não recebe cortes nem enrijecedores livres"),
+    (lambda p: (setattr(p, "reforco_pilar", 9.5), p.cortes.append(liv.Corte("Pilar alma"))), "não recebe cortes nem enrijecedores livres"),
 ])
 def test_o_que_nao_monta_diz_o_motivo(muda, texto):
     p = _p(ms.SOLDADAS)
@@ -199,9 +199,9 @@ def test_o_que_nao_monta_diz_o_motivo(muda, texto):
 
 def test_guardar_e_ler():
     p = _p(ms.PARAFUSADAS, tampa=True)
-    p.reforco, p.reforco_lados = 8.0, 2
+    p.reforco_pilar, p.reforco_pilar_lados = 8.0, 2
     q = lgd.ler(lgd.guardar(p))
-    assert q.mesas == p.mesas and q.furos_mesa == p.furos_mesa and (q.reforco, q.reforco_lados) == (8.0, 2)
+    assert q.mesas == p.mesas and q.furos_mesa == p.furos_mesa and (q.reforco_pilar, q.reforco_pilar_lados) == (8.0, 2)
     assert [b.nome for b in lt.montar(q).parafusos] == [b.nome for b in lt.montar(p).parafusos]
 
 
@@ -224,7 +224,7 @@ def test_tampa_grossa_sugerida_deixa_lugar_para_a_chapa_simples(viga, pilar):
 
 def test_reforco_convive_com_enrijecedor_livre_na_viga():
     p = _p(ms.SOLDADAS)
-    p.reforco = 9.5
+    p.reforco_pilar = 9.5
     p.livres.append(liv.Enrijecedor("Viga", 200.0, 200.0))
     assert any(q.nome.startswith("Reforço") for q in lt.montar(p).pecas)
 

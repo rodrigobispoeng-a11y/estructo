@@ -1076,6 +1076,7 @@ class JanelaEdificio(QDialog):
         garantir_fundacao(e)
         # desenho do template (esquema de plotagem, DWG e estilos de anotação, pedido de 11/11/2026 09h20)
         self._desenho_do_template = {c: copy.deepcopy(getattr(e, c)) for c in CONFIG_DE_DESENHO}
+        self._buscas_do_template = e.organizacao_metalica           # AS.8b
         self.uso.setCurrentIndex(USOS_EDIFICIO.index(e.uso) if e.uso in USOS_EDIFICIO else -1)
         self.norma.setCurrentText(e.norma)
         self.fundacao.setCurrentText(e.fundacao)
@@ -1634,6 +1635,8 @@ class JanelaEdificio(QDialog):
         for campo in CONFIG_DE_DESENHO:
             setattr(e, campo, copiar(origem_desenho[campo] if origem_desenho is not None
                                      else getattr(self.original, campo)))
+        from estructo.modelo.lotes_aco import com_as_buscas
+        e.organizacao_metalica = com_as_buscas(e.organizacao_metalica, getattr(self, "_buscas_do_template", ()))      # AS.8b
         # elementos não se editam aqui: seguem do original, pelos ids das plantas (D.2K, H.1); o pavimento novo nasce
         # vazio. Todo campo da planta fora da tabela segue (JA.0: cortinas, paredes, piscinas, RPUs, cabos… se perdiam)
         originais = {p.id: p for p in self.original.pavimentos}

@@ -22,6 +22,7 @@ from estructo.modelo import lotes_aco as la
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.marcas_fixas import SEPARADOR
+from estructo.modelo.perfis_metalicos import escrito, separado
 
 SEM_LUGAR = "do arquivo IFC, sem o lugar"
 NO_NIVEL = 100.0                 # mm: a peça que passa isto do nível do pavimento já é do de cima
@@ -56,10 +57,19 @@ class Peca:
     perfis: tuple[Perfil, ...] = field(default=(), compare=False)
     chapas: tuple = field(default=(), compare=False)          # as formas de `Fabricacao.chapas`, uma por chapa
     de_eixo: bool = False        # comprimento de eixo a eixo
+    caixa: tuple | None = field(default=None, compare=False)      # (origem, eixos, menor canto, maior canto) em mm; None nas que são uma peça só no elemento
 
     @property
     def pintura(self) -> float:
         return sum(p.pintura for p in self.perfis) + sum(c.pintura for c in self.chapas)
+
+    def longe(self, ponto) -> float:
+        """mm do ponto à caixa da peça."""
+        if self.caixa is None:
+            return 0.0
+        o, eixos, lo, hi = self.caixa
+        p = eixos @ (np.array(ponto, float) - o)
+        return float(np.linalg.norm(np.maximum(np.maximum(lo - p, p - hi), 0.0)))
 
 
 # --- a leitura ----------------------------------------------------------------------------------------------------------
@@ -116,25 +126,30 @@ class _Leitor:
         return self._centros[chave]
 
     @staticmethod
+    def _caixa(x, cantos) -> tuple:
+        o, *eixos = x.origem
+        return np.array(o, float), np.array(eixos, float), cantos.min(0), cantos.max(0)
+
+    @staticmethod
     def _no_edificio(x, p) -> np.ndarray:
         o, es, eu, ev = x.origem
         return np.asarray(p, float) @ np.array([es, eu, ev], float) + np.array(o, float)
 
-    def conjunto(self, x: fb.Conjunto) -> tuple[np.ndarray, float]:
-        """(centro em mm, alto em mm) da peça pelos critérios."""
+    def conjunto(self, x: fb.Conjunto) -> tuple[np.ndarray, float, tuple]:
+        """(centro em mm, alto em mm, caixa) da peça pelos critérios."""
         reto = replace(x, origem=((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), elemento_id="", nome="", onde="", funcao="")
 
         def partes():
             return [(peso, p.faces, p.vazios) for peso, p in zip([x.peso_do_perfil, *(q.chapa.peso for q in x.partes)], cs._do_conjunto(reto))]  # noqa: SLF001
         c, cantos = self._guardado(reto, partes)
-        return self._no_edificio(x, c), float(self._no_edificio(x, cantos)[:, 2].max())
+        return self._no_edificio(x, c), float(self._no_edificio(x, cantos)[:, 2].max()), self._caixa(x, cantos)
 
-    def exata(self, x: px.Exata) -> tuple[np.ndarray, float]:
+    def exata(self, x: px.Exata) -> tuple[np.ndarray, float, tuple]:
         def partes():
             g = x.geometria
             return [(q.peso, p.faces, p.vazios) for p, q in (*g.perfis, *g.chapas)]
         c, cantos = self._guardado(id(x.geometria), partes)
-        return self._no_edificio(x, c), float(self._no_edificio(x, cantos)[:, 2].max())
+        return self._no_edificio(x, c), float(self._no_edificio(x, cantos)[:, 2].max()), self._caixa(x, cantos)
 
     @staticmethod
     def trelica(x: fb.Trelica) -> tuple[np.ndarray, float]:
@@ -159,12 +174,12 @@ class _Leitor:
             if isinstance(x, fb.Trelica):
                 c, alto = self.trelica(x)
                 barras = [b for _k, b in x.barras]
-                perfis = tuple(Perfil(b.perfil, self.aco(b.perfil), 1000 * metros, peso, self.pele(b.perfil) * metros)
-                               for b in barras for metros, peso in ([(c.comprimento / 1000, c.peso_do_perfil) for c in x.cortadas.get(b.id, ())]
-                                                                or [(x.comprimento_da(b), x.peso_da(b))]))
+                perfis = tuple(Perfil(um, self.aco(b.perfil), 1000 * metros, peso / n, self.pele(b.perfil) * metros / n)
+                               for b in barras for um, n in (separado(b.perfil),) for metros, peso in ([(c.comprimento / 1000, c.peso_do_perfil) for c in x.cortadas.get(b.id, ())]
+                                                                or [(x.comprimento_da(b), x.peso_da(b))]) for _k in range(n))
                 pontas = np.array([p for b in barras for p in (b.inicio, b.fim)], float)
                 vao = 1000 * max(float(np.hypot(*np.ptp(pontas[:, :2], axis=0))), float(np.ptp(pontas[:, 2])))
-                saida.append(self.nova(x.onde, alto, marca=m.marca, funcao=x.tipo, nome=x.nome, perfil=", ".join(dict.fromkeys(b.perfil for b in barras)),
+                saida.append(self.nova(x.onde, alto, marca=m.marca, funcao=x.tipo, nome=x.nome, perfil=", ".join(dict.fromkeys(escrito(b.perfil) for b in barras)),
                                        aco=", ".join(dict.fromkeys(p.aco for p in perfis)), comprimento=vao, peso=x.peso, centro=_m(c),
                                        ids=tuple(b.id for b in barras) + tuple(q.dono for q in x.chapas if q.dono), perfis=perfis,
                                        chapas=tuple(q.chapa for q in x.chapas), de_eixo=any(b.id not in x.cortadas for b in barras)))
@@ -172,17 +187,18 @@ class _Leitor:
             funcao = (x.funcao or "Barra") if x.elemento == fb.BARRA else x.elemento
             a, b = x.acabado
             if isinstance(x, px.Exata):
-                c, alto = self.exata(x)
+                c, alto, caixa = self.exata(x)
                 perfis = tuple(Perfil(p.nome, p.aco, p.comprimento, p.peso, p.perimetro * p.comprimento / 1000) for _q, p in x.geometria.perfis)
                 chapas = tuple(q for _p, q in x.geometria.chapas)
                 onde = x.onde or x.elemento_id or f"{pd.AVULSA} {m.marca}"           # a do arquivo sem elemento: pela marca e pela ordem dela
             else:
-                c, alto = self.conjunto(x)
-                perfis = (Perfil(x.perfil, x.aco, x.comprimento, x.peso_do_perfil, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000),)
+                c, alto, caixa = self.conjunto(x)
+                um, n = separado(x.perfil)
+                perfis = (Perfil(um, x.aco, x.comprimento, x.peso_do_perfil / n, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000 / n),) * n
                 chapas, onde = tuple(p.chapa.forma for p in x.partes), x.onde
             ids = do_modelo[k] if k < len(do_modelo) else (x.elemento_id,)
-            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=x.perfil, aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
-                                   peso=x.peso, centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo))
+            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=escrito(x.perfil), aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
+                                   peso=x.peso, centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo, caixa=caixa))
         return saida
 
     def soltas(self) -> list[Peca]:
@@ -261,6 +277,47 @@ def pesar(escolhidas: Iterable[Peca]) -> Pesagem:
     if not xs or peso <= 0 or any(p.centro is None for p in xs):
         return Pesagem(len(xs), peso, None)
     return Pesagem(len(xs), peso, tuple(sum(p.peso * p.centro[k] for p in xs) / peso for k in range(3)))
+
+
+# --- parafusos ----------------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Parafusos:
+    """Parafusos ou chumbadores iguais, com a peça com que eles vão para a obra."""
+    item: tuple[str, str, str]                       # (ø, comprimento, aço)
+    quantidade: int
+    peca: Peca | None                                # None: os lidos de IFC, que não dizem o que prendem
+    arruelas: int = 0                                # de chapa, dos chumbadores
+
+    @property
+    def chumbador(self) -> bool:
+        return e_chumbador(self.item)
+
+
+def e_chumbador(item: tuple[str, str, str]) -> bool:
+    return "mm" in item[1]
+
+
+def parafusos(f: fb.Fabricacao, todas: Iterable[Peca]) -> list[Parafusos]:
+    """Todos os parafusos da obra, cada um no lote da última peça montada entre as que ele prende (D-3642). `todas`: as peças da obra inteira.
+    A soma por item é a de `f.parafusos`."""
+    do_id: dict[str, list[Peca]] = {}
+    for p in todas:
+        for i in p.ids:
+            do_id.setdefault(i, []).append(p)
+    saida, faltam = [], Counter(f.parafusos)
+    for x in f.fixacoes:
+        presas = [min(do_id[i], key=lambda p, q=ponto: p.longe(q)) for i, ponto in x.pecas if i in do_id]
+        saida.append(Parafusos(x.item, x.quantidade, _ultima(presas), x.quantidade if x.arruelas else 0))
+        faltam[x.item] -= x.quantidade
+    return saida + [Parafusos(item, n, None) for item, n in faltam.items() if n > 0]
+
+
+def _ultima(presas: list[Peca]) -> Peca | None:
+    """A da última fase e, na mesma fase, a do último lote, pela ordem dos nomes. A sem lote e sem fase só vale se todas são assim; no empate, o parafuso vai
+    com o que chega no pilar, não com ele."""
+    if not presas:
+        return None
+    return max([p for p in presas if p.lote or p.fase] or presas, key=lambda p: (bool(p.fase), ordem(p.fase), ordem(p.lote), p.funcao != fb.PILAR))
 
 
 # --- busca --------------------------------------------------------------------------------------------------------------

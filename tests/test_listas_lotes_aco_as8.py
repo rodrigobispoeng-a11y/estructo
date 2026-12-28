@@ -437,11 +437,16 @@ def test_planilha_da_obra_inteira(galpao, tmp_path):
 
 def test_planilha_de_parte_das_pecas(galpao, tmp_path):
     p, e, _h = galpao
-    pilares = _por(li.pecas(e, p.criterios), funcao="Pilar")
-    folhas = _ler(pl.gravar(e, fb.fabricacao(e, p.criterios), pilares, tmp_path / "a.xlsx", "Obra", "Pilares"))
-    assert "Parafusos" not in folhas and folhas["Resumo"][1][0].endswith("Pilares")
-    assert folhas["Resumo"][-1][3] == pytest.approx(sum(x.peso for x in pilares))
-    assert folhas["Chapas"][-1][1] == 6                                     # as seis bases, sem as arruelas
+    f = fb.fabricacao(e, p.criterios)
+    todas = li.pecas(e, p.criterios, f)
+    pilares = _por(todas, funcao="Pilar")
+    folhas = _ler(pl.gravar(e, f, pilares, tmp_path / "a.xlsx", "Obra", "Pilares", todas))
+    assert folhas["Resumo"][1][0].endswith("Pilares")
+    [arruela] = [c for c in f.quantas if c.prefixo == fb.ARRUELA]
+    # AS.8b (D-3642): os 24 chumbadores e as arruelas vão com os pilares; os parafusos das ligações, com as vigas
+    assert [(x[0], x[4]) for x in folhas["Parafusos"][4:-1]] == [("Chumbador", 24.0)]
+    assert folhas["Resumo"][-1][3] == pytest.approx(sum(x.peso for x in pilares) + 24 * arruela.peso)
+    assert folhas["Chapas"][-1][1] == 6 + 24
 
 
 def test_texto_que_parece_formula_fica_texto(galpao, tmp_path):

@@ -72,7 +72,7 @@ def test_corrente_da_folha_lida_de_volta_da_os_mesmos_numeros(folhas):
         doc = folhas[nome]
         for grupo in {o.conjunto for o in doc.objetos if o.conjunto.startswith(cm.COTA + " ")}:
             objetos = [o for o in doc.objetos if o.conjunto == grupo]
-            escritos = sorted(o.anotacao.texto for o in objetos if o.anotacao is not None and o.anotacao.texto.isdigit())
+            escritos = [x for o in objetos if o.anotacao is not None and (x := o.anotacao.texto.replace(",", ".")).replace(".", "", 1).isdigit()]   # 32,5 na viga
             c = cm.corrente_de(doc, objetos[0].id)
             medidos = sorted(cm.distancia(doc, *x.anotacao.pontos[:2], x.anotacao.orientacao) for x in cm.trechos(c.pontos, c.direcao, c.posicao, c.nivel))
             assert medidos == pytest.approx(sorted(map(float, escritos)), abs=0.51), (nome, grupo)       # a folha arredonda ao mm
@@ -269,5 +269,5 @@ def test_peca_simples_do_conjunto(galpao, folhas):
     assert "Perfil PL3" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
 
 
-def test_as_46_ferramentas_da_metalica():
-    assert sum(n.startswith(M) for n in fd.FERRAMENTAS) == 46
+def test_as_47_ferramentas_da_metalica():
+    assert sum(n.startswith(M) for n in fd.FERRAMENTAS) == 47

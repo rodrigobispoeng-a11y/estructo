@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_vistas as mv
-from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
     ESCALAS_DE_PLANTA,
     LIGACOES,
@@ -205,6 +205,12 @@ def _no_edificio(o: Base, c) -> list:
 
 
 # --- a planta -------------------------------------------------------------------------------------------------------------
+def _marca_da_arruela(o, b: Base) -> list[tuple[str, int]]:
+    """A marca na lista de chapas da arruela da base típica, pelo tamanho dela; a do modelo já vem marcada."""
+    lados = {round(max(q[0] for q in c) - min(q[0] for q in c)) for c, _a, _b, _m in b.arruelas}
+    return [(m, 1) for c, m in o.f.chapas.items() if m.startswith(fb.ARRUELA) and round(c.largura) in lados][:1]
+
+
 def _planta_da_base(f: _Folha, o: Base, simples: bool = False) -> None:
     """O bloco, o grout, a chapa, o pilar, as arruelas e os ganchos, nos eixos de `f.em`/`f.p` (mm da base)."""
     fora = [g[0] for g in o.grouts] or [c for c, _a, _b in o.chapas]
@@ -478,7 +484,7 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     m = 1000.0
 
     def corrente(valores, onde, em_pe=False, pe=None):
-        mv.corrente(f, [round(v / m, 5) for v in valores], onde, em_pe, {round(v / m, 5): pe / m for v in valores} if pe is not None else None)
+        mv.corrente(f, [round(v / m, 5) for v in valores], onde, em_pe, {round(v / m, 5): pe / m for v in valores} if pe is not None else None, por_fora=True)
     cima, esq = y1 / m, x0 / m
     passo = 7.5 * f.mm
     livre = b.nominal
@@ -492,19 +498,19 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     corrente(_unicos([*borda_x, *hx] if not livre else [chapa_x[0], *hx, chapa_x[-1]], 2.0), cima + 2 * passo)
     corrente(borda_x or [chapa_x[0], chapa_x[-1]], cima + 3 * passo)
     for v in hx:
-        f.prim(N_COTA, "Linha", [f.p((v, _mais_alto(b, v, 0))), f.p((v, (cima + 2 * passo) * m))])
+        f.chamada_da_cota(f.p((v, _mais_alto(b, v, 0))), f.p((v, (cima + 2 * passo) * m)))
     for v in borda_x:
-        f.prim(N_COTA, "Linha", [f.p((v, y1 + 1.0 * f.mm * m)), f.p((v, (cima + 3 * passo) * m))])
+        f.chamada_da_cota(f.p((v, y1)), f.p((v, (cima + 3 * passo) * m)))
     corrente(_unicos([*hy, *centros], 2.0), esq - passo, True)
     corrente(_unicos([*borda_y, *hy] if not livre else [chapa_y[0], *hy, chapa_y[-1]], 2.0), esq - 2 * passo, True)
     corrente(borda_y or [chapa_y[0], chapa_y[-1]], esq - 3 * passo, True)
     for v in hy:
-        f.prim(N_COTA, "Linha", [f.p((_mais_alto(b, v, 1), v)), f.p(((esq - 2 * passo) * m, v))])
+        f.chamada_da_cota(f.p((_mais_alto(b, v, 1), v)), f.p(((esq - 2 * passo) * m, v)))
     for v in borda_y:
-        f.prim(N_COTA, "Linha", [f.p((x0 - 1.0 * f.mm * m, v)), f.p(((esq - 3 * passo) * m, v))])
+        f.chamada_da_cota(f.p((x0, v)), f.p(((esq - 3 * passo) * m, v)))
     if not livre:                                           # do eixo do pilar às bordas do bloco
-        corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0 - 1.0 * f.mm * m)
-        corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1 + 1.0 * f.mm * m)
+        corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0)
+        corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1)
     # a chapa e o grout
     letra = _letra_da_vista(numero)
     if com_vista:
@@ -645,17 +651,17 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
 
     def corrente(valores, onde, em_pe=False, pe=None):
         o_ = Y0 if em_pe else X0
-        mv.corrente(f, [round(o_ + v / m, 6) for v in valores], onde, em_pe, {round(o_ + v / m, 6): pe for v in valores} if pe is not None else None)
+        mv.corrente(f, [round(o_ + v / m, 6) for v in valores], onde, em_pe, {round(o_ + v / m, 6): pe for v in valores} if pe is not None else None, por_fora=True)
     alto = Y0 + corte / m
     corrente(_unicos([*hy, *(v for v in cy if min((abs(v - h) for h in hy), default=1e9) > 2)], 2.0), alto + 2.0 * passo)
     corrente(_unicos([y0, *hy, y1] if not b.nominal else hy, 2.0), alto + 3.0 * passo)
     if not b.nominal:
         corrente([y0, y1], alto + 4.0 * passo)
     for v in hy:
-        f.prim(N_COTA, "Linha", [f.p((v, ponta + 1.0 * mmp)), (f.p((v, 0))[0], alto + 3.0 * passo)])
+        f.chamada_da_cota(f.p((v, ponta)), (f.p((v, 0))[0], alto + 3.0 * passo))
     for v in () if b.nominal else (y0, y1):
-        f.prim(N_COTA, "Linha", [f.p((v, 1.0 * mmp)), (f.p((v, 0))[0], alto + 4.0 * passo)])
-        f.prim(N_COTA, "Linha", [f.p((v, -b.altura - 1.0 * mmp)), (f.p((v, 0))[0], Y0 - b.altura / m - 1.3 * passo)])
+        f.chamada_da_cota(f.p((v, 0.0)), (f.p((v, 0))[0], alto + 4.0 * passo))
+        f.chamada_da_cota(f.p((v, -b.altura)), (f.p((v, 0))[0], Y0 - b.altura / m - 1.3 * passo))
     if not b.nominal:
         corrente(_unicos([y0, *cy, y1], 2.0), Y0 - b.altura / m - 1.3 * passo)
         for v in cy:
@@ -666,24 +672,21 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
     if zg > 1:
         _de_fora(f, zg, 0.0, min(esq - 1.4 * passo, X0 + (hy[0] if hy else 0.0) / m - 60.0 * f.mm), X0 + min(q[1] for g in fora for q in g[1]) / m, f"{_mm(zg)}", "GROUT")
     if not b.nominal:
-        corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq - 1.0 * f.mm)
+        corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq)
     # à direita: rosca, embutimento, total e o que falta até o fundo
     dire = max(X0 + y1 / m, X0 + (hy[-1] if hy else 0.0) / m + 50.0 * f.mm)
     fundo = _fundo(b)
     if b.chumbadores:
         corrente([fundo, 0.0, ponta], dire + 1.4 * passo, True)
-        for z, w in ((ponta, "ROSCA"), (0.0, "EMBUTIMENTO")):
+        for z, w in ((ponta, "ROSCA"), (0.0, "EMBUT.")):              # abreviado sempre: por extenso encosta no número nas escalas menores
             c = (z + (0.0 if w == "ROSCA" else fundo)) / 2
-            livre = min(-fundo / m, (ponta - fundo) / m - _largura("ROSCA", sd.TEXTO_MM) * f.mm)          # até a cota e até o nome da rosca
-            if w != "ROSCA" and _largura(w, sd.TEXTO_MM) * f.mm > livre - 2.5 * f.mm:
-                w = "EMBUT."
             f.texto(N_COTA, w, (dire + 1.4 * passo + 1.8 * f.mm, Y0 + c / m), angulo=math.pi / 2)
         corrente([-b.altura, fundo, ponta] if not b.nominal else [fundo, ponta], dire + 2.5 * passo, True)
         ultimo = max(b.chumbadores, key=lambda c: c[0][0][1])
-        f.prim(N_COTA, "Linha", [f.p((ultimo[0][0][1] + ultimo[1], ponta)), (dire + 2.5 * passo, Y0 + ponta / m)])
-        f.prim(N_COTA, "Linha", [f.p((ultimo[0][0][1] + ultimo[1], fundo)), (dire + 2.5 * passo, Y0 + fundo / m)])
+        f.chamada_da_cota(f.p((ultimo[0][0][1] + ultimo[1], ponta)), (dire + 2.5 * passo, Y0 + ponta / m))
+        f.chamada_da_cota(f.p((ultimo[0][0][1] + ultimo[1], fundo)), (dire + 2.5 * passo, Y0 + fundo / m))
         if not b.nominal:
-            f.prim(N_COTA, "Linha", [(dire + 1.0 * f.mm, Y0 - b.altura / m), (dire + 2.5 * passo, Y0 - b.altura / m)])
+            f.chamada_da_cota((X0 + y1 / m, Y0 - b.altura / m), (dire + 2.5 * passo, Y0 - b.altura / m))
     nomes = {round(p.cota, 2): p.nome.upper() for p in o.edificio.pavimentos}
     nome = nomes.get(round(b.topo / 1000, 2), "TOPO DO BLOCO")
     mv.nivel_el(f, (dire + 3.4 * passo, Y0), b.topo, nome)
@@ -702,11 +705,12 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
             mv.seta_cheia(f, N_MARCA, (q - 2.0 * f.mm, alvo_y), (q, alvo_y))
         for k, w in enumerate(textos):
             f.texto(N_MARCA, w, (toco - 7.0 * f.mm, alvo_y + ((len(textos) - 1) / 2 - k) * 1.65 * f.t), alinhar="direita")
-        ar = Counter(a[3] for a in b.arruelas if a[3]).most_common(1)
+        ar = Counter(a[3] for a in b.arruelas if a[3]).most_common(1) or _marca_da_arruela(o, b)
         if ar:
-            c = max(b.arruelas, key=lambda a: max(q[1] for q in a[0]))
-            q = f.p((max(v[1] for v in c[0]), c[2]))
-            mv.chamada(f, [o.cena.nome(ar[0][0]), "(TÍP.)"], q, (q[0] + 5.0 * f.mm, q[1] + 4.5 * f.mm), 1.0)
+            # à esquerda, como no projeto de exemplo: à direita passa a linha de chamada da rosca
+            c = min(b.arruelas, key=lambda a: min(q[1] for q in a[0]))
+            q = f.p((min(v[1] for v in c[0]), c[2]))
+            mv.chamada(f, [o.cena.nome(ar[0][0]), "(TÍP.)"], q, (q[0] - 5.0 * f.mm, q[1] + 4.5 * f.mm), -1.0)
     mv.chamada(f, ["VER INDICAÇÃO DO PILAR", "NA PLANTA DE LOCAÇÃO"], alvo, (alvo[0] + 6.0 * f.mm + max(0.0, f.p((hy[-1] if hy else 0, 0))[0] - alvo[0]), alto + 0.35 * passo), 1.0)
     if letra:
         mv.titulo(f, f"VISTA {letra}", (esq + 0.35 * (y1 - y0) / m, base_do_titulo))
@@ -729,7 +733,7 @@ def _de_fora(f: _Folha, a: float, b: float, x: float, pe: float, numero: str, no
     f.prim(N_COTA, "Linha", [(x, yb - 1.0 * f.mm), (x, alto)])
     for y in (ya, yb):
         f.prim(N_COTA, "Linha", [(x - 0.8 * f.mm, y - 0.8 * f.mm), (x + 0.8 * f.mm, y + 0.8 * f.mm)])
-    f.prim(N_COTA, "Linha", [(x - 1.2 * f.mm, ya), (pe - 1.0 * f.mm, ya)])
+    f.chamada_da_cota((pe, ya), (x - 1.2 * f.mm, ya))
     f.texto(N_COTA, numero, (x - 1.5 * f.mm, ya + 9.0 * f.mm), angulo=math.pi / 2)
     f.texto(N_COTA, nome, (x + 1.8 * f.mm, ya + 9.0 * f.mm), angulo=math.pi / 2)
 

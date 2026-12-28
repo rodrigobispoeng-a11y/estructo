@@ -22,7 +22,7 @@ DO_FURO_A_PAREDE = 3.0           # mm, do furo de respiro à parede do tubo
 
 def _pontas(obra, ident: str, onde: str) -> list[tuple]:
     """[(prisma, ponta, direção para fora, contorno da seção ali em mm)], uma ou duas por linha da peça."""
-    quais = {lm.NO_COMECO: (0,), lm.NO_FIM: (1,), lm.NAS_DUAS_PONTAS: (0, 1)}[onde]
+    quais = {lm.NO_INICIO: (0,), lm.NO_FIM: (1,), lm.NAS_DUAS_PONTAS: (0, 1)}[onde]
     linhas = [obra.pontas(ident)] if ident in obra.arcos else []
     for qs, _inicio, a in () if linhas else gl._linhas(obra, ident):  # noqa: SLF001
         ultimo = max(qs, key=lambda q, a=a: float((q.origem + q.s1 * a) @ a))

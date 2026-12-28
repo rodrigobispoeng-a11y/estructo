@@ -95,7 +95,7 @@ def test_a_mesma_ponta_nao_leva_duas_tampas():
     com = lambda onde: lp.candidatas(e, lm.TAMPA, ids, {**lm.padroes(lm.TAMPA), "ponta": onde})  # noqa: E731
     with pytest.raises((lm.LigacaoInvalida, cm.ComandoRecusado), match="já é de TP1"):
         h.executar(lm.lancar(e, com(lm.NO_FIM)))
-    h.executar(lm.lancar(e, com(lm.NO_COMECO)))
+    h.executar(lm.lancar(e, com(lm.NO_INICIO)))
     assert len(e.chapas_metalicas) == 2
 
 
@@ -228,9 +228,9 @@ def test_o_lugar_das_duas_vigas_e_o_da_tampa_na_copia():
     mesmo = lambda a, b: lgi._mesmo_lugar(None, a, b)  # noqa: E731, SLF001
     assert mesmo(duas, simples("w")) and mesmo(simples("v"), duas) and not mesmo(duas, simples("v", "q"))
     tampa = lambda onde: lm.LigacaoMetalica(tipo=lm.TAMPA, pecas=["p"], parametros={"ponta": onde})  # noqa: E731
-    assert not mesmo(tampa(lm.NO_COMECO), tampa(lm.NO_FIM)) and mesmo(tampa(lm.NAS_DUAS_PONTAS), tampa(lm.NO_FIM))
-    virada = lm.LigacaoMetalica(tipo=lm.TAMPA, pecas=["p"], parametros={"ponta": lm.NO_COMECO}, invertidas=["p"])
-    assert mesmo(virada, tampa(lm.NO_FIM)) and not mesmo(virada, tampa(lm.NO_COMECO))                # a viga espelhada passou a começar na outra ponta
+    assert not mesmo(tampa(lm.NO_INICIO), tampa(lm.NO_FIM)) and mesmo(tampa(lm.NAS_DUAS_PONTAS), tampa(lm.NO_FIM))
+    virada = lm.LigacaoMetalica(tipo=lm.TAMPA, pecas=["p"], parametros={"ponta": lm.NO_INICIO}, invertidas=["p"])
+    assert mesmo(virada, tampa(lm.NO_FIM)) and not mesmo(virada, tampa(lm.NO_INICIO))                # a viga espelhada passou a começar na outra ponta
 
 
 def test_duas_vigas_em_u_espelhadas_se_refazem_com_o_recorte_na_mesma_mesa():
@@ -356,7 +356,7 @@ def _janela(qtbot, m):
     return v, e, ids
 
 
-@pytest.mark.parametrize("z, ponta", [(0.15, lm.NO_COMECO), (1.05, lm.NO_FIM)])
+@pytest.mark.parametrize("z, ponta", [(0.15, lm.NO_INICIO), (1.05, lm.NO_FIM)])
 def test_a_tampa_vai_na_ponta_mais_perto_do_clique(qtbot, z, ponta):
     from PySide6.QtCore import QPointF
     v, e, ids = _janela(qtbot, ct.POR_ID["tampa"])

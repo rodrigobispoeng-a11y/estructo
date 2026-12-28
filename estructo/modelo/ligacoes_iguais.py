@@ -184,7 +184,7 @@ def _mesmo_lugar(edificio, a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bo
         return False
     if a.tipo == lgm.TAMPA:
         # a ponta conta do começo de antes do espelho (D-4245)
-        trocada = {lgm.NO_COMECO: lgm.NO_FIM, lgm.NO_FIM: lgm.NO_COMECO}
+        trocada = {lgm.NO_INICIO: lgm.NO_FIM, lgm.NO_FIM: lgm.NO_INICIO}
         p, q = (trocada.get(onde, onde) if x.invertidas else onde for x in (a, b) for onde in (lgm.completos(x)["ponta"],))
         return p == q or lgm.NAS_DUAS_PONTAS in (p, q)
     if len(a.pecas) == 1 and a.tipo != lgm.BASE:     # numa peça só cabem várias, em posições diferentes

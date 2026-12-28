@@ -59,6 +59,9 @@ def centro_de_gravidade(ids, chapas: dict, por: dict) -> tuple | None:
         cheio = chapas[i].cheio if i in chapas else 1.0
         for q in pa.trechos_da_chapa(chapas[i]) if i in chapas else por.get(i, ()):
             v, m = _momentos(q.secao, q.secao1, q.vazio, q.s0, q.s1)
+            for a in q.aberturas:
+                menos, seu = _momentos(a, (), (), q.s0, q.s1)
+                v, m = v - menos, m - seu
             massa += v * cheio
             momento += (v * q.origem + q.R @ m) * cheio
     return _t(momento / massa) if massa > 0 else None

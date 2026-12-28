@@ -142,7 +142,7 @@ class ModoLigar:
         todas, falta = ps.pecas(self.edificio), self._falta()
         nome = lambda i: todas[i][1].nome  # noqa: E731
         if self._no_ponto and not self.ordem:                 # MET.36b
-            texto = PEDE if self.modelo is None else f"{falta}.{PEDE.partition('.')[2]}"
+            texto = PEDE[self.tipo_da_ligacao] if self.modelo is None else f"{falta}.{PEDE[self.tipo_da_ligacao].partition('.')[2]}"
         elif falta:
             ja = f"{nome(self.ordem[0])} é a 1ª. " if len(self.ordem) == 1 else ""
             depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""

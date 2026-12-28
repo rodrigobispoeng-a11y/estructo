@@ -37,7 +37,7 @@ NIVEIS = (*(x for x in ld.NIVEIS if x[0] != ld.N_NUMERO), (N_TELA, "Tela a mais"
           (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"))
 DO_DETALHE = 20                      # 1:N dos detalhes
 TEXTO_MM, NOTA_MM, ENTRE_MM = 2.0, 3.6, 14.0
-LARGURA_DOS_DETALHES_MM = 420.0       # de cada fila deles, com a cinta
+LARGURA_DOS_DETALHES_MM = 420.0       # de cada fila deles, quando quebram
 DETALHE_MM = 4.0                     # título de detalhe de armadura
 NOMES_NO_TITULO = 3
 DEGRAU_MM = 1.6                      # entre as barras emendadas, no desenho
@@ -49,6 +49,7 @@ COTA_JUNTA = 0.10                    # m: abaixo disso, as distâncias iguais en
 VIGA_NO_DETALHE, PAINEL_NO_DETALHE = 0.16, 0.30                      # m, até a linha de interrupção
 COLUNAS = (("Pilares", "", 24.0), ("N", "tf", 13.0), ("V", "tf", 13.0), ("As", "cm²", 13.0), ("Barras", "", 22.0), ("Bainha", "mm", 15.0),
            ("Na capa", "cm", 15.0), ("Compr.", "cm", 15.0))
+DAS_VIGAS = (("Vigas", "", 24.0), *COLUNAS[1:6], ("No pedaço", "cm", 18.0), ("Pilares", "", 18.0))
 
 
 def documentos(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -> tuple[list[dd.DocumentoDesenho], list[str]]:
@@ -62,26 +63,28 @@ def documentos(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) ->
     for arm in da.do_edificio(projeto, edificio, diafragmas, ocupadas, pavimentos):
         pav = por_id[arm.pavimento_id]
         avisos += [f"{pav.nome}: {a}" for a in arm.avisos]
-        if not arm.bordas and not arm.tela and not arm.pontas and all(x.motivo for x in arm.ligacoes):
+        if not arm.bordas and not arm.tela and not arm.pontas and all(x.motivo for x in (*arm.ligacoes, *arm.vigas)):
             continue
 
         def valor(chave, pav=pav):
             return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
         escala, titulos = int(str(valor("lajes_escala_planta")).split(":")[1]), bool(valor("lajes_titulos_forma"))
-        for n in sorted({escala, *(x for x in ld.ESCALAS_PLANTA_LAJES if x > escala)}):
-            doc = documento(edificio, pav, arm, n, titulos)
+        # numa fila só, os detalhes podem passar da folha: vão para mais de uma antes de a planta diminuir
+        for n, em_filas in ((n, f) for n in sorted({escala, *(x for x in ld.ESCALAS_PLANTA_LAJES if x > escala)}) for f in dict.fromkeys((arm.cinta, True))):
+            doc = documento(edificio, pav, arm, n, titulos, em_filas)
             if ld._cabe_na_folha(doc):  # noqa: SLF001
                 break
         saida.append(doc)
     return saida, avisos
 
 
-def documento(edificio, pavimento, arm: da.ArmaduraDoPiso, escala: int, titulos: bool = True) -> dd.DocumentoDesenho:
+def documento(edificio, pavimento, arm: da.ArmaduraDoPiso, escala: int, titulos: bool = True, em_filas: bool | None = None) -> dd.DocumentoDesenho:
+    """`em_filas`: os detalhes quebram em mais de uma fila; em branco, só com a cinta."""
     d = _Desenho(edificio, pavimento, arm, escala)
     d.planta(titulos)
     x0, y0, _x1, y1 = d.f.caixa()
     y = d.quadro_e_notas(x0, y0 - 8.0 * d.mm)
-    d.detalhes(d.direita + ENTRE_MM * d.mm, y0 - 8.0 * d.mm)
+    d.detalhes(d.direita + ENTRE_MM * d.mm, y0 - 8.0 * d.mm, arm.cinta if em_filas is None else em_filas)
     nome = f"{pavimento.nome} - Armadura do diafragma"
     base = y1 + ld.ESPACO_TITULO_MM * d.mm
     objetos = d.f.objetos
@@ -93,6 +96,8 @@ def documento(edificio, pavimento, arm: da.ArmaduraDoPiso, escala: int, titulos:
                      "tela": arm.tela, "bordas": [{"necessaria": round(b.necessaria, 3), "adotada": round(b.adotada, 3)} for b in arm.bordas],
                      "ligacoes": [{"pilar": x.nome, "n": round(x.n_kn, 2), "v": round(x.v_kn, 2), "necessaria": round(x.necessaria, 3), "barras": x.n,
                                    "bitola": x.phi} for x in arm.ligacoes if not x.motivo],
+                     **({"vigas": [{"viga": x.nome, "n": round(x.n_kn, 2), "v": round(x.v_kn, 2), "necessaria": round(x.necessaria, 3), "barras": x.n, "bitola": x.phi}
+                                   for x in vigas]} if (vigas := [x for x in arm.vigas if not x.motivo]) else {}),
                      "objetos": [o.id for o in doc.objetos]}
     return doc
 
@@ -112,7 +117,7 @@ class _Desenho:
     def planta(self, titulos: bool) -> None:
         f, mm, rotulos = self.f, self.mm, []
         ld._forma(f.objetos, self.edificio, self.pav.id, mm, titulos, rotulos)  # noqa: SLF001
-        ferros = [*self._das_bordas(), *self._das_ligacoes(), *self._das_pontas()]
+        ferros = [*self._das_bordas(), *self._das_ligacoes(), *self._das_vigas(), *self._das_pontas()]
         self._tela(ferros)
         self._nomes(ferros)
         ld._deslocar_titulos_das_vigas(f.objetos, rotulos, ferros, f.escala, mm)  # noqa: SLF001
@@ -147,6 +152,24 @@ class _Desenho:
             u = ((x.b[0] - x.a[0]) / x.comprimento, (x.b[1] - x.a[1]) / x.comprimento)
             para_fora = (meio[0] - (x0 + x1) / 2, meio[1] - (y0 + y1) / 2)
             saida.append(self._ferro(x.a, x.b, x.phi, x.n, _lado(u, para_fora)))
+        return saida
+
+    def _das_vigas(self) -> list[Ferro]:
+        """PRE.23t: as barras que ligam os pedaços da laje pela viga, com o texto para dentro do piso."""
+        saida = []
+        x0, y0, x1, y1 = _caixa_da_laje(self.pav)
+        for x in self.arm.vigas:
+            if x.motivo:
+                continue
+            u = _direcao(x.a, x.b)
+            para_dentro = ((x0 + x1) / 2 - (x.a[0] + x.b[0]) / 2, (y0 + y1) / 2 - (x.a[1] + x.b[1]) / 2)
+            lado = _lado(u, para_dentro)
+            n = (-u[1], u[0])
+            sinal = 1.0 if n[0] * para_dentro[0] + n[1] * para_dentro[1] >= 0.0 else -1.0
+            for k, (s, c) in enumerate(x.pecas):
+                fora = sinal * (1 + k % 2) * DEGRAU_MM * self.mm   # ao lado das barras da ligação com o pilar e das emendadas
+                p = (x.a[0] + u[0] * s + n[0] * fora, x.a[1] + u[1] * s + n[1] * fora)
+                saida.append(self._ferro(p, (p[0] + u[0] * c, p[1] + u[1] * c), x.phi, x.n, lado))
         return saida
 
     def _das_pontas(self) -> list[Ferro]:
@@ -327,7 +350,7 @@ class _Desenho:
             if not x.motivo:
                 saida.setdefault((x.phi, x.n, x.passa, round(x.comprimento, 3), x.posicoes, x.bainha, x.esperas, self._termina(x)), []).append(x)
         # os nomes em ordem: P2, P3, P10
-        return [sorted(x, key=lambda q: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", q.nome)]) for x in saida.values()]
+        return [sorted(x, key=lambda q: _em_ordem(q.nome)) for x in saida.values()]
 
     def _termina(self, lig) -> bool:
         """PRE.23n: se o topo do pilar é o da cinta."""
@@ -349,6 +372,7 @@ class _Desenho:
         self.direita = x0
         if linhas:
             y = td.quadro_simples(self.f.objetos, "Ligação do piso com os pilares", colunas, linhas, x0, topo, self.mm) - 6.0 * self.mm
+        y = self._quadro_das_vigas(x0, y)
         for texto in self.notas():
             for linha in sd.quebrar(texto, 92):
                 td._txt(self.f.objetos, td.N_TABELA_TEXTO, linha, x0, y - TEXTO_MM * self.mm, TEXTO_MM, mm=self.mm)  # noqa: SLF001
@@ -360,6 +384,26 @@ class _Desenho:
                 pontos = [(c[2], 0.0)]
             self.direita = max([self.direita, *(p[0] for p in pontos)])
         return y
+
+    def _vigas_iguais(self) -> list[list]:
+        saida: dict = {}
+        for x in self.arm.vigas:
+            if not x.motivo:
+                saida.setdefault((x.phi, x.n, x.posicoes, x.largura, tuple(c for _s, c in x.pecas), x.nos_pedacos, x.bainha), []).append(x)
+        return [sorted(x, key=lambda q: _em_ordem(q.nome)) for x in saida.values()]
+
+    def _quadro_das_vigas(self, x0: float, topo: float) -> float:
+        """PRE.23t: a ligação das vigas entre os pedaços; devolve o fundo, com a folga."""
+        n, linhas = da.dg._n, []  # noqa: SLF001
+        for deles in self._vigas_iguais():
+            pior = max(deles, key=lambda x: x.necessaria)
+            entra = " e ".join(dict.fromkeys(n(v * 100, 0) for v in pior.nos_pedacos if v)) or "-"
+            pilares = pd.lista_de_nomes(sorted({q for x in deles for q in x.pilares}, key=_em_ordem))
+            linhas.append((", ".join(pd.lista_de_nomes([x.nome for x in deles])), n(pior.n_kn / KN_POR_TF), n(pior.v_kn / KN_POR_TF), n(pior.necessaria),
+                           f"{pior.n} ø {texto_bitola(pior.phi)}", n(pior.bainha * 1000, 0) if pior.bainha else "-", entra, ", ".join(pilares) or "-"))
+        if not linhas:
+            return topo
+        return td.quadro_simples(self.f.objetos, "Ligação das vigas com a laje, no vazio", DAS_VIGAS, linhas, x0, topo, self.mm) - 6.0 * self.mm
 
     def notas(self) -> list[str]:
         a, n = self.arm, da.dg._n  # noqa: SLF001
@@ -381,6 +425,13 @@ class _Desenho:
             notas.append(f"Ligação com o pilar: barras retas por bainhas corrugadas na fôrma dele, no meio da {'cinta' if a.cinta else 'capa'}; grautear com fck de pelo menos {n(da.FCK_GRAUTE, 0)} MPa.")
         if any(not x.motivo for x in a.ligacoes):
             notas.append("N: força do piso ao longo das barras; V: de través, por atrito na face do pilar. Valores de cálculo do pior pilar do grupo.")
+        if self._vigas_iguais():
+            onde = "cinta" if a.cinta else "capa"
+            notas.append(f"Viga que passa pelo vazio da laje: barras retas no meio da {onde}, sobre ela, de um pedaço ao outro, por bainhas nos pilares que sobem acima do piso. "
+                         "Preencher a folga entre a viga e o pilar na mesma concretagem.")
+            lt = sorted({(x.phi, x.traspasse) for x in a.vigas if len(x.pecas) > 1})
+            if lt:
+                notas.append("Emenda dessas barras: traspasse de " + " e ".join(f"{t * 100:.0f} cm no ø {texto_bitola(p)}" for p, t in lt) + ", fora dos pilares.")
         vezes = len(self.edificio.instancias_de(self.pav.id))
         if vezes > 1:
             notas.append(f"A planta se repete em {vezes} pavimentos; as quantidades são de um.")
@@ -398,15 +449,16 @@ class _Desenho:
         return notas
 
     # --- detalhes ------------------------------------------------------------------------------------------------------------
-    def detalhes(self, x: float, topo: float) -> None:
+    def detalhes(self, x: float, topo: float, em_filas: bool) -> None:
         desenhos = [(self._corte_da_cinta if self.arm.cinta else self._corte_da_borda, b) for b in self._bordas_iguais()]
         desenhos += [(self._ponta_do_painel, b) for b in self._pontas_iguais()]
         desenhos += [(self._ligacao_do_topo if tipo[0].esperas else self._ligacao, tipo) for tipo in self.tipos()]
+        desenhos += [(self._corte_da_viga, x) for x in self._vigas_iguais()]
         inicio, mm = x, self.mm
         for k, (desenhar, deles) in enumerate(desenhos):
             antes = len(self.f.objetos)
             fim = max(desenhar(deles, x, topo), self.fim_do_titulo)
-            if self.arm.cinta and k and fim - inicio > LARGURA_DOS_DETALHES_MM * mm and x > inicio:
+            if em_filas and k and fim - inicio > LARGURA_DOS_DETALHES_MM * mm and x > inicio:
                 del self.f.objetos[antes:]                        # não cabe nesta fila: vai para a de baixo
                 x, topo = inicio, self.f.caixa()[1] - ENTRE_MM * mm
                 fim = max(desenhar(deles, x, topo), self.fim_do_titulo)
@@ -546,6 +598,33 @@ class _Desenho:
         for i, texto in enumerate(textos):
             td._txt(f.objetos, sd.N_COTA, texto, (x + x1 + fora * k) / 2, yt - i * NOTA_MM * mm, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
         return x1 + fora * k
+
+    def _corte_da_viga(self, vigas, x: float, topo: float) -> float:
+        """PRE.23t: a viga cortada no vazio, com o concreto do local sobre ela e as barras."""
+        f, k, mm, t, v, alto = self.f, self.k, self.mm, self.f.t, vigas[0], self.arm.capa
+        numeros = sorted({self.marca(v.phi, c) for _s, c in v.pecas})
+        y = self._titulo_da_ligacao("VIGA " + ", ".join(f"N{i}" for i in numeros), vigas, x, topo)
+        x1 = x + v.largura * k
+        fundo = self._viga_e_cinta(x, x1, (x, x1), y)
+        f.prim(sd.N_SECAO, "Linha", [(x1, y), (x1, y - alto * k)])
+        centros = [(x + p * k, y - alto / 2 * k) for p in v.posicoes]
+        for c in centros:
+            self._barra_cortada(c, v.phi)
+        juntas = min(v.posicoes[0], v.largura - v.posicoes[-1], *(q - p for p, q in zip(v.posicoes, v.posicoes[1:]))) < COTA_JUNTA
+        niveis = [x, x1] if juntas else [x, *(c[0] for c in centros), x1]
+        for p, q in zip(niveis, niveis[1:]):
+            self._cota((p, y), (q, y), (0.0, 1.0), 2.5 * t, (q - p) / k)
+        self._cota((x1, y - alto * k), (x1, y), (1.0, 0.0), 2.5 * t, alto)
+        td._txt(f.objetos, sd.N_COTA, "Viga", (x + x1) / 2, fundo + (VIGA_NO_DETALHE * k - TEXTO_MM * mm) / 2, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
+        textos = [f"{v.n} ø {texto_bitola(v.phi)} no meio da {'cinta' if self.arm.cinta else 'capa'}"]
+        if juntas:                                                # estreitas demais para uma cota cada
+            cm = [sd.texto_cm(p).replace(".", ",") for p in v.posicoes]
+            textos.append(f"a {', '.join(cm[:-1])} e {cm[-1]} cm da face")
+        if v.bainha:
+            textos.append(f"bainhas ø{v.bainha * 1000:.0f} grauteadas nos pilares")
+        for i, texto in enumerate(textos):
+            td._txt(f.objetos, sd.N_COTA, texto, x, fundo - 6.0 * mm - i * NOTA_MM * mm, TEXTO_MM, mm=mm)  # noqa: SLF001
+        return x1 + 6.0 * t
 
     def _titulo_da_ligacao(self, nome: str, tipo, x: float, topo: float) -> float:
         nomes = ", ".join(pd.lista_de_nomes([q.nome for q in tipo]))
@@ -701,6 +780,10 @@ class _Desenho:
         def q(s, t):
             return a[0] + u[0] * s - u[1] * t, a[1] + u[1] * s + u[0] * t
         self.f.prim(sd.N_COTA, "Polilinha", [a, q(n / 2 - z, 0.0), q(n / 2 - z / 2, z), q(n / 2 + z / 2, -z), q(n / 2 + z, 0.0), b])
+
+
+def _em_ordem(nome: str) -> list:
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", nome)]
 
 
 def _direcao(a, b) -> tuple:

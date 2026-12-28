@@ -9,7 +9,7 @@ Uma armadura por planta, com o maior de todas as repetições dela e de todas as
   na capa, para os lados em que há laje: As = √(N² + V²)/(µ·fyd) na junta do topo e, na face do pilar, a conta de cima;
 - junta: tela soldada a mais, só nas faixas em que a junta passa da dispensa.
 
-A laje sem capa leva esse aço na cinta sobre as vigas: `diafragma_cinta` (PRE.23n, D-4210).
+A viga que liga os pedaços da laje: `diafragma_viga` (PRE.23t, D-4211). A laje sem capa leva esse aço na cinta sobre as vigas: `diafragma_cinta` (PRE.23n, D-4210).
 
 Ancoragem e traspasse: NBR 6118:2023, 9.4.2 e 9.5.2, em boa aderência (a capa é concretada de uma vez e tem poucos cm).
 
@@ -173,6 +173,7 @@ class ArmaduraDoPiso:
     avisos: tuple = ()
     cinta: bool = False              # PRE.23n: laje sem capa, com o aço na cinta sobre as vigas
     pontas: tuple = ()               # `BarraDaPonta`
+    vigas: tuple = ()                # PRE.23t: `diafragma_viga.LigacaoDaViga`
 
 
 def _area(phi: float) -> float:
@@ -218,12 +219,11 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
         mais, falta = _bordas(este, pilares, deles)
         bordas += mais
         faltas += [f"pedaço {k}, {x}" if k else x for x in falta]
+    vigas, ocupadas = _das_vigas(projeto, edificio, pav, piso, capa, valem, bordas, pilares, ocupadas)
+    for _k, este, deles in partes:
         ligacoes += [_ligacao(projeto, edificio, pav, q, este, min(c for _p, c in este.capas), deles, ocupadas.get(q.id, ())) for q in edificio.pilares
                      if any(i == q.id for d in deles for i, _f in d.por_pilar)]
-    pior = max(valem, key=lambda d: d.viga_kn)
-    if pior.viga:
-        avisos.append(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(pior.viga_kn / dg.KN_POR_TF)} tf no plano ({pior.viga}): a ligação delas com os "
-                      "pilares não está neste desenho")
+    avisos += _vigas_sem_ligacao(vigas)
     sem_capa = [v.nome for v in pav.vigas if float(getattr(v, "capa_h", 0.0) or 0.0) <= 0.0]
     if sem_capa:
         avisos.append(f"{', '.join(sem_capa)}: viga sem capa no modelo. As barras passam por cima dela: preveja a capa sobre a viga")
@@ -242,7 +242,26 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
         onde = tuple(p for _k, este, deles in partes for p in _onde_a_tela(este, deles))
         if not tela:
             avisos.append(f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa")  # noqa: SLF001
-    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)))
+    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)), vigas=tuple(vigas))
+
+
+def _das_vigas(projeto, edificio, pav, piso, altura: float, lista, bordas, pilares: dict, ocupadas: dict, cinta: bool = False) -> tuple[list, dict]:
+    """PRE.23t: (as ligações das vigas entre os pedaços, `ocupadas` com as bainhas delas)."""
+    from estructo.lajes import diafragma_viga as dv
+    vigas = dv.do_piso(projeto, edificio, pav, piso, altura, lista, bordas, pilares, ocupadas, cinta)
+    com = {k: list(v) for k, v in ocupadas.items()}
+    for b in (b for x in vigas for b in x.bainhas):
+        com.setdefault(b.pilar_id, []).append(b)
+    return vigas, com
+
+
+def _vigas_sem_ligacao(vigas) -> list[str]:
+    porque: dict[str, list] = {}
+    for x in vigas:
+        if x.motivo:
+            porque.setdefault(x.motivo, []).append(x)
+    return [f"as vigas que ligam a laje ao resto do piso levam até {dg._n(max(x.maior for x in deles) / dg.KN_POR_TF)} tf no plano "  # noqa: SLF001
+            f"({', '.join(dict.fromkeys(x.nome for x in deles))}): ligação delas não detalhada, {motivo}" for motivo, deles in porque.items()]
 
 
 # --- borda ---------------------------------------------------------------------------------------------------------------
@@ -684,7 +703,6 @@ def bainhas(lista) -> dict[str, list]:
     """{id do pilar: [BainhaDaCapa]} das ligações."""
     saida: dict[str, list] = {}
     for x in lista:
-        for lig in x.ligacoes:
-            if lig.bainhas:
-                saida.setdefault(lig.pilar_id, []).extend(lig.bainhas)
+        for b in (b for lig in (*x.ligacoes, *x.vigas) for b in lig.bainhas):
+            saida.setdefault(b.pilar_id, []).append(b)
     return saida

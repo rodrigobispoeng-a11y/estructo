@@ -39,10 +39,10 @@ def _atualizar(e, tmp_path, a):
     return r, _executar(e, r.diferenca())
 
 
-def _viga(z=3000.0, secao=U150, contorno=None):
+def _viga(z=3000.0, secao=U150, contorno=None, vao=6000.0):
     a = _Advance()
-    _pilares(a, (0.0, 0.0), (6000.0, 0.0))
-    _peca(a, secao, contorno or _u(), (110.0, 0.0, z), (5890.0, 0.0, z), Y)
+    _pilares(a, (0.0, 0.0), (vao, 0.0))
+    _peca(a, secao, contorno or _u(), (110.0, 0.0, z), (vao - 110.0, 0.0, z), Y)
     return a
 
 
@@ -121,19 +121,24 @@ def test_as_reacoes_no_edificio_girado_sao_as_de_antes(tmp_path):
     assert [q for _x, q in cargas] == pytest.approx([10 / 6, 50 / 6], rel=5e-3)
 
 
-def test_a_curva_girada_guarda_a_carga_no_trecho_dela(tmp_path):
+@pytest.mark.parametrize("apagado", [None, 0, 8, -1])
+def test_a_curva_girada_guarda_a_carga_no_trecho_dela(tmp_path, apagado):
     def arco(z=0.0):
         a = _Advance()
         _curva(a, 10000.0 + z, math.radians(60), 110.0)
         return a
     e, _avisos = _ler(arco(), tmp_path)
-    b = min(e.barras_metalicas, key=lambda b: b.inicio[1] + b.fim[1])   # o trecho junto do pilar em (10; 0)
+    barras = sorted(e.barras_metalicas, key=lambda b: b.inicio[1] + b.fim[1])
+    b = barras[2]                                                        # um trecho perto do pilar em (10; 0)
+    if apagado is not None:
+        e.barras_metalicas.remove(barras[apagado])
+    n = len(e.barras_metalicas)
     b.cargas_3d = [c3.CargaNaBarra(c3.CONCENTRADA, 10.0, inicio=0.2)]
     onde, ident = _no_ponto(b, 0.2), b.id
     e = _girado(e, math.pi)
     e._giro = math.pi
     r, e = _atualizar(e, tmp_path, arco())
-    assert not r.refazem
+    assert not r.refazem and len(e.barras_metalicas) == n
     b, = (b for b in e.barras_metalicas if b.cargas_3d)
     assert b.id == ident and np.allclose(_no_ponto(b, b.cargas_3d[0].inicio), _roda(onde, math.pi), atol=3e-3)
 
@@ -159,8 +164,8 @@ def test_o_perfil_que_vira_cantoneira_desigual_leva_as_cargas_para_a_outra_ponta
     """A cantoneira de abas desiguais só cabe num dos sentidos: quando é o contrário do da barra, quem troca de ponta são as cargas."""
     e, _avisos = _ler(_viga(), tmp_path)
     b, = e.barras_metalicas
-    b.cargas_3d, b.articulada_inicio = _cargas()[:2], True
-    esperadas, rotula = [(_roda(p, giro), v) for p, v in _forcas(b)], _roda(b.inicio, giro)
+    b.cargas_3d, b.articulada_inicio = _cargas(), True
+    esperadas, rotula = [(_roda(p, giro), _roda(v, giro)) for p, v in _forcas(b)], _roda(b.inicio, giro)
     if giro:
         e = _girado(e, giro)
         e._giro = giro
@@ -171,6 +176,36 @@ def test_o_perfil_que_vira_cantoneira_desigual_leva_as_cargas_para_a_outra_ponta
     _no_lugar_da_peca(e, b)
     assert _iguais(sorted(esperadas, key=lambda t: [round(float(x), 2) for x in (*t[1], *t[0])]), _forcas(b))
     assert np.allclose((b.inicio if b.articulada_inicio else b.fim)[:2], rotula[:2], atol=2e-3) and b.articulada_inicio != b.articulada_fim
+
+
+@pytest.mark.parametrize("vira_x", [1, -1])
+@pytest.mark.parametrize("vao", [5000.0, 7000.0])
+def test_a_cantoneira_que_troca_de_ponta_e_de_comprimento_fica_com_a_carga(tmp_path, vira_x, vao):
+    """10 kN a 0,5 m do pilar que ficou no lugar: a alavanca dá 10 · (L − 0,5) / L nele, e a soma é 10 kN."""
+    e, _avisos = _ler(_viga(), tmp_path)
+    b, = e.barras_metalicas
+    b.cargas_3d, b.articulada_inicio, b.articulada_fim = [c3.CargaNaBarra(c3.CONCENTRADA, 10.0, inicio=0.5, natureza="Variável")], True, True
+    _r, e = _atualizar(e, tmp_path, _viga(secao=L75, contorno=[(vira_x * x, z) for x, z in CONTORNO][::vira_x], vao=vao))
+    s, r = _resolver(e, "Variável")
+    xs, L = {n.id: n.x for n in s.nos}, vao / 1000
+    assert sorted((round(xs[i], 2), round(q[2], 1)) for i, q in r.reacoes.items() if abs(q[2]) > 1e-6) == [(0.0, round(10 * (L - 0.5) / L, 1)), (L, round(5 / L, 1))]
+
+
+@pytest.mark.parametrize("vira_x", [1, -1])
+@pytest.mark.parametrize("vira_z", [1, -1])
+@pytest.mark.parametrize("giro", [0.0, math.pi])
+def test_a_cantoneira_desigual_que_vira_u_guarda_o_sentido_das_cargas(tmp_path, vira_x, vira_z, giro):
+    e, _avisos = _ler(_viga(secao=L75, contorno=[(vira_x * x, vira_z * z) for x, z in CONTORNO][::vira_x * vira_z]), tmp_path)
+    b, = e.barras_metalicas
+    b.cargas_3d = [*_cargas(), c3.CargaNaBarra(c3.CONCENTRADA, 1.0, inicio=2.5, direcao=c3.NA_ALTURA)]
+    esperadas = [(_roda(p, giro), _roda(v, giro)) for p, v in _forcas(b)]
+    if giro:
+        e = _girado(e, giro)
+        e._giro = giro
+    _r, e = _atualizar(e, tmp_path, _viga())
+    b, = e.barras_metalicas
+    assert b.perfil.startswith("U 150")
+    assert _iguais(sorted(esperadas, key=lambda t: [round(float(x), 2) for x in (*t[1], *t[0])]), _forcas(b))
 
 
 @pytest.mark.parametrize("perfil", ["W 200 × 15,0", "U 150 × 50 × 2,65", 'L 2" × 1/4"', "variavel"])

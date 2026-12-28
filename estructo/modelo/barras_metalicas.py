@@ -466,7 +466,7 @@ def inverter(b: BarraMetalica) -> None:
 
 def da_outra_ponta(b: BarraMetalica) -> BarraMetalica:
     """AS.2q: a mesma barra, com o perfil no mesmo lugar, lançada a partir da outra ponta. Só não existe na seção sem espelho (`tem_espelho`)."""
-    from estructo.modelo.cargas_3d import medidas_da_outra_ponta
+    from estructo.modelo.cargas_3d import nos_eixos_novos
     from estructo.modelo.perfis_metalicos import invertido
     n, giro = b.comprimento, giro_do_espelho(b.perfil)
     lados = {} if de_prumo(b) else {ESQUERDA: DIREITA, DIREITA: ESQUERDA}            # na de prumo o quadro da posição não muda com o sentido
@@ -475,7 +475,7 @@ def da_outra_ponta(b: BarraMetalica) -> BarraMetalica:
                     transpasses=tuple(sorted((round(n - s, 6), depois, antes) for s, antes, depois in b.transpasses)),
                     pos_plano=lados.get(b.pos_plano, b.pos_plano), desloc_lateral=(-b.desloc_lateral if lados else b.desloc_lateral) + 0.0,
                     ponta_inicio=b.ponta_fim, ponta_fim=b.ponta_inicio, curva_para=lados.get(b.curva_para, b.curva_para))
-    outra.cargas_3d = medidas_da_outra_ponta(b.cargas_3d, *(eixos_locais(x.inicio, x.fim, x.angulo) for x in (b, outra)), n)
+    outra.cargas_3d = nos_eixos_novos(b.cargas_3d, *(eixos_locais(x.inicio, x.fim, x.angulo) for x in (b, outra)), n)
     return outra
 
 

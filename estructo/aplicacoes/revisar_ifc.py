@@ -547,8 +547,12 @@ def _troca_de_ponta(r: Revisao, era: bm.BarraMetalica, nova: bm.BarraMetalica) -
     return era.id in r.refazem and _ao_contrario(nova, era.inicio, era.fim)
 
 
-def _na_outra_ponta(cargas: list, era: bm.BarraMetalica, nova: bm.BarraMetalica) -> list:
-    return c3.medidas_da_outra_ponta(cargas, *(bm.eixos_locais(b.inicio, b.fim, b.angulo) for b in (era, nova)), era.comprimento)
+def _nos_eixos_da_nova(r: Revisao, cargas: list, era: bm.BarraMetalica, nova: bm.BarraMetalica) -> list:
+    """As cargas do usuário na barra que troca de ponta, com a distância à ponta de onde se mediam, ou de perfil, que pode deixar a seção virada de 180°."""
+    troca = _troca_de_ponta(r, era, nova)
+    if not troca and (era.id not in r.refazem or era.id in r.acertam or era.perfil == nova.perfil):
+        return cargas
+    return c3.nos_eixos_novos(cargas, *(bm.eixos_locais(b.inicio, b.fim, b.angulo) for b in (era, nova)), nova.comprimento if troca else None)
 
 
 def _apoios(r: Revisao, dos_pilares: dict) -> None:
@@ -640,10 +644,9 @@ def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
 def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:
     """As cargas da barra que continua, com o peso das chapas do arquivo novo no lugar do anterior; None quando ficam como estão."""
     lidas, novas, troca = (r.antes.peso_das_chapas or {}).get(era.id, []), r.depois.peso_das_chapas.get(era.id, []), _troca_de_ponta(r, era, nova)
-    if era.id in r.depois.peso_do_usuario or pc.iguais(pc.da_outra_ponta(lidas, era.comprimento) if troca else lidas, novas):
+    if era.id in r.depois.peso_do_usuario or pc.iguais(pc.da_outra_ponta(lidas, nova.comprimento) if troca else lidas, novas):
         return None
-    dele = pc.sem_as_do_arquivo(era.cargas_3d, lidas)
-    return [*(_na_outra_ponta(dele, era, nova) if troca else dele), *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
+    return [*_nos_eixos_da_nova(r, pc.sem_as_do_arquivo(era.cargas_3d, lidas), era, nova), *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
 
 
 def _avisar_do_peso(r: Revisao, aqui: dict) -> None:
@@ -682,10 +685,12 @@ def _trocas(edificio, novo, antes: pd.DetalhamentoMetalico, velhas: _Lugares, no
 
 def _curva_ao_contrario(novas: list, velhas: list) -> bool:
     """AS.2q: os trechos da peça curva vêm no arquivo novo a partir da outra ponta dela."""
-    if None in velhas or not hasattr(novas[0], "inicio"):
+    if not hasattr(novas[0], "inicio"):
         return False
-    (a, b), (p, q) = (([(i + f) / 2 for i, f in zip(x.inicio, x.fim)] for x in (y[0], y[-1])) for y in (novas, velhas))
-    return math.dist(a, q) + math.dist(b, p) < math.dist(a, p) + math.dist(b, q)
+
+    def longe(novas) -> float:                           # o trecho apagado no programa não conta
+        return sum(math.dist(*([(i + f) / 2 for i, f in zip(x.inicio, x.fim)] for x in par)) for par in zip(novas, velhas) if par[1] is not None)
+    return longe(novas[::-1]) < longe(novas) - 1e-6
 
 
 def _no_lugar_delas(novas: list, velhas: tuple[str, ...], antes: pd.DetalhamentoMetalico, andou: np.ndarray) -> dict[str, str]:
@@ -772,10 +777,8 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
             era = daqui[novo.id]
             cargas = _cargas_com_o_peso(r, era, novo)
             if _troca_de_ponta(r, era, novo):
-                cargas = _na_outra_ponta(era.cargas_3d, era, novo) if cargas is None else cargas
                 era.articulada_inicio, era.articulada_fim = era.articulada_fim, era.articulada_inicio
-            if cargas is not None:
-                era.cargas_3d = cargas
+            era.cargas_3d = _nos_eixos_da_nova(r, era.cargas_3d, era, novo) if cargas is None else cargas
         if novo.id not in r.continuam:
             copia.barras_metalicas.append(replace(novo, nome=next(livres)))
         elif novo.id in aqui and novo.id in r.refazem:

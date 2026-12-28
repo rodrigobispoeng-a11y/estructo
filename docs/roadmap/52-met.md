@@ -399,7 +399,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   helicoidal com figura, código, procura, favoritas, padrões do usuário e a instrução de cada clique; a em L e a em U entram depois do ok da AS.11a. Pronto com ok visual
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
-- [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
+- [x] AS.11b2 [validação] A escada em L (1005) e a em U (1006) na biblioteca por categoria, com figura e instrução de cada clique; na planta, a altura aparece no painel
+  de todas as escadas. Pronto com ok visual
 - [x] AS.11j Escada de três lances: aviso quando o terceiro lance ou o segundo patamar cruza a menos de 2,10 m sobre o primeiro (D-4349)
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
 - [ ] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (limite da D-4446)

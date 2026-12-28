@@ -29,7 +29,7 @@ def do_pilar(edificio, r, prismas) -> gl.Base:
             continue
         d = fb.PARAFUSOS[g.diametro][0]
         topo = max(c.ponto(*p, z)[2] for z in c.faixa for p in c.contorno)
-        return gl.Base(topo, tuple(tuple(c.ponto(*p)[:2]) for p in c.contorno), tuple(tuple(p[:2]) for p in g.lugares), d, _acima_da_chapa(d), c.id)
+        return gl.Base(topo, tuple(tuple(c.ponto(*p)[:2]) for p in c.contorno), tuple(tuple(p[:2]) for p in g.lugares), d, acima_da_chapa(d), c.id)
     parte = fb.base_tipica(r, q.nome)
     d = fb.PARAFUSOS[r.chumbador][0]
     us, vs = [p[0] for p in q.secao], [p[1] for p in q.secao]
@@ -39,10 +39,10 @@ def do_pilar(edificio, r, prismas) -> gl.Base:
         return tuple((o + u / 1000 * q.R[:, 1] + v / 1000 * q.R[:, 2])[:2])
     _s0, t, u0, u1, v0, v1 = parte.caixa
     return gl.Base(float(q.origem[2]) + q.s0 + (r.grout + t) / 1000, tuple(no_plano(*p) for p in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))),
-                   tuple(no_plano(f.u, f.v) for f in parte.furos), d, _acima_da_chapa(d))
+                   tuple(no_plano(f.u, f.v) for f in parte.furos), d, acima_da_chapa(d))
 
 
-def _acima_da_chapa(d: float) -> float:
+def acima_da_chapa(d: float) -> float:
     return ARRUELA + 3 * d + 20.0                            # porca, contraporca e folga (`Regras.rosca_do_chumbador`), com o arredondamento
 
 

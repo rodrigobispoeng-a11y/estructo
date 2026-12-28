@@ -41,6 +41,23 @@ def degrau_dobrado(largura: float, t: float, frente: float, espelho: float, aco:
                   Passo("Ixy", ixy * 1e8, "cm⁴"), Passo("W equivalente", w * 1e6, "cm³")]
 
 
+def bandeja(largura: float, t: float, concreto: float, aco: Aco) -> tuple[float, float, list[Passo]]:
+    """(I em m⁴, W em m³) da bandeja, um U com as abas para cima, sem contar com o concreto, em m. A carga comprime as abas, que entram com a largura efetiva de aba livre
+    (NBR 8800:2024, 5.3.4.2), e a força no corrimão pode comprimir o piso, com a de parede apoiada nas duas bordas: vale o menor W; o I da flecha é o da carga."""
+    raiz, livre = math.sqrt(E / aco.fy), largura - 2 * t
+    aba = t + ba.Elemento("aba", concreto, t, 1, 0.45 * raiz, *ba._AL).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
+    efetivo = ba.Elemento("piso", livre, t, 1, 1.49 * raiz, *ba._AA).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
+
+    def secao(b: float, h: float) -> tuple[float, float]:
+        piso, abas = b * t, 2 * t * (h - t)
+        y = (piso * t / 2 + abas * (t + h) / 2) / (piso + abas)                   # da face de baixo
+        i = b * t ** 3 / 12 + piso * (y - t / 2) ** 2 + 2 * t * (h - t) ** 3 / 12 + abas * ((t + h) / 2 - y) ** 2
+        return i, i / max(y, h - y)
+    (i, com_a_carga), (_i, ao_contrario) = secao(largura, aba), secao(efetivo + 2 * t, t + concreto)
+    w = min(com_a_carga, ao_contrario)
+    return i, w, [Passo("aba efetiva", 1000 * aba, "mm", "5.3.4.2"), Passo("bef do piso", 1000 * efetivo, "mm", "5.3.4.2"), Passo("I", i * 1e8, "cm⁴"), Passo("W", w * 1e6, "cm³")]
+
+
 # ------------------------------------------------------------------------------------------------ madeira
 # fc0,k e fv0,k em MPa e Ec0,med em MPa das folhosas (NBR 7190-1:2022, classes de resistência de florestas nativas)
 CLASSES = {"D20": (20.0, 4.0, 10000.0), "D30": (30.0, 5.0, 12000.0), "D40": (40.0, 6.0, 14500.0), "D50": (50.0, 7.0, 16500.0), "D60": (60.0, 8.0, 19500.0)}
@@ -95,9 +112,10 @@ def inercia_da_prancha(largura: float, t: float) -> float:
     return largura * t ** 3 / 12
 
 
-def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, proprio: float, fixa: float, q: float, p: float, gamas: dict) -> list[Conferencia]:
+def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, proprio: float, fixa: float, q: float, p: float, gamas: dict, balanco: bool = False) -> list[Conferencia]:
     """Um degrau de prancha maciça em mm, com o vão em mm, `proprio`, `fixa` e `q` em kN/m e a força concentrada `p`, em kN, no meio do vão. A força fica na borda da
-    frente: a prancha se torce, presa ao giro nas pontas pelas cantoneiras, e a flexão dela conta com metade da largura (D-4345)."""
+    frente: a prancha se torce, presa ao giro nas pontas pelas cantoneiras, e a flexão dela conta com metade da largura (D-4345). `balanco`: a força vem da ponta e chega
+    inteira ao apoio."""
     b = largura / 2 if p else largura
     vm = vao / 1000
     fixo = gamas["gama_peso_proprio"] * proprio + gamas["gama_permanente"] * fixa
@@ -112,7 +130,7 @@ def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, propri
                                                                                   Passo("γw", GAMA_WC))) for s, f in ((sigma, fmd), (so_ela, m.fmd("permanente")))), key=lambda c: c.aproveitamento)]
     # a força a 2t do apoio: mais perto, ela desce direto na cantoneira; o apoio leva dela a mesma parte da cortante e da torção; τ = T/(α·b·t²) (Timoshenko)
     v = fixo * vm / 2 + gamas["gama_variavel"] * (q * vm / 2 + p)
-    na_ponta_ = gamas["gama_variavel"] * p * (1 - 2 * t / vao)
+    na_ponta_ = gamas["gama_variavel"] * p * (1.0 if balanco else 1 - 2 * t / vao)
     cortante = 1500 * (v - gamas["gama_variavel"] * p + na_ponta_) / (largura * t)
     torcao = 1000 * na_ponta_ * largura / 2 / (alfa_da_torcao(largura / t) * largura * t ** 2)
     saida.append(Conferencia("Cisalhamento da prancha", "NBR 7190-1, 6.4", cortante + torcao, m.fvd, "MPa", passos=(*comuns, Passo("τ da força cortante", cortante, "MPa"), Passo("τ da torção", torcao, "MPa"),

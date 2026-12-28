@@ -83,7 +83,7 @@ gravidade do sólido, porque o repouso da seção nessa peça não está documen
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
-### De volta (TK.4c e TK.4d)
+### De volta (TK.4c a TK.4f)
 
 `ler` devolve cada `SingleRebar` e `RebarGroup` com o eixo de cada barra (`GetRebarGeometries`), a peça, a posição, o aço e a bitola. Malhas e conjuntos
 de barras do Tekla não são lidos. `ESTRUCTO_GEO` de cada armadura guarda como ela foi enviada: grupos da peça, posição, aço, bitola, quantidade, centro e
@@ -94,7 +94,12 @@ comprimento médios. Sem mudança nesses valores, nada precisa ser comparado.
 
 - Forma e comprimento: `estructo/desenho/forma_no_desenho.py` acha o giro que leva a barra do 3D ao ferro desenhado e leva a mudança com ele (D-3651).
 - Faixas: as barras lidas são repartidas pelas faixas do detalhe (D-3652). Na junção de duas faixas o 3D tem duas barras no mesmo lugar, como o detalhe conta.
-- As sem `ESTRUCTO_ID` são feitas no Tekla: `estructo/tekla/armaduras_novas.py` as põe como posições novas e guarda os GUIDs delas (D-3653).
+- As sem `ESTRUCTO_ID` são feitas no Tekla: `estructo/tekla/armaduras_novas.py` as põe como posições novas e guarda os GUIDs delas (D-3653). Na laje, `estructo/aplicacoes/ferro_na_laje.py` as
+  desenha no lugar delas na planta (D-3656).
+- Só parte das barras: `estructo/tekla/partes.py` separa as que mudaram numa posição nova (D-3654). Ela guarda em `"de"` o número antigo, que as barras têm no
+  Tekla até o envio seguinte.
+- Barras do cálculo nas plantas de laje: `estructo/tekla/barras_da_laje.py` diz de que barra daqui é cada lida, pelo lugar, e `estructo/tekla/faixas_da_laje.py` refaz as
+  faixas que mudaram (D-3657). O registro guarda, por ferro, os eixos, a bitola de antes (`era`) e a laje, para o 3D não mexer nas outras camadas nem na laje vizinha.
 
 ## Roteiros que mudam o modelo
 
@@ -144,6 +149,11 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
 
 ## Conferência
+
+TK.4f: `tools/bench/tekla_faixas_da_laje.py`, ainda não rodado no Tekla.
+
+TK.4e (27/12/2026): `tools/bench/tekla_armaduras_parte.py`, uma rodada sem salvar. Tudo veio certo: parte das barras da sapata e do pilar, limites das faixas da viga e
+armadura nova na laje. A primeira leitura trouxe também uma viga que não era do teste, provavelmente a viga solta do modelo; não foi confirmado.
 
 TK.4d (27/12/2026): `tools/bench/tekla_armaduras_forma.py`, uma rodada sem salvar. As 470 barras de dois detalhes e as 40 da viga, com três faixas e duas barras
 repetidas nas junções (espaço 0), foram lidas como enviadas. As abas da S3 N1 vieram (C 702 → 722), a armadura feita lá virou a S3 N3, e o reenvio não a repetiu. Os

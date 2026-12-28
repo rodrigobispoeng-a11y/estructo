@@ -23,6 +23,7 @@ from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
 SELECIONAR, BARRA, PLANO_2, PLANO_3 = "selecionar", "barra", "plano2", "plano3"
+TIRANTE = "tirante"                      # MET.39: lança como a `BARRA`, já com o perfil, a função e os extremos do tirante
 LIGACAO = "ligacao"                                            # MET.28: escolhe as peças que a ligação une
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
@@ -189,6 +190,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
     cursorMudou = Signal(str)
+    marcadosMudaram = Signal()                   # AS.11b: mais um ponto na ferramenta, ou nenhum
     pontaMovida = Signal(str, int, object, object)         # IU.TM3: id, ponta, de onde e para onde
     alcaPega, alcaSolta = Signal(), Signal()
 
@@ -246,6 +248,8 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
             self.captura = self._pegou_em = None
             return True
         havia, self.marcados = bool(self.marcados), []
+        if havia:
+            self.marcadosMudaram.emit()
         self.update()
         return havia
 
@@ -381,6 +385,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
         self.marcados.append(tuple(ponto))
         if len(self.marcados) >= (self.pontos_do_grupo if self.ferramenta == PARAFUSOS else PONTOS.get(self.ferramenta, math.inf)):
             self._entregar()
+        self.marcadosMudaram.emit()
         self.update()
 
     def _ponto_na_tela(self, ponto) -> QPointF:

@@ -63,7 +63,7 @@ class Modelo:
             if "000000" not in s:
                 continue
             c = [int(s[q:q + 5]) for q in range(0, 25, 5)]
-            a = s[25:].split()
+            a = re.sub(r"(?<=\d)-", " -", s[25:]).split()                   # campo cheio cola no sinal do seguinte
             self.bids.append(c[0])
             self.ni.append(self.ix[c[1]])
             self.nj.append(self.ix[c[2]])

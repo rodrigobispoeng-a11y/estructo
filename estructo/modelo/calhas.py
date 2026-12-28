@@ -110,7 +110,7 @@ def alturas(v: dict, beiral: Beiral) -> tuple[float, float, float]:
 
 def longarina(v: dict, beiral: Beiral) -> float | None:
     """AS.9q: z da longarina em que o suporte escora, a mais alta ao alcance; None quando ele fica só na terça."""
-    if v.get("apoio", cj.SO_NA_TERCA) != cj.NA_PAREDE:
+    if v.get("apoio", cj.SO_NA_TERCA) != cj.NA_TERCA_E_NA_PAREDE:
         return None
     fundo = alturas(v, beiral)[2]
     return next((z for z, x in beiral.longarinas if fundo - ALCANCE <= z <= beiral.z_do_parafuso - MENOR_ALTURA and beiral.dentro - beiral.barra[2] - x <= MAIOR_CALCO), None)
@@ -247,7 +247,7 @@ class Calha:
             saida.append(f"Calha pequena: {num(self.vazao, 0)} L/min pedem mais que os {num(100 * self.util, 0)} cm de água que cabem nela. Aumente a seção, o caimento ou os condutores.")
         if self.no_condutor > min(self.bocal, self.tubo):
             saida.append(f"Condutor pequeno: chegam {num(self.no_condutor, 0)} L/min e ele leva {num(min(self.bocal, self.tubo), 0)}. Aumente o diâmetro ou ponha mais condutores.")
-        if self.v.get("apoio", cj.SO_NA_TERCA) == cj.NA_PAREDE and self.z_da_longarina is None:
+        if self.v.get("apoio", cj.SO_NA_TERCA) == cj.NA_TERCA_E_NA_PAREDE and self.z_da_longarina is None:
             saida.append(f"Nenhuma longarina serve de apoio à calha, e o suporte fica preso só na terça. Ela tem de correr o beiral todo, até {num(100 * ALCANCE, 0)} cm abaixo da "
                          f"calha, {num(100 * MENOR_ALTURA, 0)} cm abaixo do parafuso da terça e a {num(100 * MAIOR_CALCO, 0)} cm do suporte. No fechamento, «Longarina no alto do painel» "
                          "põe uma.")

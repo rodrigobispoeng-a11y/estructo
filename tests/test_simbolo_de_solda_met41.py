@@ -171,19 +171,28 @@ def _perto(j, x: float, y: float, escala: float = 600.0) -> None:
     q._centro, q._escala = (x, y), escala
 
 
+def _assentar(j, qtbot) -> None:
+    """A instrução e o painel mudam o tamanho do quadro em mais de uma volta da fila de eventos, e com a máquina carregada um tempo fixo acaba antes delas: o clique caía fora do
+    símbolo. Espera o tamanho ficar igual por cinco voltas."""
+    from PySide6.QtWidgets import QApplication
+    iguais, antes = 0, None
+
+    def parado() -> bool:
+        nonlocal iguais, antes
+        QApplication.sendPostedEvents()
+        agora = j.quadro.size()
+        iguais, antes = iguais + 1 if agora == antes else 0, agora
+        return iguais >= 5
+    qtbot.waitUntil(parado, timeout=10000)
+
+
 def _clicar(j, qtbot, ponto, **resto) -> None:
     from PySide6.QtCore import QPoint, Qt
-    qtbot.wait(60)                                                           # a instrução e o painel mudam o tamanho do quadro
-    onde = None
-    for _k in range(20):                                                     # na máquina lenta ele ainda muda enquanto o mouse anda: clica quando parar
-        if j.em_3d:
-            j.quadro._camera()                                               # o clique é lido no tamanho de agora, pintado ou não
-        antes, onde = onde, QPoint(*map(round, j.quadro.simbolos.projetar(ponto)))
-        if onde == antes:
-            break
-        qtbot.mouseMove(j.quadro, onde)
-        qtbot.wait(20)
-    qtbot.mouseClick(j.quadro, Qt.MouseButton.LeftButton, pos=onde, **resto)
+    qtbot.wait(60)
+    _assentar(j, qtbot)
+    x, y = j.quadro.simbolos.projetar(ponto)
+    qtbot.mouseMove(j.quadro, QPoint(round(x), round(y)))
+    qtbot.mouseClick(j.quadro, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)), **resto)
 
 
 def test_soldar_clicando_nas_pecas(obra, janela, qtbot):  # noqa: F811

@@ -7,4 +7,4 @@
 - Revisor: reprovou o perfil apagado da biblioteca (erro ao trocar de tipo), o travamento da outra viga que se perdia e a nota das duas vigas; corrigidos. 2ª rodada: aprovado.
 - Testes em `tests/test_travada_na_chapa_de_topo_met28r2.py`; capturas por `tools/bench/capturar_met28r2.py`.
 
-AGUARDA VALIDAÇÃO: ok visual da opção na calculadora.
+Ok visual do Eng. Rodrigo em 28/12/2026.

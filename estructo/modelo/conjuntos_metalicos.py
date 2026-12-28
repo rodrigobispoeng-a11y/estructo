@@ -2257,7 +2257,7 @@ def trocar_lado_do_guarda_corpo(c: ConjuntoMetalico, invertidos: list) -> None:
         v["lado"] = "À esquerda" if v.get("lado") == "À direita" else "À direita"
 
 
-def _trocar_lado_na_central(c: ConjuntoMetalico) -> None:
+def trocar_lado_na_central(c: ConjuntoMetalico) -> None:
     """AS.11i: na longarina central o lado é o de quem sobe, e troca com o reflexo. Com os dois lados, a linha A é a da esquerda: as peças trocam de chave com as da B."""
     v = c.parametros
     lado = v.get("na_central", DOIS_LADOS)
@@ -2269,16 +2269,21 @@ def _trocar_lado_na_central(c: ConjuntoMetalico) -> None:
         c.barras, c.criadas = trocadas(c.barras), trocadas(c.criadas)
 
 
+def das_centrais(objetos) -> set[str]:
+    """As barras das escadas de longarina central que estão em `objetos`."""
+    return {i for c in objetos if isinstance(c, ConjuntoMetalico) and c.tipo == ESCADA_CENTRAL for i in c.barras.values()}
+
+
 def virar_guarda_corpos(objetos) -> None:
     """D-4243: no espelho a barra guarda o sentido dela, e o lado do guarda-corpo que a segue se inverte. A viga do pavimento se espelha com os pontos
     na ordem inversa, e com ela o lado fica. `objetos`: as peças que se espelharam."""
     barras = {b.id: b for b in objetos if isinstance(b, bm.BarraMetalica)}
-    centrais = {i for c in objetos if isinstance(c, ConjuntoMetalico) and c.tipo == ESCADA_CENTRAL for i in c.barras.values()}
+    centrais = das_centrais(objetos)
     for c in objetos:
         if isinstance(c, ConjuntoMetalico) and c.tipo == GUARDA_CORPO:
             trocar_lado_do_guarda_corpo(c, [barras[i] for i in c.base if i in barras])
             if centrais.intersection(c.base):
-                _trocar_lado_na_central(c)
+                trocar_lado_na_central(c)
 
 
 def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:

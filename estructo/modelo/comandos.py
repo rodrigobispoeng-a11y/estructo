@@ -2259,7 +2259,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     lgm.virar_recortes([e.depois for e in alterados])                            # MET.34
     cjm.virar_guarda_corpos([e.depois for e in alterados])
-    alterados = _furos_espelhados(edificio, alterados)
+    alterados = _guarda_corpos_da_central(edificio, _furos_espelhados(edificio, alterados))
     donos = {e.id: e for e in alterados}
     for pav_id, c in cs.hospedados(edificio, donos):     # P.12e1c: o consolo segue o lado do pilar ou da viga
         depois = copy.deepcopy(c)
@@ -2269,6 +2269,18 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     alterados += [e for e in das_cubetas if e.id not in {x.id for x in alterados}]
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), refletir)
+
+
+def _guarda_corpos_da_central(edificio, alterados: list) -> list:
+    """AS.11i: o lado do guarda-corpo segue a escada de longarina central. Fora da seleção, as peças dele ficam onde estão, e o lado já é o da escada espelhada."""
+    centrais, ja = cjm.das_centrais([e.depois for e in alterados]), {e.id for e in alterados}
+    for c in edificio.conjuntos_metalicos if centrais else ():
+        if c.tipo == cjm.GUARDA_CORPO and c.id not in ja and centrais.intersection(c.base):
+            tipo, pav_id, _, obj = localizar(edificio, c.id)
+            depois = copy.deepcopy(obj)
+            cjm.trocar_lado_na_central(depois)
+            alterados.append(Entrada(c.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return alterados
 
 
 def _furos_espelhados(edificio, alterados: list) -> list:

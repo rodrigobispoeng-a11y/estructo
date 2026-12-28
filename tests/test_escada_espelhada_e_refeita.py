@@ -243,3 +243,26 @@ def test_na_central_espelhada_a_esquerda_continua_a_de_quem_sobe():
     assert next(x for x in lido.edificios[0].conjuntos_metalicos if x.id == g.id) == g
     c, g = _espelhar(e, EIXOS[0], False, c, g)
     assert g.parametros["na_central"] == cj.NA_ESQUERDA and c.criadas == chaves
+
+
+@pytest.mark.parametrize("lado", [cj.DOIS_LADOS, cj.NA_ESQUERDA, cj.NA_DIREITA])
+@pytest.mark.parametrize("ordem", ["escada e guarda-corpo", "guarda-corpo e escada", "só a escada"])
+def test_o_lado_segue_a_central_espelhada_em_outro_comando(ordem, lado):
+    """AS.11i: em dois comandos, em qualquer ordem, ou só a escada; ao se refazer, o guarda-corpo está no reflexo. Desfazer devolve o lado."""
+    from tests.test_guarda_corpo_na_central_as11f import _com_guarda
+    _p, e, c, g = _com_guarda(na_central=lado)
+    alvo, antes = _cantos(e, g, _reflexo(EIXOS[0])), copy.deepcopy(e.conjuntos_metalicos)
+    do_predio = [*(v.id for v in e.pavimentos[-1].vigas), *(x.id for x in e.pilares)]
+    da_escada, do_guarda = [*c.barras.values(), *do_predio], list(g.barras.values())
+    difs = []
+    for ids in {"escada e guarda-corpo": (da_escada, do_guarda), "guarda-corpo e escada": (do_guarda, da_escada), "só a escada": (da_escada,)}[ordem]:
+        difs.append(cm.espelhar(e, ids, *EIXOS[0], apagar_originais=True))
+        cm.aplicar(e, difs[-1])
+    no_espelho, refeito = _lugares(e, _uma(e, g)), copy.deepcopy(e)
+    _refazer(refeito, _uma(refeito, c))
+    _iguais(alvo, _cantos(refeito, _uma(refeito, g)))
+    if ordem != "só a escada":
+        assert _lugares(refeito, _uma(refeito, g)) == no_espelho
+    for d in reversed(difs):
+        cm.aplicar(e, d.inversa())
+    assert e.conjuntos_metalicos == antes

@@ -22,7 +22,7 @@ JUNTO_DO_PILAR = 0.60                                        # m: a viga que aca
 
 
 def eletrodo(nome: str) -> float:
-    return lg.ELETRODOS[nome[:3]]
+    return lg.fw_do_eletrodo(nome)
 
 
 def placa_rigida(titulo: str, t: float, b: float, p: float, d: float, ft: float, fu: float) -> Conferencia:

@@ -210,8 +210,8 @@ def cortar_no_scu(edificio, ids, scu: vt.VistaTrabalho, puladas: list | None = N
             if max(abs(por_largura), abs(por_altura)) > math.radians(60) + 1e-9:
                 raise lgm.LigacaoInvalida(f"o plano do SCU está inclinado mais de 60° em {nome}")
             qual = (lgm.NO_INICIO, lgm.NO_FIM)[k]
-            ja = next((x for x in edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [i] and x.parametros["ponta"] in (qual, lgm.NAS_DUAS)), None)
-            if ja is not None and ja.parametros["ponta"] == lgm.NAS_DUAS:
+            ja = next((x for x in edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [i] and x.parametros["ponta"] in (qual, lgm.NAS_DUAS_PONTAS)), None)
+            if ja is not None and ja.parametros["ponta"] == lgm.NAS_DUAS_PONTAS:
                 raise lgm.LigacaoInvalida(f"{ja.nome} corta as duas pontas de {nome} por igual: separe uma da outra antes")
             outra = rp.quem_corta(edificio, i, ponta, fora)
             daqui = ponta if outra is None else outra[1]

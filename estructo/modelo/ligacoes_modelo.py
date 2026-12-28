@@ -71,7 +71,7 @@ A_PRUMO = "Em pé"
 SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS = MISULAS = "Sem mísula", "Embaixo da viga", "Em cima da viga", "Embaixo e em cima"
 _COM_MISULA = (("misula", MISULAS[1:]),)
 PONTA_RETA, PONTA_INCLINADA, PONTA_CONTINUA = "Reta, acima da viga", "Na inclinação da viga", "Continua para cima"
-NO_INICIO, NO_FIM, NAS_DUAS = "No início da peça", "No fim da peça", "Nas duas pontas"
+NO_INICIO, NO_FIM, NAS_DUAS_PONTAS = "No início da peça", "No fim da peça", "Nas duas pontas"
 RETO, MEIA_ESQUADRIA = "Reto", "Meia esquadria"
 CIRCULAR, QUADRADA = "Redonda", "Retangular"
 NA_FACE, ANTES_DAS_MESAS = "Na face que encontra", "Antes das mesas"
@@ -514,7 +514,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO),
         _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Da face da outra peça ao fim do recorte.")),
     NA_PONTA: (                                                             # MET.42
-        Parametro("ponta", "Ponta", NO_INICIO, opcoes=(NO_INICIO, NO_FIM, NAS_DUAS), grupo=CORTE),
+        Parametro("ponta", "Ponta", NO_INICIO, opcoes=(NO_INICIO, NO_FIM, NAS_DUAS_PONTAS), grupo=CORTE),
         _mm("recuo", "Encurtar", 0.0, -2000.0, 200000.0, grupo=CORTE, ajuda="De onde a ponta está hoje. Negativo estica a barra."),
         _inclina("inclina_altura", "Na altura", "Zero: no esquadro. Positiva deixa o lado de cima mais comprido, e negativa, o de baixo."),
         _inclina("inclina_largura", "Na largura", "Zero: no esquadro. Positiva deixa mais comprido o lado esquerdo de quem olha do início para o fim."),

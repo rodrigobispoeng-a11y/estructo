@@ -19,7 +19,7 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 COM_RECORTE = ("I", "U", "Ue")
 ALEM = 0.01                      # m do corte para fora da ponta
 SOBRA_NA_ALMA = 20.0             # mm que os dois recortes deixam da altura
-QUAIS = {lm.NO_INICIO: (0,), lm.NO_FIM: (1,), lm.NAS_DUAS: (0, 1)}
+QUAIS = {lm.NO_INICIO: (0,), lm.NO_FIM: (1,), lm.NAS_DUAS_PONTAS: (0, 1)}
 MINIMO = 5.0                     # mm de recorte na borda mais curta da ponta inclinada
 
 

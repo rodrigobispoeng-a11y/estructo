@@ -64,7 +64,7 @@ def test_o_canto_do_dente_nasce_com_raio(g):  # noqa: F811
 
 def test_dentes_diferentes_em_cima_e_embaixo_nas_duas_pontas(g):  # noqa: F811
     b = solta(g)
-    [x] = fazer(g, lgm.NA_PONTA, b, ponta=lgm.NAS_DUAS, recorte_baixo=40.0, recorte_comprimento_baixo=150.0)
+    [x] = fazer(g, lgm.NA_PONTA, b, ponta=lgm.NAS_DUAS_PONTAS, recorte_baixo=40.0, recorte_comprimento_baixo=150.0)
     rs = fabricada(g, b).recortes
     assert sorted((round(r[0]), round(r[1]), round(r[2]), round(r[3])) for r in rs) == [
         (0, 100, 70, 100), (0, 150, -100, -60), (3850, 4000, -100, -60), (3900, 4000, 70, 100)]
@@ -243,11 +243,11 @@ def trechos_da_viga(g, viga):  # noqa: F811
     return [(round(min(v[1] for v in s.vertices), 4), round(max(v[1] for v in s.vertices), 4)) for s in das_vigas(g.e, {viga.id})[viga.id]]
 
 
-@pytest.mark.parametrize("ponta, fica", [(lgm.NO_INICIO, (0.2, 5.0)), (lgm.NO_FIM, (0.0, 4.8)), (lgm.NAS_DUAS, (0.2, 4.8))])
+@pytest.mark.parametrize("ponta, fica", [(lgm.NO_INICIO, (0.2, 5.0)), (lgm.NO_FIM, (0.0, 4.8)), (lgm.NAS_DUAS_PONTAS, (0.2, 4.8))])
 def test_em_todas_as_repeticoes_do_pavimento(g, ponta, fica):  # noqa: F811
     g.mez.repeticoes = 3
     [x] = fazer(g, lgm.NA_PONTA, g.v3, ponta=ponta, recuo=200.0)
-    assert trechos_da_viga(g, g.v3) == [fica] * 3 and len(x.cortes) == (6 if ponta == lgm.NAS_DUAS else 3)
+    assert trechos_da_viga(g, g.v3) == [fica] * 3 and len(x.cortes) == (6 if ponta == lgm.NAS_DUAS_PONTAS else 3)
 
 
 def test_os_furos_da_tipica_descem_para_a_alma_que_sobra(g):  # noqa: F811
@@ -300,7 +300,7 @@ def test_o_enrijecedor_do_pilar_espelhado_fica_no_lado_dele(g):  # noqa: F811
 def test_um_recorte_so_por_ponta(g):  # noqa: F811
     b = solta(g)
     [x] = fazer(g, lgm.NA_PONTA, b)
-    for ponta in (lgm.NO_INICIO, lgm.NAS_DUAS):
+    for ponta in (lgm.NO_INICIO, lgm.NAS_DUAS_PONTAS):
         with pytest.raises(cm.ComandoRecusado, match=f"{x.nome} já recorta"):
             lgm.lancar(g.e, gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {"ponta": ponta}))
     [y] = fazer(g, lgm.NA_PONTA, b, ponta=lgm.NO_FIM)
@@ -339,8 +339,26 @@ def test_o_dente_na_viga_inclinada_do_pavimento_mede_o_mesmo_nas_duas_pontas(g):
     from estructo.modelo import elementos as el
     g.mez.vigas.append(el.Viga(nome="V9", pontos=[(30.0, 0.0), (30.0, 5.0)], perfil=W200, dfs=0.0, dfs_fim=1.5))
     # desce 1,5 m em 5, e a ponta natural é a prumo: de um lado a quina de cima passa 0,3 × 100 = 30 do eixo; do outro, recua
-    [x] = fazer(g, lgm.NA_PONTA, g.mez.vigas[-1], ponta=lgm.NAS_DUAS, recorte_comprimento=150.0, recorte_raio=0.0)
+    [x] = fazer(g, lgm.NA_PONTA, g.mez.vigas[-1], ponta=lgm.NAS_DUAS_PONTAS, recorte_comprimento=150.0, recorte_raio=0.0)
     assert not x.cortes
     p = fabricada(g, g.mez.vigas[-1])
     [r, s] = p.recortes
     assert (r[0], r[1]) == pytest.approx((-30.0, 120.0)) and [_da_quina(p, q[0], q[1], True) for q in (r, s)] == pytest.approx([150.0, 150.0])
+
+
+def test_a_opcao_das_duas_pontas_diz_o_que_faz(g):
+    """O texto da opção é o que a tela mostra e o que fica gravado na ligação."""
+    ponta = next(p for p in lgm.PARAMETROS[lgm.NA_PONTA] if p.chave == "ponta")
+    assert ponta.opcoes == ("No início da peça", "No fim da peça", "Nas duas pontas")
+    [x] = fazer(g, lgm.NA_PONTA, g.v3, ponta="Nas duas pontas", recorte_cima=40.0, recorte_comprimento=150.0)
+    assert x.parametros["ponta"] == "Nas duas pontas" and not x.problema
+
+
+def test_nenhum_nome_das_ligacoes_e_definido_duas_vezes():
+    """O segundo valeria também para quem usa o primeiro, sem erro nenhum."""
+    import ast
+    from collections import Counter
+    from pathlib import Path
+    nomes = Counter(e.id for n in ast.parse(Path(lgm.__file__).read_text(encoding="utf-8")).body if isinstance(n, ast.Assign)
+                    for t in n.targets for e in ast.walk(t) if isinstance(e, ast.Name) and isinstance(e.ctx, ast.Store))
+    assert not [n for n, vezes in nomes.items() if vezes > 1]

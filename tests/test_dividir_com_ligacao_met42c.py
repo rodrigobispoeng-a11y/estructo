@@ -148,7 +148,7 @@ def test_cortar_o_comeco_a_peca_assume_o_resto(g, viga):
 
 def test_o_recorte_na_ponta_segue_a_ponta(g, viga):
     v = viga[0]
-    x, = fazer(g, lgm.NA_PONTA, v, ponta=lgm.NAS_DUAS, recorte_cima=40.0)
+    x, = fazer(g, lgm.NA_PONTA, v, ponta=lgm.NAS_DUAS_PONTAS, recorte_cima=40.0)
     havia = {b.id for b in g.e.barras_metalicas}
     _executar(g, ee.dividir(g.e, [v.id], partes=3))
     novas = _novas(g, havia)

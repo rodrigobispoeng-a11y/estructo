@@ -1361,7 +1361,7 @@ def recortar_a_ponta(edificio, ids: list[str], ponta: str = "início", encurtar:
     from estructo.geometria.ligacoes_metalicas import candidatas
     from estructo.modelo import comandos as cm
     from estructo.modelo import ligacoes_modelo as lgm
-    quais = {"início": lgm.NO_INICIO, "fim": lgm.NO_FIM, "duas": lgm.NAS_DUAS}
+    quais = {"início": lgm.NO_INICIO, "fim": lgm.NO_FIM, "duas": lgm.NAS_DUAS_PONTAS}
     if ponta not in quais:
         raise cm.ComandoRecusado("a ponta é início, fim ou duas")
     novas = candidatas(edificio, lgm.NA_PONTA, ids, {

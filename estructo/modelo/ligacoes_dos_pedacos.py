@@ -432,7 +432,7 @@ def _partir_na_ponta(conta: _Conta, x, peca: _Peca) -> None:
     total = _abscissa(peca.linha, peca.linha[-1])
     v = lm.completos(x)
     pontas = {lm.NO_INICIO: next((i for i, a, _b in peca.pedacos if a < TOL), None), lm.NO_FIM: next((i for i, _a, b in peca.pedacos if b > total - TOL), None)}
-    ficam = [(p, i) for p, i in pontas.items() if v["ponta"] in (p, lm.NAS_DUAS) and i is not None]
+    ficam = [(p, i) for p, i in pontas.items() if v["ponta"] in (p, lm.NAS_DUAS_PONTAS) and i is not None]
     if not ficam:
         conta.saem.append(x.id)
         return
@@ -571,14 +571,14 @@ def _unir_na_ponta(conta: _Conta, x, linha, fica) -> None:
     pontas = []
     for nome, p in ((lm.NO_INICIO, velha[0]), (lm.NO_FIM, velha[-1])):
         for nova, q in ((lm.NO_INICIO, linha[0]), (lm.NO_FIM, linha[-1])):
-            if v["ponta"] in (nome, lm.NAS_DUAS) and float(np.linalg.norm(p - q)) < TOL:
+            if v["ponta"] in (nome, lm.NAS_DUAS_PONTAS) and float(np.linalg.norm(p - q)) < TOL:
                 pontas.append((nome, nova))
     if not pontas:
         conta.saem.append(x.id)
         return
     if any(a != b for a, b in pontas) and v["inclina_largura"]:
         raise cm.ComandoRecusado(f"{x.nome} inclina a ponta de uma peça lançada no sentido contrário: apague-a antes e lance de novo depois")
-    nova = lm.NAS_DUAS if len(pontas) > 1 else pontas[0][1]
+    nova = lm.NAS_DUAS_PONTAS if len(pontas) > 1 else pontas[0][1]
     if nova != v["ponta"]:
         x.parametros = {**x.parametros, "ponta": nova}
     conta.trocar(x, x.pecas[0], fica.id)

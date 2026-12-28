@@ -548,14 +548,14 @@ class ModoLigacoes(UsoDaBiblioteca):
         """MET.42: o clique diz a peça e a ponta; a que já tem recorte ali se abre para mudar."""
         ponta = (lgm.NO_INICIO, lgm.NO_FIM)[min(1, self._lado_clicado(ident))]
         valores = self.painel_ligacao.valores()
-        servem = (ponta, lgm.NAS_DUAS) if valores["ponta"] != lgm.NAS_DUAS else (lgm.NO_INICIO, lgm.NO_FIM, lgm.NAS_DUAS)
+        servem = (ponta, lgm.NAS_DUAS_PONTAS) if valores["ponta"] != lgm.NAS_DUAS_PONTAS else (lgm.NO_INICIO, lgm.NO_FIM, lgm.NAS_DUAS_PONTAS)
         feita = next((x for x in self.edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [ident] and x.parametros.get("ponta") in servem), None)
         if feita is not None:
             self.usar(qd.SELECIONAR)
             self._mostrar_ligacao(feita)
             self.avisar(f"{feita.nome}: esta ponta já tem o recorte. Mude os valores ou apague.")
             return
-        if valores["ponta"] != lgm.NAS_DUAS:
+        if valores["ponta"] != lgm.NAS_DUAS_PONTAS:
             self.painel_ligacao.levar({**valores, "ponta": ponta})
         self.definir_selecao({ident})
         self.quadro.ordem = []

@@ -56,8 +56,8 @@ def test_todo_tipo_mostra_casos_e_desenha(calc, tipo):
     for k in range(calc.caso.count()):
         calc.caso.setCurrentIndex(k)
         assert calc.croqui.incidencia is calc.resultado.incidencias[k] and not calc.croqui.grab().isNull()
-    assert calc.forcas.rowCount() and calc.todos.rowCount()
-    assert calc.secoes["Aberturas"].isHidden() == (tipo not in cv.FECHADAS)
+    assert calc.forcas.rowCount() and (calc.todos.rowCount() or tipo in cv.ABERTAS)              # as abertas só têm forças
+    assert calc.secoes["Aberturas"].isHidden() == (tipo not in (*cv.FECHADAS, *cv.REDONDAS))
 
 
 def test_tabela_segue_o_caso_e_o_cpi(calc):
@@ -137,9 +137,79 @@ def test_municipio_da_a_velocidade(qtbot):
     assert d.v0 is None and d.busca.text() == ""
 
 
+def test_cilindro_troca_os_campos_e_as_aberturas(calc):
+    escolher(calc.aberturas, cv.DOMINANTE)
+    escolher(calc.tipo, cv.CILINDRO)
+    assert calc.aberturas.currentData() == cv.QUATRO and calc.comprimento.isHidden() and not calc.altura.isHidden()
+    escolher(calc.cobertura, cv.TOPO_ABERTO)
+    assert calc.secoes["Aberturas"].isHidden() and calc.flecha.isHidden()
+    calc.deitado.setChecked(True)
+    calc.afastamento.setValue(25.0)
+    assert not calc.comprimento.isHidden() and calc.altura.isHidden() and calc.calcular()
+    assert "tf/m" in calc.forcas.item(1, 2).text() or "kN/m" in calc.forcas.item(1, 2).text()
+    calc.deitado.setChecked(False)
+    assert calc.calcular()
+    nomes = textos(calc.forcas, 1)
+    momento = next(f for f in calc.resultado.incidencias[0].forcas if f.nome == "Momento no nível do terreno")
+    texto = calc.forcas.item(nomes.index("Momento no nível do terreno"), 2).text()
+    assert float(texto.split()[0].replace(",", ".")) == pytest.approx(un.de_interna(momento.valor, "momento", calc.u_momento), abs=0.01)
+    escolher(calc.tipo, cv.DUAS_AGUAS)
+    escolher(calc.aberturas, cv.DOMINANTE)
+    assert calc.aberturas.currentText() == "Abertura dominante numa face" and calc.aberturas.itemText(0) == "Quatro faces igualmente permeáveis"
+
+
+@pytest.mark.parametrize("tipo", [cv.ARCO, cv.CUPULA, cv.CILINDRO])
+def test_flecha_zero_nao_quebra_a_figura(calc, tipo):
+    escolher(calc.cobertura, cv.TOPO_CUPULA)
+    escolher(calc.tipo, tipo)
+    calc.flecha.setValue(0.0)
+    assert not calc.croqui.grab().isNull() and not calc.calcular() and "flecha" in calc.erro.text()
+    calc.flecha.setValue(2.0)
+    assert not calc.croqui.grab().isNull() and calc.calcular()
+
+
+def test_exporta_o_memorial_do_cilindro(calc, tmp_path):
+    escolher(calc.tipo, cv.CILINDRO)
+    assert calc.calcular()
+    pdf = calc.exportador.exportar_pdf(str(tmp_path / "silo"))
+    assert open(pdf, "rb").read(5) == b"%PDF-"
+
+
 def test_platibanda_nao_muda_a_inclinacao_desenhada():
     from estructo_ui.janelas.croqui_vento import perfil
     for tipo, topo in ((cv.DUAS_AGUAS, 7.763), (cv.UMA_AGUA, 9.527)):
         d = cv.DadosVento(tipo=tipo, platibanda=5.0)
         assert max(z for _y, z in perfil(d)) == pytest.approx(topo, abs=1e-3)
         assert perfil(d) == perfil(cv.DadosVento(tipo=tipo))
+
+
+def test_barra_reticulado_e_torre_trocam_os_campos(calc):
+    escolher(calc.tipo, cv.BARRA)
+    assert calc.altura.isHidden() and calc.largura.isHidden() and calc.indice.isHidden() and not calc.barra.isHidden() and calc.secoes["Aberturas"].isHidden()
+    escolher(calc.perfil, "cabo_fino")
+    assert calc.extremos.isHidden() and not calc.angulo_corda.isHidden()
+    escolher(calc.tipo, cv.RETICULADO)
+    assert calc.barra.isHidden() and calc.entre_planos.isHidden() and not calc.comprimento.isHidden() and calc.trechos.isHidden()
+    calc.planos.setValue(2)
+    escolher(calc.tipo, cv.TORRE)
+    assert calc.comprimento.isHidden() and calc.planos.isHidden() and not calc.trechos.isHidden() and not calc.largura_topo.isHidden()
+    assert calc.calcular() and calc.abas.currentWidget() is calc.forcas and not calc.abas.isTabVisible(calc.abas.indexOf(calc.tabela))
+    escolher(calc.tipo, cv.DUAS_AGUAS)
+    assert calc.calcular() and calc.abas.isTabVisible(calc.abas.indexOf(calc.tabela)) and calc.largura_topo.isHidden()
+
+
+@pytest.mark.parametrize("dados", [cv.DadosVento(tipo=cv.BARRA, perfil="t", barra=0.0603, comprimento=2.0), cv.DadosVento(tipo=cv.BARRA, barra=0.3, extremos=cv.UM_LIVRE),
+                                   cv.DadosVento(tipo=cv.BARRA, perfil="fio_liso", barra=0.01, eixo_horizontal=True, afastamento=8.0),
+                                   cv.DadosVento(tipo=cv.RETICULADO, comprimento=2.0, altura=12.0, planos=2), cv.DadosVento(tipo=cv.RETICULADO, afastamento=5.0),
+                                   cv.DadosVento(tipo=cv.TORRE, largura=2.0, altura=60.0, trechos=30, afastamento=20.0),
+                                   cv.DadosVento(tipo=cv.TORRE, secao_torre="triangular", barras="mistas", parte_circular=0.35, barra=0.05)])
+def test_figura_e_arquivo_de_barras_e_torres(calc, tmp_path, dados):
+    calc.definir_dados(dados)
+    assert calc.calcular(), calc.erro.text()
+    voltou = calc.dados()
+    assert (voltou.barra, voltou.parte_circular, voltou.indice) == pytest.approx((dados.barra, dados.parte_circular, dados.indice))
+    for k in range(calc.caso.count()):
+        calc.caso.setCurrentIndex(k)
+        assert not calc.croqui.grab().isNull()
+    with open(calc.exportador.exportar_pdf(str(tmp_path / "vento")), "rb") as pdf:
+        assert pdf.read(5) == b"%PDF-"

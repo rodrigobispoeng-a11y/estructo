@@ -22,6 +22,7 @@ _CODIGO_PASTA = re.compile(r"\bE2\d{4}-[A-Z]")
 # a lista pública de municípios (IBGE): passa só a linha no formato «nome;UF;latitude;longitude»
 _MUNICIPIOS = "estructo/normas/dados/municipios.csv"
 _LINHA_DE_MUNICIPIO = re.compile(r"[^;\d]+;[A-Z]{2};-?\d+\.\d+;-?\d+\.\d+")
+_MUNICIPIOS_SHA256 = "f1e6596420b6fd46621ffe86865ed971df6c1726d284be1ae4c8bb17ae402263"
 _PALAVRA = re.compile(r"[a-zà-ÿ]+")
 
 
@@ -68,6 +69,12 @@ def test_nenhum_nome_de_obra_de_cliente_no_repositorio():
             continue                                   # binário
         achados += list(_achados(nome, dados.decode("utf-8", "replace")))
     assert not achados, "\n".join(achados[:40])
+
+
+def test_lista_de_municipios_e_a_conferida():
+    """A lista fica fora da busca por nomes; linha nova falha aqui até alguém conferir que é município e trocar o resumo."""
+    conteudo = (RAIZ / _MUNICIPIOS).read_bytes().replace(b"\r\n", b"\n")              # o git do Windows pode trocar o fim de linha
+    assert hashlib.sha256(conteudo).hexdigest() == _MUNICIPIOS_SHA256
 
 
 def test_acha_nome_e_codigo_de_pasta():

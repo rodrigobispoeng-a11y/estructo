@@ -17,6 +17,7 @@ import bisect
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.colisao.barra3d import diametro_envolvente
 from estructo.concreto import ancoragem as anc
 from estructo.geometria import secoes_pecas as sp
 from estructo.geometria.secoes import _poligono
@@ -26,10 +27,12 @@ from estructo.vigas import cortante as ct
 from estructo.vigas import detalhamento as dt
 from estructo.vigas import els
 from estructo.vigas import flexao as fx
+from estructo.vigas import gancho_na_secao as gs
 from estructo.vigas import peca_etapas as pe
 from estructo.vigas import peca_flecha as pf
 from estructo.vigas import peca_icamento as pi
 from estructo.vigas import ponta_pre_moldada as pt
+from estructo.vigas.armacao import perna_minima
 
 BITOLAS_BAIXO = (10.0, 12.5, 16.0, 20.0, 25.0)
 BITOLAS_CIMA = (10.0, 12.5, 16.0, 20.0)
@@ -271,6 +274,42 @@ def _arranjo(n: int, phi: float, largura: float, c: float, phi_t: float, brita: 
     return r
 
 
+def _na_mesa_reta(n: int, phi: float, s: Secao, mesa: tuple[float, float], reta: float, c: float, phi_t: float, brita: float) -> list[dt.Arranjo]:
+    """As barras da mesa reta, sem mísula (T e L): a primeira camada na mesa inteira, dentro do estribo dela, e as outras só na alma, dentro do
+    estribo da alma e por cima do da mesa. Na aba, a segunda camada passaria pelo ramo do estribo e ficaria sem o cobrimento (PRE.23s, D-3624).
+    Um arranjo por quantidade de barras na primeira camada, a mais cheia antes."""
+    largura, d, saida = mesa[1] - mesa[0], phi / 10.0, []
+    if c * 100.0 + phi_t / 10.0 + d > (reta - c) * 100.0 - phi_t / 10.0 + 1e-9:
+        return []                                                       # nem a primeira cabe entre os ramos do estribo da mesa
+    for k in range(n, _minimo_de_barras(largura, c) - 1, -1):
+        r = _arranjo(k, phi, largura, c, phi_t, brita) if k != n - 1 else None      # nenhuma camada com uma barra só
+        if r is None or r.camadas > 1:
+            continue
+        if k == n:
+            return [r]
+        cima = _arranjo(n - k, phi, s.bw, c, phi_t, brita)
+        if cima is None or 1 + cima.camadas > CAMADAS:
+            break
+        if cima.por_camada[-1] < 2:
+            continue
+        sobe = max(d + r.av_min, (reta - c) * 100.0 + d / 2.0 - r.barras[0].prof)
+        para = (s.alma[0] - mesa[0]) * 100.0
+        barras = r.barras + [replace(b, x=b.x + para, prof=b.prof + sobe) for b in cima.barras]
+        saida.append(replace(r, n=n, por_camada=r.por_camada + cima.por_camada, barras=barras, ah=min(r.ah, cima.ah)))
+    return saida
+
+
+def _ganchos_cabem(r: dt.Arranjo, s: Secao, mesa: tuple[float, float], c: float, em_cima: bool) -> bool:
+    """Os ganchos da primeira camada cabem no concreto e, postos numa ordem, nenhum encontra outra barra? Os da alma sobem por ela."""
+    primeira = [(mesa[0] + b.x / 100.0, s.h - b.prof / 100.0 if em_cima else b.prof / 100.0) for b in r.barras[:r.por_camada[0]]]
+    raio = r.phi / 2000.0
+    if not primeira:
+        return True
+    fins = [[gs.direcoes(s.contorno, u, v, perna_minima(r.phi) / 100.0 - raio, c + raio, 1.0 if u < sum(s.alma) / 2.0 else -1.0, -1.0 if em_cima else 1.0)]
+            for u, v in primeira]
+    return gs.ordem(primeira, fins, diametro_envolvente(r.phi) / 1000.0)[1]
+
+
 def _na_mesa(r: dt.Arranjo, altura: float, inteira: float) -> bool:
     """As camadas ficam na parte reta da mesa; na alma, até a metade da altura."""
     fundo = max(b.prof + b.phi / 20.0 for b in r.barras) / 100.0
@@ -326,20 +365,36 @@ def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
     as_min = 0.0015 * (area + (d.capa.area if d.capa else 0.0)) * 1e4      # 17.3.5.2.1, na seção que resiste
     m_freq = max((max(m) for _x, m, _v in d.freq), default=None) if d.freq else None
 
-    def candidatos(largura, altura, bitolas):
-        saida = []
+    def candidatos(mesa, altura, misula, bitolas):
+        saida, largura = [], mesa[1] - mesa[0]
+        com_aba = altura < s.h - 1e-6 and misula < 1e-6
         for phi in bitolas:
             for n in range(_minimo_de_barras(largura, c), 25):
+                if com_aba:
+                    saida += [r for r in _na_mesa_reta(n, phi, s, mesa, altura, c, phi_t, d.brita) if _na_mesa(r, s.h, s.h)]
+                    continue
                 r = _arranjo(n, phi, largura, c, phi_t, d.brita)
                 if r is None or not _na_mesa(r, altura, s.h):
                     break
                 saida.append(r)
         return sorted(saida, key=lambda r: (round(r.area, 4), r.n))
-    de_baixo = [r for r in candidatos(s.baixo[1] - s.baixo[0], s.h_baixo, BITOLAS_BAIXO) if r.area >= as_min]
+    vistos: dict[tuple, bool] = {}
+
+    def cabem(r, mesa, altura, misula, em_cima):
+        if altura >= s.h - 1e-6 or misula >= 1e-6:                      # só na mesa reta, sem a mísula que dá lugar ao gancho
+            return True
+        chave = (em_cima, r.phi, r.por_camada[0])
+        if chave not in vistos:
+            vistos[chave] = _ganchos_cabem(r, s, mesa, c, em_cima)
+        return vistos[chave]
+    de_baixo = [r for r in candidatos(s.baixo, s.h_baixo, s.misula_baixo, BITOLAS_BAIXO) if r.area >= as_min]
     melhor, motivo = None, "as barras de baixo não cabem na seção"
-    for cima in candidatos(s.cima[1] - s.cima[0], s.h_cima, BITOLAS_CIMA):
+    for cima in candidatos(s.cima, s.h_cima, s.misula_cima, BITOLAS_CIMA):
         if melhor is not None and cima.area + (de_baixo[0].area if de_baixo else 0.0) >= melhor[0]:
             break
+        if not cabem(cima, s.cima, s.h_cima, s.misula_cima, True):
+            motivo = "os ganchos das barras de cima não cabem na mesa"
+            continue
         for baixo in de_baixo:
             if melhor is not None and cima.area + baixo.area >= melhor[0]:
                 break
@@ -375,6 +430,9 @@ def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
             wk = _fissuras(d, baixo, cima, m_freq)
             if wk is not None and wk > d.wk_lim + 1e-9:
                 motivo = f"abertura de fissuras maior que {d.wk_lim:.1f} mm"
+                continue
+            if not cabem(baixo, s.baixo, s.h_baixo, s.misula_baixo, False):
+                motivo = "os ganchos das barras de baixo não cabem na aba: aumente a largura ou a altura da peça"
                 continue
             melhor = (cima.area + baixo.area, baixo, cima, mrd, (saque_n, saque_p), wk)
             break

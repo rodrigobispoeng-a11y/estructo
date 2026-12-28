@@ -181,16 +181,50 @@ def resolver(c, v: dict, edificio=None) -> ComGiro:
         if lances[-1].H > LANCE_ALTO + 1e-6:
             avisos.append(f"um lance tem {lances[-1].H:.2f} m de altura: confira o limite da legislação do local.".replace(".", ",", 1))
     viradas = [Virada(a, z, ya, yb, comp, de, prefixo, float(pe[2] - a.O[2])) for a, z, (ya, yb, comp, de), prefixo in zip(lances, lances[1:], patamares, PREFIXOS)]
+    baixos = _cruza_baixo(viradas, topo_da_viga - viga.h / 1000, longarina) if tres else []
     if tres and giros[0][0] == cj.EM_U and giros[0][1] == giros[1][1]:     # o segundo patamar, ou o terceiro lance, passa por cima do pé
         if ns[1] < ns[0] and giros[1][0] == cj.EM_U:
             raise ConjuntoInvalido("com as duas viradas em U para o mesmo lado, o segundo lance precisa de pelo menos tantos espelhos quanto o primeiro: o patamar fica em cima do pé")
         sobra = (ns[0] + ns[1]) * e + topo_da_viga - viga.h / 1000
         if sobra < ALTURA_LIVRE:
-            avisos.append(f"sobram {sobra:.2f} m embaixo do segundo patamar, por onde se chega ao primeiro lance: menos que 2,10 m.".replace(".", ",", 1))
+            baixos.append((sobra, f"sobram {sobra:.2f} m embaixo do segundo patamar, por onde se chega ao primeiro lance: menos que 2,10 m.".replace(".", ",", 1)))
+    avisos += [min(baixos)[1]] if baixos else []                           # só o pior
     if v["apoio"] == cj.NO_EDIFICIO and edificio is not None:
         for g in viradas:
             avisos += _prender(edificio, minhas, g, viga, float(g.primeiro.O[2]) + g.primeiro.H + topo_da_viga, v)
     return ComGiro(viradas, andou, avisos)
+
+
+def _cruza_baixo(viradas: list[Virada], ate_o_fundo: float, longarina) -> list[tuple[float, str]]:
+    """(m, aviso) do pior ponto, quando o segundo patamar ou o terceiro lance passa a menos de 2,10 m do piso do primeiro lance ou do primeiro patamar. A altura é a vertical
+    do piso à face de baixo da viga ou da longarina, no ponto mais baixo do cruzamento em planta. `ate_o_fundo`: do piso do patamar ao fundo da viga dele, negativo."""
+    from shapely.geometry import Polygon
+    (g1, g2), s1, s3 = viradas, viradas[0].primeiro, viradas[1].segundo
+
+    def planta(s: Escada, x0: float, x1: float, y0: float, y1: float) -> Polygon:
+        return Polygon([s.ponto(x, y, 0.0)[:2] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+
+    def do_patamar(g: Virada) -> tuple[Polygon, float]:
+        return planta(g.primeiro, g.frente, g.frente + g.comprimento, g.ya, g.yb), float(g.primeiro.O[2]) + g.primeiro.H
+    meia, fundo = sum(s3.mesa), longarina.h / 2000 * math.hypot(1.0, s3.rampa)
+    patamar, piso = do_patamar(g2)
+    de_cima = [("o segundo patamar", patamar, lambda _x: piso + ate_o_fundo)]
+    for (x0, _z0), (x1, _z1) in zip(s3.nos, s3.nos[1:]):                        # reto em cada trecho: o mais baixo está num canto do cruzamento
+        de_cima.append(("o terceiro lance", planta(s3, x0, x1, -meia, meia), lambda x: float(s3.O[2]) + s3.eixo(x) - fundo))
+    de_baixo = [("o primeiro lance", planta(s1, k.x - s1.bocel, k.x + k.comprimento, -s1.largura / 2, s1.largura / 2), float(s1.O[2]) + k.z) for k in s1.degraus]
+    de_baixo.append(("o primeiro patamar", *do_patamar(g1)))
+    pior = (ALTURA_LIVRE - 0.0005, "", "")
+    for cima, contorno, altura in de_cima:
+        for baixo, pisado, z in de_baixo:
+            comum = contorno.intersection(pisado)
+            if comum.area > 1e-4:
+                livre = min(altura(float((np.array(q) - s3.O[:2]) @ s3.d[:2])) for q in comum.exterior.coords) - z
+                pior = min(pior, (livre, cima, baixo))
+    livre, cima, baixo = pior
+    if not cima:
+        return []
+    texto = f"{cima} atravessa {baixo}: " if livre <= 0.0 else f"sobram {livre:.2f} m entre {cima} e {baixo}, embaixo dele: menos que 2,10 m. ".replace(".", ",", 1)
+    return [(livre, texto + ("mude" if livre <= 0.0 else "Mude") + " os espelhos de cada lance ou o lado das viradas.")]
 
 
 def _repartir(n: int, primeiro: int, segundo: int, quantos: int) -> list[int]:

@@ -674,7 +674,7 @@ def segura_o_empenamento(tipo: str, s: SecaoAco) -> bool:
 
 
 def segue_a_viga(p: Parametros) -> bool:
-    """Se a viga continua além do corte (D-4374). Na ponta recortada sem as chapas da alma só a alma chega à ligação, e solto ela leva menos carga (D-4376)."""
+    """Se a viga continua além do corte (D-4374). Na ponta recortada sem as chapas da alma só a alma chega à ligação, e solto ela leva menos carga (D-4379)."""
     return segura_o_empenamento(p.tipo, p.viga.secao) and not (any(_recortada(p)) and p.reforco <= 0)
 
 

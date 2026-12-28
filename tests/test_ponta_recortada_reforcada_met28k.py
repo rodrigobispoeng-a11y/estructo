@@ -90,7 +90,7 @@ def test_a_alma_sem_as_mesas_cede_com_a_torcao_plastica_dela():
     """Sem as mesas, a ponta de 359 × 6,4 torce como uma chapa fina. Pela analogia do monte de areia (Nadai; Timoshenko e Goodier, Theory of Elasticity, 3ª ed., seção
     de torção plástica), Tp = τy·t²·(3h − t)/6, com τy = 313,6/√3 = 181,1 MPa: 181,1 · 6,4² · (3 · 359 − 6,4)/6 = 1,32 kN·m. Na elevação a ponta é curta, 80 mm, e os dois
     fins dela presos travam o empenamento, então a análise dá mais que isso. Com as chapas, o equilíbrio é o de
-    1,5 kN·m; os 2,76, que passavam com o trecho solto, não passam com a viga comprida (D-4376)."""
+    1,5 kN·m; os 2,76, que passavam com o trecho solto, não passam com a viga comprida (D-4379)."""
     tp = 313.6 / math.sqrt(3) * 6.4 ** 2 * (3 * 359 - 6.4) / 6 / 1e6
     assert tp == pytest.approx(1.32, abs=0.01)
     sem = lm.calcular(lt.montar(_sugerida(vz=0.0)), rigidez=False).casos[0]
@@ -115,7 +115,7 @@ def test_o_cortante_passa_pelas_chapas():
 # --- o ajuste -----------------------------------------------------------------------------------------------------------
 @pytest.mark.lento
 def test_o_ajuste_reforca_a_alma_que_cede():
-    """As chapas vão de 200 a 300 mm desde a MET.28r2: a referência, sem a continuação da viga, está em `test_as_chapas_de_200_nao_bastam_com_a_viga_comprida` (D-4376)."""
+    """As chapas vão de 200 a 300 mm desde a MET.28r2: a referência, sem a continuação da viga, está em `test_as_chapas_de_200_nao_bastam_com_a_viga_comprida` (D-4379)."""
     a = aj.ajustar(_sugerida("W 200 × 26,6", t=1.5, vz=-40.0), 5.0, 6.0)
     assert a.ok and a.parametros.reforco == 6.3 and a.parametros.furos == _sugerida("W 200 × 26,6").furos
     assert [(m.o_que, m.antes, m.depois) for m in a.mudancas] == [("Perna da solda da alma", "5 mm", "6 mm"), ("Chapas na alma recortada", "sem", "6,3 mm"),

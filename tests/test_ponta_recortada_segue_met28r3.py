@@ -1,4 +1,4 @@
-"""MET.28r3 (D-4376): na ponta recortada com chapa de topo, a viga só continua além do corte quando há chapas na alma.
+"""MET.28r3 (D-4379): na ponta recortada com chapa de topo, a viga só continua além do corte quando há chapas na alma.
 
 Oráculo: a mesma ligação com mais 3 m de viga na malha e sem a continuação, só com torção, para o cortante não fletir o trecho comprido."""
 import math

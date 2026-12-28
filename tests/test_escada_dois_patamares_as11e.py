@@ -156,6 +156,25 @@ def test_segundo_patamar_por_cima_do_pe():
         resolve(primeiro=9, segundo=8)
 
 
+def test_terceiro_lance_que_cruza_baixo_sobre_o_primeiro():
+    """25 espelhos de 18 cm, pisos de 28 cm, longarina de 304,8 mm de altura. Primeira virada em L e segunda em U para o mesmo lado, com 11, 4 e 10 espelhos: o terceiro lance sai
+    da cota 15 × 0,18 = 2,70 m e volta sobre o primeiro. O pior ponto é onde ele entra na faixa do primeiro, em cima do décimo degrau, na cota 1,80 m. Ali, a 0,50 m do eixo do
+    primeiro e a 1,414 − 0,50 = 0,914 m do começo do terceiro, o eixo da longarina está 0,0573 + 0,914 × 18/28 = 0,6449 m acima da partida e a face de baixo,
+    0,1524 × √(1 + (18/28)²) = 0,1812 m abaixo do eixo: sobram 2,70 + 0,6449 − 0,1812 − 1,80 = 1,364 m.
+    Com 8, 9 e 8 espelhos, as mesmas viradas passam a mais de 2,10 m, e nada sai. Na U com L, o segundo lance curto também leva o terceiro por cima do primeiro."""
+    def resolve(**v):
+        v = cj.conferir(cj.ESCADA_LU, _parametros(**v))
+        return eg.resolver(cj.ConjuntoMetalico("EL0", cj.ESCADA_LU, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)], (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), [], {}), v).avisos
+    baixo, = resolve(forma=cj.EM_L, primeiro=11, segundo=4)
+    assert baixo.startswith("sobram 1,36 m entre o terceiro lance e o primeiro lance")
+    baixo, = resolve(forma2=cj.EM_L, primeiro=11, segundo=5)
+    assert "entre o terceiro lance e o primeiro lance" in baixo
+    for forma, forma2 in ((cj.EM_L, cj.EM_U), (cj.EM_L, cj.EM_L), (cj.EM_U, cj.EM_L), (cj.EM_U, cj.EM_U)):
+        assert not resolve(forma=forma, forma2=forma2) and not resolve(forma=forma, forma2=forma2, giro2=DIREITA)
+    # para o outro lado o terceiro lance se afasta do primeiro, por mais curto que seja o do meio
+    assert not resolve(forma=cj.EM_L, giro2=DIREITA, primeiro=11, segundo=4)
+
+
 def test_volta_do_arquivo_e_aplica_de_novo(tmp_path):
     from estructo.modelo import arquivo_provisorio as arq
     p, e = _mezanino(altura=4.5)

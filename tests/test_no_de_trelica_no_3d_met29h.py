@@ -138,7 +138,7 @@ def test_a_dupla_barra_e_apoio_some_da_lista_quando_ha_o_no():
     """Cada ponta de diagonal entra num nó só, e o par dela com o banzo ou com a outra diagonal não se repete."""
     g = com_pilar()
     meus = {b.id for b in g.e.barras_metalicas}
-    todos = [x for x in lp.lugares(g.e) if set(x.pecas) & meus]
+    todos = [x for x in lp.lugares(g.e) if set(x.pecas) & meus and x.no != lgp.BASE]           # o pé de cada banzo tem a placa de base dele (MET.20o)
     assert todos and all(x.barras for x in todos)
     pontas = [i for x in todos for i in x.pecas[1:]]
     assert len(pontas) == 2 * len(set(pontas)) == 2 * 11                              # 10 diagonais e a travessa do topo

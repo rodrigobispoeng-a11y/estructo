@@ -854,11 +854,13 @@ def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
            "Nova sapata sob o pilar (Isolada, Divisa) ou os pilares (Associada) que nascem na planta. Base pela `aba` "
            "(cm, além da seção em todos os lados; na de divisa, menos no lado da divisa) ou por `b` × `l` (cm, x e y "
            "locais), não os dois; alturas h1 (`altura`) e h0 (`altura_borda`) em cm. O pilar não pode ter outra "
-           "fundação.", {"aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
+           "fundação. `afastamento` (cm): da face do pilar à divisa, só na de divisa sob pilar metálico; vazio = o que a placa de base pede.",
+           {"afastamento": "cm", "aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
            chave_pavimento="pavimento_id")
 def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "Isolada", aba: float | None = None,
                  b: float | None = None, l: float | None = None, lado_divisa: str = "Esquerda",  # noqa: E741
-                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = ""):
+                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = "",
+                 afastamento: float | None = None):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import sapatas as sp
     pav = _pavimento(edificio, pavimento_id)
@@ -874,7 +876,8 @@ def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "I
         sapata = sp.sapata_sob_pilares(edificio, pav.id, ids, tipo, aba=aba_m, dimensoes=dimensoes,
                                        lado_divisa=lado_divisa, altura=_positivo("altura", altura) / 100.0,
                                        altura_borda=_positivo("altura_borda", altura_borda) / 100.0, nome=titulo,
-                                       com_divisa=True if tipo == "Divisa" else None)
+                                       com_divisa=True if tipo == "Divisa" else None,
+                                       afastamento=None if afastamento is None else float(afastamento) / 100.0)
     except ValueError as erro:
         raise cmd.ComandoRecusado(str(erro)) from erro
     sapata.folga = _positivo("folga", folga) / 100.0
@@ -1457,6 +1460,22 @@ def criar_furos_e_parafusos(edificio, objeto: str, origem: list[float], eixo_x: 
         tipo=tipo_do_chumbador, embutimento=float(embutimento), graute=float(graute), inverter=bool(inverter))
     lp.conferir(v, pontos)
     return lp.parafusos(edificio, _plano(origem, eixo_x, eixo_y), pontos, v).diferenca
+
+
+@registrar("mudar_distribuicao_dos_furos", MODELAGEM, "Muda a distribuição dos grupos `ids` de furos, parafusos ou chumbadores já lançados. Só o que for "
+           "dado muda: o centro do grupo fica no lugar e, em «Por um ponto, no canto», o canto. `distribuicao` troca o arranjo (os mesmos nomes de "
+           "`criar_furos_e_parafusos`); `largura` e `altura` são as do retângulo.",
+           {"passo_x": "m", "passo_y": "m", "borda_x": "m", "borda_y": "m", "circulo": "m", "largura": "m", "altura": "m", "inicio": "°", "abertura": "°"})
+def mudar_distribuicao_dos_furos(edificio, ids: list[str], distribuicao: str | None = None, linhas: int | None = None, colunas: int | None = None,
+                                 passo_x: float | None = None, passo_y: float | None = None, borda_x: float | None = None, borda_y: float | None = None,
+                                 por_borda: bool | None = None, sentido: str | None = None, largura: float | None = None, altura: float | None = None,
+                                 quantidade: int | None = None, circulo: float | None = None, inicio: float | None = None, abertura: float | None = None):
+    from estructo.aplicacoes import distribuicao_de_furos as df
+    from estructo.aplicacoes import lancar_pecas as lp
+    campos = {"arranjo": distribuicao, "linhas": linhas, "colunas": colunas, "passo_h": passo_x, "passo_v": passo_y, "borda_h": borda_x, "borda_v": borda_y,
+              "medida": None if por_borda is None else lp.PELA_BORDA if por_borda else lp.PELO_PASSO, "sentido": sentido, "largura": largura, "altura": altura,
+              "quantidade": quantidade, "circulo": circulo, "inicio": inicio, "abertura": abertura}
+    return df.mudar(edificio, ids, **{c: x for c, x in campos.items() if x is not None})
 
 
 @registrar("furar_chapa", MODELAGEM, "Abre furos redondos sem parafuso na chapa de aço `id`, com o `diametro` em mm, nos `pontos` [[x, y], ...] em m, nos eixos da "

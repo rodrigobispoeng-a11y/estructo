@@ -81,6 +81,7 @@ class PainelPecas(QFrame):
                         break
             campos["onde"].setToolTip(AJUDA_ONDE)
             self.formas[chave] = caixa
+        self.no_3d = False                                   # AS.7e: os furos vão na face apontada, sem escolher a posição
         self._mostrar_do_grupo()
         coluna.addLayout(topo)
         coluna.addWidget(self.como)
@@ -125,7 +126,7 @@ class PainelPecas(QFrame):
         classes = lgm.CLASSES_DE_CHUMBADOR if objeto == lp.CHUMBADORES else CLASSES
         if objeto != lp.FUROS and p["classe"].valor() not in classes:
             p["classe"].trocar_opcoes([(c, c) for c in classes], classes[0])
-        usa = {"objeto", "arranjo", "onde", *DO_OBJETO[objeto]}
+        usa = {"objeto", "arranjo", *(() if self.no_3d else ("onde",)), *DO_OBJETO[objeto]}
         if arranjo == lp.CIRCULAR:
             usa |= {"quantidade", "medir", "abertura", *(("circulo", "inicio") if p["medir"].valor() == PELO_DIAMETRO else ())}
         else:
@@ -143,9 +144,12 @@ class PainelPecas(QFrame):
     def instrucao(self) -> str:
         """O que marcar na vista, com a distribuição escolhida."""
         v = self.dos_parafusos()
-        return COMO_DISTRIBUIR[v.arranjo] if v.pontos == 1 or v.arranjo == lp.NO_RETANGULO else COMO_PELO_RAIO
+        como = COMO_DISTRIBUIR[v.arranjo] if v.pontos == 1 or v.arranjo == lp.NO_RETANGULO else COMO_PELO_RAIO
+        return f"Aponte a face da chapa ou do perfil. {como}" if self.no_3d else como
 
-    def abrir(self, ferramenta: str) -> None:
+    def abrir(self, ferramenta: str, no_3d: bool = False) -> None:
+        self.no_3d = no_3d
+        self._mostrar_do_grupo()
         self.titulo.setText(TITULOS[ferramenta])
         self.como.setText(COMO[ferramenta])
         self.formas["chapa"].setVisible(ferramenta != qd.PARAFUSOS)
@@ -162,6 +166,8 @@ class PainelPecas(QFrame):
         furo = x.pop("furo_maior")
         if x["objeto"] == lp.FUROS:
             furo = x["furo"]
+        if self.no_3d:
+            x["onde"] = lp.NO_PLANO                          # o da face
         if x.pop("medir") == PELO_RAIO:
             x["circulo"] = None
         return lp.ValoresDosParafusos(**{**x, "furo": 1000.0 * (furo or 0.0), "inicio": math.degrees(x["inicio"] or 0.0), "abertura": math.degrees(x["abertura"] or 0.0),

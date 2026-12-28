@@ -68,9 +68,9 @@ def recuos(perfil, uv, ponta, largura, altura, fora, boca, k: float = 0.001) -> 
     return np.min(tocam, axis=0)
 
 
-def serve(perfil, inicio, fim, boca) -> bool:
+def serve(perfil, inicio, fim, boca, desvio: float = 0.0) -> bool:
     """Se o tubo de eixo `inicio` a `fim` (m) ainda chega inteiro no cilindro da boca gravada: o perfil trocado à mão pode não caber mais nele, ou nem
-    ser tubo. O retangular conta com a diagonal."""
+    ser tubo. O retangular conta com a diagonal. `desvio`: m, o deslocamento lateral do tubo."""
     if perfil is None or perfil.forma not in ("TC", "TR"):
         return False
     o, eixo, raio = np.asarray(boca[0], float), np.asarray(boca[1], float), float(boca[2])
@@ -80,7 +80,7 @@ def serve(perfil, inicio, fim, boca) -> bool:
     if n < 1e-6:
         return False
     meia = (perfil.b / 2 if perfil.forma == "TC" else math.hypot(perfil.b, perfil.h) / 2) / 1000
-    return abs(float((o - a) @ normal)) / n + meia <= raio * SEM_FOLGA
+    return abs(float((o - a) @ normal)) / n + meia + abs(desvio) <= raio * SEM_FOLGA
 
 
 def recuo_medio(secao, andam) -> float:

@@ -275,7 +275,7 @@ class Conjunto:
         if self.bocas and self.bocas[k]:
             fora = 1.0 if k else -1.0
             (o, *no_plano), eixo, raio = self.bocas[k]
-            boca = tuple(round(x, 4) + 0.0 for x in (o - s, *no_plano)), tuple(round(x, 9) + 0.0 for x in eixo), round(raio, 6)
+            boca = tuple(round(x, 6) + 0.0 for x in (o - s, *no_plano)), tuple(round(x, 9) + 0.0 for x in eixo), round(raio, 6)
             return s + fora * _recuo(pf.perfil(self.perfil), round(u, 6), round(v, 6), fora, boca)
         if not n:
             return s

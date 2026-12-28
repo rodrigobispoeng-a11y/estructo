@@ -701,7 +701,7 @@ def _bocas_que_servem(edificio, x) -> list:
     from estructo.geometria import boca_de_lobo as bl
     from estructo.modelo.perfis_metalicos import catalogo
     barras, cat = {b.id: b for b in edificio.barras_metalicas}, catalogo()
-    return [q for q in x.bocas if (b := barras.get(q[0])) is not None and bl.serve(cat.get(b.perfil), b.inicio, b.fim, q[2:])]
+    return [q for q in x.bocas if (b := barras.get(q[0])) is not None and bl.serve(cat.get(b.perfil), b.inicio, b.fim, q[2:], b.desloc_lateral)]
 
 
 def _levar_as_presas(edificio, saida: dict[str, NoPerfil]) -> None:

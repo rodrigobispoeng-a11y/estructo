@@ -150,6 +150,14 @@ def test_travessa_com_o_perfil_trocado_a_mao_nao_derruba_o_modelo(nome, sai_plan
     assert not sai_plana or ident not in {i for i, x in dos_perfis(e).items() if x.bocas}
 
 
+def test_travessa_deslocada_para_o_lado_nao_derruba_o_modelo():
+    """A 4,5 mm do eixo, a de 33,7 passa de lado: 16,85 + 4,5 > 21,1."""
+    e, _ids = ligar(ct.POR_ID["helicoidal"])
+    ident = e.conjuntos_metalicos[0].barras["TV5A"]
+    cm.aplicar(e, cm.alterar(e, ident, desloc_lateral=0.0045))
+    assert solidos_do_edificio(e) and fabricacao(e).marcas
+
+
 @pytest.mark.parametrize("inclinacao", [0.0, 0.7])
 def test_dois_recortes_que_se_juntam_viram_um_so(inclinacao):
     """Placas de 150 mm a cada 155: em nível os recortes de 160 mm se cobrem; inclinadas, cos 0,819, eles têm

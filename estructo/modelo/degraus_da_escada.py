@@ -71,7 +71,19 @@ def material(v: dict) -> str:
 
 def dobrado(s, v: dict, g) -> bool:
     """O degrau de uma chapa só. O último, que tem a viga do piso de cima por espelho, e o que sai no nível do patamar são de três chapas."""
-    return v["degrau"] == cj.DOBRADO and not g.patamar and g is not s.degraus[-1] and not (g is s.degraus[0] and s.partida is not None)
+    return v["degrau"] in cj.DE_UMA_CHAPA and not g.patamar and g is not s.degraus[-1] and not (g is s.degraus[0] and s.partida is not None)
+
+
+def bordas(s, v: dict, g) -> tuple[float, float, float]:
+    """(x da face de fora de trás, altura da aba da frente, da de trás) do degrau de uma chapa só, em m, com a espessura do piso. Positiva para cima."""
+    t = v["espessura"] / 1000
+    if v["degrau"] == cj.BANDEJA:
+        return g.x + g.comprimento, t + v["concreto"] / 1000, t + v["concreto"] / 1000
+    baixo = -(g.z - s.baixo(g))
+    if v["degrau"] == cj.DOBRADO:
+        x, alto = espelho(s, v, g)
+        return x + t, -(g.z - s.no_pe) if g is s.degraus[0] else baixo, alto - g.z + t           # a do primeiro fecha até a placa do pé
+    return g.x + g.comprimento, baixo, v["aba"] / 1000 + t if v["degrau"] == cj.DOBRADO_EM_Z else baixo
 
 
 def seguinte(s, g):
@@ -98,9 +110,10 @@ def pontas(s, v: dict, g, lado: int) -> tuple[float, float]:
         inclina = (s.fundo(g, 1) - s.fundo(g, -1)) / s.largura
         return inicio + t, fundo - t * math.hypot(1.0, inclina) - max(0.0, lado * inclina) * perfil(v["cantoneira"]).b / 1000
     elif dobrado(s, v, g):
-        a, b = x0 + 2 * t + FOLGA_NA_PONTA, espelho(s, v, g)[0] - t
+        tras, _frente, sobe = bordas(s, v, g)
+        a, b = x0 + 2 * t + FOLGA_NA_PONTA, tras - 2 * t - (0.0 if sobe > 0.0 else FOLGA_NA_PONTA)
     else:
-        a = inicio if recuada else x0 + (2 if v["degrau"] == cj.DOBRADO else 1) * t + FOLGA_NA_PONTA
+        a = inicio if recuada else x0 + (2 if v["degrau"] in cj.DE_UMA_CHAPA else 1) * t + FOLGA_NA_PONTA
         b = fundo if cortada else tras - t * math.hypot(1.0, s.tan if vies else 0.0) - vies - FOLGA_NA_PONTA
     comp = 0.005 * math.floor((b - a) / 0.005 + 1e-6)
     return a, a + comp
@@ -143,19 +156,49 @@ def na_longarina(s, v: dict, g, lado: int, piso: float) -> list[tuple[float, flo
 
 
 def dobrar(s, v: dict, f, g, y0: float, y1: float) -> None:
-    """O degrau de uma chapa só: a frente para baixo, o piso e o espelho para cima, com raio interno igual à espessura."""
-    t = v["espessura"] / 1000
-    x0, (xe, alto) = g.x - s.bocel, espelho(s, v, g)
-    frente = g.z - (s.no_pe if g is s.degraus[0] else s.baixo(g))           # a do primeiro fecha até a placa do pé
-    if alto - g.z < 0.05:
+    """O degrau de uma chapa só: a frente, o piso e a borda de trás, para baixo ou para cima, com raio interno igual à espessura."""
+    t, nome = v["espessura"] / 1000, f"DG{g.k}"
+    x0, (tras, frente, sobe) = g.x - s.bocel, bordas(s, v, g)
+    if v["degrau"] == cj.DOBRADO and sobe - t < 0.05:
         raise ConjuntoInvalido("o espelho é baixo para o degrau de chapa dobrada")
+    if min(abs(frente), abs(sobe)) < 3 * t:
+        raise ConjuntoInvalido(f"a aba do degrau é curta para dobrar a chapa: use pelo menos {3000 * t:.0f} mm, com a espessura")
+    cima = seguinte(s, g)
+    if v["degrau"] == cj.DOBRADO_EM_Z and g.z + v["aba"] / 1000 > (livre := s.baixo(cima) - 0.005):
+        raise ConjuntoInvalido(f"a aba de trás encosta no degrau de cima: use até {1000 * (livre - g.z):.0f} mm")
     meia = 1.5 * t * math.pi / 4                             # do arco, de cada lado da linha de dobra
-    a, b, c = x0 + 2 * t, xe - t, y1 - y0                    # o trecho plano do piso
-    y_frente, y_espelho = -(frente - 2 * t) - 2 * meia, b - a + 2 * meia + alto - g.z - t
-    f.chapa(f"DG{g.k}", s.ponto(a, y0, g.z - t / 2), s.w, s.d,
-            [(0.0, 1000 * y_frente), (1000 * c, 1000 * y_frente), (1000 * c, 1000 * y_espelho), (0.0, 1000 * y_espelho)], v["espessura"], v["aco"])
-    raio = v["espessura"]
-    f.chapas[f"DG{g.k}"].dobras = [(c, -meia, 0.0, -meia, 90.0, raio), (0.0, b - a + meia, c, b - a + meia, -90.0, raio)]
+    a, b, c = x0 + 2 * t, tras - 2 * t, y1 - y0              # o trecho plano do piso
+    y_frente, y_tras = -(abs(frente) - 2 * t) - 2 * meia, b - a + 2 * meia + abs(sobe) - 2 * t
+    f.chapa(nome, s.ponto(a, y0, g.z - _enchimento(v) - t / 2), s.w, s.d,
+            [(0.0, 1000 * y_frente), (1000 * c, 1000 * y_frente), (1000 * c, 1000 * y_tras), (0.0, 1000 * y_tras)], v["espessura"], v["aco"])
+    raio, angulo = v["espessura"], (math.copysign(90.0, -x) for x in (frente, sobe))
+    f.chapas[nome].dobras = [(c, -meia, 0.0, -meia, next(angulo), raio), (0.0, b - a + meia, c, b - a + meia, next(angulo), raio)]
+    encher(v, f.chapas[nome])
+
+
+def _enchimento(v: dict) -> float:
+    """m de concreto em cima do piso do degrau."""
+    return v["concreto"] / 1000 if v["degrau"] == cj.BANDEJA else 0.0
+
+
+def encher(v: dict, chapa) -> None:
+    chapa.concreto = v["concreto"] if v["degrau"] == cj.BANDEJA else 0.0
+
+
+def com_relevo(chapa, v: dict) -> None:
+    """A chapa do piso em xadrez, com a face da frente, que leva o relevo, para cima. A do degrau, de frente para baixo, passa a correr da esquerda para a direita."""
+    if v["relevo"] != cj.COM_RELEVO or v["degrau"] not in (cj.DE_CHAPA, cj.DOBRADO_EM_U, cj.DOBRADO_EM_Z, cj.DOBRADO):
+        return
+    if v["espessura"] not in ps.XADREZ:
+        raise ConjuntoInvalido("a chapa xadrez é de " + ", ".join(f"{t:g}".replace(".", ",") for t in ps.XADREZ) + " mm: mude a espessura das chapas ou a superfície")
+    if chapa.normal[2] < 0.0:
+        c = max(x for x, _y in chapa.contorno)
+        chapa.origem, chapa.u = tuple(o + c * u for o, u in zip(chapa.origem, chapa.u)), tuple(-u for u in chapa.u)
+        virado = [(c - x, y) for x, y in reversed(chapa.contorno)]
+        k = min((i for i, p in enumerate(virado) if p[0] < 1e-9), key=lambda i: virado[i][1])           # começa pelo canto da frente, como a lisa
+        chapa.contorno = virado[k:] + virado[:k]
+        chapa.dobras = [(c - x1, y1, c - x0, y0, -angulo, raio) for x0, y0, x1, y1, angulo, raio in chapa.dobras]
+    chapa.xadrez = True
 
 
 def por_espelho(s, v: dict, f, g, y0: float, y1: float) -> str:

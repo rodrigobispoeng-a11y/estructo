@@ -18,6 +18,7 @@ from estructo.geometria import chapa_na_curva as cc
 from estructo.modelo import perfis_metalicos as pf
 
 NA_PONTA = 0.002                 # m
+NO_EIXO = 0.0005                 # m, do meio da chapa ao eixo da viga: até aí ela está centrada
 TABELA_21 = "NBR 16239, Tabela 21"
 JUNTO_DA_FACE = 0.003            # m, da borda da chapa à face do tubo retangular
 SO_A_CALCULADORA = "os parafusos, a seção líquida e a compressão da chapa se conferem na calculadora de ligações, e não aqui"
@@ -104,15 +105,17 @@ def _forcas(v, x: _No) -> _Forcas | None:
 
 def _na_parede(v, x: _No, qual: int, f: _Forcas) -> tuple[list[tuple], list[str], float]:
     """([(conferência, combinação)], avisos, a parte da largura que conta) da chapa `qual` na parede do tubo."""
-    p, faixas, medidas = x.pilar, [], {}
+    p, faixas, medidas, de_lado = x.pilar, [], {}, {}
     for k in (1, -1):
         c = x.mesas[k]
         na_face = _na_face(p, c)
         b, t = float(np.ptp(na_face)), c.s1 - c.s0
         medidas[k] = b, t
         P = f.F[k] @ p.R[:, 1]
+        fora = abs(float(na_face.min() + na_face.max()) / 2 - float(p.local(f.onde[k])[2]))               # a chapa mexida à mão, fora do eixo da viga: mais N·e
+        de_lado[k] = np.abs(f.de_lado) + (np.abs(P) * fora if fora > NO_EIXO else 0.0)
         # Tabela 21: Mop,Rd = 0,5·b·N,Rd; somado por igual à força, e não ao quadrado, a favor da segurança. A 22 não dá Mop: a tensão na borda, N/A + M/W, na largura toda
-        faixas.append(na._Faixa(float(sm.meio_da_chapa(p, c)[0]), b, t, np.where(P < 0, -1.0, 1.0) * (np.abs(P) + (2 if p.redondo else 6) * np.abs(f.de_lado) / b),  # noqa: SLF001
+        faixas.append(na._Faixa(float(sm.meio_da_chapa(p, c)[0]), b, t, np.where(P < 0, -1.0, 1.0) * (np.abs(P) + (2 if p.redondo else 6) * de_lado[k] / b),  # noqa: SLF001
                                 abs(float(na_face.min() + na_face.max())) / 2))
     b, t = medidas[qual]
     aco, tubo, perfil = v.aco(x.mesas[qual]), v.aco(p.real), na._perfil(p)  # noqa: SLF001
@@ -121,13 +124,13 @@ def _na_parede(v, x: _No, qual: int, f: _Forcas) -> tuple[list[tuple], list[str]
     feitas = [(replace(c, titulo=NA_CHAPA.get(c.titulo, c.titulo), item=TABELA_21 if c.item == af.TABELA_3 else c.item), caso) for c, caso in feitas
               if not p.redondo or c.titulo != af.PUNCAO_DA_MESA]
     gn, normal = max(af.gama_n(a.fy) for a in (aco, tubo)), np.abs(f.F[qual] @ p.R[:, 1])
-    com_momento = normal + 6 * np.abs(f.de_lado) / b                         # b·(N/A + M/W)·t
+    com_momento = normal + 6 * de_lado[qual] / b                         # b·(N/A + M/W)·t
     j, k = int(com_momento.argmax()), int(np.abs(faixas[i].forca).argmax())
     t0 = perfil.tw / 1000
     conta = af.largura_efetiva(perfil.h / 1000 - 2 * t0, t0, b, tubo.fy, t, aco.fy)          # a favor da segurança, como na D-4008
     if p.redondo:
         feitas.append((lig.Conferencia(af.PUNCAO_DA_MESA, TABELA_21, float(com_momento[j]), 2.2 * t0 * 0.6 * tubo.fy / GAMA_A1 / af.gama_n(tubo.fy) * b * af.KN, "kN", passos=(
-            lig.Passo("Força da chapa na parede", float(normal[j]), "kN"), lig.Passo("Momento no plano da chapa", abs(float(f.de_lado[j])), "kN·m"), lig.Passo("t", 1000 * t0, "mm"),
+            lig.Passo("Força da chapa na parede", float(normal[j]), "kN"), lig.Passo("Momento no plano da chapa", float(de_lado[qual][j]), "kN·m"), lig.Passo("t", 1000 * t0, "mm"),
             lig.Passo("Largura da chapa", 1000 * b, "mm"), lig.Passo("fy", tubo.fy, "MPa"))), f.nomes[j]))
     feitas.append((lig.Conferencia("Chapa da mesa, na largura efetiva", "5.2.2", abs(float(faixas[i].forca[k])), conta * t * aco.fy * af.KN / GAMA_A1 / gn, "kN", passos=(
         lig.Passo("Largura da chapa", 1000 * b, "mm"), lig.Passo("Largura efetiva", 1000 * conta, "mm"), lig.Passo("t", 1000 * t, "mm"), lig.Passo("fy", aco.fy, "MPa"),

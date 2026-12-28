@@ -17,6 +17,7 @@ from test_soldas_do_modelo_met25b import _verificador_falso
 from test_viga_na_alma_met25o import _momento
 
 from estructo.aplicacoes import choques_da_ligacao as ch
+from estructo.aplicacoes import ligar_pecas as lp
 from estructo.aplicacoes import mesas_no_tubo as mt
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.geometria import ligacoes_metalicas as gl
@@ -112,6 +113,39 @@ def test_a_normal_a_cortante_e_o_momento_de_lado():
     # Mz = 3 kN·m, metade em cada chapa: a Tabela 22 não dá Mop, e vale a tensão na borda na largura toda, 6·1,5/0,165 = 54,5 kN
     x = _solda(_verificador_falso(g, {b.id: ([0.0, 0.0, 0.0], [0.0, 0.0, 3.0])}), g, "P", "CM1")
     assert _conta(x, FLEXAO).sd == _conta(x, PUNCAO).sd == pytest.approx(6 * 1.5 / 0.165, rel=1e-3)
+
+
+def test_a_chapa_mexida_para_o_lado():
+    """20 mm fora do eixo da viga: a parede leva mais N·e no plano da chapa, P·(1 + 6·20/165)."""
+    g, _p, (b,) = _ligar(pilar=TUBO)
+    for c in g.e.chapas_metalicas:
+        if c.nome.endswith(("CM1", "CM2")):
+            c.origem = (c.origem[0], c.origem[1] + 0.020, c.origem[2])
+    x = _solda(_verificador_falso(g, {b.id: _momento(20.0)}), g, "P", "CM1")
+    assert _conta(x, FLEXAO).sd == _conta(x, PUNCAO).sd == pytest.approx(20 / BRACO * (1 + 6 * 20 / 165), rel=1e-3)
+
+
+@pytest.mark.parametrize("perfil, larguras", [("W 150 × 24,0", (150, 150)), ("W 200 × 15,0", (150, 150))])
+def test_a_viga_estreita_na_face_larga(perfil, larguras):
+    """Mais larga que a mesa da viga já dá: 102 + 28 = 130 e 100 + 25; a metade da face de 300 manda."""
+    g, p, (b,) = _ligar(pilar=TUBO, prender=lgm.SOLDADA, **LIVRES)
+    b.perfil = perfil
+    for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, lp.candidatas(g.e, lgm.MESAS, [p.id, b.id], {"prender": lgm.SOLDADA})))
+    assert tuple(round(float(np.ptp(_pontos(_chapas(g)[n])[:, 1]))) for n in ("CM1", "CM2")) == larguras
+
+
+def test_o_pilar_inclinado_se_recusa():
+    g, p, (b,) = _ligar(pilar=TUBO)
+    for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    p.fim = (0.0, 50.2, p.fim[2])
+    x = lp.candidatas(g.e, lgm.MESAS, [p.id, b.id], {})
+    with pytest.raises((cm.ComandoRecusado, lgm.LigacaoInvalida), match="inclinado"):
+        if not x:
+            raise lgm.LigacaoInvalida(lp.porque_nao(g.e, lgm.MESAS, [p.id, b.id]))
+        cm.Historico(g.projeto).executar(lgm.lancar(g.e, x))
 
 
 def test_a_viga_da_outra_parede_nao_muda_esta():

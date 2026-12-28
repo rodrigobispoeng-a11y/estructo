@@ -70,7 +70,9 @@ class _Face:
         if m.como == ms.PARAFUSADAS:
             m.largura_sup, m.largura_inf = min(max(sup, meia), cabe), min(max(inf, meia), cabe)
         else:
-            m.largura_sup, m.largura_inf = inf if sup < meia and inf <= cabe else sup, sup if inf > cabe else inf
+            larga = max(inf, meia)
+            estreita = larga if sup < meia and larga <= cabe else min(sup, cabe)
+            m.largura_sup, m.largura_inf = estreita, larga if larga <= cabe else estreita
 
     def conferir(self, p: lt.Parametros, pilar: str) -> None:
         for largura in (p.mesas.largura_sup, p.mesas.largura_inf):
@@ -144,9 +146,9 @@ def _conferir(obra: _Obra, e, viga: str, pilar: str) -> None:
         raise LigacaoInvalida(f"{obra.nome(pilar)} não é um perfil I, H ou tubo: as chapas nas mesas da viga são ligação com eles")
     if not e.em_pe:
         raise LigacaoInvalida("as chapas nas mesas da viga vão num pilar: entre duas vigas, use a chapa simples ou as cantoneiras")
-    if forma == "TC":
+    if forma in DE_TUBO:
         if abs(float(e.w.R[:, 0] @ e.Z)) < 0.9999:
-            raise LigacaoInvalida(f"{obra.nome(pilar)} está inclinado: a borda das chapas das mesas só se recorta na curva do tubo a prumo")
+            raise LigacaoInvalida(f"{obra.nome(pilar)} está inclinado: as chapas das mesas só se soldam no tubo a prumo")
     elif forma == "I" and gl._extensao(e.w, e, e.X)[1] > 1.0:  # noqa: SLF001
         raise LigacaoInvalida(f"{obra.nome(viga)} chega à alma de {obra.nome(pilar)}: as chapas das mesas se soldam na mesa do pilar. Gire o pilar ou use outra ligação")
     if abs(la._graus(e.tan)) > 0:  # noqa: SLF001

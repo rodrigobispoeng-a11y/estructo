@@ -462,7 +462,7 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d"},      # MET.9i: o transpasse é do apoio
     "CargaDePlano": {"pontos", "reparticao"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},

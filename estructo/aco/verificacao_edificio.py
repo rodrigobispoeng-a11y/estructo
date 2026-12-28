@@ -2969,10 +2969,10 @@ class Verificador:
         peso = self._v("metalicas_gama_peso_proprio") * 77.0 * secao(p.perfil).area * (2.0 if p.continua else 1.0)      # no transpasse há dois perfis
         return np.repeat(np.where(sobe > 1e-6, sobe + peso, 0.0)[:, None], len(x), axis=1)
 
-    def _com_a_do_portico(self, k: int, p: _Peca, calha: np.ndarray) -> np.ndarray:
+    def _com_a_do_portico(self, k: int, p: _Peca, calha: np.ndarray | None) -> np.ndarray | None:
         """O pórtico já recebe o momento da calha e o verifica na conta dele (D-4166 e D-4240): vale a pior das duas. Com outra carga lançada na terça, que pode
         torcê-la também, as duas somam-se em módulo, a favor da segurança (D-3900)."""
-        if not getattr(p.elemento, "cargas_3d", None):
+        if calha is None or not getattr(p.elemento, "cargas_3d", None):
             return calha
         return calha + self._torcao_do_portico(k, p)
 

@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from estructo.aco import cabo
 from estructo.aco import chapa_de_no as cn
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes as lg
@@ -20,6 +21,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import cabos
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO = "Chapa de nó"
@@ -295,6 +297,12 @@ def ponta_na_conta(b, perfil: str, aco, chapa, parafusos) -> cn.Ponta:
     passo = b.comprimento / (b.furos - 1) if b.furos > 1 else math.inf
     if b.chapa:                                              # MET.39b
         from estructo.aco.ligacao_contravento import ponta_usual
+        if do_cabo := pf.do_cabo(perfil):                          # MET.39c
+            q = cabos.TERMINAIS[do_cabo].olhal
+            olhal = cn.Olhal(q.nariz, q.t, q.ponta, b.pino, cabos.furo_do_pino(b.pino), chapa.aco, cabo.resistencia(perfil, aco).rd)
+            area = q.largura * q.t
+            return cn.Ponta(b.inicio, b.direcao, b.comprimento, 0.0, b.furos, redonda=olhal,
+                            parafusada=cn.Parafusada(q.t, q.largura / 2, b.borda, passo, d, furo, lg.classe(parafusos.classe), chapa.aco, area, area, q.t / 2))
         q = ponta_usual(p.b)
         area = q.largura * q.t
         return cn.Ponta(b.inicio, b.direcao, b.comprimento, 0.0, b.furos,

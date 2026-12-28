@@ -115,7 +115,7 @@ EM_PILARETES, NO_EDIFICIO = "Pilaretes", "No edifício"
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
 POR_FORA_DO_PILAR, NO_EIXO = "Por fora dos pilares", "No eixo dos pilares"
 SEM_CALHA, RETANGULAR, INCLINADA = "Sem calha", "Retangular", "Lado de fora inclinado"
-SO_NA_TERCA, NA_PAREDE = "Só na terça", "Na terça e na parede"        # AS.9q
+SO_NA_TERCA, NA_TERCA_E_NA_PAREDE = "Só na terça", "Na terça e na parede"        # AS.9q
 MANTER, TROCAR = "Manter a da macro", "Trocar pelo peso do produto"
 ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA = "De apoio a apoio", "Na horizontal da vista", "Na vertical da vista"
 
@@ -364,7 +364,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("rincao_a", "Altura entre águas", 0.15, 0.05, 1.0, grupo="Calha", se=_NO_RINCAO, ajuda="Cabe entre a telha e a viga em que as terças se apoiam."),
         Parametro("calha_i", "Caimento", 0.005, "adimensional", minimo=0.005, maximo=0.05, casas=1, unidade="%", grupo="Calha", se=_COM_AGUA),
         _medida("suportes", "Suportes a cada", 1.0, 0.2, 5.0, grupo="Calha", se=_COM_AGUA, ajuda="Barra chata presa na terça: de um lado só no beiral, nas duas entre águas."),
-        Parametro("apoio", "Suporte preso", SO_NA_TERCA, opcoes=(SO_NA_TERCA, NA_PAREDE), grupo="Calha", se=_COM_CALHA,
+        Parametro("apoio", "Suporte preso", SO_NA_TERCA, opcoes=(SO_NA_TERCA, NA_TERCA_E_NA_PAREDE), grupo="Calha", se=_COM_CALHA,
                   ajuda="Na parede, a barra desce por trás da calha e escora na longarina do alto, o que quase tira a torção da terça. Pede uma longarina "
                         "até 60 cm abaixo da calha: no fechamento, ligue Longarina no alto do painel."),
         Parametro("suporte", "Barra do suporte", PELA_CONTA, opcoes=(PELA_CONTA, *SUPORTES), grupo="Calha", se=_COM_AGUA, ajuda="Pela conta, a mais leve que segura a calha cheia."),
@@ -674,7 +674,7 @@ PARAMETROS[ESCADA_CENTRAL] = (                               # AS.11d
     replace(*_da_escada("diametro"), opcoes=('1/2"', '5/8"'), se=(), ajuda="Quatro em cada degrau, por baixo."), *_da_escada("aco"),
     replace(_perfil("longarina", "Longarina", "TQ 200 × 9,50"), ajuda="Tubo quadrado ou retangular."),
     replace(*_da_escada("t_pe"), padrao=19.0, se=()), replace(*_da_escada("graute"), padrao=20.0, se=()), replace(*_da_escada("chumbador"), padrao='3/4"', opcoes=('1/2"', '5/8"', '3/4"')),
-    *_da_escada("t_topo"), replace(*_da_escada("parafuso_topo"), ajuda="Na viga de aço, dos dois lados da longarina."), *_da_escada("permanente", "variavel"))
+    replace(*_da_escada("t_topo"), padrao=16.0), replace(*_da_escada("parafuso_topo"), ajuda="Na viga de aço, dos dois lados da longarina."), *_da_escada("permanente", "variavel"))
 
 
 def padroes(tipo: str) -> dict:
@@ -712,7 +712,7 @@ ESTICADAS = {(COBERTURA, "perfil"), (VERTICAL, "perfil"), (CORRENTES, "perfil"),
 
 def conferir(tipo: str, parametros: dict) -> dict:
     """Os parâmetros completos com os padrões; `ConjuntoInvalido` com o motivo."""
-    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo, flexivel
+    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo, flexivel, so_esticado
     if tipo not in PARAMETROS:
         raise ConjuntoInvalido(f"macro desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
@@ -727,7 +727,7 @@ def conferir(tipo: str, parametros: dict) -> dict:
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
         if p.perfil and flexivel(x) and (tipo, p.chave) not in ESTICADAS:
-            raise ConjuntoInvalido(f"{p.rotulo}: a barra redonda só trabalha esticada; escolha outra série")
+            raise ConjuntoInvalido(f"{p.rotulo}: {so_esticado(x)}; escolha outra série")
         if p.perfil and catalogo()[x].alturas:
             raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:
@@ -1639,7 +1639,7 @@ def painel_da_vista(vista, a, b) -> list[Ponto3]:
 
 
 # --- as aberturas do piso (AS.6e) --------------------------------------------------------------------------------------
-RETANGULAR, POLIGONAL, CIRCULAR = "Retangular", "Poligonal", "Circular"
+POLIGONAL, CIRCULAR = "Poligonal", "Circular"                  # e `RETANGULAR`, o da calha
 FLECHA_DO_ARCO = 0.002                    # m, entre o círculo e os lados com que ele se desenha e se corta
 
 
@@ -2275,6 +2275,13 @@ def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:
         setattr(c, campo, [(mapa[i], *resto) for i, *resto in getattr(c, campo) if i in mapa])
 
 
+def com_o_texto_certo(tipo: str, parametros: dict) -> dict:
+    """Os parâmetros gravados, no projeto ou nos padrões do usuário: em 28/12/2026 a escada marinheiro na parede saiu com o texto da calha (AS.10h)."""
+    if tipo == MARINHEIRO and parametros.get("fixacao") == NA_TERCA_E_NA_PAREDE:
+        return {**parametros, "fixacao": NA_PAREDE}
+    return parametros
+
+
 def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     from estructo.modelo.ligacoes_modelo import _em_tuplas
     dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios") if isinstance(dados.get(k), list)}}
@@ -2288,6 +2295,8 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
         dados["parametros"] = {"cumeeira": UMA, "aberta": MESMO_LADO, "calha": UMA, **dados["parametros"]}
     if dados.get("tipo") == AREA and isinstance(dados.get("parametros"), dict):            # AS.9f: a área de antes não levava carga
         dados["parametros"] = {"leva_carga": False, **dados["parametros"]}
+    if isinstance(dados.get("parametros"), dict):
+        dados["parametros"] = com_o_texto_certo(dados.get("tipo"), dados["parametros"])
     return construir(ConjuntoMetalico, dados, "macro")
 
 

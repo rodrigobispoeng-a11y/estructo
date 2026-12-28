@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import abertura_na_alma as aa
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import chapa_dobrada as cd
 from estructo.geometria import pecas_de_aco as pa
@@ -77,7 +78,11 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
                 fundo, topo = (_em_faixas(f) if any(c.bocas) and c.bocas[q] and x == s else [f] for q, (f, x, s) in enumerate(((fundo, a, c.s0), (topo, b, c.s1))))
             else:
                 fundo, topo = [fundo], [topo]
-            novas += [np.array([(z, x, y) for x, y, z in f]) for f in (*fundo, *topo, *lados)]
+            retas = [np.array([(z, x, y) for x, y, z in f]) for f in (*fundo, *topo, *lados)]
+            if c.aberturas and not furos:                    # MET.42d
+                retas, dentro = _com_as_aberturas(c, retas)
+                aneis += [(k + i, anel) for i, anel in dentro]
+            novas += retas
             for furo in furos:
                 fundo, topo, *lados = (np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(furo, a, b).faces)
                 aneis += [(k, fundo), (k + 1, topo)]
@@ -87,7 +92,39 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
     for canto, us in () if vazio else cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
         contorno = [(canto[-1][0], canto[0][1]), *canto]
         faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f])) for f in vs.prisma(contorno, *us).faces]
+    if c.aberturas and not vazio:
+        us = paredes_da_alma(secao)
+        for r in c.aberturas:                                # as paredes do vazio, com a face para dentro dele
+            faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f[::-1]])) for f in vs.prisma(aa.contorno(*r), *us).faces[2:]]
     return faces, vazios
+
+
+def paredes_da_alma(secao) -> tuple[float, float]:
+    """Os u das duas faces da alma: os lados da seção que passam no meio da altura."""
+    us = [u for (u, a), (_u, b) in zip(secao, (*secao[1:], secao[0])) if a * b < 0]
+    return min(us), max(us)
+
+
+def _com_as_aberturas(c, faces) -> tuple[list, list]:
+    """(faces, [(índice, contorno vazado)]): as duas da alma sem o que as aberturas tiram delas."""
+    from shapely.geometry import Polygon, box
+    saida, vazios = [], []
+    for f in faces:
+        s0, u0, v0 = f.min(0)
+        s1, u1, v1 = f.max(0)
+        na_alma = u1 - u0 < 1e-6 and v0 < 0.0 < v1
+        fora = [Polygon(aa.contorno(*r)) for r in c.aberturas if r[0] < s1 and r[1] > s0] if na_alma else []
+        if not fora:
+            saida.append(f)
+            continue
+        g = box(s0, v0, s1, v1)
+        for q in fora:
+            g = g.difference(q)
+        no_plano = lambda anel, u=u0: np.array([(s, u, v) for s, v in list(anel.coords)[:-1]])  # noqa: E731
+        for q in getattr(g, "geoms", [g]):
+            vazios += [(len(saida), no_plano(anel)) for anel in q.interiors]
+            saida.append(no_plano(q.exterior))
+    return saida, vazios
 
 
 def _em_faixas(face) -> list[np.ndarray]:
@@ -242,9 +279,9 @@ def _exata(c: ps.ChapaMetalica, pontos: list, furos: list, em_bisel: list, escar
                                {"prefixo": PREFIXO_DA_CHAPA, "xadrez": c.xadrez, "cheio": c.cheio}))
     if not resto:
         return exata
-    dobras, bordas, oblongos, escareados = resto
-    vazios = tuple(tuple((round(1000 * x, 2), round(1000 * y, 2)) for x, y in cd.oblongo(o[0] / 1000, o[1] / 1000, *o[2:])) for o in oblongos)
-    return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, escareados=escareados, vazios=vazios,
+    dobras, bordas, oblongos, escareados, aberturas = resto
+    vazios = tuple(tuple((round(1000 * x, 2), round(1000 * y, 2)) for x, y in cd.oblongo(o[0] / 1000, o[1] / 1000, *o[2:])) for o in oblongos) + aberturas
+    return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, escareados=escareados, aberturas=aberturas, vazios=vazios,
                    dobra=(secao := _secao_da_dobra(c, pontos, trabalho[0], espelho, girar)),
                    secoes=() if secao or not dobras else _secoes_das_dobras(c, pontos, trabalho[0], espelho, girar))
 
@@ -299,28 +336,36 @@ def _de_esquadro(chave, menor: float) -> int:
 
 
 def _trabalho(c: ps.ChapaMetalica, n: int, virado: bool, escareados=()) -> tuple:
-    """AS.7: (dobras, chanfros, oblongos, escareados) em mm, com os lados na ordem do contorno já no sentido anti-horário; vazio na chapa simples."""
-    if not (c.dobras or c.bordas or c.oblongos or escareados):
+    """AS.7: (dobras, chanfros, oblongos, escareados, aberturas) em mm, com os lados na ordem do contorno já no sentido anti-horário; vazio na chapa simples."""
+    if not (c.dobras or c.bordas or c.oblongos or escareados or c.aberturas):
         return ()
     faixas = cd.aberta(c).faixas if c.dobras else []
     return ([(*(1000 * float(x) for p in f.corda for x in p), float(d[4]), float(d[5])) for f, d in zip(faixas, c.dobras)],
             [((n - 2 - int(k)) % n if virado else int(k), *r) for k, *r in c.bordas],
-            [(1000 * x, 1000 * y, *r) for x, y, *r in c.oblongos], [(1000 * x, 1000 * y, *r) for x, y, _furo, *r in escareados])
+            [(1000 * x, 1000 * y, *r) for x, y, *r in c.oblongos], [(1000 * x, 1000 * y, *r) for x, y, _furo, *r in escareados],
+            [[(1000 * x, 1000 * y) for x, y in a] for a in c.aberturas])
 
 
 def _trabalho_girado(trabalho, espelho: float, k: int, n: int, levar, giro: float) -> tuple:
     """O mesmo na posição escolhida para a chapa. Vista pela outra face, a dobra muda de sentido e o chanfro, de lado. `k`: o vértice que passou
     a ser o primeiro."""
-    dobras, bordas, oblongos, escareados = trabalho
+    dobras, bordas, oblongos, escareados, aberturas = trabalho
     virada = espelho < 0
 
     def no_novo_sentido(i: int) -> int:
         return (n - 2 - i) % n if virada else i
     outra = {ps.CHANFRO_NA_FRENTE: ps.CHANFRO_ATRAS, ps.CHANFRO_ATRAS: ps.CHANFRO_NA_FRENTE}
+
+    def anel(pontos) -> tuple:                               # anti-horário, do menor vértice em diante
+        q = [levar(espelho * x, y) for x, y in pontos]
+        q = q if ps._area(q) > 0 else q[::-1]
+        i = q.index(min(q))
+        return tuple(q[i:] + q[:i])
     return (tuple(sorted((*(x for p in sorted((levar(espelho * x1, y1), levar(espelho * x2, y2))) for x in p), espelho * g, r) for x1, y1, x2, y2, g, r in dobras)),
             tuple(sorted(((no_novo_sentido(i) - k) % n, g, nariz, outra.get(f, f) if virada else f) for i, g, nariz, f in bordas)),
             tuple(sorted((*levar(espelho * x, y), d, comp, round((espelho * g - giro) % 180.0, 1) % 180.0) for x, y, d, comp, g in oblongos)),
-            tuple(sorted((*levar(espelho * x, y), boca, g, outra[f] if virada else f) for x, y, boca, g, f in escareados)))
+            tuple(sorted((*levar(espelho * x, y), boca, g, outra[f] if virada else f) for x, y, boca, g, f in escareados)),
+            tuple(sorted(map(anel, aberturas))))
 
 
 def _secao_da_dobra(c, pontos, dobras, espelho: float, girar) -> tuple:
@@ -425,7 +470,7 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     if c.aba:
         q = c.outra_aba
         furos += [(1000 * np.array(q.ponto(x, y, sum(q.faixa) / 2)), np.array(q.normal, float), d) for x, y, d in pa.furos_da_chapa(edificio, q)]
-    elif exata.dobras or exata.bordas or exata.oblongos or exata.escareados:                   # AS.7
+    elif exata.dobras or exata.bordas or exata.vazios or exata.escareados:                   # AS.7
         # o furo da boca em cone fica aberto no corpo: de lado se vê o cone
         faces = cd.corpo(c, [*pa.contornos_dos_oblongos(c), *pa.aneis_dos_escareados(c, pa.escareados_da_chapa(edificio, c), 32)]).faces
         return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f, _v in faces], furos, exata, c.parede, c.id,

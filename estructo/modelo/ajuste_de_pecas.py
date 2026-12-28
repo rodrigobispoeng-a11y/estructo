@@ -123,6 +123,117 @@ def enrijecer_no_scu(edificio, ids, scu: vt.VistaTrabalho, parametros: dict | No
     return lgm.lancar(edificio, novas, "Enrijecer no plano do SCU")
 
 
+# --- cortar no SCU (MET.42) ----------------------------------------------------------------------------------------------
+def dividir_em(edificio, ids, alvo: str = "", plano: vt.VistaTrabalho | None = None, puladas: list | None = None, nomear=None):
+    """MET.42c: divide cada perfil onde ele cruza a peça `alvo` ou o plano. Na outra peça, no eixo dela; na chapa, no meio da espessura."""
+    from estructo.aplicacoes.vista_de_trabalho import pecas as eixos
+    from estructo.modelo import edicao_especial as ee
+    todas, em, motivos = ps.pecas(edificio), {}, []
+    ids = [i for i in dict.fromkeys(ids) if i in todas and i != alvo and todas[i][0] in (ps.VIGA, ps.BARRA)]
+    if not ids:
+        raise cm.ComandoRecusado("escolha as vigas ou as barras a dividir; o pilar vai de pavimento a pavimento")
+    chapa = todas[alvo][1] if alvo and todas[alvo][0] == ps.CHAPA else None
+    if chapa is not None:
+        c = todas[alvo][1]
+        plano, alvo = vt.VistaTrabalho("Chapa", c.ponto(0.0, 0.0, sum(c.faixa) / 2), c.u, c.v), ""
+    do_alvo = [x for x in eixos(edificio) if x.id == alvo] if alvo else []
+    for i in ids:
+        tipo, obj = todas[i]
+        if getattr(obj, "flecha", 0.0) or len(getattr(obj, "pontos", (0, 0))) != 2:
+            motivos.append(f"{obj.nome} não é reta")
+            continue
+        total, achados = ee.comprimento(obj), []
+        for a, b in [(obj.inicio, obj.fim)] if isinstance(obj, bm.BarraMetalica) else [(x.a, x.b) for x in eixos(edificio) if x.id == i]:
+            L = math.dist(a, b)
+            if plano is not None:
+                n, d = np.array(plano.normal), (np.array(b) - np.array(a)) / L
+                if abs(float(n @ d)) > RASANTE:
+                    s = float(n @ (np.array(plano.origem) - np.array(a))) / float(n @ d)
+                    if chapa is None or _longe_da_chapa(chapa, np.array(a) + s * d) <= _meia_altura(tipo, obj) + 0.05:
+                        achados.append((0.0, s * total / L))
+                continue
+            passa = _meia_altura(tipo, obj) + (_meia_altura(*todas[alvo]) if alvo else 0.0) + 0.05
+            for x in do_alvo:
+                perto = ee._mais_perto(a, b, x.a, x.b)  # noqa: SLF001
+                if perto is not None and perto[0] <= passa:
+                    achados.append((perto[0], perto[1] * total / L))
+        achados = [t for t in achados if ee.MINIMO <= t[1] <= total - ee.MINIMO]
+        if achados:
+            em[i] = [round(min(achados)[1], 6)]
+        else:
+            motivos.append(f"{obj.nome} não atravessa {todas[alvo][1].nome if alvo else chapa.nome if chapa is not None else 'esse plano'}")
+    if not em or motivos and puladas is None:
+        raise cm.ComandoRecusado(motivos[0])
+    if puladas is not None:
+        puladas += motivos
+    return ee.dividir(edificio, list(em), em=em, nomear=nomear)
+
+
+def _longe_da_chapa(chapa, ponto) -> float:
+    """m, no plano da chapa, do ponto ao contorno dela; zero dentro."""
+    from shapely.geometry import Point, Polygon
+    r = np.array(ponto) - np.array(chapa.origem)
+    return Polygon(chapa.contorno).distance(Point(float(r @ np.array(chapa.u)), float(r @ np.array(chapa.v))))
+
+
+def _meia_altura(tipo: str, obj) -> float:
+    """m; serve para saber se duas peças se tocam."""
+    from estructo.modelo.perfis_metalicos import perfil
+    return max((perfil(n).h for n in ps.perfis_da_peca(tipo, obj)), default=0.0) / 2000
+
+
+def cortar_no_scu(edificio, ids, scu: vt.VistaTrabalho, puladas: list | None = None):
+    """Corta cada perfil no plano XY do SCU, também inclinado: sai o lado mais curto. A barra que acaba antes do plano cresce até ele. O corte fica como um
+    «Recorte na ponta», que se abre e se muda depois; a ponta que já tem um fica com o dente dela e o corte novo."""
+    from estructo.geometria import ligacoes_metalicas as gl
+    from estructo.geometria import recorte_na_ponta as rp
+    pecas = ps.pecas(edificio)
+    ids = [i for i in dict.fromkeys(ids) if i in pecas and pecas[i][0] != ps.CHAPA]
+    if not ids:
+        raise cm.ComandoRecusado("escolha os perfis a cortar")
+    n, o, novas, nomes, motivos = np.array(scu.normal), np.array(scu.origem), [], [], []
+    for i in ids:
+        nome = pecas[i][1].nome
+        try:
+            obra = gl._Obra(edificio, lgm.LigacaoMetalica(tipo=lgm.NA_PONTA, pecas=[i]))  # noqa: SLF001
+            # das repetições do pavimento, a que passa mais perto da origem do SCU
+            pontas = min(rp.das_linhas(obra, i), key=lambda t: float(np.linalg.norm(np.cross(o - t[0][1], t[0][2]))))
+            q, inicio, _fora = pontas[0]
+            c = float(n @ q.R[:, 0])
+            if abs(c) < RASANTE:
+                raise lgm.LigacaoInvalida(f"o plano do SCU corre ao longo de {nome}: gire o SCU para ele atravessar a peça")
+            onde = inicio + float((o - inicio) @ n) / c * q.R[:, 0]
+            hoje = [corte[1] if (corte := rp.quem_corta(edificio, i, p, d, as_do_tipo=True)) is not None else p for _q, p, d in pontas]
+            k = min((0, 1), key=lambda j: float(np.linalg.norm(hoje[j] - onde)))
+            q, ponta, fora = pontas[k]
+            por_largura, por_altura = (math.atan(-float(n @ q.R[:, j]) / float(n @ fora)) for j in (1, 2))
+            if max(abs(por_largura), abs(por_altura)) > math.radians(60) + 1e-9:
+                raise lgm.LigacaoInvalida(f"o plano do SCU está inclinado mais de 60° em {nome}")
+            qual = (lgm.NO_INICIO, lgm.NO_FIM)[k]
+            ja = next((x for x in edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [i] and x.parametros["ponta"] in (qual, lgm.NAS_DUAS_PONTAS)), None)
+            if ja is not None and ja.parametros["ponta"] == lgm.NAS_DUAS_PONTAS:
+                raise lgm.LigacaoInvalida(f"{ja.nome} corta as duas pontas de {nome} por igual: separe uma da outra antes")
+            outra = rp.quem_corta(edificio, i, ponta, fora)
+            daqui = ponta if outra is None else outra[1]
+            v = {**(ja.parametros if ja is not None else {"recorte_cima": 0.0}), "ponta": qual, "recuo": round(1000 * float((daqui - onde) @ fora), 3) + 0.0,
+                 "inclina_largura": round(por_largura, 9) + 0.0, "inclina_altura": round(por_altura, 9) + 0.0}
+            if ja is None and not (abs(v["recuo"]) > 0.05 or v["inclina_largura"] or v["inclina_altura"]):
+                raise lgm.LigacaoInvalida(f"{nome} já acaba no plano do SCU")
+            x = replace(ja, parametros=v) if ja is not None else \
+                lgm.LigacaoMetalica(lgm.proximo_nome(edificio, lgm.NA_PONTA, nomes), lgm.NA_PONTA, [i], v)
+            gl.gerar(edificio, x)
+        except lgm.LigacaoInvalida as erro:
+            motivos.append(str(erro))
+            continue
+        nomes.append(x.nome)
+        novas.append(x)
+    if puladas is not None:
+        puladas += motivos
+    if not novas:
+        raise cm.ComandoRecusado(motivos[0])
+    return lgm.lancar(edificio, novas, "Cortar no plano do SCU")
+
+
 # --- estender -----------------------------------------------------------------------------------------------------------
 def pontas(edificio, ident: str) -> list[tuple]:
     """O que se estende, para a tela achar o lado clicado: as duas pontas do perfil ou o meio de cada lado da chapa."""
@@ -301,8 +412,20 @@ def _estender_chapa(edificio, c, lado: int, alvo: str, plano, distancia, folga: 
         onde -= folga
     else:
         reta, onde = fora, float(a @ fora) + (distancia or 0.0) - folga
+    novos = _lado_ate(c.contorno, lado, fora, reta, onde)
+    if all(math.dist(p, q) < 1e-6 for p, q in zip(novos, c.contorno)):
+        raise cm.ComandoRecusado(f"{c.nome} já acaba aí")
+    _conferir_chapa(replace(c, contorno=novos))
+    dif = cm.alterar(edificio, c.id, contorno=novos)
+    return cm.Diferenca(f"Estender {c.nome}", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+
+
+def _lado_ate(contorno, lado: int, fora, reta, onde: float) -> list[tuple[float, float]]:
+    """O contorno (anti-horário) com o lado levado à reta `reta` · p = `onde`; `fora`: a normal do lado."""
+    n, pts = len(contorno), [np.array(p, float) for p in contorno]
+    a, b = pts[lado % n], pts[(lado + 1) % n]
     antes, depois = pts[(lado - 1) % n], pts[(lado + 2) % n]
-    novos = list(c.contorno)
+    novos = list(contorno)
     for k, (fixo, p) in ((lado % n, (antes, a)), ((lado + 1) % n, (depois, b))):
         d = p - fixo                                             # corre no lado vizinho; no que fecha para fora, sai reto
         if float(np.linalg.norm(d)) < 1e-9 or float(_uni(d) @ fora) < 0.2:
@@ -312,11 +435,7 @@ def _estender_chapa(edificio, c, lado: int, alvo: str, plano, distancia, folga: 
         if (q - fixo) @ d <= 1e-6 and d is not fora:
             raise cm.ComandoRecusado("o limite passa antes do lado vizinho da chapa")
         novos[k] = (round(float(q[0]), 9) + 0.0, round(float(q[1]), 9) + 0.0)
-    if all(math.dist(p, q) < 1e-6 for p, q in zip(novos, c.contorno)):
-        raise cm.ComandoRecusado(f"{c.nome} já acaba aí")
-    _conferir_chapa(replace(c, contorno=novos))
-    dif = cm.alterar(edificio, c.id, contorno=novos)
-    return cm.Diferenca(f"Estender {c.nome}", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+    return novos
 
 
 def _conferir_chapa(c) -> None:
@@ -734,11 +853,12 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         u, v = (_uni(b.R @ (np.array(e) @ a.R)) for e in (x.u, x.v))
         o = np.array(novos[0]) - x.contorno[0][0] * u - x.contorno[0][1] * v
         contorno = [(round(float((p - o) @ u), 7) + 0.0, round(float((p - o) @ v), 7) + 0.0) for p in novos]
-        if x.furos or x.oblongos or x.escareados:                            # os furos guardam o espaçamento e andam com o meio da chapa
+        if x.furos or x.oblongos or x.escareados or x.aberturas:                            # os furos guardam o espaçamento e andam com o meio da chapa
             dx, dy = (sum(p[k] for p in contorno) / len(contorno) - sum(p[k] for p in x.contorno) / len(contorno) for k in (0, 1))
             x.furos = [(fx + dx, fy + dy, d) for fx, fy, d in x.furos]
             x.oblongos = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.oblongos]
             x.escareados = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.escareados]
+            x.aberturas = [[(fx + dx, fy + dy) for fx, fy in a] for a in x.aberturas]
         x.origem, x.u, x.v, x.contorno = _t(o), _t(u), _t(v), contorno
         _conferir_chapa(x)
     elif isinstance(x, ps.ParafusosMetalicos):

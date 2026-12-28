@@ -86,7 +86,7 @@ def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
         # o conjunto só de soldas «Peça composta» é uma peça só, composta
         uma_so = bool(do_modelo) and all(i in compostas for js in do_modelo for i in js) and not getattr(m.peca, "partes", ())
         varias = sum(p.quantidade for p in partes) > 1
-        tipo = TRELICA if m.peca.elemento == fb.TRELICA else (m.peca.funcao if m.peca.elemento == fb.BARRA else m.peca.elemento) or "Barra"
+        tipo = TRELICA if m.peca.elemento == fb.TRELICA else fb.nome_na_lista(m.peca)
         principal = partes[0]
         composta = uma_so or principal.classe == ps.CLASSE_COMPOSTA
         item = Item(m.marca, tipo, principal.descricao if m.peca.elemento != fb.TRELICA else m.peca.tipo, ps.CLASSE_COMPOSTA if composta else ps.SIMPLES,
@@ -134,5 +134,6 @@ def descrever(edificio, s: ps.SoldaMetalica) -> str:
     """«Filete de 5 mm, todo o contorno, E70XX»."""
     if s.tipo != ps.FILETE:
         return f"{s.tipo}, {s.lados.lower()}, {s.eletrodo}"
+    trechos = f", {_mm(s.trecho)} mm a cada {_mm(s.passo)} mm" if s.passo else ""
     perna = s.perna or cs.perna_minima(edificio, s.principal, s.secundarias)
-    return f"Filete de {_mm(perna)} mm{'' if s.perna else ' (mínima)'}, {s.lados.lower()}, {s.eletrodo}"
+    return f"Filete de {_mm(perna)} mm{'' if s.perna else ' (mínima)'}, {s.lados.lower()}{trechos}, {s.eletrodo}"

@@ -213,6 +213,17 @@ def apagar_busca(edificio, nome: str):
     return _guardar(edificio, f"Apagar a busca «{nome}»", mudar)
 
 
+def com_as_buscas(lista: list[OrganizacaoMetalica], outras: Iterable[OrganizacaoMetalica]) -> list[OrganizacaoMetalica]:
+    """`lista` com as buscas de `outras` cujo nome ela não tem: carregar um template não troca os lotes nem as buscas da obra."""
+    novas = [b for o in outras for b in o.buscas]
+    if not novas:
+        return lista
+    o = copy.deepcopy(lista[0]) if lista else OrganizacaoMetalica()
+    ja = {b.nome.casefold() for b in o.buscas}
+    o.buscas += copy.deepcopy([b for b in novas if b.nome.casefold() not in ja])
+    return [o]
+
+
 # --- arquivo, cópia e validação -----------------------------------------------------------------------------------------
 def trocar_ids(o: OrganizacaoMetalica, mapa: dict[str, str]) -> None:
     def nova(chave: str) -> str:

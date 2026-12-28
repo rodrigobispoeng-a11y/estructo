@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 
 from estructo.cena3d import CaixaCorte, PlanoCorte, RegiaoCorte
 from estructo.geometria.secao_corte import alinhar_ao_eixo, distancia_ao_longo, poligono_do_plano_na_caixa
+from estructo_ui.observadores_vtk import fraco
 
 COR_PLANO = (1.0, 0.86, 0.45)          # plano aceso: âmbar transparente
 OPACIDADE_PLANO = 0.25
@@ -87,7 +88,7 @@ class CamadaPlanos:
         self._cena: list = []                  # atores 3D: face e borda
         self._tela: list = []                  # atores 2D: tesouras e setas
         self._texturas: dict = {}
-        self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self.atualizar())
+        self._observador = renderer.ren.AddObserver("StartEvent", fraco(self.atualizar, com_args=False))
 
     def definir(self, pontos, contorno=(), setas=None, preenchido: bool = True, escala: float = 1.0) -> None:
         self.pontos, self.setas, self.escala = list(pontos), setas, max(1.0, float(escala))

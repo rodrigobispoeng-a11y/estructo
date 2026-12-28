@@ -28,6 +28,7 @@ from estructo.aplicacoes import laje_desenho as ld
 from estructo.lajes.visualizar import COR_FAIXA_EDITADA as AZUL  # o azul da faixa editada (padrão das lajes)
 from estructo.lajes.visualizar import Sobreposicao
 from estructo.modelo import comandos as cm
+from estructo.lajes import balanco as bl
 from estructo.lajes import cabos_planta as cp
 from estructo.lajes import detalhar_rpus as dt
 from estructo.lajes import diagramas_rpu as dr
@@ -1600,9 +1601,11 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                   "separacao_ancoragens", "desvio_cordoalhas",
                   # VI.10d5h: perfil pelo diagrama (D-1610)
                   "baixo_no_pico", "conferir_apoios")
-        return {k: cr.valor_efetivo(f"lajes_prot_{k}", crit, getattr(self.edificio, "norma", ""),
-                                    edificio=getattr(self.edificio, "id", None),
-                                    pavimento=getattr(self.pavimento, "id", None)).valor for k in chaves}
+        def valor(chave):
+            return cr.valor_efetivo(chave, crit, getattr(self.edificio, "norma", ""), edificio=getattr(self.edificio, "id", None),
+                                    pavimento=getattr(self.pavimento, "id", None)).valor
+        # D-4173: a fração de borda livre da laje em balanço (γn) é a mesma das lajes comuns
+        return {**{k: valor(f"lajes_prot_{k}") for k in chaves}, bl.CRITERIO: valor(bl.CRITERIO)}
 
     def elevacao_da(self, rpu):
         """(envoltória com todas as combinações, elevação) da RPU, pela grelha resolvida do pavimento; o número de

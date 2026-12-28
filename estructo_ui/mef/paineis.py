@@ -958,6 +958,8 @@ class PaginaResultados(Pagina):
             f.setRowVisible(w, not self.auto.isChecked())
         self._face()
         self.j.redesenhar_resultado()
+        if not self.auto.isChecked() and self.maximo.value() <= self.minimo.value():
+            self.j.avisar("O máximo da escala precisa ser maior que o mínimo; as cores seguem a escala automática.")
 
     def _face(self) -> None:
         """Só a tensão depende da face, e no plano as duas são iguais."""

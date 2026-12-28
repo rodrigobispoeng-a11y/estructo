@@ -215,6 +215,53 @@ class ChapaAberta:
             lados.append(lado)
         return [*lados[0], *lados[1][::-1]]
 
+    def secoes(self) -> list[tuple[tuple, list[tuple[float, float]]]]:
+        """AS.7b, com dobras em mais de uma direção: [((p, q), seção)], uma para cada conjunto de dobras paralelas que se seguem na chapa. A linha
+        p–q é a do corte na chapa aberta e atravessa a maioria delas; a que ela não alcança ganha outra seção. Na seção, em m, a parte plana maior
+        fica deitada. O corte acaba onde encontra uma dobra de outra direção."""
+        n = len(self.faixas)
+        lados = [{*self._nas_pontas(f, -f.meia), *self._nas_pontas(f, f.meia)} for f in self.faixas]
+        grupos: list[set[int]] = []
+        for i in range(n):
+            junto = [g for g in grupos if any(lados[i] & lados[j] and abs(float(self.faixas[i].e @ self.faixas[j].q)) < 1e-6 for j in g)]
+            grupos = [g for g in grupos if g not in junto] + [{i}.union(*junto)]
+        saida = []
+        for grupo in sorted(grupos, key=min):
+            faltam = set(grupo)
+            while faltam:
+                f0 = self.faixas[min(faltam)]
+                e, q = f0.e, f0.q
+                vaos = {i: sorted(float(p @ e) for p in self.faixas[i].corda) for i in grupo}
+                cs = sorted({x for v in vaos.values() for x in v})
+                meios = [(a + b) / 2 for a, b in zip(cs, cs[1:]) if b - a > PERTO]
+                meu = vaos[min(faltam)]
+                # no meio do trecho comum, atravessando a dobra que falta; do corte que pega mais dobras, o do trecho maior
+                c = max((m for m in meios if meu[0] < m < meu[1]), key=lambda m: (sum(a < m < b for i, (a, b) in vaos.items() if i in faltam),
+                                                                                  sum(a < m < b for a, b in vaos.values()), -abs(m - sum(meu) / 2)))
+                linha, pontos, passou = self._secao_em(e, q, c, float(f0.corda[0] @ q), grupo)
+                saida.append((linha, pontos))
+                faltam -= {min(faltam), *passou}
+        return saida
+
+    def _secao_em(self, e, q, c: float, v0: float, grupo) -> tuple[tuple, list, set[int]]:
+        """O corte pela reta de cota `c` ao longo das dobras, no trecho em que está o ponto `v0`."""
+        from shapely.geometry import LineString, Point
+        from shapely.ops import unary_union
+        reta = LineString([c * e - 1e3 * q, c * e + 1e3 * q]).intersection(self.poligono)
+        outras = [f.poligono for i, f in enumerate(self.faixas) if i not in grupo]
+        reta = reta.difference(unary_union(outras)) if outras else reta
+        trecho = min((g for g in getattr(reta, "geoms", [reta]) if g.length > PERTO), key=lambda g: g.distance(Point(c * e + v0 * q)))
+        v_a, v_b = sorted(float(np.array(p) @ q) for p in (trecho.coords[0], trecho.coords[-1]))
+        minhas = {i: float(self.faixas[i].corda[0] @ q) for i in grupo if self.faixas[i].poligono.intersection(trecho).length > PERTO}
+        paradas = sorted({v_a, v_b, *(m + math.copysign(1.0, float(self.faixas[i].q @ q)) * d for i, m in minhas.items() for d in self.faixas[i].lados)})
+        planas = [k for k, g in enumerate(self.planas) if g.intersection(trecho).length > PERTO]
+        R, o = self.quadros[max(planas, key=lambda k: self.planas[k].area)]
+        lados = []
+        for z in (self.z0, self.z1):
+            p = [(np.array(self.ponto(*(c * e + min(v_b - 1e-9, max(v_a + 1e-9, v)) * q), z)) - o) @ R for v in paradas]
+            lados.append([(float(x[:2] @ q), float(x[2])) for x in p])
+        return (tuple(map(float, c * e + v_a * q)), tuple(map(float, c * e + v_b * q))), [*lados[0], *lados[1][::-1]], set(minhas)
+
     def _na_reta(self, q, e, v: float) -> tuple[np.ndarray, np.ndarray]:
         from shapely.geometry import LineString
         x0, x1 = np.min(np.array(self.contorno) @ q), np.max(np.array(self.contorno) @ q)
@@ -312,13 +359,27 @@ class Corpo:
     volume: float
 
 
+def escareado(x: float, y: float, furo: float, boca: float, angulo: float, face: str, z0: float, z1: float, n: int = 16) -> list[tuple[float, list]]:
+    """AS.7b: os anéis do furo com a boca em cone, [(z, contorno)] de trás para a frente, em m; diâmetros em mm. Se o cone não cabe na espessura,
+    ele sai pela outra face, com o furo já maior que o do parafuso."""
+    t, k = z1 - z0, math.tan(math.radians(angulo / 2.0))
+    fundo = (boca - furo) / 2000.0 / k
+
+    def anel(r: float) -> list:
+        return [(x + r * math.cos(2 * math.pi * i / n), y + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    da_face = [(0.0, boca / 2000.0), (fundo, furo / 2000.0), (t, furo / 2000.0)] if fundo < t - 1e-7 else [(0.0, boca / 2000.0), (t, boca / 2000.0 - t * k)]
+    return [(z1 - d, anel(r)) for d, r in reversed(da_face)] if face == FRENTE else [(z0 + d, anel(r)) for d, r in da_face]
+
+
 def corpo(c, vazios=()) -> Corpo:
-    """O corpo da chapa com dobras, chanfros e os `vazios` dados (contornos na chapa aberta, em m)."""
+    """O corpo da chapa com dobras, chanfros e os `vazios` dados, na chapa aberta, em m: o contorno, igual em toda a espessura, ou os anéis de um
+    furo escareado (`escareado`)."""
     from shapely.geometry import Point, Polygon
     from shapely.geometry.polygon import orient
     a = aberta(c)
     M, origem = np.column_stack([c.u, c.v, c.normal]).astype(float), np.array(c.origem, float)
     camadas = niveis(c)
+    vazios = [v if isinstance(v[0][1], list) else [(a.z0, v), (a.z1, v)] for v in vazios]
 
     def levar(p, z) -> np.ndarray:
         return origem + M @ a.ponto(float(p[0]), float(p[1]), z)
@@ -332,7 +393,7 @@ def corpo(c, vazios=()) -> Corpo:
                 if p.geom_type != "Polygon" or p.area < 1e-12:
                     continue
                 p = orient(p)
-                dentro = [v for v in vazios if p.contains(Point(np.mean(v, axis=0)))]
+                dentro = [v[0 if z == camadas[0][0] else -1][1] for v in vazios if p.contains(Point(np.mean(v[0][1], axis=0)))]
                 aneis = [[np.array(q) for q in p.exterior.coords[:-1]], *([np.array(q) for q in v] for v in dentro)]
                 if z == camadas[0][0]:
                     aneis = [x[::-1] for x in aneis]
@@ -380,8 +441,9 @@ def corpo(c, vazios=()) -> Corpo:
                 else:
                     faces.append((np.array(quadro), []))
     for v in vazios:
-        for p, q in zip(v, (*v[1:], v[0])):
-            faces.append((np.array([levar(q, a.z0), levar(p, a.z0), levar(p, a.z1), levar(q, a.z1)]), []))
+        for (z, de), (w, ate) in zip(v, v[1:]):
+            for p, q, r, s in zip(de, (*de[1:], de[0]), ate, (*ate[1:], ate[0])):
+                faces.append((np.array([levar(q, z), levar(p, z), levar(r, w), levar(s, w)]), []))
     # as linhas à vista
     for k, camada in enumerate(por_camada):
         nas_pontas = k in (0, len(por_camada) - 1)
@@ -399,7 +461,7 @@ def corpo(c, vazios=()) -> Corpo:
             c0, c1 = (p + d * f.q for p in f.corda)
             linhas += [(levar(c0, z), levar(c1, z)) for z in (a.z0, a.z1)]
     for v in vazios:
-        linhas += [(levar(p, z), levar(q, z)) for z in (a.z0, a.z1) for p, q in zip(v, (*v[1:], v[0]))]
+        linhas += [(levar(p, z), levar(q, z)) for z, anel in v for p, q in zip(anel, (*anel[1:], anel[0]))]
     return Corpo(faces, linhas, _volume(c, camadas, vazios))
 
 
@@ -415,8 +477,11 @@ def _volume(c, camadas, vazios) -> float:
     for (z, a), (w, b), (p, q) in zip(areas, areas[1:], [(x[1], y[1]) for x, y in zip(camadas, camadas[1:])]):
         meio = Polygon([((x[0] + y[0]) / 2, (x[1] + y[1]) / 2) for x, y in zip(p, q)]).area
         inteiro += (w - z) / 6 * (a + 4 * meio + b)          # exato: a área varia com o quadrado da altura
-    t = camadas[-1][0] - camadas[0][0]
-    return inteiro - t * sum(Polygon(v).area for v in vazios)
+    for v in vazios:
+        for (z, a), (w, b) in zip(v, v[1:]):
+            m, n = Polygon(a).area, Polygon(b).area
+            inteiro -= (w - z) / 3 * (m + n + math.sqrt(m * n))
+    return inteiro
 
 
 def oblongo(x: float, y: float, largura: float, comprimento: float, angulo: float, n: int = 8) -> list[tuple[float, float]]:

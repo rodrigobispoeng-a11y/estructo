@@ -71,13 +71,22 @@ A linha de centro que a API devolve é a da peça sem os cortes; as cotas saem d
 
 A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "Escada helicoidal"`, juntas num `Assembly`.
 
+## Perfil curvo (AS.4m)
+
+`PolyBeam` de três pontos, com o do meio `CHAMFER_ARC_POINT` (`estructo/tekla/curvas.py`). O giro da seção e a leitura dele saem da caixa e do centro de
+gravidade do sólido, porque o repouso da seção nessa peça não está documentado (D-3732). Conferido no Tekla
+2025 SP4 com `tools/bench/tekla_curvos.py`. O `VOLUME` que ele informa na peça curva usa o comprimento da face de dentro da curva.
+
+Com ligações nas pontas (AS.4u), a peça acaba no corte ou, fora do esquadro, passa dele e é cortada por um `CutPlane`. A caixa e o centro que a ponte confere
+são os da peça sem os planos. Conferido no Tekla 2025 SP4 com `tools/bench/tekla_curvos_cortados.py`: caixa a até 1,0 mm da do 3D (D-3732).
+
 ## Armaduras (TK.4)
 
 `estructo/tekla/armaduras.py` agrupa as barras do detalhamento e as prende às peças; a ponte cria `RebarGroup` e `SingleRebar` com os pontos do eixo.
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
-### De volta (TK.4c)
+### De volta (TK.4c a TK.4f)
 
 `ler` devolve cada `SingleRebar` e `RebarGroup` com o eixo de cada barra (`GetRebarGeometries`), a peça, a posição, o aço e a bitola. Malhas e conjuntos
 de barras do Tekla não são lidos. `ESTRUCTO_GEO` de cada armadura guarda como ela foi enviada: grupos da peça, posição, aço, bitola, quantidade, centro e
@@ -85,6 +94,15 @@ comprimento médios. Sem mudança nesses valores, nada precisa ser comparado.
 
 `estructo/tekla/receber_armaduras.py` liga cada barra à posição do detalhe de onde saiu e a muda no desenho (D-3650). O que veio fica em
 `DocumentoDesenho.armadura_tekla`, que o 3D do detalhe usa enquanto a posição não for editada.
+
+- Forma e comprimento: `estructo/desenho/forma_no_desenho.py` acha o giro que leva a barra do 3D ao ferro desenhado e leva a mudança com ele (D-3651).
+- Faixas: as barras lidas são repartidas pelas faixas do detalhe (D-3652). Na junção de duas faixas o 3D tem duas barras no mesmo lugar, como o detalhe conta.
+- As sem `ESTRUCTO_ID` são feitas no Tekla: `estructo/tekla/armaduras_novas.py` as põe como posições novas e guarda os GUIDs delas (D-3653). Na laje, `estructo/aplicacoes/ferro_na_laje.py` as
+  desenha no lugar delas na planta (D-3656).
+- Só parte das barras: `estructo/tekla/partes.py` separa as que mudaram numa posição nova (D-3654). Ela guarda em `"de"` o número antigo, que as barras têm no
+  Tekla até o envio seguinte.
+- Barras do cálculo nas plantas de laje: `estructo/tekla/barras_da_laje.py` diz de que barra daqui é cada lida, pelo lugar, e `estructo/tekla/faixas_da_laje.py` refaz as
+  faixas que mudaram (D-3657). O registro guarda, por ferro, os eixos, a bitola de antes (`era`) e a laje, para o 3D não mexer nas outras camadas nem na laje vizinha.
 
 ## Roteiros que mudam o modelo
 
@@ -99,7 +117,7 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 | `ParafusosMetalicos` | um `BoltXYList` para cada conjunto de peças que o grupo aperta; é ele que fura as peças |
 | chumbador | barra redonda (`Beam` ou, com o gancho, `PolyBeam`) e o furo na chapa |
 | `SoldaMetalica` | um `Weld` para cada par de peças |
-| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas |
+| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas, com o canto de dentro em `CHAMFER_ROUNDING` (MET.28i), a pelo menos 1,25 mm da mesa: mais perto que isso o Tekla pode deixar mesa (MET.28l) |
 
 - O grupo de parafusos é lançado num plano de trabalho com o eixo z na direção do parafuso, e a ponte confere o lugar de cada um (1 mm).
 - `ESTRUCTO_ID` identifica o grupo e a solda, `ESTRUCTO_GEO` guarda a marca do envio e `ESTRUCTO_SEC`, um resumo que a leitura refaz: diferente, mudou no Tekla.
@@ -123,6 +141,7 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 - Soldas (`w1_size`…): no 29 e no 144, `w1` a `w3`; no 101 e no 103, `w1`; no 31, `w4` a `w6` (a viga) e `w3` (os enrijecedores); no 1004, `w1` a `w3`; no 146, `w5_size` é a da chapa no apoio, só um dos lados; no 1042, `w1_size` são todas; no 1003, `w1` a `w3`, duas a duas. O Tekla às vezes troca a ordem das peças ao refazer.
 - Na viga inclinada, a chapa do 146 é um paralelogramo: os lados a prumo e as bordas de cima e de baixo paralelas à viga. As bordas e `lba` são medidas perpendiculares à viga, e os
   espaçamentos dos furos, na vertical (D-3820). A viga é cortada a prumo, com a folga na horizontal.
+- Com `nw` = 2 as linhas de furos do 146 inclinado ficam na horizontal. O tipo da solda é `w1_type`, com a numeração do `w1_size`: 10 filete, 4 bisel (D-3822).
 - O 128 solda a viga ao pilar em bisel (`WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT`, dos dois lados, sem medida), a 2 mm da mesa, e faz cortes de acesso na alma (D-3821).
 - A leitura traz `componentes`, os GUIDs de todos eles, para separar o apagado do que ficou sem peças.
 - A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).
@@ -133,6 +152,19 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
 
 ## Conferência
+
+TK.4f (28/12/2026): `tools/bench/tekla_faixas_da_laje.py`, uma rodada sem salvar (37 s, 185 barras da laje L1). Tudo veio certo: 15 das 53 barras da N1 positiva com ø10
+viraram a N3, a N2 passou de 14 para 18 barras, a N1 negativa foi de ø6,3 a ø8 nas quatro armaduras e o reforço a 45° virou a N4. Depois de trazer, e depois de reenviar,
+nada apareceu como mudado. A primeira leitura trouxe de novo uma viga que não era do teste, V1 na fundação, como na TK.4e; a origem não foi confirmada.
+
+TK.4e (27/12/2026): `tools/bench/tekla_armaduras_parte.py`, uma rodada sem salvar. Tudo veio certo: parte das barras da sapata e do pilar, limites das faixas da viga e
+armadura nova na laje. A primeira leitura trouxe também uma viga que não era do teste, provavelmente a viga solta do modelo; não foi confirmado.
+
+TK.4d (27/12/2026): `tools/bench/tekla_armaduras_forma.py`, uma rodada sem salvar. As 470 barras de dois detalhes e as 40 da viga, com três faixas e duas barras
+repetidas nas junções (espaço 0), foram lidas como enviadas. As abas da S3 N1 vieram (C 702 → 722), a armadura feita lá virou a S3 N3, e o reenvio não a repetiu. Os
+estribos do P2 não vieram, porque o estribo e o grampo fecharam em espaçamentos um pouco diferentes: corrigido depois, com as quantidades lidas (220 e 214) no teste.
+Na segunda rodada (`--faixas`, 83 s), vieram os
+estribos do P2 em todos os lances (N2 183 → 220, N3 178 → 214) e a faixa do meio da viga (28 → 31), e a leitura seguinte não achou diferença.
 
 TK.4c: `tools/bench/tekla_armaduras_mudadas.py` envia 659 barras, muda quatro posições no Tekla, traz as três que cabem no detalhe e lista a apagada; o último
 envio e a última leitura não têm diferença.

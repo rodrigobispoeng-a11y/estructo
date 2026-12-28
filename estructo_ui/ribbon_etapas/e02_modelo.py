@@ -60,6 +60,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
                             _p("metalica.escada_lu", "Escada em L ou U", "macro_escada_lu",                 # AS.11
                                palavras=("patamar", "lance", "pilarete", "degrau", "macro")),
+                            _p("metalica.escada_central", "Longarina central", "macro_escada_central",      # AS.11d
+                               palavras=("escada", "espinha de peixe", "tubo", "degrau", "balanço", "macro")),
                             _p("metalica.escada_marinheiro", "Escada marinheiro", "macro_escada_marinheiro",       # AS.10
                                palavras=("vertical", "gaiola", "degrau", "NR-12", "acesso", "macro")),
                             _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b

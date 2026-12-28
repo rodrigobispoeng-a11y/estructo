@@ -35,6 +35,7 @@ def tamanho_da_fonte(fonte: QFont, altura_maiuscula_px: float) -> float:
 
 class CaixaTextoNaTela(QPlainTextEdit):
     """A caixa transparente de digitação; `concluir()` e `cancelar()` encerram o laço de quem espera."""
+    esc_proprio = True                                      # `teclas_globais`: o Esc cancela a digitação, não fecha a janela
 
     def __init__(self, vista, ponto_cena, altura_cena: float, atual: str = "", cor: str = "", familia: str = "") -> None:
         super().__init__(vista.viewport())

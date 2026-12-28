@@ -19,6 +19,7 @@ from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
+from estructo.aplicacoes.solidos_prontos import SolidosProntos
 from estructo.geometria import simbolo_de_solda as sb
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
@@ -101,10 +102,12 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.janela_posicao = None                                         # MET.32
         self.janela_curva = None                                           # AS.4c
         self._montar()
+        self._solidos, self._depois_do_comando = SolidosProntos(), []
+        self._pegas = None                       # as dos parafusos, até o modelo mudar
         self._montar_soldar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
-        self._refazer.timeout.connect(self.recarregar)
+        self._refazer.timeout.connect(self._reler_o_tocado)
         self.recarregar()
         inicial = next((v for v in self.vistas if v.grupo in (vt.EIXO, vt.ALINHAMENTO)), self.vistas[0] if self.vistas else None)
         if inicial is not None:
@@ -399,7 +402,13 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     # --- vistas ---------------------------------------------------------------------------------------------------
     def recarregar(self) -> None:
-        """As vistas e o desenho pelo modelo de agora."""
+        """As vistas e o desenho pelo modelo de agora, lido por inteiro."""
+        self._solidos.esquecer()
+        self._pegas = None
+        self._reler_o_tocado()
+
+    def _reler_o_tocado(self) -> None:
+        """O mesmo, com os sólidos só do que as diferenças tocaram (MT.1)."""
         self.quadro_3d.centro_de_gravidade = None
         if self.conferencia is not None and not self._por_diferenca:
             self.conferencia.edificio = self.edificio
@@ -440,6 +449,9 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         elif self.vista is not None and self.vista.grupo != vt.PLANTA and self.vistas:
             self.vista = self.vistas[0]                    # a vista aberta deixou de existir
         self._mostrar()
+        depois, self._depois_do_comando = self._depois_do_comando, []
+        for fazer in depois:
+            self.quadro.depois_de_pintar(fazer)
 
     def _abrir_item(self, item) -> None:
         dado = item.data(0, PAPEL)
@@ -461,9 +473,11 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self._mostrar(enquadrar=True)
         self._dizer_o_ponto()
 
-    def _mostrar(self, enquadrar: bool = False) -> None:
+    def _mostrar(self, enquadrar: bool = False, so_layers: bool = False) -> None:
+        if not so_layers:
+            self._lida = None
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA,
-                                                                                       cj.ESCADA, cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO,
+                                                                                       cj.ESCADA, cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO,
                                                                                        cj.HELICOIDAL, cj.PISO)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
@@ -480,7 +494,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if self.vista is None:
             return
-        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra()), enquadrar)
+        self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra(),
+                                                solidos=self._solidos.ler(self.edificio)), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
         if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
             macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
@@ -627,7 +642,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         valores = self.painel.valores()
         if tipo in (cj.MARINHEIRO, cj.HELICOIDAL, cj.ESCADA_LU) and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
             valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face, ou o centro, e o lado de quem sobe; ou o pé e o rumo
-        if tipo == cj.ESCADA and len(pontos) == 2:
+        if tipo in (cj.ESCADA, cj.ESCADA_CENTRAL) and len(pontos) == 2:
             pontos = sorted(pontos, key=lambda p: round(p[2], 3))
             if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
                 valores["subida"] = cj.PELA_ALTURA
@@ -1061,7 +1076,9 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     # --- o conjunto da peça (MET.26) ----------------------------------------------------------------------------------
     def _anexadas(self):
-        achado = cp.anexadas(self.edificio, self.selecao)
+        if self._pegas is None:                       # MT.2e: ler as pegas do galpão custa mais que o resto do comando
+            self._pegas = cp.pegas_dos_parafusos(self.edificio)
+        achado = cp.anexadas(self.edificio, self.selecao, self._pegas)
         if not achado.ids:
             self.usar(qd.SELECIONAR)
             self.avisar("Escolha uma peça de aço e repita o comando.")
@@ -1074,11 +1091,15 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.usar(qd.SELECIONAR)
         ids = frozenset(i for i in achado.ids if self.layers is None or self.layers.escolhivel(i))
         self.conjunto.ids = ids if len(ids) > 1 else frozenset()             # a peça sozinha não é conjunto
-        self.definir_selecao(ids)
-        self.conjuntoEscolhido.emit(ids)
+        self.quadro.clicando(self._escolher_conjunto, ids)
         fora = len(achado.ids) - len(ids)
         self.avisar(f"{achado.texto}." + (f" {fora} fora da seleção, em layer oculto ou bloqueado." if fora else ""))
         return True
+
+    def _escolher_conjunto(self, ids) -> None:
+        """MT.2f: dentro de `clicando`, o quadro com o conjunto sai antes da árvore, do painel e das outras telas."""
+        self.definir_selecao(ids)
+        self.conjuntoEscolhido.emit(ids)
 
     def ocultar_conjunto(self) -> bool:
         achado = self._anexadas()
@@ -1093,7 +1114,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         achado = self._anexadas()
         if not achado.ids:
             return False
-        self.mudar_layers("isolar_pecas", achado.ids)
+        self.quadro.clicando(self.mudar_layers, "isolar_pecas", achado.ids)
         self.selecionar_conjunto()
         self.avisar(f"Isolado: {achado.texto}. «Reexibir» traz o resto de volta.")
         return True
@@ -1313,7 +1334,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.quadro.update()
         self._painel_pela_selecao()
         self._direta_pela_selecao()
-        self._reler.start(0)
+        if self.quadro.no_clique:            # MT.1: o painel Propriedades entra junto com o do modelador, depois do quadro
+            self.quadro.depois_de_pintar(lambda: self._reler.start(0))
+        else:
+            self._reler.start(0)
         if self.janela_posicao is not None:
             self.janela_posicao.definir_selecao(self.selecao)
         if self.janela_curva is not None:
@@ -1326,7 +1350,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             quadro.cota_direta.aplicada.connect(self.mudar_comprimento)
             quadro.alcaPega.connect(lambda: self.rotulo_instrucao.setText(ALCA_3D if self.em_3d else ALCA_PLANA))
             quadro.alcaSolta.connect(lambda: self.rotulo_instrucao.setText((m3.INSTRUCAO if self.em_3d else INSTRUCAO)[qd.SELECIONAR]))
-        self.quadro_plano.sem_a_peca = lambda ident: av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._outras(ident))
+        self.quadro_plano.sem_a_peca = lambda ident: av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._outras(ident),
+                                                                     solidos=self._solidos.ler(self.edificio))
         self.quadro_3d.sem_a_peca = lambda ident: e3.estrutura(self.edificio, com_perfis=False, mostra=self._outras(ident))
 
     def _outras(self, ident: str):
@@ -1402,7 +1427,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         return None if layers is None or not layers.estado.esconde else lambda p: layers.visivel(p.id, p.tipo)
 
     def layers_mudaram(self) -> None:
-        self._mostrar()
+        self._mostrar(so_layers=True)                      # MT.2: o modelo é o mesmo que está na tela
 
     def avisar(self, texto: str) -> None:
         self.statusBar().showMessage(texto, 8000)
@@ -1411,6 +1436,9 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     def aplicar(self, diferenca) -> None:
         """Uma diferença do modelo, desta janela ou de outra tela. Várias seguidas refazem o desenho uma vez."""
         if not diferenca.edificio_id or diferenca.edificio_id == self.edificio.id:
+            self._lida = None
+            self._solidos.mudou(diferenca)
+            self._pegas = None
             self._por_diferenca = True
             self._refazer.start(0)
             if self.conferencia is not None:
@@ -1419,6 +1447,13 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
                 self.janela_posicao.recarregar()
             if self.janela_curva is not None:
                 self.janela_curva.recarregar()
+
+    def depois_do_comando(self, fazer) -> None:
+        """`fazer` depois do quadro com o resultado do comando (MT.1); sem mudança a mostrar, depois do próximo quadro."""
+        if self._refazer.isActive():
+            self._depois_do_comando.append(fazer)
+        else:
+            self.quadro.depois_de_pintar(fazer)
 
     def closeEvent(self, ev) -> None:  # noqa: N802
         self.fechada.emit(self)

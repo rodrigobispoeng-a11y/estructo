@@ -3,6 +3,7 @@
 // na tela, e Desenhos e relatórios > Numeração numera só as selecionadas. Não salva o modelo.
 //
 //   tekla_folhas_de_concreto selecionar
+//   tekla_folhas_de_concreto rebatida  (na folha aberta, põe a barra rebatida de cada grupo, com as opções do template)
 //   tekla_folhas_de_concreto criar     (as folhas da viga e do pilar)
 //   tekla_folhas_de_concreto lista     (as folhas do modelo)
 //   tekla_folhas_de_concreto abrir=V1  (abre a folha cuja marca tem o texto; `fechar`, `apagar`: só as de `criar`)
@@ -48,6 +49,7 @@ static class Folhas
         if (!m.GetConnectionStatus() || !m.GetInfo().ModelName.StartsWith("EST-") || !h.GetConnectionStatus()) { Console.Error.WriteLine("abra um modelo de teste (EST-...)"); return 2; }
         string[] pedido = (a.Length > 0 ? a[0] : "lista").Split('=');
         if (pedido[0] == "criar" || pedido[0] == "selecionar") Pecas(m, pedido[0] == "criar");
+        if (pedido[0] == "rebatida") { Rebater(m, h.GetActiveDrawing()); return 0; }
         if (pedido[0] == "fechar") Console.WriteLine("fechada " + h.CloseActiveDrawing(false));
         DrawingEnumerator en = h.GetDrawings();
         while (en.MoveNext())
@@ -77,5 +79,35 @@ static class Folhas
             Console.WriteLine("folha " + d.Insert());
         }
         if (!criar) Console.WriteLine("selecionadas " + new Tekla.Structures.Model.UI.ModelObjectSelector().Select(escolhidas));
+    }
+
+    // a longitudinal abaixo da elevação e o estribo ao lado do corte
+    static void Rebater(Model m, Drawing d)
+    {
+        DrawingObjectEnumerator vistas = d.GetSheet().GetAllViews();
+        while (vistas.MoveNext())
+        {
+            var v = vistas.Current as View;
+            if (v == null) continue;
+            bool corte = v.ViewType == View.ViewTypes.SectionView;
+            double baixo = corte ? 0.0 : -900.0;
+            DrawingObjectEnumerator barras = v.GetAllObjects(new[] { typeof(ReinforcementGroup) });
+            while (barras.MoveNext())
+            {
+                var b = (ReinforcementGroup)barras.Current;
+                var g = m.SelectModelObject(b.ModelIdentifier) as RebarGroup;
+                if (g == null || (g.Class == 2) != corte) continue;
+                var onde = corte ? new Point(1400, 0) : new Point(1500, baixo);
+                baixo -= 300.0;
+                var pedido = new PluginPickerInput();
+                pedido.Add(new PickerInputObject(b));
+                pedido.Add(new PickerInputPoint(v, onde));
+                var p = new Plugin(v, "RebarPulloutPictureAndMarking");
+                p.SetPickerInput(pedido);
+                p.LoadStandardValues(corte ? "ESTRUCTO_ESTRIBO" : "ESTRUCTO_BARRA");
+                Console.WriteLine(g.Name + " rebatida " + p.Insert());
+            }
+        }
+        Console.WriteLine("folha " + d.CommitChanges());
     }
 }

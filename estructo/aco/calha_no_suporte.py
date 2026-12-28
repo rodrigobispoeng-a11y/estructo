@@ -22,17 +22,19 @@ PERTO = 9                                  # vínculos incertos em todas as comb
 
 def momento(carga, s: SecaoAco) -> tuple[float, float]:
     """kN·m característicos (permanente, variável) de um suporte da calha. O braço vai ao meio da alma ou ao centro de torção, o que for maior: a parte que o empenamento
-    passa de um apoio ao outro mede-se do centro de torção."""
+    passa de um apoio ao outro mede-se do centro de torção. No tubo, entre duas chapas, vai ao eixo dele."""
     _x, largura, _altura = bm.eixos_locais(*bm.eixo_montado(carga.barra), carga.barra.angulo)
     lado = float(np.dot(largura, carga.fora))
     # com a calha apoiada também na parede (AS.9q), a terça recebe um empuxo na altura em que a barra do suporte se prende a ela
-    braco = max((carga.braco - q * lado + carga.empuxo * (carga.altura - q * float(largura[2])) for q in (tb.centro_de_torcao(s), (s.tw - s.b) / 2)), key=abs)
+    braco = max((carga.braco - q * lado + carga.empuxo * (carga.altura - q * float(largura[2])) for q in ((0.0,) if s.forma in tb.TUBOS else (tb.centro_de_torcao(s), (s.tw - s.b) / 2))), key=abs)
     return carga.permanente * braco, carga.variavel * braco
 
 
 def nos_apoios(s: SecaoAco, comprimento: float, torques, nos) -> dict[float, np.ndarray]:
     """{posição do apoio: o maior momento (kN·m, em módulo) que chega a ele, para cada caso}. `torques`: [(posição, um por caso)]; `nos`: [(posição, PRESO ou TALVEZ)], como em
     `torcao_barras.empenamento`. A barra contínua resolve-se com o empenamento livre e preso em cada apoio e a corrente segurando ou não; vale o pior dos que ficam perto."""
+    if s.forma in tb.TUBOS:                                                                 # não empena, e a corrente que segura só alivia o apoio
+        return _nos_apoios_do_tubo(torques, [p for p, q in nos if q == tb.PRESO])
     ej, gj = 1e3 * E * s.cw, 1e3 * G * s.j
     passo = max(min(math.sqrt(ej / gj) / 3, comprimento / 12), comprimento / 120)
     z: list[float] = []
@@ -62,6 +64,19 @@ def nos_apoios(s: SecaoAco, comprimento: float, torques, nos) -> dict[float, np.
         livre[:, perto] = np.array(list(product((0.0, 1.0), repeat=len(perto))))
         u = np.linalg.solve(K * livre[:, :, None] * livre[:, None, :] + np.eye(m) * (1.0 - livre)[:, None, :], F * livre[:, :, None])          # preso: zero
         saida[p] = np.abs(np.einsum("j,cjq->cq", por_chave[a], u) + fixo[a]).max(axis=0)
+    return saida
+
+
+def _nos_apoios_do_tubo(torques, firmes) -> dict[float, np.ndarray]:
+    """O torque entre dois apoios divide-se como a força na viga biapoiada; o do balanço vai todo ao apoio dele."""
+    saida = {p: np.zeros(len(torques[0][1])) for p in firmes}
+    for x, t in torques:
+        antes, depois = max((p for p in firmes if p <= x), default=None), min((p for p in firmes if p >= x), default=None)
+        if antes is None or depois is None or antes == depois:
+            saida[depois if antes is None else antes] += np.abs(t)
+            continue
+        for p, longe in ((antes, depois), (depois, antes)):
+            saida[p] += np.abs(t) * abs(longe - x) / (depois - antes)
     return saida
 
 

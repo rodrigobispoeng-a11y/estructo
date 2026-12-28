@@ -32,6 +32,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.cotas_metalica import COTA, MARCA, comeco_da_chamada
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -114,8 +115,16 @@ def reta_tracejada(f: _Folha, nivel: int, a, b, traco=TRACO_CURTO) -> None:
 
 
 # --- parafusos e chumbadores --------------------------------------------------------------------------------------------
+_PEGAS = Guardados(1 << 14)                    # MT.2h
+
+
 def pega(b: mc.Parafuso) -> float:
     """mm entre a cabeça e a porca: o que as chapas e almas atravessadas somam."""
+    vivos = mc.moldes(b.pecas)
+    return _pega(b) if vivos is None else _PEGAS((b.p.tobytes(), b.d.tobytes(), b.mm, b.ø, *map(id, vivos)), lambda: _pega(b), vivos)
+
+
+def _pega(b: mc.Parafuso) -> float:
     limite, melhor = b.mm - 0.75 * b.ø, 0.0
     for q in b.pecas:
         for c in q.corpos:
@@ -123,11 +132,13 @@ def pega(b: mc.Parafuso) -> float:
             m = b.p + b.d * b.mm / 2
             if (m < lo - b.mm / 2 - 1).any() or (m > hi + b.mm / 2 + 1).any():
                 continue
-            for face in c.faces:
-                h = (face - b.p) @ b.d
+            # MT.2h: as faces de través numa conta só; das que o parafuso atravessa, a mais longe
+            baixo, alto = mc.alturas(c, b.p, b.d)
+            for k in np.flatnonzero((alto - baixo < 0.51) & (alto > melhor) & (baixo <= limite)).tolist():
+                h = (c.faces[k] - b.p) @ b.d
                 if np.ptp(h) > 0.5 or not melhor < h[0] <= limite:
                     continue
-                if _dentro(face, b):
+                if _dentro(c.faces[k], b):
                     melhor = float(h[0])
     return melhor or limite - 0.4 * b.ø
 

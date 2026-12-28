@@ -14,6 +14,7 @@ from estructo.aco import suportes_do_edificio as sd
 from estructo.aco import torcao_barras as tb
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import E, G, aco
+from estructo.aco.secoes import secao
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
 from estructo.mef import plasticidade as pl
@@ -290,3 +291,37 @@ def test_com_a_nervura_no_meio_as_duas_colunas_dividem_a_tracao():
     """A D-4070 repete os parafusos em duas colunas: o binário da calha é o mesmo na altura e cada coluna leva metade dos 2,5 kN."""
     zero, m = np.zeros(1), np.array([0.2])
     assert [float(st._tracao(FLAT, q, zero, m)[0]) for q in (PONTA, replace(PONTA, entre_colunas=0.07))] == pytest.approx([2.5, 1.25])
+
+
+# --- terça de tubo, entre duas chapas (D-4072) ------------------------------------------------------------------------
+def test_no_tubo_o_torque_se_divide_como_na_viga_biapoiada():
+    """Vãos de 4 e 2 m com 1 kN·m a 1 m do começo e outro a 1 m do fim, e 0,5 na ponta de um balanço de 1 m: 0,75; 0,25 + 0,5; 0,5 + 0,5. A corrente só aliviaria."""
+    nos = [(0.0, tb.PRESO), (3.0, tb.TALVEZ), (4.0, tb.PRESO), (6.0, tb.PRESO)]
+    q = cns.nos_apoios(secao("TQ 100 × 3,00"), 7.0, [(1.0, (1.0,)), (5.0, (1.0,)), (7.0, (0.5,))], nos)
+    assert {p: m[0] for p, m in q.items()} == pytest.approx({0.0: 0.75, 4.0: 0.75, 6.0: 1.0})
+
+
+def test_no_tubo_cada_chapa_leva_metade_do_momento():
+    """A chapa e o parafuso do tubo com 0,4 kN·m dão o mesmo que a chapa sozinha do U de mesma altura com 0,2; a alma não se dobra, porque as mesas empurram as chapas."""
+    tubo = replace(PONTA, perfis=(secao("TR 200 × 100 × 4,75"),), aco=CF)
+    assert tubo.tubo and tubo.h == pytest.approx(PONTA.h)
+    em_u, no_tubo = _um(da_calha=[[0.2]]), _um(pontas=(tubo,), da_calha=[[0.4]])
+    assert no_tubo[st.CHAPA].aproveitamento == pytest.approx(em_u[st.CHAPA].aproveitamento)
+    q = _passos(no_tubo[st.PARAFUSOS])["Tração no parafuso"]
+    assert q * tubo.passo == pytest.approx(0.2) and st.ALMA_DA_TERCA not in no_tubo
+
+
+def test_beiral_em_tubo_com_a_viga_prolongada_passa_com_a_calha():
+    """O tubo que a D-3900 recomenda ali, com a viga 15 cm além do eixo da terça para apoiar as duas chapas: tem conta de suporte e atende. Sem prolongar, sai o motivo."""
+    p, e, _t = _galpao(perfil="TR 200 × 100 × 4,75")
+    sem = [s for s in sd.suportes(_verificador(p, e)) if "terças com calha" in s.nome]
+    assert sem and all("além da ponta" in s.motivo for s in sem)
+    for b in e.barras_metalicas:
+        if b.funcao == "Viga de cobertura":
+            for ponta, outra in (("inicio", b.fim), ("fim", b.inicio)):
+                q = np.array(getattr(b, ponta))
+                if min(q[0], 12 - q[0]) < 0.01:
+                    setattr(b, ponta, tuple(float(v) for v in q + 0.15 * (q - outra) / np.linalg.norm(q - outra)))
+    com = [s for s in sd.suportes(_verificador(p, e)) if "terças com calha" in s.nome]
+    assert com and all(s.verificacoes and all(q.ok for q in s.verificacoes) for s in com)
+    assert any("momento" in a for s in com for a in s.avisos)

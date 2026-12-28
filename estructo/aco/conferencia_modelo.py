@@ -19,7 +19,6 @@ from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo.ligacoes_modelo import DE_PONTA
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.pecas_detalhadas import CHUMBADOR
 

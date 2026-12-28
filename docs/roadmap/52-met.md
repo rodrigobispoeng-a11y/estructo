@@ -361,6 +361,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2s A peça que muda muito de comprimento de uma revisão do IFC para a outra (de 6 para 4 m) continua a mesma, com as cargas do usuário; avisos de carga a conferir
 - [x] AS.2q Na revisão do IFC, a carga do usuário e a articulação ficam na ponta delas quando o arquivo passa a dar a barra a partir da outra ponta
 - [x] AS.2r Barra mudada ou apagada no programa antes de girar ou mover o edifício continua assim na revisão seguinte do IFC, na peça soldada de vários perfis
+- [x] AS.2t Peso das chapas soldadas também na peça do IFC de um perfil só, e na chapa corrida, repartido entre as barras em que um nó partiu o perfil (D-4470)
+- [x] AS.2u Chapa solta no meio de duas longarinas, na peça do IFC: metade do peso em cada uma, com qualquer giro do edifício (D-4470)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -442,7 +444,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11j Escada de três lances: aviso quando o terceiro lance ou o segundo patamar cruza a menos de 2,10 m sobre o primeiro (D-4349)
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
 - [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
-- [ ] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (limite da D-4448)
+- [x] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (D-4449)
+- [ ] AS.11o Troca de perfis: avisar na proposta quando uma ligação das peças trocadas deixa de atender (hoje só aparece ao processar)
 - [ ] AS.11n [validação] Choques que «Conferir modelo» acha nos exemplos da biblioteca: o rodapé do guarda-corpo entra na placa do montante em cima da peça (começa a 10 mm e a
   placa tem 12,5 mm; na longarina inclinada, parte comum de 130 mm × 4,8 mm × 81 mm) e, na helicoidal, o montante com o corrimão e a travessa
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)

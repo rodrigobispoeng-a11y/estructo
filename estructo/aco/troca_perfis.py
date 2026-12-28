@@ -146,7 +146,7 @@ def _mais_leve(v, pecas, candidatos, limite: float, massa_minima: float) -> str:
         if c.massa < massa_minima - 1e-9:
             continue
         for n, k in enumerate(ordem):
-            if v.nao_passa(k, c.nome, limite) or not _passa(v.peca(k, c.nome), limite):
+            if v.nao_passa(k, c.nome, limite) or not _passa(v.com_concentrada(k, c.nome, limite), limite):
                 ordem.insert(0, ordem.pop(n))
                 break
         else:
@@ -192,7 +192,10 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
         avisar(texto)
         checar()
         v = ve.Verificador(copia, copia_ed, portico_resolvido(copia, copia_ed, "perfis de aço", extras=False), checar)
-        return v, v.resultado(), [_pecas_do_grupo(v, g) for g in grupos]
+        final, pecas = v.resultado(), [_pecas_do_grupo(v, g) for g in grupos]
+        for k in {k for ks in pecas for k in ks}:                # nas peças do patamar da escada, também a força concentrada (D-4449)
+            final.perfis[k] = v.com_concentrada(k, feita=final.perfis[k])
+        return v, final, pecas
 
     primeiro = None
     for volta in range(1, VOLTAS + 1):

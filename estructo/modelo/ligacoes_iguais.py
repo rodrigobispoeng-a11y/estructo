@@ -175,21 +175,56 @@ def a_refazer(edificio, novas) -> list[lgm.LigacaoMetalica]:
 
 
 # --- copiar -------------------------------------------------------------------------------------------------------------
-def _mesmo_lugar(a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
+def _altura(o) -> float:
+    """Quanto a altura da seção aponta para cima, de −1 a 1; zero na peça de pé."""
+    from estructo.modelo import barras_metalicas as bm
+    if isinstance(o, bm.BarraMetalica):
+        z = float(bm.eixos_locais(o.inicio, o.fim, o.angulo)[2][2])
+        return z if abs(z) > 0.01 else 0.0
+    return 1.0 if type(o).__name__ == "Viga" else 0.0
+
+
+def _no_espelho_de(edificio, x: lgm.LigacaoMetalica, modelo: lgm.LigacaoMetalica) -> None:
+    """`x` conta as medidas como o `modelo`. O U espelhado fica de cabeça para baixo e o outro não: o «em cima» dele é o que se vê (D-4245)."""
+    from estructo.modelo.barras_metalicas import BarraMetalica, giro_do_espelho
+    lgm.com_o_espelho_de(x, modelo)
+    if set(x.pecas) == set(modelo.pecas):
+        return
+    todas = {i: o for i, (_t, o) in ps.pecas(edificio).items()}
+    for de, para in zip(modelo.pecas, x.pecas):
+        a, b = todas.get(de), todas.get(para)
+        em_u = any(isinstance(o, BarraMetalica) and giro_do_espelho(o.perfil) > 3.0 for o in (a, b))
+        if em_u and (virou := _altura(a) * _altura(b)):
+            virada = (de in modelo.viradas) != (virou < 0)
+            x.viradas = [i for i in x.pecas if (virada if i == para else i in x.viradas)]
+
+
+def _onde(edificio, x: lgm.LigacaoMetalica) -> tuple:
+    """(ponta, posição em mm) do começo que a peça tem agora."""
+    ponta, posicao = (x.parametros.get(k) for k in ("ponta", "posicao"))
+    if x.invertidas:
+        from estructo.modelo.ajuste_de_pecas import _quadro
+        ponta = {lgm.NO_INICIO: lgm.NO_FIM, lgm.NO_FIM: lgm.NO_INICIO}.get(ponta, ponta)
+        posicao = None if posicao is None else 1000 * _quadro(edificio, x.pecas[0]).L - posicao
+    return ponta, None if posicao is None else round(posicao, 1)
+
+
+def _mesmo_lugar(edificio, a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
     """Se as duas não cabem juntas: a mesma ponta no mesmo apoio, o mesmo pé, a mesma emenda ou o mesmo nó."""
     if a.tipo in lgm.DE_PONTA:
         return b.tipo in lgm.DE_PONTA and a.pecas[:2] == b.pecas[:2]
     if set(a.pecas) != set(b.pecas) or a.tipo != b.tipo and not {a.tipo, b.tipo} <= set(lgm.DE_EMENDA):
         return False
     if len(a.pecas) == 1 and a.tipo != lgm.BASE:     # numa peça só cabem várias, em posições diferentes
-        return all(a.parametros.get(k) == b.parametros.get(k) for k in DO_LUGAR)
+        return _onde(edificio, a) == _onde(edificio, b)
     return True
 
 
 def copias(edificio, modelo: lgm.LigacaoMetalica, ids, seguir: bool = False, trocar: bool = False,
-           parametros: dict | None = None) -> tuple[list[lgm.LigacaoMetalica], list[str]]:
+           parametros: dict | None = None, espelho: lgm.LigacaoMetalica | None = None) -> tuple[list[lgm.LigacaoMetalica], list[str]]:
     """(as ligações como `modelo` nas peças `ids`, prontas para `lancar`; por que algum lugar ficou de fora). `seguir`: nascem escravas dele, ou da mestre
-    dele. `trocar`: a ligação que já está no lugar passa a ser como o modelo; sem isso, fica como está. `parametros`: outros valores; na cópia com vínculo, só os do lugar."""
+    dele. `trocar`: a ligação que já está no lugar passa a ser como o modelo; sem isso, fica como está. `parametros`: outros valores; na cópia com vínculo, só os do lugar.
+    `espelho`: a ligação de que vêm os eixos em que os valores se contam, quando não é o modelo (D-4245)."""
     from estructo.geometria.ligacoes_metalicas import candidatas
     mestre = mestre_de(edificio, modelo.id) or modelo
     v = {**modelo.parametros, **{k: x for k, x in (parametros or {}).items() if not seguir or k in DO_LUGAR}}
@@ -197,7 +232,8 @@ def copias(edificio, modelo: lgm.LigacaoMetalica, ids, seguir: bool = False, tro
     vazio.ligacoes_metalicas = []                    # todos os lugares possíveis, também os ocupados
     dona, prontas, fora, nomes = donas(edificio), [], [], []
     for x in candidatas(vazio, modelo.tipo, ids, v):
-        ja = next((y for y in edificio.ligacoes_metalicas if _mesmo_lugar(x, y)), None)
+        _no_espelho_de(edificio, x, espelho or modelo)
+        ja = next((y for y in edificio.ligacoes_metalicas if _mesmo_lugar(edificio, x, y)), None)
         if ja is not None and ja.id in (modelo.id, mestre.id):
             continue
         if ja is not None and not trocar:
@@ -271,7 +307,7 @@ def por_no_grupo(edificio, ident: str, alvo: str):
     if alvo == ident or g is not None and any(y.id == alvo for y in g.todas):
         raise cm.ComandoRecusado(f"{x.nome} já é deste grupo" if alvo != ident else f"escolha outra ligação, não a própria {x.nome}")
     do_lugar = {k: x.parametros[k] for k in DO_LUGAR if k in x.parametros and k in lgm.conferir(mestre.tipo, mestre.parametros)}
-    y = next((y for y in copias(edificio, mestre, x.pecas, seguir=True, trocar=True, parametros=do_lugar)[0] if y.id == ident), None)
+    y = next((y for y in copias(edificio, mestre, x.pecas, seguir=True, trocar=True, parametros=do_lugar, espelho=x)[0] if y.id == ident), None)
     if y is None:
         raise cm.ComandoRecusado(f"as peças de {x.nome} não formam a ligação de {mestre.nome}")
     return lgm.lancar(edificio, y, f"Pôr {x.nome} no grupo de {mestre.nome}")

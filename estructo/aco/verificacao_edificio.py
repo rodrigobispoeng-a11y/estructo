@@ -2710,6 +2710,35 @@ class Verificador:
         mais = self._de_travamento(k, p, aco)
         return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
 
+    @cached_property
+    def patamares(self) -> dict:
+        """AS.11l: os patamares das escadas em L e em U com a força concentrada no quadro."""
+        from estructo.aco.concentrada_no_patamar import dos_patamares
+        return dos_patamares(self)
+
+    @cached_property
+    def _no_quadro(self) -> set[str]:
+        from estructo.aco.concentrada_no_patamar import no_quadro
+        return no_quadro(self.edificio)
+
+    def com_concentrada(self, k: int, perfil: str = "", limite: float = math.inf, feita: PerfilVerificado | None = None) -> PerfilVerificado:
+        """AS.11m: `peca` com a força concentrada de 2,5 kN, quando ela é do quadro de um patamar (D-4449). Para no primeiro lugar da força em que passa do `limite`.
+        `feita`: a `peca`, se já está pronta."""
+        r = feita or self.peca(k, perfil)
+        if not r.verificado or self.pecas[k].elemento.id not in self._no_quadro:
+            return r
+        pior = _Pior({q.nome: q for q in r.verificacoes})
+        for patamar in self.patamares.values():
+            for com, dela in patamar.da_peca(k, perfil):
+                if not com.verificado:
+                    return com
+                for q in dela:
+                    if q.nome not in pior or q.aproveitamento > pior[q.nome].aproveitamento:
+                        pior[q.nome] = q
+                if any(q.aproveitamento > limite + 1e-6 for q in dela):
+                    return replace(r, verificacoes=_em_ordem(pior))
+        return replace(r, verificacoes=_em_ordem(pior))
+
     def _da_calha(self, k: int, p: _Peca) -> np.ndarray | None:
         """AS.9p: (bimomento, T livre, T do empenamento) × combinação × estação, da calha cheia."""
         if (direta := self._calha.direta(k, p, self._estacoes[k][1])) is None:

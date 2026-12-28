@@ -192,6 +192,24 @@ def test_a_cantoneira_que_troca_de_ponta_e_de_comprimento_fica_com_a_carga(tmp_p
 
 
 @pytest.mark.parametrize("vira_x", [1, -1])
+def test_a_barra_que_encurta_com_carga_alem_do_fim_atualiza_e_avisa(tmp_path, vira_x):
+    """De 6 para 5 m. Da trapezoidal de 3 a 1 kN/m entre 4,0 e 5,5 m ficam os 4,0 a 5,0 m, com 1,67 kN/m no corte: 2,33 kN."""
+    e, _avisos = _ler(_viga(), tmp_path)
+    b, = e.barras_metalicas
+    b.cargas_3d = [c3.CargaNaBarra(c3.TRAPEZOIDAL, 3.0, 1.0, inicio=4.0, fim=5.5, natureza="Variável"),
+                   c3.CargaNaBarra(c3.CONCENTRADA, 10.0, inicio=5.5, natureza="Variável"), c3.CargaNaBarra(c3.FAIXA, 2.0, inicio=5.2, fim=5.6, natureza="Variável")]
+    r, e = _atualizar(e, tmp_path, _viga(secao=L75, contorno=[(vira_x * x, z) for x, z in CONTORNO][::vira_x], vao=5000.0))
+    assert any("além do fim novo" in x and "B1" in x for x in r.avisos)
+    b, = e.barras_metalicas
+    distribuida = sum(c3.total(c, b.comprimento, ()) for c in b.cargas_3d if c.tipo not in c3.PONTUAIS)
+    assert distribuida == pytest.approx((3.0 + 5.0 / 3.0) / 2, rel=1e-3) and not any(c3.defeito(c) for c in b.cargas_3d)
+    trechos = [(_no_ponto(b, s)[0], w) for c in b.cargas_3d if c.tipo not in c3.PONTUAIS for s0, w0, s1, w1 in c3.trechos(c, b.comprimento) for s, w in ((s0, w0), (s1, w1))]
+    assert sorted(trechos) == [pytest.approx((4.0, 3.0), abs=2e-3), pytest.approx((5.0, 5.0 / 3.0), abs=2e-3)]
+    if b.inicio[0] > b.fim[0]:                                          # trocou de ponta: a concentrada vai para a ponta que encurtou
+        assert [c.inicio for c in b.cargas_3d if c.tipo == c3.CONCENTRADA] == [0.0]
+
+
+@pytest.mark.parametrize("vira_x", [1, -1])
 @pytest.mark.parametrize("vira_z", [1, -1])
 @pytest.mark.parametrize("giro", [0.0, math.pi])
 def test_a_cantoneira_desigual_que_vira_u_guarda_o_sentido_das_cargas(tmp_path, vira_x, vira_z, giro):

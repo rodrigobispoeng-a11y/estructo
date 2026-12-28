@@ -5,6 +5,8 @@
 - Na peça curva, que é uma barra por trecho, os trechos trocavam de id entre si e a carga ia para o trecho da outra ponta. Também corrigido.
 - A cantoneira de abas desiguais só cabe num dos sentidos. Quando o perfil muda para ela e o sentido é o contrário, quem troca de ponta são as cargas e as articulações. Este caso
   acontecia também sem girar o edifício. A carga na largura ou na altura da seção guarda o sentido quando o perfil novo fica virado de 180°.
+  Se o perfil é o mesmo e o arquivo só vira a seção, essa carga segue a seção, como antes.
+- A barra que fica mais curta no arquivo, com carga lançada além do fim novo, sai num aviso da revisão.
 - Reler o mesmo arquivo no edifício girado não refaz mais as barras: antes elas saíam como mudadas.
 - A barra virada à mão no programa e mudada no arquivo fica com a carga no lugar em que estava no edifício.
 - O campo `sentido_das_barras` da AS.2p saiu, porque a assinatura da barra já guarda o sentido; o projeto gravado com ele abre.

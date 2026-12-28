@@ -522,6 +522,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     _avisar(r, do_programa, aqui)
     _registrar_o_peso(r, aqui)
     _avisar_do_peso(r, aqui)
+    _avisar_das_cargas_fora(r, aqui)
     return r
 
 
@@ -552,7 +553,11 @@ def _nos_eixos_da_nova(r: Revisao, cargas: list, era: bm.BarraMetalica, nova: bm
     troca = _troca_de_ponta(r, era, nova)
     if not troca and (era.id not in r.refazem or era.id in r.acertam or era.perfil == nova.perfil):
         return cargas
-    return c3.nos_eixos_novos(cargas, *(bm.eixos_locais(b.inicio, b.fim, b.angulo) for b in (era, nova)), nova.comprimento if troca else None)
+    n = nova.comprimento
+    if troca and n < era.comprimento:                    # o que passava do fim novo ficaria antes do começo: a concentrada vai à ponta, a distribuída se corta
+        cargas = [replace(c, inicio=min(c.inicio, n)) if c.tipo in c3.PONTUAIS else c for c in cargas]
+        cargas = c3.recortar(cargas, 0.0, n, era.comprimento)
+    return c3.nos_eixos_novos(cargas, *(bm.eixos_locais(b.inicio, b.fim, b.angulo) for b in (era, nova)), n if troca else None)
 
 
 def _apoios(r: Revisao, dos_pilares: dict) -> None:
@@ -647,6 +652,20 @@ def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:
     if era.id in r.depois.peso_do_usuario or pc.iguais(pc.da_outra_ponta(lidas, nova.comprimento) if troca else lidas, novas):
         return None
     return [*_nos_eixos_da_nova(r, pc.sem_as_do_arquivo(era.cargas_3d, lidas), era, nova), *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
+
+
+def _avisar_das_cargas_fora(r: Revisao, aqui: dict) -> None:
+    """A barra que o arquivo encurtou e que tinha carga do usuário além do fim novo."""
+    antes, fora = r.antes.peso_das_chapas or {}, []
+    for b in r.lida.barras_metalicas:
+        if b.id in r.refazem and b.id in aqui:
+            era = aqui[b.id][1]
+            cargas = era.cargas_3d if b.id in r.depois.peso_do_usuario else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(b.id, []))
+            if any(c3.fora_da_peca(c, b.comprimento) and not c3.fora_da_peca(c, era.comprimento) for c in cargas):
+                fora.append(era.nome)
+    if fora:
+        r.avisos.append(f"barras que ficaram mais curtas no arquivo, com carga lançada no programa além do fim novo; confira a posição delas: "
+                        f"{_lista(sorted(fora, key=la._natural))}.")
 
 
 def _avisar_do_peso(r: Revisao, aqui: dict) -> None:

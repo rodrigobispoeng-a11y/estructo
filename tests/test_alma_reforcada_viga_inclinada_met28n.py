@@ -127,8 +127,7 @@ def test_guarda_e_le_sem_mudar_as_ja_guardadas():
     p = lt.com_reforco(_sugerida())
     d = lgu.guardar(p, 5.0, 6.0)
     assert lgu.ler(d).viga == p.viga and "sobe" not in lgu.guardar(_sugerida(0.0), 5.0, 6.0)["viga"] and "sobe" not in d["pilar"]
-    with pytest.raises(il.NaoVaiAo3D, match="inclinação"):
-        il.parametros(p)
+    assert il.parametros(p)["reforcar"]                      # MET.28o: a inclinação é a do lugar (test_viga_inclinada_no_projeto_met28o)
 
 
 def test_o_ajuste_alonga_as_chapas():

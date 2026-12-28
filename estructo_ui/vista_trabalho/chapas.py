@@ -9,9 +9,8 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QToolBar, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from estructo.geometria import chapa_dobrada as cd
 from estructo.geometria import pecas_de_aco as pa
@@ -21,10 +20,10 @@ from estructo.modelo import recorte_de_chapas as rc
 from estructo.modelo import trabalho_em_chapas as tc
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
-from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.ajuste import DOIS_PONTOS, LIMITE, PECAS, PONTOS
 from estructo_ui.vista_trabalho.ajuste import XY as NO_SCU
+from estructo_ui.vista_trabalho.fita import acao_da_fita
 
 DIVIDIR, JUNTAR, DOBRAR, CHANFRAR, OBLONGO, CONTORNO = "ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_oblongo", "ch_contorno"
 FURAR, ESCAREAR = "ch_furar", "ch_escarear"                 # AS.7b
@@ -289,17 +288,10 @@ def _graus(v) -> float:
 class ModoChapas:
     """A parte da janela da vista de trabalho que trabalha as chapas; vem antes de `ajuste.ModoAjuste`, de que usa os cliques."""
 
-    def _barra_das_chapas(self, grupo) -> QToolBar:
-        barra = QToolBar("Chapas")
-        barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    def _acoes_das_chapas(self, grupo) -> None:
         for nome in FERRAMENTAS:
             curto = {DOBRAR: "Dobrar", CONTORNO: "Ampliar chapa", FURAR: "Furar", ESCAREAR: "Escarear"}.get(nome, TITULOS[nome])
-            acao = grupo.addAction(QAction(icone(DESENHOS[nome]), curto, self, checkable=True, toolTip=f"{TITULOS[nome]}. {DICAS[nome]}"))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        return barra
+            self.acoes[nome] = acao_da_fita(self, curto, DESENHOS[nome], f"{TITULOS[nome]}. {DICAS[nome]}", lambda n=nome: self.usar(n), grupo)
 
     def _montar_painel_das_chapas(self) -> None:
         self.lugares: dict[str, dict[int, tuple]] = {}         # chapa → {lado, canto ou furo: (x, y) do clique na chapa aberta}

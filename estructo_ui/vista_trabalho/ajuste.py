@@ -9,9 +9,8 @@ from __future__ import annotations
 import copy
 import math
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import (QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolBar, QToolButton,
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolButton,
                                QVBoxLayout, QWidget)
 
 from estructo.modelo import ajuste_de_pecas as aj
@@ -24,8 +23,8 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import vistas_trabalho as vt
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
-from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.fita import acao_da_fita
 from estructo_ui.vista_trabalho.pecas import espessuras
 
 ESTENDER, SCU, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR = "aj_estender", "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar"
@@ -273,21 +272,14 @@ class PainelAjuste(QFrame):
 class ModoAjuste:
     """A parte da janela da vista de trabalho que ajusta as peças, no plano e no 3D."""
 
-    def _barra_do_ajuste(self, grupo) -> QToolBar:
+    def _acoes_do_ajuste(self, grupo) -> None:
         from estructo_ui.vista_trabalho import ligacoes as lg
-        barra = QToolBar("Ajuste")
-        barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for nome, texto, desenho, dica in ((ESTENDER, TITULOS[ESTENDER], DESENHOS[ESTENDER], DICAS[ESTENDER]),
                                            (lgm.ENCONTRO, lgm.ENCONTRO, lg.DESENHOS[lgm.ENCONTRO], f"{lgm.ENCONTRO}. {lg.COMO[lgm.ENCONTRO]}"),
                                            (lgm.NA_PONTA, lgm.NA_PONTA, lg.DESENHOS[lgm.NA_PONTA], f"{lgm.NA_PONTA}. {lg.COMO[lgm.NA_PONTA]}"),
                                            (lgm.ABERTURA, lgm.ABERTURA, lg.DESENHOS[lgm.ABERTURA], f"{lgm.ABERTURA}. {lg.COMO[lgm.ABERTURA]}"),
                                            *((f, TITULOS[f], DESENHOS[f], DICAS[f]) for f in FERRAMENTAS[1:])):
-            acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=dica))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        return barra
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, dica, lambda n=nome: self.usar(n), grupo)
 
     def _montar_painel_do_ajuste(self) -> None:
         self.ajuste, self.papel = "", ""

@@ -25,7 +25,7 @@ from estructo.cargas import forca_no_corrimao as fc
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo.macros_escada import FOLGA, _frente, _piso_do_degrau, escadas_retas, peso
+from estructo.modelo.macros_escada import ACIMA_DO_PISO, FOLGA, _espessura_do_piso, _frente, _piso_do_degrau, escadas_retas, peso
 from estructo.modelo.macros_escada_giro import vigas_do_patamar
 
 CONCENTRADA = 2.5                        # kN
@@ -64,8 +64,10 @@ def _secao(v: dict, largura: float, frente: float, espelho: float, aco: Aco, fai
     t = v["espessura"] / 1000
     if v["degrau"] == cj.DE_GRADE:
         return degrau_de_grade(largura if faixa is None else faixa, t, frente, v["grade"])
+    if v["degrau"] == cj.BANDEJA:
+        return dc.bandeja(largura, t, v["concreto"] / 1000, aco)
     chapas = degrau_de_chapa(largura, t, frente, aco)
-    if v["degrau"] != cj.DOBRADO:
+    if v["degrau"] not in (cj.DOBRADO, cj.DOBRADO_EM_Z):
         return chapas
     i, w, passos = dc.degrau_dobrado(largura, t, frente, espelho, aco)
     return (min(i, chapas[0]), w, passos) if w < chapas[1] else (min(i, chapas[0]), *chapas[1:])
@@ -87,7 +89,7 @@ def _material_do_piso(piso, aco) -> str:
 def _descricao(piso) -> str:
     if piso.madeira:                                         # a classe vai na coluna do aço
         return f"Prancha {piso.descricao.partition(', ')[2]}"
-    return piso.descricao if piso.grade else f"Chapa {piso.descricao}"
+    return piso.descricao if piso.grade else f"Chapa {piso.descricao.replace('Xadrez', 'xadrez')}"
 
 
 def _conferidas(lista, combinacao: str) -> list[Verificacao]:
@@ -105,7 +107,8 @@ def _atras(piso) -> tuple[float, float]:
     if piso.dobras:                                          # AS.11c: entre as faces de fora da frente e do espelho; de cada lado, a dobra e a chapa
         (a, b), t = sorted(x[1] for x in piso.dobras), piso.espessura / 1000
         return (b - a - 1.5 * t * math.pi / 2 + 4 * t,) * 2
-    return (q[5], q[4]) if len(q) == 8 else (q[3], q[2]) if len(q) == 4 else (max(q), max(q))
+    lados = (q[5], q[4]) if len(q) == 8 else (q[3], q[2]) if len(q) == 4 else (max(q), max(q))
+    return lados[::-1] if piso.xadrez else lados             # a de relevo corre da esquerda para a direita
 
 
 def _de_vies(piso) -> bool:
@@ -117,7 +120,10 @@ def _degrau_comum(c, chapas, grade: bool) -> tuple[str, float] | None:
     """(chave, m de altura da frente) do degrau que se verifica: o segundo, que não tem o canto recortado, ou o primeiro, se a placa do pé encurtou a frente dele
     (D-3729) ou se o segundo é o da chegada de viés."""
     def frente(chave):
-        chapa = chapas.get(c.criadas.get(chave + "F"))
+        chapa, piso = chapas.get(c.criadas.get(chave + "F")), chapas.get(c.criadas.get(chave))
+        if piso is not None and piso.dobras:                 # pelas faces de fora da aba
+            t = piso.espessura / 1000
+            return -min(y for _x, y in piso.contorno) - 1.5 * t * math.pi / 2 + 2 * t
         return _altura(chapa) + (0.0 if grade else chapas[c.criadas[chave]].espessura / 1000) if chapa is not None else math.inf
     tem = [k for k in ("DG2", "DG1") if c.criadas.get(k) in chapas]
     if not tem:
@@ -200,7 +206,7 @@ def _com_cantoneira(v: dict, vao: float, largura: float, entre: float, perna: fl
         pino = dc.pino(v["madeira"], v["umidade"], v["prancha"], d, classe(no_piso[0]).fub, g - 1000 * FOLGA)
     elif v["degrau"] != cj.DE_GRADE:
         no_piso = dg.classe_do_parafuso(v), dc.no_piso_de_chapa(v["espessura"], d, aco)
-    return cg.Degrau(vao, largura, _piso_do_degrau(v), v["frente"] if frente is None else frente, v["espessura"], inercia, q.tw, entre, d, v["grade"] if v["degrau"] == cj.DE_GRADE else "",
+    return cg.Degrau(vao, largura, _espessura_do_piso(v), v["frente"] if frente is None else frente, v["espessura"], inercia, q.tw, entre, d, v["grade"] if v["degrau"] == cj.DE_GRADE else "",
                      False, perna, g, q.b, no_piso, fmd, pino, relativa)
 
 
@@ -253,7 +259,7 @@ def _ultimo_degrau(c, v, v_, chapas, grupos, barras, largura, vao, aco, aco_do_p
     proprio = peso([chapas[i] for k, i in c.criadas.items() if i in chapas and (k == fim or k[:-1] == fim and k[-1] in dg.SUFIXOS)]) / vao
     fixo = v_["gama_peso_proprio"] * proprio + v_["gama_permanente"] * v["permanente"] * maior
     md = (fixo + v_["gama_variavel"] * v["variavel"] * maior) * vao ** 2 / 8
-    i, w, passos = degrau_de_grade(largura, t, frente, v["grade"]) if grade else degrau_de_chapa(largura, t, frente, aco)
+    i, w, passos = degrau_de_grade(largura, t, frente, v["grade"]) if grade else dc.bandeja(largura, t, v["concreto"] / 1000, aco) if v["degrau"] == cj.BANDEJA else degrau_de_chapa(largura, t, frente, aco)
     flecha, rd = 5000 * (proprio + (v["permanente"] + v["variavel"]) * maior) * vao ** 4 / 384 / (E * 1000 * i), w * aco.fy * 1000 / GAMA_A1
     if v["degrau"] == cj.DE_MADEIRA:
         m = dc.Madeira(v["madeira"], v["umidade"])
@@ -282,7 +288,7 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
     chave = achou[0]
     lisos, parafusado, cantoneiras = [g.k for g in s.degraus if not g.patamar], v["prender"] == cj.PARAFUSADO, dg.tem_cantoneiras(v)
     grade, madeira = v["degrau"] == cj.DE_GRADE, v["degrau"] == cj.DE_MADEIRA
-    precisa = {f"DG{g.k}{x}" for g in s.degraus if not g.patamar for x in dg.chapas_do(s, v, g)} | {f"SDG{g.k}" for g in s.degraus if not g.patamar and "F" in dg.chapas_do(s, v, g)}
+    precisa = {f"DG{g.k}{x}" for g in s.degraus if not g.patamar for x in dg.chapas_do(s, v, g)} | {f"SDG{g.k}" for g in s.degraus if not g.patamar and (parafusado or "F" in dg.chapas_do(s, v, g))}
     if cantoneiras and not grade:
         precisa |= {f"PI{k}{x}" for k in lisos for x in "ED"}
     if cantoneiras and grade:
@@ -309,6 +315,9 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
               for lado in "ED"]
     precisa = {f"DG{g.k}{x}" for g in s.degraus if not g.patamar for x in dg.chapas_do(s, v, g) if x and x in "FT"} - set(trocadas) | (set(trocadas.values()) & set(c.criadas))
     fechado = all(c.criadas[k] in y for k in precisa for y in presas)
+    if parafusado and (inteiros := [g.k for g in s.degraus if not g.patamar and dg.dobrado(s, v, g)]):
+        # no U a lateral se solda nas duas abas, com o piso; no Z ela fica sem a de trás e trabalha em balanço (D-4441)
+        fechado = fechado and v["degrau"] == cj.DOBRADO_EM_U and all(c.criadas.get(f"DG{k}{x}") in grupos[c.criadas[f"SDG{k}"]].secundarias for k in inteiros for x in "ED")
     pernas = {grupos[y].perna for k, y in c.criadas.items() if y in grupos and k.startswith(("SDG", "SL") if parafusado else ("SDE", "SDD"))}
     if cantoneiras:
         feito = _na_cantoneira(c, v, chapas, grupos, chave, piso, largura / 1000, "E")
@@ -316,7 +325,7 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
             return falta("há parafuso ou solda da cantoneira fora do modelo")
         d = replace(feito[0], frente=frente, inercia=i)
     else:
-        d = cg.Degrau(v["largura"], largura, _piso_do_degrau(v), frente, t, i, *(
+        d = cg.Degrau(v["largura"], largura, _espessura_do_piso(v), frente, t, i, *(
         (v["t_lateral"], largura - 2 * cg.DA_BORDA, PARAFUSOS[v["diametro"]][0]) if preso else (0.0, 0.0, 0.0)), v["grade"] if grade else "", fechado, min(pernas, default=0.0))
     vao, b = d.vao, largura / 1000 + s.largura * abs(s.tan)                    # de viés, a carga do último na ponta mais larga (D-3727)
     permanente = v_["gama_peso_proprio"] * peso(pecas) * 1000 * b / largura + v_["gama_permanente"] * v["permanente"] * b * vao
@@ -404,18 +413,18 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
             g = next(g for g in s.degraus if g.patamar and g.k == int(k[1:].partition(".")[0]))
             travessas[x] = (t, g.z - chapas[c.criadas[f"PT{g.k}"]].espessura / 1000 - t.h / 2)
             do_piso = max(do_piso, *(float(np.abs(portico._esforcos(n)[..., 4]).max()) for n in portico.da_peca(i)))  # noqa: SLF001
-    def sem(peca: str) -> bool:                              # a placa do pé ou a chapa do topo: sem ela nada prende o giro da ponta
-        return any(c.criadas.get(peca + lado) not in chapas for lado in "ED")
+    def sem(peca: str, cada: tuple | str = ("",)) -> bool:   # a placa ou as cantoneiras do pé ou a chapa do topo: sem ela nada prende o giro da ponta
+        return any(c.criadas.get(peca + lado + x) not in chapas for lado in "ED" for x in cada)
     def do_ultimo(lado: int) -> cg.Degrau:
         b = min(d.largura, 1000 * (s.fundo(s.degraus[-1], lado) - s.degraus[-1].x + s.bocel))
         if d.gabarito:
-            x0, x1 = (x for x, _z in dg.na_longarina(s, v, s.degraus[-1], lado, d.piso))
+            x0, x1 = (x for x, _z in dg.na_longarina(s, v, s.degraus[-1], lado, _piso_do_degrau(v)))
             return replace(d, largura=b, entre=1000 * (x1 - x0))
         return replace(d, largura=b, entre=b - 2 * cg.DA_BORDA if d.lateral else 0.0)
     ultimo = tuple(do_ultimo(lado) for lado in (-1, 1))
-    no_meio = (d.piso + d.gabarito if d.gabarito else (d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000
+    no_meio = (d.piso + d.gabarito if d.gabarito else (d.piso + 1000 * s.alt) / 2 if d.lateral else d.piso / 2) / 1000 + (_piso_do_degrau(v) - d.piso) / 1000          # na bandeja, também o concreto
     # a folga e o aperto dos parafusos da cantoneira mudam a rigidez dela (D-4343)
-    quadros = [cr.esforcos(s, sec, replace(d, aperto=k), no_meio, travessas, montantes, q, (sem("PB" if s.partida is None else "CV"), sem("CT")),
+    quadros = [cr.esforcos(s, sec, replace(d, aperto=k), no_meio, travessas, montantes, q, (sem("CV") if s.partida is not None else sem("CP", "FD") if v["pe"] == cj.COM_CANTONEIRAS else sem("PB"), sem("CT")),
                                      tuple(replace(x, aperto=k) for x in ultimo)) for k in (cr.APERTOS if d.gabarito else (1.0,))]
     flexao = max((x.aproveitamento for k in todas for x in portico.peca(k).verificacoes if x.nome == MX), default=0.0)
     g, p = v_["gama_permanente"] * dela.carga_permanente + v_["gama_peso_proprio"] * sec.area * PESO_ESPECIFICO, v_["gama_variavel"] * dela.carga_variavel
@@ -601,6 +610,8 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
         rumo = (np.asarray(barra.fim, float) - np.asarray(barra.inicio, float)) / barra.comprimento
         if v["pe"] == cj.SEM_CHAPA:
             falta("ligação do pé, que está sem chapa")
+        elif v["pe"] == cj.COM_CANTONEIRAS:
+            _pe_com_cantoneiras(letra, barra, grupo)
         elif chapa is None or grupo is None or solda is None:
             falta("placa do pé; a chapa, os chumbadores ou a solda não estão no modelo")
         elif d is None:
@@ -611,6 +622,25 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
                 saida.setdefault("pé", (chapa, []))[1].extend(_conferidas(pt.placa_do_pe(
                     f, _na_chapa(chapa, grupo.lugares), _lados(chapa), chapa.espessura, (1000 * p.h / float(rumo[2]), 1000 * p.b), 1000 * p.tw, *solda, d,
                     grupo.embutimento, grupo.graute, edificio.fck_do_pavimento(pav), aco), nome))
+
+    def _pe_com_cantoneiras(letra, barra, grupo):
+        """AS.11d: a cantoneira de cada lado da alma."""
+        fora, dentro, alma = (pecas.get(c.criadas.get(k)) for k in (f"CP{letra}F", f"CP{letra}D", f"PP{letra}"))
+        if None in (fora, dentro, alma, grupo) or len(grupo.lugares) != 4 or len(alma.lugares) != 2:
+            falta("ligação do pé; uma cantoneira, os parafusos ou os chumbadores não estão no modelo")
+            return
+        if d is None:
+            falta(f"ligação do pé; não há dado de catálogo para chumbadores de {v['chumbador']}")
+            return
+        q, g = dg.cantoneira_do_pe(v)
+        p, meio = secao(barra.perfil), np.mean(grupo.lugares, axis=0)
+        furos = [(1000 * float((np.asarray(x) - meio) @ s.d), 1000 * float((np.asarray(x) - meio) @ s.w)) for x in grupo.lugares]
+        pav = min(edificio.pavimentos, key=lambda x: abs(x.cota - float(s.O[2])))
+        corte = 1000 * (min(x[2] for x in alma.lugares) - float(s.O[2]) - ACIMA_DO_PISO)
+        for nome, f in _extremas(*portico.no_apoio(barra.id, False), eixos, do_corrimao):
+            saida.setdefault("pé", (fora, []))[1].extend(_conferidas(pt.pe_com_cantoneiras(
+                f, furos, 1000 * math.dist(*alma.lugares), fora.espessura, secao(v["cantoneira_pe"]), g, alma.diametro, (1000 * p.tw, aco_do_perfil(barra.perfil).fu, corte), d,
+                grupo.embutimento, edificio.fck_do_pavimento(pav), aco), nome))
 
     def na_viga(letra, barra, viga, ponta):
         """O topo da escada (`ponta` 1) ou a partida do lance que sai de uma viga (−1)."""
@@ -737,7 +767,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
     from estructo.aco import pisos
     v_ = {**CRITERIOS, **(criterios or {})}
     saida = pisos.verificar(edificio, v_, aco_do_perfil)                                                   # AS.6
-    macros = [x for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.ESCADA_LU)
+    macros = [x for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.ESCADA_LU, cj.ESCADA_CENTRAL)
               for x in ((*escadas_retas(edificio, [c]), c) if c.tipo == cj.ESCADA_LU else (c,))]
     if not macros:
         return saida
@@ -756,6 +786,10 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
         if c.tipo == cj.ESCADA_LU:                           # AS.11: os lances já entraram como escadas retas; aqui, o patamar
             from estructo.aco import patamar_da_escada
             saida += patamar_da_escada.verificar(edificio, c, pecas, barras, aco_do_perfil, v_, faltas, portico)
+            continue
+        if c.tipo == cj.ESCADA_CENTRAL:                      # AS.11d
+            from estructo.aco import escada_central
+            saida += escada_central.verificar(edificio, c, pecas, barras, aco_do_perfil, v_, faltas, portico)
             continue
         if c.tipo == cj.ESCADA:
             feito = _do_degrau(c, chapas, pecas, barras, v_, aco_do_perfil, faltas)

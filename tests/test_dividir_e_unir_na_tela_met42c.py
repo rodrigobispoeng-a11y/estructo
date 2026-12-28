@@ -102,7 +102,10 @@ def test_o_clique_vale_em_todos_os_tramos_e_pavimentos_iguais(j):  # noqa: F811
     from estructo.aplicacoes.vista_de_trabalho import pecas
     v1, v3 = j.g.v1, j.g.v3
     j.g.mez.repeticoes = 3
+    j.resize(2400, 1700)                                     # um ponto da tela vale menos de 5 cm, e o clique erra meio ponto
     j.recarregar()
+    j.quadro.enquadrar()
+    j.quadro._camera()  # noqa: SLF001
     j.usar(aju.DIVIDIR)
     p = j.painel_ajuste
     dela = [x for x in pecas(j.edificio) if x.id == v1.id]

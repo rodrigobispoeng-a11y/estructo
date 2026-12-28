@@ -8,13 +8,15 @@ As frações `t` vão de 0, no início da barra lançada, a 1, no fim.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from functools import lru_cache
 
 import numpy as np
 
 from estructo.aco import barras as ba
-from estructo.aco.materiais import Aco, E, G
+from estructo.aco import torcao_das_outras_pecas as tp
+from estructo.aco.materiais import GAMA_A1, Aco, E, G
 from estructo.aco.secoes import SecaoAco, na_altura
 
 TERMOS = 12                                 # senos da série: o erro na força crítica fica abaixo de 0,1 % com alturas de 1 para 5
@@ -40,14 +42,14 @@ def _extremas(nome: str, t0: float, t1: float) -> tuple[SecaoAco, SecaoAco]:
 
 
 @lru_cache(maxsize=4096)
-def flambagem(nome: str, t0: float, t1: float, comprimento: float, lx: float, ly: float) -> tuple[tuple[str, float], ...]:
+def flambagem(nome: str, t0: float, t1: float, comprimento: float, lx: float, ly: float, lz: float = 0.0) -> tuple[tuple[str, float], ...]:
     """Ne (MN) de cada modo da peça entre as frações `t0` e `t1`, de comprimento `comprimento` (m) (G.3). O comprimento de flambagem que não é o
     da própria peça conta com a menor rigidez dela inteira."""
     menor, maior = _extremas(nome, t0, t1)
 
     def secao(x: float) -> SecaoAco:
         return na_altura(nome, t0 + (t1 - t0) * x)
-    lz = max(lx, ly)                                         # como nas prismáticas
+    lz = lz or max(lx, ly)                                   # como nas prismáticas
     nex = forca_critica(lambda x: E * secao(x).ix, lambda x: 0.0, lambda x: 1.0, lx) if abs(lx - comprimento) < 1e-3 else \
         math.pi ** 2 * E * menor.ix / lx ** 2
     nez = forca_critica(lambda x: E * secao(x).cw, lambda x: G * secao(x).j, lambda x: secao(x).r0 ** 2, lz) if abs(lz - comprimento) < 1e-3 else \
@@ -56,9 +58,9 @@ def flambagem(nome: str, t0: float, t1: float, comprimento: float, lx: float, ly
 
 
 @lru_cache(maxsize=4096)
-def compressao(nome: str, aco: Aco, t0: float, t1: float, comprimento: float, lx: float, ly: float) -> ba.Resistencia:
+def compressao(nome: str, aco: Aco, t0: float, t1: float, comprimento: float, lx: float, ly: float, lz: float = 0.0) -> ba.Resistencia:
     """G.3: 5.3 com a seção de menor altura e as forças de `flambagem`."""
-    menor, ne = _extremas(nome, t0, t1)[0], flambagem(nome, t0, t1, comprimento, lx, ly)
+    menor, ne = _extremas(nome, t0, t1)[0], flambagem(nome, t0, t1, comprimento, lx, ly, lz)
     return ba._compressao(menor, aco, list(ne), [ba.Passo("L/r", esbeltez(nome, t0, t1, comprimento, lx, ly), "", "5.3.7"),  # noqa: SLF001
                                                  ba.Passo("h da seção", menor.h * 1000, "mm", "G.3")])
 
@@ -115,15 +117,15 @@ def cortante_das_mesas(x: np.ndarray, m: np.ndarray, h: np.ndarray) -> np.ndarra
 
 
 def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, *, fracao, comprimento: float, lx: float, ly: float,
-              trechos, viga: bool, axial_de_viga: float, destravados=None) -> None:
+              trechos, viga: bool, axial_de_viga: float, destravados=None, lz: float = 0.0, mesas=(None, None), do_portico=None) -> None:
     """As verificações da peça em `pior` (`verificacao_edificio._Pior`). `esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais, com a tração
     positiva; `fracao(x)`: a da barra na abscissa da peça; `trechos`: entre contenções laterais (m); `destravados`: trecho → Lb (m), quando
-    passa do próprio trecho (D-3509). O Cb é sempre 1."""
+    passa do próprio trecho (D-3509). O Cb é sempre 1. `lz` e `mesas`: o KLz e o Lb da mesa de cima e da de baixo digitados (D-4311)."""
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     t0, t1 = fracao(0.0), fracao(comprimento)
     ts = [min(max(fracao(float(v)), min(t0, t1)), max(t0, t1)) for v in x]
     tol = 1e-3                                                                    # kN e kN·m
-    r_c = compressao(nome, aco, t0, t1, comprimento, lx, ly) if n.max() > tol else None
+    r_c = compressao(nome, aco, t0, t1, comprimento, lx, ly, lz) if n.max() > tol else None
     r_t = tracao(nome, aco, t0, t1) if n.min() < -tol else None
     r_my = flexao_y(nome, aco, t0, t1) if np.abs(my).max() > tol else None
     tem_mx = np.abs(mx).max() > tol
@@ -150,7 +152,7 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
             pior.por("Esbeltez", esbeltez(nome, t0, t1, comprimento, lx, ly), 200.0, "", "—", "", None, "5.3.7")
         elif r_t is not None:
             pior.por("Esbeltez", comprimento / _extremas(nome, t0, t1)[0].rmin, 300.0, "", "—", "", None, "5.2.8")
-    if not tem_mx and r_my is None:
+    if not tem_mx and r_my is None and do_portico is None:
         return
     nex, ney = (v * 1e3 for _modo, v in flambagem(nome, t0, t1, comprimento, lx, ly)[:2])
     nc = np.maximum(n, 0.0).max(axis=1)                                           # C.2.2, com a carga no vão (Cm = 1)
@@ -166,22 +168,33 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
         c, k = np.unravel_index(mya.argmax(), mya.shape)
         pior.por("Flexão no plano das mesas (My)", mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "5.4.2 e Anexo D", r_my.passos)
     if tem_mx:
-        for q, (a, b) in enumerate(trechos):
+        # com o Lb de uma mesa digitado, cada mesa só responde onde é a comprimida
+        lados = ((None, None),) if mesas == (None, None) else tuple(zip((mx < 0, mx >= 0), mesas))
+        for (q, (a, b)), (comprime, digitado) in itertools.product(enumerate(trechos), lados):
             dentro = np.flatnonzero((x >= a - 1e-9) & (x <= b + 1e-9))
-            if not len(dentro) or mxa[:, dentro].max() <= tol:
+            momento = mxa[:, dentro] if comprime is None else np.where(comprime, mxa, 0.0)[:, dentro]
+            if not len(dentro) or momento.max() <= tol:
                 continue
             ta, tb = fracao(a), fracao(b)
-            r = flexao_x(nome, aco, ta, tb, round(max(b - a, (destravados or {}).get(q, 0.0)), 4))
+            r = flexao_x(nome, aco, ta, tb, round(max(b - a, (destravados or {}).get(q, 0.0)) if digitado is None else digitado, 4))
             f = np.array([reducao_x(nome, ta, tb, ts[k]) for k in dentro])
-            aqui = mxa[:, dentro] / (r.rd * f)
+            aqui = momento / (r.rd * f)
             razao_x[:, dentro] = np.maximum(razao_x[:, dentro], aqui)
             c, k = np.unravel_index(aqui.argmax(), aqui.shape)
             onde = int(dentro[k])
             passos = (*r.passos, ba.Passo("h onde governa", na_altura(nome, ts[onde]).h * 1000, "mm"), ba.Passo("Mrd aqui/Mrd da maior", float(f[k])))
             pior.por("Flexão no plano da alma (Mx)", mxa[c, onde], r.rd * f[k], "kN·m", nomes[c], r.modo, float(x[onde]), "5.4.2 e G.4", passos)
+    momentos = razao_x + razao_y
+    soma_sem_torcao = np.where(axial >= 0.2, axial + 8 / 9 * momentos, axial / 2 + momentos)            # 5.5.1.2
+    if do_portico is not None:                                                    # D-4240: a seção de cada estação
+        secoes = [na_altura(nome, t) for t in ts]
+        sigma = np.array([min(aco.fy / GAMA_A1, ba.flexao_y(s, aco).rd / s.wy / 1e3) for s in secoes])
+        teto = 1e3 * aco.fy / GAMA_A1
+        elasticas = axial + np.maximum(razao_x, mxa / (np.array([s.wx for s in secoes]) * teto)) + np.maximum(razao_y, mya / (np.array([s.wy for s in secoes]) * teto))
+        corte = total / np.array([cortante_y(nome, aco, t).rd for t in ts]) + np.abs(vx) / ba.cortante_x(_extremas(nome, t0, t1)[0], aco).rd
+        tp.verificar(pior, "Torção com flexão", tp.Tensoes.de(secoes), aco, sigma, do_portico, nomes, x, esf[..., 3], soma_sem_torcao, elasticas, corte)
     if axial.max() > 1e-6 or tem_mx and r_my is not None:
-        momentos = razao_x + razao_y
-        total = np.where(axial >= 0.2, axial + 8 / 9 * momentos, axial / 2 + momentos)                  # 5.5.1.2
+        total = soma_sem_torcao
         c, k = np.unravel_index(total.argmax(), total.shape)
         pior.por("Axial com flexão" if axial.max() > 1e-6 else "Flexão nos dois planos", total[c, k], 1.0, "", nomes[c], "", float(x[k]), "5.5.1.2",
                  (ba.Passo("h da seção", na_altura(nome, ts[k]).h * 1000, "mm"), ba.Passo("Nsd/Nrd", float(axial[c, k])),

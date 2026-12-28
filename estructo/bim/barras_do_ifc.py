@@ -1,4 +1,5 @@
-"""AS.2i: as treliças, as terças e as outras peças de um perfil só, lidas do IFC de fabricação, como barras de aço do modelo. Sem Qt.
+"""AS.2i e AS.2m: as treliças, as terças, as escadas e as outras peças que não são pilar nem viga, lidas do IFC de fabricação, como barras de aço do
+modelo, uma por perfil. Sem Qt.
 
 A peça do arquivo está onde a fábrica a põe: a cantoneira encosta no lado do banzo e para antes ou depois do eixo dele. A barra do modelo vai de nó
 a nó. `ligar` leva cada ponta ao eixo da peça maior que a segura, e a posição do perfil (MET.32) guarda a distância entre a linha e o lugar real.
@@ -7,9 +8,9 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
-from itertools import product
+from itertools import combinations, pairwise, product
 
 import numpy as np
 
@@ -28,6 +29,8 @@ NO = 60.0                        # mm: dois encontros mais perto que isto são o
 NA_RETA = 15.0                   # mm: a ponta de duas peças que chegam ao mesmo nó, fora da reta de uma delas
 TORTA = math.sin(math.radians(5.0))      # a linha da barra, em relação ao perfil dela, no máximo
 DESVIO = 100.0                   # mm: idem, de uma ponta à outra
+INCLINADO = math.sin(math.radians(10.0)), math.sin(math.radians(80.0))      # abaixo do primeiro o perfil está em nível; acima do segundo, em pé
+SO_LIGACAO = 0.25                # do peso dos perfis soldados: as chapas acima disto não são só de ligação, e sim degrau ou piso
 SOLTA = 1500.0                   # o custo de deixar uma ponta sem apoio, em mm
 TENTATIVAS = 5
 FLECHA = 5.0                     # mm: do arco à corda de cada trecho da peça curva
@@ -38,13 +41,16 @@ _PAPEIS = ((r"purlin|ter[cç]a", TERCA), (r"diagonal", "Diagonal"), (r"montante|
 
 @dataclass
 class BarraLida:
-    """Uma peça de um perfil só: o lugar dela no detalhamento e o eixo pelo meio da caixa da seção, nos eixos da peça (mm)."""
+    """Um perfil: o lugar da peça dele no detalhamento e o eixo pelo meio da caixa da seção, nos eixos da peça (mm)."""
     lugar: pd.LugarDaPeca
     perfil: str
     marca: str
     funcao: str = bm.FUNCOES[0]
     eixo: list = field(default_factory=list)          # [(s, u, v), ...]: duas pontas ou, na curva, uma por trecho
     trechos: list = field(default_factory=list)       # [(direção da altura da seção, do meio da caixa ao centro da área)], idem
+    cantos: bool = False                              # AS.2m: os pontos do meio são cantos soldados, e não os de um arco
+    curta: bool = False                               # AS.2m: sozinha é ligação; só vale se continua outra igual
+    chapas: float = 0.0                               # AS.2m, kg: as da peça toda, na primeira barra dela, quando são mais que ligação
 
 
 def funcao(nome: str) -> str:
@@ -132,7 +138,7 @@ class _Linha:
 
     def aparar(self, fim: int) -> None:
         """A curva que passa do apoio: saem os pontos dela que ficaram para lá dele, ou perto demais."""
-        while len(self.linha) > 2:
+        while len(self.linha) > 2 and not self.lida.cantos:      # no canto, `_cabe` já não deixa
             p, q, r = self.linha[::-1][:3] if fim else self.linha[:3]
             if np.linalg.norm(q - p) >= NO and (q - p) @ (r - q) > 0:
                 return
@@ -168,6 +174,15 @@ def _direcao(p: np.ndarray, fim: int) -> np.ndarray:
     """Para fora da peça, na ponta `fim` (0 ou 1)."""
     d = p[-1] - p[-2] if fim else p[0] - p[1]
     return d / np.linalg.norm(d)
+
+
+def _cabe(eixo: np.ndarray, fim: int, q: np.ndarray) -> bool:
+    """Se o trecho da ponta, com o canto dele parado, chega a `q` sem entortar demais. Em altura só conta o ângulo: o pé da escada está em cima da laje,
+    que está em cima da viga (D-4167)."""
+    p, u = eixo[-fim], _direcao(eixo, fim)
+    n, ao_longo = float(np.linalg.norm(p - eixo[-2 if fim else 1])), float((q - p) @ u)
+    fora = (q - p) - ao_longo * u
+    return bool(n + ao_longo >= NO and np.linalg.norm(fora) <= TORTA * n and np.linalg.norm(fora[:2]) <= DESVIO)
 
 
 class _Ligador:
@@ -309,7 +324,7 @@ class _Ligador:
     def _ligar(self, x: _Linha) -> None:
         eixo = x.real if x.linha is None else x.linha
         linha = eixo.copy()
-        achados = min(((self._custo(eixo, par), k, par) for k, par in enumerate(product(*([*self._apoios_da_ponta(eixo, fim, x), None] for fim in (0, 1))))), key=lambda t: t[:2])[2]
+        achados = min(((self._custo(eixo, par, x.lida.cantos), k, par) for k, par in enumerate(product(*([*self._apoios_da_ponta(eixo, fim, x), None] for fim in (0, 1))))), key=lambda t: t[:2])[2]
         for fim, achado in enumerate(achados):
             if achado is not None:
                 linha[-fim] = achado[1]
@@ -325,12 +340,14 @@ class _Ligador:
         x.presa = [a and _Preso(a[2].tipo, a[2].dono, a[3] is None and a[2].tipo == "barra") for a in achados]
 
     @staticmethod
-    def _custo(eixo, par) -> float:
+    def _custo(eixo, par, cantos: bool) -> float:
         """O par de apoios que menos afasta a linha do perfil; o que a entorta demais não serve, e a ponta solta é o último recurso. O ajuste ao nó
         vizinho, de até `NO`, só pesa no custo: o montante entre duas diagonais pode ir a um nó em cima e ao outro embaixo."""
         custo = sum(SOLTA if a is None else a[0] for a in par)
-        if len(eixo) > 2 or par == (None, None):
+        if par == (None, None):
             return custo
+        if len(eixo) > 2:
+            return custo if not cantos or all(q is None or _cabe(eixo, k, q[4]) for k, q in enumerate(par)) else math.inf
         a, b = (eixo[-k] if q is None else q[1] for k, q in enumerate(par))
         u, n = _direcao(eixo, 1), float(np.linalg.norm(b - a))
         desvio = float(np.linalg.norm(np.cross(b - a, u)))
@@ -381,6 +398,74 @@ class _Ligador:
         if abs(perto - t) <= NO:
             t = perto
         return custo, a + u * t, apoio, t, alvo
+
+
+# --- a longarina soldada em pedaços ------------------------------------------------------------------------------------------
+def _canto(x: _Linha, i: int, y: _Linha, j: int) -> np.ndarray | None:
+    """Onde a ponta `i` (0 ou 1) de `x` se solda à ponta `j` de `y`, no encontro dos eixos, se um é inclinado e o outro está em nível; None se não é o caso."""
+    p, q, u, v = x.real[-i], y.real[-j], _direcao(x.real, i), _direcao(y.real, j)
+    nivel, inclinado = sorted((abs(u[2]), abs(v[2])))
+    if nivel > INCLINADO[0] or not INCLINADO[0] < inclinado < INCLINADO[1]:
+        return None
+    w, c = q - p, float(u @ v)
+    s, t = float(w @ u - c * (w @ v)) / (1 - c * c), float(c * (w @ u) - w @ v) / (1 - c * c)
+    a, b = p + s * u, q + t * v
+    return (a + b) / 2 if max(abs(s), abs(t)) < max(x.p.h, x.p.b) and np.linalg.norm(a - b) < FOLGA else None
+
+
+def _seguro(canto: np.ndarray, direcoes, meia: float, apoios: list[_Apoio], outras: list[_Linha]) -> bool:
+    """Se outro perfil, um pilar ou uma viga passa pelo canto, ou logo adiante dele na reta de um dos dois: aí cada um procura o seu apoio."""
+    def ate(a, b) -> np.ndarray:
+        return a + (b - a) * min(1.0, max(0.0, float((canto - a) @ (b - a) / ((b - a) @ (b - a))))) - canto
+    if any(np.linalg.norm(ate(a, b)) < y.meia + meia + FOLGA for y in outras for a, b in pairwise(y.real)):
+        return True
+    for x in apoios:
+        w = ate(x.a, x.b)
+        if x.tipo == "viga" and abs(w[2]) < x.alto + meia + FOLGA:
+            w[2] = 0.0                                       # o canto pode estar em cima dela
+        if any(-x.meia <= (s := float(w @ d)) <= x.meia + meia + EMENDA and np.linalg.norm(w - s * d) < 2 * NA_RETA for d in direcoes):
+            return True
+    return False
+
+
+def _emendadas(edificio, linhas: list[_Linha]) -> list[_Linha]:
+    """D-4167: na peça de vários perfis, o pedaço inclinado e o em nível iguais, soldados ponta com ponta num canto que nada mais segura, são uma linha só, como
+    a longarina da escada com o topo em nível: assim a ponta de um não procura apoio longe do outro. O perfil curto que sobra sozinho é ligação e sai."""
+    por_peca: dict[int, list[_Linha]] = {}
+    for x in linhas:
+        por_peca.setdefault(id(x.lida.lugar), []).append(x)
+    apoios, saida = _Ligador(edificio, []).apoios, []
+    for g in por_peca.values():
+        chegam: dict[tuple[int, int], list] = {}             # {(perfil, ponta): [((outro, ponta dele), canto)]}
+        retos = [k for k, x in enumerate(g) if len(x.real) == 2]
+        for a, b in combinations(retos, 2):
+            for i, j in product((0, 1), repeat=2):
+                x, y = g[a], g[b]
+                if x.p.nome != y.p.nome or (canto := _canto(x, i, y, j)) is None:
+                    continue
+                outras = [z for z in linhas if z is not x and z is not y and not z.lida.curta and (z.lida.lugar is x.lida.lugar or z.p.massa >= x.p.massa)]
+                if not _seguro(canto, (_direcao(x.real, i), _direcao(y.real, j)), x.meia, apoios, outras):
+                    chegam.setdefault((a, i), []).append(((b, j), canto))
+                    chegam.setdefault((b, j), []).append(((a, i), canto))
+        juntas = {p: xs[0] for p, xs in chegam.items() if len(xs) == 1 and len(chegam[xs[0][0]]) == 1}
+        feitas: set[int] = set()
+        for k, i in product(range(len(g)), (0, 1)):
+            if k in feitas or (k, i) in juntas:
+                continue
+            corrente, cantos = [(k, i)], []                  # [(perfil, ponta por que se entra nele)], da ponta livre em diante
+            while (seguinte := juntas.get((corrente[-1][0], 1 - corrente[-1][1]))) is not None:
+                corrente.append(seguinte[0])
+                cantos.append(seguinte[1])
+            feitas |= {n for n, _i in corrente}
+            x = g[min(feitas & {n for n, _i in corrente})]
+            if cantos:
+                (a, i), (b, j) = corrente[0], corrente[-1]
+                x = _Linha(replace(x.lida, cantos=True, curta=False), np.array([g[a].real[-i], *cantos, g[b].real[-(1 - j)]]), [g[n].trechos[0] for n, _i in corrente], x.p)
+                x.lida.curta = x.comprimento < CURTA * max(x.p.h, x.p.b)
+            if not x.lida.curta:
+                saida.append(x)
+        saida += [x for k, x in enumerate(g) if k not in feitas and not x.lida.curta]        # o quadro fechado: cada lado é uma barra
+    return saida
 
 
 def _posicao(b: bm.BarraMetalica, real: np.ndarray) -> None:
@@ -453,21 +538,53 @@ def criar(edificio, lidas: list[BarraLida]) -> list[str]:
     for x in sorted(lidas, key=lambda x: (_natural(x.marca), x.lugar.origem)):
         R, T = x.lugar.R, np.array(x.lugar.origem, float)
         linhas.append(_Linha(x, np.array(x.eixo, float) @ R.T + T, [tuple(R @ np.array(v, float) for v in t) for t in x.trechos], pf.perfil(x.perfil)))
+    linhas = _emendadas(edificio, linhas)
+    if not linhas:
+        return []
     for x in linhas:                                         # o ruído do arquivo não muda o sentido de uma revisão para a outra
         if tuple(np.round((x.real[-1] - x.real[0]) / x.comprimento, 3) + 0.0) < (0.0, 0.0, 0.0):
             x.inverter()
-    if not linhas:
-        return []
     _Ligador(edificio, linhas).ligar()
-    firmes, fora, n = _firmes(linhas), 0, 0
+    firmes, n = _firmes(linhas), 0
     for k, x in enumerate(linhas):
         if k not in firmes:
-            fora += 1
             continue
         barras = _barras(x)
         for b in barras:
             n += 1
             b.nome = f"{bm.PREFIXO}{n}"
         edificio.barras_metalicas += barras
-        x.lida.lugar.elemento_id, x.lida.lugar.outros = barras[0].id, tuple(b.id for b in barras[1:])
-    return [f"{fora} peça(s) não se ligam a nenhum pilar nem viga do arquivo; ficam no 3D e fora da análise."] if fora else []
+        lugar = x.lida.lugar                                 # a peça de vários perfis tem as barras de todos eles
+        lugar.elemento_id, *outros = (*lugar.elementos, *(b.id for b in barras))
+        lugar.outros = tuple(outros)
+    fora = len({id(x.lida.lugar) for k, x in enumerate(linhas) if k not in firmes})
+    avisos = [f"{fora} peça(s) não se ligam a nenhum pilar nem viga do arquivo; ficam no 3D e fora da análise."] if fora else []
+    if no_ar := _pes_no_ar([x for k, x in enumerate(linhas) if k in firmes]):
+        avisos.append("o arquivo não traz o que segura o pé destas peças, que fica solto no pórtico; se ele se apoia no chão, lance um nó com apoio: "
+                      + _ate_doze(no_ar) + ".")
+    com_chapas = [x for x in lidas if x.chapas and x.lugar.elemento_id]
+    if com_chapas:
+        nomes = [f"{x.marca} ({x.chapas:.0f} kg)" for x in sorted(com_chapas, key=lambda x: _natural(x.marca))]
+        avisos.append("os degraus e as outras chapas soldadas destas peças não entram como carga; lance nas barras delas o peso das chapas e a sobrecarga: "
+                      + _ate_doze(nomes) + ".")
+    return avisos
+
+
+def _ate_doze(nomes: list[str]) -> str:
+    return ", ".join(nomes[:12]) + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "")
+
+
+def _pes_no_ar(linhas: list[_Linha]) -> list[str]:
+    """As marcas das peças de vários perfis em que uma linha desce até o fundo da peça e acaba ali sem apoio: a escada que nasce no chão (D-4167)."""
+    from estructo.bim.leitura_aco_ifc import _natural
+    por_peca: dict[int, list[_Linha]] = {}
+    for x in linhas:
+        por_peca.setdefault(id(x.lida.lugar), []).append(x)
+    saida = set()
+    for xs in por_peca.values():
+        fundo = min(float(x.linha[:, 2].min()) for x in xs)
+        for x in xs if len(xs) > 1 else ():
+            for fim in (0, 1):
+                if x.presa[fim] is None and x.linha[-fim][2] < fundo + DESVIO and (x.lida.cantos or _direcao(x.linha, fim)[2] < -0.3):
+                    saida.add(x.lida.marca)
+    return sorted(saida, key=_natural)

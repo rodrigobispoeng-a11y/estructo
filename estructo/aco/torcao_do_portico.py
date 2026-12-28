@@ -7,6 +7,7 @@ from __future__ import annotations
 import numpy as np
 
 from estructo.aco import torcao_barras as tb
+from estructo.aco import torcao_ignorada
 from estructo.aco.materiais import GAMA_A1
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.modelo import perfis_metalicos as pf
@@ -31,6 +32,13 @@ class DoPortico:
     def _chave(p) -> tuple:
         o = p.barras[0].origem[0]
         return o.elemento_id, o.ocorrencia
+
+    def trabalha_como_viga(self, k: int) -> bool:
+        return k in self._do_elemento.get(self._chave(self._v.pecas[k]), ())
+
+    def confere(self, k: int, perfil: str) -> bool:
+        """Se a torção da peça com esse perfil é a daqui; a das outras peças e perfis está em `torcao_das_outras_pecas` (D-4240)."""
+        return self.trabalha_como_viga(k) and not pf.perfil(perfil).alturas and tb.tem_conta(secao(perfil))
 
     def _diagramas(self, ks) -> tuple[np.ndarray, np.ndarray, list[slice]]:
         """(estações da viga inteira, combinação × estação do torçor, o pedaço de cada peça)."""
@@ -80,7 +88,7 @@ class DoPortico:
         chave, nome = self._chave(p), perfil or p.perfil
         ks = self._do_elemento.get(chave, ())
         s = secao(nome)
-        if k not in ks or pf.perfil(nome).alturas or not tb.tem_conta(s):
+        if not self.confere(k, nome):
             return None
         if (chave, nome) not in self._feitas:
             x, t, onde = self._diagramas(ks)
@@ -98,9 +106,9 @@ class DoPortico:
         return self._feitas[chave, nome][k]
 
     def sem_conta(self, k: int, perfil: str, aco) -> float:
-        """kN·m: a maior torção da peça que trabalha como viga e não tem a conta, quando passa de `torcao_barras.MINIMA`; zero nas outras."""
+        """kN·m: a maior torção da peça que trabalha como viga e não tem conta nenhuma, nem a da D-4240, quando passa de `torcao_barras.MINIMA`; zero nas outras."""
         p, s = self._v.pecas[k], secao(perfil or self._v.pecas[k].perfil)
-        if k not in self._do_elemento.get(self._chave(p), ()) or tb.tem_conta(s) and not pf.perfil(s.nome).alturas:
+        if not self.trabalha_como_viga(k) or pf.perfil(perfil or p.perfil).alturas or torcao_ignorada.tem_conta(s):
             return 0.0
         t = float(np.abs(self._v._do_portico(k)[..., 3]).max())
         return t if t * max(s.tw, s.tf) / s.j / 1e3 > tb.MINIMA * 0.60 * aco.fy / GAMA_A1 else 0.0

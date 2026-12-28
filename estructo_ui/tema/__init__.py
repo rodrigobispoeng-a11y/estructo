@@ -229,6 +229,7 @@ QToolBar#barraEtapas QToolButton:checked {{ background: {c.petroleo}; border-col
 
 QTabWidget#ribbon::pane {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda}; }}
 QTabWidget#ribbon > QTabBar {{ background: {c.ribbon_abas}; }}
+QWidget#cantoRibbon {{ background: {c.ribbon_abas}; }}      /* IU.RM2 */
 QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16px; border: none;
     font-size: {t.tamanho_aba_ribbon_pt}pt; }}
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;

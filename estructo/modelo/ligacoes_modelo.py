@@ -41,6 +41,10 @@ DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
 CORTAM_O_PILAR = (BASE, *DE_EMENDA, *DE_PORTICO)          # mudam até onde vai a chapa de reforço da alma
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
+DO_ESPELHO = ("viradas", "trocadas", "invertidas")        # os campos com as peças que o espelho deixou com um eixo ao contrário
+# as medidas que se contam num eixo da peça: as que mudam de valor quando ele se vira
+NOS_EIXOS = ("lado", "posicao", "inclina_largura", "inclina_altura", "desvio", "desvio_x", "desvio_y", "do_topo", "passos", "sobra_cima", "sobra_baixo",
+             "recorte_cima", "recorte_baixo")
 INTEIRA = 2                                                 # nos desvios, no lugar da ponta: a barra toda (a terça que sobe para cima da viga)
 
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
@@ -104,6 +108,8 @@ class LigacaoMetalica:
     comuns: list[str] = field(default_factory=list)          # as chapas de outra ligação do nó que esta também usa (AS.3b, D-3546)
     mestre: str = ""                                         # a ligação que esta segue (MET.29e); o grupo se lê em `ligacoes_iguais`
     viradas: list[str] = field(default_factory=list)         # os perfis em U que o espelho pôs de cabeça para baixo: o «em cima» das medidas é o de antes (D-4241)
+    trocadas: list[str] = field(default_factory=list)        # os que ele deixou com a largura ao contrário: «de um lado» da alma é o mesmo lado de antes (D-4245)
+    invertidas: list[str] = field(default_factory=list)      # os que passaram a começar pela outra ponta: a posição se conta da ponta de antes (D-4245)
 
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
@@ -1279,19 +1285,43 @@ def transformar_em_planta(x: LigacaoMetalica, ponto) -> None:
     _nos_pontos(x, lambda p: (*ponto(p[:2]), p[2]), vetor)
 
 
-def virar_recortes(objetos) -> None:
-    """MET.34: no espelho, o U fica de cabeça para baixo na seção dele, e o recorte de cima passa a ser o de baixo nos eixos dela."""
+def _eixo_ao_contrario(o) -> str:
+    """Qual eixo da peça o espelho deixa ao contrário do refletido, no nome do campo da ligação que o guarda (D-4245): a figura refletida tem os três
+    trocados de mão, e a peça só chega ao lugar dela com um deles virado."""
     from estructo.modelo.barras_metalicas import BarraMetalica, giro_do_espelho
-    viradas = {b.id for b in objetos if isinstance(b, BarraMetalica) and abs(giro_do_espelho(b.perfil) - math.pi) < 1e-9}
-    for x in objetos if viradas else ():
+    if isinstance(o, BarraMetalica):                         # mantém as pontas: o U fica de cabeça para baixo, os outros trocam a largura
+        return "viradas" if abs(giro_do_espelho(o.perfil) - math.pi) < 1e-9 else "trocadas"
+    return {"Viga": "invertidas", "Pilar": "viradas"}.get(type(o).__name__, "")
+
+
+def virar_recortes(objetos) -> None:
+    """MET.34: no espelho, o U fica de cabeça para baixo na seção dele, e o recorte de cima passa a ser o de baixo nos eixos dela. A ligação guarda
+    o que cada peça tem ao contrário, para se refazer no reflexo."""
+    eixos = {o.id: eixo for o in objetos if (eixo := _eixo_ao_contrario(o))}
+    viradas = {i for i, eixo in eixos.items() if eixo == "viradas"}
+    for x in objetos if eixos else ():
         if hasattr(x, "recortes"):                                           # a ligação e a macro que corta a viga (AS.6c)
             x.recortes = [(i, a, b, -v1, -v0, *raio) if i in viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in x.recortes]
         if isinstance(x, LigacaoMetalica):
-            x.viradas = [i for i in x.pecas if (i in viradas) != (i in x.viradas)]
+            for campo in DO_ESPELHO:
+                setattr(x, campo, [i for i in x.pecas if (eixos.get(i) == campo) != (i in getattr(x, campo))])
+
+
+def com_o_espelho_de(x: LigacaoMetalica, outra: LigacaoMetalica) -> None:
+    """`x` conta o lado, a altura e a posição como `outra`: nas mesmas peças ou, na cópia, na que ocupa o lugar de cada uma (D-4245)."""
+    mapa = {i: i for i in x.pecas} if set(x.pecas) == set(outra.pecas) else dict(zip(outra.pecas, x.pecas))
+    for campo in DO_ESPELHO:
+        setattr(x, campo, [mapa[i] for i in getattr(outra, campo) if i in mapa])
+
+
+def sem_o_espelho(x: LigacaoMetalica) -> None:
+    """As medidas de `x` passam a contar nos eixos que as peças têm agora."""
+    x.viradas, x.trocadas, x.invertidas = [], [], []
 
 
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
-    x.pecas, x.viradas = ([mapa.get(i, i) for i in ids] for ids in (x.pecas, x.viradas))
+    for campo in ("pecas", *DO_ESPELHO):
+        setattr(x, campo, [mapa.get(i, i) for i in getattr(x, campo)])
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
     x.comuns = [mapa.get(i, i) for i in x.comuns]
     x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la

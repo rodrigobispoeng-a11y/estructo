@@ -2110,6 +2110,20 @@ def _vigas_da_recortada(l: dict) -> list:
     return saida
 
 
+def _reta_inclinada(f, a, b, dist) -> list | None:
+    """TK.4f (D-3658): as pontas de cada barra da faixa, na normal da que está desenhada de `a` a `b`; None: paralela a x ou a y."""
+    c = math.dist(a, b)
+    n = -(b[1] - a[1]) / c, (b[0] - a[0]) / c
+    if min(map(abs, n)) * c < 1e-4:
+        return None
+    s, qtd = float(f.faixa[2]), max(int(f.faixa[3]), 1)
+    t = [(q[0] - a[0]) * n[0] + (q[1] - a[1]) * n[1] for q in dist or f.faixa[:2]]
+    if dist is None:                                    # centradas entre as faces da faixa, como as outras
+        t = [sum(t) / 2.0 + k * (qtd - 1) * s / 2.0 for k in (-1, 1)]
+    onde = [t[0] + (t[1] - t[0]) * j / (qtd - 1) for j in range(qtd)] if qtd > 1 else [sum(t) / 2.0]
+    return [[(p[0] + v * n[0], p[1] + v * n[1]) for p in (a, b)] for v in onde]
+
+
 def barras_laje(doc) -> tuple[list, list, set, dict]:
     """Barras 3D, hospedeiros, contatos e grupos da planta de armação de lajes maciças (`aplicacoes.laje_desenho`,
     positiva ou negativa), pelos ferros do documento (o que o editor mostra). Hipóteses da D-552:
@@ -2144,9 +2158,14 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         v = l.get("vigas") or {}
         return (l["x0"] + v.get("x0", 0.0) / 2.0 < q[0] < l["x1"] - v.get("x1", 0.0) / 2.0
                 and l["y0"] + v.get("y0", 0.0) / 2.0 < q[1] < l["y1"] - v.get("y1", 0.0) / 2.0)
+    from estructo.colisao.armadura_tekla import das_faixas
+    do_tekla = das_faixas(doc)                           # TK.4f
+    era = do_tekla["era"]
     itens = []
     for o in doc.objetos:
         f = o.ferro
+        if o.id in do_tekla["feitas"]:                   # as barras delas são as de lá
+            continue
         if f is None or not getattr(f, "faixa", None) or len(f.pontos) < 2 or getattr(f, "so_relacao", False):
             continue
         pts = [tuple(map(float, p[:2])) for p in f.pontos]
@@ -2155,19 +2174,26 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         d = "x" if abs(b[0] - a[0]) >= abs(b[1] - a[1]) else "y"
         dona = (app.get("papeis") or {}).get(o.id)       # D-2914: a caixa da recortada cobre também as vizinhas
         laje = next((l for l in recortadas if dona and l["id"] == dona[0]), None) if recortadas else None
+        if o.id in do_tekla["lajes"]:                    # a encurtada lá continua na laje dela
+            laje = next((l for l in lajes if l["nome"] == do_tekla["lajes"][o.id]), laje)
         laje = laje or da_laje(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
         if laje is None:
             continue
         pernas = (sum(math.dist(pts[i], pts[i + 1]) for i in range(k)),
                   sum(math.dist(pts[i], pts[i + 1]) for i in range(k + 1, len(pts) - 1)))
+        if era.get(o.id):                                # o lugar das camadas é o de antes; a bitola de agora entra no fim
+            f = replace(f, bitola=era[o.id])
         itens.append((o, f, a, b, d, laje, pernas))
     # bitola da camada de fora de cada laje (a da direção principal), para apoiar a outra nela
     fora: dict = {}
     for _o, f, _a, _b, d, laje, _p in itens:
         if d == laje["direcao_principal"]:
             fora[laje["id"]] = max(fora.get(laje["id"], 0.0), float(f.bitola))
-    deslocadas, encostos = _defasar_na_viga_comum(itens, app, fora, positiva)
+    dist_3d = app.get("distribuicao_3d") or {}
+    deslocadas, encostos = _defasar_na_viga_comum([q for q in itens if q[0].id not in do_tekla["ferros"] or min(abs(q[2][k] - q[3][k]) for k in (0, 1)) < 1e-4],
+                                                  app, fora, positiva)
     barras, cont, primeira, segunda = [], {}, set(), set()
+    inclinados = {o.id: _reta_inclinada(o.ferro, a, b, dist_3d.get(o.id)) for o, _f, a, b, *_q in itens if o.id in do_tekla["ferros"]}
     grupos: dict = {}
     ids_por_ferro: dict = {}
     for o, f, a, b, d, laje, pernas in itens:
@@ -2211,13 +2237,19 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
                 pa, pb = em(a), em(b)
                 pa[eixo] += dt
                 pb[eixo] += dt
+                if inclinados.get(o.id):
+                    pa, pb = (list(q) for q in inclinados[o.id][j])
                 # a cota do detalhe é de fora a fora: com dobra, o eixo da perna fica ø/2 para dentro da ponta
                 ao_longo = 1 - eixo
                 sentido = 1.0 if pb[ao_longo] >= pa[ao_longo] else -1.0
+                dentro = [0.0, 0.0]
+                dentro[ao_longo] = sentido * phi / 2.0
+                if inclinados.get(o.id):
+                    dentro = [(q - p) / math.dist(pa, pb) * phi / 2.0 for p, q in zip(pa, pb)]
                 if pernas[0] > 1e-6:
-                    pa[ao_longo] += sentido * phi / 2.0
+                    pa = [p + v for p, v in zip(pa, dentro)]
                 if pernas[1] > 1e-6:
-                    pb[ao_longo] -= sentido * phi / 2.0
+                    pb = [p - v for p, v in zip(pb, dentro)]
                 pts3 = [(pa[0], pa[1], zb), (pb[0], pb[1], zb)]
 
                 def ponta(perna, q):
@@ -2309,12 +2341,14 @@ def barras_laje(doc) -> tuple[list, list, set, dict]:
         contatos |= tc
     # cobrimento aceito (Eng. Rodrigo, 24/11/2026: sempre há revestimento por cima da laje; D-553 itens 10 e 11)
     por_nome = {l["nome"]: l for l in lajes}
+    bitolas = {o.id: float(o.ferro.bitola) for o, *_q in itens if era.get(o.id)}
     for i, b in enumerate(barras):
         l = por_nome.get(b.elemento)
         chave = "cobrimento_aceito_tela" if b.id.startswith("TELA") else "cobrimento_aceito"
         aceito = float(l[chave]) if l is not None and l.get(chave) is not None else b.cobrimento_aceito
         # o espaço livre mínimo (C2) não vale entre as armaduras da laje (Eng. Rodrigo, 24/11/2026, D-553 item 11)
-        barras[i] = replace(b, cobrimento_aceito=aceito, sem_c2=True)
+        agora = bitolas.get(grupos.get(b.id, ("",))[0], b.bitola)
+        barras[i] = replace(b, cobrimento_aceito=aceito, sem_c2=True, bitola=agora)
     return barras, hosp, contatos, grupos
 
 

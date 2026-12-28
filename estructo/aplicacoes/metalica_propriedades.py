@@ -123,7 +123,7 @@ def ler(doc, nome: str) -> Propriedades:
     titulo, escala = _textos(doc, nome)
     tipo = c["tipo"] if c else vp.CORTE if "plano" in v else vp.VISTA
     escolhida = doc.aplicacao.get("interrupcao")
-    interrompe = tipo in (vp.CORTE, vp.VISTA) and v["eixo"] and (len(v["passos"]) > 2 or escolhida)
+    interrompe = tipo in (vp.CORTE, vp.VISTA) and v["eixo"] and (len(pj.passos_da_peca(v)) > 2 or escolhida)
     vao, mostrada = (escolhida or (mj.VAO_MM, 0.0)) if interrompe else (None, 0.0)
     aparece, comprimento = pj.mostrado(doc) if interrompe else (0.0, 0.0)
     return Propriedades(nome, tipo, titulo.anotacao.texto if titulo is not None else "", pj.escala_inteira(doc.escala / v["k"]), escala is not None, c is not None, vao=vao,

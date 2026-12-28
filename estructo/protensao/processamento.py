@@ -375,10 +375,10 @@ def dimensionamento_da_passiva(entrada, esforco_elu: EsforcoViga, prot: Protensa
     flexao = []
     for sf in res.flexao:
         rf = replace(sf.resultado, as_min=float(r.as_min), as_min_md=0.0)
-        flexao.append(replace(sf, resultado=rf))
+        flexao.append(replace(sf, resultado=rf, lado_que_manda="", do_meio=None))
     # os avisos da mínima do concreto armado não valem: a mínima é a da protendida
     avisos = tuple(a for a in res.avisos if "As,min" not in a and "mínima" not in a.lower())
-    return replace(res, flexao=tuple(flexao), avisos=avisos + ("Viga protendida: passiva pelo motor do VigaCalc "
+    return replace(res, flexao=tuple(flexao), flexao_faces=(), avisos=avisos + ("Viga protendida: passiva pelo motor do VigaCalc "
                                                                "(ELU com a ativa, mínima e ato), D-532.",))
 
 
@@ -448,7 +448,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             vp.erro = str(erro)
             continue
         vp.avisos += list(vp.protensao.avisos) + list(vp.dimensionamento.avisos)
-        vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento, par_arm))
+        vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento, par_arm, final=True))
         if not passiva_do_tqs(projeto, edificio, pav, v):
             vp.sem_barra = am.sem_barra(vp.armacao.barras, vp.dimensionamento, par_arm)          # D-2707
     # 18.3.6: a protendida que recebe outra viga e a viga armada que recebe uma protendida também levam a suspensão

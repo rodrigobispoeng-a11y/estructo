@@ -9,7 +9,6 @@ import pytest
 
 from estructo.aco import base_do_no as bn
 from estructo.aco import fabricacao as fb
-from estructo.aco import nos_tipicos as nt
 from estructo.aco import verificacao_chapas_de_no as vc
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria.pecas_de_aco import prismas
@@ -27,6 +26,19 @@ def _do_pe(t):
 
 def _base(p, e, k=0):
     return bn.do_pilar(e, fb.regras(e, p.criterios), [q for q in prismas(e) if q.id == e.pilares[k].id])
+
+
+def _lancar(e, pilar=0, **k) -> str:
+    """A macro «Placa de base» num pilar, o P1 se não se diz; devolve o id da chapa."""
+    x = lm.LigacaoMetalica("BASE1", lm.BASE, [e.pilares[pilar].id], lm.conferir(lm.BASE, k))
+    f = gl.gerar(e, x)
+    x.criadas = {}
+    for lista, novas in ((e.chapas_metalicas, f.chapas), (e.parafusos_metalicos, f.parafusos)):
+        for chave, c in novas.items():
+            lista.append(c)
+            x.criadas[chave] = c.id
+    e.ligacoes_metalicas.append(x)
+    return x.criadas["CH"]
 
 
 def test_base_dos_criterios():
@@ -94,15 +106,66 @@ def test_tubo_grosso_sobe_ate_passar_das_porcas():
                     assert livre > 1.625 * 25.4 / math.sqrt(3) + 4.9
 
 
-def test_chumbador_no_plano_da_chapa_fica_no_aviso():
-    """Com seis chumbadores, os do meio ficam no plano da chapa de nó: a ponta continua no eixo e o aviso diz por quê."""
+def test_chumbador_no_plano_da_chapa():
+    """Com seis chumbadores, os do meio ficam no plano da chapa de nó: ela passa por cima deles e desce até a chapa de base entre eles e o pilar (D-3559). A arruela de
+    80 × 80 tem o canto a 56,6 mm do eixo, a 140; com 5 de folga, o pé vai no máximo a 78,4 e, de 5 em 5 a partir da alma (3,8), fica com 70 mm: 73,8. O recorte passa a
+    75 + 9,5 + 3·25,4 + 20 + 5 = 185,7 ou mais do chão."""
     from estructo.modelo import Criterio
     p, e = galpao()
     chave = "metalicas_detalhe_chumbadores"
     p.criterios[:] = [c for c in p.criterios if c.chave != chave] + [Criterio(chave, "6", "edifício", e.id)]
     assert fb.regras(e, p.criterios).chumbadores == 6
     t = fb.nos_da_fabricacao(e, p.criterios)
-    assert set(t.sem_no.values()) == {nt.NO_CHUMBADOR} and sorted(t.sem_no) == ["B12", "B13", "B16", "B17"]
+    do_pe = _do_pe(t)
+    assert not t.sem_no and len(do_pe) == 4
+    for f, no, c in do_pe:
+        x0 = next(q for q in e.pilares if q.id == no.apoios[0][0]).x
+        pontos = [(1000 * abs(q[0] - x0), 1000 * q[2]) for q in (c.ponto(*v) for v in c.contorno)]
+        assert max(x for x, z in pontos if z < 75.1) == pytest.approx(73.8, abs=0.1) and min(z for _x, z in pontos) == pytest.approx(75.0, abs=0.01)
+        assert min(z for x, z in pontos if x > 78.4) >= 185.7
+        assert not {k for k in f.soldas if k.startswith("SP")}                  # a solda na placa é a do conjunto do pilar
+
+
+def test_a_chapa_recortada_sai_de_esquadro_na_folha():
+    """A do galpão com seis chumbadores: de 3,8 a 383,8 e de 75 a 339,2, 380 × 264,2 mm. O retângulo de menor área, 395 × 235, deixaria o pé inclinado."""
+    from estructo.aco.conjuntos_soldados import chapa_exata
+    from estructo.modelo import Criterio
+    p, e = galpao()
+    p.criterios.append(Criterio("metalicas_detalhe_chumbadores", "6", "edifício", e.id))
+    t = fb.nos_da_fabricacao(e, p.criterios)
+    feitas = {chapa_exata(t.edificio, c) for _f, _n, c in _do_pe(t)}
+    assert [(q.largura, q.altura) for q in feitas] == [(380.0, 264.2)]
+
+
+def test_a_chapa_que_contorna_o_chumbador_se_solda_na_base_lancada():
+    """Com a placa de base do modelo de três filas de chumbadores, a do meio no plano da chapa de nó, a solda do pé na placa é uma peça do nó, como na de quatro."""
+    p, e = galpao()
+    b = _lancar(e, no_comprimento=3)
+    t = fb.nos_da_fabricacao(e, p.criterios)
+    (f, no, c), = [q for q in _do_pe(t) if q[1].apoios[0][0] == e.pilares[0].id]
+    assert len(c.contorno) == 8 and [s.principal for k, s in f.soldas.items() if k.startswith("SP")] == [b]
+
+
+@pytest.mark.parametrize("lancada", (False, True))
+def test_com_diagonais_dos_dois_lados_do_pilar_as_duas_chapas_descem(lancada):
+    """Outro X entre x = 6 e 12, espelho do primeiro no pilar de x = 6: duas chapas iguais, uma de cada lado da alma, com o mesmo pé de 3,8 a 73,8."""
+    from estructo.modelo import Criterio
+    from estructo.modelo import barras_metalicas as bm
+    p, e = galpao()
+    p.criterios.append(Criterio("metalicas_detalhe_chumbadores", "6", "edifício", e.id))
+    for a, b in (((6.0, 0.0, 0.0), (12.0, 0.0, 4.0)), ((12.0, 0.0, 0.0), (6.0, 0.0, 4.0))):
+        e.barras_metalicas.append(bm.BarraMetalica(bm.proximo_nome(e), inicio=a, fim=b, perfil="TC 88,90 × 3,00", funcao="Contraventamento", articulada_inicio=True,
+                                                   articulada_fim=True))
+    k = next(i for i, q in enumerate(e.pilares) if abs(q.x - 6.0) < 0.01 and abs(q.y) < 0.2)
+    if lancada:
+        _lancar(e, k, no_comprimento=3)
+    do_pe = [q for q in _do_pe(fb.nos_da_fabricacao(e, p.criterios)) if q[1].apoios[0][0] == e.pilares[k].id]
+    assert len(do_pe) == 2
+    medidas = [sorted((round(1000 * abs(q[0] - 6.0), 1), round(1000 * q[2], 1)) for q in (c.ponto(*v) for v in c.contorno)) for _f, _n, c in do_pe]
+    assert medidas[0] == medidas[1] and len(medidas[0]) == 8
+    if not lancada:
+        assert [q for q in medidas[0] if q[1] == 75.0] == [(3.8, 75.0), (73.8, 75.0)]
+    assert len([k for k in do_pe[0][0].soldas if k.startswith("SP")]) == (2 if lancada else 0)
 
 
 def test_base_lancada_vale_no_lugar_da_dos_criterios():

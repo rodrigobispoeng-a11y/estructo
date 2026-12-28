@@ -82,8 +82,10 @@ def _flexao(s) -> me.Secao:
     r = s.resultado
     face = "inferior (positivo)" if r.positivo else "superior (negativo)"
     xd_lim = s.xd_lim if s.xd_lim is not None else r.conc.xd_lim
+    manda_calculo = bool(getattr(s, "lado_que_manda", "")) and s.resultado is not None and r.as_calc > r.as_min + 1e-9   # D-4451
     pares = [("Posição", f"s = {_br(s.s)} m do início do eixo"),
-             ("Md", f"{_tf(s.md)} tf·m, tração na face {face}"),
+             ("Md", f"{_tf(s.md)} tf·m, tração na face {face}"
+              + (f" ({s.lado_que_manda}, que pede mais)" if manda_calculo else "")),
              ("Seção de cálculo", f"bw = {_br(r.sec.bw, 1)} cm, h = {_br(r.sec.h, 1)} cm"
               + (f", mesa bf = {_br(r.sec.bf, 1)} cm, hf = {_br(r.sec.hf, 1)} cm" if r.sec.bf > r.sec.bw + 1e-9
                  else "")
@@ -100,7 +102,9 @@ def _flexao(s) -> me.Secao:
     v_min = me.Verificacao(
         "Armadura longitudinal mínima", r.as_min, r.as_adotada, "cm²", f"{NORMA} 17.3.5.2.1", me.ATENDE,
         expressao="As ≥ As,mín (Md,mín = 0,8·W0·fctk,sup)",
-        calculo=f"As,calc = {_br(r.as_calc)} cm²; As,mín = {_br(r.as_min)} cm² → As = {_br(r.as_adotada)} cm²",
+        calculo=f"As,calc = {_br(r.as_calc)} cm²; As,mín = {_br(r.as_min)} cm²"
+                + (f" (a do {s.lado_que_manda}, que pede mais)" if getattr(s, "lado_que_manda", "") and not manda_calculo else "")
+                + f" → As = {_br(r.as_adotada)} cm²",
         construtiva=True)
     total = r.as_adotada + r.as_comp
     v_max = me.Verificacao(

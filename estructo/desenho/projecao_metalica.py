@@ -52,11 +52,19 @@ def projecao_no_ponto(doc, p: Ponto, folga_mm: float = LONGE_DA_VISTA_MM) -> dic
     return vs[n] if d <= folga_mm * doc.escala / 1000.0 else None
 
 
+def passos_da_peca(v: dict) -> list:
+    """Os `passos` sem os que ficam além das pontas da peça, onde a cota de eixo a eixo dos apoios se prende (MET.37)."""
+    if not v["passos"] or not v["eixo"]:
+        return v["passos"]
+    n = "xy".index(v["eixo"])
+    return [q for q in v["passos"] if v["caixa"][n] - 2e-5 <= q[0] <= v["caixa"][n + 2] + 2e-5]
+
+
 def mostrado(doc) -> tuple[float, float]:
     """(quanto da peça comprida aparece, o comprimento dela), mm; zeros no desenho sem vista ao longo da peça."""
     saida = (0.0, 0.0)
     for v in projecoes(doc):
-        s = sorted(x for _c, x in v["passos"])
+        s = sorted(x for _c, x in passos_da_peca(v))
         if len(s) > 1 and s[-1] - s[0] > saida[1] + 1e-6:
             saida = (sum(b - a for a, b in zip(s[::2], s[1::2])), s[-1] - s[0])
     return saida

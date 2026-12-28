@@ -10,6 +10,7 @@ import pytest
 from estructo.aco import conferencia_modelo as cf
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import embaixo_do_piso
 from estructo.modelo import macros_piso as mp
 from tests.test_abertura_poligonal_as6e import CIRCULO, FORMAS, _chapas, _de_cima, _piso
 from tests.test_macros_metalicas_met20d import _por
@@ -50,9 +51,10 @@ def test_a_chave_do_parafuso_cabe_ao_lado_da_chapa():
     s = mp.resolver(c, cj.conferir(c.tipo, c.parametros), e)
     apoio = next(x for x in s.apoios if abs(x.s - 1.5) < 1e-6)
     feito = mp.piso(c, cj.conferir(c.tipo, c.parametros), e).feito
-    (faixa, outra) = mp._nas_ligacoes(s, feito, apoio, 1.0, '3/8"')  # noqa: SLF001
+    embaixo = embaixo_do_piso.do_piso(s, e, set(c.criadas.values()), feito)
+    (faixa, outra) = mp._nas_ligacoes(s, embaixo, apoio, 1.0, '3/8"')  # noqa: SLF001
     assert faixa == pytest.approx((1.01761, 1.07575), abs=1e-5) and outra[0] > 1.9
-    assert mp._nas_ligacoes(s, feito, apoio, -1.0, '3/8"') == []     # noqa: SLF001  do outro lado da alma não chega barra
+    assert mp._nas_ligacoes(s, embaixo, apoio, -1.0, '3/8"') == []     # noqa: SLF001  do outro lado da alma não chega barra
 
 
 def test_o_grampo_so_muda_de_vao_entre_barras():

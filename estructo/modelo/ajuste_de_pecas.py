@@ -15,6 +15,7 @@ from dataclasses import replace
 import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
@@ -449,7 +450,8 @@ def _lado_da_curva(b, para) -> str:
 def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
     """Leva a peça por uma isometria; `espelho` False: a que só gira."""
     if isinstance(x, bm.BarraMetalica):
-        altura, d = vetor(bm.eixos_locais(x.inicio, x.fim, x.angulo)[2]), vetor(bm.deslocamento(x))
+        antes = bm.eixos_locais(x.inicio, x.fim, x.angulo)
+        altura, d = vetor(antes[2]), vetor(bm.deslocamento(x))
         curva = vetor(_lados_da_curva(x)[x.curva_para]) if x.flecha else None
         x.inicio, x.fim = ponto(x.inicio), ponto(x.fim)
         x.angulo = bm.giro_para(x.inicio, x.fim, altura) + (bm.giro_do_espelho(x.perfil) if espelho else 0.0)
@@ -458,12 +460,15 @@ def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
             bm._manter_lugar(x, d)  # noqa: SLF001
         if curva is not None:                                # AS.4c: o arco continua para o mesmo lado no espaço
             x.curva_para = _lado_da_curva(x, curva)
+        if x.cargas_3d:                                      # MET.35
+            c3.transformar_no_espaco(x.cargas_3d, antes, bm.eixos_locais(x.inicio, x.fim, x.angulo), vetor, espelho)
     elif isinstance(x, ps.ChapaMetalica):
         x.origem, x.u, x.v = ponto(x.origem), vetor(x.u), vetor(x.v)
         if espelho:
             ps.virar(x)
     elif isinstance(x, ps.ParafusosMetalicos):
-        x.lugares, x.direcao = [ponto(p) for p in x.lugares], vetor(x.direcao)
+        x.lugares = [ponto(p) for p in x.lugares]
+        x.girar_direcoes(vetor)
     elif isinstance(x, lgm.LigacaoMetalica):
         lgm._nos_pontos(x, ponto, vetor)  # noqa: SLF001
 
@@ -736,7 +741,7 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         pts = [a.local(p) for p in x.lugares]
         anda = _anda(np.mean(pts, axis=0), a, b, medir)
         x.lugares = [_t(b.o + b.R @ (p + anda)) for p in pts]
-        x.direcao = _t(b.R @ (np.array(x.direcao) @ a.R))
+        x.girar_direcoes(lambda d: _t(b.R @ (np.array(d) @ a.R)))
     else:
         p, q = (a.local(e) for e in (x.inicio, x.fim))
         anda = _anda(min((p, q), key=lambda e: math.hypot(e[1], e[2])), a, b, medir)

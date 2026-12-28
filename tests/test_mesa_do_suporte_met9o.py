@@ -205,6 +205,6 @@ def test_na_emenda_a_mesa_mais_fina_nas_duas_ordens():
     usos = []
     for perfis in (("U 200 × 75 × 4,75", "U 200 × 75 × 3,00"), ("U 200 × 75 × 3,00", "U 200 × 75 × 4,75")):
         n = _banzos(perfis)[0]
-        assert {f.espessura for f in n.faces} == {0.003, 0.00475} and n.ate_a_ponta == (math.inf, math.inf)
+        assert {f.espessura for f in n.faces} == {0.003, 0.00475} and n.ate_a_ponta == pytest.approx((3.0, 3.0))
         usos.append(sd._verificar(n, 0.0063, 0.010)[st.FACE].aproveitamento)
     assert usos[0] == pytest.approx(usos[1], rel=0.02)

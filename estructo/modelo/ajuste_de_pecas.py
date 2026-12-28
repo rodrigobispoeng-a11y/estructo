@@ -751,8 +751,12 @@ def copiar_com_ajuste(edificio, ids, de: str, para, medir: str = DA_MAIS_PERTO, 
             feitas = []
             for m in macros.values():
                 x = lgm.LigacaoMetalica(nomear(m, usados["LigacaoMetalica"]), m.tipo, [alvo], dict(m.parametros))
+                lgm.com_o_espelho_de(x, m)
                 if x.parametros.get("posicao") is not None:
-                    x.parametros["posicao"] = round(_levar_s(x.parametros["posicao"] / 1000, origem, destino, medir) * 1000, 3)
+                    da_outra = de in m.invertidas            # D-4245: a posição se conta da outra ponta, nas duas peças
+                    s = x.parametros["posicao"] / 1000
+                    s = _levar_s(origem.L - s if da_outra else s, origem, destino, medir)
+                    x.parametros["posicao"] = round((destino.L - s if da_outra else s) * 1000, 3)
                 usados["LigacaoMetalica"].append(x.nome)
                 feitas.append(x)
             das = lgm.lancar(edificio, feitas).criados if feitas else ()

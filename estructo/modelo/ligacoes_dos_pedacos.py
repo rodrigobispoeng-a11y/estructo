@@ -247,7 +247,8 @@ class _Conta:
         return lm.proximo_nome(self.antes, tipo, [x.nome for x in self.ligacoes.values()])
 
     def trocar(self, x, de: str, para: str | None) -> None:
-        x.pecas, x.viradas = (list(dict.fromkeys(para if i == de else i for i in ids)) for ids in (x.pecas, x.viradas))
+        for campo in ("pecas", *lm.DO_ESPELHO):
+            setattr(x, campo, list(dict.fromkeys(para if i == de else i for i in getattr(x, campo))))
         for campo in lm.CAMPOS_DO_PERFIL:
             setattr(x, campo, [(para if i == de else i, *resto) for i, *resto in getattr(x, campo)])
         self.a_refazer.add(x.id)
@@ -374,7 +375,10 @@ def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
     if x.tipo in lm.DE_EMENDA and lugares:
         s = _abscissa(peca.linha, lugares[0])
         if corte := next((c for c in peca.cortes() if abs(c[0] - s) < NA_EMENDA), None):
-            x.pecas, x.parametros = [corte[1], corte[2]], {**x.parametros, "posicao": None}
+            # D-4245: na peça que o espelho deixou começando pela outra ponta, a ligação conta as duas de lá para cá
+            x.pecas, x.parametros = [corte[2], corte[1]] if peca.id in x.invertidas else [corte[1], corte[2]], {**x.parametros, "posicao": None}
+            for campo in lm.DO_ESPELHO:
+                setattr(x, campo, list(x.pecas) if peca.id in getattr(x, campo) else [])
             conta.a_refazer.add(x.id)
             conta.podem_andar.add(x.id)
             return None
@@ -385,6 +389,8 @@ def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
         s = [_abscissa(peca.linha, p) for p in pontos]
         if corte := next((c for c in peca.cortes() if min(s) - TOL < c[0] < max(s) + TOL), None):
             x.pecas = [x.pecas[0], corte[1], corte[2]]
+            for campo in lm.DO_ESPELHO:
+                setattr(x, campo, [k for i in getattr(x, campo) for k in ((corte[1], corte[2]) if i == peca.id else (i,))])
             conta.a_refazer.add(x.id)
             return None
     onde = peca.onde(pontos, x.nome)

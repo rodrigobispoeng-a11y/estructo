@@ -55,6 +55,11 @@ def da_ligacao(p) -> dict[str, Curva]:
         for nome, lado in ((ass.ASSENTO, min(p.assento.projecao, p.assento.altura)), (ass.TRAVA, p.assento.trava_aba)):
             r = pf.raio_da_cantoneira(lado) / 1000
             raios[nome] = Curva(r, ponta=r / 2)
+    if p.emenda is not None and p.viga.secao.forma == "L":   # a barra que segue e a cobrejunta, da mesma aba (MET.14l)
+        from estructo.aco import ligacao_emendas as le
+        from estructo.aco.ligacao_tipos import OUTRO
+        raios[p.viga.nome + OUTRO], r = da_secao(p.viga.secao), pf.raio_da_cantoneira(1000 * p.viga.secao.h) / 1000
+        raios[le.COBREJUNTA] = Curva(r, ponta=r / 2)
     if p.outra is not None:                                  # a viga do outro lado do apoio (MET.29b)
         from estructo.aco.ligacao_tipos import OUTRO
         raios |= {nome + OUTRO: r for nome, r in da_ligacao(replace(p.outra, outra=None, pilar=None)).items()}

@@ -131,6 +131,8 @@ class EditorDeCargas(QObject):
             barras = [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())]  # noqa: SLF001
             todas = [(b, "N") for b in barras] + [(b, e) for b in (c.metade_do_banzo(),) if b for e in NO_PLANO]
             return todas[(todas.index((self.barra, self.esforco)) + passo) % len(todas)]
+        if c.tipo.currentData() == lt.EMENDA_L:              # só há a força no eixo
+            return self.barra, self.esforco
         return self.barra, cg.ESFORCOS[(cg.ESFORCOS.index(self.esforco) + passo) % len(cg.ESFORCOS)]
 
     # --- gestos -------------------------------------------------------------------------------------------------------

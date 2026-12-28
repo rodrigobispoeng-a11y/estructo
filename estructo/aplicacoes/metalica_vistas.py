@@ -32,6 +32,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho.cotas_metalica import COTA, MARCA, comeco_da_chamada
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -114,8 +115,16 @@ def reta_tracejada(f: _Folha, nivel: int, a, b, traco=TRACO_CURTO) -> None:
 
 
 # --- parafusos e chumbadores --------------------------------------------------------------------------------------------
+_PEGAS = Guardados(1 << 14)                    # MT.2h
+
+
 def pega(b: mc.Parafuso) -> float:
     """mm entre a cabeça e a porca: o que as chapas e almas atravessadas somam."""
+    vivos = mc.moldes(b.pecas)
+    return _pega(b) if vivos is None else _PEGAS((b.p.tobytes(), b.d.tobytes(), b.mm, b.ø, *map(id, vivos)), lambda: _pega(b), vivos)
+
+
+def _pega(b: mc.Parafuso) -> float:
     limite, melhor = b.mm - 0.75 * b.ø, 0.0
     for q in b.pecas:
         for c in q.corpos:
@@ -123,11 +132,13 @@ def pega(b: mc.Parafuso) -> float:
             m = b.p + b.d * b.mm / 2
             if (m < lo - b.mm / 2 - 1).any() or (m > hi + b.mm / 2 + 1).any():
                 continue
-            for face in c.faces:
-                h = (face - b.p) @ b.d
+            # MT.2h: as faces de través numa conta só; das que o parafuso atravessa, a mais longe
+            baixo, alto = mc.alturas(c, b.p, b.d)
+            for k in np.flatnonzero((alto - baixo < 0.51) & (alto > melhor) & (baixo <= limite)).tolist():
+                h = (c.faces[k] - b.p) @ b.d
                 if np.ptp(h) > 0.5 or not melhor < h[0] <= limite:
                     continue
-                if _dentro(face, b):
+                if _dentro(c.faces[k], b):
                     melhor = float(h[0])
     return melhor or limite - 0.4 * b.ø
 
@@ -391,6 +402,11 @@ def chamada_livre(f: _Folha, oc: Ocupado, textos, alvo, raio: float = 0.0, altur
     return c
 
 
+def peso_da_chamada(f: _Folha, oc: Ocupado, textos, alvo, preferir=(1.0, -1.0), distancias=(3.5, 5.0, 7.0, 9.5, 12.0, 15.0)) -> float:
+    """O do melhor lugar da `chamada_livre` neste alvo; abaixo de 1, o lugar está livre."""
+    return _lugar_livre(f, oc, textos, alvo, 0.0, sd.TEXTO_MM, distancias, preferir)[0]
+
+
 def _lugar_livre(f: _Folha, oc: Ocupado, textos, alvo, raio, altura, distancias, preferir) -> tuple:
     """(peso, ponta, cotovelo, lado) da chamada; abaixo de 1 o lugar está livre."""
     melhor = None
@@ -487,6 +503,18 @@ def marca_de_vista(f: _Folha, ponta, direcao, letra: str) -> None:
     f.texto(N_CORTE, letra, c)
 
 
+def marca_do_corte(f: _Folha, oc: Ocupado, a, b, letra: str, olha=None) -> None:
+    """As duas pontas do plano do corte com o triângulo para onde se olha; sem `olha`, à esquerda de quem vai de `a` para `b`."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = (b - a) / np.linalg.norm(b - a)
+    olha = np.array([-d[1], d[0]]) if olha is None else np.asarray(olha, float)
+    for p, s in ((a, 1.0), (b, -1.0)):
+        f.prim(N_CORTE, "Linha", [tuple(p), tuple(p + s * d * 4.0 * f.mm)])
+        marca_de_vista(f, tuple(p + olha * 4.2 * f.t), tuple(olha), letra)
+        c = p + olha * 3.0 * f.mm
+        oc.caixa(*c - 5.0 * f.mm, *c + 5.0 * f.mm)
+
+
 def quadro_tracejado(f: _Folha, textos, centro) -> None:
     """A nota em caixa tracejada: «VER DETALHES NOS DESENHOS…»."""
     w = max(_largura(x, 2.5) for x in textos) * f.mm + 6 * f.mm
@@ -513,11 +541,12 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
 def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, por_fora: bool = False,
-             alem: bool = False) -> None:
+             alem: bool = False, para_dentro: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
     vão, no meio dele; com `por_fora`, o da primeira e o da última cota vão além da ponta, sobre a linha estendida, como nas bases do projeto de exemplo; com
-    `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente)."""
+    `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente); `para_dentro`: o
+    de cada ponta recua para dentro da corrente, quando outra começa onde esta acaba."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -568,7 +597,9 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             grupos[-1] = [[*grupos[-1][0], *ms], [*grupos[-1][1], *ws]]
     lugares = []
     for g in grupos:
-        s = _de_ponta_a_ponta(g, f.mm)[0]
+        s, ate = _de_ponta_a_ponta(g, f.mm)
+        if para_dentro:
+            s = max(s - max(ate - b + 0.5 * f.mm, 0.0), a + 0.5 * f.mm)
         for w in g[1]:
             lugares.append(s + w / 2)
             s += w + 0.8 * f.mm

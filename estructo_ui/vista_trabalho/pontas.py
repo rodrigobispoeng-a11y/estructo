@@ -154,8 +154,8 @@ class AlcasDoQuadro:
         c.por_no_meio(meio.x() + n[0] * afasta, meio.y() + n[1] * afasta)
 
     def keyPressEvent(self, ev) -> None:  # noqa: N802
-        """Com a ponta na mão, o que se digita vai para o campo da coordenada."""
-        if self.alca is not None and self.campo_da_coordenada is not None and ev.text() and ev.text() in "0123456789@-,;.":
+        """Com a ponta na mão, ou com uma face apontada no 3D, o que se digita vai para o campo da coordenada."""
+        if (self.alca is not None or getattr(self, "face", None) is not None) and self.campo_da_coordenada is not None and ev.text() and ev.text() in "0123456789@-,;.":
             self.campo_da_coordenada.setFocus()
             self.campo_da_coordenada.insert(ev.text())
         else:

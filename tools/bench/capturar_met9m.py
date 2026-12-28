@@ -1,7 +1,8 @@
 """MET.9m e MET.9n: capturas do suporte da terça como peça do modelo: 3D de perto, painel da macro e pranchas de fabricação. Com `nervura` no fim, as terças
-levam mais carga e os suportes ganham a nervura do cálculo; com `chanfro`, ela ainda leva os chanfros da MET.9p; com `central`, a nervura do meio em todos os suportes (MET.9v).
+levam mais carga e os suportes ganham a nervura do cálculo; com `chanfro`, ela ainda leva os chanfros da MET.9p; com `central`, a nervura do meio em todos os suportes (MET.9v); com `tubo`,
+as terças são de tubo, entre duas chapas (MET.9x).
 
-QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro|central]"""
+QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro|central|tubo]"""
 import os
 import sys
 import time
@@ -9,9 +10,9 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 CHANFRO = {"chanfro_x": 30.0, "chanfro_y": 60.0, "canto": 15.0} if sys.argv[-1] == "chanfro" else {}
-CENTRAL = sys.argv[-1] == "central"
+CENTRAL, TUBO = sys.argv[-1] == "central", sys.argv[-1] == "tubo"
 NERVURA = sys.argv[-1] == "nervura" or bool(CHANFRO)
-NOME = "met-9v" if CENTRAL else "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
+NOME = "met-9x" if TUBO else "met-9v" if CENTRAL else "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
 
 
 def montar(continua: bool, importar: bool = True):
@@ -21,6 +22,8 @@ def montar(continua: bool, importar: bool = True):
     from tests.test_suporte_da_terca_met9m import _nas_vigas, _resultado
     p, e = _nas_vigas(continua=continua)
     for b in e.barras_metalicas:
+        if TUBO and b.funcao == "Terça":
+            b.perfil = "TQ 100 × 3,00"
         if NERVURA and b.funcao == "Terça":
             b.carga_variavel *= 2.0 if continua else 4.0
     if CENTRAL:
@@ -47,7 +50,7 @@ def folhas(saida: Path) -> None:
     from estructo.desenho import saida_folha
     from estructo.modelo import comandos as cm
     from tools.bench.capturar_pre11d import png
-    p, e = montar(True)
+    p, e = montar(not TUBO)
     r = ed.estrutura_metalica(p, e)
     print("\n".join(r.avisos))
     cm.aplicar(e, r.diferenca)
@@ -100,7 +103,7 @@ def main(saida: Path, qual: str) -> None:
         v.grab().save(str(saida / f"{NOME}-{qual}.png"))
         return
     from estructo_ui.vista3d.widget import Vista3D
-    for nome, continua in (("biapoiadas", False), ("transpasse", True)):
+    for nome, continua in (("biapoiadas", False), ("transpasse", True))[:1 if TUBO else 2]:
         _p, e = montar(continua)
         vista = Vista3D(fundo_escuro=False)
         vista.resize(1700, 1050)

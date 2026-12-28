@@ -59,6 +59,7 @@ DICAS = {
     "metalica.telhas_parede": "Reveste a parede do fechamento com telha, painel Wall, placa cimentícia, Glasroc ou painel isotérmico, com os recortes das "
                               "portas e janelas. " + CTRL_Z,
     "metalica.steel_deck": "Lança steel deck, painel Wall ou outra chapa numa área marcada por dois cantos, de apoio a apoio. " + CTRL_Z,
+    "metalica.laje_mista": "Verifica a fôrma na concretagem e a laje mista em serviço, mostra as vigas mistas e guarda os dados do catálogo do fabricante.",
     "metalica.lista_chapas": "Quantidade, medidas e massa das telhas e dos painéis do edifício, com exportação em CSV.",
     "metalica.escada": "Escada reta com longarinas, degraus, patamares e as ligações do pé e do topo. " + CTRL_Z,
     "metalica.escada_lu": "Escada de dois ou três lances, em L ou em U, com os patamares em pilaretes ou presos no edifício e todas as ligações. " + CTRL_Z,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import math
 from collections import Counter
 from dataclasses import fields
@@ -2584,7 +2585,9 @@ def _dos_parafusos(objetos, chave: str) -> list[str]:
         pegas = [[g for g in pa.pegas(edificio, o.obj) if g.trechos] for o in objetos]
     if chave == "comprimentos":
         return [", ".join(dict.fromkeys(pa.comprimento(o.obj, g.espessura) for g in gs)) or "—" for o, gs in zip(objetos, pegas)]
-    return [", ".join(dict.fromkeys(todas[i][1].nome for g in gs for i in g.ids if i in todas)) or "nenhuma peça" for gs in pegas]
+    fora = [len(o.obj.lugares) - len(gs) for o, gs in zip(objetos, pegas)]
+    return [(", ".join(dict.fromkeys(todas[i][1].nome for g in gs for i in g.ids if i in todas)) or "nenhuma peça") + (f"; {n} fora das peças" if gs and n else "")
+            for gs, n in zip(pegas, fora)]
 
 
 def _macros_das_barras(objetos) -> list[str]:
@@ -2699,6 +2702,49 @@ class AtributosChapaMetalica(_DetalheMetalico):
         return campos
 
 
+LIVRE = "Livre"                                          # AS.7e: os lugares não fazem nenhuma das distribuições
+_ROTULOS_DA_DISTRIBUICAO = {
+    "linhas": "Linhas", "colunas": "Colunas", "passo_v": "Entre linhas", "passo_h": "Entre colunas", "borda_v": "Borda na vertical", "borda_h": "Borda na horizontal",
+    "sentido": "Para", "medida": "Medida dada", "largura": "Largura do retângulo", "altura": "Altura do retângulo", "quantidade": "Quantidade",
+    "circulo": "Diâmetro do círculo", "inicio": "Ângulo do primeiro", "abertura": "Ângulo total"}
+_AJUDA_DA_DISTRIBUICAO = {
+    "medida": "A outra sai do tamanho do retângulo", "circulo": "O que passa pelo centro dos furos", "abertura": "Do primeiro ao último; 360° é a volta inteira",
+    "inicio": "A partir da horizontal da vista em que o grupo foi lançado", "sentido": "Para onde as linhas e as colunas crescem, a partir do canto",
+    "linhas": "Na vertical da vista em que o grupo foi lançado", "colunas": "Na horizontal da vista em que o grupo foi lançado"}
+
+
+_ENTRE_ELES = Propriedade("dist_entre_eles", "Menor distância", "Distribuição", CALCULADO, calcular=lambda o: o.get("dist_entre_eles") or "—",
+                          ajuda="Entre os centros dos dois mais próximos")
+
+
+def _da_distribuicao(objetos) -> tuple[Propriedade, ...]:
+    """AS.7e: os campos do arranjo em uso, quando é o mesmo em todos. O grupo que uma ligação criou só mostra: ele muda nos valores dela."""
+    from estructo.aplicacoes import distribuicao_de_furos as df
+    from estructo.aplicacoes import lancar_pecas as lp
+    if not {o.obj.id for o in objetos}.isdisjoint(i for x in objetos[0].edificio.ligacoes_metalicas for i in x.criadas.values()):
+        return (Propriedade("dist_da_ligacao", "Distribuição", "Distribuição", CALCULADO, calcular=lambda o: o.get("dist_da_ligacao"),
+                            ajuda="Muda nos valores da ligação"),)
+    ds = [o.distribuicao for o in objetos]
+    livre = ((LIVRE, LIVRE),) if None in ds else ()
+    saida = [Propriedade("dist_arranjo", "Distribuição", "Distribuição", ESCOLHA, opcoes=(*livre, *_opcoes(lp.ARRANJOS)),
+                         ajuda="O centro do grupo fica no lugar; no arranjo a partir do canto, o canto")]
+    if None in ds or len({d["arranjo"] for d in ds}) > 1 or len({d.get("medida") for d in ds}) > 1:
+        return (*saida, _ENTRE_ELES)
+    for c in df.em_uso(ds[0]):
+        opcoes = {"sentido": lp.SENTIDOS, "medida": lp.MEDIDAS_DO_RETANGULO}.get(c)
+        if opcoes:
+            tipo = {"tipo": ESCOLHA, "opcoes": _opcoes(opcoes)}
+        elif c in ("linhas", "colunas", "quantidade"):
+            tipo = {"tipo": NUMERO, "grandeza": "adimensional", "casas": 0, "minimo": 2.0 if c == "quantidade" else 1.0, "maximo": 100.0 if c == "quantidade" else 50.0}
+        elif c in ("inicio", "abertura"):
+            limites = {"minimo": math.radians(1.0), "maximo": 2 * math.pi + 1e-9} if c == "abertura" else {}
+            tipo = {"tipo": NUMERO, "grandeza": "angulo", "casas": 1, **limites}
+        else:
+            tipo = {"tipo": NUMERO, "grandeza": "comprimento_armadura", "casas": 1, "minimo": 0.0, "minimo_inclusivo": c.startswith("borda"), "maximo": 100000.0}
+        saida.append(Propriedade(f"dist_{c}", _ROTULOS_DA_DISTRIBUICAO[c], "Distribuição", ajuda=_AJUDA_DA_DISTRIBUICAO.get(c, ""), **tipo))
+    return (*saida, _ENTRE_ELES)
+
+
 def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import PARAFUSOS
     from estructo.modelo.ligacoes_modelo import CLASSES, CLASSES_DE_CHUMBADOR
@@ -2707,13 +2753,15 @@ def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
     classes = dict.fromkeys((*prontas, *(o.obj.classe for o in objetos)))
     tipo = Propriedade("objeto", "Tipo", "Identificação", ESCOLHA, opcoes=_opcoes((FURO, PARAFUSO, *CHUMBADORES)),
                        ajuda="Furo, parafuso ou chumbador nos mesmos lugares")          # AS.7d
+    distribuicao = _da_distribuicao(objetos)
     furo = Propriedade("largura_do_furo", "Diâmetro do furo", "Furos", NUMERO, grandeza="comprimento_armadura", minimo=3.0, maximo=500.0, casas=1)
     if all(o.obj.so_furo for o in objetos):
         return DescricaoObjeto("Furos", "parafusos", (
             Propriedade("nome", "Nome", "Identificação", TEXTO), tipo, furo,
             Propriedade("quantidade", "Quantidade", "Furos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
             Propriedade("presas", "Nas peças", "Furos", CALCULADO, calcular=lambda o: o.get("presas")),
-            Propriedade("oblongos", "Oblongos", "Furos", CALCULADO, calcular=lambda o: o.get("oblongos"), ajuda="Muda com a ferramenta «Furo oblongo»")))
+            Propriedade("oblongos", "Oblongos", "Furos", CALCULADO, calcular=lambda o: o.get("oblongos"), ajuda="Muda com a ferramenta «Furo oblongo»"),
+            *distribuicao))
     do_chumbador = (Propriedade("embutimento", "Embutimento", "Chumbadores", NUMERO, grandeza="comprimento_armadura", minimo=30.0, maximo=5000.0, casas=0),
                     Propriedade("graute", "Graute", "Chumbadores", NUMERO, grandeza="comprimento_armadura", minimo=0.0, maximo=1000.0, casas=0)
                     ) if all(o.obj.chumbador for o in objetos) else ()
@@ -2727,14 +2775,33 @@ def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
         Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas"),
                     em_bloco=lambda os: _dos_parafusos(os, "presas")),
         Propriedade("oblongos", "Furos oblongos", "Parafusos", CALCULADO, calcular=lambda o: o.get("oblongos"),
-                    ajuda="As peças em que o furo destes parafusos é oblongo. Muda com a ferramenta «Furo oblongo»")))
+                    ajuda="As peças em que o furo destes parafusos é oblongo. Muda com a ferramenta «Furo oblongo»"),
+        *distribuicao))
 
 
 class AtributosParafusosMetalicos(_DetalheMetalico):
     tipo_titulo = "Parafusos"
     campo, plural = "parafusos_metalicos", "grupos de parafusos"
 
+    @functools.cached_property
+    def distribuicao(self) -> dict | None:                   # AS.7e
+        from estructo.aplicacoes import distribuicao_de_furos as df
+        return df.atual(self.edificio, self.obj)
+
     def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "dist_da_ligacao":
+            from estructo.aplicacoes import distribuicao_de_furos as df
+            ligacao = df.da_ligacao(self.edificio, self.obj.id)
+            return f"da ligação {ligacao.nome}" if ligacao is not None else (self.distribuicao or {}).get("arranjo", LIVRE)
+        if chave == "dist_entre_eles":
+            from estructo.aplicacoes import distribuicao_de_furos as df
+            return df.entre_eles(self.obj)
+        if chave.startswith("dist_"):
+            c = chave.removeprefix("dist_")
+            valor = (self.distribuicao or {"arranjo": LIVRE}).get(c, padrao)
+            if valor is None or isinstance(valor, str) or c in ("linhas", "colunas", "quantidade"):
+                return valor
+            return math.radians(valor) if c in ("inicio", "abertura") else round(1000.0 * valor, 4)
         if chave == "objeto":
             return self.obj.tipo
         if chave == "oblongos":
@@ -2753,6 +2820,32 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
         if "largura_do_furo" in alteracoes:
             campos["furo"] = alteracoes["largura_do_furo"]
         return campos | (mudar_o_tipo(self.obj, alteracoes["objeto"], campos) if alteracoes.get("objeto", self.obj.tipo) != self.obj.tipo else {})
+
+    @classmethod
+    def comando(cls, edificio, objetos, alteracoes: dict):
+        """AS.7e: com a distribuição, as bocas escareadas das chapas acompanham os furos, na mesma ação do desfazer."""
+        from estructo.aplicacoes import distribuicao_de_furos as df
+        from estructo.modelo import comandos as cm
+        pedida = {}
+        for chave, v in alteracoes.items():
+            if chave.startswith("dist_") and v != LIVRE:
+                c = chave.removeprefix("dist_")
+                pedida[c] = v if isinstance(v, str) or c in ("linhas", "colunas", "quantidade") else math.degrees(v) if c in ("inicio", "abertura") else v / 1000.0
+        if "arranjo" in pedida:                              # com outro arranjo, os campos do anterior já não valem
+            pedida = {c: v for c, v in pedida.items() if c == "arranjo" or c in df.CAMPOS[pedida["arranjo"]]}
+        if not pedida:
+            return super().comando(edificio, objetos, alteracoes)
+        alterados, mudados = [], []
+        for o in objetos:
+            campos = o.campos_de(alteracoes)
+            nova = df.nova(edificio, o.obj, pedida, dataclasses.replace(o.obj, **campos))
+            if nova:
+                mudados.append((o.obj, nova["lugares"]))
+            if campos or nova:
+                alterados += cm.alterar(edificio, o.obj.id, **campos, **nova).alterados
+        alterados += df.entradas_das_bocas(edificio, mudados)
+        nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} {cls.plural}"
+        return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
 
 
 class AtributosViga(_NaOcorrencia, _ComFlambagem):

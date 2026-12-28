@@ -105,7 +105,8 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
             rumo = np.array(lista[-1][2].fim[:2]) - np.array(lista[0][2].fim[:2])
         else:
             rumo = np.subtract(tubos[0].fim[:2], tubos[0].inicio[:2]) if tubos else np.array([1.0, 0.0])
-        pontas = [max(v["ponta"], _ate_a_ponta(tubos, lista[i][2], sinal * rumo)) for i, sinal in ((0, -1.0), (-1, 1.0))]
+        pontas = [_ate_a_ponta(tubos, lista[i][2], sinal * rumo) for i, sinal in ((0, -1.0), (-1, 1.0))]
+        pontas = [max(v["ponta"], x) for x in pontas] if vaos else [max(v["ponta"], sum(pontas) / 2)] * 2             # o único leva o tubo inteiro
         for k, (_n, chave, b) in enumerate(lista):
             trechos = trechos_da_barra(b, cortes.get(b.id))
             braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
@@ -115,7 +116,7 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
             # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
             meios = [max(vaos[0] / 2, pontas[0]), *(x / 2 for x in vaos), max(vaos[-1] / 2, pontas[1])] if vaos else list(pontas)
             if not vaos and (inteiro := max((sum(t.comprimento for t in tubos) for tubos in baixos.get(pano, [])), default=0.0)):
-                meios, saida.no_suporte = [max(x, inteiro / 2) for x in pontas], max(saida.no_suporte, inteiro)
+                meios, saida.no_suporte = [max(pontas[0], inteiro / 2)] * 2, max(saida.no_suporte, inteiro)
                 saida.presos_num_so.append(pano)
             if vaos and k in (0, len(lista) - 1) and (alem := _balanco(baixos.get(pano, []), b, lista[1 if k == 0 else -2][2])):
                 # o corrimão mais baixo passa em balanço do último montante: c + c²/(2·vão), com o braço dele

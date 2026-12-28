@@ -253,3 +253,14 @@ def test_a_ligacao_apagada_nao_deixa_caixa(vista):  # noqa: F811
     assert v.apagar_escolhidos()
     v.recarregar()
     assert editor.apontada is None and not sob.achar(e, editor._projetar, editor.na_tela(centro).toTuple(), 4)
+
+
+def test_a_caixa_guardada_acompanha_a_mudanca(g):  # noqa: F811
+    x = fazer(g, lgm.TOPO, g.v1, g.p1)[0]
+    antes = cx.das_pecas(g.e, [x.id])
+    assert cx.das_pecas(g.e, [x.id])[0] is antes[0]
+    chapa = next(c for c in g.e.chapas_metalicas if c.id == x.criadas["CH"])
+    chapa.espessura += 200.0                                                           # no próprio objeto, como num comando
+    depois = cx.das_pecas(g.e, [x.id])
+    cx._FEITAS.limpar()
+    assert depois != antes and depois == cx.das_pecas(g.e, [x.id])

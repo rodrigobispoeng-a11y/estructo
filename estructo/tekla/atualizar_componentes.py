@@ -154,6 +154,11 @@ def comparar(plano, par: Par, parado: bool) -> None:
     if not vem:
         par.igualada = True
         return
+    # D-4245: na ligação espelhada aqui, o que se mede no Tekla está nos eixos de agora, e o que se conta neles vem junto
+    medida = any(getattr(meu, c) for c in lm.DO_ESPELHO) and any(p.chave in lm.NOS_EIXOS for p in vem)
+    if medida:
+        ps = [p for p in lm.PARAMETROS[meu.tipo] if p.chave in lm.NOS_EIXOS and p.chave in fica and p.chave in lm.valendo(meu.tipo, la)]
+        vem += [p for p in ps if p not in vem and _difere(p, aqui[p.chave], la[p.chave])]
     texto = "; ".join(f"{p.rotulo.lower()} {_valor(p, aqui[p.chave])} → {_valor(p, la[p.chave])}" for p in vem)
     valem = lm.valendo(meu.tipo, aqui)                             # a perna guardada de quando a solda era de filete não é mudança daqui
     perdidas = [p for p in lm.PARAMETROS[meu.tipo] if p.chave not in fica]      # mudadas aqui, e sem efeito com o que vem
@@ -162,6 +167,8 @@ def comparar(plano, par: Par, parado: bool) -> None:
         plano.linhas.append(("Conflito", f"ligação {meu.nome}: mudou no Tekla ({texto}) e também no Estructo; fica a do Estructo"))
         return
     par.nova, par.texto = copy.deepcopy(meu), texto
+    if medida:
+        lm.sem_o_espelho(par.nova)
     par.nova.parametros = {**aqui, **{p.chave: la[p.chave] for p in vem}}
     chapas = {c.id: c for c in f.chapas}
     par.adotadas = {k: ids[0] for k, i in x.criadas.items() if k not in meu.criadas and i in chapas and (ids := soltas(plano, chapas[i]))}

@@ -45,9 +45,12 @@ class Lugar:
     ponto: tuple = ()            # m
 
 
-def retas(edificio, ident: str) -> list[Reta]:
-    """`LigacaoInvalida` na peça que não recebe enrijecedor."""
-    obra = gl._Obra(edificio, lm.LigacaoMetalica(tipo=lm.ENRIJECEDORES, pecas=[ident]))  # noqa: SLF001
+def retas(edificio, ident: str, x: lm.LigacaoMetalica | None = None) -> list[Reta]:
+    """`LigacaoInvalida` na peça que não recebe enrijecedor. Com `x`, começam na ponta de que ela conta a posição (D-4245)."""
+    nova = lm.LigacaoMetalica(tipo=lm.ENRIJECEDORES, pecas=[ident])
+    if x is not None:
+        lm.com_o_espelho_de(nova, x)
+    obra = gl._Obra(edificio, nova)  # noqa: SLF001
     saida = []
     for trechos, inicio, eixo in gl._linhas(obra, ident):  # noqa: SLF001
         fim = max(float((q.origem + q.s1 * eixo - inicio) @ eixo) for q in trechos)
@@ -175,7 +178,7 @@ def prende_a_alca(edificio, x: lm.LigacaoMetalica, ponto, valor: float) -> Prend
 
     def ao_eixo(r: Reta) -> float:
         return float(np.linalg.norm(np.cross(p - r.inicio, r.eixo)))
-    r, v = min(retas(edificio, x.pecas[0]), key=ao_eixo), lm.completos(x)
+    r, v = min(retas(edificio, x.pecas[0], x), key=ao_eixo), lm.completos(x)
     if v["quantidade"] == 1:
         return Prende(r, 0.0)
     # o que está na mão, contado do primeiro

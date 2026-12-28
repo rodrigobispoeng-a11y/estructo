@@ -439,9 +439,10 @@ def em_u(cantoneira: str, largura: float) -> str:
 
 
 def separado(nome: str) -> tuple[str, int]:
-    """(perfil, quantas peças): as duas cantoneiras em U se compram, se cortam e se listam uma a uma."""
-    p = perfil(nome)
-    return (componente(p).nome, 2) if p.forma == "2LU" else (nome, 1)
+    """(perfil, quantas peças): as duas cantoneiras em U se compram, se cortam e se listam uma a uma. O perfil da peça do IFC pode não estar no
+    catálogo."""
+    p = catalogo().get(nome)
+    return (componente(p).nome, 2) if p is not None and p.forma == "2LU" else (nome, 1)
 
 
 def escrito(nome: str) -> str:

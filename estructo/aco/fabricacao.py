@@ -280,6 +280,17 @@ class Conjunto:
         eixo = self.eixos_dos_cortes([(1000 * a, 1000 * b) for a, b in pf.contorno(pf.perfil(self.perfil))])[k]
         return eixo - (n[1] * u + n[2] * v) / n[0]
 
+    def recortes_na_curva(self) -> list[tuple]:
+        """MET.25s: [(ponto do corte na mesa, direção para fora, raio, fundo)], em mm, das pontas do perfil aberto na curva de um tubo; a do tubo tem o gabarito."""
+        p, saida = _p(self.perfil), []
+        for k, boca in enumerate(self.bocas if p.forma not in bl.DE_TUBO else ()):
+            if boca:
+                fora = 1.0 if k else -1.0
+                na_mesa = [fora * self.s_na_ponta(k, u, p.h / 2) for u in bl.larguras([(1000 * u, 1000 * v) for u, v in pf.contorno(p)])]
+                fundo = max(na_mesa) - min(na_mesa)              # na própria mesa: na viga inclinada, o esquadro da altura não entra
+                saida.append(((self.s_na_ponta(k, p.b / 4, p.h / 2), p.b / 4, p.h / 2), (fora, 0.0, 0.0), boca[2], fundo))
+        return saida
+
     def _giros(self) -> tuple[int, ...]:
         """As posições em que a barra sem chapas se monta igual (MET.22b): 3, o U de cabeça para baixo e lido da outra ponta; 4, a cantoneira de
         abas iguais com uma aba no lugar da outra."""
@@ -456,7 +467,9 @@ class Trelica:
 
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
-        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))),
+        def curva(b):                                        # AS.4o: vazia na barra reta, que guarda a assinatura de antes
+            return tuple(dist(p) for p in (bm.ponto_em(b, bm.desenvolvimento(b) / 2),)) if b.flecha else ()
+        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))) + curva(b),
                                                   tuple(c._chave()[4:6] + c._chave()[-4:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
                 tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
                              for c in self.chapas)))
@@ -1284,9 +1297,9 @@ class _Montador:
         from estructo.geometria.solidos_metalicos import pontas_cortadas, trechos_da_barra
         x = self.ligadas.get(b.id)
         if b.flecha:                                         # AS.4c
+            solta = x is None or not all(cortada or self._ponta_livre(b, k) for k, cortada in enumerate(pontas_cortadas(b, x)))
             curva, origem = da_barra(b, x)
             s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
-            solta = x is None or not all(cortada or self._ponta_livre(b, k) for k, cortada in enumerate(pontas_cortadas(b, x)))
             return [Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, eixo_a_eixo=solta, origem=origem, curva=curva)]
         return [self._cortado(BARRA, b, t, x, b.angulo, b.funcao) for t in trechos_da_barra(b, x)]
 

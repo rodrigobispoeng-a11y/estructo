@@ -89,14 +89,44 @@ def _no_mesmo_lugar(a: _Lugares, i: int, b: _Lugares, k: int) -> bool:
     return px._perto(pa, pb) and px._perto(pb, pa) and px.nos_mesmos_eixos(fa, fb)
 
 
+def _tipo(p) -> str:
+    return p.elemento if p.partes[0].tipo == pd.PERFIL else pd.CHAPA
+
+
+def _outro_comprimento(antes: _Lugares, quais: list[int], agora: _Lugares, k: int, em_comum: float | None = None) -> list[tuple]:
+    """AS.2s: das peças `quais` de antes, as que a peça `k` de agora pode ser com outro comprimento, por mais que mude: o mesmo perfil, ou a mesma marca, na
+    mesma reta e uma por cima da outra, onde não cabem duas: em metade da mais curta ou em `em_comum` mm. (outro perfil, sem ponta em comum, mm entre as pontas mais longe e de lado, a peça de antes)"""
+    q = agora.pecas[k]
+    i = np.array([x for x in quais if _tipo(antes.pecas[x]) == _tipo(q) != pd.CHAPA and (antes.pecas[x].partes[0].nome == q.partes[0].nome or
+                                                                                      antes.pecas[x].marca == q.marca)], int)
+    if not len(i):
+        return []
+    a, b, c, d = antes.a[i], antes.b[i], np.broadcast_to(agora.a[k], (len(i), 3)), np.broadcast_to(agora.b[k], (len(i), 3))
+    troca = (np.linalg.norm(d - c, axis=1) > np.linalg.norm(b - a, axis=1))[:, None]
+    e, f, g, h = np.where(troca, c, a), np.where(troca, d, b), np.where(troca, a, c), np.where(troca, b, d)    # a mais comprida e a mais curta
+    longo, curto = np.linalg.norm(f - e, axis=1), np.linalg.norm(h - g, axis=1)
+    reta = (f - e) / np.maximum(longo, 1e-9)[:, None]
+    onde = [np.sum((x - e) * reta, axis=1) for x in (g, h)]
+    fora = np.maximum(*(np.linalg.norm(x - e - s[:, None] * reta, axis=1) for x, s in zip((g, h), onde)))
+    comum = np.minimum(np.maximum(*onde), longo) - np.maximum(np.minimum(*onde), 0.0)
+    pontas = [np.linalg.norm(x - y, axis=1) for x, y in ((e, g), (f, h), (e, h), (f, g))]
+    perto, longe = np.minimum.reduce(pontas), np.minimum(np.maximum(*pontas[:2]), np.maximum(*pontas[2:]))
+    return [(antes.pecas[i[n]].partes[0].nome != q.partes[0].nome, bool(perto[n] > NO_LUGAR), round(float(longe[n] + 100 * fora[n])), int(i[n]))        # o desvio de lado pesa: na barra dupla ele é que diz qual é
+            for n in np.where((curto > 1.0) & (fora < MESMA_PONTA) & (comum >= (curto / 2 if em_comum is None else em_comum)))[0]]
+
+def _tomadas(antes: _Lugares, quais: list[int], agora: _Lugares, k: int, pares: dict[int, int]) -> set[int]:
+    """Das peças `quais` de antes, que encurtaram, as que têm no trecho perdido a peça `k` de agora, que não estava lá."""
+    acha = {q for *_voto, q in _outro_comprimento(antes, quais, agora, k, NO_LUGAR)} - {pares.get(k)}
+    ja = {q for *_voto, q in _outro_comprimento(antes, list(acha), antes, pares[k], NO_LUGAR)} if acha and k in pares else set()
+    return acha - ja
+
+
 def _pares(antes: _Lugares, agora: _Lugares) -> dict[int, int]:
     """{peça de agora: a mesma peça na revisão anterior}, a mais perto primeiro. A de mesma marca pode ter andado mais."""
-    def tipo(p) -> str:
-        return p.elemento if p.partes[0].tipo == pd.PERFIL else pd.CHAPA
     votos: list[tuple] = []
-    for t in {tipo(p) for p in agora.pecas}:
-        i = np.array([k for k, p in enumerate(antes.pecas) if tipo(p) == t], int)
-        j = np.array([k for k, p in enumerate(agora.pecas) if tipo(p) == t], int)
+    for t in {_tipo(p) for p in agora.pecas}:
+        i = np.array([k for k, p in enumerate(antes.pecas) if _tipo(p) == t], int)
+        j = np.array([k for k, p in enumerate(agora.pecas) if _tipo(p) == t], int)
         if not len(i):
             continue
         marcas = np.array([antes.pecas[k].marca for k in i])
@@ -115,14 +145,23 @@ def _pares(antes: _Lugares, agora: _Lugares) -> dict[int, int]:
             votos += [(round(float(longe[q])), not mesma[q], int(k), int(i[q])) for q in np.where(longe < limite)[0]]
     saida: dict[int, int] = {}
     usadas: set[int] = set()
-    for _d, _outra, k, q in sorted(votos):
-        if k not in saida and q not in usadas:
-            saida[k] = q
-            usadas.add(q)
+
+    def casar(pares) -> None:
+        for k, q in pares:
+            if k not in saida and q not in usadas:
+                saida[k] = q
+                usadas.add(q)
+    votos.sort()
+    de, ate = (np.linalg.norm(x.b - x.a, axis=1) for x in (antes, agora))
+    casar((k, q) for d, _outra, k, q in votos if d < MESMA_PONTA or abs(ate[k] - de[q]) < MESMA_PONTA)      # a de mesmo tamanho, no lugar ou que andou; depois a
+    # que cresceu ou encurtou no lugar, e por fim a que mudou nas duas coisas
+    soltas = [q for q in range(len(antes.pecas)) if q not in usadas]
+    casar(x[-2:] for x in sorted((*voto, k, q) for k in range(len(agora.pecas)) if k not in saida for *voto, q in _outro_comprimento(antes, soltas, agora, k)))
+    casar((k, q) for _d, _outra, k, q in votos)
     # a de vários perfis iguais (a viga dobrada, a escada), em que o arquivo novo começa por outro deles
     sobram = [q for q in range(len(antes.pecas)) if q not in usadas]
     for k in (k for k in range(len(agora.pecas)) if k not in saida):
-        perto = [(float(np.linalg.norm(antes.centros[q] - agora.centros[k])), q) for q in sobram if tipo(antes.pecas[q]) == tipo(agora.pecas[k])
+        perto = [(float(np.linalg.norm(antes.centros[q] - agora.centros[k])), q) for q in sobram if _tipo(antes.pecas[q]) == _tipo(agora.pecas[k])
                  or _no_mesmo_lugar(antes, q, agora, k)]                         # a viga deitada, que passou a ser lida como barra (AS.2i)
         if perto and min(perto)[0] < NO_LUGAR:
             saida[k] = min(perto)[1]
@@ -326,6 +365,7 @@ class Revisao:
     avisos: list[str] = field(default_factory=list)
     iguais: int = 0                                   # peças que continuam como estavam
     do_arquivo: dict[str, str] = field(default_factory=dict)           # {id: a assinatura no arquivo novo}, com as cotas dele
+    divididas: set[str] = field(default_factory=set)  # o arquivo novo traz mais de uma peça onde ela estava
     mantidos: set[str] = field(default_factory=set)   # mudados no programa e iguais nas duas revisões
     cotas_do_programa: bool = False                   # há pavimento com a cota mudada no programa
     tocadas: set[tuple[str, str]] = field(default_factory=set)         # (classe, marca) que mudaram de peças
@@ -522,7 +562,10 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     _avisar(r, do_programa, aqui)
     _registrar_o_peso(r, aqui)
     _avisar_do_peso(r, aqui)
-    _avisar_das_cargas_fora(r, aqui)
+    curtas = [q for k, q in pares.items() if np.linalg.norm(novas.b[k] - novas.a[k]) < np.linalg.norm(velhas.b[q] - velhas.a[q]) - MESMA_PONTA
+              and any(i in r.refazem and _carregado(r, aqui[i][1]) for i in velhas.lugares[q].elementos)]
+    r.divididas = {i for k in range(len(novas.pecas)) for q in _tomadas(velhas, curtas, novas, k, pares) for i in velhas.lugares[q].elementos}
+    _avisar_das_cargas_fora(r, aqui, novos)
     return r
 
 
@@ -636,8 +679,7 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
     if fora := len(r.continuam - set(aqui)):
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
     saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
-    if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))
-                  or (getattr(aqui[i][1], "cargas_3d", None) and pc.sem_as_do_arquivo(aqui[i][1].cargas_3d, (antes.peso_das_chapas or {}).get(i, [])) != [])}:
+    if perdem := {i for i in saem if i in r.vencidos or _carregado(r, aqui[i][1])}:
         r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
     sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
     if sem_pilar:
@@ -665,18 +707,50 @@ def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:
     return [*_nos_eixos_da_nova(r, pc.sem_as_do_arquivo(era.cargas_3d, lidas), era, nova), *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
 
 
-def _avisar_das_cargas_fora(r: Revisao, aqui: dict) -> None:
-    """A barra que o arquivo encurtou, com carga do usuário além do fim novo, e a que troca de ponta com carga que já passava do fim."""
-    antes, fora = r.antes.peso_das_chapas or {}, []
-    for b in r.lida.barras_metalicas:
-        if b.id in r.refazem and b.id in aqui:
-            era = aqui[b.id][1]
-            cargas = era.cargas_3d if b.id in r.depois.peso_do_usuario else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(b.id, []))
-            if any(c3.fora_da_peca(c, b.comprimento) and (_troca_de_ponta(r, era, b) or not c3.fora_da_peca(c, era.comprimento)) for c in cargas):
-                fora.append(era.nome)
-    if fora:
-        r.avisos.append(f"barras com carga lançada no programa além do fim novo delas, no arquivo; confira a posição dessas cargas: "
-                        f"{_lista(sorted(fora, key=la._natural))}.")
+def _linha(edificio, pav: str, x) -> list[tuple]:
+    """Os pontos do eixo do elemento, do começo de que se medem as cargas dele ao fim."""
+    if hasattr(x, "inicio"):
+        return [x.inicio, x.fim]
+    cotas = {p.id: p.cota for p in edificio.pavimentos}
+    if hasattr(x, "lances"):
+        nasce = cotas.get(x.nasce_pavimento_id, 0.0)
+        return [(x.x, x.y, nasce), (x.x, x.y, max((cotas.get(q.pavimento_id, nasce) for q in x.lances), default=nasce))]
+    return [(*p, cotas.get(pav, 0.0) - (x.dfs if x.dfs_fim is None else x.dfs + (x.dfs_fim - x.dfs) * k / max(len(x.pontos) - 1, 1))) for k, p in enumerate(x.pontos)]
+
+
+def _do_usuario(r: Revisao, x) -> list:
+    """As cargas lançadas no programa ao longo do elemento, sem o peso das chapas que veio do arquivo."""
+    cargas = getattr(x, "cargas_3d", None) or []
+    dele = None if x.id in r.depois.peso_do_usuario else pc.sem_as_do_arquivo(cargas, (r.antes.peso_das_chapas or {}).get(x.id, []))
+    return cargas if dele is None else dele              # None: a do arquivo foi mudada à mão, e todas são dele
+
+
+def _carregado(r: Revisao, x) -> bool:
+    return any(getattr(x, c, None) for c in ("cargas", "carga_permanente", "carga_variavel")) or bool(_do_usuario(r, x))
+
+
+def _avisar_das_cargas_fora(r: Revisao, aqui: dict, novos: dict) -> None:
+    """AS.2s: a peça que o arquivo encurtou, com carga do usuário além do fim novo, e a que troca de ponta com carga que já passava do fim; a que mudou de
+    comprimento pelo começo, de onde as cargas se medem; e a que o arquivo divide, porque só um dos trechos fica com as cargas."""
+    fora, andou = set(), set()
+    for i in r.refazem - r.mantidos:
+        (de, era), (para, nova) = aqui[i], novos[i]
+        cargas = [c for c in _do_usuario(r, era) if c.tipo != c3.UNIFORME]
+        if not cargas:
+            continue
+        antes, agora = _linha(r.edificio, de, era), _linha(r.lida, para, nova)
+        n, m = (sum(math.dist(p, q) for p, q in zip(x, x[1:])) for x in (agora, antes))
+        troca = hasattr(era, "inicio") and _troca_de_ponta(r, era, nova)
+        if any(c3.fora_da_peca(c, n) and (troca or not c3.fora_da_peca(c, m)) for c in cargas):
+            fora.add(era.nome)
+        if abs(n - m) > MESMA_PONTA / 1000 and math.dist(antes[0], agora[-1 if troca else 0]) > MESMA_PONTA / 1000:
+            andou.add(era.nome)
+    divididas = {aqui[i][1].nome for i in r.divididas if i in r.refazem and _carregado(r, aqui[i][1])}
+    for nomes, texto in ((fora, "peças com carga lançada no programa além do fim novo delas, no arquivo; confira a posição dessas cargas"),
+                         (andou, "peças que mudaram de comprimento pelo começo, de onde se medem as cargas lançadas no programa; confira a posição dessas cargas"),
+                         (divididas, "peças que o arquivo dividiu, ou em que outra tomou parte do lugar; as cargas lançadas no programa ficam só no trecho que continua a peça, confira os outros")):
+        if nomes:
+            r.avisos.append(f"{texto}: {_lista(sorted(nomes, key=la._natural))}.")
 
 
 def _avisar_do_peso(r: Revisao, aqui: dict) -> None:
@@ -753,11 +827,19 @@ def _era_barra(d: pd.DetalhamentoMetalico, i: str) -> bool:
     return d.assinaturas.get(i, "").startswith(f"('{pd.BARRA}'")
 
 
+def _mesmo_giro(a: float, b: float) -> bool:
+    return abs(math.remainder(a - b, 2 * math.pi)) < 0.0021
+
+
 _NUMERO = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 def _mesmo_lugar(a: str, b: str) -> bool:
-    """As duas assinaturas de `pecas_detalhadas` com até 2 mm de diferença: o edifício girado arredonda o último milímetro."""
+    """As duas assinaturas de `pecas_detalhadas` com até 2 mm de diferença: o edifício girado arredonda o último milímetro. O giro
+    da barra não conta a volta inteira: a de prumo levada a 90° pode dar −π, e a do arquivo, π (AS.2r)."""
+    x, y = ast.literal_eval(a), ast.literal_eval(b)
+    if x and y and x[0] == y[0] == pd.BARRA and _mesmo_giro(x[4], y[4]):
+        a, b = (repr((*t[:4], 0.0, *t[5:])) for t in (x, y))
     na, nb = _NUMERO.findall(a), _NUMERO.findall(b)
     return _NUMERO.sub("", a) == _NUMERO.sub("", b) and len(na) == len(nb) and all(abs(float(x) - float(y)) < 0.0021 for x, y in zip(na, nb))
 
@@ -817,7 +899,9 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
                 era.grupo_perfil = ""
             campos = DA_BARRA
             if novo.id in r.acertam:                     # o perfil trocado no programa fica, e o giro, se foi ele que mudou
-                girou = ast.literal_eval(r.antes.assinaturas[novo.id])[4] != round(era.angulo, 4)
+                de = ast.literal_eval(r.antes.assinaturas[novo.id])[4]
+                if girou := not _mesmo_giro(de, era.angulo):                    # soma-se ao da linha nova, que na barra quase de prumo é outro
+                    era.angulo = novo.angulo + era.angulo - de
                 campos = [c for c in DA_BARRA if c != "perfil" and not (girou and c == "angulo")]
             for campo in campos:
                 setattr(era, campo, getattr(novo, campo))

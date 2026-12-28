@@ -98,8 +98,11 @@ def test_forca_minima_em_todos_os_tipos():
     volta = cv.sugerir(lt.Parametros(tipo=lt.CONTORNO, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=replace(VIGA, nome="V2"))), [lt.Diagonal(lt.Barra("D1", L25, ACO), 45.0)])
     volta.casos = {"A": (30.0,)}
     assert barras(volta)["D1"] == pytest.approx(30.0)
-    for tipo in (t for t in lt.TIPOS if t not in (lt.TRELICA, lt.CRUZAMENTO, lt.CONTORNO)):
-        p = lt.sugerir(tipo, VIGA, PILAR)
+    l = lt.sugerir(lt.EMENDA_L, lt.Barra("Barra", se.secao('L 3" × 5/16"'), ACO))
+    l.casos = {"A": (30.0,)}
+    assert barras(l) == {"Barra": pytest.approx(30.0)}
+    for tipo in (t for t in lt.TIPOS if t not in (lt.TRELICA, lt.CRUZAMENTO, lt.CONTORNO, lt.EMENDA_L)):
+        p = lt.sugerir(tipo, replace(PILAR, nome="Pilar de cima") if tipo == lt.EMENDA_PILAR else VIGA, PILAR)
         barra = (p.viga or p.pilar).nome
         for caso, f in (((20.0, 0.0, -30.0, 0.0, 0.0, 0.0), math.hypot(20, 30)), ((0.0, 0.0, -45.0, 0.0, 0.0, 0.0), None), ((0.0, 0.0, 0.0, 0.0, 20.0, 0.0), None)):
             p.casos = {"A": caso}

@@ -11,7 +11,7 @@ from estructo_ui.vista_trabalho.figura_da_ligacao import exemplo
 from test_ligar_por_cliques_met36 import enter, vista  # noqa: F401 — fixture
 from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 
-COM_MACRO = [m for m in ct.MODELOS if not m.por_pontos]                    # as escadas: test_escadas_na_biblioteca_as11b.py
+COM_MACRO = [m for m in ct.MODELOS if not m.da_estrutura]                 # as escadas e o guarda-corpo: test_escadas_na_biblioteca_as11b.py
 FORA = {lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA, lgm.ENCONTRO, lgm.REFORCO, lgm.MONTADA}                          # têm comando próprio e ainda não têm figura
 
 

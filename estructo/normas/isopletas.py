@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 ARQUIVO_PADRAO = Path(__file__).with_name("dados") / "isopletas-nbr6123.dxf"
@@ -61,7 +62,7 @@ class MapaIsopletas:
         ys = [y for c in self.contornos for _, y in c]
         return min(xs), min(ys), max(xs), max(ys)
 
-    @property
+    @cached_property
     def envoltoria(self) -> tuple[Ponto, ...]:
         """Envoltória convexa do contorno e das divisas, fechada."""
         return _envoltoria([q for c in self.contornos + self.divisas for q in c])

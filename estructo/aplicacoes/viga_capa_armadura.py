@@ -57,7 +57,7 @@ class CapaArmada:
 
     def na_peca(self, peca) -> tuple:
         """As duas seções de `DadosViga.negativas`, na ordem das pontas da peça."""
-        entrada, (x0, sa, sb) = self.dimensionamento.entrada, peca.no_eixo
+        entrada, (_x0, sa, sb) = self.dimensionamento.entrada, peca.no_eixo
         saida = []
         for s in (sa, sb):
             apoio = min(entrada.apoios, key=lambda a: abs(a.centro - s))
@@ -95,7 +95,7 @@ def armar(projeto, edificio, viga, pecas, vp, phi_t: float) -> CapaArmada:
     por_barra = {arm.marca(b): so_de_cima.marca(x) for b, x in zip(de_cima, retas, strict=True)}
     apoios = [replace(a, posicoes=tuple((x, y, phi, por_barra[n]) for x, y, phi, n in a.posicoes)) for a in apoios]
     # os da viga saem com o detalhe por viga: os da armadura de cima (ancoragem, cobertura) vêm para cá
-    avisos += dict.fromkeys(a for a in [*arm.avisos, *am.cobertura(arm.barras, res)] if am.SUPERIOR in a)
+    avisos += dict.fromkeys(a for a in [*arm.avisos, *am.cobertura(arm.barras, res, final=True)] if am.SUPERIOR in a)
     avisos += _avisos(edificio, viga, pav, pecas, vp, res, apoios) + das_bainhas + da_ancoragem
     return CapaArmada(viga.id, pav.id, res, so_de_cima, apoios, list(pecas), _altura_da_peca(pecas), float(edificio.fck_do_pavimento(pav)),
                       phi_t, avisos, bainhas)

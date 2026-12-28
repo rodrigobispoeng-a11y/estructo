@@ -27,7 +27,7 @@ def _r(apoio, xs, vs, continua=True):
         xs, vs = (xs[0] - 3.0, *xs, xs[-1] + 3.0), (vs[0], *vs, vs[-1])
     d = DiagramaViga("ELU1", ELU, tuple(xs), (0.0,) * len(xs), tuple(vs))
     vp = SimpleNamespace(entrada=SimpleNamespace(apoios=[apoio]), esforco=EsforcoViga("v", SOLVER, (d,)))
-    return cv._reacoes_estructo(vp, G)[apoio.nome]
+    return cv._reacoes_estructo(vp, G)[apoio.nome][0]
 
 
 def _ap(nome, s0, s1):

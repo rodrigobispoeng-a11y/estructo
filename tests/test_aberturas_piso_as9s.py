@@ -16,7 +16,7 @@ from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
 from estructo.modelo.perfis_metalicos import perfil
-from tests.test_laje_steel_deck_as9f import G, Q, _deck, _fz, _por_apoio, _portico_carregado, _viga
+from tests.test_laje_steel_deck_as9f import Q, _deck, _fz, _por_apoio, _portico_carregado, _viga
 from tests.test_macros_metalicas_met20d import H, _das, _galpao, _por
 
 
@@ -431,7 +431,7 @@ def test_vaos_vizinhos_em_areas_diferentes_saem_avisados():
 
 
 def test_sem_requadro_por_escolha_sai_dito():
-    _p, e, c, (a,) = _piso(GRANDE, requadro=cj.NUNCA)
+    _p, e, c, (a,) = _piso(GRANDE, requadro=cj.SEM_REQUADRO)
     assert a.barras == {} and any("sem requadro" in x for x in fc.paginar(e, c).avisos) and sum(v[1] for v in _por_apoio(e).values()) == pytest.approx(60 * Q)
 
 

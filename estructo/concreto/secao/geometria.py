@@ -79,6 +79,7 @@ class SecaoConcreto:
         processo principal passava de 10 GB (10/12/2026). Sem ele a seção recalcula os mesmos dados, iguais."""
         estado = dict(self.__dict__)
         estado.pop("_geometria_integracao", None)
+        estado.pop("_ei_secante", None)                     # VI.11g4: a rigidez secante guardada, idem
         return estado
 
     # -- construtores usuais -------------------------------------------------------------------------------

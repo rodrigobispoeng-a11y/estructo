@@ -117,12 +117,12 @@ def test_aba_que_recebe_a_laje():
     armada = pv.armar(d)
     m, = armada.mesas
     assert m.onde == "baixo" and pv.pt.area(m.phi) * 100 / m.espacamento_cm >= r.tirante
-    forte, sem = _dados(s, q=80.0, vao=6.0, dentes=(None, None)), replace(s, forma="")
+    forte, sem = _dados(s, q=60.0, vao=6.0, dentes=(None, None)), replace(s, forma="")
     com, livre = pv.armar(forte).faixas[0], pv.armar(replace(forte, secao=sem)).faixas[0]
-    assert com.asw == pytest.approx(livre.asw + 2 * 96 / 43.5, rel=0.03)
+    assert com.asw == pytest.approx(livre.asw + 2 * 72 / 43.5, rel=0.03)
     # por ramo: metade do cortante e, no do lado da aba, a suspensão inteira
     um_ramo = pv.pt.area(pv.armar(forte).estribo_mm) * 100 / com.espacamento_cm
-    assert um_ramo >= livre.asw / 2 + 96 / 43.5 - 0.02
+    assert um_ramo >= livre.asw / 2 + 72 / 43.5 - 0.02
 
 
 def test_nao_cabe():
@@ -135,12 +135,12 @@ def test_nao_cabe():
 def test_lacos_que_passam_da_parte_engrossada_cabem_na_alma():
     """I 40 × 80, alma 12, dente cheio de 40 × 40. Com a alma engrossada até 3 m, o estribo do trecho cheio passa a ø 6,3 e os laços
     têm 40 − 5 − 1,26 = 33,7 → 33 cm; só no dente
-    (0,25 m), eles entram na alma: 12 − 5 − 1 = 6 cm, e a biela é a dos 12 cm."""
+    (0,25 m), eles entram na alma: 12 − 5 − 2 × 0,63 (a suspensão) = 5,74 → 5 cm, e a biela é a dos 12 cm."""
     s = pv.secao_da_peca(sp.contorno(sp.SecaoPeca("I"), 0.40, 0.80), "I")
     base = dict(q=10.0, vao=8.0, dentes=((0.25, 0.40), (0.25, 0.40)), larguras=((0.40, 0.40), (0.40, 0.40)))
     cheia = pv.armar(_dados(s, engrossada=(3.0, 3.0), **base)).pontas[0]
     curta = pv.armar(_dados(s, engrossada=(0.25, 0.25), **base)).pontas[0]
-    assert (cheia.tirante.largura_cm, curta.tirante.largura_cm, curta.costura.largura_cm) == (33, 6, 6)
+    assert (cheia.tirante.largura_cm, curta.tirante.largura_cm, curta.costura.largura_cm) == (33, 5, 5)
     assert curta.larguras_dos_estribos == (0.40, 0.40) and curta.estribos.area >= 0.0015 * 40 * 40     # o dente inteiro
     assert curta.tau_wd == pytest.approx(curta.vd / (0.12 * curta.d) / 1000)
     with pytest.raises(pv.PecaNaoAtende, match="engrosse a alma"):

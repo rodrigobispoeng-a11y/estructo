@@ -47,7 +47,7 @@ def verificacoes(proc, bloco_id: str) -> list[str]:
     saida += [f"Detalhe: {a}" for a in b.avisos]
     if b.erro:
         saida.append(f"Erro: {b.erro}")
-    return saida or ["Sem avisos: reações, bielas, nós e ancoragens atendem."]
+    return [nas_unidades_da_tela(t) for t in saida] or ["Sem avisos: reações, bielas, nós e ancoragens atendem."]
 
 
 class JanelaResultadosBlocos(QDialog):

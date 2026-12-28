@@ -130,6 +130,7 @@ GRUPO_DO_TIPO = {
     "Consolo": "Pilares", "Laje": "Lajes", "Painel": "Lajes",
     "Enchimento": "Lajes", "Cubeta": "Lajes",
     "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações", "Tubulão": "Fundações",
+    "Enchimento do cálice": "Fundações",
     "VigaAlavanca": "Fundações", "Muro": "Contenções", "Cortina": "Contenções", "Parede": "Contenções",
 }
 # cores amostradas da prancha 001 do escritório (PDF, 150 dpi): topo do concreto #D4D4BF, faces laterais #9F9F9F e

@@ -9,7 +9,6 @@ from estructo.aco import telha_no_giro as tg
 from estructo.aco import verificacao_edificio as ve
 from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.geometria import solidos_fechamento as sf
-from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr

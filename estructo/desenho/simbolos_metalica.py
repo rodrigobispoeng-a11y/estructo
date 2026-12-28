@@ -15,6 +15,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.modelo.elementos import TAG_MAX_PONTOS
 
 Ponto = tuple[float, float]
 
@@ -24,7 +25,8 @@ FACES = ("", "Plana", "Convexa", "Côncava")
 ACABAMENTOS = ("", "C", "G", "H", "M", "R", "U")             # rebarbar, esmerilhar, martelar, usinar, laminar, qualquer
 PREFIXOS = ("", "a", "z", "s")                              # garganta, perna, penetração (ISO 2553)
 CAMPOS_DO_LADO = ("tipo", "prefixo", "tamanho", "garganta", "raiz", "angulo", "face", "acabamento", "comprimento", "passo")
-CAMPOS_DA_SOLDA = ("abaixo", "acima", "contorno", "obra", "alternada", "cauda")
+CAMPOS_DA_SOLDA = ("abaixo", "acima", "contorno", "obra", "alternada", "cauda", "setas")
+CAMPOS_DA_MARCA = ("moldura", "origem", "modelo", "setas")      # `modelo`: o texto com os campos da peça, como «<marca>»; ver `setas`
 
 MOLDURAS = ("Sem moldura", "Linha", "Retangular", "Redonda", "Círculo", "Losango", "Hexágono", "Triângulo", "Afiada", "Nível")
 
@@ -49,6 +51,22 @@ class Partes:
         if not pts:
             return None
         return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+
+
+# --- a linha de chamada: os pontos --------------------------------------------------------------------------------------
+def setas(d) -> int:
+    """Quantas pontas a linha de chamada tem. Em `pontos` vêm as pontas, depois as dobras da linha e, no fim, o lugar do texto: assim tudo o que
+    move, gira ou escala a anotação leva as setas junto."""
+    return max(1, int((d.conteudo or {}).get("setas") or 1))
+
+
+def dobras(d) -> list[Ponto]:
+    return [tuple(q) for q in d.pontos[setas(d):-1]]
+
+
+def _antes(d) -> Ponto:
+    """O ponto da linha vizinho do texto."""
+    return (dobras(d) or [tuple(d.pontos[0])])[-1]
 
 
 # --- a especificação --------------------------------------------------------------------------------------------------
@@ -91,7 +109,7 @@ def erros_da_solda(espec) -> list[str]:
 def erros_da_marca(conteudo, texto: str) -> list[str]:
     if not isinstance(conteudo, dict):
         return ["a marca não tem moldura"]
-    erros = [f"campo desconhecido na marca ({k})" for k in conteudo if k not in ("moldura", "origem")]
+    erros = [f"campo desconhecido na marca ({k})" for k in conteudo if k not in CAMPOS_DA_MARCA]
     if conteudo.get("moldura", MOLDURAS[0]) not in MOLDURAS:
         erros.append(f"moldura desconhecida ({conteudo.get('moldura')})")
     if not str(texto or "").strip():
@@ -101,7 +119,13 @@ def erros_da_marca(conteudo, texto: str) -> list[str]:
 
 def erros(d) -> list[str]:
     """Os problemas de uma anotação «Solda» ou «Marca»."""
-    return erros_da_solda(d.conteudo) if d.tipo == "Solda" else erros_da_marca(d.conteudo, d.texto)
+    saida = erros_da_solda(d.conteudo) if d.tipo == "Solda" else erros_da_marca(d.conteudo, d.texto)
+    n = d.conteudo.get("setas", 1) if isinstance(d.conteudo, dict) else 1
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1 or n > 1 and n >= len(d.pontos):
+        saida.append("cada seta da linha de chamada precisa de uma ponta")
+    if len(d.pontos) > TAG_MAX_PONTOS:
+        saida.append(f"a tag chegou ao limite de {TAG_MAX_PONTOS} setas e dobras")
+    return saida
 
 
 def descricao(espec: dict) -> str:
@@ -170,9 +194,8 @@ def _partes_da_solda(d, mm: float) -> Partes:
     s = 1.7 * h                                              # lado do quadrado do símbolo
     p = Partes()
     x0, y0 = d.pontos[-1]
-    antes = d.pontos[-2]
-    sentido = 1.0 if x0 >= antes[0] else -1.0
-    _ponta(p, d, mm, (x0, y0))
+    sentido = 1.0 if x0 >= _antes(d)[0] else -1.0
+    _linhas_de_chamada(p, d, mm, lambda _para: (x0, y0))
     lados = {k: e[k] for k in ("abaixo", "acima") if e[k]["tipo"] != TIPOS_SOLDA[0]}
 
     def largura(t: str) -> float:
@@ -247,9 +270,17 @@ def _face(q: dict, s: float, h: float) -> list[Ponto]:
 
 
 # --- a linha de chamada -------------------------------------------------------------------------------------------------
-def _ponta(p: Partes, d, mm: float, inicio: Ponto) -> None:
-    """A linha de `inicio` até a peça, pelas dobras, com a terminação da anotação na ponta."""
-    pts = [inicio, *(tuple(q) for q in reversed(d.pontos[:-1]))]
+def _linhas_de_chamada(p: Partes, d, mm: float, inicio) -> None:
+    """Do texto a cada ponta. `inicio(para)`: de onde a linha sai, indo para `para`. As setas a mais saem da última dobra, ou do texto."""
+    meio = dobras(d)[::-1]
+    pontas = [tuple(q) for q in d.pontos[:setas(d)]]
+    _ponta(p, d, mm, [inicio((meio or pontas)[0]), *meio, pontas[0]])
+    for q in pontas[1:]:
+        _ponta(p, d, mm, [meio[0] if meio else inicio(q), q])
+
+
+def _ponta(p: Partes, d, mm: float, pts: list[Ponto]) -> None:
+    """A linha por `pts`, com a terminação da anotação no último."""
     alvo, antes = pts[-1], pts[-2]
     n = math.dist(alvo, antes)
     if n <= 1e-12:
@@ -332,7 +363,7 @@ def _partes_da_marca(d, mm: float) -> Partes:
             p.textos.append((t, (cx * mm, (cy + alto / 2 - h - k * passo) * mm), h, alinhar, 0.0))
     if nome == "Nível":
         t = 1.1 * h
-        s = -1.0 if len(d.pontos) > 1 and d.pontos[0][0] > d.pontos[-1][0] else 1.0
+        s = -1.0 if len(d.pontos) > 1 and _antes(d)[0] > d.pontos[-1][0] else 1.0
         fim = x + s * (2.4 * h + w)
         p.linhas.append([(x * mm, y * mm), (fim * mm, y * mm)])
         a = x + s * 1.2 * h
@@ -340,7 +371,7 @@ def _partes_da_marca(d, mm: float) -> Partes:
         p.linhas.append([(a * mm, y * mm), ((a - t / 1.3) * mm, (y + t) * mm), ((a + t / 1.3) * mm, (y + t) * mm), (a * mm, y * mm)])
         escrever(a + s * 1.2 * h, y + 0.4 * h + alto / 2, "esquerda" if s > 0 else "direita")
         if len(d.pontos) > 1:
-            _ponta(p, d, mm, d.pontos[-1])
+            _linhas_de_chamada(p, d, mm, lambda _para: tuple(d.pontos[-1]))
         return p
     if nome in ("Sem moldura", "Linha"):
         if len(d.pontos) == 1:
@@ -348,21 +379,21 @@ def _partes_da_marca(d, mm: float) -> Partes:
             if nome == "Linha":
                 p.linhas.append([((x - w / 2) * mm, (y - alto / 2 - 0.4 * h) * mm), ((x + w / 2) * mm, (y - alto / 2 - 0.4 * h) * mm)])
             return p
-        s = 1.0 if d.pontos[-1][0] >= d.pontos[-2][0] else -1.0
+        s = 1.0 if d.pontos[-1][0] >= _antes(d)[0] else -1.0
         if nome == "Linha":                                  # o texto apoiado no patamar
             p.linhas.append([d.pontos[-1], ((x + s * (w + 0.6 * h)) * mm, y * mm)])
             escrever(x + s * 0.3 * h, y + 0.4 * h + alto / 2, "esquerda" if s > 0 else "direita")
         else:
             p.linhas.append([d.pontos[-1], ((x + s * 0.8 * h) * mm, y * mm)])
             escrever(x + s * 1.2 * h, y, "esquerda" if s > 0 else "direita")
-        _ponta(p, d, mm, d.pontos[-1])
+        _linhas_de_chamada(p, d, mm, lambda _para: tuple(d.pontos[-1]))
         return p
     margem = (float(d.margem) if d.margem > 0 else 0.6 * h) * 0.6
     contorno = [((x + u) * mm, (y + v) * mm) for u, v in _moldura(nome, w / 2 + margem, alto / 2 + margem)]
     p.linhas.append([*contorno, contorno[0]])
     escrever(x, y, "centro")
     if len(d.pontos) > 1:
-        _ponta(p, d, mm, _na_borda(contorno, d.pontos[-1], d.pontos[-2]))
+        _linhas_de_chamada(p, d, mm, lambda para: _na_borda(contorno, d.pontos[-1], para))
     return p
 
 

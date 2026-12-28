@@ -34,10 +34,10 @@ def test_intervalo_pela_situacao_de_agora(qtbot, monkeypatch):
     vista._relogio_malhas.stop()
     pendentes[0] = 5
     vista.desenhar()
-    assert vista._relogio_malhas.isActive() and vista._relogio_malhas.interval() == 15
+    assert vista._relogio_malhas.isActive() and vista._relogio_malhas.interval() == vista.FUNDO_DO_COMANDO_MS
     vista._relogio_malhas.stop()
     vista._colher_malhas()
-    assert vista._relogio_malhas.interval() == 15
+    assert vista._relogio_malhas.interval() == vista.FUNDO_DO_COMANDO_MS
 
     # cena sendo montada noutra linha: 100 ms, com poucos lotes
     vista._relogio_malhas.stop()

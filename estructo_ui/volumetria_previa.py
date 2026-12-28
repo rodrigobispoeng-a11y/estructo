@@ -36,7 +36,7 @@ class PreviaParametrico(QWidget):
         self.cortes: list = []
 
     def mostrar(self, objetos, de_frente: bool = False, cortes=()) -> None:
-        """`cortes` (N.8): (título, chapas do banzo, chapas do par), cada chapa (x0, x1, y0, y1) em m, desenhados embaixo."""
+        """`cortes` (N.8): (título, contornos do banzo, contornos do par), cada contorno em pontos (x, y) em m, desenhados embaixo."""
         self.faces, self.arestas, self.cortes = [], [], list(cortes)
         frente: dict[tuple, object] = {}
         for o in objetos or ():                     # de frente, as treliças iguais ficam uma atrás da outra: basta uma
@@ -97,14 +97,16 @@ class PreviaParametrico(QWidget):
         texto = p.fontMetrics().height() + 4
         coluna = area.width() / len(self.cortes)
         todas = [c for _, banzo, par in self.cortes for c in (*banzo, *par)]
-        x0, x1 = min(c[0] for c in todas), max(c[1] for c in todas)
-        y0, y1 = min(c[2] for c in todas), max(c[3] for c in todas)
+        x0, x1 = min(q[0] for c in todas for q in c), max(q[0] for c in todas for q in c)
+        y0, y1 = min(q[1] for c in todas for q in c), max(q[1] for c in todas for q in c)
         escala = min((coluna - 2 * MARGEM) / (x1 - x0), (area.height() - texto) / (y1 - y0))
         for k, (titulo, banzo, par) in enumerate(self.cortes):
             centro = area.left() + (k + 0.5) * coluna
-            for chapas, cor in ((banzo, COR_DO_BANZO), (par, COR_DO_PAR)):
-                for ax, bx, ay, by in chapas:
-                    p.fillRect(QRectF(centro + (ax - (x0 + x1) / 2) * escala, area.bottom() - texto - (by - y0) * escala,
-                                      max(1.0, (bx - ax) * escala), max(1.0, (by - ay) * escala)), cor)
+            for contornos, cor in ((banzo, COR_DO_BANZO), (par, COR_DO_PAR)):
+                p.setPen(QPen(cor, 0.6))
+                p.setBrush(cor)
+                for contorno in contornos:
+                    p.drawPolygon(QPolygonF([QPointF(centro + (x - (x0 + x1) / 2) * escala, area.bottom() - texto - (y - y0) * escala)
+                                             for x, y in contorno]))
             p.setPen(self.palette().windowText().color())
             p.drawText(QRectF(centro - coluna / 2, area.bottom() - texto, coluna, texto), Qt.AlignCenter, titulo)

@@ -35,7 +35,7 @@ from estructo.aco.secoes import SecaoAco
 DIVISOES_POR_VAO = 24
 TRANSPASSE_MINIMO = 1.5                     # vezes a altura, de cada lado do apoio (F.1-f)
 RELACAO_DE_VAOS = 1.2                       # Tabela F.1, nota a
-ESCOAMENTO = "Início de escoamento da seção efetiva"
+ESCOAMENTO = do.ESCOAMENTO
 ALMA_INTERNA = "Alma no apoio interno"
 
 

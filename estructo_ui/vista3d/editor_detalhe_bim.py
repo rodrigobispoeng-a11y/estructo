@@ -177,6 +177,7 @@ class EditorDetalheBIM(QWidget):
         if not self.historico:
             return False
         self.tags, self.cotas = (list(x) for x in self.historico.pop())
+        self.tags, _ = self._tags_vivas()              # o modelo pode ter mudado depois: a descrição é a de agora
         self.escolher(None)
         self._aviso("Desfeito")
         return True
@@ -267,6 +268,8 @@ class EditorDetalheBIM(QWidget):
             if chave in self.janela.botoes:
                 self.janela.botoes[chave].setEnabled(not self.travada)
         self._ligar_observadores(self.travada)
+        if getattr(self.janela.vista, "cubo_vistas", None) is not None:
+            self.janela.vista.cubo_vistas.travado = self.travada
         if not self.travada:
             self.escolher_ferramenta(None)
         self._ferramentas_ligadas()

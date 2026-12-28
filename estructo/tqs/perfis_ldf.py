@@ -32,6 +32,9 @@ def _por_chave() -> dict[str, str]:
     return {_chave(n): n for n in pf.catalogo()}
 
 
+pf.ao_mudar(_por_chave.cache_clear)
+
+
 def do_catalogo(nome: str) -> str:
     """O nome do catálogo do Estructo para a designação do TQS («W 310 x 38,7» → «W 310 × 38,7»); "" se não houver."""
     return _por_chave().get(_chave(nome), "")
@@ -49,7 +52,7 @@ def no_ponto_do_pilar(nome: str, centro, angulo: float) -> tuple[float, float]:
 def posicao(nome: str, poligono) -> tuple[tuple[float, float], float] | None:
     """(centro da caixa, ângulo em graus) do perfil no contorno do TQS (m), com a altura no y local; None se o contorno não for o do
     perfil. Na seção simétrica fica o menor ângulo."""
-    alvo = pf.contorno(pf.perfil(nome))
+    alvo = pf.contorno_vivo(pf.perfil(nome))
     pts = [tuple(map(float, q)) for q in poligono]
     if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
         pts = pts[:-1]

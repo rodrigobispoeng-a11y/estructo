@@ -105,7 +105,9 @@ def _camada_macica(t: Trecho, lado: str, papel: str, h: float, par: dm.Parametro
     """O negativo do retângulo b × h, por metro da faixa: n barras espalhadas em b, a menor área com 8 ≤ s ≤ 20 cm. `existente`: cm² que já
     cruzam a faixa (as barras são só o que falta, e o aço necessário da camada também)."""
     d = lado[0]
-    as_min = max(dm.rho_min_tabela(par.fck) * t.b * h * 1e4 - existente, 0.0)
+    minima = dm.minima_da_faixa_tqs(h, d, par, h - par.cobrimento - min(par.bitolas) / 2000) if par.minima_md_min_tqs else \
+        dm.rho_min_tabela(par.fck) * h * 1e4                                                        # D-4410
+    as_min = max(minima * t.b - existente, 0.0)
     for s_min in (S_MIN, S_MIN_APERTADO):
         candidatos = []
         for phi in sorted(q for q in par.bitolas if q <= h * 1000 / 8):
@@ -126,7 +128,8 @@ def _camada_macica(t: Trecho, lado: str, papel: str, h: float, par: dm.Parametro
                                "da laje")
     _a, n, phi, s, as_c, dd = min(candidatos)
     largura = f"{t.b * 100:.1f}".replace(".", ",")
-    regra = f"17.3.5.2.1: faixa maciça de {largura} cm, ρs ≥ ρmín" + (", além do que cruza o apoio" if existente > 0 else "")
+    taxa = "maior entre 0,15 %·b·h e o As do Md,mín" if par.minima_md_min_tqs else "ρs ≥ ρmín"
+    regra = f"17.3.5.2.1: faixa maciça de {largura} cm, {taxa}" + (", além do que cruza o apoio" if existente > 0 else "")
     return dm.Camada(papel, d, dm.SUPERIOR, lado, t.md / t.b, dd, as_c / t.b, as_min / t.b, regra,
                      phi, s, S_MAX, regioes=((t.t0, t.t1, n),))
 
@@ -230,7 +233,7 @@ def _iguais(cams: list[dm.Camada]) -> list[dm.Camada]:
             saida.append(c)
             continue
         q = saida[k]
-        pior = c if c.as_necessaria > q.as_necessaria else q
+        pior = max((q, c), key=lambda k: (round(k.as_necessaria, 6), k.md))        # as duas na mínima: o maior momento
         saida[k] = replace(pior, regioes=tuple(sorted((*q.regioes, *c.regioes))))
     return saida
 

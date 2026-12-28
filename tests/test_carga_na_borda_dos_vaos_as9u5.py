@@ -53,7 +53,7 @@ def test_cada_lado_carrega_a_peca_dele():
 
 
 def test_sem_nada_na_borda_nada_muda():
-    antes, depois = (csd.do_edificio(_piso(GRANDE, **v)[1])[0] for v in ({}, dict.fromkeys(cj.BORDAS, cj.LIVRE)))
+    antes, depois = (csd.do_edificio(_piso(GRANDE, **v)[1])[0] for v in ({}, dict.fromkeys(cj.BORDAS, cj.NADA_NA_BORDA)))
     assert [(c.x0, c.x1, c.permanente, c.variavel) for c in antes] == [(c.x0, c.x1, c.permanente, c.variavel) for c in depois]
 
 
@@ -112,7 +112,7 @@ def test_partes_por_estatica():
 
 def test_sem_requadro_a_carga_vai_as_vigas_com_a_resultante_e_o_momento():
     """7,56 kN/m nos 8 m em volta do vão, com o centro em x = 3: metade em V1 e metade em V6."""
-    _p, e, _c, (a,) = _piso(GRANDE, **VOLTA, parede_altura=2.80, requadro=cj.NUNCA)
+    _p, e, _c, (a,) = _piso(GRANDE, **VOLTA, parede_altura=2.80, requadro=cj.SEM_REQUADRO)
     por = {k: sum((x1 - x0) * g for x0, x1, g, _q in v) for k, v in _da_borda(e).items()}
     assert a.barras == {} and por == pytest.approx({"V1": 4 * 7.56, "V6": 4 * 7.56})
     em_y = sum((x1 - x0) * g * (x0 + x1) / 2 for v in _da_borda(e).values() for x0, x1, g, _q in v)

@@ -4,6 +4,9 @@ import math
 import numpy as np
 import pytest
 
+from estructo.aco import dobrados as do
+from estructo.aco import materiais as mt
+from estructo.aco import monossimetricas as mono
 from estructo.aco import travamento as tv
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.secoes import secao
@@ -180,3 +183,34 @@ def test_linha_interrompida_confere_o_lado_das_diagonais():
     nos, retas = ["a", "b"], [("a", "b", 10.0)]
     u, na_reta, apoio = tv.fila_de_molas(nos, retas, [("a", 5.0)], np.array([[1.0], [2.0]]))
     assert u[:, 0] == pytest.approx([3 / 5, 3 / 5 + 2 / 10]) and na_reta[0][0] == pytest.approx(2.0) and apoio[0][0] == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("perfil", ["2Ue 200 × 75 × 25 × 2,65", '2L 3" × 1/4" (8 mm)'])
+def test_escora_composta_trava_com_a_resistencia_dela(perfil):
+    """BP.4b: o caixão dobrado resiste pela NBR 14762 e a dupla cantoneira com a esbeltez entre as ligações, como na compressão da peça."""
+    p, e = _galpao(2)
+    _x_vertical(e)
+    v = _verificador(p, e)
+    k = next(k for k, q in enumerate(v.pecas) if (q.rotulo or q.elemento.nome) == "V1")
+    r, q = v.peca(k, perfil), v.pecas[k]
+    s, aco = secao(perfil), mt.aco(r.aco)
+    if perfil.startswith("2Ue"):
+        rd = do.compressao(s, aco, q.lx, q.ly)
+    else:
+        n = mono.ligacoes_minimas(s, q.L, q.lx, q.ly, True)
+        rd = mono.compressao_composta(s, aco, q.lx, q.ly, q.L / (n + 1), quantidade=n)
+    assert next(x for x in r.verificacoes if x.nome == tv.FORCA).resistente == pytest.approx(rd.rd, rel=1e-3)
+
+
+def test_terca_em_t_pede_a_parte_do_momento():
+    """D-3579: 0,02·M/(2/3·h) + 0,01·N, com o T no lugar do perfil da terça."""
+    p, e, _t, tr = _com_tercas()
+    _por(e, cj.CORRENTES, base=tr.barras.values())
+    v = _verificador(p, e)
+    x = v._travamento
+    k = next(k for k, q in enumerate(v.pecas) if q.elemento.nome == "TR1-3.2")
+    c = next(c for c in v._juncoes.contidas if c.nome == "TR1-3.2")
+    v.pecas[k].perfil = '2L 3" × 1/4" (8 mm)'
+    esf = v._esforcos(k)[:len(v._nomes)]
+    m, n = np.abs(esf[..., 4]).max(axis=1), np.maximum(-esf[..., 0], 0.0).max(axis=1)
+    assert x._pedido(c, c.pontos[0][0]).forca[:len(n)] == pytest.approx(0.02 * m / (2 / 3 * 0.0762) + 0.01 * n, rel=1e-3)

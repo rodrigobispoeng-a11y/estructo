@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -26,12 +27,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from estructo import execucao_global as eg
 from estructo.aco import conjuntos_soldados as cs
+from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import pecas_e_conjuntos as pc
+from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.modelo import comandos as cm
 from estructo.modelo import pecas_soldadas as ps
-from estructo.unidades import formatar_numero
+from estructo.unidades import formatar_grandeza, formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.janelas import em_segundo_plano
+from estructo_ui.janelas.marcas_metalicas import AbaDasMarcas
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
@@ -156,18 +162,33 @@ class JanelaSoldar(QDialog):
 
 
 COLUNAS = ("Marca", "Peça", "Perfil ou chapa", "Classe", "Quant.", "kg/un.", "kg", "No modelo")
-COLUNAS_DAS_SOLDAS = ("Solda", "Peça principal", "Soldadas nela", "União", "Descrição")
+COLUNAS_DAS_SOLDAS = ("Solda", "Peça principal", "Soldadas nela", "União", "Descrição", "Resistência")
+COLUNAS_DA_CONTA = ("Peça soldada", "Verificação", "Item da NBR 8800", "Solicitação", "Resistência", "Aproveitamento")
+
+
+def _situacao(v: sm.SoldaVerificada) -> str:
+    return v.situacao if v.aproveitamento is None else f"{v.situacao} ({formatar_numero(100 * v.aproveitamento, 0)} %)"
+
+
+def _medida(valor: float, unidade: str) -> str:
+    """O cordão e a força na unidade da tela; as medidas em mm."""
+    if unidade in ("kN/m", "kN"):
+        return formatar_grandeza(valor, "forca_por_comprimento" if unidade == "kN/m" else "forca", 1, True)
+    return f"{formatar_numero(valor, 0 if unidade == 'mm' else 2)} {unidade}"
 
 
 class JanelaPecasEConjuntos(QDialog):
     pecasEscolhidas = Signal(object)                 # ids do modelo da linha clicada
 
-    def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None) -> None:
+    def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None, selecao=(), marcas: bool = False) -> None:
+        """`selecao`: as peças escolhidas no modelo. `marcas`: abre na aba das marcas."""
         super().__init__(pai)
         self.setObjectName("janelaPecasEConjuntos")
         self.setWindowTitle(f"Peças e conjuntos: {edificio.nome}")
         self.resize(1040, 640)
         self.projeto, self.edificio, self.executor = projeto, edificio, executor
+        self.versao: Callable = lambda: None         # quem abre a janela troca pela marca do modelo, que muda a cada alteração
+        self._lida = None
         coluna = QVBoxLayout(self)
         coluna.setSpacing(8)
         self.abas = QTabWidget()
@@ -182,8 +203,20 @@ class JanelaPecasEConjuntos(QDialog):
         self.tabela.itemSelectionChanged.connect(self._da_solda)
         soldas = QWidget()
         das_soldas = QVBoxLayout(soldas)
-        das_soldas.addWidget(self.tabela)
+        das_soldas.addWidget(self.tabela, 3)
+        self.conta = QTableWidget(0, len(COLUNAS_DA_CONTA), alternatingRowColors=True)
+        self.conta.setHorizontalHeaderLabels(COLUNAS_DA_CONTA)
+        self.conta.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.conta.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.conta.verticalHeader().hide()
+        das_soldas.addWidget(self.conta, 2)
+        self.nota = QLabel(wordWrap=True)
+        pintar(self.nota, lambda: f"color:{CORES.texto_secundario};")
+        das_soldas.addWidget(self.nota)
         linha = QHBoxLayout()
+        self.botao_verificar = QPushButton("Verificar resistência", toolTip="Verifica todas as soldas com os esforços do pórtico (NBR 8800, 6.2.5)")
+        self.botao_verificar.clicked.connect(lambda *_: self.verificar())
+        linha.addWidget(self.botao_verificar)
         self.botao_separar = QPushButton("Separar", enabled=False, toolTip="Desfaz as soldas escolhidas; as peças ficam no lugar")
         self.botao_separar.clicked.connect(lambda *_: self.separar())
         linha.addWidget(self.botao_separar)
@@ -191,6 +224,8 @@ class JanelaPecasEConjuntos(QDialog):
         das_soldas.addLayout(linha)
         self.abas.addTab(self.arvore, "Peças")
         self.abas.addTab(soldas, "Soldas")
+        self.marcas = AbaDasMarcas(self)
+        self.abas.addTab(self.marcas, "Marcas")
         coluna.addWidget(self.abas, 1)
         self.total, self.avisos = QLabel(), QLabel(wordWrap=True)
         self.total.setStyleSheet("font-weight:600;")
@@ -206,10 +241,29 @@ class JanelaPecasEConjuntos(QDialog):
         rodape.addStretch(1)
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
+        self.verificadas: list[sm.SoldaVerificada] | None = None
         self.recarregar()
+        self.marcas.escolher(selecao)
+        self.abas.currentChanged.connect(self._mudou_aba)
+        if marcas:
+            self.abas.setCurrentWidget(self.marcas)
+
+    def changeEvent(self, evento) -> None:
+        """De volta a esta janela, a lista é a do modelo de agora."""
+        super().changeEvent(evento)
+        if evento.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.versao() != self._lida:
+            self.verificadas = None                               # a conta era do modelo de antes
+            self.recarregar()
+
+    def acompanhar(self, versao: Callable) -> None:
+        self.versao, self._lida = versao, versao()
 
     def recarregar(self) -> None:
-        q = self.quadro = pc.quadro(self.edificio, self.projeto.criterios)
+        self._lida = self.versao()
+        f = fb.fabricacao(self.edificio, self.projeto.criterios)
+        q = self.quadro = pc.quadro(self.edificio, self.projeto.criterios, f)
+        self.marcas.preencher(f)
+        self.abas.setTabText(2, "Marcas" + (f" ({self.marcas.pendentes} a rever)" if self.marcas.pendentes else ""))
         abertos = {self.arvore.topLevelItem(k).text(0).split(" (")[0]: self.arvore.topLevelItem(k).isExpanded() for k in range(self.arvore.topLevelItemCount())}
         self.arvore.clear()
         for grupo, itens in q.grupos.items():
@@ -236,16 +290,92 @@ class JanelaPecasEConjuntos(QDialog):
         linhas = pc.soldas(self.edificio)
         self.tabela.setRowCount(len(linhas))
         for r, s in enumerate(linhas):
-            for c, texto in enumerate((s.nome, s.principal, s.secundarias, s.uniao, s.descricao)):
+            for c, texto in enumerate((s.nome, s.principal, s.secundarias, s.uniao, s.descricao, "")):
                 item = QTableWidgetItem(texto)
                 item.setData(PAPEL, s)
                 self.tabela.setItem(r, c, item)
+        self.botao_verificar.setEnabled(bool(linhas))
+        self._mostrar_resistencias()
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tabela.horizontalHeader().setStretchLastSection(True)
         self.abas.setTabText(1, f"Soldas ({len(linhas)})")
         self.total.setText(f"Peso total: {formatar_numero(q.peso, 1)} kg")
-        self.avisos.setText("\n".join(a[:1].upper() + a[1:] for a in q.avisos))
-        self.avisos.setVisible(bool(q.avisos))
+        self._mostrar_avisos()
+
+    # -- a resistência das soldas (MET.25b)
+    def _mudou_aba(self, k: int) -> None:
+        """Com o pórtico na memória a conta é curta: a aba já abre verificada."""
+        if k == 1 and self.verificadas is None and self.edificio.soldas_metalicas and (portico := eg.portico_da_sessao(self.projeto, self.edificio)) is not None:
+            self.verificar(portico)
+
+    def verificar(self, portico=None) -> bool:
+        def contar():
+            return sm.verificar(self.projeto, self.edificio, portico or eg.portico_para_consulta(self.projeto, self.edificio, "soldas"))
+        try:
+            self.verificadas = em_segundo_plano.executar(contar, "Verificando as soldas com os esforços do pórtico…", self, titulo="Resistência das soldas")
+        except Exception as erro:  # noqa: BLE001 (o pórtico pode não ter solução: a janela diz por quê e segue com os cordões medidos)
+            self.verificadas = sm.verificar(self.projeto, self.edificio)
+            self._mostrar_resistencias()
+            self.nota.setText(f"Sem os esforços do pórtico: {erro}")
+            return False
+        self._mostrar_resistencias()
+        return True
+
+    def _mostrar_avisos(self) -> None:
+        """Com as soldas verificadas, o aviso que manda verificá-las sai."""
+        avisos = [a for a in self.quadro.avisos if self.verificadas is None or a != cs.AVISO_DAS_SOLDAS]
+        self.avisos.setText("\n".join(a[:1].upper() + a[1:] for a in avisos))
+        self.avisos.setVisible(bool(avisos))
+
+    def _mostrar_resistencias(self) -> None:
+        self._mostrar_avisos()
+        por: dict[str, list] = {}
+        for v in self.verificadas or ():
+            por.setdefault(v.solda_id, []).append(v)
+        cores = {sm.NAO_ATENDE: CORES.vermelho, sm.ATENDE: CORES.verde_ok, sm.SEM_CONTA: CORES.ambar}
+        for r in range(self.tabela.rowCount()):
+            item = self.tabela.item(r, len(COLUNAS_DAS_SOLDAS) - 1)
+            v = sm.pior(por.get(item.data(PAPEL).id, []))
+            item.setText(_situacao(v) if v else "")
+            item.setToolTip(v.motivo if v else "")
+            if v and v.situacao in cores:
+                item.setForeground(QColor(cores[v.situacao]))
+        self._mostrar_conta()
+
+    def _mostrar_conta(self) -> None:
+        """As contas das soldas escolhidas; sem escolha, o resumo de todas."""
+        ids = {s.id for s in self._escolhidas()}
+        vistas = [v for v in self.verificadas or () if v.solda_id in ids]
+        nomes = {i: o.nome for i, (_t, o) in ps.pecas(self.edificio).items()} if vistas else {}
+        linhas = []
+        for v in vistas:
+            peca = nomes.get(v.pecas[1], "")
+            if not v.conferencias or v.aproveitamento is None:
+                linhas.append((peca, f"{v.situacao}: {v.motivo}" if v.motivo else v.situacao, "", "", "", ""))
+            linhas += [(peca, c.titulo, c.item, _medida(c.sd, c.unidade), _medida(c.rd, c.unidade),
+                        ("Atende" if c.ok else "Não atende") if c.disposicao else f"{formatar_numero(100 * c.aproveitamento, 0)} %") for c in v.conferencias]
+        self.conta.setRowCount(len(linhas))
+        for r, textos in enumerate(linhas):
+            for c, texto in enumerate(textos):
+                item = QTableWidgetItem(texto)
+                if c > 2:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.conta.setItem(r, c, item)
+        self.conta.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.conta.horizontalHeader().setStretchLastSection(True)
+        self.conta.setVisible(bool(linhas))
+        if self.verificadas is None:
+            self.nota.setText("" if not self.edificio.soldas_metalicas else "Resistência ainda não verificada.")
+        elif not vistas:
+            self.nota.setText(sm.resumo(self.verificadas) + ". Escolha uma solda para ver a conta.")
+        else:
+            textos: dict[str, list[str]] = {}                # as peças da mesma solda com a mesma nota saem juntas
+            for v in vistas:
+                partes = [f"filete de {formatar_numero(v.perna, 0)} mm em {formatar_numero(v.comprimento, 0)} mm de cordão" if v.perna and v.comprimento else "",
+                          v.caso, *v.avisos]
+                if texto := "; ".join(x for x in partes if x):
+                    textos.setdefault(texto, []).append(nomes.get(v.pecas[1], ""))
+            self.nota.setText("\n".join(f"{', '.join(quem)}: {texto}." for texto, quem in textos.items()))
 
     @staticmethod
     def _no(i: pc.Item) -> QTreeWidgetItem:
@@ -273,10 +403,13 @@ class JanelaPecasEConjuntos(QDialog):
         self.botao_separar.setEnabled(bool(soldas))
         if soldas:
             self.pecasEscolhidas.emit(tuple(dict.fromkeys(i for s in soldas for i in s.ids)))
+        self._mostrar_conta()
 
     def separar(self) -> bool:
         soldas = self._escolhidas()
         if not soldas or not self.executor(ps.separar(self.edificio, [s.id for s in soldas])):
             return False
+        self.verificadas = None                      # o caminho das forças mudou
         self.recarregar()
+        self._mudou_aba(self.abas.currentIndex())
         return True

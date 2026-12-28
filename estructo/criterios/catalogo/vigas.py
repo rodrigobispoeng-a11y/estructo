@@ -423,9 +423,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     DefinicaoCriterio("vigas_desnivel_laje_estribo",
                       "Vigas: na viga de desnível entre duas lajes, somar a um ramo do estribo a armadura do negativo "
-                      "da laje (procedimento França)",
-                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
-                      "procedimento França 9504 (D-1167)", ("escritório", "edifício"),
+                      "da laje (procedimento França; desligado, como o TQS)",
+                      "Vigas: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "procedimento França 9504 (D-1167); o TQS não soma: desligado por padrão desde a D-3376", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("vigas_desnivel_laje_minima",
                       "Vigas: viga de desnível: a armadura do negativo da laje no ramo respeita a mínima de flexão da "

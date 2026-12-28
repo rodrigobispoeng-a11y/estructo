@@ -13,7 +13,7 @@ sys.path.insert(0, RAIZ)
 CABECALHO = '''"""Tabela gerada por `tools/gerar_criticos_dobrados.py`: não editar à mão.
 
 Flambagem elástica local e distorcional dos perfis dobrados do catálogo (`faixas_finitas.criticos`), que só depende da geometria: cada
-seção leva ~0,5 s para calcular. Chave: forma e h, b, t, enrijecedor e raio interno em mm. Valor: nos casos N, x+, x-, y+ e y-, o fator,
+seção leva ~0,5 s para calcular. O caixão é o de solda intermitente. Chave: forma e h, b, t, enrijecedor e raio interno em mm. Valor: nos casos N, x+, x-, y+ e y-, o fator,
 a meia-onda (mm) e a origem do modo local e do distorcional; «-» onde o modo não existe. `tests/test_lista_de_perfis_met21g.py` confere."""
 TABELA = {
 '''
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     from concurrent.futures import ProcessPoolExecutor
 
     from estructo.modelo import perfis_metalicos as pf
-    nomes = [p.nome for p in pf.catalogo().values() if p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)]
+    nomes = [p.nome for p in pf.catalogo().values() if p.familia in pf.DOBRADOS]
     with ProcessPoolExecutor() as ex:
         linhas = list(dict.fromkeys(ex.map(linha, nomes, chunksize=4)))
     with open(os.path.join(RAIZ, "estructo", "aco", "criticos_catalogo.py"), "w", encoding="utf-8", newline="\n") as f:

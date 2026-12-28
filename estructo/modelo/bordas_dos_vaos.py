@@ -49,7 +49,7 @@ class DeLado:
 
 
 def tem(v: dict) -> bool:
-    return any(v.get(k, cj.LIVRE) != cj.LIVRE for k in cj.BORDAS)
+    return any(v.get(k, cj.NADA_NA_BORDA) != cj.NADA_NA_BORDA for k in cj.BORDAS)
 
 
 def onde_cai(pontos, eixo_t, eixo_s) -> dict[str, str]:
@@ -141,7 +141,7 @@ def tracos(cantos, v: dict, fora: float = 0.12) -> list[tuple]:
     a, b, c, d = ([float(q) for q in p] for p in cantos)
     saida = []
     for chave, p, q, oposto in (("borda_baixo", a, b, d), ("borda_cima", d, c, a), ("borda_esquerda", a, d, b), ("borda_direita", b, c, a)):
-        if v.get(chave, cj.LIVRE) != cj.LIVRE:
+        if v.get(chave, cj.NADA_NA_BORDA) != cj.NADA_NA_BORDA:
             w = [x - y for x, y in zip(p, oposto)]
             n = math.sqrt(sum(x * x for x in w)) or 1.0
             saida.append(tuple(tuple(x + fora * k / n for x, k in zip(r, w)) for r in (p, q)))

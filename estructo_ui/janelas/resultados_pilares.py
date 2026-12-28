@@ -67,7 +67,7 @@ class JanelaResultadosPilares(QDialog):
             self.avisos.addItem(nas_unidades_da_tela(a))
         for p in proc.ordenados():
             for a in p.avisos:
-                self.avisos.addItem(f"{p.nome}: {a}")
+                self.avisos.addItem(nas_unidades_da_tela(f"{p.nome}: {a}"))
         col.addWidget(self.avisos)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)

@@ -155,7 +155,7 @@ class DiagramasViga:
                 if combinacoes is not None and c.combinacao not in combinacoes:
                     continue
                 # VI.10b7 (C1b): a soma dos saltos dentro do apoio (pórtico com a transversal pela face do pilar)
-                r = reacao_dentro_do_apoio(c.s, c.valores, a.s0, a.s1, cargas=c.cargas)
+                r = reacao_dentro_do_apoio(c.s, c.valores, a.s0, a.s1, cargas=c.cargas, no_eixo=a.tipo.lower() == "viga")
                 if r is None:
                     dir_ = c.valor(a.centro + eps) if a.centro + eps <= self.comprimento else 0.0
                     esq = c.valor(a.centro - eps) if a.centro - eps >= 0.0 else 0.0

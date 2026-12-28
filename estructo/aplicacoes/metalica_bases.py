@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_vistas as mv
-from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
     ESCALAS_DE_PLANTA,
     LIGACOES,
@@ -54,6 +54,8 @@ class Base:
     porcas: list = field(default_factory=list)            # [(x, y, z0, z1, meia largura)]
     grouts: list = field(default_factory=list)            # [(contorno de baixo, de cima, z0, z1)]
     chumbadores: list = field(default_factory=list)       # [(pontos (n, 3) nos eixos da base, d, nome)]
+    ancoras: list = field(default_factory=list)           # [(contorno, z de baixo, z de cima)]: a porca e a placa no fundo do chumbador reto
+    do_modelo: mc.DaBase | None = None                    # os aços, o tipo do chumbador e a solda; None: a base típica dos critérios
     numero: int = 0
 
     def planta(self, q) -> tuple[float, float]:
@@ -74,8 +76,8 @@ class Base:
 
 def _iguais(a: Base, b: Base) -> int | None:
     """0 ou 1 (meia volta) se são a mesma base."""
-    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares)] or abs(a.altura - b.altura) > IGUAL or \
-            sorted(p.perfil for p in a.pilares) != sorted(p.perfil for p in b.pilares):
+    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares, a.ancoras)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares, b.ancoras)] or abs(a.altura - b.altura) > IGUAL or \
+            a.do_modelo != b.do_modelo or sorted(p.perfil for p in a.pilares) != sorted(p.perfil for p in b.pilares):
         return None
     for giro in (0, 1):
         s = -1.0 if giro else 1.0
@@ -106,7 +108,7 @@ def _contorno(c: vs.Corpo, cima: bool = True) -> list:
 
 def _sem_alinhados(f) -> list:
     n = len(f)
-    fica = [k for k in range(n) if abs(np.cross(f[k] - f[k - 1], f[(k + 1) % n] - f[k])[2]) > 1.0]
+    fica = [k for k in range(n) if abs(vs.cruz(f[k] - f[k - 1], f[(k + 1) % n] - f[k])[2]) > 1.0]
     return [f[k] for k in fica]
 
 
@@ -115,6 +117,7 @@ def bases(cena: mc.Cena) -> list[Base]:
     from shapely.geometry import Point, Polygon
     saida: list[Base] = []
     pes = [(p, p.ponto(p.s0)) for p in cena.pilares]
+    meios = {g: np.array([(c.caixa[0] + c.caixa[1]) / 2 for c in getattr(cena, g)]).reshape(-1, 3) for g in ("arruelas", "porcas", "grouts")}
     for b in cena.blocos:
         pts = _contorno(b)
         poli, topo = Polygon(pts), float(b.caixa[1][2])
@@ -134,22 +137,27 @@ def bases(cena: mc.Cena) -> list[Base]:
             x = -x
         o = Base([i[0] for i in em_cima], np.array([q[0], q[1], topo]), x, y, [], topo, topo - float(b.caixa[0][2]), b.dados == "nominal")
         o.bloco = [o.planta(v) for v in pts]
+        o.do_modelo = cena.bases_do_modelo.get(p.elemento_id)
         lo, hi = b.caixa[0] - 5, b.caixa[1] + 5
         for i in em_cima:
             chapas = [c for c in i[0].corpos if c.tipo == pd.CHAPA and c.caixa[0][2] < topo + 150 and c.caixa[1][2] - c.caixa[0][2] < 80]
             for c in sorted(chapas, key=lambda c: c.caixa[0][2])[:1]:
                 o.chapas.append(([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo))
 
-        def dentro(c, lo=lo, hi=hi, topo=topo):
-            m = (c.caixa[0] + c.caixa[1]) / 2
-            return (m[:2] > lo[:2]).all() and (m[:2] < hi[:2]).all() and topo - 200 < m[2] < topo + 400
-        o.arruelas = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo, getattr(c.dados, "marca", "")) for c in cena.arruelas if dentro(c)]
+        def dentro(grupo: str, lo=lo, hi=hi, topo=topo) -> list:
+            m = meios[grupo]
+            dela = (m[:, :2] > lo[:2]).all(1) & (m[:, :2] < hi[:2]).all(1) & (topo - 200 < m[:, 2]) & (m[:, 2] < topo + 400)
+            return [getattr(cena, grupo)[k] for k in np.flatnonzero(dela) if any(np.ptp(q[:, 2]) < 0.5 for q in getattr(cena, grupo)[k].faces)]
+        o.arruelas = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo, getattr(c.dados, "marca", "")) for c in dentro("arruelas")]
         o.porcas = [(*o.planta((c.caixa[0] + c.caixa[1]) / 2), c.caixa[0][2] - topo, c.caixa[1][2] - topo, float(min(c.caixa[1][:2] - c.caixa[0][:2])) / 2)
-                    for c in cena.porcas if dentro(c)]
+                    for c in dentro("porcas")]
         o.grouts = [([o.planta(v) for v in _contorno(c, False)], [o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo)
-                    for c in cena.grouts if dentro(c)]
+                    for c in dentro("grouts")]
         o.chumbadores = [(np.array([o.local(v) for v in c.eixo]), c.d, c.nome) for c in cena.chumbadores
                          if (c.eixo[0][:2] > lo[:2]).all() and (c.eixo[0][:2] < hi[:2]).all() and abs(c.eixo[0][2] - topo) < 600]
+        o.ancoras = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo) for c in cena.ancoras
+                     if (c.caixa[0][:2] > lo[:2]).all() and (c.caixa[1][:2] < hi[:2]).all() and abs(c.caixa[1][2] - topo) < 3000 and
+                     any(np.ptp(q[:, 2]) < 0.5 for q in c.faces)]
         saida.append(o)
     # as formas, da base com mais chumbadores para a com menos
     formas: list[list[Base]] = []
@@ -177,6 +185,7 @@ def _virar(o: Base) -> None:
     o.chapas = [(v(c), a, b) for c, a, b in o.chapas]
     o.arruelas = [(v(c), a, b, m) for c, a, b, m in o.arruelas]
     o.grouts = [(v(c), v(d), a, b) for c, d, a, b in o.grouts]
+    o.ancoras = [(v(c), a, b) for c, a, b in o.ancoras]
     o.porcas = [(-x, -y, a, b, m) for x, y, a, b, m in o.porcas]
     o.chumbadores = [(p * (-1.0, -1.0, 1.0), d, n) for p, d, n in o.chumbadores]
 
@@ -196,6 +205,12 @@ def _no_edificio(o: Base, c) -> list:
 
 
 # --- a planta -------------------------------------------------------------------------------------------------------------
+def _marca_da_arruela(o, b: Base) -> list[tuple[str, int]]:
+    """A marca na lista de chapas da arruela da base típica, pelo tamanho dela; a do modelo já vem marcada."""
+    lados = {round(max(q[0] for q in c) - min(q[0] for q in c)) for c, _a, _b, _m in b.arruelas}
+    return [(m, 1) for c, m in o.f.chapas.items() if m.startswith(fb.ARRUELA) and round(c.largura) in lados][:1]
+
+
 def _planta_da_base(f: _Folha, o: Base, simples: bool = False) -> None:
     """O bloco, o grout, a chapa, o pilar, as arruelas e os ganchos, nos eixos de `f.em`/`f.p` (mm da base)."""
     fora = [g[0] for g in o.grouts] or [c for c, _a, _b in o.chapas]
@@ -426,27 +441,28 @@ def _trechos(valores, es) -> list:
 
 
 # --- os detalhes ------------------------------------------------------------------------------------------------------------
-def detalhes(o, cena: mc.Cena, lista: list[Base]) -> list:
+def detalhes(o, cena: mc.Cena, lista: list[Base], verificada=None) -> list:
+    """`verificada`: {«Base 01»: a linha embaixo do título, da ligação dimensionada} (MET.22c)."""
     por: dict[int, list[Base]] = {}
     for b in lista:
         por.setdefault(b.numero, []).append(b)
-    return [_detalhe(o, cena, n, bs, 200 + n) for n, bs in sorted(por.items())]
+    return [_detalhe(o, cena, n, bs, 200 + n, (verificada or {}).get(f"Base {n:02d}", "")) for n, bs in sorted(por.items())]
 
 
 def nome_do_desenho(numero: int) -> str:
     return f"Base {numero:02d}"
 
 
-def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
+def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int, sob: str = ""):
     nome = nome_do_desenho(numero)
     f = _Folha(o.escala(nome, o.escala_tipica("base")))
     f.em(0.0, 0.0)
-    desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)")
+    desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)", sob=sob)
     marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
     return _documento(f, nome, LIGACOES, ordem, pecas=sorted(marcas))
 
 
-def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "") -> None:
+def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "", sob: str = "") -> None:
     """A planta da base com as cotas e, ao lado, a vista com os chumbadores."""
     _planta_da_base(f, b)
     xs, ys = zip(*b.bloco)
@@ -468,7 +484,7 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     m = 1000.0
 
     def corrente(valores, onde, em_pe=False, pe=None):
-        mv.corrente(f, [round(v / m, 5) for v in valores], onde, em_pe, {round(v / m, 5): pe / m for v in valores} if pe is not None else None)
+        mv.corrente(f, [round(v / m, 5) for v in valores], onde, em_pe, {round(v / m, 5): pe / m for v in valores} if pe is not None else None, por_fora=True)
     cima, esq = y1 / m, x0 / m
     passo = 7.5 * f.mm
     livre = b.nominal
@@ -482,35 +498,45 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     corrente(_unicos([*borda_x, *hx] if not livre else [chapa_x[0], *hx, chapa_x[-1]], 2.0), cima + 2 * passo)
     corrente(borda_x or [chapa_x[0], chapa_x[-1]], cima + 3 * passo)
     for v in hx:
-        f.prim(N_COTA, "Linha", [f.p((v, _mais_alto(b, v, 0))), f.p((v, (cima + 2 * passo) * m))])
+        f.chamada_da_cota(f.p((v, _mais_alto(b, v, 0))), f.p((v, (cima + 2 * passo) * m)))
     for v in borda_x:
-        f.prim(N_COTA, "Linha", [f.p((v, y1 + 1.0 * f.mm * m)), f.p((v, (cima + 3 * passo) * m))])
+        f.chamada_da_cota(f.p((v, y1)), f.p((v, (cima + 3 * passo) * m)))
     corrente(_unicos([*hy, *centros], 2.0), esq - passo, True)
     corrente(_unicos([*borda_y, *hy] if not livre else [chapa_y[0], *hy, chapa_y[-1]], 2.0), esq - 2 * passo, True)
     corrente(borda_y or [chapa_y[0], chapa_y[-1]], esq - 3 * passo, True)
     for v in hy:
-        f.prim(N_COTA, "Linha", [f.p((_mais_alto(b, v, 1), v)), f.p(((esq - 2 * passo) * m, v))])
+        f.chamada_da_cota(f.p((_mais_alto(b, v, 1), v)), f.p(((esq - 2 * passo) * m, v)))
     for v in borda_y:
-        f.prim(N_COTA, "Linha", [f.p((x0 - 1.0 * f.mm * m, v)), f.p(((esq - 3 * passo) * m, v))])
+        f.chamada_da_cota(f.p((x0, v)), f.p(((esq - 3 * passo) * m, v)))
     if not livre:                                           # do eixo do pilar às bordas do bloco
-        corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0 - 1.0 * f.mm * m)
-        corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1 + 1.0 * f.mm * m)
+        corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0)
+        corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1)
     # a chapa e o grout
     letra = _letra_da_vista(numero)
     if com_vista:
         mv.marca_de_vista(f, (x1 / m + 2.3 * passo, (y0 + 0.35 * (y1 - y0)) / m), (-1.0, 0.0), letra)
     p = b.pilares[0]
-    perna = o.r_solda(p, b)
+    d = b.do_modelo
+    solda = (d.perna or o.r_solda(p, b), d.de_obra, d.contorno, d.solda) if d else (o.r_solda(p, b), True, True)
     mesa = min(((v[0], v[1]) for v in _secao(b, p)), key=lambda v: (v[1], v[0]))
     mesa = (mesa[0] * 0.6, mesa[1])
     alvo = f.p(mesa)
-    _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), perna)
+    _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), *solda)
     baixo = y0 / m - 3.0 * passo
     if not titulo:
         return
-    mv.titulo(f, titulo, (x0 / m - 0.2 * passo, baixo - 0.6 * passo))
+    mv.titulo(f, titulo, (x0 / m - 0.2 * passo, baixo - 0.6 * passo), sob="\n".join(x for x in (sob, *_materiais(b)) if x))
     if com_vista:
         _vista(f, o, b, letra, x1 / m + 2.3 * passo + 50.0 * f.mm + 3.2 * passo, y0 / m, baixo - 0.6 * passo)
+
+
+def _materiais(b: Base) -> list[str]:
+    """Os da base do modelo, que podem não ser os das notas."""
+    if b.do_modelo is None:
+        return []
+    from estructo.modelo import pecas_soldadas as ps
+    tipo = {ps.GANCHO: "EM J", ps.COM_PLACA: "RETO COM PLACA NO FUNDO", ps.PARABOLT: "PARABOLT", ps.QUIMICO: "QUÍMICO"}[b.do_modelo.chumbador]
+    return [f"CHUMBADOR {tipo}, {b.do_modelo.classe}", f"CHAPA {b.do_modelo.aco}"]
 
 
 def _letra_da_vista(numero: int) -> str:
@@ -528,23 +554,33 @@ def _mais_alto(b: Base, v: float, eixo: int) -> float:
     return (max(ps) if eixo == 0 else min(ps)) if ps else 0.0
 
 
-def _solda(f: _Folha, alvo, onde, perna: float) -> None:
-    """Solda de campo em todo o contorno, típica: a linha para a esquerda, com a cauda."""
+def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool, tipo: str = "") -> None:
+    """Típica: a linha para a esquerda, com a cauda; a bandeira na de obra e o círculo na que dá a volta. A de penetração tem o bisel, sem perna, e o tipo
+    na cauda."""
     from estructo.aplicacoes.metalica_folha import N_SOLDA, _mm
+    from estructo.modelo import pecas_soldadas as ps
+    filete = tipo in ("", ps.FILETE)
     t, (x, y) = f.t, onde
     mv.seta_cheia(f, N_SOLDA, onde, alvo)
     fim = x - 5.6 * t
     f.prim(N_SOLDA, "Linha", [(x, y), (fim, y)])
-    f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
+    if contorno:
+        f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
     a = x - 2.4 * t
-    f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.4 * t), (a + 1.3 * t, y)])
-    f.texto(N_SOLDA, _mm(perna), (a - 1.2 * t, y - 0.95 * t))
-    f.prim(N_SOLDA, "Linha", [(x, y), (x, y + 2.8 * t)])
-    f.objetos.append(mv.dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=mv.DesenhoPlanta(
-        tipo="Hachura", pontos=[(x, y + 2.8 * t), (x, y + 1.6 * t), (x - 1.8 * t, y + 2.2 * t)], padrao_hachura="Sólida")))
+    if filete:
+        f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.4 * t), (a + 1.3 * t, y)])
+        f.texto(N_SOLDA, _mm(perna), (a - 1.2 * t, y - 0.95 * t))
+    else:
+        f.prim(N_SOLDA, "Linha", [(a, y), (a, y - 1.4 * t)])
+        f.prim(N_SOLDA, "Linha", [(a, y), (a + 1.4 * t, y - 1.4 * t)])
+    if de_obra:
+        f.prim(N_SOLDA, "Linha", [(x, y), (x, y + 2.8 * t)])
+        f.objetos.append(mv.dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=mv.DesenhoPlanta(
+            tipo="Hachura", pontos=[(x, y + 2.8 * t), (x, y + 1.6 * t), (x - 1.8 * t, y + 2.2 * t)], padrao_hachura="Sólida")))
     for s in (-1.0, 1.0):
         f.prim(N_SOLDA, "Linha", [(fim, y), (fim - 1.2 * t, y + s * 1.4 * t)])
-    f.texto(N_SOLDA, "TÍP.", (fim - 1.4 * t, y), alinhar="direita")
+    for k, linha in enumerate(["TÍP."] if filete else [*tipo.upper().split(), "TÍP."]):
+        f.texto(N_SOLDA, linha, (fim - 1.4 * t, y - 1.6 * k * t), alinhar="direita")
 
 
 def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo: float) -> None:
@@ -603,6 +639,11 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         if (round(a), round(z0)) not in ja:
             ja.add((round(a), round(z0)))
             f.anel(N_CHAPA, [(a, z0), (e, z0), (e, z1), (a, z1)])
+    for c, z0, z1 in b.ancoras:
+        a, e = min(q[1] for q in c), max(q[1] for q in c)
+        if (round(a), round(z0)) not in ja:
+            ja.add((round(a), round(z0)))
+            f.anel(N_CHUMBADOR, [(a, z0), (e, z0), (e, z1), (a, z1)])
     # cotas de cima
     hy = _unicos((p[0][1] for p, _d, _n in b.chumbadores), 2.0)
     cy = [b.planta(p.ponto(p.s0))[1] for p in b.pilares]
@@ -610,17 +651,17 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
 
     def corrente(valores, onde, em_pe=False, pe=None):
         o_ = Y0 if em_pe else X0
-        mv.corrente(f, [round(o_ + v / m, 6) for v in valores], onde, em_pe, {round(o_ + v / m, 6): pe for v in valores} if pe is not None else None)
+        mv.corrente(f, [round(o_ + v / m, 6) for v in valores], onde, em_pe, {round(o_ + v / m, 6): pe for v in valores} if pe is not None else None, por_fora=True)
     alto = Y0 + corte / m
     corrente(_unicos([*hy, *(v for v in cy if min((abs(v - h) for h in hy), default=1e9) > 2)], 2.0), alto + 2.0 * passo)
     corrente(_unicos([y0, *hy, y1] if not b.nominal else hy, 2.0), alto + 3.0 * passo)
     if not b.nominal:
         corrente([y0, y1], alto + 4.0 * passo)
     for v in hy:
-        f.prim(N_COTA, "Linha", [f.p((v, ponta + 1.0 * mmp)), (f.p((v, 0))[0], alto + 3.0 * passo)])
+        f.chamada_da_cota(f.p((v, ponta)), (f.p((v, 0))[0], alto + 3.0 * passo))
     for v in () if b.nominal else (y0, y1):
-        f.prim(N_COTA, "Linha", [f.p((v, 1.0 * mmp)), (f.p((v, 0))[0], alto + 4.0 * passo)])
-        f.prim(N_COTA, "Linha", [f.p((v, -b.altura - 1.0 * mmp)), (f.p((v, 0))[0], Y0 - b.altura / m - 1.3 * passo)])
+        f.chamada_da_cota(f.p((v, 0.0)), (f.p((v, 0))[0], alto + 4.0 * passo))
+        f.chamada_da_cota(f.p((v, -b.altura)), (f.p((v, 0))[0], Y0 - b.altura / m - 1.3 * passo))
     if not b.nominal:
         corrente(_unicos([y0, *cy, y1], 2.0), Y0 - b.altura / m - 1.3 * passo)
         for v in cy:
@@ -631,23 +672,21 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
     if zg > 1:
         _de_fora(f, zg, 0.0, min(esq - 1.4 * passo, X0 + (hy[0] if hy else 0.0) / m - 60.0 * f.mm), X0 + min(q[1] for g in fora for q in g[1]) / m, f"{_mm(zg)}", "GROUT")
     if not b.nominal:
-        corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq - 1.0 * f.mm)
+        corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq)
     # à direita: rosca, embutimento, total e o que falta até o fundo
     dire = max(X0 + y1 / m, X0 + (hy[-1] if hy else 0.0) / m + 50.0 * f.mm)
-    fundo = min((p[:, 2].min() - d / 2 for p, d, _n in b.chumbadores), default=0.0)
+    fundo = _fundo(b)
     if b.chumbadores:
         corrente([fundo, 0.0, ponta], dire + 1.4 * passo, True)
-        for z, w in ((ponta, "ROSCA"), (0.0, "EMBUTIMENTO")):
+        for z, w in ((ponta, "ROSCA"), (0.0, "EMBUT.")):              # abreviado sempre: por extenso encosta no número nas escalas menores
             c = (z + (0.0 if w == "ROSCA" else fundo)) / 2
-            if w != "ROSCA" and _largura(w, sd.TEXTO_MM) * f.mm > -fundo / m - 1.0 * f.mm:
-                w = "EMBUT."
             f.texto(N_COTA, w, (dire + 1.4 * passo + 1.8 * f.mm, Y0 + c / m), angulo=math.pi / 2)
         corrente([-b.altura, fundo, ponta] if not b.nominal else [fundo, ponta], dire + 2.5 * passo, True)
         ultimo = max(b.chumbadores, key=lambda c: c[0][0][1])
-        f.prim(N_COTA, "Linha", [f.p((ultimo[0][0][1] + ultimo[1], ponta)), (dire + 2.5 * passo, Y0 + ponta / m)])
-        f.prim(N_COTA, "Linha", [f.p((ultimo[0][0][1] + ultimo[1], fundo)), (dire + 2.5 * passo, Y0 + fundo / m)])
+        f.chamada_da_cota(f.p((ultimo[0][0][1] + ultimo[1], ponta)), (dire + 2.5 * passo, Y0 + ponta / m))
+        f.chamada_da_cota(f.p((ultimo[0][0][1] + ultimo[1], fundo)), (dire + 2.5 * passo, Y0 + fundo / m))
         if not b.nominal:
-            f.prim(N_COTA, "Linha", [(dire + 1.0 * f.mm, Y0 - b.altura / m), (dire + 2.5 * passo, Y0 - b.altura / m)])
+            f.chamada_da_cota((X0 + y1 / m, Y0 - b.altura / m), (dire + 2.5 * passo, Y0 - b.altura / m))
     nomes = {round(p.cota, 2): p.nome.upper() for p in o.edificio.pavimentos}
     nome = nomes.get(round(b.topo / 1000, 2), "TOPO DO BLOCO")
     mv.nivel_el(f, (dire + 3.4 * passo, Y0), b.topo, nome)
@@ -656,6 +695,7 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         nome_d = b.chumbadores[0][2]
         n_porcas = len({round(z0) for px, py, z0, z1, _w in b.porcas if abs(py - hy[0]) < 5 and z1 - z0 > 8})
         textos = (["PORCA+CONTRAPORCA", f"+ARRUELA ø{nome_d}"] if n_porcas > 1 else [f"PORCA+ARRUELA ø{nome_d}"]) + ([f"+PORCA DE NIVELAMENTO ø{nome_d}"] if n_porcas > 2 else [])
+        textos += ["+PLACA E PORCA NO FUNDO"] if b.ancoras else []
         alvo_y = alto + 0.75 * passo
         toco = f.p((hy[0], 0))[0]
         fim = f.p((hy[-1], 0))[0]
@@ -665,14 +705,20 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
             mv.seta_cheia(f, N_MARCA, (q - 2.0 * f.mm, alvo_y), (q, alvo_y))
         for k, w in enumerate(textos):
             f.texto(N_MARCA, w, (toco - 7.0 * f.mm, alvo_y + ((len(textos) - 1) / 2 - k) * 1.65 * f.t), alinhar="direita")
-        ar = Counter(a[3] for a in b.arruelas if a[3]).most_common(1)
+        ar = Counter(a[3] for a in b.arruelas if a[3]).most_common(1) or _marca_da_arruela(o, b)
         if ar:
-            c = max(b.arruelas, key=lambda a: max(q[1] for q in a[0]))
-            q = f.p((max(v[1] for v in c[0]), c[2]))
-            mv.chamada(f, [o.cena.nome(ar[0][0]), "(TÍP.)"], q, (q[0] + 5.0 * f.mm, q[1] + 4.5 * f.mm), 1.0)
+            # à esquerda, como no projeto de exemplo: à direita passa a linha de chamada da rosca
+            c = min(b.arruelas, key=lambda a: min(q[1] for q in a[0]))
+            q = f.p((min(v[1] for v in c[0]), c[2]))
+            mv.chamada(f, [o.cena.nome(ar[0][0]), "(TÍP.)"], q, (q[0] - 5.0 * f.mm, q[1] + 4.5 * f.mm), -1.0)
     mv.chamada(f, ["VER INDICAÇÃO DO PILAR", "NA PLANTA DE LOCAÇÃO"], alvo, (alvo[0] + 6.0 * f.mm + max(0.0, f.p((hy[-1] if hy else 0, 0))[0] - alvo[0]), alto + 0.35 * passo), 1.0)
     if letra:
         mv.titulo(f, f"VISTA {letra}", (esq + 0.35 * (y1 - y0) / m, base_do_titulo))
+
+
+def _fundo(b: Base) -> float:
+    """O ponto mais baixo dos chumbadores: embaixo da volta do gancho ou na ponta da barra reta."""
+    return min((p[:, 2].min() - (d / 2 if np.ptp(p[:, :2], axis=0).max() > 0.5 else 0.0) for p, d, _n in b.chumbadores), default=0.0)
 
 
 def _curva(q) -> list:
@@ -687,7 +733,7 @@ def _de_fora(f: _Folha, a: float, b: float, x: float, pe: float, numero: str, no
     f.prim(N_COTA, "Linha", [(x, yb - 1.0 * f.mm), (x, alto)])
     for y in (ya, yb):
         f.prim(N_COTA, "Linha", [(x - 0.8 * f.mm, y - 0.8 * f.mm), (x + 0.8 * f.mm, y + 0.8 * f.mm)])
-    f.prim(N_COTA, "Linha", [(x - 1.2 * f.mm, ya), (pe - 1.0 * f.mm, ya)])
+    f.chamada_da_cota((pe, ya), (x - 1.2 * f.mm, ya))
     f.texto(N_COTA, numero, (x - 1.5 * f.mm, ya + 9.0 * f.mm), angulo=math.pi / 2)
     f.texto(N_COTA, nome, (x + 1.8 * f.mm, ya + 9.0 * f.mm), angulo=math.pi / 2)
 

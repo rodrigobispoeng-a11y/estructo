@@ -14,6 +14,7 @@ from estructo.modelo import vigas_mistas as mistas
 from estructo.unidades import formatar_numero as num
 from estructo_ui.janelas.esquema_3d import cota
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 AREAS = ("Área", "Fôrma", "Laje", "Maior vão", "Escoras por vão", "Concretagem", "Em serviço", "Situação")
 ITENS = ("Fase", "Verificação", "Solicitante", "Limite", "Aproveitamento", "Item")
@@ -262,7 +263,7 @@ class JanelaLajeMista(QDialog):
         meio.addLayout(direita, 1)
         coluna.addLayout(meio, 1)
         self.aviso = QLabel(wordWrap=True)
-        self.aviso.setStyleSheet(f"color: {CORES.vermelho}")
+        pintar(self.aviso, lambda: f"color: {CORES.vermelho}")
         self.botao_fabrica = QPushButton("Voltar ao de fábrica", autoDefault=False)
         self.botao_fabrica.clicked.connect(lambda: self._guardar(None))
         self.botao_gravar = QPushButton("Aplicar", default=True)

@@ -71,23 +71,30 @@ def rotulo_na_unidade(rotulo: str, grandeza: str | None) -> str:
 
 _UNIDADES_INTERNAS = (("kN·m", "momento"), ("kN/m²", "pressao"), ("kN/m³", "peso_especifico"),
                       ("kN/m", "forca_por_comprimento"), ("kPa", "pressao"), ("kN", "forca"))
-_VALOR_COM_UNIDADE = re.compile(r"(?<![\w,.])(-?\d+(?:\.\d{3})*(?:,\d+)?)\s?(" +
+_VALOR_COM_UNIDADE = re.compile(r"(?<![\w,.])(-?\d+(?:\.\d{1,2}(?!\d)|(?:\.\d{3})*(?:,\d+)?))\s?(" +
                                 "|".join(re.escape(u) for u, _g in _UNIDADES_INTERNAS) + r")(?![\w²³·/])")
 
 
 def nas_unidades_da_tela(texto: str) -> str:
     """AB.5: aviso do núcleo de cálculo escrito em kN («Md = 400,00 kN·m maior que MRd») mostrado na unidade da tela
-    (tf·m), com as mesmas casas. Só converte número seguido de unidade interna de força, momento ou pressão."""
+    (tf·m), com as mesmas casas. Só converte número seguido de unidade interna de força, momento ou pressão. Uma ou duas casas depois de um
+    ponto são decimais («245.2 kN», como parte do núcleo escreve); três sem vírgula («1.500 kN») podem ser milhar ou decimais, e o
+    texto fica como veio (antes a janela parava com erro)."""
     from estructo import unidades as un
     grandezas = dict(_UNIDADES_INTERNAS)
 
     def trocar(m: re.Match) -> str:
         numero, unidade = m.group(1), m.group(2)
+        if re.fullmatch(r"-?\d+\.\d{1,2}", numero):
+            numero = numero.replace(".", ",")
         g = grandezas[unidade]
         tela = un.unidade_de_apresentacao(g)
         if tela == unidade:
             return m.group(0)
         casas = max(len(numero.split(",")[1]) if "," in numero else 0, un.casas_de_apresentacao(g, 2))
-        valor = un.de_interna(un.ler_numero(numero), g, tela)
+        try:
+            valor = un.de_interna(un.ler_numero(numero), g, tela)
+        except ValueError:                             # «1.500»: 1,5 ou 1500?
+            return m.group(0)
         return f"{un.formatar_numero(valor, casas)} {tela}"
     return _VALOR_COM_UNIDADE.sub(trocar, texto)

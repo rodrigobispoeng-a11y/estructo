@@ -108,3 +108,13 @@ def test_o_cortante_da_viga_salta_a_carga_do_pilar_no_portico():
             for no, fz in ((b.no_i, r.esforcos[b.id][2]), (b.no_j, r.esforcos[b.id][8])):
                 salto += fz if abs(nos[no].x - 0.20) < 1e-6 else 0.0
     assert abs(salto) == pytest.approx(4.2 + 2.1, rel=0.05)
+
+
+def test_na_ida_ao_tqs_ele_nasce_em_viga():
+    """D-3791: o PC em cima da V1 vai «Viga»; com o centro sobre o PA (13 cm) segue nascendo no pilar."""
+    from estructo.tqs import ida
+
+    def nasce(x_cm):
+        e, _pc, _tipo = _edificio(x_cm)
+        return next(p["nasce_em"] for p in ida.pacote(e)["pilares"] if p["nome"] == "PC")
+    assert nasce(20.0) == "Viga" and nasce(13.0) != "Viga"

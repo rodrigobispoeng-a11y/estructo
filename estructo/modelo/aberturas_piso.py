@@ -177,7 +177,7 @@ def _classificar(vaos: list[VaoDoPiso], com_concreto: bool, lados, donos) -> lis
         classe = SEM_REFORCO if largura <= PEQUENO + 1e-6 else REFORCO if com_concreto and largura <= MEDIO + 1e-6 and not faltam else REQUADRO
         if x.v["requadro"] == cj.SEMPRE or x.v["requadro"] == cj.PELA_LARGURA and bv.tem(x.v):                     # a parede na borda não fica sobre a laje cortada
             classe = REQUADRO
-        elif x.v["requadro"] == cj.NUNCA and classe == REQUADRO:
+        elif x.v["requadro"] == cj.SEM_REQUADRO and classe == REQUADRO:
             classe = SEM_REQUADRO
         saida.append(replace(x, classe=classe, grupo=g, juntos=tuple(y.nome for y in deles)))
     return saida

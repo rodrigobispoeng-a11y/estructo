@@ -2,9 +2,11 @@
 
 Oráculos: medidas do catálogo da Gerdau (W 310 × 38,7: 310 × 165 × 5,8 × 9,7 mm; W 200 × 35,9: 201 × 165 × 6,2 × 10,2 mm) passadas a
 cm, e fy/fu do ASTM A572 Gr. 50 (345/450 MPa)."""
+import contextlib
 import json
 import math
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -142,7 +144,7 @@ def test_posicao_do_u_tem_os_quatro_lados(ang):
     from estructo.tqs import perfis_ldf
     u = next(p for p in pf.catalogo().values() if p.familia == pf.U_LAMINADO)
     c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
-    pts = [(2 + x * c - y * s, 1 + x * s + y * c) for x, y in pf.contorno(u)]
+    pts = [(2 + x * c - y * s, 1 + x * s + y * c) for x, y in pf.contorno_vivo(u)]
     centro, achado = perfis_ldf.posicao(u.nome, pts)
     assert centro == pytest.approx((2, 1)) and achado == pytest.approx(ang)
 
@@ -255,6 +257,9 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
     perfis = aq.perfis_do_pacote(pacote(edificio()))
     chamadas = []
 
+    def completar(_planta, texto):
+        return aq.completar_ldf(texto, perfis)
+
     def rodar(programa, pasta, entrada=None, saida=None):
         chamadas.append((programa.name, pasta.name))
         if programa.name == "FXEXTME.EXE":
@@ -265,11 +270,70 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
         return 1
     for n in ("Fundação", "Cobertura", "Ruim"):
         (tmp_path / n).mkdir()
-    assert aq.formas(tmp_path, ["Fundação", "Cobertura"], perfis, tmp_path, rodar) is None
+    assert aq.formas(tmp_path, ["Fundação", "Cobertura"], completar, tmp_path, rodar) is None
     assert chamadas == [(x, n) for n in ("Fundação", "Cobertura") for x in ("FXEXTME.EXE", "FXFORMAS.EXE")]
-    assert "Material indefinido" in aq.formas(tmp_path, ["Ruim"], perfis, tmp_path, rodar)
+    assert "Material indefinido" in aq.formas(tmp_path, ["Ruim"], completar, tmp_path, rodar)
     os.utime(tmp_path / "Cobertura" / "Cobertura.LDF", (1, 1))                 # o LDF de uma rodada antiga não serve
-    assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], perfis, tmp_path, lambda *a: 1)
+    assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], completar, tmp_path, lambda *a: 1)
+
+
+def test_formas_sem_perfis_nao_mexe_no_ldf_e_junta_os_erros_de_todas_as_plantas(tmp_path):
+    """D-3850: sem perfis o LDF fica como o TQS gravou, a primeira planta com erro não segura as outras, e só a causa aparece."""
+    _, aq = _modulos()
+    saidas = {"A": b"ok", "B": "****** ERRO: Viga com ZERO nós\r\n****** ERRO: Comando nao reconhecido\r\n",
+              "C": "****** ERRO: A área deste pavimento (  1220.32m2 ) excede o limite desta versão:  1000.00m2\r\n"}
+
+    def rodar(programa, pasta, entrada=None, saida=None):
+        if programa.name == "FXEXTME.EXE":
+            (pasta / f"{pasta.name}.LDF").write_bytes(b"PROJETO 0\r\n")
+        else:
+            assert entrada.read() == b"PROJETO 0\r\n"
+            texto = saidas[pasta.name]
+            saida.write(texto if isinstance(texto, bytes) else texto.encode("cp1252"))
+        return 1
+    for n in saidas:
+        (tmp_path / n).mkdir()
+    assert aq.formas(tmp_path, ["A"], [], tmp_path, rodar) is None
+    b, c = aq.formas(tmp_path, ["B", "A", "C"], [], tmp_path, rodar).splitlines()
+    assert b.startswith("B:") and "ZERO nós" in b and "Comando" not in b
+    assert c.startswith("C:") and "excede o limite" in c
+
+
+@pytest.mark.parametrize("erro_das_formas, chamadas", [(None, ["formas", "lote"]), ("B: Viga com ZERO nós", ["formas"])])
+def test_planta_a_planta_so_segue_com_o_lote_sem_erro(monkeypatch, tmp_path, erro_das_formas, chamadas):
+    """D-3850: de cima para baixo; sem erro o lote segue com as plantas prontas, com erro ele não roda e a mensagem volta."""
+    m, aq = _modulos()
+    feitas = []
+    monkeypatch.setattr(aq, "formas", lambda pasta, plantas, perfis, prog: (
+        feitas.append("formas"), erro_das_formas)[1] if (plantas, perfis) == (["Topo", "Base"], []) else "ordem errada")
+    monkeypatch.setattr(m, "processar", lambda *a, **k: feitas.append("lote") if k == {"vigas_grelha": True, "plantas_prontas": True}
+                        else "opções erradas")
+    exec_tqs = type("X", (), {"__file__": str(tmp_path / "TQSExec.py")})
+    r = m.processar_planta_a_planta("FXEXTME parou", exec_tqs, "EST-X", tmp_path, ["Base", "Topo"], vigas_grelha=True)
+    assert r == (erro_das_formas and f"FXEXTME parou\n{erro_das_formas}")
+    assert feitas == chamadas
+
+
+def test_carga_provisoria_do_pilar_que_nasce_em_viga_e_erro(tmp_path, monkeypatch):
+    """D-3850: 4 pilares com 10.000 tf na grelha (40.022,41 tf), sem o cálculo da carga deles, é erro; com ele, ou com 431,60 tf, não."""
+    m, _ = _modulos()
+    linha = " Somatória de cargas verticais.(barras). {:>9.2f} tf      (só vigas)\r\n"
+    for nome, texto in (("Boa", linha.format(431.6)), ("Ruim", linha.format(40022.41)),
+                        ("Torre", " ***001 AVISO: Lançando carga de  12000.00 tf      do pilar P  201 na viga V  203\r\n"
+                                  + linha.format(12100.0))):
+        (tmp_path / nome).mkdir()
+        (tmp_path / nome / "GREFOR.LST").write_bytes(texto.encode("cp1252"))
+    erro = m.carga_provisoria(tmp_path)
+    assert erro.startswith("Ruim:") and "10.000 tf" in erro and "Boa" not in erro and "Torre" not in erro
+    monkeypatch.setattr(m, "_vigia", lambda _pasta: contextlib.nullcontext(SimpleNamespace(fechadas=[])))
+    tarefa = type("T", (), {"FOLDER_FRAMES": 0, "__init__": lambda self, *a, **k: None})
+    exec_tqs = SimpleNamespace(Job=lambda: SimpleNamespace(EnterTask=lambda _t: None, Execute=lambda: None), TaskFolder=tarefa,
+                               TaskGlobalProc=tarefa)
+    monkeypatch.chdir(tmp_path)
+    assert m.processar(exec_tqs, "EST-X", tmp_path, plantas_prontas=True) == erro
+    assert m.processar(exec_tqs, "EST-X", tmp_path) is None                    # no lote normal o TQS calcula a carga
+    (tmp_path / "Ruim" / "GREFOR.LST").unlink()
+    assert m.carga_provisoria(tmp_path) is None
 
 
 # --- achados da revisão -----------------------------------------------------------------------------------------------

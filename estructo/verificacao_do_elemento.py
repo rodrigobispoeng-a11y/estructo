@@ -121,6 +121,7 @@ def da_viga(vp, local: str = "", um: str = "tf·m", uf: str = "tf", caa: str = "
         folgas.append((ok, -(rf.as_adotada / area if area > 0 else 0.0)))
     motivos = [f"furo {i}: não atende" for i, f in enumerate(r.furos, 1) if not (f.ok_borda and not f.corta_barra and f.resiste)]
     motivos += [f"{s}: sem barra" for s in vp.sem_barra if s not in {x.valores[0] for x in linhas}]
+    motivos += [f"armadura de cima no apoio: {x}" for x in vp.falta_no_apoio]
     motivos += list(vp.ligacao)
     governa = min(range(len(linhas)), key=folgas.__getitem__) if linhas else 0
     return Verificacao(vp.viga_id, titulo, colunas, tuple(linhas), all(x.ok for x in linhas) and not motivos,
@@ -160,7 +161,10 @@ def dados_do_lance(edificio, pilar, la, opcoes=None):
     topo, base = por.get("topo"), por.get("base")
     topo, base = topo or base, base or topo
     maior = lambda c: max((getattr(topo, c), getattr(base, c)), key=abs)      # noqa: E731
-    return replace(ent.dados, n=max(topo.N, base.N), mx_topo=topo.Mx, my_topo=topo.My, mx_base=base.Mx, my_base=base.My,
+    dados = ent.dados
+    if topo.do_lance:                                                 # PRE.10: a combinação de uma etapa age no lance dela
+        dados = replace(dados, **dict(zip(("comprimento", "le_x", "le_y"), topo.do_lance)))
+    return replace(dados, n=max(topo.N, base.N), mx_topo=topo.Mx, my_topo=topo.My, mx_base=base.Mx, my_base=base.My,
                    vx=maior("Vx"), vy=maior("Vy"), t=maior("T")), combinacao
 
 

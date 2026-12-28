@@ -137,12 +137,15 @@ def test_o_encontro_lido_da_obra_leva_a_torcao():
         assert np.abs(_lidos(v).no_lugar(x).valores[:, 3]).max() > 1.5 * BRACO
 
 
-def test_na_viga_reta_sem_borda_nada_muda():
+def test_na_viga_reta_sem_borda_so_a_torcao_muda():
+    """A do empenamento (D-4166) entra no lugar da do pórtico onde é maior; o resto é o do pórtico."""
     p, e, _a = _piso()
     v = _verificador(p, e)
     for k in range(len(v.pecas)):
         esf, nomes = v.esforcos_nas_ligacoes(k)
-        assert nomes == list(v._nomes_da(k)) and (esf == v._sem_a_borda(k)).all()
+        do_portico = v._sem_a_borda(k)
+        assert nomes == list(v._nomes_da(k)) and (np.delete(esf, 3, axis=2) == np.delete(do_portico, 3, axis=2)).all()
+        assert (np.abs(esf[..., 3]) >= np.abs(do_portico[..., 3]) - 1e-12).all() and (v.torcao(k) is not None or (esf == do_portico).all())
 
 
 # --- no relatório -----------------------------------------------------------------------------------------------------
@@ -156,9 +159,9 @@ def test_a_nota_diz_a_torcao_e_onde_se_verifica():
     k = _k(v, _das(e, a)["T1"].id)
     nota, = _nota(v, k)
     assert f"{_no_uniforme(1.5 * BRACO, 2.0) / 9.80665:.2f}".replace(".", ",") in nota and "dimensione-as lá ou" in nota
-    # o tubo gira por Saint-Venant, e cada ponta leva a metade; a calculadora não tem esse perfil
+    # o tubo gira por Saint-Venant, e cada ponta leva a metade; a calculadora também tem esse perfil (MET.28m)
     nota, = _nota(v, k, "TQ 200 × 6,30")
-    assert "não têm viga deste perfil" in nota and "0,2" in nota
+    assert "dimensione-as lá ou" in nota and "0,2" in nota
     assert not _nota(v, _k(v, next(q.id for x in e.pavimentos for q in x.vigas if q.nome == "V2")))
 
 

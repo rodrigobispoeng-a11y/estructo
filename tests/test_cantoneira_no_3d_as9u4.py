@@ -187,8 +187,8 @@ def test_a_chapa_sai_desenvolvida_com_os_furos_das_duas_abas(obra):
         us, vs_ = sorted({round(q[0], 1) for q in x.furos}), sorted({round(q[1], 1) for q in x.furos})
         assert len(x.furos) == 4 and us[1] - us[0] == pytest.approx(largura - 60.0, abs=0.11) and vs_[1] - vs_[0] == pytest.approx(80.0)
         assert x.peso == pytest.approx((x.largura * 140.0) * 4.75 * ACO * 1e-9, rel=0.05)
-        assert sorted(round(q[0], 1) for q in x.linha_de_dobra) == pytest.approx([x.linha_de_dobra[0][0]] * 2)
-        assert min(abs(x.linha_de_dobra[0][0] - k) for k in (67.6, largura - 67.6)) < 0.11                     # 70 − 4,75/2 da ponta da aba do apoio
+        assert x.linhas_de_dobra[0][0] == pytest.approx(x.linhas_de_dobra[0][2])
+        assert min(abs(x.linhas_de_dobra[0][0] - k) for k in (67.6, largura - 67.6)) < 0.11                     # 70 − 4,75/2 da ponta da aba do apoio
     assert sum(n for c, n in f.avulsas.items()) == 10
     assert not any("CD" in a for a in f.avisos)
 
@@ -199,7 +199,7 @@ def test_a_chapa_dobrada_sai_no_arquivo_de_corte(obra):
     linhas = {x.descricao: x for x in exportar_cnc.linhas(e, p.criterios)}
     for descricao in ("217,6 × 140 × 4,75", "145,2 × 140 × 4,75"):
         assert linhas[descricao].quantidade == 5 and linhas[descricao].peca is not None
-        assert linhas[descricao].avisos == ["dobrada: sai desenvolvida, sem as linhas de dobra"]
+        assert linhas[descricao].avisos == [] and len(linhas[descricao].peca.dobras) == 1           # AS.7: a linha de dobra vai no arquivo
 
 
 def test_a_dobra_em_outro_lugar_e_outra_chapa():
@@ -216,7 +216,7 @@ def test_a_prancha_tem_quatro_detalhes_e_as_chapas(obra):
     """Terça e barrote, cada um pelo lado aberto ou pelas costas: quatro tipos para as dez pontas."""
     p, e, _c, _r, _i = obra
     f = fb.fabricacao(e, p.criterios)
-    do_vao = [n for n in mc.nos(mc.montar(e, f, fb.regras(e, p.criterios))) if n.chapas]
+    do_vao = [n for n in mc.nos(mc.montar(e, f, fb.regras(e, p.criterios))) if n.soltas]
     assert len(do_vao) == 10 and {len(n.parafusos) for n in do_vao} <= {2, 4}
     docs = md.documentos(e, p.criterios)[0]
     textos = {d.nome: str(d) for d in docs}
@@ -239,6 +239,7 @@ def test_importar_ligacoes_na_tela(obra, qtbot, monkeypatch):
     monkeypatch.setattr("estructo.execucao_global.portico_para_consulta", lambda *_a: None)
     avisos = []
     monkeypatch.setattr(j.ligacoes, "avisar", avisos.append)
+    monkeypatch.setattr(j.ligacoes, "_importar_suportes", lambda _partes: False)          # os das terças têm teste próprio (MET.9m)
     assert j.ligacoes.importar() and avisos == ["10 cantoneiras dos vãos da cobertura no 3D."]
     e = j.projeto.edificios[0]
     assert len(e.chapas_metalicas) == 10
@@ -262,4 +263,4 @@ def test_sem_portico_o_aviso_diz_e_o_resto_segue(qtbot, monkeypatch):
     monkeypatch.setattr(em_segundo_plano, "executar", falha)
     avisos = []
     monkeypatch.setattr(j.ligacoes, "avisar", avisos.append)
-    assert not j.ligacoes.importar() and avisos == ["Sem as cantoneiras dos vãos da cobertura: pórtico instável."]
+    assert not j.ligacoes.importar() and avisos == ["Sem os suportes das terças e longarinas: pórtico instável. Sem as cantoneiras dos vãos da cobertura: pórtico instável."]

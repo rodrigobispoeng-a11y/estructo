@@ -1,4 +1,4 @@
-"""PRE.8: escolha do painel alveolar: as seções do catálogo do fabricante (desenhos da pasta de fôrmas) e as próprias, com a
+"""PRE.8 e PRE.23: escolha do painel alveolar ou π: as seções do catálogo do fabricante (desenhos da pasta de fôrmas) e as próprias, com a
 capa, a direção, o apoio e o lado da sobra. A conta e os comandos ficam em `estructo/modelo/alveolares.py`; aqui só a tela."""
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from estructo.geometria import secao_pi
 from estructo.modelo import alveolares as al
 from estructo.modelo import tabelas_alveolares as ta
 from estructo.modelo.elementos import SecaoPainel
@@ -18,6 +19,7 @@ from estructo_ui.janelas.esquema_3d import cota
 from estructo_ui.tema import CORES
 
 COLUNAS = ("Fabricante", "Painel", "Largura (cm)", "Altura (cm)", "Alvéolos", "Peso (kgf/m²)")
+COLUNAS_DO_PI = ("Fabricante", "Painel", "Largura (cm)", "Altura (cm)", "Nervuras (cm)", "Peso (kgf/m²)")
 MENOR_VAO, HORIZONTAL, VERTICAL, DIGITADO = "Menor vão de cada laje", "Horizontal na planta", "Vertical na planta", "Ângulo digitado"
 DIRECOES = (MENOR_VAO, HORIZONTAL, VERTICAL, DIGITADO)
 LADOS = {"No fim (lado de cima ou da esquerda)": al.FIM, "No início (lado de baixo ou da direita)": al.INICIO}
@@ -79,6 +81,56 @@ class JanelaSecaoPropria(QDialog):
         self.accept()
 
 
+MEDIDAS_DO_PI = (("largura", "Largura do painel", 2.50), ("altura", "Altura do painel", 0.50), ("mesa", "Espessura da mesa", 0.05),
+                 ("entre", "Distância entre os eixos das nervuras", 1.25), ("b_baixo", "Largura da nervura embaixo", 0.12),
+                 ("b_cima", "Largura da nervura junto da mesa", 0.17))
+
+
+class JanelaSecaoPi(QDialog):
+    """PRE.23: seção π por medidas; o desenho acompanha."""
+
+    def __init__(self, pai=None) -> None:
+        super().__init__(pai)
+        self.setObjectName("janelaSecaoPi")
+        self.setWindowTitle("Nova seção π")
+        forma = QFormLayout(self)
+        self.nome, self.fabricante = QLineEdit("π 250 × 50"), QLineEdit()
+        forma.addRow("Nome", self.nome)
+        forma.addRow("Fabricante", self.fabricante)
+        self.campos = {}
+        for chave, rotulo, valor in MEDIDAS_DO_PI:
+            self.campos[chave] = CampoNumerico("dimensao_secao", valor, minimo=0.0, minimo_inclusivo=False)
+            self.campos[chave].valorAlterado.connect(lambda _v: self._mostrar())
+            forma.addRow(rotulo, self.campos[chave])
+        self.quadro = QuadroPainel()
+        forma.addRow(self.quadro)
+        self.aviso = QLabel("")
+        self.aviso.setWordWrap(True)
+        forma.addRow(self.aviso)
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        botoes.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        botoes.accepted.connect(self._aceitar)
+        botoes.rejected.connect(self.reject)
+        forma.addRow(botoes)
+        self.secao: SecaoPainel | None = None
+        self._mostrar()
+
+    def _mostrar(self) -> None:
+        try:
+            self.secao = al.secao_pi_por_medidas(self.nome.text().strip() or "Sem nome", self.fabricante.text().strip(),
+                                                 **{k: float(c.valor() or 0.0) for k, c in self.campos.items()})
+            self.aviso.setText("")
+        except ValueError as erro:
+            self.secao = None
+            self.aviso.setText(f"Medidas inválidas: {erro}")
+        self.quadro.mostrar(self.secao, 0.0)
+
+    def _aceitar(self) -> None:
+        self._mostrar()
+        if self.secao is not None:
+            self.accept()
+
+
 class JanelaFolgaDoRecorte(QDialog):
     """PRE.8d, «Recortar no elemento»: a folga entre o painel e o elemento que o próximo clique escolhe."""
 
@@ -88,7 +140,7 @@ class JanelaFolgaDoRecorte(QDialog):
         self.setObjectName("janelaFolgaDoRecorte")
         self.setWindowTitle("Recortar no elemento")
         forma = QFormLayout(self)
-        texto = QLabel("Os painéis alveolares em volta do elemento passam a contorná-lo com esta folga. Depois do OK, clique o pilar, a "
+        texto = QLabel("Os painéis em volta do elemento passam a contorná-lo com esta folga. Depois do OK, clique o pilar, a "
                        "viga, o muro ou o volume na planta.")
         texto.setWordWrap(True)
         forma.addRow(texto)
@@ -208,6 +260,11 @@ class QuadroTabela(QWidget):
         p.end()
 
 
+def _nervuras(s: SecaoPainel) -> str:
+    q = secao_pi.ler(s.contorno)
+    return f"{_cm(q.b_baixo)} a {_cm(q.b_cima)}, a cada {_cm(q.entre)}"
+
+
 def _passo(maximo: float) -> float:
     """O passo redondo que dá até seis linhas."""
     base = 10 ** math.floor(math.log10(max(maximo, 1.0)))
@@ -219,10 +276,11 @@ class JanelaPaineis(QDialog):
     automática)."""
 
     def __init__(self, do_catalogo, proprias=(), avisos=(), capa: float = 0.05, criterios: al.CriteriosPaineis | None = None,
-                 atual=None, pai=None, tabelas=()) -> None:
+                 atual=None, pai=None, tabelas=(), pi: bool = False) -> None:
         super().__init__(pai)
-        self.setObjectName("janelaPaineisAlveolares")
-        self.setWindowTitle("Laje alveolar")
+        self.pi = pi                                    # PRE.23: painel π, armado pelo programa, sem tabela do fabricante
+        self.setObjectName("janelaPaineisPi" if pi else "janelaPaineisAlveolares")
+        self.setWindowTitle("Laje π" if pi else "Laje alveolar")
         self.resize(1320, 820)
         self.tabelas = list(tabelas)
         self.do_catalogo, self.proprias = list(do_catalogo), list(proprias)
@@ -231,7 +289,7 @@ class JanelaPaineis(QDialog):
         lista = QHBoxLayout()
         self.tabela = QTableWidget(0, len(COLUNAS))
         self.tabela.setObjectName("tabelaPaineis")
-        self.tabela.setHorizontalHeaderLabels(COLUNAS)
+        self.tabela.setHorizontalHeaderLabels(COLUNAS_DO_PI if pi else COLUNAS)
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -255,20 +313,22 @@ class JanelaPaineis(QDialog):
         linha.addStretch(1)
         caixa.addLayout(linha)
         dados = QFormLayout()
-        self.capa = CampoNumerico("dimensao_secao", capa, minimo=al.CAPA_MINIMA)
+        self.capa = CampoNumerico("dimensao_secao", capa, minimo=0.0)
+        self.capa.setToolTip("Zero: laje sem capa. Com capa, 3 cm ou mais")
         self.direcao = QComboBox()
         self.direcao.addItems(DIRECOES)
         self.angulo = CampoNumerico("angulo", 0.0)
         self.ate = QComboBox()
-        self.ate.addItems(al.APOIOS)
+        self.ate.addItems([a for a in al.APOIOS if not pi or a != al.PASSA])
         self.ate.setCurrentText(self._criterios.ate)
-        self.ate.setToolTip("«Passa direto pelo apoio»: um painel só sobre a viga do meio; as lajes escolhidas que ele atravessa viram uma")
+        if not pi:
+            self.ate.setToolTip("«Passa direto pelo apoio»: um painel só sobre a viga do meio; as lajes escolhidas que ele atravessa viram uma")
         self.apoio = CampoNumerico("dimensao_secao", self._criterios.apoio, minimo=0.0)
         self.apoio.setToolTip(AJUDA_ENTRADA)
         self.lado = QComboBox()
         self.lado.addItems(LADOS)
         self.lado.setCurrentIndex(list(LADOS.values()).index(self._criterios.lado))
-        dados.addRow("Capa concretada no local", self.capa)
+        dados.addRow("Capa concretada no local (0 = sem capa)", self.capa)
         dados.addRow("Direção dos painéis", self.direcao)
         dados.addRow("Ângulo com o eixo x", self.angulo)
         dados.addRow("Apoio do painel na viga", self.ate)
@@ -278,6 +338,11 @@ class JanelaPaineis(QDialog):
         dados.addRow("Tabela do fabricante", self.tabela_do_fabricante)
         dados.addRow("Armação do painel", self.armacao)
         caixa.addLayout(dados)
+        if pi:
+            self.quadro_tabela.hide()
+            self.botao_importar.hide()
+            dados.setRowVisible(self.tabela_do_fabricante, False)
+            dados.setRowVisible(self.armacao, False)
         self._avisos = "; ".join(avisos)
         self.aviso = QLabel(self._avisos)
         self.aviso.setWordWrap(True)
@@ -317,7 +382,7 @@ class JanelaPaineis(QDialog):
         secoes = self.secoes()
         self.tabela.setRowCount(len(secoes))
         for r, s in enumerate(secoes):
-            textos = (s.fabricante or "Seção própria", s.nome, _cm(s.largura), _cm(s.altura), str(len(s.alveolos)),
+            textos = (s.fabricante or "Seção própria", s.nome, _cm(s.largura), _cm(s.altura), _nervuras(s) if self.pi else str(len(s.alveolos)),
                       _kgf(al.peso_do_painel(s, GAMA)))
             for c, texto in enumerate(textos):
                 celula = QTableWidgetItem(texto)
@@ -343,8 +408,11 @@ class JanelaPaineis(QDialog):
         textos = [self._avisos] if self._avisos else []
         if s is not None:
             peso = al.peso_do_painel(s, GAMA)
-            textos.insert(0, f"Peso próprio: painel {_kgf(peso)} + capa {_kgf(GAMA * capa)} = {_kgf(peso + GAMA * capa)} kgf/m². "
+            textos.insert(0, (f"Peso próprio: painel {_kgf(peso)} + capa {_kgf(GAMA * capa)} = {_kgf(peso + GAMA * capa)} kgf/m². " if capa else
+                              f"Peso próprio: painel {_kgf(peso)} kgf/m², sem capa. ") +
                              f"Laje com {_cm(s.altura + capa)} cm.")
+            if self.pi:
+                textos.insert(1, "Concreto armado: o programa calcula as barras, os estribos e as telas de cada painel depois de distribuir.")
         elif not textos:
             textos.append("Nenhuma seção no catálogo. Use «Nova seção…».")
         self.aviso.setText("\n".join(textos))
@@ -358,7 +426,7 @@ class JanelaPaineis(QDialog):
         self.tabela_do_fabricante.clear()
         self.tabela_do_fabricante.addItem(SEM_TABELA, None)
         for t in opcoes:
-            self.tabela_do_fabricante.addItem(f"{ta.nome_da_tabela(t)}, capa de {_cm(t.capa)} cm", t)
+            self.tabela_do_fabricante.addItem(f"{ta.nome_da_tabela(t)}, " + (f"capa de {_cm(t.capa)} cm" if t.capa else "sem capa"), t)
         dele = next((k for k, t in enumerate(opcoes, 1) if s.fabricante and s.fabricante.casefold() in t.fabricante.casefold()), 0)
         self.tabela_do_fabricante.setCurrentIndex(next((k for k, t in enumerate(opcoes, 1) if t is atual), dele))
         self.tabela_do_fabricante.blockSignals(False)
@@ -401,7 +469,7 @@ class JanelaPaineis(QDialog):
 
     def nova_secao(self, secao: SecaoPainel | None = None) -> SecaoPainel | None:
         if secao is None:
-            janela = JanelaSecaoPropria(self)
+            janela = JanelaSecaoPi(self) if self.pi else JanelaSecaoPropria(self)
             if janela.exec() != QDialog.DialogCode.Accepted:
                 return None
             secao = janela.secao
@@ -417,7 +485,7 @@ class JanelaPaineis(QDialog):
     def escolha(self) -> tuple | None:
         from dataclasses import replace
         s, capa = self.secao_escolhida(), self.capa.valor()
-        if s is None or not capa:
+        if s is None or capa is None:
             return None
         angulo = {MENOR_VAO: None, HORIZONTAL: 0.0, VERTICAL: 90.0}.get(self.direcao.currentText(),
                                                                        math.degrees(self.angulo.valor() or 0.0))
@@ -430,6 +498,9 @@ class JanelaPaineis(QDialog):
             self.aviso.setText("Escolha a seção e informe a capa.")
             return
         secao, capa, _angulo, _criterios, tabela, armacao = self.escolha()
+        if 0.0 < capa < al.CAPA_MINIMA - 1e-9:
+            self.aviso.setText("A capa tem no mínimo 3 cm. Para a laje sem capa, use zero.")
+            return
         try:
             al.conferir_tabela(tabela, secao, capa, armacao)
         except ValueError as recusa:

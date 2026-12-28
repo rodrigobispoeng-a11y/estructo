@@ -328,9 +328,8 @@ def test_dxf_da_chapa(tmp_path):
 # --- da obra aos arquivos -----------------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def obra():
-    from tools.bench.capturar_met21b import galpao
-    p, e = galpao()
-    return p, e
+    from tests.test_fabricacao_metalica_met22 import galpao
+    return galpao()
 
 
 def test_pecas_da_obra_com_as_medidas_da_fabricacao(obra):
@@ -347,7 +346,7 @@ def test_pecas_da_obra_com_as_medidas_da_fabricacao(obra):
     assert len(ys) == 2 and sum(ys) == pytest.approx(167)
     assert xs["B1"].quantidade == 6 and len(xs["B1"].peca.furos) == 4 and xs["B1"].conjuntos == ["PL1", "PL2"]
     # de eixo a eixo não sai: o comprimento não é o de corte
-    for marca in ("TR1", "CV1"):
+    for marca in ("TR1", "VC1"):
         assert xs[marca].peca is None and ec.EIXO_A_EIXO in xs[marca].avisos
 
 
@@ -390,6 +389,7 @@ def test_janela_escolhe_e_grava(obra, tmp_path):
     assert "sem verificação da resistência" in j.aviso.text()
     j.pasta.setText(str(tmp_path))
     j.dxf.setChecked(False)
+    j.lista.setChecked(False)
     assert j.botao.isEnabled()
     r = j.exportar()
     assert {a.name for a in r.arquivos} == {"VG2.nc1", "TP1.nc1"} and "2 arquivos" in j.aviso.text()
@@ -481,7 +481,7 @@ def test_chapa_dobrada_com_recorte_nao_sai():
         return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", faces, espessura=8.0)
     inteira = parte((s, _reto(0), _reto(400)))
     c = px.chapa(inteira)
-    assert c.dobra and (p := cp.da_chapa("CH1", c, inteira))[0].comprimento == 400 and "linhas de dobra" in p[1][0]
+    assert c.dobra and (p := cp.da_chapa("CH1", c, inteira))[0].comprimento == 400 and len(p[0].dobras) == 1 and not p[1]
     recortada = parte((s, _reto(0), _reto(200)), (curta, _reto(200), _reto(230)), (s, _reto(230), _reto(400)))
     with pytest.raises(cp.SemNC, match="recorte"):
         cp.da_chapa("CH1", c, recortada)

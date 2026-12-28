@@ -470,6 +470,36 @@ def consolo(f) -> Cena | None:
     return cena
 
 
+def dente(f) -> Cena | None:
+    """A ponta da viga com o dente ou apoiada sem recorte; com o resultado em dia, os laços e os estribos por dentro."""
+    if not f.valido():
+        return None
+    d, r = f.dados, f.resultado
+    L, h, m, v = f.trecho() * 100, d.h * 100, d.b * 50, d.rebaixo * 100
+    c = d.dente[0] * 100 if d.dente else 0.0
+    perfil = [(c, 0), (L, 0), (L, h), (0, h), (0, v), (c, v)] if d.dente else [(0, 0), (L, 0), (L, h), (0, h)]
+    cena = Cena(prisma(perfil, -m, m, "y"))
+    if r is not None:
+        from estructo.aplicacoes.viga_pre_moldada_desenho import lugares_dos_verticais
+        cob = d.cobrimento * 100
+        for peca, cor, largo in (("costura", "ambar", 1.2), ("adicionais", "ambar", 1.2), ("tirante", ACO, 2.0)):
+            x = r.pecas.get(peca)
+            if x is None:
+                continue
+            x0, q = cob + (c if peca == "adicionais" else 0.0), x.largura_cm / 2
+            for y in x.y:
+                a, b = (x0, y * 100), (x0 + x.perna_cm, y * 100)
+                cena.pecas += [Linha3D((a[0], q, a[1]), (b[0], q, b[1]), cor, True, largo), Linha3D((a[0], q, a[1]), (a[0], -q, a[1]), cor, True, largo)]
+        for peca, xs in lugares_dos_verticais(r.ponta).items():
+            pe = cob + (v if peca == "estribos" else 0.0)
+            cena.pecas += [Linha3D((x * 100, m - cob, pe), (x * 100, m - cob, h - cob), "petroleo", True, 1.0) for x in xs]
+    cena.cotas = [Cota3D(f"b {_n(2 * m)}", (0, m, h), (0, -m, h), ESQUERDA),
+                  Cota3D(f"h {_n(h)}", (L, -m, 0), (L, -m, h), CANTO_DIR)]
+    if d.dente:
+        cena.cotas += [Cota3D(_n(c), (0, -m, h), (c, -m, h), ATRAS), Cota3D(_n(h - v), (0, m, v), (0, m, h), CANTO_ESQ)]
+    return cena
+
+
 def ligacao(f) -> Cena | None:
     """A ponta da viga no consolo do pilar, com as barras de cima que o atravessam e as que passam ao lado, na capa."""
     if not f.valido():

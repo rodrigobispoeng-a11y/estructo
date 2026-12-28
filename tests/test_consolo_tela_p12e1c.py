@@ -45,7 +45,7 @@ def test_lancar_escolher_editar_e_apagar(qtbot):
     f, = e.familias_consolo
     assert (c.nome, f.nome, c.familia_id, c.rebaixo) == ("C1", "CS1", f.id, 0.61)
     textos = [i.text() for i in planta.itens_desenho[c.id] if isinstance(i, QGraphicsSimpleTextItem)]
-    assert textos == ["C1", "40×40×20/40"]
+    assert textos == ["C1"]                                         # só o nome (Eng. Rodrigo, 26/12/2026)
     caixa = planta.itens_desenho[c.id][0].path().boundingRect()
     assert (caixa.left(), caixa.right(), caixa.height()) == pytest.approx((0.2, 0.6, 0.4))
     # o segundo repete a família e o nível

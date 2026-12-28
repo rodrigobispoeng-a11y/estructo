@@ -24,6 +24,9 @@ ETAPA = Etapa(1, "Projeto", "edificio", (
         # 22/11/2026 (Eng. Rodrigo): sem o botão Seções; a seção é do elemento, a lista da barra vem do modelo
         GrupoRibbon("Materiais e durabilidade", (_g("projeto.materiais", "Materiais", "materiais",
                                                     palavras=("concreto", "aço", "fck")),
+                                                 _g("projeto.perfis_e_materiais", "Perfis e materiais", "perfis_e_materiais",
+                                                    palavras=("perfil", "biblioteca de perfis", "catálogo", "laminado", "soldado", "dobrado",
+                                                              "tubo", "aço estrutural", "parafuso", "eletrodo", "chumbador", "categoria")),
                                                  _p("projeto.durabilidade", "Durabilidade", "durabilidade",
                                                     palavras=("cobrimento", "agressividade")),
                                                  _p("projeto.incendio", "Incêndio", "incendio",

@@ -55,7 +55,7 @@ if __name__ == "__main__":
             for feitos in range(5):
                 for k, chave in enumerate(cj.BORDAS):
                     campo = w.painel.campos[chave]
-                    campo.setCurrentIndex(campo.findData(conjunto.parametros[chave] if k < feitos else cj.LIVRE))
+                    campo.setCurrentIndex(campo.findData(conjunto.parametros[chave] if k < feitos else cj.NADA_NA_BORDA))
                     campo.activated.emit(campo.currentIndex())
                 for _ in range(20):
                     app.processEvents()

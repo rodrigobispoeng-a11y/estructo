@@ -280,8 +280,15 @@ def da_viga(v, ks: list[int]) -> Eixo | None:
     from estructo.analitico import combinacoes as cm
     j, barras = v._juncoes, [b for k in ks for b in v.pecas[k].barras]  # noqa: SLF001
     rumo = np.asarray(j.direcao(barras[0]), float)
-    pontos = np.array([j.xyz[n] for b in barras for n in (b.no_i, b.no_j)], float)
+
+    def no_eixo(b, no: str, offset: str | None) -> np.ndarray:
+        """O pilar encostado no lado da viga põe o nó no eixo dele (D-4165): vale o ponto da barra, e não o do nó."""
+        fora, direcao = np.zeros(3) if offset is None else np.asarray(v.snap.offset(offset).vetor, float), np.asarray(j.direcao(b), float)
+        return np.asarray(j.xyz[no], float) + fora - (fora @ direcao) * direcao
+
+    pontas = [(no_eixo(b, b.no_i, b.offset_i), no_eixo(b, b.no_j, b.offset_j)) for b in barras]
+    pontos = np.array([q for par in pontas for q in par])
     if (np.abs(np.cross(pontos - pontos[0], rumo)[:, 2]) <= FORA_DA_RETA).all():
         return None
-    trechos = [(b.no_i, b.no_j, j.xyz[b.no_i], j.xyz[b.no_j], cm._comprimento(v.snap, b)) for b in barras]  # noqa: SLF001
+    trechos = [(b.no_i, b.no_j, *par, cm._comprimento(v.snap, b)) for b, par in zip(barras, pontas)]  # noqa: SLF001
     return Eixo(trechos, lambda a, b: j.raiz(a) == j.raiz(b))

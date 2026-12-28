@@ -68,3 +68,18 @@ def test_onde_continua_o_de_compatibilizacao_apoia():
     assert set(_reacoes(proj, ed, pavs[2])[1]) == {0, 4, 8}
     assert set(_reacoes(proj, ed, pavs[3])[1]) == {0, 8}
     assert (_apoios(ed, pavs[2]), _apoios(ed, pavs[3])) == (["P1", "P2", "PC"], ["P1", "P2"])
+
+
+def test_declarado_como_apoio_por_uma_viga_ele_apoia_onde_morre():
+    # D-3852 (OBRA-3 remontada no TQS, P108): a V1 do piso 2 tem o PC como apoio escolhido
+    proj, ed, pavs = _predio(COMPAT)
+    pavs[2].vigas[0].apoios.append(next(p for p in ed.pilares if p.nome == "PC").id)
+    g, r = _reacoes(proj, ed, pavs[2])
+    comum = _reacoes(*(lambda t: (t[0], t[1], t[2][2]))(_predio(COMUM)))[1]
+    assert r == {x: pytest.approx(v, rel=1e-6) for x, v in comum.items()} and set(r) == {0, 4, 8}
+    assert not any(a.codigo == "K3-COMPATIBILIZACAO" for a in g.diagnosticos)
+    assert _apoios(ed, pavs[2]) == ["P1", "P2", "PC"]
+    # só na planta com a declaração: o prédio de três pisos declarado no piso 2 continua sem apoio no 3
+    proj, ed, pavs = _predio(COMPAT, pisos=3)
+    pavs[2].vigas[0].apoios.append(next(p for p in ed.pilares if p.nome == "PC").id)
+    assert set(_reacoes(proj, ed, pavs[3])[1]) == {0, 8}

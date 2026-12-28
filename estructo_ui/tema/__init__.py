@@ -34,6 +34,7 @@ class Cores:
     no_corte: str = "#D5D9DF"             # estrutura (lajes, vigas e pilares) no corte esquemático
     texto: str = "#1E2633"
     texto_secundario: str = "#5B6574"
+    caixa_ligacao: str = "#8C9196"        # MET.40: o cinza que se lê no fundo claro e no escuro
     texto_desabilitado: str = "#9AA3AF"
     # Conceito A usa #24928A; escurecido para texto branco com contraste >= 4,5:1 (WCAG 2.1 AA, 1.4.3)
     petroleo: str = "#1E7F78"          # botão principal, foco

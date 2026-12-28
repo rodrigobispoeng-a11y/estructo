@@ -334,9 +334,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   da nervura não entra no requadro em tira estreita (D-3748) e o guarda-corpo aceita a abertura oblíqua ou circular encostada na borda.
 - [x] AS.6g Piso metálico: o parafuso do grampo longe da ligação da ponta do requadro, com lugar para a porca e a chave (D-3749), e o canto do rodapé do
   guarda-corpo com uma chapa encostada na outra
-- [ ] AS.6h Piso metálico, encontros que o «Conferir modelo» ainda aponta: grampo de 1/2" ou 5/8" embaixo do rodapé do guarda-corpo da abertura, quando a peça
-  dá a volta nela; parafuso da placa do montante na ligação do requadro que chega à viga da borda; viga do pavimento que chega ao apoio por baixo do
-  grampo; chapinha de 40 mm com o parafuso de 5/8" a 20 mm da borda (mínimo 22 mm)
+- [x] AS.6h Piso metálico, encontros antigos: o grampo fora do rodapé do guarda-corpo ao longo da abertura e a chapinha do tamanho que o parafuso pede (D-3668);
+  o parafuso do montante e o do grampo longe da ligação do requadro e da viga do pavimento, também quando ela é lançada depois, e as placas dos montantes
+  separadas no canto (D-3669)
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)

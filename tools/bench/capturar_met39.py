@@ -1,6 +1,6 @@
 """MET.39: o galpão com tirantes de barra redonda, a ferramenta «Tirante flexível» e a verificação.
 
-xvfb-run -a -s "-screen 0 1920x1200x24" python tools/bench/capturar_met39.py <pasta de saída>"""
+xvfb-run -a -s "-screen 0 1920x1200x24" python tools/bench/capturar_met39.py <pasta de saída> [perfil]"""
 import sys
 from pathlib import Path
 
@@ -15,7 +15,7 @@ def modelo():
     return p, e
 
 
-def main(saida: Path) -> None:
+def main(saida: Path, perfil: str = "") -> None:
     from PIL import Image
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -31,6 +31,8 @@ def main(saida: Path) -> None:
     j.show()
     vista = j.abrir_macro_metalica(qd.TIRANTE)
     vista.resize(1700, 960)
+    if perfil:
+        vista.definir_perfil(perfil)
     quadros = []
 
     def foto(nome: str = "", espera: int = 400) -> None:
@@ -62,4 +64,4 @@ def main(saida: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), *sys.argv[2:3])

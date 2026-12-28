@@ -74,14 +74,14 @@ def test_binario_da_chapa_nos_quatro_parafusos():
     """Momento de 0,6 kN·m que volta à terça: quatro parafusos a ±30 e ±40 mm, a 50 do centro. 0,6/(4·0,050) = 3 kN em cada, de lado 3·30/50 = 1,8 na vertical e
     2,4 ao longo da terça. Com p = 4 (1 em cada) e a = 0: (1 + 1,8; 2,4) → 3,688 kN."""
     pego = {}
-    st._parafusos(CHAPA, DUAS, *(np.array([x]) for x in (4.0, 0.0, 0.0, 0.6)), lambda nome, sd, *_r, **_k: pego.setdefault(nome, float(np.max(sd))))
+    st._parafusos(CHAPA, DUAS, *(np.array([x]) for x in (4.0, 0.0, 0.0, 0.6, 0.0)), lambda nome, sd, *_r, **_k: pego.setdefault(nome, float(np.max(sd))))
     assert pego[st.FUROS] == pytest.approx(np.hypot(2.8, 2.4))
 
 
 def test_binario_na_coluna_unica_segue_o_de_antes():
     """Dois parafusos a ±40: 0,6/0,08 = 7,5 kN ao longo da terça, com p/2 = 2 na vertical."""
     pego = {}
-    st._parafusos(FLAT, PONTA, *(np.array([x]) for x in (4.0, 0.0, 0.0, 0.6)), lambda nome, sd, *_r, **_k: pego.setdefault(nome, float(np.max(sd))))
+    st._parafusos(FLAT, PONTA, *(np.array([x]) for x in (4.0, 0.0, 0.0, 0.6, 0.0)), lambda nome, sd, *_r, **_k: pego.setdefault(nome, float(np.max(sd))))
     assert pego[st.FUROS] == pytest.approx(np.hypot(2.0, 7.5))
 
 

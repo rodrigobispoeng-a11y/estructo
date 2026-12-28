@@ -489,19 +489,19 @@ def ajustar_lajes(edificio, dif):
         # painel) voltam com o painel que contém o título, se nele não há outro título nem outra laje
         fechadas_ok = [novas.get(lj.id, lj) for lj in lajes]
         com_contorno = [(lj.contorno, _caixa(lj.contorno)) for lj in fechadas_ok if len(lj.contorno) >= 3]
-        titulos_abertos = [lj.ponto_titulo for lj in fechadas_ok if lj.sem_contorno]
+        abertas = [lj for lj in fechadas_ok if lj.sem_contorno]
         ids_vigas = [(x.id, x.pontos, _caixa(x.pontos)) for x in (*vigas, *bordos)]
-        for painel in paineis(eixos) if titulos_abertos else ():
-            dentro = [lj for lj in fechadas_ok if lj.sem_contorno
-                      and pg.ponto_no_poligono(lj.ponto_titulo, painel) == pg.DENTRO]
-            if len(dentro) != 1:
+        folga = 2.0 * pg.TOL
+        for painel in paineis(eixos) if abertas else ():
+            cp = _caixa(painel)                       # MT.2i: a caixa uma vez por painel; o título fora dela está fora do painel
+            onde = [(lj, pg.ponto_no_poligono(lj.ponto_titulo, painel)) for lj in abertas
+                    if not (lj.ponto_titulo[0] < cp[0] - folga or lj.ponto_titulo[0] > cp[2] + folga
+                            or lj.ponto_titulo[1] < cp[1] - folga or lj.ponto_titulo[1] > cp[3] + folga)]
+            if [lugar for _lj, lugar in onde if lugar != pg.FORA] != [pg.DENTRO]:        # um título só, dentro
                 continue
-            if sum(pg.ponto_no_poligono(t, painel) != pg.FORA for t in titulos_abertos) != 1:
-                continue
-            cp = _caixa(painel)
             if any(_caixas_se_cruzam(cp, cc) and area_em_comum(painel, c) > 1e-6 for c, cc in com_contorno):
                 continue
-            lj = dentro[0]
+            lj = next(x for x, lugar in onde if lugar == pg.DENTRO)
             if lj.id in novas and lj.id in originais:     # aberta e refechada no mesmo comando: título no lugar de antes
                 d0 = originais[lj.id].deslocamento_titulo
                 lj = dataclasses.replace(lj, deslocamento_titulo=None if d0 is None else (

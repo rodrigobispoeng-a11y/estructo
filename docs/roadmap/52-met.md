@@ -63,6 +63,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9y Suporte da terça em perfil I, pela mesa de baixo dela, com a ligação «viga sobre o apoio» da MET.14k: cálculo, 3D, prancha e importação (D-4073)
 - [x] MET.9z Alma da viga dobrada por suportes de terça que se repetem ao longo dela: cada um conta só com a alma até o meio do caminho ao vizinho (D-4074)
 - [x] MET.9aa Momento da calha do beiral no apoio da terça em perfil I: alma ou enrijecedor, parafusos, mesas e alma da viga; largura da alma que tomba corrigida também sem calha (D-4075)
+- [x] MET.9ab Apoio da terça em perfil I sem enrijecedor comparado com o CYPE Connect: tombamento, com a telha e sucção (D-4076)
+- [ ] MET.9ab2 Terminar a comparação com o CYPE Connect: carga que ele recusa no tombamento, força atravessada sem o momento, flambagem, enrijecedor, terça alta, terça que acaba no apoio e duas no apoio (precisa do notebook)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**

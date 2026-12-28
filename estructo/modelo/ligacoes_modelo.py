@@ -153,6 +153,18 @@ def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
                 se=(*se, ("solda", (ps.FILETE,)))))
 
 
+PROPRIAS = "pernas"                                          # MET.36d: as soldas com perna diferente das outras da ligação (D-3843)
+PERNA_MENOR, PERNA_MAIOR = 3.0, 50.0                        # mm
+
+
+def _com_as_proprias(ps_: tuple[Parametro, ...]) -> tuple[Parametro, ...]:
+    """Com o parâmetro das pernas próprias logo depois da última perna do grupo da solda."""
+    k = max(k for k, p in enumerate(ps_) if p.chave == "perna")
+    novo = Parametro(PROPRIAS, "Pernas próprias", "", grupo=SOLDA, automatico=True, so_dado=True, se=ps_[k].se,
+                     ajuda="As soldas mudadas sozinhas no desenho, em mm: P2/CH1 = 8 é a da chapa CH1 na segunda peça da ligação. Vazio: todas seguem a perna de cima.")
+    return (*ps_[:k + 1], novo, *ps_[k + 1:])
+
+
 def _inclina(chave, rotulo, ajuda) -> Parametro:
     return Parametro(chave, rotulo, 0.0, "angulo", minimo=-math.radians(60), maximo=math.radians(60), casas=1, grupo="Inclinação", ajuda=ajuda)
 
@@ -453,6 +465,8 @@ def na_parede(texto: str) -> str:
     return texto
 
 
+for _tipo in (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, ASSENTO, SOBRE, JOELHO, CUMEEIRA, EMENDA_TOPO, NO, ENRIJECEDORES):
+    PARAMETROS[_tipo] = _com_as_proprias(PARAMETROS[_tipo])
 PARAMETROS[SUPORTE_DA_LONGARINA] = tuple(replace(p, rotulo=na_parede(p.rotulo), ajuda=na_parede(p.ajuda)) for p in PARAMETROS[SUPORTE] if p.chave != "no_transpasse")
 
 
@@ -487,7 +501,29 @@ def valendo(tipo: str, valores: dict) -> set[str]:
     if tipo == MONTADA:                                      # só na de uma peça há o que dizer do lugar
         lugar = (valores.get(MODELO) or {}).get("lugar")
         return {"ponta"} if lugar == "ponta" else {"posicao"} if lugar == "meio" else set()
-    return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
+    return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se) and (not p.so_dado or valores.get(p.chave))}
+
+
+def pernas_proprias(valores: dict) -> dict[tuple[str, str], float]:
+    """(principal, outra) → mm, das soldas com perna própria. As peças da ligação são P1, P2…, na ordem dela, e as chapas, as chaves da macro."""
+    saida = {}
+    for t in filter(None, (t.strip() for t in str(valores.get(PROPRIAS) or "").split(";"))):
+        par, _i, valor = t.partition("=")
+        a, _b, b = (c.strip() for c in par.partition("/"))
+        try:
+            mm = float(valor.strip().replace(",", "."))
+        except ValueError:
+            mm = math.nan
+        if not a or not b or not math.isfinite(mm):
+            raise LigacaoInvalida(f"Pernas próprias: não entendi «{t}»: use P2/CH1 = 8")
+        if not PERNA_MENOR <= mm <= PERNA_MAIOR:
+            raise LigacaoInvalida(f"a perna do filete vai de {PERNA_MENOR:.0f} a {PERNA_MAIOR:.0f} mm")
+        saida[a, b] = mm
+    return saida
+
+
+def texto_das_proprias(pernas: dict[tuple[str, str], float]) -> str:
+    return "; ".join(f"{a}/{b} = {mm:g}".replace(".", ",") for (a, b), mm in sorted(pernas.items()))
 
 
 def passos(texto: str, vaos: int) -> list[float]:
@@ -543,6 +579,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
                 raise LigacaoInvalida(f"{p.rotulo}: valor inválido")
             if p.minimo is not None and x < p.minimo - 1e-9 or p.maximo is not None and x > p.maximo + 1e-9:
                 raise LigacaoInvalida(f"{p.rotulo}: fora dos limites")
+    if PROPRIAS in valem:
+        pernas_proprias(v)
     return v
 
 
@@ -1005,6 +1043,13 @@ def ajustar_ligacoes(edificio, dif):
     return acompanhar_ligacoes(edificio, _com_as_ligacoes(edificio, dif))
 
 
+def no_suporte(x) -> tuple[str, list[str]]:
+    """(quem recebe, a terça ou as duas) do suporte de chapa ou da viga sobre o apoio, que é a macro da terça de perfil I (MET.9y); vazio nas outras."""
+    if x.tipo in SUPORTES:
+        return x.pecas[0], x.pecas[1:]
+    return (x.pecas[1], [x.pecas[0], *x.pecas[2:]]) if x.tipo == SOBRE and len(x.pecas) > 1 else ("", [])
+
+
 def _com_as_ligacoes(edificio, dif):
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
@@ -1033,8 +1078,9 @@ def _com_as_ligacoes(edificio, dif):
     # a terça sobe inteira pelo suporte que mais pede: quando um deles nasce, sai ou muda, os outros dela se refazem (MET.9m)
     dela = [e.objeto or e.depois for e in (*dif.criados, *dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
     dela += [x for x in edificio.ligacoes_metalicas if mudaram.intersection(x.pecas)]
-    tercas = {i for x in dela if x.tipo in SUPORTES for i in x.pecas[1:]}
-    alvo = [x for x in podem if mudaram.intersection(x.pecas) or x.tipo in SUPORTES and tercas.intersection(x.pecas[1:])]
+    em_i = {b.id for b in edificio.barras_metalicas if b.funcao == "Terça"} if any(x.tipo == SOBRE for x in dela) else set()
+    tercas = {i for x in dela for i in no_suporte(x)[1] if x.tipo in SUPORTES or i in em_i}
+    alvo = [x for x in podem if mudaram.intersection(x.pecas) or tercas.intersection(no_suporte(x)[1])]
     # a chapa de reforço que já estava muda com o corte desta, que então nasce de novo na face dela
     do_reforco = [*novas, *(e.depois for e in dif.alterados if e.tipo == "LigacaoMetalica" and e.depois.parametros != e.antes.parametros)]
     alvo += [x for x in do_reforco if x.tipo in CORTAM_O_PILAR and com_reforco.intersection(x.pecas)]

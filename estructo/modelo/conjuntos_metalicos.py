@@ -170,6 +170,7 @@ class Parametro:
     ajuda: str = ""
     curvo: bool = False                       # AS.4o: só perfis que se curvam e se verificam curvos
     automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
+    so_dado: bool = False                     # MET.36d: só aparece no painel com valor; quem o dá é o desenho
 
     @property
     def inteiro(self) -> bool:

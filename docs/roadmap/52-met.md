@@ -306,6 +306,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2j Peças do IFC apoiadas face com face, montante entre duas diagonais, vigas curvas em planta e anel de viga (D-4164)
 - [x] AS.2k Pilar de aço preso no lado da viga: reconhecido na leitura do IFC, na consistência, no pórtico e na grelha, com a excentricidade (D-4165)
 - [x] AS.2l Torção do pórtico, com o empenamento, na verificação das vigas de aço, e aviso na leitura do IFC do pilar com o pé bem acima da base (D-4166)
+- [x] AS.2m Peça do IFC feita de vários perfis soldados que não é pilar nem viga (escada, treliça inteira): uma barra por perfil, no pórtico e no 3D (D-4167)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -352,9 +353,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   da nervura não entra no requadro em tira estreita (D-3748) e o guarda-corpo aceita a abertura oblíqua ou circular encostada na borda.
 - [x] AS.6g Piso metálico: o parafuso do grampo longe da ligação da ponta do requadro, com lugar para a porca e a chave (D-3749), e o canto do rodapé do
   guarda-corpo com uma chapa encostada na outra
-- [ ] AS.6h Piso metálico, encontros que o «Conferir modelo» ainda aponta: grampo de 1/2" ou 5/8" embaixo do rodapé do guarda-corpo da abertura, quando a peça
-  dá a volta nela; parafuso da placa do montante na ligação do requadro que chega à viga da borda; viga do pavimento que chega ao apoio por baixo do
-  grampo; chapinha de 40 mm com o parafuso de 5/8" a 20 mm da borda (mínimo 22 mm)
+- [x] AS.6h Piso metálico, encontros antigos: o grampo fora do rodapé do guarda-corpo ao longo da abertura e a chapinha do tamanho que o parafuso pede (D-3668);
+  o parafuso do montante e o do grampo longe da ligação do requadro e da viga do pavimento, também quando ela é lançada depois, e as placas dos montantes
+  separadas no canto (D-3669)
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)
@@ -377,8 +378,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
-- [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício
+- [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)
 - [ ] AS.11f Guarda-corpo na escada de longarina central, preso nas pontas dos degraus, com a força no corrimão no degrau e no tubo
+- [x] AS.11g Tipos de degrau do catálogo do Advance Steel: U dobrado, Z, bandeja com concreto e chapa xadrez (D-4440 a D-4443)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão

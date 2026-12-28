@@ -30,6 +30,7 @@ SO_EM_I = "a terça de perfil I se apoia pela mesa de baixo, e a conta só exist
 NAO_ASSENTA = "a mesa de baixo da terça não assenta na da viga: gire a terça com a inclinação da água"
 NA_CUMEEIRA = "na cumeeira a mesa de baixo da terça não assenta nas duas águas: use uma terça de cada lado"
 ALEM_DA_PONTA = "a mesa da terça cai além da ponta da viga: prolongue a viga ou afaste a terça da ponta"
+COM_CALHA = "o momento da calha no apoio da terça de perfil I ainda não é verificado (D-3778)"
 NA_EMENDA = "o apoio da terça cairia na emenda de duas vigas: afaste um do outro"
 
 
@@ -51,6 +52,8 @@ def conferir(n, emendadas: bool) -> None:
     """`n`: o `_NoDeApoio`. Recusa o que a mesa de baixo não alcança."""
     if n.viga is None:
         raise NaoPrevisto(SO_EM_I)
+    if n.da_calha is not None and n.da_calha.any():
+        raise NaoPrevisto(COM_CALHA)
     if emendadas:
         raise NaoPrevisto(NA_CUMEEIRA if n.rampa[0] + n.rampa[1] > ASSENTA else NA_EMENDA)
     if max(map(abs, n.rampa)) > ASSENTA:

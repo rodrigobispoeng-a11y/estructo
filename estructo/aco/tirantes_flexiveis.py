@@ -12,7 +12,6 @@ pórtico refeito sem os tirantes frouxos, com esforços, flechas e reações que
 """
 from __future__ import annotations
 
-import math
 from dataclasses import replace
 
 import numpy as np
@@ -53,6 +52,17 @@ class Tirantes:
         """A força média (kN, tração positiva) de cada tirante: o peso próprio da barra inclinada muda de uma ponta à outra."""
         return np.array([(r.esforcos[b.id][6] - r.esforcos[b.id][0]) / 2 for b in self._barras])
 
+    def _deformacoes(self, k: int, caso: str) -> tuple:
+        return self._encurtar(self._barras[k], caso)
+
+    @staticmethod
+    def _encurtar(barra, caso: str) -> tuple:
+        return (ct.DeformacaoImposta(ct.id_curto("DI", caso, barra.id), caso, barra.id, -UNIDADE, (0.0, 0.0, 0.0),
+                                     (replace(barra.origem[0], papel="carga", motivo="tirante_frouxo"),)),)
+
+    def _da_combinacao(self, parcelas) -> dict[int, float]:
+        return self._encurtamentos(sum((f * self._N[n] for n, f in parcelas), np.zeros(len(self.ids))))
+
     def _resolver(self, quais) -> None:
         faltam = sorted(k for k in quais if k not in self._F)
         if not faltam:
@@ -62,8 +72,7 @@ class Tirantes:
         # fica o hash do pórtico: a estrutura é a mesma, e os casos se somam com os dela
         meu = replace(self.snap, casos=tuple(ct.CasoAnalise(n, conjunto, "encurtamento livre do tirante", cb.VENTO) for n in nomes), cargas=(),
                       cargas_concentradas=(), cargas_nodais=(), cargas_de_superficie=(), engastamentos=(), deformacoes_impostas=tuple(
-                          ct.DeformacaoImposta(ct.id_curto("DI", n), n, self._barras[k].id, -UNIDADE, (0.0, 0.0, 0.0),
-                                               (replace(self._barras[k].origem[0], papel="carga", motivo="tirante_frouxo"),)) for n, k in nomes.items()))
+                          d for n, k in nomes.items() for d in self._deformacoes(k, n)))
         for n, r in cm.resolver_casos(meu).items():
             self.resultados[n], self._F[nomes[n]] = r, self._normais(r)
 
@@ -93,24 +102,10 @@ class Tirantes:
     def somar(self, combs: list) -> list:
         """As combinações com as parcelas dos tirantes frouxos, que substituem as que já houver."""
         limpas = [tuple((n, f) for n, f in c.parcelas if not n.startswith(PREFIXO)) for c in combs]
-        forcas = [sum((f * self._N[n] for n, f in p), np.zeros(len(self.ids))) for p in limpas]
         while True:                                              # um que não pode afrouxar vale para todas as combinações
             antes = len(self.presos)
-            achados = [self._encurtamentos(n0) for n0 in forcas]
+            achados = [self._da_combinacao(p) for p in limpas]
             if len(self.presos) == antes:
                 break
         self.frouxos |= {k for a in achados for k in a}
         return [replace(c, parcelas=(*p, *((PREFIXO + self.ids[k], v) for k, v in sorted(a.items())))) for c, p, a in zip(combs, limpas, achados)]
-
-
-def maior_acrescimo(resultados: dict, combs) -> float:
-    """O maior acréscimo (kN) que os tirantes frouxos dão a uma componente de reação de apoio, entre as combinações."""
-    maior = 0.0
-    for c in combs:
-        soma: dict = {}
-        for n, f in c.parcelas:
-            if n.startswith(PREFIXO):
-                for no, r in resultados[n].reacoes.items():
-                    soma[no] = soma.get(no, 0.0) + f * np.array(r[:3])
-        maior = max(maior, max((float(np.abs(v).max()) for v in soma.values()), default=0.0))
-    return maior if math.isfinite(maior) else 0.0

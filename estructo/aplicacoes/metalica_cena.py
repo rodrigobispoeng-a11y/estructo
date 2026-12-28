@@ -820,6 +820,11 @@ def _banzos(p: Peca, normal) -> list:
     return [c for c in banzos if abs(float(np.array(c.dados.origem[1], float) @ normal)) < 0.02] or banzos
 
 
+def flexivel(p: Peca) -> bool:
+    """MET.39b: a barra redonda, que leva a chapa de ponta no conjunto dela."""
+    return p.elemento == fb.BARRA and p.perfil in pf.catalogo() and pf.flexivel(p.perfil)
+
+
 def _nos_de_barra(cena: Cena) -> list[No]:
     """MET.22b: as barras parafusadas na chapa de nó soldada num pilar, numa viga ou num banzo."""
     def terca(v: Peca) -> str:
@@ -837,7 +842,7 @@ def _nos_de_barra(cena: Cena) -> list[No]:
     for b in (*cena.parafusos, *cena.soldas):
         barras = [p for p in b.pecas if p.elemento == fb.BARRA]
         # quem recebe é a peça que tem a chapa
-        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if na_chapa(p, b)), None)
+        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if not flexivel(p) and na_chapa(p, b)), None)
         if apoio is not None and not terca(apoio) and any(map(terca, barras)):          # a viga de cobertura também é barra, e é quem recebe
             barras = [p for p in barras if terca(p)]
         for v in barras:

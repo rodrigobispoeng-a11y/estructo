@@ -445,20 +445,24 @@ def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
     return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes, sapatas
 
 
-def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, tuple[dict, dict]]:
+def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, tuple[dict, dict, dict]]:
     """{modelo: ({id do bloco: (`FundacaoDiscretizada`, {caso: os deslocamentos dos nós dela, seis por nó})}, {id da sapata: (`SapataNoPortico`, {caso: n × 6 de todos
-    os nós da malha})})} nos modelos de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de
+    os nós da malha})}, {combinação: parcelas} das que têm tirantes que afrouxam (MET.39d), com os casos deles)} nos modelos de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de
     mínimas; iguais aos do pórtico, não resolve nada."""
+    from estructo.aco import tirantes_na_fundacao as tn
     from estructo.analitico import combinacoes as cm
     snap, resultados = portico[:2]
     saida = {}
     for modelo in (MINIMO, MAXIMO) if fatores(projeto, edificio, MINIMO) != fatores(projeto, edificio, MAXIMO) else (MINIMO,):
         outro, fundacoes, sapatas = modelo_com_fatores(projeto, edificio, snap, modelo)
         res = resultados if outro is snap else cm.resolver_casos(outro) if fundacoes or sapatas else {}
+        combs = [c for c in portico[2] if all(k in res for k, _g in c.parcelas)]
+        res, novas, _mapa = tn.no_portico(edificio, outro, res, combs)
         saida[modelo] = ({bloco: (f, {caso: nos_do_apoio(snap, i, r.deslocamentos) for caso, r in res.items()})
                           for bloco, (i, f) in fundacoes.items()},
                          {ident: (s, {caso: s.malha.deslocamentos([r.deslocamentos[snap.vinculos[i].no] for i in s.indices]) for caso, r in res.items()})
-                          for ident, s in sapatas.items()})
+                          for ident, s in sapatas.items()},
+                         {c.nome: n.parcelas for c, n in zip(combs, novas) if n.parcelas != c.parcelas})
     return saida
 
 
@@ -469,12 +473,13 @@ def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict
     from estructo.fundacoes.interacao import discretizada as dz
     combinacoes = list(portico[2] if combinacoes is None else combinacoes)
     por_estaca: dict[str, list[list]] = {}
-    for blocos, _sapatas in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
+    for blocos, _sapatas, com_tirantes in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
         for bloco, (f, por_caso) in blocos.items():
             for c in combinacoes:
-                if any(caso not in por_caso for caso, _g in c.parcelas):
+                parcelas = com_tirantes.get(c.nome, c.parcelas)
+                if any(caso not in por_caso for caso, _g in parcelas):
                     continue
-                u = sum(g * por_caso[caso] for caso, g in c.parcelas)
+                u = sum(g * por_caso[caso] for caso, g in parcelas)
                 for n, e in enumerate(f.subestrutura.esforcos(u)):
                     por_estaca.setdefault(bloco, [[] for _ in f.subestrutura.estacas])[n].append(e)
     return {bloco: [dz.envoltoria(casos) for casos in estacas] for bloco, estacas in por_estaca.items()}

@@ -22,6 +22,9 @@ FOLGA = 0.005                            # m, do tubo ao degrau que passa por ci
 REBAIXO = 0.008                          # m, da borda de baixo das frentes ao assento, para o filete dele
 JUNTO_DA_FRENTE = 0.012                  # m, de cada lado, da frente do degrau à chapa do suporte: o filete do assento
 BORDA = 0.035                            # m, do parafuso do suporte à borda, ao longo da escada
+ENTRE_CHUMBADORES = 0.095                # m, no mínimo, ao longo da placa do pé: o do catálogo do de 3/4"
+MAIS_LARGA = 0.030                       # m, de cada lado, na placa do pé: o braço dos chumbadores contra a torção do corrimão (D-4445)
+CANTO = 0.020                            # m, o arredondado do canto do tubo, em que a chapa em pé não encosta
 DE_LADO = 0.030                          # m, a mesma, de través
 ATRAS = 0.001                            # m, do degrau de baixo à chapa em pé
 SOBREPOE = 0.060                         # m, na vertical: quanto a chapa em pé desce na parede do tubo
@@ -68,7 +71,7 @@ class Central:
 
     def encosta(self, g: me.Degrau) -> bool:
         """A chapa em pé alcança o tubo; a do primeiro degrau, curta, fica só na placa do pé."""
-        return g is not self.s.degraus[0] or self.meio(g) + self.comp / 2 > (self.da_placa + self.baixo) / self.rampa + 0.005
+        return g is not self.s.degraus[0] or self.meio(g) + self.comp / 2 > (self.da_placa + self.baixo + CANTO * self.inclina) / self.rampa + 0.005
 
     def bordas(self, g: me.Degrau) -> tuple[float, float]:
         """x da frente e de trás do degrau; o último para antes da viga ou da chapa chumbada nela."""
@@ -241,15 +244,15 @@ def _pe(r: Central, v: dict, f, rumo) -> None:
     primeiro, meia, chave = s.degraus[0], r.h / 2 * r.inclina / r.rampa, (raio_da_chave(PARAFUSOS[v["chumbador"]][0]) + 2.0) / 1000
     borda = me.DA_BORDA_NO_PE / 1000
     x0, x1 = r.meio(primeiro) - r.comp / 2 - 0.010, no_eixo + meia + 2 * borda
-    lado = r.b / 2 + r.ts + chave
+    lado = r.b / 2 + r.ts + chave + MAIS_LARGA
     meia_larg = 0.005 * math.ceil((lado + borda) / 0.005 - 1e-9)
     furos = [max(r.bordas(primeiro)[1] + chave, no_eixo - meia), x1 - borda]
-    if furos[1] - furos[0] < 0.10:
+    if furos[1] - furos[0] < 2 * ENTRE_CHUMBADORES:
         raise ConjuntoInvalido("a placa do pé não tem lugar para os chumbadores: use um tubo mais alto")
     f.chapa("PB", s.ponto(x0, -meia_larg, z - t / 2000), s.d, s.w, me._ret(x1 - x0, 2 * meia_larg), t, v["aco"])  # noqa: SLF001
     f.soldar("SB", "LC1", ["PB"], {"perna": 0.0, "lados": ps.CONTORNO})
     f.soldar("SP", "PB", ["CL1E", "CL1D"], {"perna": 0.0, "lados": ps.UM_LADO})
-    me._chumbar(f, "CB", [s.ponto(x, j * lado, z) for x in furos for j in (-1, 1)], -Z, v, v["graute"])  # noqa: SLF001
+    me._chumbar(f, "CB", [s.ponto(x, j * lado, z) for x in (furos[0], sum(furos) / 2, furos[1]) for j in (-1, 1)], -Z, v, v["graute"])  # noqa: SLF001
 
 
 def _no_aco(r: Central, v: dict, f, saida: _Barras, rumo) -> None:

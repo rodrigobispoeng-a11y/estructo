@@ -78,6 +78,9 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
         return f"{tipo}: {_dimensoes(caixa)}"
     if tipo == "Chapa metálica":                           # MET.25
         return f"Chapa de aço {obj.descricao} mm, {obj.aco}"
+    if tipo == "Furos":                                    # AS.7d
+        n = len(obj.lugares)
+        return f"{n} furo{'s' if n > 1 else ''} de {obj.furo:g} mm".replace(".", ",")
     if tipo == "Parafusos":
         n = len(obj.lugares)
         return f"{n} parafuso{'s' if n > 1 else ''} ø{obj.diametro}, {obj.classe}"

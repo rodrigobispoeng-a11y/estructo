@@ -429,7 +429,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)
 - [x] AS.11f Guarda-corpo na escada de longarina central, preso nas pontas dos degraus, com a força no corrimão no degrau e no tubo (D-4444 e D-4445)
 - [x] AS.11h Longarina central com guarda-corpo em viga de concreto: borda da viga e chumbadores do topo com a torção do corrimão (D-4447)
-- [ ] AS.11i Escada de longarina central e guarda-corpo dela espelhados se refazem do lado certo, pela regra da D-4243
+- [x] AS.11i Escada de longarina central e guarda-corpo dela espelhados se refazem do lado certo, pela regra da D-4243
 - [x] AS.11g Tipos de degrau do catálogo do Advance Steel: U dobrado, Z, bandeja com concreto e chapa xadrez (D-4440 a D-4443)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)

@@ -393,6 +393,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
+- [x] AS.11j Escada de três lances: aviso quando o terceiro lance ou o segundo patamar cruza a menos de 2,10 m sobre o primeiro (D-4349)
+- [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
+- [ ] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (limite da D-4446)
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)

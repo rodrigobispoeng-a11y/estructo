@@ -289,6 +289,32 @@ def test_piso_do_patamar_a_mao():
     assert so.solicitante / f.solicitante == pytest.approx(5 / 384 * 145)
 
 
+@pytest.mark.parametrize("vao", (0.53, 0.60, 1.20))
+def test_forca_concentrada_na_chapa_do_patamar(vao):
+    """Placa longa apoiada nos dois lados, com a força num círculo no meio (Roark, Formulas for Stress and Strain, 7.ª ed., tabela 11.4, caso 1b, a/b infinito):
+    M/P = [(1 + ν)·ln(2b/(π·r)) + 1]/(4π). O quadrado de lado s vale o círculo com a mesma média de ln r: ln(r/s) = ½·ln ½ + π/4 − 3/2 + ½, r = 0,5705·s."""
+    r = 0.20 * math.exp(math.log(0.5) / 2 + math.pi / 4 - 1.0)
+    assert pt.momento_na_chapa(vao) == pytest.approx((1.3 * math.log(2 * vao / (math.pi * r)) + 1) / (4 * math.pi), rel=0.01)
+
+
+def test_piso_do_patamar_com_a_forca_concentrada_a_mao():
+    """Grade 25 × 5 / 30 no vão de 0,53 m: em 20 cm cabem 6 barras, 0,18 m. M = 0,50·0,53²/8 + 1,5·2,5·0,53/4/0,18 = 0,0176 + 2,7604 = 2,7780 kN·m/m;
+    W = 5·25²/6·1000/30 = 17361 mm³/m, MRd = 17361·250/1,1 = 3,9457: 0,704."""
+    x = pt.do_piso_com_concentrada(0.53, 17361e-9, 0.50, 0.53 / 4 / 0.18, aco("ASTM A36"), GAMAS)
+    assert x.solicitante == pytest.approx(2.7780, rel=1e-4) and x.aproveitamento == pytest.approx(0.704, abs=1e-3)
+
+
+@pytest.mark.parametrize("v", ({}, {"degrau": cj.DE_GRADE}), ids=("chapa", "grade"))
+def test_o_patamar_de_partida_atende_com_a_forca_concentrada(v):
+    p, e = _mezanino()
+    _escada(e, **v)
+    r = _verificar(p, e)
+    piso = next(x for x in r.perfis if x.nome == "EL1-PT")
+    flexao = next(x for x in piso.verificacoes if x.nome == "Flexão do piso")
+    assert flexao.combinacao == "Concentrada de 2,5 kN" and 0.5 < flexao.aproveitamento < 1.0
+    assert not any("força concentrada" in a for a in r.avisos)
+
+
 def test_flecha_do_vao_da_ponta_de_tres_continuos():
     """O 1/145 é o da viga de três vãos iguais e carga uniforme: a da ponta, com momento qℓ²/10 no apoio, y = q·x·(ℓ³/24 − x²ℓ/12·… ) integrada aqui por diferenças."""
     x = np.linspace(0.0, 1.0, 4001)

@@ -12,7 +12,7 @@ ordem crescente e o `multiplicador` do documento conta os elementos.
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import astuple, replace
 from functools import partial
 
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
@@ -33,7 +33,7 @@ def _arredondar(v):
 def assinatura(contrato, armacao) -> tuple:
     """O que precisa coincidir para dois blocos saírem no mesmo detalhe (sem o nome nem os IDs)."""
     estacas = tuple(_arredondar((e.x, e.y, e.diametro, e.inclinacao, e.azimute)) for e in contrato.estacas)
-    pilares = tuple(_arredondar((p.x, p.y, p.poligono, p.rotacao, *((p.perfis,) if p.perfis else ()))) for p in contrato.pilares)
+    pilares = tuple(_arredondar((p.x, p.y, p.poligono, p.rotacao, *((p.perfis,) if p.perfis else ()), *((tuple(astuple(q) for q in p.placas),) if p.placas else ()))) for p in contrato.pilares)
     pecas = tuple((q.marca, q.aco, q.bitola_mm, q.quantidade, q.comprimento_cm, q.grupos)
                   for q in armacao.posicoes())
     return (_arredondar(contrato.contorno), _arredondar((contrato.altura, contrato.embutimento, contrato.fck,

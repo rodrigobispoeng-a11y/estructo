@@ -525,3 +525,16 @@ def test_ligar_pecas_tambem_usa_o_detalhe_guardado(abrir):
     g.vista._pecas_da_ligacao([g.v1.id], False)
     assert g.vista.tipo_da_ligacao == lgm.TOPO and g.painel.biblioteca.lista.currentText() == "Do escritório"
     assert g.vista.aplicar_ligacao() and g.e.ligacoes_metalicas[-1].parametros["espessura"] == 31.5
+
+
+def test_a_figura_escolhida_na_categoria_manda_e_o_detalhe_do_escritorio_fica_na_lista(abrir):
+    """MET.38 com a AS.3: quem clica numa figura quer a dela; o detalhe guardado entra quando se escolhe na lista."""
+    g = com_vista(abrir(galpao()))
+    v, faixa = g.vista, g.painel.biblioteca
+    g.bib.mudar(lambda b: bl.guardar(b, detalhe("Do escritório", parametros={"espessura": 22.4, "chumbador": "Gancho em J"})))
+    v.usar("base-parabolt")
+    v._peca_clicada(g.p1.id, False)
+    assert g.painel.valores()["chumbador"] == "Parabolt" and g.painel.valores()["espessura"] != 22.4
+    assert nomes(faixa)[1:] == ["Do escritório"] and faixa.lista.currentIndex() == 0
+    faixa.escolhida.emit(faixa.lista.itemData(1))
+    assert g.painel.valores()["chumbador"] == "Gancho em J" and g.painel.valores()["espessura"] == 22.4

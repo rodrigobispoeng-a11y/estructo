@@ -410,6 +410,21 @@ def invertidas(cargas: list, comprimento: float) -> list:
     return saida
 
 
+def medidas_da_outra_ponta(cargas: list, antes, depois, comprimento: float) -> list:
+    """AS.2q: as mesmas cargas, no mesmo lugar e no mesmo sentido, na barra que passou a começar na outra ponta. `antes` e `depois`: os eixos locais. O
+    U que troca de ponta fica de cabeça para baixo e a cantoneira gira 90°: a carga da largura pode passar a ser a da altura."""
+    saida = copy.deepcopy(cargas)
+    for c in saida:
+        if c.direcao in LOCAIS:
+            v = vetor(c, antes)
+            no_eixo = {d: _escalar(v, vetor(replace(c, direcao=d), depois)) for d in LOCAIS}
+            c.direcao = max(LOCAIS, key=lambda d: round(abs(no_eixo[d]), 6))
+            sinal = math.copysign(1.0, no_eixo[c.direcao])
+            c.valor, c.valor_fim = sinal * c.valor, sinal * c.valor_fim
+        _inverter(c, comprimento)
+    return saida
+
+
 def transladar(c: CargaDePlano, dx: float, dy: float, dz: float = 0.0) -> None:
     c.pontos = [(p[0] + dx, p[1] + dy, p[2] + dz) for p in c.pontos]
 

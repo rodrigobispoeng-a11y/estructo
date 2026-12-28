@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import arcos, flambagem
 from estructo.modelo.elementos import _novo_id
@@ -427,7 +427,6 @@ def eixo_montado(b: BarraMetalica) -> tuple[Ponto3, Ponto3]:
 
 def linha_de(b: BarraMetalica, inicio, fim) -> tuple[Ponto3, Ponto3]:
     """O contrário de `eixo_montado`: a linha da barra `b` quando o perfil dela está de `inicio` a `fim`."""
-    from dataclasses import replace
     if b.flecha:
         raise ValueError(f"{b.nome}: a linha do perfil curvo não sai das pontas dele")
     return _levar(replace(b, inicio=tuple(inicio), fim=tuple(fim)), inicio, fim, -1.0)
@@ -463,6 +462,21 @@ def inverter(b: BarraMetalica) -> None:
     barra com o perfil no meio da linha, como a que a macro gera."""
     b.inicio, b.fim, b.angulo = b.fim, b.inicio, -b.angulo + 0.0
     b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+
+
+def da_outra_ponta(b: BarraMetalica) -> BarraMetalica:
+    """AS.2q: a mesma barra, com o perfil no mesmo lugar, lançada a partir da outra ponta. Só não existe na seção sem espelho (`tem_espelho`)."""
+    from estructo.modelo.cargas_3d import medidas_da_outra_ponta
+    from estructo.modelo.perfis_metalicos import invertido
+    n, giro = b.comprimento, giro_do_espelho(b.perfil)
+    lados = {} if de_prumo(b) else {ESQUERDA: DIREITA, DIREITA: ESQUERDA}            # na de prumo o quadro da posição não muda com o sentido
+    outra = replace(b, inicio=b.fim, fim=b.inicio, perfil=invertido(b.perfil), angulo=math.remainder(giro - b.angulo, 2 * math.pi) + 0.0,
+                    articulada_inicio=b.articulada_fim, articulada_fim=b.articulada_inicio,
+                    transpasses=tuple(sorted((round(n - s, 6), depois, antes) for s, antes, depois in b.transpasses)),
+                    pos_plano=lados.get(b.pos_plano, b.pos_plano), desloc_lateral=(-b.desloc_lateral if lados else b.desloc_lateral) + 0.0,
+                    ponta_inicio=b.ponta_fim, ponta_fim=b.ponta_inicio, curva_para=lados.get(b.curva_para, b.curva_para))
+    outra.cargas_3d = medidas_da_outra_ponta(b.cargas_3d, *(eixos_locais(x.inicio, x.fim, x.angulo) for x in (b, outra)), n)
+    return outra
 
 
 def de_prumo(b: BarraMetalica) -> bool:

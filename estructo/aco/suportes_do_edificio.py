@@ -266,6 +266,7 @@ class _Leitor:
             sv.conferir(n, emendadas)
             if len(n.pontas) == 2 and n.pontas[0].x > n.pontas[1].x:        # a conta toma a segunda como a do lado de `x`, seja qual for o sentido do desenho
                 n.pontas, n.forcas = n.pontas[::-1], n.forcas[:, ::-1]
+                n.da_calha = None if n.da_calha is None else n.da_calha[:, ::-1]
             n.alem, n.avisos = self._alem(tercas, no, x), ()
             n.furadas = sv.furadas(n, self, no, mesmas)
         return n

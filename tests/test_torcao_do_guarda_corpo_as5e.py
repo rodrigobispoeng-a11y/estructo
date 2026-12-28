@@ -134,6 +134,33 @@ def test_viga_de_aco_entre_dois_pilares_a_mao():
     assert v.corrimao.nas_pontas["V1"] <= sum(m for _z, m in t) * (1 + 1e-6)          # nunca mais que tudo o que se aplicou
 
 
+@pytest.mark.parametrize("balanco", [0.0, 1.5])
+def test_pavimento_repetido_da_o_mesmo_que_dois_pavimentos(balanco):
+    """O guarda-corpo está só na primeira repetição. A referência é o mesmo edifício com os dois pisos lançados à parte."""
+    def feito(repetido: bool):
+        p, e = _modelo(balanco=balanco)
+        piso = e.pavimentos[1]
+        if repetido:
+            piso.repeticoes = 2
+        else:
+            alto = copy.deepcopy(piso)
+            alto.id, alto.nome, alto.cota, alto.vigas[0].id = "PISO2", "Piso 2", 6.8, "V1ALTA"
+            e.pavimentos.append(alto)
+            for q in e.pilares:
+                q.morre_pavimento_id = alto.id
+                q.lances.append(el.LancePilar(alto.id, perfil=HP))
+        v, r = _resolver(p, e)
+        vigas = [(k, x) for k, x in enumerate(v.pecas) if x.tipo == "Viga"]
+        diretas = [v.corrimao.direta(k, x, v._estacoes[k][1]) for k, x in vigas]
+        return [None if d is None else np.array(d) for d in diretas], [r.perfis[k].aproveitamento for k, _x in vigas], v.corrimao.nas_pontas["V1"]
+    (diretas, usos, na_ponta), (alvo, dos_dois, ponta) = feito(True), feito(False)
+    n = len(alvo) // 2
+    assert [d is None for d in diretas] == [d is None for d in alvo] == [False] * n + [True] * n
+    for d, a in zip(diretas[:n], alvo):
+        assert d == pytest.approx(a)
+    assert usos == pytest.approx(dos_dois) and na_ponta == pytest.approx(ponta) and max(usos[n:]) < 0.05
+
+
 def test_balanco_soma_tudo_no_pilar_e_o_u_tem_conta():
     p, e = _modelo(4.0, HP, balanco=1.5)
     v, r = _resolver(p, e)

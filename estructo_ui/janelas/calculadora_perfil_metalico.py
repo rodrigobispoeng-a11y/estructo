@@ -317,7 +317,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.parafuso_diametro.setCurrentIndex(self.parafuso_diametro.findData(0.0127))
         self.parafuso_diametro.setToolTip("Parafusos na alma, nas pontas do transpasse e nos suportes")
         self.parafuso_classe = QComboBox()
-        self.parafuso_classe.addItems(pt.CLASSES)
+        self.parafuso_classe.addItems(pt.classes())
         self.parafusos_ponta, self.parafusos_suporte = QSpinBox(), QSpinBox()
         for w, quantos, dica in ((self.parafusos_ponta, d.parafusos_ponta, "Em cada ponta do transpasse, numa linha vertical"),
                                  (self.parafusos_suporte, d.parafusos_suporte, "Entre a terça e a chapa do suporte, numa linha vertical. Com a mesa apoiada, "

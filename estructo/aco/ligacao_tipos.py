@@ -255,6 +255,7 @@ class Parametros:
     solda_mesa: float = 5.0                                 # gargantas
     solda_alma: float = 4.0
     fw: float = 485.0
+    eletrodo: str = ""                                      # BP.4: o do escritório, pelo nome; vazio = o de fábrica com esse fw
     furos: Furacao = field(default_factory=Furacao)
     furos_mesa: Furacao = field(default_factory=Furacao)    # talas das mesas: (x, y) da ponta da viga; cantoneiras no pilar: (y, z)
     enrijecedores: float = 0.0                              # espessura dos enrijecedores do pilar nas mesas da viga; 0 = sem
@@ -1225,7 +1226,7 @@ def _sugerir_recortes(p: Parametros) -> None:
 
 
 def _conferir_ancoragem(a: anc.Ancoragem, posicoes) -> None:
-    if a.d not in anc.DIAMETROS[a.tipo]:
+    if a.d not in anc.diametros(a.tipo, a.aco.nome):
         raise LigacaoInvalida("escolha um dos diâmetros da lista para este tipo de chumbador")
     if not 2 <= len(posicoes) <= 9 or any(len({q[k] for q in posicoes}) > 3 for k in (0, 1)):
         raise LigacaoInvalida("a base tem de ter de 2 a 9 chumbadores, em até três filas por direção: a EN 1992-4 só trata de grupos de até três por três")
@@ -1338,7 +1339,7 @@ def montar(p: Parametros) -> Ligacao:
     barra = p.diagonais[0].barra if p.tipo == CRUZAMENTO and p.diagonais else p.pilar if p.tipo in SEM_VIGA else p.viga
     if barra is None:
         raise LigacaoInvalida("o cruzamento não tem diagonais")
-    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra), raios=concordancia.da_ligacao(p))
+    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra), raios=concordancia.da_ligacao(p), eletrodos={q.fw: q.eletrodo for q in (p.outra, p) if q is not None and q.eletrodo})
     if p.tipo in SO_BARRAS and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
         g.media_solda = min(g.media_solda, 0.025)           # a peça única concentra a força na chapa: é o que chega à solda do programa de referência (D-3235)
     g.vao = p.vao or g.vao

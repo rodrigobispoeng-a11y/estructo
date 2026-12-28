@@ -613,6 +613,7 @@ class TelaInicialMixin:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_elemento)
+            editor.areaEscolhida.connect(self._ao_escolher_area)
             self._ligar_menu_do_3d(editor)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(self._dois_cliques_no_elemento)            # dois cliques no elemento

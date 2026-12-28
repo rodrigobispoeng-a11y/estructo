@@ -7,6 +7,7 @@ Estruturas Metálicas» (CBS SENAI, 1979, parte 1, páginas 180 e 297).
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import N_CHAPA, N_CORTE, N_COTA, N_EIXO, N_MARCA, N_QUADRO, N_SUBTITULO, SUBTITULO_MM, TRACO_PONTO, _Folha, _largura, _mm, _tracejar, _unicos, letra
 from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
 
 ESCALAS_DO_CORTE, CORTE_MM = (5, 10, 15, 20, 25, 30, 40, 50, 75, 100), 125.0        # a maior em que a altura cabe
@@ -57,6 +59,15 @@ def perfil_na_barra(f: _Folha, oc: mv.Ocupado, a, b, meia: float, perfil: str, f
                     oc.caixa(*c)
                 return True
     return False
+
+
+def trecho_do_arco(linha) -> tuple:
+    """(ponta, ponta, quanto o arco sobe dela, m) da corda de um trecho do banzo curvo, entre um oitavo e três oitavos dele."""
+    n = len(linha) - 1
+    i, j = n // 8, max(n // 8 + 1, 3 * n // 8)
+    a, b = linha[i], linha[j]
+    c = math.dist(a, b)
+    return a, b, max(abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / c for q in linha[i:j + 1])
 
 
 def inclinacao(f: _Folha, oc: mv.Ocupado, a, b, meia: float, banzo: bool = False) -> bool:
@@ -149,7 +160,8 @@ def _das_tercas(edificio, x, d, topo) -> list[float]:
 
 def _topo_de(x, d):
     ref = min(p[0] * d[0] + p[1] * d[1] for _k, b in x.barras for p in (b.inicio, b.fim))
-    banzos = [sorted((p[0] * d[0] + p[1] * d[1] - ref, p[2]) for p in (b.inicio, b.fim)) for _k, b in x.barras if b.funcao == "Banzo"]
+    banzos = [sorted((p[0] * d[0] + p[1] * d[1] - ref, p[2]) for p in par)
+              for _k, b in x.barras if b.funcao == "Banzo" for par in pairwise(bm.linha(b) if b.flecha else (b.inicio, b.fim))]
 
     def topo(s: float):
         for (s0, z0), (s1, z1) in banzos:

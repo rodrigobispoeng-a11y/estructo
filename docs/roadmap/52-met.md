@@ -496,8 +496,18 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.4k [validação] Joelho com viga dos dois lados do pilar, de altura constante ou variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
   projeto» (D-3697). Pronto com ok visual
 - [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
+- [x] AS.4o [validação] Tesoura de banzo curvo: telhado «Arco de banzo curvo» na macro, com o banzo superior numa peça só (o inferior também, quando paralelo),
+  terças e contraventamento sobre ele, verificação, pranchas e lista de material pelo desenvolvimento (D-3736)
+- [x] AS.4q [validação] Chapa de nó no banzo curvo: borda no arco, barras cortadas na folga da face curva, pranchas, lista e nó de treliça das ligações do
+  projeto pela tangente (D-3738)
 - [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
   barra só (D-3737)
+- [x] AS.4p Vento na cobertura em arco: o arco lido das terças, coeficientes da NBR 6123:2023 (Tabelas 15 a 17) nas seis partes do arco e nos quatro
+  quartos do comprimento, sucção das pontas nas terças, avisos, quadro da aba Vento e do relatório (D-3980, D-3981)
+- [x] MET.21m Duas águas pela figura da Tabela 7 da NBR 6123:2023: limite de 2h na faixa de barlavento, h até a ponta do beiral e o cpe médio de cada zona
+  (D-3078, D-3982, D-3983)
+- [x] MET.21n Uma água e paredes pelas figuras das Tabelas 6 e 8 da NBR 6123:2023: zonas do cpe médio, h até a ponta do beiral e limite de 2h nas paredes
+  (D-3078, D-3111)
 - [x] AS.9i9 Barra metálica solta apoiada em viga de concreto na flecha e na fissuração da viga (D-4360)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)

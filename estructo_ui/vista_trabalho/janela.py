@@ -691,9 +691,9 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     @staticmethod
     def _tracos(feitas) -> list:
-        """As pontas das barras ou, no piso, que não tem nenhuma, o contorno das peças dele."""
+        """As pontas das barras (a curva, em trechos) ou, no piso, que não tem nenhuma, o contorno das peças dele."""
         if feitas and getattr(feitas, "feito", None) is None or feitas and not any(c.grade or c.xadrez for c in feitas.feito.chapas.values()):
-            return [(b.inicio, b.fim) for b in feitas.values()]
+            return [(b.inicio, b.fim) for b in cj.em_retas(feitas.values())]
         return [(c.ponto(*a), c.ponto(*b)) for c in feitas.feito.chapas.values() if c.grade or c.xadrez for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
 
     def _previa_do_traco(self, a, b) -> list:

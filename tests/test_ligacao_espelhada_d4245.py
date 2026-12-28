@@ -325,7 +325,7 @@ def test_detalhe_da_calculadora_refeito_no_lugar_espelhado():
     """A chapa de um lado da alma, importada, espelhada e de novo importada com outra espessura: a face que encosta na alma fica onde estava."""
     from tests import test_ligacoes_do_projeto_met29 as m
     g = m.galpao()
-    b = _barra("B1", (0.0, 0.0, 6.0), (-3.0, 0.0, 6.0), "W 310 × 38,7", funcao="Viga de cobertura")
+    b = _barra("B1", (0.0, 0.0, 4.5), (-3.0, 0.0, 4.5), "W 310 × 38,7", funcao="Viga de cobertura")
     g.e.barras_metalicas.append(b)
     [pecas] = [x.pecas for x in m.lp.lugares(g.e) if b.id in x.pecas]
 

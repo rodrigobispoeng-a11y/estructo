@@ -4,7 +4,8 @@ Cada modelo é uma macro de `modelo.ligacoes_modelo` com os valores que a figura
 hora: a peça errada não entra, e a linha de comando diz por quê.
 MET.38d (27/12/2026): mais modelos do Advance Steel e do Tekla.
 
-As escadas (AS.11b) são macros de `modelo.conjuntos_metalicos` e pedem pontos no lugar das peças, na planta ou numa vista de lado.
+As escadas (AS.11b) são macros de `modelo.conjuntos_metalicos` e pedem pontos no lugar das peças, na planta ou numa vista de lado. O guarda-corpo (AS.11b3), da
+mesma família, pede as peças em que se apoia.
 """
 from __future__ import annotations
 
@@ -55,8 +56,12 @@ class Modelo:
         return self.id.startswith(DO_USUARIO)
 
     @property
-    def por_pontos(self) -> bool:                                 # as escadas
+    def da_estrutura(self) -> bool:                               # as escadas e o guarda-corpo, que se criam como as outras macros da estrutura
         return self.tipo in cj.TIPOS
+
+    @property
+    def por_pontos(self) -> bool:                                 # as escadas
+        return self.da_estrutura and self.tipo not in cj.POR_BARRAS
 
     def parametros(self) -> dict:
         return {**fonte(self.tipo).padroes(self.tipo), **self.valores}
@@ -82,6 +87,7 @@ _COM_GIRO = (Passo("Clique no pé da escada", PONTO), Passo("Clique no rumo do p
 _DO_MARINHEIRO = (Passo("Clique no pé, na face da parede ou do perfil", PONTO, "Clique na face da parede ou do perfil"),
                   Passo("Clique no topo, na mesma face", PONTO, "Clique do lado de quem sobe"))
 _DA_HELICOIDAL = (Passo("Clique no pé do poste", PONTO, "Clique no centro do poste"), Passo("Clique no topo do poste", PONTO, "Clique no ponto em que ela começa"))
+_DO_GUARDA_CORPO, _E_SEGUE = (Passo("Clique na longarina da escada, na viga ou no piso metálico"),), "Clique noutra para ele seguir por ela, ou de novo para tirá-la"
 
 
 MODELOS = (
@@ -227,6 +233,18 @@ MODELOS = (
            palavras="ladder vertical pilar viga longarina"),
     Modelo("helicoidal", "1011", ESCADAS, "Escada helicoidal anti-horária", cj.HELICOIDAL, _DA_HELICOIDAL, {"sentido": cj.ANTI_HORARIO}, palavras="spiral stair caracol"),
     Modelo("helicoidal-horaria", "1012", ESCADAS, "Escada helicoidal horária", cj.HELICOIDAL, _DA_HELICOIDAL, {"sentido": cj.HORARIO}, palavras="spiral stair caracol"),
+    Modelo("escada-central", "1013", ESCADAS, "Escada de longarina central com degraus de chapa", cj.ESCADA_CENTRAL, _DA_ESCADA, {"degrau": cj.DE_CHAPA},
+           palavras="center stringer stair mono viga lance"),
+    Modelo("escada-central-madeira", "1014", ESCADAS, "Escada de longarina central com degraus de madeira", cj.ESCADA_CENTRAL, _DA_ESCADA, {"degrau": cj.DE_MADEIRA},
+           palavras="center stringer stair mono viga lance wood prancha"),
+    Modelo("escada-tres-lances-l", "1015", ESCADAS, "Escada de três lances, em L nos dois patamares", cj.ESCADA_LU, _COM_GIRO, {"lances": cj.TRES_LANCES, "forma": cj.EM_L, "forma2": cj.EM_L},
+           palavras="three flight stair landing vira"),
+    Modelo("escada-tres-lances-u", "1016", ESCADAS, "Escada de três lances, em U nos dois patamares", cj.ESCADA_LU, _COM_GIRO, {"lances": cj.TRES_LANCES, "forma": cj.EM_U, "forma2": cj.EM_U, "giro2": cj.VIRA_A_DIREITA},
+           palavras="three flight stair landing volta"),
+    Modelo("guarda-corpo", "1017", ESCADAS, "Guarda-corpo com travessas", cj.GUARDA_CORPO, _DO_GUARDA_CORPO, {"fechar": cj.TRAVESSAS_}, _E_SEGUE,
+           palavras="handrail railing corrimão piso viga longarina"),
+    Modelo("guarda-corpo-balaustres", "1018", ESCADAS, "Guarda-corpo com balaústres", cj.GUARDA_CORPO, _DO_GUARDA_CORPO, {"fechar": cj.BALAUSTRES}, _E_SEGUE,
+           palavras="handrail railing baluster corrimão piso viga longarina"),
 )
 POR_ID = {m.id: m for m in MODELOS}
 

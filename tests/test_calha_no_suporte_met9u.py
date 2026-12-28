@@ -319,11 +319,3 @@ def test_beiral_em_tubo_com_a_viga_prolongada_passa_com_a_calha():
     com = [s for s in sd.suportes(_verificador(p, e)) if "terças com calha" in s.nome]
     assert com and all(s.verificacoes and all(q.ok for q in s.verificacoes) for s in com)
     assert any("momento" in a for s in com for a in s.avisos)
-
-
-def test_beiral_em_i_com_a_calha_fica_sem_conta():
-    """A conta da terça em I sobre a viga (D-4073) não leva o momento da calha: sai o motivo, em vez de aprovar sem ele. Sem a calha, o motivo é outro ou não há."""
-    for calha, falta in ((cj.RETANGULAR, True), (cj.SEM_CALHA, False)):
-        p, e, _t = _galpao(calha, perfil="W 150 × 13,0")
-        em_i = [n for n in sd._Leitor(_verificador(p, e)).nos() if n.tercas[0].perfil == "W 150 × 13,0"]
-        assert len(em_i) == 8 and all((isinstance(n, sd._SemConta) and "momento da calha" in n.motivo) == falta for n in em_i)

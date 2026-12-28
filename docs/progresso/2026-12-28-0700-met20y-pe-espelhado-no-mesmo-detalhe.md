@@ -5,4 +5,6 @@
 - Três testes da MET.20r fixavam a regra anterior, de separar o pé espelhado: passaram a usar diagonais de inclinação diferente. Nenhum valor de conta mudou.
 - Captura: `docs/capturas/MET.20y-lista.png`, por `tools/bench/capturar_met20y.py`.
 
+- O Esc na caixa que edita o texto de uma marcação volta a cancelar na janela 3D: o filtro do Esc da janela principal ficava com a tecla (achado pelo pré-teste do #2888).
+
 Pendência: nenhuma.

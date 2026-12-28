@@ -31,6 +31,7 @@ DE_COTA = np.array([1.0, 1.0, 1 / 3])        # a obra que sobe até 30 cm é a m
 MINIMO = 0.30                    # das peças no lugar: abaixo, é outra obra
 MESMA_PONTA = 50.0               # mm: a peça que só mudou de comprimento tem uma das pontas aqui
 MESMA_BARRA = 0.60               # m: a barra da peça de vários perfis, de uma revisão para a outra
+NA_PONTA, QUASE_RETA = 0.005, 0.985      # m; e o cosseno de 10°: o nó no meio do perfil desvia a linha até 5°
 COS_DA_DIRECAO = 0.9988          # 3°, entre a barra de antes e a de agora, a partir da ponta que não mudou
 ANDOU = 2.0                      # mm: menos que isto é arredondamento do arquivo
 NOVA, SAIU, MUDOU, OUTRA_MARCA, LUGAR = "Nova", "Saiu", "Mudou", "Outra marca", "Mudou de lugar"
@@ -702,8 +703,25 @@ def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
             depois.peso_do_usuario.append(i)
     if r.antes.leitura_do_peso < pc.DE_UM_PERFIL:        # ela punha a chapa corrida inteira numa das barras: a vizinha não ganha o pedaço que o usuário já conta
         dele = set(depois.peso_do_usuario)
-        das_pecas = {i for p in r.antes.pecas for x in p.lugares if dele & set(x.elementos) for i in x.elementos}
-        depois.peso_do_usuario = sorted(dele | das_pecas & r.continuam & set(aqui) & set(novas))
+        for x in (x for p in r.antes.pecas for x in p.lugares if len(x.elementos) > 1 and dele & set(x.elementos)):
+            dele |= _no_mesmo_perfil(r.antes, x.elementos, dele) & r.continuam & set(aqui) & set(novas)
+        depois.peso_do_usuario = sorted(dele)
+
+
+def _no_mesmo_perfil(antes: pd.DetalhamentoMetalico, ids, dele: set[str]) -> set[str]:
+    """As barras `ids` da peça que são trechos do mesmo perfil de uma das `dele`: seguem uma da outra, ponta com ponta e quase na mesma reta."""
+    linhas = {i: (t[1], np.array(t[2]), np.array(t[3])) for i in ids if (t := ast.literal_eval(antes.assinaturas.get(i, "()"))) and t[0] == pd.BARRA}
+
+    def seguem(x, y) -> bool:
+        (p, a, b), (q, c, d) = x, y
+        u, v = b - a, d - c
+        return p == q and min(np.linalg.norm(m - n) for m in (a, b) for n in (c, d)) < NA_PONTA and \
+            abs(u @ v) > QUASE_RETA * np.linalg.norm(u) * np.linalg.norm(v)
+    achadas = fila = dele & set(linhas)
+    while fila:
+        fila = {i for i in set(linhas) - achadas if any(seguem(linhas[i], linhas[j]) for j in fila)}
+        achadas = achadas | fila
+    return achadas
 
 
 def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:

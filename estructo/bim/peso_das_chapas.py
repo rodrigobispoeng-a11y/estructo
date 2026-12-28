@@ -269,7 +269,9 @@ def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> li
         kn, centro = solido(c)
         cobre = sum(n for _q, n in na_curva.get(k, ()))
         if cobre > 1000.0 * LARGA:                           # a que acompanha a peça curva: em cada trecho dela, o pedaço que está nele
-            ao_lado = centro - sum(q * n for q, n in na_curva[k]) / cobre        # na curva em pé, a chapa por cima está um pouco adiante do eixo
+            ao_lado = np.zeros(3)
+            if _em_pe(np.array([q for q, _n in na_curva[k]])):              # a chapa por cima da curva em pé está um pouco adiante do eixo
+                ao_lado = centro - sum(q * n for q, n in na_curva[k]) / cobre
             saida += [ChapaLida(kn * n / cobre, q + ao_lado, [q], [n]) for q, n in na_curva[k]]
             continue
         x = x or [(centro, 0.0)]
@@ -284,6 +286,12 @@ def _no_eixo(eixo: np.ndarray, pontos: np.ndarray) -> tuple[np.ndarray, float]:
     n = float(np.linalg.norm(b - a))
     s = np.clip(abscissa(a, b, pontos), 0.0, n)
     return a + (b - a) * float(s.min() + s.max()) / 2 / n, float(s.max() - s.min())
+
+
+def _em_pe(eixo: np.ndarray) -> bool:
+    """O eixo da peça curva é reto em planta."""
+    p = eixo[:, :2] - eixo[:, :2].mean(0)
+    return float(np.linalg.svd(p, compute_uv=False)[-1]) < 1.0 if len(p) > 1 else False
 
 
 def _na_curva(eixo: np.ndarray, pontos: np.ndarray) -> list[tuple[np.ndarray, float]]:

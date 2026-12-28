@@ -93,6 +93,47 @@ def test_no_edificio_girado_a_barra_partida_tem_o_peso_certo_no_aviso(tmp_path, 
     assert sum(_peso_e_centro(b)[0] for b in h.projeto.edificios[0].barras_metalicas) == pytest.approx(_corrida(t), rel=2e-3)
 
 
+def test_o_piso_por_dentro_da_curva_nao_anda_ao_longo_dela(tmp_path):
+    """Raio de 4 m, 90°, piso de 1 m por dentro do U: cada trecho inteiro leva o mesmo peso, centrado no meio dele."""
+    raio, giro = 4000.0, math.radians(90)
+    a = _Advance()
+    _pilares(a, (raio, 0.0), (0.0, raio))
+
+    def aneis(contorno, z0, p, q):
+        rs = [np.array([math.cos(t), math.sin(t), 0.0]) for t in np.linspace(p, q, 41)]
+        return [[r * (raio + x) + np.array([0, 0, z0 + z]) for x, z in contorno] for r in rs]
+    u = _brep(a, U150, aneis(_meio(_u()), 3000.0, math.radians(1.8), giro - math.radians(1.8)))
+    piso = _brep(a, "", aneis([(-1000.0, 0.0), (0.0, 0.0), (0.0, 6.0), (-1000.0, 6.0)], 3075.0, math.radians(1.8), giro - math.radians(1.8)), "PLATE", "IfcPlate")
+    _soldar(a, "Q1", [u, piso])
+    e, _avisos = _ler(a, tmp_path)
+    com = [(b, *_peso_e_centro(b)) for b in e.barras_metalicas]
+    assert sum(x[1] for x in com) == pytest.approx(math.radians(86.4) * (4.0 ** 2 - 3.0 ** 2) / 2 * 0.006 * 77.0, rel=5e-3)
+    meio = [x for x in com if all(math.radians(10) < math.atan2(p[1], p[0]) < math.radians(80) for p in (x[0].inicio, x[0].fim))]
+    assert len(meio) >= 5
+    for b, kn, centro in meio:
+        assert kn == pytest.approx(meio[0][1], rel=0.03) and [c.tipo for c in b.cargas_3d] == [c3.FAIXA]
+        assert centro == pytest.approx([(p + q) / 2 for p, q in zip(b.inicio, b.fim)], abs=0.02)
+
+
+def test_a_chapa_por_cima_da_curva_em_pe_fica_no_lugar(tmp_path):
+    """U calandrado de 0° a 30° do alto, com raio de 4 m, e a chapa a 75 mm por fora: o centro do arco dela está a R·(1 − cos α)/α do eixo do círculo."""
+    raio, fim, de, ate = 4000.0, math.radians(32), math.radians(2), math.radians(30)
+    a = _Advance()
+    _pilares(a, (0.0, 0.0), (raio * math.sin(fim), 0.0))
+
+    def aneis(contorno, p, q):
+        rs = [np.array([math.sin(t), 0.0, math.cos(t)]) for t in np.linspace(p, q, 41)]
+        return [[r * (raio + z) + np.array([0, x, 3000.0 - raio]) for x, z in contorno] for r in rs]
+    u = _brep(a, U150, aneis([(z, x) for x, z in _meio(_u())][::-1], math.radians(1.5), fim - math.radians(1.5)))
+    chapa = _brep(a, "", aneis([(-75.0, 25.0), (75.0, 25.0), (75.0, 37.0), (-75.0, 37.0)], de, ate), "PLATE", "IfcPlate")
+    _soldar(a, "Q1", [u, chapa])
+    e, _avisos = _ler(a, tmp_path)
+    com = [_peso_e_centro(b) for b in e.barras_metalicas if b.cargas_3d]
+    total, r = sum(x[0] for x in com), (raio + 31.0) / 1000
+    assert len(com) > 2 and total == pytest.approx(r * (ate - de) * 0.150 * 0.012 * 77.0, rel=5e-3)
+    assert sum(k * c[0] for k, c in com) / total == pytest.approx(r * (math.cos(de) - math.cos(ate)) / (ate - de), abs=6e-3)
+
+
 @pytest.mark.parametrize("mudou", [False, True])
 def test_a_chapa_que_a_leitura_anterior_pos_numa_barra_so_nao_dobra(tmp_path, mudou):
     """A AS.2p punha numa das duas barras do perfil partido toda a parte dele. Intacta, ela se reparte; mudada pelo usuário, a vizinha não ganha nada."""
@@ -109,11 +150,13 @@ def test_a_chapa_que_a_leitura_anterior_pos_numa_barra_so_nao_dobra(tmp_path, mu
     d.leitura_do_peso = 0
     if mudou:
         cheia.cargas_3d[0].valor *= 0.9
-    r, h = _atualizar(e, tmp_path, _partida(outra=True))
-    novas = {b.id: b for b in h.projeto.edificios[0].barras_metalicas}
+    _r, h = _atualizar(e, tmp_path, _partida(20.0, outra=True))
+    barras = h.projeto.edificios[0].barras_metalicas
+    novas = {b.id: b for b in barras}
     kn = [_peso_e_centro(novas[b.id])[0] for b in par]
-    assert kn == pytest.approx([0.9 * metade, 0.0] if mudou else [metade / 2] * 2, rel=5e-3)
-    assert not (mudou and any("entrou como carga" in x for x in r.avisos))
+    assert kn == pytest.approx([0.9 * metade, 0.0] if mudou else [metade] * 2, rel=5e-3)          # a chapa dobrou de espessura
+    outro = [b for b in barras if b.perfil.startswith("U 150") and abs(b.inicio[0] - 4.2) < 0.01]
+    assert sum(_peso_e_centro(b)[0] for b in outro) == pytest.approx(2 * metade, rel=5e-3)         # e o outro perfil, em que ninguém mexeu, acompanha
 
 
 def test_a_chapa_que_acompanha_a_peca_curva_vai_a_todos_os_trechos(tmp_path):

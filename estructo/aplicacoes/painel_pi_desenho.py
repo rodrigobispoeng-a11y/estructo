@@ -22,7 +22,6 @@ from estructo.concreto import alca_icamento as ai
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.geometria import secao_pi
-from estructo.lajes import diafragma_armadura as da
 from estructo.lajes import junta_pi as jp
 from estructo.lajes import painel_pi as pp
 from estructo.lajes import paineis_pi as lpi
@@ -289,14 +288,14 @@ def _notas_do_conector(peca: lpi.PecaPi) -> list[str]:
 
 
 def _esperas_em_planta(f, posicao, esperas) -> None:
-    """PRE.23u: as barras que saem da mesa nas duas pontas, com o gancho deitado."""
+    """PRE.23u: as barras que saem da mesa nas duas pontas."""
     if esperas is None or esperas.motivo:
         return
     for lado, x in ((-1.0, 0.0), (1.0, posicao.comprimento)):
         for lugar in esperas.lugares:
             y = lugar - lado * ponta_pi.DESVIO
             fim = x + lado * esperas.na_cinta
-            f.prim(N_TELA, "Polilinha", [(x - lado * esperas.na_mesa, y), (fim, y), *([(fim, y - lado * esperas.dobra)] if esperas.dobra else [])])
+            f.prim(N_TELA, "Polilinha", [(x - lado * esperas.na_mesa, y), (fim, y)])
 
 
 def _notas_das_esperas(esperas) -> list[str]:
@@ -308,8 +307,7 @@ def _notas_das_esperas(esperas) -> list[str]:
 
     def nos(sinal):
         return " e ".join(", ".join(pd._cm(y + sinal * ponta_pi.DESVIO) for y in ys).rsplit(", ", 1))
-    return [f"Esperas em cada ponta: {esperas.n} ø {lpi._n(ponta_pi.PHI, 0)} CA-50, no meio da mesa, {pd._cm(esperas.na_mesa)} cm nela e {pd._cm(esperas.na_cinta)} cm para fora"
-            + (", com gancho deitado;" if esperas.dobra else ";"),
+    return [f"Esperas em cada ponta: {esperas.n} ø {lpi._n(ponta_pi.PHI, 0)} CA-50, no meio da mesa, {pd._cm(esperas.na_mesa)} cm nela e {pd._cm(esperas.na_cinta)} cm para fora;",
             f"da borda de baixo da planta, a {nos(1.0)} cm na ponta esquerda e a {nos(-1.0)} cm na direita."]
 
 
@@ -385,19 +383,14 @@ def _espera_extraida(d, nervura, x) -> None:
     """PRE.23u: a barra da ponta da mesa, com a quantidade das duas pontas."""
     if x is None or x.motivo:
         return
-    reta, dobra = x.na_mesa + x.na_cinta, math.ceil((x.dobra + ponta_pi.PHI / 2000.0) * 100 - 1e-6) if x.dobra else 0
-    pos = nervura.pos(ponta_pi.PHI, math.ceil(x.comprimento * 100 - 1e-6), "espera", x.na_mesa, x.na_cinta, dobra)
+    pos = nervura.pos(ponta_pi.PHI, round(x.comprimento * 100), "espera", x.na_mesa, x.na_cinta)
     y = pdt.caixa_de(d.objetos, d.m)[1] / d.m - 1.0
     d.texto(pdt.N_INDICACAO, "ESPERAS DAS PONTAS DA MESA (PLANTA)", (0.0, y), vpd.SUB)
     k = 100.0 / d.S
-    x1, yy = reta * k, y - 0.7 - x.dobra * k
+    x1, yy = x.comprimento * k, y - 0.7
     with d.no_conjunto(f"N{pos.numero}"):
-        pontos = [(0.0, yy), (x1, yy), *([(x1, yy + x.dobra * k)] if dobra else [])]
-        arcos = [[1, da.RAIO_DA_DOBRA * ponta_pi.PHI / 1000.0 * k]] if dobra else []
-        d.ferro(Ferro(pontos=pontos, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=2 * x.n, tipo="reto", comprimento_cm=pos.comprimento, arcos=arcos))
-        d.texto(pdt.N_TEXTOS, f"{math.ceil((reta + (ponta_pi.PHI / 2000.0 if dobra else 0.0)) * 100 - 1e-6)}", (x1 / 2, yy + 0.08), vpd.T)
-        if dobra:
-            d.texto(pdt.N_TEXTOS, str(dobra), (x1 + 0.1, yy + x.dobra * k / 2 - vpd.T / 2), vpd.T)
+        d.ferro(Ferro(pontos=[(0.0, yy), (x1, yy)], bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=2 * x.n, tipo="reto", comprimento_cm=pos.comprimento))
+        d.texto(pdt.N_TEXTOS, str(pos.comprimento), (x1 / 2, yy + 0.08), vpd.T)
         d.palavras(pdt.N_TEXTOS, [str(2 * x.n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi), f"C={pos.comprimento}"], (0.0, yy - 0.09 - vpd.T), vpd.T)
 
 

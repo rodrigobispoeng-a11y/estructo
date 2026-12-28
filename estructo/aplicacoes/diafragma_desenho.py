@@ -609,33 +609,45 @@ class _Desenho:
         return x1 + fora * k
 
     def _ponta_do_pi(self, deles, x: float, topo: float) -> float:
-        """PRE.23u: o corte pela ponta do painel π, com a barra que sai da mesa e acaba na cinta."""
+        """PRE.23u: o corte pela ponta do painel π, com a barra que sai da mesa e acaba na cinta. Na viga da borda, se há."""
         from estructo.geometria import secao_pi
-        f, k, mm, t, b, alto = self.f, self.k, self.mm, self.f.t, deles[0], self.arm.capa
+        b = next((q for q in deles if self._em_volta_da_ponta(q, _direcao(q.a, q.b))[2] is None), deles[0])
+        f, k, mm, t, alto = self.f, self.k, self.mm, self.f.t, self.arm.capa
         nomes = sorted({q.peca for q in deles}, key=_em_ordem)
         y = self._titulo("PONTA DO DUPLO T: " + ", ".join(pd.lista_de_nomes(nomes)), x, topo)
         laje = next(q for q in self.pav.lajes if q.id == b.laje_id)
         mesa, u = secao_pi.ler(laje.nervura.painel.contorno).mesa, _direcao(b.a, b.b)
-        ponta = [b.a[i] + u[i] * b.na_junta for i in (0, 1)]
-        cinta = b.na_cinta + da.COBRIMENTO
-        entra = max(self._largura_da_viga([ponta[i] + u[i] * b.na_cinta / 2.0 for i in (0, 1)], u) - cinta, 0.0)
-        fora = max(b.na_junta + 0.10, entra + 0.12)
-        x1 = x + cinta * k
-        fundo = self._viga_e_cinta(x, x1, (x, x1 + entra * k), y)
+        frente, sobra, do_outro = self._em_volta_da_ponta(b, u)
+        fora, x0 = max(b.na_junta + 0.10, frente + 0.12), x + (do_outro + 0.12) * k if do_outro is not None else x
+        x1 = x0 + sobra * k
+        fundo = self._viga_e_cinta(x0, x1, (x0 - (do_outro or 0.0) * k, x1 + frente * k), y)
+        if do_outro is not None:
+            self._painel_no_corte(x0, -1.0, do_outro + 0.12, y)
         self._painel_no_corte(x1, 1.0, fora, y)
         td._tracejado(f.objetos, pd.N_AUXILIAR, (x1, y - mesa * k), (x1 + fora * k, y - mesa * k), TRACO_MM * mm, VAZIO_MM * mm)  # noqa: SLF001
         meio, ini, fim = y - mesa / 2.0 * k, x1 - b.na_cinta * k, x1 + b.na_junta * k
         f.prim(ld.N_FERRO, "Linha", [(ini, meio), (fim, meio)])
-        if b.gancho:
-            self._barra_cortada((ini, meio), b.phi)
         for p, q in ((ini, x1), (x1, fim)):
             self._cota((p, y), (q, y), (0.0, 1.0), 2.5 * t, (q - p) / k)
         self._cota((x, y - alto * k), (x, y), (-1.0, 0.0), 2.5 * t, alto)
-        textos = [f"{b.n} ø {texto_bitola(b.phi)} C={math.ceil(b.comprimento * 100 - 1e-6)} por ponta, já no painel",
-                  *([f"gancho de {math.dist(b.b, b.gancho) * 100:.0f} cm deitado na cinta"] if b.gancho else [])]
-        for i, texto in enumerate(textos):
-            td._txt(f.objetos, sd.N_COTA, texto, (x + x1 + fora * k) / 2, fundo - 6.0 * mm - i * NOTA_MM * mm, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
+        texto = f"{b.n} ø {texto_bitola(b.phi)} C={math.ceil(b.comprimento * 100 - 1e-6)} por ponta, já no painel"
+        td._txt(f.objetos, sd.N_COTA, texto, x, fundo - 6.0 * mm, TEXTO_MM, mm=mm)  # noqa: SLF001
+        self.fim_do_titulo = max(self.fim_do_titulo, td._caixa(f.objetos[-1].anotacao, mm)[2])  # noqa: SLF001
         return x1 + fora * k
+
+    def _em_volta_da_ponta(self, b, u) -> tuple[float, float, float | None]:
+        """m, na linha da barra: o que o painel entra na viga, a cinta até a borda ou o painel em frente e o que este entra na viga; None na borda."""
+        from shapely.geometry import LineString, Polygon
+        ponta = [b.a[i] + u[i] * b.na_junta for i in (0, 1)]
+        linha = LineString([[ponta[i] + s * u[i] for i in (0, 1)] for s in (-1.0, 2.0)])
+
+        def trechos(planta):
+            g = linha.intersection(planta)
+            return [sorted(sum((c[i] - ponta[i]) * u[i] for i in (0, 1)) for c in (q.coords[0], q.coords[-1])) for q in getattr(g, "geoms", [g]) if q.length > 1e-6]
+        vigas = [s for v in self.pav.vigas for s in trechos(LineString(v.pontos).buffer(float(v.b) / 2.0, cap_style=2)) if s[0] < b.na_cinta and s[1] > 0.0 and s[1] - s[0] < 2.0]
+        de, ate = min(vigas, key=lambda s: s[1] - s[0], default=(0.0, b.na_cinta + da.COBRIMENTO))
+        frente = min((s[0] for x in self.pav.lajes if x.contorno and x.nervura for q in x.nervura.paineis or () for s in trechos(Polygon(q.contorno)) if s[0] > 0.01), default=math.inf)
+        return max(-de, 0.0), min(ate, frente), ate - frente if frente < ate else None
 
     def _corte_da_viga(self, vigas, x: float, topo: float) -> float:
         """PRE.23t: a viga cortada no vazio, com o concreto do local sobre ela e as barras."""

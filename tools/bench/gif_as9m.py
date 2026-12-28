@@ -55,7 +55,7 @@ if __name__ == "__main__":
     w = j.abrir_macro_metalica(cj.COBRIR)
     w.resize(1600, 930)
     w.abrir_vista(next(v for v in w.vistas if v.nome == "Cobertura"))
-    escolhas = (({"apoio": cj.SO_NA_TERCA}, "Suporte da calha preso só na terça"), ({"apoio": cj.NA_PAREDE}, "Escolha: na terça e na parede")) if da_parede else (
+    escolhas = (({"apoio": cj.SO_NA_TERCA}, "Suporte da calha preso só na terça"), ({"apoio": cj.NA_TERCA_E_NA_PAREDE}, "Escolha: na terça e na parede")) if da_parede else (
         ({"calha": cj.SEM_CALHA}, "A telha da cobertura parte sem calha"), ({"calha": cj.RETANGULAR}, "Escolha a calha: a vazão e o suporte saem pela conta"))
     for muda, texto in escolhas:
         telha.parametros = {**copy.deepcopy(telha.parametros), **muda}

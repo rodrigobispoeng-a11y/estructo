@@ -427,15 +427,17 @@ class _Plano:
         a, b = m.obj, t.obj
         tres, meus = _tres_pontos(b), _tres_pontos(a)
         k = curvas.quarto(b) if b.flecha else None
-        if math.dist(meus[0], tres[0]) > math.dist(meus[0], tres[2]):      # lançada no Tekla no outro sentido
+        if curvas.no_outro_rumo(meus, tres):                               # lançada no Tekla no outro sentido
             outro = curvas.no_outro_sentido(perfil(b.perfil), k) if b.flecha else None
             if outro is not None or not b.flecha:
                 tres, k = tres[::-1], outro
         mudou = any(math.dist(p, q) > TOL for p, q in zip(meus, tres))
         # o I de cabeça para baixo é o mesmo: fica o quarto que a barra tem
         girou = bool(a.flecha and b.flecha) and curvas.quarto(replace(a, perfil=b.perfil)) != k
-        valor = (tres, b, curvas.quarto_real(a) if a.flecha and b.flecha and not girou else k)
         novo = copy.deepcopy(cmd.localizar(self.e, m.chave[0])[3])
+        # AS.4u: a peça para no corte das ligações; a barra daqui segue de eixo a eixo
+        lidos, tres = tres, curvas.com_as_pontas(_tres_pontos(novo), meus, tres)
+        valor = (tres, b, curvas.quarto_real(a) if a.flecha and b.flecha and not girou else k)
         novo.perfil = b.perfil
         # com o perfil encostado na linha, a seção nova o tira do lugar
         mudou = mudou or bool(novo.flecha) and a.perfil != b.perfil and any(math.dist(p, q) > TOL for p, q in zip(_tres_pontos(novo), tres))
@@ -448,7 +450,7 @@ class _Plano:
         if a.perfil != b.perfil:
             yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
         if mudou:
-            yield "arco", None, valor, "posição e curva", _da_curva(meus, a), _da_curva(tres, b)
+            yield "arco", None, valor, "posição e curva", _da_curva(meus, a), _da_curva(lidos, b)
         elif girou:
             yield "arco", None, valor, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
 

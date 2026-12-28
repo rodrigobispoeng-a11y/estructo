@@ -10,8 +10,8 @@ from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
 from estructo.colisao import realista as rl
-from estructo.concreto import dente_gerber as dg
 from estructo.geometria.poligonos import distancia_ponto_segmento
+from estructo.vigas import ponta_pre_moldada as pt
 
 COR_BARRAS = (0.55, 0.60, 0.66)
 PASSO = 0.001                            # m entre o estribo da ponta e a dobra do laço
@@ -97,7 +97,7 @@ def barras_dente(r) -> tuple[list, list, set]:
             z += s if de_baixo else 0.0
             # o laço estreito para a bitola abre com a dobra que cabe; o cálculo avisa
             lacos.append(nova(peca, ((fim, s - m, z), (a, s - m, z), (a, m - s, z), (fim, m - s, z)), papel="laco",
-                              pino=min(dg.pino_do_laco(x), 0.98 * (2000.0 * (m - s) - x.phi))))
+                              pino=min(pt.pino_do_laco(x), 0.98 * (2000.0 * (m - s) - x.phi))))
     na_ponta = c + r.pecas["costura"].phi / 1000.0 + PASSO         # os ganchos do primeiro descem por dentro do laço, sem cruzar a dobra dele
     for peca, xs in lugares_dos_verticais(p).items():
         xs = [max(s, na_ponta) for s in xs]

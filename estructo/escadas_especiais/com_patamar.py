@@ -90,10 +90,12 @@ def _conferir_largura(lances, *faixas) -> None:
             raise SemConjunto(f"{e.nome}, com {100 * e.largura:.0f} cm, só tem {100 * (y1 - y0):.0f} cm do patamar para chegar")
 
 
-def _so_carga_por_area(pav, laje) -> None:
+def _so_carga_por_area(edificio, pav, laje, ocorrencia: int) -> None:
+    from estructo.cargas import escadas_helicoidais
     from estructo.geometria import poligonos as pg
     contorno = [tuple(map(float, q)) for q in laje.contorno]
-    pontuais = [x for x in getattr(pav, "cargas_pontuais", None) or () if any(x.permanente) or any(x.variavel)]
+    da_helicoidal = escadas_helicoidais.forcas(edificio).por_planta.get((pav.id, ocorrencia), ())
+    pontuais = [x for x in (*(getattr(pav, "cargas_pontuais", None) or ()), *da_helicoidal) if any(x.permanente) or any(x.variavel)]
     if any(float(x.valor) for x in laje.cargas_lineares or ()) or any(pg.ponto_no_poligono(x.ponto, contorno) != pg.FORA for x in pontuais):
         raise SemConjunto("há carga linear ou concentrada nele, que o cálculo em conjunto não considera")
 
@@ -101,7 +103,7 @@ def _so_carga_por_area(pav, laje) -> None:
 def _montar(edificio, pav, laje, chegam, ocorrencia: int = 1) -> Conjunto:
     from estructo.modelo import pavimento_tipo as pt
     laje = pt.ler(laje, pav.id, ocorrencia)
-    _so_carga_por_area(pav, laje)
+    _so_carga_por_area(edificio, pav, laje, ocorrencia)
     if len(chegam) != 2:
         raise SemConjunto(f"{len(chegam)} lances chegam nele; o cálculo em conjunto é para dois")
     if sorted(p.ponta for p in chegam) != ["pé", "topo"]:

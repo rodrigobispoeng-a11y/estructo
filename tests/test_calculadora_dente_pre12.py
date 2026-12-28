@@ -5,9 +5,9 @@ Viga 30 × 70, dente 25 × 35, fck 40, cobrimento 2,5, estribo ø 5, 3 ø 16 emb
 Vd/fyd = 1800/434,78 = 4,140 cm².
 - suspensão: d = 70 − 2,5 − 0,5 − 0,8 = 66,2 e d/4 = 16,55 cm, onde cabem 5 a 4 cm: 4,140/(2 × 0,503) = 4,1 → 5 ø 8;
 - com o ø 8 por fora, a largura do laço é 30 − 5 − 1,6 = 23,4 → 23 cm (com o ø 5 da viga seriam 24);
-- tirante: 4,140 × (0,8/1,4 + 0,20) = 3,194 cm² → 1 laço ø 16 (4,021); d = 35 − 2,5 − 0,8 − 0,8 = 30,9 cm;
-- a = 12,5 + 2,5 + 8,275 = 23,275 cm; a/d = 0,7532; pela norma, 4,140 × (0,8532 + 0,20) = 4,361 cm²: sai o aviso;
-- biela: 180/(0,30 × 0,309) = 1,942 MPa ≤ 0,18 × 0,85 × 28,571/√(0,81 + 0,5674) = 3,725 MPa.
+- tirante: 4,140 × (0,8/1,4 + 0,20) = 3,194 cm² → 1 laço ø 16 (4,021); d = 35 − 2,5 − 0,5 − 0,8 = 31,2 cm (assenta no estribo ø 5 do dente);
+- a = 12,5 + 2,5 + 8,275 = 23,275 cm; a/d = 0,7460; pela norma, 4,140 × (0,8460 + 0,20) = 4,330 cm²: sai o aviso;
+- biela: 180/(0,30 × 0,312) = 1,923 MPa ≤ 0,18 × 0,85 × 28,571/√(0,81 + 0,5565) = 3,740 MPa.
 """
 import math
 from collections import Counter
@@ -36,15 +36,15 @@ CASOS = [{}, {"dente": None, "asw": 5.0}, {"pela_norma": True}, {"dente": None, 
 def test_exemplo_a_mao():
     r = dg.calcular(dg.DadosDente())
     p, n = r.ponta, r.ponta.necessarias
-    assert (p.vd, p.hd, p.d, p.a) == pytest.approx((180.0, 36.0, 0.309, 0.23275))
-    assert (n["suspensao"], n["tirante"], n["tirante_norma"]) == pytest.approx((4.140, 3.194, 4.361), abs=2e-3)
-    assert (p.tau_wd, p.tau_wu) == pytest.approx((1.942, 3.725), abs=2e-3)
+    assert (p.vd, p.hd, p.d, p.a) == pytest.approx((180.0, 36.0, 0.312, 0.23275))
+    assert (n["suspensao"], n["tirante"], n["tirante_norma"]) == pytest.approx((4.140, 3.194, 4.330), abs=2e-3)
+    assert (p.tau_wd, p.tau_wu) == pytest.approx((1.923, 3.740), abs=2e-3)
     assert {k: dg.descricao(x) for k, x in r.pecas.items() if k in ("tirante", "suspensao", "estribos")} == {
         "tirante": "1 laço ø16", "suspensao": "5 ø8 c/4", "estribos": "5 ø5 c/5"}
     assert {p.tirante.largura_cm, p.costura.largura_cm, p.adicionais.largura_cm} == {23}
     assert r.ok and [v.nome for v in r.verificacoes][:2] == ["Distância da carga, a/d", "Biela do dente"]
     (aviso,) = r.avisos
-    assert "4,02 cm², menor que os 4,36 cm²" in aviso
+    assert "4,02 cm², menor que os 4,33 cm²" in aviso
 
 
 def test_apoio_sem_recorte_pede_os_estribos_do_cortante():
@@ -74,11 +74,17 @@ def test_laco_estreito_para_a_dobra():
     assert not any("pino" in a for a in dg.calcular(dg.DadosDente()).avisos)
 
 
-def test_costura_que_passa_do_topo_da_viga_nao_atende():
-    """Pela norma, os laços sobem 2/3 de d acima do tirante: na viga de 40, o de cima fica a 40,5 cm do fundo."""
+def test_costura_fica_abaixo_do_topo_da_viga():
+    """Pela norma, os laços sobem 2/3 de d acima do tirante: na viga de 40, o de cima ficaria a 40,5 cm do fundo. Ele encosta por baixo do estribo,
+    com os outros mais juntos (D-3623)."""
     r = dg.calcular(dg.DadosDente(b=0.40, h=0.40, dente=None, reacao=700.0, fck=30.0, estribo_mm=8.0, barras=(4, 16.0), al_d=0.5, asw=30.0,
                                   s_dente=0.10, pela_norma=True))
-    assert r.ponta.costura.y[-1] > 0.40 and [v.nome for v in r.verificacoes if not v.ok] == ["Altura do laço de costura de cima"]
+    c, mais_grosso = r.ponta.costura, r.ponta.dados.estribo_mm
+    assert r.ok and c.y[-1] == pytest.approx(0.40 - 0.025 - (mais_grosso + c.phi / 2) / 1000)
+    passos = [b - a for a, b in zip((r.ponta.tirante.y[-1], *c.y), c.y)]
+    assert min(passos) == pytest.approx(max(passos)) and min(passos) >= 0.05
+    with pytest.raises(ValueError, match="não cabe na altura"):
+        dg.calcular(dg.DadosDente(b=0.40, h=0.26, dente=None, reacao=200.0, fck=30.0, barras=(4, 16.0), pela_norma=True))
 
 
 @pytest.mark.parametrize("campos", CASOS)
@@ -111,7 +117,7 @@ def test_medidas_do_laco_em_3d():
     (b,) = [b for b in d3.barras_dente(r)[0] if b.bitola == 16.0]
     fim, canto = b.pontos[0], b.pontos[1]
     assert canto[0] == pytest.approx(0.025 + 0.008) and fim[0] == pytest.approx(0.025 + r.ponta.tirante.perna_cm / 100)
-    assert abs(canto[1]) == pytest.approx(0.115 - 0.008, abs=0.002) and canto[2] == pytest.approx(0.35 + 0.025 + 0.008 + 0.008, abs=0.002)
+    assert abs(canto[1]) == pytest.approx(0.115 - 0.008, abs=0.002) and canto[2] == pytest.approx(0.35 + 0.025 + 0.005 + 0.008, abs=0.002)
 
 
 @pytest.fixture

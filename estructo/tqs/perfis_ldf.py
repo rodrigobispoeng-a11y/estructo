@@ -32,6 +32,9 @@ def _por_chave() -> dict[str, str]:
     return {_chave(n): n for n in pf.catalogo()}
 
 
+pf.ao_mudar(_por_chave.cache_clear)
+
+
 def do_catalogo(nome: str) -> str:
     """O nome do catálogo do Estructo para a designação do TQS («W 310 x 38,7» → «W 310 × 38,7»); "" se não houver."""
     return _por_chave().get(_chave(nome), "")

@@ -42,8 +42,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
+from estructo.fundacoes.blocos.mbt_tqs import lado_do_pentagono, quadrado_com_centro
 from estructo.modelo.casos_carga import caso_da_carga, padrao
 from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
                                         carga_linear_da_viga, tem_desnivel_por_trecho)
@@ -1000,7 +1002,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         sy = min((abs(q.y - p.y) for p in ests for q in ests if abs(q.x - p.x) < tol and abs(q.y - p.y) > tol),
                  default=0.0)
         formato = 0
-        if not malha:
+        # D-3862: o quadrado com uma no centro é o formato 0 do TQS com 5 estacas (BLOCO.LST: «Retang.», DisX e DisY entre as de canto)
+        if not malha and not quadrado_com_centro(ests):
             # PB.2b (rodada PB.2: 3 estacas em triângulo saíram em linha com o formato 0): fora da malha vai o formato
             # 1 do TQS (triangular/poligonal no LDF, T.1c) com o espaçamento = a menor distância entre eixos
             # (hipótese D-1117, a conferir na rodada)
@@ -1008,7 +1011,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             sx = sy = min(math.hypot(q.x - p.x, q.y - p.y) for i, p in enumerate(ests) for q in ests[i + 1:])
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
                           f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
-                          "confira as posições (D-1117)")
+                          + ("com cinco estacas ele é o pentágono: refaça o arranjo lá (D-3862)" if len(ests) == 5 and lado_do_pentagono(ests) is None
+                             else "confira as posições (D-1117)"))
         face = _face(ests, list(b.contorno))
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "
@@ -1578,8 +1582,11 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> di
                 lc["poligono"] = [[round(x + ddx, 4), round(y + ddy, 4)] for x, y in lc["poligono"]]
         avisos.append(f"{pilar.nome}: nasce no {apoio} fora do eixo dele; vai como pilar com o centro no eixo do "
                       f"{apoio} ({math.hypot(ddx, ddy):.1f} cm; no Estructo fica onde está) (D-1253)")
+    # D-3791 (OBRA-13): o pilar ao lado do pilar de baixo, em cima da viga (D-3150), é «NAS» sem «AP» e «RP» na viga no TQS:
+    # nasce na viga. Enviado como «nasce em pilar», o TQS o perdia na planta em que morre e o FXEXTME parava
+    nasce_em = "Viga" if edificio is not None and ao_lado_do_de_baixo(edificio, pilar) else pilar.nasce_em
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
-            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
+            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,
             **({"titulo": pilar.titulo_tqs} if getattr(pilar, "titulo_tqs", "") else {}),
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
@@ -1623,8 +1630,9 @@ def analise(projeto, edificio) -> dict[str, Any]:
     return {"acoes_horizontais": horizontais, "vento": vento, "p_delta": modo}
 
 
-def pacote(edificio, projeto=None) -> dict[str, Any]:
-    """O pacote de ida do edifício (dicionário pronto para JSON).
+def pacote(edificio, projeto=None, escada_inteira: bool = False) -> dict[str, Any]:
+    """O pacote de ida do edifício (dicionário pronto para JSON). `escada_inteira` (D-3871): os lances e os patamares vão no texto da
+    planta, não como carga nas pontas (`ida_escadas`).
 
     O TQS sempre divide a laje nas vigas que a cruzam; o Estructo deixa uma laje lançada sobre uma viga que já a
     cruzava ficar inteira (D-510, hipótese 3: a cobertura do edifício-exemplo). Decisão do Eng. Rodrigo (cartão,
@@ -1656,7 +1664,8 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if fck_vl > FCK_MAXIMO_VIGAS_LAJES_TQS:
         avisos.append(f"Vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício acima de "
                       f"C{FCK_MAXIMO_VIGAS_LAJES_TQS:g} nelas (os pilares podem passar); reduza o fck antes de enviar")
-    _escadas(edificio, projeto, plantas, avisos)
+    if not escada_inteira:
+        _escadas(edificio, projeto, plantas, avisos)
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
@@ -1681,6 +1690,10 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
+    if escada_inteira:
+        from estructo.cargas import somatorios as som
+        from estructo.tqs import ida_escadas
+        ida_escadas.completar(edificio, plantas, pilares, avisos, som.peso_especifico(projeto, edificio))
     _bordos_livres(plantas, pilares, avisos)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
@@ -1716,13 +1729,21 @@ def _apoio_planta(p) -> dict | None:
 def _classes_em_ordem(plantas: list[dict]) -> None:
     """D-2941: o TQS só grava o edifício com as classes dos pisos em ordem (subsolo, térreo, … ático), de baixo para
     cima. O pavimento sem classe própria («Outro» vai como 7, Tipo) abaixo de um de classe menor recebe a do vizinho de
-    baixo (na base, a do de cima)."""
+    baixo (na base, a do de cima). D-3793 (sondas de 26/12/2026): também não grava com a classe Fundação (1) em dois
+    pisos, nem com Subsolo (2, onde cai a Garagem) acima do térreo; a segunda fundação vai como Subsolo e a garagem
+    elevada como Primeiro (6), a mesma do Sobressolo."""
     for i, p in enumerate(plantas):
         if p["tipo"] in CLASSES and p["tipo"] != "Outro":
             continue
         acima = [q["classe"] for q in plantas[i + 1:] if q["tipo"] in CLASSES and q["tipo"] != "Outro"]
         if acima and p["classe"] > min(acima):
             p["classe"] = plantas[i - 1]["classe"] if i else min(acima)
+    for i, p in enumerate(plantas[1:], 1):
+        maior = max(q["classe"] for q in plantas[:i])
+        if p["classe"] <= 2 < maior:
+            p["classe"] = min([6, *(q["classe"] for q in plantas[i + 1:] if q["classe"] >= maior)])
+        elif p["classe"] == 1:
+            p["classe"] = 2
 
 
 TOL_BORDO = 3.0          # cm além da meia largura da viga: o bordo da laje no eixo ou na face da viga é apoiado
@@ -1955,9 +1976,9 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
     return edificio if copia is None else copia
 
 
-def gravar(edificio, caminho, projeto=None) -> dict[str, Any]:
+def gravar(edificio, caminho, projeto=None, escada_inteira: bool = False) -> dict[str, Any]:
     """Grava o pacote em JSON (UTF-8) e devolve o dicionário. Nunca grava na pasta do TQS: quem chama escolhe o
     arquivo; a montagem no TQS é outra etapa (T.11c). Com o projeto, leva também os tipos de análise (`analise`)."""
-    dados = pacote(edificio, projeto)
+    dados = pacote(edificio, projeto, escada_inteira)
     Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
     return dados

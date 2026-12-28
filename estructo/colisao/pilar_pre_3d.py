@@ -5,7 +5,9 @@ Eixos (m) da peça: origem no centro da seção, x ao longo de b, y ao longo de 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
+from estructo.colisao import alca_3d as a3
 from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
@@ -28,6 +30,11 @@ def dados(p) -> dict:
          "grampos": [[g.numero, g.medidas_cm[0], g.quantidade] for g, _n in p.grampos],
          "em_toda_barra": any(g.em_toda_barra for g, _n in p.grampos),
          "bainhas": [list(x) for x in p.peca.bainhas]}
+    if p.esperas:
+        d |= {"esperas": [[e.u, e.v, e.eixo, e.sentido, e.phi, e.embutida, e.altura, e.aba] for e in p.esperas], "marca_esperas": p.marca_das_esperas}
+    if a.alca is not None:                                              # PRE.23g
+        x = a.alca
+        d["alca"] = {"lugar": a.dados.fases[0].apoio, "phi": x.phi, "desce": x.desce, "perna": x.perna, "fora": a.alcas_fora}
     if p.cinta is not None:
         from estructo.aplicacoes.peca_pre_moldada_armadura import _aco_da_cinta
         d |= {"marca_cinta": p.cinta.numero, "aco_cinta": ACO_FERRO[_aco_da_cinta(p.cinta)]}
@@ -55,15 +62,29 @@ def bainhas(d: dict) -> list[b3.Barra3D]:
     return saida
 
 
-def colocar(d: dict) -> tuple[list, list, set, list, list]:
-    """(barras, concreto, contatos esperados, sólidos só de vista, bainhas)."""
+def _alcas(d: dict, barras) -> list[b3.Barra3D]:
+    """As duas na face −y, a da fôrma que mostra as alças, com o laço ao longo do pilar, no meio dela ou ao lado do furo de levantamento."""
+    if not d.get("alca"):
+        return []
+    meia, fora = d["h"] / 2, d["alca"]["fora"]
+    deitadas = [replace(b, pontos=tuple((z, x, meia - y) for x, y, z in b.pontos)) for b in barras]
+    alcas = a3.colocar(d["alca"], [(fora, False, 1.0), (-fora, True, -1.0)], d["comprimento"], d["h"], deitadas, d["nome"])
+    return [replace(b, pontos=tuple((y, meia - z, x) for x, y, z in b.pontos), sai_por=(0.0, -1.0, 0.0, meia)) for b in alcas]
+
+
+def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, list]:
+    """(barras, concreto, contatos esperados, sólidos só de vista, bainhas). `pilar`: o id do pilar do grupo de que saem os consolos; sem ele, o
+    primeiro."""
+    from estructo.colisao import consolo_no_pilar as c3p
     from estructo.colisao.colocacao import _grampos_da_camada, _sinal
     from estructo.desenho.barra import pino_minimo
     from estructo.pilares.armacao import LanceArmacao
     from estructo.pilares.arranjos import ArranjoRetangular
     b, h, c, (nx, ny), phi = d["b"], d["h"], d["cobrimento"], d["arranjo"], d["bitola"]
-    # as barras são retas: o estribo ou a cinta mais grossa as recua na peça toda (`armar_dimensionado`)
-    mais_grosso, aco_grosso = max([(d["estribo_mm"], d["aco_estribo"]), *((f[3], d["aco_cinta"]) for f in d["faixas"] if f[3])])
+    por_pilar = d.get("consolos") or {}
+    consolos = por_pilar.get(pilar, []) if pilar is not None else next(iter(por_pilar.values()), [])
+    # as barras são retas: o estribo ou a cinta mais grossa as recua na peça toda (`armar_dimensionado`), e o laço do consolo também
+    mais_grosso, aco_grosso = max([(d["estribo_mm"], d["aco_estribo"]), *((f[3], d["aco_cinta"]) for f in d["faixas"] if f[3]), (c3p.bitola_do_laco(consolos), "50A")])
     posicoes = ArranjoRetangular(nx, ny, phi).barras(b, h, cobrimento=c, estribo_mm=mais_grosso)
     f, ft = phi / 1000.0, d["estribo_mm"] / 1000.0
     pino = pino_minimo(d["estribo_mm"], d["aco_estribo"], "estribo") or 0.0
@@ -97,7 +118,13 @@ def colocar(d: dict) -> tuple[list, list, set, list, list]:
     por_medida = {round(m, 1): n for n, m, _q in d["grampos"]}
     de_dentro = [(z0, z0 + cm / 100.0) for n, (_m, z0, cm) in enumerate(d["barras"]) if n % 2]
     pino_est = max(pino, phi)
-    niveis = _niveis(d)
+
+    def niveis_com(ferros) -> tuple[list, int]:
+        return c3p.niveis_livres(_niveis(d), c3p.ocupado(ferros, b, h, c),
+                                 *(lambda cinta, tem=tem: 1.15 * (((cinta or 0.0) / 2000.0 or ft / 2) + (ft if tem else 0.0)) for tem in (deitados, em_pe)))
+    dos_consolos, misulas, encostos = c3p.colocar(consolos, list(barras), lambda ferros: niveis_com(ferros)[1])
+    contatos |= encostos
+    niveis, _sem = niveis_com(dos_consolos)
     alto = d["comprimento"] - c
     for z, cinta in niveis:
         bitola, marca, aco = (cinta, d["marca_cinta"], d["aco_cinta"]) if cinta else (d["estribo_mm"], d["marca_estribo"], d["aco_estribo"])
@@ -120,7 +147,14 @@ def colocar(d: dict) -> tuple[list, list, set, list, list]:
     for marca, _m, quantidade in d["grampos"]:
         if contador.get(marca, 0) != quantidade:
             raise ValueError(f"N{marca}: {contador.get(marca, 0)} grampos no 3D e {quantidade} na prancha")
+    for u, v, eixo, sentido, phi_e, embutida, altura, aba in d.get("esperas") or ():      # como fica na obra, já dobrada
+        x, y, topo = u - b / 2, v - h / 2, d["comprimento"]
+        ponta = (x + sentido * aba, y, topo + altura) if eixo == "u" else (x, y + sentido * aba, topo + altura)
+        nova(d["marca_esperas"], ((x, y, topo - embutida), (x, y, topo + altura), ponta), phi_e, "50A", sai_por=(0.0, 0.0, 1.0, topo))
     concreto = [hp.Prisma(d["nome"], ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)), d["comprimento"], cobrimento=c, papel="pilar")]
+    barras += dos_consolos
+    barras += _alcas(d, [*barras, *bainhas(d)])
+    concreto += misulas
     tubos = bainhas(d)
     vista = [cn._solido(f"{d['nome']}:{x.id}", d["nome"], BAINHA, cn.tubo(x, lados=LADOS_BAINHA), COR_BAINHA, OPACIDADE_BAINHA) for x in tubos]
     return barras, concreto, contatos, vista, tubos

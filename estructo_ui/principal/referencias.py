@@ -452,6 +452,8 @@ class ReferenciasExternasMixin:
                 "A fôrma de " + ", ".join(d.nome for d in alterados) + " mudou depois da importação do TQS, e a "
                 "armadura importada foi desenhada para a fôrma antiga (detalhe marcado ⚠). Emitir assim mesmo?"):
             return None                     # T.9 (R15): confirmação antes de emitir
+        if pela_janela and not self._conferir_aco_antes_de_emitir(e, folha_ids):
+            return None
         if pela_janela and not self._otimizar_lajes_antes_de_emitir(e, folha_ids):
             return None
         data = data or datetime.date.today().strftime("%d/%m/%Y")
@@ -591,6 +593,35 @@ class ReferenciasExternasMixin:
                                  QMessageBox.StandardButton.No)
         return r == QMessageBox.StandardButton.Yes
 
+    def _conferir_aco_antes_de_emitir(self, e, folha_ids) -> bool:
+        """AS.1b: com folha da estrutura metálica na emissão, os choques e erros que ninguém ignorou aparecem antes. True: segue."""
+        from estructo.aco import conferencia_modelo as cma
+        from estructo.modelo.emissao import CONTEUDO_METALICA
+        from estructo_ui.janelas import em_segundo_plano
+        if not any(f.conteudo == CONTEUDO_METALICA for f in e.folhas if f.id in folha_ids):
+            return True
+        casos, fora = em_segundo_plano.executar(lambda: cma.conferir_tudo(e), "Conferindo as peças de aço...", self, "Emitir")
+        texto, faltam = cma.abertos(casos), cma.fora_da_conferencia(fora)
+        if not texto:                                # só com peças fora não há o que corrigir: o aviso não segura a emissão
+            if faltam:
+                self.statusBar().showMessage(f"{faltam}.", 10000)
+            return True
+        escolha = self.perguntar_erros_do_aco(f"O modelo de aço ainda tem {texto}.{f' {faltam}.' if faltam else ''} Emitir assim mesmo?")
+        if escolha == "conferir":
+            self.conferir_modelo_de_aco()
+        return escolha == "emitir"
+
+    def perguntar_erros_do_aco(self, texto: str) -> str:
+        """«emitir», «conferir» ou «» (gancho dos testes)."""
+        caixa = QMessageBox(QMessageBox.Icon.Warning, "Emitir", texto, parent=self)
+        emitir = caixa.addButton("Emitir assim mesmo", QMessageBox.ButtonRole.AcceptRole)
+        conferir = caixa.addButton("Conferir modelo", QMessageBox.ButtonRole.ActionRole)
+        cancelar = caixa.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caixa.setDefaultButton(conferir)
+        caixa.setEscapeButton(cancelar)
+        caixa.exec()
+        return {emitir: "emitir", conferir: "conferir"}.get(caixa.clickedButton(), "")
+
     def _gravar_planta(self, edificio, pavimento_id: str, caminho: str) -> float:
         """P.7l: a planta de fôrmas do pavimento em DXF (P.7l1), numa vista da planta fora da tela. Devolve o N da
         escala 1:N da vista (a do PDF da folha, P.7l2)."""
@@ -660,6 +691,16 @@ class ReferenciasExternasMixin:
         from estructo_ui.janelas.gerar_metalica import EscolhaMetalica
         return EscolhaMetalica(edificio, self.vistas_desenho.obra(), self.projeto.criterios_pranchas, self._selecao_3d,
                                formatos_preferidos(CONTEUDO_METALICA, self.projeto.criterios_pranchas)[0])
+
+    def _numerar_pecas(self, edificio) -> bool:
+        """AS.2b: guarda as marcas antes de desenhar; em dia, segue."""
+        from estructo.aplicacoes import numerar_pecas as np
+        from estructo.modelo.comandos import ComandoRecusado
+        try:
+            dif = np.numerar(edificio, self.projeto.criterios)
+        except ComandoRecusado:
+            return True
+        return self._executar_dominio(dif)
 
     def _formatos_das_metalicas(self, edificio, metalica) -> None:
         """Grava os formatos escolhidos nos critérios de pranchas."""
@@ -791,6 +832,8 @@ class ReferenciasExternasMixin:
             if janela.metalica is not None:
                 self._formatos_das_metalicas(e, janela.metalica)
             escolha = janela.metalica.escolha() if janela.metalica is not None else None
+            if janela.metalica is not None and janela.metalica.numerar.isChecked() and not self._numerar_pecas(e):
+                return None
             etapa = self._etapa_pecas(e, "estrutura_metalica", escolha=escolha)
             if not etapa:
                 return None

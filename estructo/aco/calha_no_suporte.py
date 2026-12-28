@@ -26,8 +26,7 @@ def momento(carga, s: SecaoAco) -> tuple[float, float]:
     _x, largura, _altura = bm.eixos_locais(*bm.eixo_montado(carga.barra), carga.barra.angulo)
     lado = float(np.dot(largura, carga.fora))
     # com a calha apoiada também na parede (AS.9q), a terça recebe um empuxo na altura em que a barra do suporte se prende a ela
-    empuxo, altura = getattr(carga, "empuxo", 0.0), getattr(carga, "altura", 0.0)
-    braco = max((carga.braco - q * lado + empuxo * (altura - q * float(largura[2])) for q in (tb.centro_de_torcao(s), (s.tw - s.b) / 2)), key=abs)
+    braco = max((carga.braco - q * lado + carga.empuxo * (carga.altura - q * float(largura[2])) for q in (tb.centro_de_torcao(s), (s.tw - s.b) / 2)), key=abs)
     return carga.permanente * braco, carga.variavel * braco
 
 

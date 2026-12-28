@@ -112,8 +112,8 @@ def test_comando_sapata_corrida_por_cliques(janela_planta):
     def aceitar(dialogo):
         dialogo.das_paredes.setChecked(False)
         dialogo.bw.setValue(0.20)
-        dialogo.q.setValue(200.0)
-        dialogo.sigma.setValue(200.0)
+        dialogo.q.definir_interna(200.0)                 # kN/m e kPa, na unidade da tela
+        dialogo.sigma.definir_interna(200.0)
         dialogo.df.setValue(1.0)
         dialogo.h.setValue(0.40)
         assert dialogo.info.text() == "B = 1,15 m"
@@ -124,7 +124,7 @@ def test_comando_sapata_corrida_por_cliques(janela_planta):
         planta.ponto_escolhido(p)
     assert planta.concluir_e_selecionar()
     (l,) = tipo.sapatas[antes:]
-    assert l.tipo == "Corrida" and l.carga_linear == 200.0
+    assert l.tipo == "Corrida" and l.carga_linear == pytest.approx(200.0, abs=0.05)
     assert [tuple(sm.para_planta(l, q)) for q in l.eixo_parede] == [(30.0, 40.0), (34.0, 40.0), (34.0, 43.0)]
     planta_l = sm.contorno_na_planta(l)
     assert (max(x for x, _y in planta_l), max(y for _x, y in planta_l)) == (pytest.approx(34.575), pytest.approx(43.0))
@@ -232,7 +232,7 @@ def test_janela_e_montagem_da_corrida_sob_pilar_parede(qtbot):
     d.sob.setCurrentIndex(d.sob.findData("Pilar-parede"))
     d.b.setValue(1.20)
     d.h.setValue(0.40)
-    d.sigma.setValue(300.0)
+    d.sigma.definir_interna(300.0)
     assert not d.q.isEnabled() and d.b.isEnabled() and "pilar-parede" in d.nota.text()
     proj, ed, fund, p = _pilar_parede()
     s = montar_sapata({**d.valores(), "tipo": "Corrida"}, ed, fund.id, [p.id], "SC1")

@@ -30,10 +30,10 @@ class EntreMesas:
 
 
 def do_perfil(nome: str) -> EntreMesas | None:
-    """None quando o perfil não é I ou é estreito demais."""
+    """None quando o perfil não é I de mesas iguais ou é estreito demais."""
     p = pf.perfil(nome)
     e = EntreMesas((p.h - 2 * p.tf) / 1000 - 2 * FOLGA, (p.b - p.tw) / 2000)
-    return e if p.forma == "I" and e.solda >= MENOR and e.largura > 2 * CHANFRO + 0.01 else None
+    return e if p.forma == "I" and not p.mesas and e.solda >= MENOR and e.largura > 2 * CHANFRO + 0.01 else None
 
 
 def na_solda(e: EntreMesas, mx, my, p, vt, va) -> np.ndarray:

@@ -14,6 +14,12 @@ FORMAS = ("I", "U")                    # as que a ponte lança como aço (D-3079
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
+def como_aco(nome: str) -> bool:
+    """A ponte só passa uma largura e uma espessura de mesa: o I de mesas diferentes iria como um I simétrico."""
+    p = pf.perfil(nome)
+    return p.forma in FORMAS and not p.mesas
+
+
 def _lista(nomes) -> str:
     unicos = list(dict.fromkeys(nomes))
     resto = len(unicos) - LISTA_MAXIMA
@@ -46,7 +52,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
             v = vigas.get(d["id"])
             if v is None:
                 continue
-            if pf.perfil(v.perfil).forma in FORMAS:
+            if como_aco(v.perfil):
                 d["perfil"] = do_perfil(v.perfil, projeto, edificio)
                 if desconhecido := getattr(v, "_perfil_tqs", ""):
                     d["perfil"]["fora_do_catalogo"] = desconhecido
@@ -58,7 +64,7 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
         for lc, lance in zip(por_id[d["id"]].lances, d["lances"], strict=True):
             if not lc.perfil:
                 continue
-            if pf.perfil(lc.perfil).forma in FORMAS:
+            if como_aco(lc.perfil):
                 lance["perfil"] = u = do_perfil(lc.perfil, projeto, edificio)
                 if u["forma"] == "U":
                     em_u[d["nome"]] = max(em_u.get(d["nome"], 0.0), (u["b"] - u["tw"]) / 2)
@@ -66,8 +72,12 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
                 lance["perfil_em_caixa"] = lc.perfil
                 caixas.append(f"{d['nome']} ({lc.perfil})")
     if caixas:
-        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I e U como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
+        avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I de mesas iguais e U como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
+    com_carga = [x.nome for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas)) if x.cargas_3d]           # MET.35
+    if com_carga or edificio.cargas_de_plano:
+        avisos.append(f"{_lista([*com_carga, *(c.nome for c in edificio.cargas_de_plano)])}: as cargas lançadas na estrutura 3D (em barra e em plano) "
+                      "não vão ao TQS. Lance-as lá antes de comparar os resultados")
     if em_u:
         avisos.append(f"{_lista(em_u)}: pilar em U vai ao TQS com a alma no ponto do pilar, onde as vigas chegam, até "
                       + f"{max(em_u.values()):.1f}".replace(".", ",") + " cm fora da posição do Estructo; na volta ele retorna ao lugar")

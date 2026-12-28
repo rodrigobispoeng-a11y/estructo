@@ -34,6 +34,7 @@ def do_perfil(nome: str, angulo: float, fy: float) -> Apoio | None:
     seno = abs(math.sin(angulo))
     b, h, tw, tf = p.b / 1000, p.h / 1000, p.tw / 1000, p.tf / 1000
     if p.forma == "I" and seno < 0.1:
+        b, tf = (x / 1000 for x in pf.mesas_do_i(p)[0 if math.cos(angulo) > 0 else 1])                # a de baixo, no perfil de cabeça para baixo
         return Apoio(b, tf, tw, (0.0,), fy)
     if p.forma == "TR" and (seno < 0.1 or seno > 0.99):
         face, outra = (b, h) if seno < 0.1 else (h, b)

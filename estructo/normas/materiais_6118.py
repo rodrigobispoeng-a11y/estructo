@@ -69,7 +69,8 @@ def fyk_kgf_tqs(fyk: float) -> float:
 
 def fck_da_classe(fck: float) -> float:
     """D-2431: o fck de classe (30 MPa) de um concreto convertido como o TQS (29,42 MPa); outro valor fica. Os relatórios
-    mostram a classe, como o SELEC do TQS («fck (MPa) 30.0»)."""
+    mostram a classe, como o SELEC do TQS («fck (MPa) 30.0»), e as expressões da norma escritas para a classe (ηc, αc, λ,
+    εc2, εcu, αv2, x/d) usam este valor; só o fcd leva o convertido (VI.11g7 e VI.11g8; D-2434)."""
     n = round(fck / FATOR_KGF_TQS)
     return float(n) if abs(fck - n * FATOR_KGF_TQS) < 1e-9 else fck
 

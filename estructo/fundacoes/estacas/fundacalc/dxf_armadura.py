@@ -34,7 +34,6 @@ Y_TOPO_ARMADURA = -45.0     # mm de papel: o topo da armadura (arranque) na elev
                             # `arranque` abaixo (Estructo, P.6h3: a cortina alinha o corte típico por esse nível)
 ALT_COTA = 2.2         # texto das cotas, igual aos demais textos de 2,2 mm
 ENTRE_QUAIS = 3.7      # entre as linhas com as estacas do detalhe
-D_SECAO = 40.0         # diâmetro da seção transversal desenhada (mm de papel)
 ARRANQUE_PHI = 40      # arranque para o bloco: 40·φl
 X_ALTURA = 80.0        # cm: altura vencida pela diagonal do enrijecedor
 X_PERNA = 20.0         # cm: pernas do enrijecedor soldadas nas barras

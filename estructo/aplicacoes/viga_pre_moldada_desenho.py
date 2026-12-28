@@ -12,10 +12,12 @@ import itertools
 import math
 from dataclasses import dataclass
 
+from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import peca_pre_moldada_armadura as pa
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import viga_pre_moldada_armadura as va
+from estructo.colisao import viga_pre_3d as vp3
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.desenho.ferros import texto_bitola
@@ -89,7 +91,9 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
     primeiro, quantos = membros[0], sum(m.peca.quantidade for m in membros)
     d = pdt._Det(E, S, pdt.ESTILOS[pdt.MODELO_LANCE])
     com_estribos = pc._criterio("pre_moldados_estribos_na_elevacao", edificio, criterios) >= 0.5
-    _Prancha(d, primeiro, com_estribos).desenhar(marca, quantos)
+    prancha = _Prancha(d, primeiro, com_estribos)
+    prancha.desenhar(marca, quantos)
+    modelo_3d = vp3.dados(prancha)                                  # PRE.13e: só os ferros da peça, antes da fôrma e das notas
     _notas(d, primeiro)
     com_forma = bool(pc._criterio("pre_moldados_forma_com_armadura", edificio, criterios))
     if com_forma:
@@ -114,6 +118,7 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                      "flechas": [{"fase": f.nome, "cm": round(f.flecha * 100, 3), "limite_cm": round(f.limite * 100, 3), "den": f.den}
                                  for f in a.flecha.fases] if a.flecha else [],
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],
+                     "modelo_3d": modelo_3d, "elementos": [[m.peca.elemento_id, m.peca.pavimento_id, m.peca.ordem] for m in membros],
                      "objetos": [o.id for o in d.objetos]}
     return doc
 
@@ -137,7 +142,7 @@ def _forma_a_esquerda(d, edificio, pecas, criterios, marca: str) -> None:
 
 
 def _notas(d, p: va.PecaArmada) -> None:
-    c, comprimento = p.armada.dados, p.peca.comprimento
+    c, comprimento, i = p.armada.dados, p.peca.comprimento, p.armada.icamento
 
     def n(v, casas=1):
         return pc._numero(v, casas).removesuffix(",0")
@@ -148,6 +153,9 @@ def _notas(d, p: va.PecaArmada) -> None:
     linhas = [f"Concreto: fck {n(c.fck)} MPa{fases}",
               f"Aço: CA-50 e CA-60 (ø 5); cobrimento {n(c.cobrimento * 100)} cm",
               f"Içamento: alças a {n(c.alca * 100, 0)} cm das pontas",
+              *al.notas(i.dispositivo if i else None, i.sem_dispositivo if i else "", "com o laço ao longo da viga",
+                        "" if i is None or i.dispensa else "Içar com os cabos na vertical, com balancim",
+                        "da montagem, antes da capa" if c.capa else "da montagem"),
               f"Tolerâncias: comprimento ± {n(nb.tolerancia_comprimento(comprimento))} mm; seção {n(menos)} e + {n(mais)} mm"]
     if c.capa:
         linhas.append(f"Capa no local, com {n(c.capa.altura * 100)} cm e fck {n(c.capa.fck)} MPa, com os estribos da peça dentro dela")
@@ -159,6 +167,8 @@ def _notas(d, p: va.PecaArmada) -> None:
 
 # --- prancha ----------------------------------------------------------------------------------------
 class _Prancha:
+    vezes = 1                                           # elevações iguais na peça: as nervuras do painel π (PRE.23)
+
     def __init__(self, d, p: va.PecaArmada, estribos_na_elevacao: bool = True):
         self.d, self.p, self.a = d, p, p.armada
         self.estribos_na_elevacao = estribos_na_elevacao
@@ -169,7 +179,6 @@ class _Prancha:
         self.altura = self.c.secao.h
         self.estribo_ate = self.c.altura                # PRE.11a: com capa, os estribos sobem até ela
         self.corpo = tuple(x[0] if x else 0.0 for x in p.peca.dentes)
-        self.vezes = 1                                  # elevações iguais na peça: as nervuras do painel π (PRE.23)
 
     def _conta(self, n: int) -> str:
         return f"{self.vezes}x{n}" if self.vezes > 1 else str(n)
@@ -528,6 +537,10 @@ class _Prancha:
             largura, baixo = self._detalhe(ponta, nome, x, topo, k == 1)
             x += largura + 1.2
             fundo = min(fundo, baixo)
+        alca = getattr(getattr(self.a, "icamento", None), "dispositivo", None)      # a nervura do painel π leva as dele
+        if alca is not None:
+            _direita, baixo = al.detalhe(self.d, alca, self.altura, x + 0.6, topo)
+            fundo = min(fundo, baixo)
         return fundo
 
     def _detalhe(self, ponta, nome: str, x0: float, topo: float, final: bool) -> tuple[float, float]:
@@ -739,7 +752,10 @@ def _linha_da_mesa(c, onde: str) -> tuple[list, tuple]:
         pts = [(u0, v(cob)), (u1, v(cob)), (u1, v(reta - cob)), (u0, v(reta - cob)), (u0, v(cob))]
         return pts, ((u1 - u0) * 100, (reta - 2 * cob) * 100)
     u0, u1, a0, a1 = mesa[0] + cob, mesa[1] - cob, s.alma[0] + cob, s.alma[1] - cob
-    lado, no = max(reta - cob / 2, cob + 0.02), reta + misula
+    # a diagonal acompanha a mísula com o cobrimento medido na perpendicular a ela, e não sobe além do encontro com a alma (D-3703)
+    tang = misula / max(s.alma[0] - mesa[0], 1e-6)
+    lado = max(reta + tang * cob - cob * math.hypot(1.0, tang), cob + 0.02)
+    no = min(reta + misula, lado + tang * (a1 - u0))
     pts = [(a1, no + CAUDA_CM / 100), (a1, no), (u0, lado), (u0, cob), (u1, cob), (u1, lado), (a0, no), (a0, no + CAUDA_CM / 100)]
     diag = math.dist(pts[1], pts[2])
     return [(u, v(y)) for u, y in pts], ((u1 - u0) * 100, (lado - cob) * 100, diag * 100, CAUDA_CM)

@@ -13,22 +13,26 @@ apresentação do projeto (tf, tf·m e cm no perfil TQS). Fundo escuro, como a �
 from __future__ import annotations
 
 import math
+import time
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QSlider, QSplitter, QTableWidget,
+    QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QPushButton, QSlider, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.analitico import visualizador_grelha as vg
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 
 RESULTADOS = (("Cargas", "P"), ("Momento fletor", "M"), ("Força cortante", "V"), ("Momento torçor", "T"),
               ("Deslocamentos", "w"), ("Reações", "R"))
 COR_VIGA, COR_LAJE, COR_NO, COR_APOIO = QColor("#F2D95A"), QColor("#4A78F0"), QColor("#C9D3E0"), QColor("#F08A3C")
 COR_POS, COR_NEG, COR_TEXTO = QColor(232, 92, 80), QColor(80, 160, 232), QColor("#E8EDF3")
 FUNDO = QColor(CORES.fundo_vista_escuro)
+SEM_ELEMENTO = "Clique numa barra ou num elemento da árvore"
+CONTEUDO_LEVE_S = 0.05             # acima disto, o conteúdo do modelo só é conferido com a janela em uso
 
 
 def _fmt(v: float, casas: int = 2) -> str:
@@ -54,7 +58,7 @@ class AreaGrelha(QWidget):
         self.setMinimumSize(200, 200)
         self.cena: vg.CenaGrelha | None = None
         self.resultado = "M"
-        self.cargas: dict[str, float] = {}         # barra → carga vertical (kN/m, para baixo positiva)
+        self.cargas: list[vg.CargaPlanta] | None = []      # None: envoltória, sem carga própria
         self.escala = 1.0
         self.mostrar_valores = True
         self.mostrar = {"viga": True, "laje": True}
@@ -126,6 +130,7 @@ class AreaGrelha(QWidget):
             pintor.drawText(p + QPointF(-30, -14 if self.resultado not in vg.GRANDEZAS else 34), nome)
 
     def _apoios(self, pintor: QPainter) -> None:
+        escritos: list[QPointF] = []                  # dois apoios quase no mesmo ponto: um texto embaixo do outro
         for a in self.cena.apoios:
             p = self._p(*a.p)
             tri = QPolygonF([p, p + QPointF(-8, 13), p + QPointF(8, 13)])
@@ -142,37 +147,57 @@ class AreaGrelha(QWidget):
                 pintor.drawLine(p + QPointF(0, 18), p + QPointF(-5, 27))
                 pintor.drawLine(p + QPointF(0, 18), p + QPointF(5, 27))
                 pintor.setPen(COR_TEXTO)
-                pintor.drawText(seta_topo + QPointF(-34, 16), f"Rz = {_fmt(v)} {u}")
+                onde = seta_topo + QPointF(-34, 16)
+                while any(abs(onde.x() - q.x()) < 90 and abs(onde.y() - q.y()) < 30 for q in escritos):
+                    onde = onde + QPointF(0, 32)
+                escritos.append(onde)
+                pintor.drawText(onde, f"Rz = {_fmt(v)} {u}")
                 m, um = _apresentar(math.hypot(a.mx, a.my), "M")
                 if abs(m) > 1e-6:
-                    pintor.drawText(seta_topo + QPointF(-34, 31), f"M = {_fmt(m)} {um}")
+                    pintor.drawText(onde + QPointF(0, 15), f"M = {_fmt(m)} {um}")
 
     def _cargas(self, pintor: QPainter) -> None:
-        u = un.unidade_de_apresentacao("forca_por_comprimento")
+        if self.cargas is None:
+            pintor.setPen(COR_TEXTO)
+            pintor.drawText(QPointF(14, 38), "Escolha um caso ou uma combinação para ver as cargas")
+            return
+        u, up = un.unidade_de_apresentacao("forca_por_comprimento"), un.unidade_de_apresentacao("forca")
+        barras = {b.id: b for b in self.cena.barras}
         feitos = set()
-        for b in self.cena.barras:
-            q = self.cargas.get(b.id)
-            if not q or not self._visivel(b):
+        for cg in self.cargas:
+            barra = barras.get(cg.barra_id)
+            if barra is not None and not self._visivel(barra):
                 continue
-            a, c = self._p(*b.a), self._p(*b.b)
-            d = c - a
-            L = math.hypot(d.x(), d.y()) or 1.0
-            n = QPointF(-d.y() / L, d.x() / L)
-            if n.y() > 0:
-                n = -n
-            h = 22.0
+            a, c = self._p(*cg.a), self._p(*cg.b)
             pintor.setPen(QPen(COR_POS, 1.2))
-            pintor.drawLine(a + n * h, c + n * h)
-            for k in range(0, 5):
-                p = a + d * (k / 4)
-                pintor.drawLine(p + n * h, p + n * 3)
-                pintor.drawLine(p + n * 3, p + n * 8 + QPointF(n.y(), -n.x()) * 3)
-            chave = (b.elemento_id, round(q, 6))
+            if cg.tipo == "ponto":
+                sobe = 34.0 if cg.valor > 0 else 3.0            # para baixo: a ponta da seta no ponto da carga
+                ponta, cauda = a + QPointF(0, sobe - 37), a + QPointF(0, -sobe)
+                lado = 5 if ponta.y() < cauda.y() else -5
+                pintor.drawLine(cauda, ponta)
+                for dx in (-3, 3):
+                    pintor.drawLine(ponta, ponta + QPointF(dx, lado))
+                texto = f"P = {_fmt(un.de_interna(cg.valor, 'forca', up))} {up}"
+                onde = a + QPointF(-20, -42)
+            else:
+                d = c - a
+                L = math.hypot(d.x(), d.y()) or 1.0
+                n = QPointF(-d.y() / L, d.x() / L)
+                if n.y() > 0:
+                    n = -n
+                h = 22.0
+                pintor.drawLine(a + n * h, c + n * h)
+                for k in range(0, 5):
+                    p = a + d * (k / 4)
+                    pintor.drawLine(p + n * h, p + n * 3)
+                    pintor.drawLine(p + n * 3, p + n * 8 + QPointF(n.y(), -n.x()) * 3)
+                texto = f"q = {_fmt(un.de_interna(cg.valor, 'forca_por_comprimento', u))} {u}"
+                onde = (a + c) / 2 + n * (h + 8) + QPointF(-30, 0)
+            chave = (barra.elemento_id if barra is not None else cg.a, cg.tipo, round(cg.valor, 6))
             if chave not in feitos:
                 feitos.add(chave)
                 pintor.setPen(COR_TEXTO)
-                meio = (a + c) / 2 + n * (h + 8)
-                pintor.drawText(meio + QPointF(-30, 0), f"q = {_fmt(un.de_interna(q, 'forca_por_comprimento', u))} {u}")
+                pintor.drawText(onde, texto)
 
     def _diagramas(self, pintor: QPainter) -> None:
         c = self.cena
@@ -285,6 +310,10 @@ class VisualizadorGrelha(QWidget):
         self.setWindowTitle(f"Estructo • Visualizador de grelha • {edificio.nome}")
         self.proc = None
         self._cache: dict[str, object] = {}
+        self._conteudos: dict[str, str] = {}      # pavimento → conteúdo do modelo (`_conteudo`) na solução
+        self._aberto = ""                         # o pavimento que está na tela
+        self._revisao_vista = self._revisao_conferida = projeto.revisao
+        self._tempo_do_conteudo = 0.0
         self._lajes: dict[str, object] = {}       # pavimento → lajes.processamento.ProcessamentoLajes
 
         topo = QHBoxLayout()
@@ -332,7 +361,14 @@ class VisualizadorGrelha(QWidget):
         self.arvore.setObjectName("arvoreGrelha")
         self.arvore.setHeaderLabel("Elementos do pavimento")
         self.area = AreaGrelha()
-        self.titulo_dados = QLabel("Clique numa barra ou num elemento da árvore")
+        self.botao_recalcular = QPushButton("O modelo mudou: recalcular a grelha")     # como o visualizador de esforços (PRE.10e)
+        self.botao_recalcular.setObjectName("recalcularGrelha")
+        self.botao_recalcular.setToolTip("Os resultados na tela são os de antes da última alteração do modelo.")
+        pintar(self.botao_recalcular, lambda: f"background: {CORES.ambar_fundo}; color: #5A3B00; border: 1px solid {CORES.ambar};"
+                                         " padding: 2px 8px; border-radius: 3px;")
+        self.botao_recalcular.clicked.connect(lambda: self.carregar())
+        self.botao_recalcular.hide()
+        self.titulo_dados = QLabel(SEM_ELEMENTO)
         self.titulo_dados.setWordWrap(True)
         self.titulo_dados.setStyleSheet("font-weight: 600;")
         self.tabela = QTableWidget(0, 5)
@@ -342,6 +378,7 @@ class VisualizadorGrelha(QWidget):
         dados = QWidget()
         dl = QVBoxLayout(dados)
         dl.setContentsMargins(6, 6, 6, 6)
+        dl.addWidget(self.botao_recalcular)
         dl.addWidget(QLabel("Dados do elemento"))
         dl.addWidget(self.titulo_dados)
         self.memoria = QPlainTextEdit()
@@ -380,8 +417,32 @@ class VisualizadorGrelha(QWidget):
         self.resultado.setCurrentIndex(max(0, self.resultado.findData(resultado)))
         self.resize(1500, 860)
         self.carregar()
+        relogio = QTimer(self)                    # a janela não é modal: o modelo muda com ela aberta
+        relogio.timeout.connect(self.conferir_modelo)
+        relogio.start(700)
 
     # --- dados
+    def _conteudo(self) -> str:
+        """O que a análise lê do modelo; sem conversão possível, cada revisão conta como outro modelo."""
+        from estructo.execucao_global import chave_do_portico
+        inicio = time.perf_counter()
+        conteudo = chave_do_portico(self.projeto, self.edificio) or f"revisão {self.projeto.revisao}"
+        self._tempo_do_conteudo = time.perf_counter() - inicio
+        return conteudo
+
+    def conferir_modelo(self) -> None:
+        """Os resultados na tela são de outro conteúdo do modelo: o botão oferece o cálculo; desfeita a mudança, ele some. Só confere
+        quando os comandos param por uma volta do relógio e, com o modelo pesado, com esta janela em uso (quem modela não espera)."""
+        from estructo_ui.janelas import em_segundo_plano
+        if em_segundo_plano.em_curso:
+            return
+        revisao = self.projeto.revisao
+        if self._revisao_vista != revisao:
+            self._revisao_vista = revisao
+        elif self._revisao_conferida != revisao and (self._tempo_do_conteudo <= CONTEUDO_LEVE_S or self.isActiveWindow()):
+            self._revisao_conferida = revisao
+            self.botao_recalcular.setVisible(self._conteudos.get(self._aberto) != self._conteudo())
+
     def _nomes(self) -> dict[str, str]:
         pav = self._pav()
         return {e.id: e.nome for e in [*pav.vigas, *pav.lajes]} if pav else {}
@@ -391,23 +452,28 @@ class VisualizadorGrelha(QWidget):
         return next((p for p in self.edificio.pavimentos if p.id == pid), None)
 
     def carregar(self) -> None:
-        from estructo.vigas import processamento as pr
         pid = self.pavimento.currentData()
         if not pid:
             return
-        if pid not in self._cache:          # RR.10: a grelha do último global, com o modelo igual, sem resolver
-            from estructo_ui import resultado_do_global as rg
-            do_global = rg.grelha_do_global(self.projeto, self.edificio, pid, self)
-            if do_global is not None:
-                self._cache[pid] = do_global
-        if pid not in self._cache:
-            # IU.F6 (04/12/2026): a montagem e a solução da grelha (1–2 s num edifício grande) em segundo plano, com a
-            # janela de andamento; a interface não fica parada
-            from estructo_ui.janelas import em_segundo_plano
-            self._cache[pid] = em_segundo_plano.executar(
-                lambda: pr.resolver_grelha(self.projeto, self.edificio, pid), "Resolvendo a grelha do pavimento…",
-                self)
-        self.proc = self._cache[pid]
+        revisao, conteudo = self.projeto.revisao, self._conteudo()
+        if self._conteudos.get(pid) != conteudo:         # nova, ou de antes de uma mudança no modelo
+            try:
+                proc = self._resolver(pid)
+            except Exception as erro:
+                if self.proc is None:                    # a janela nem abriu: quem chamou mostra o motivo
+                    raise
+                self.pavimento.blockSignals(True)        # a lista volta ao pavimento que está na tela
+                nome = self.pavimento.currentText()
+                self.pavimento.setCurrentIndex(self.pavimento.findData(self._aberto))
+                self.pavimento.blockSignals(False)
+                self.titulo_dados.setText(f"{nome}: grelha não resolvida: {erro or type(erro).__name__}")
+                return
+            self._cache[pid], self._conteudos[pid] = proc, conteudo
+            self._lajes.pop(pid, None)
+        antes = self.combinacao.currentText() if pid == self._aberto else ""        # recalculado: a mesma combinação
+        self.proc, self._aberto = self._cache[pid], pid
+        self._revisao_vista = self._revisao_conferida = revisao
+        self.botao_recalcular.hide()
         self.combinacao.blockSignals(True)
         self.combinacao.clear()
         self._envoltorias = vg.envoltorias(self.proc.combinacoes)
@@ -417,10 +483,29 @@ class VisualizadorGrelha(QWidget):
             self.combinacao.addItem(f"{c.nome} ({c.finalidade})", ("comb", c.nome))
         for c in self.proc.snapshot.casos:
             self.combinacao.addItem(f"Caso {c.id}", ("caso", c.id))
-        self.combinacao.setCurrentIndex(0)
+        self.combinacao.setCurrentIndex(max(0, self.combinacao.findText(antes)) if antes else 0)
         self.combinacao.blockSignals(False)
         self._arvore()
+        if self.area.selecionado not in self._nomes():       # elemento de outro pavimento, ou apagado
+            self.area.selecionado = ""
+            self.tabela.setRowCount(0)
+            self.memoria.setPlainText("")
+        if not self.area.selecionado:
+            self.titulo_dados.setText(SEM_ELEMENTO)
         self.redesenhar()
+
+    def _resolver(self, pid: str):
+        from estructo.vigas import processamento as pr
+        from estructo_ui import resultado_do_global as rg
+        from estructo_ui.janelas import em_segundo_plano
+        # RR.10: a grelha do último global, com o modelo igual, sem resolver
+        do_global = rg.grelha_do_global(self.projeto, self.edificio, pid, self)
+        if do_global is not None:
+            return do_global
+        # IU.F6 (04/12/2026): a montagem e a solução da grelha (1–2 s num edifício grande) em segundo plano, com a janela de
+        # andamento; a interface não fica parada
+        return em_segundo_plano.executar(lambda: pr.resolver_grelha(self.projeto, self.edificio, pid),
+                                         "Resolvendo a grelha do pavimento…", self)
 
     def _arvore(self) -> None:
         self.arvore.clear()
@@ -460,20 +545,10 @@ class VisualizadorGrelha(QWidget):
         self.area.mostrar = {"viga": self.vigas.isChecked(), "laje": self.lajes.isChecked()}
         self.area.mostrar_valores = self.valores.isChecked()
         self.area.escala = self.escala.value() / 100.0
-        self.area.cargas = {} if isinstance(c, vg.Envoltoria) else self._cargas(c)
+        self.area.cargas = None if isinstance(c, vg.Envoltoria) else vg.cargas_em_planta(self.proc.snapshot, c) if res == "P" else []
         self.area.update()
         if self.area.selecionado:
             self.escolher(self.area.selecionado)
-
-    def _cargas(self, c) -> dict[str, float]:
-        """Carga vertical por barra (kN/m, para baixo positiva) dos casos da combinação, com os fatores."""
-        fatores = dict(c.parcelas)
-        q: dict[str, float] = {}
-        for cg in self.proc.snapshot.cargas:
-            f = fatores.get(cg.caso)
-            if f and getattr(cg, "q", None) is not None and getattr(cg, "trecho", None) is None:
-                q[cg.barra_id] = q.get(cg.barra_id, 0.0) - f * cg.q[2]
-        return q
 
     def escolher(self, elemento_id: str) -> None:
         if not elemento_id or self.proc is None:

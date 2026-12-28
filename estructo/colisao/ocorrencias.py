@@ -252,7 +252,8 @@ def faces_externas(hospedeiros, vizinhos) -> list:
 
 
 def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
-    """C5: trecho do eixo da barra fora da união dos hospedeiros (grave). Uma por barra, no maior trecho de fora."""
+    """C5: trecho do eixo da barra fora da união dos hospedeiros (grave). Uma por barra, no maior trecho de fora. O laço da alça de
+    içamento, além da face por onde ela sai, não conta (PRE.23d)."""
     saida = []
     hospedeiros = _concreto(hospedeiros)
     caixas = _caixas(hospedeiros)
@@ -269,6 +270,8 @@ def fora_do_concreto(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> 
                 fora.append((t, 1.0))
             comp = math.dist(c.a, c.b)
             for t0, t1 in fora:
+                if b.sai_por and min(sum(n * (p + t * (q - p)) for n, p, q in zip(b.sai_por, c.a, c.b)) for t in (t0, t1)) > b.sai_por[3] - 1e-6:
+                    continue
                 ext = (t1 - t0) * comp
                 if ext > 1e-6 and (pior is None or ext > pior[0]):
                     m = (t0 + t1) / 2
@@ -351,6 +354,8 @@ def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA, externas
                     longe = (cx_lo > np.array(hi)).any(axis=1) | (cx_hi < np.array(lo)).any(axis=1)
                     for jf in np.flatnonzero(~longe).tolist():
                         f, borda, cx = todas[jf]
+                        if b.sai_por and sum(n * q for n, q in zip(b.sai_por, f.normal)) > 0.99:
+                            continue
                         t = trechos[c.trecho]
                         fator = 1.0                  # parte do raio que conta para a face (1 na lateral)
                         if isinstance(t, b3.Arco):

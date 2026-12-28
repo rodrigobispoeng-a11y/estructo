@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from estructo.aplicacoes import pilar_detalhe as pd
 from estructo.aplicacoes import viga_desenho as vd
-from estructo.concreto.consolo import lb_detalhe
+from estructo.concreto.consolo import lb_detalhe, texto
 from estructo.concreto.pino_consolo import PERNA
 from estructo.desenho import documento as dd
 from estructo.desenho import estilos_cota as ec
@@ -27,6 +27,7 @@ PHI_CONSTRUTIVA = 6.3                  # mm: as duas barras do canto de baixo, d
 GANCHOS = {6.3: 16, 8.0: 18, 10.0: 23, 12.5: 29}
 VERDE = "#00C000"                      # bandeira do corte cheia
 T_ELASTOMERO = 0.25                    # cm
+VAO_DAS_FORMAS = 0.6                   # cm de papel entre as formas das duas construtivas dos consolos opostos
 PASSO = 0.4                            # cm de papel entre as linhas de chamada
 
 
@@ -57,27 +58,44 @@ def itens(r) -> list[Item]:
     ponta) e barra construtiva."""
     d = r.dados
     c, larg = d.cobrimento, _cm(d.b - 2 * d.cobrimento)
-    reto = math.ceil(100 * (d.pilar + d.comprimento - 2 * c) - r.phi / 10.0 - 1e-6)
-    dobra = math.ceil(100 * r.lb_tir - 1e-6)
-    lista = [Item("tirante", r.phi, r.n, reto + dobra, (reto, dobra)), Item("solda", r.phi, 1, larg, (larg,))]
+    lados = 2 if d.oposto else 1
+    if d.oposto:                                           # D-3702: reto, de ponta a ponta, com a barra soldada nas duas
+        reto = _cm(d.pilar + 2 * d.comprimento - 2 * c)
+        lista = [Item("tirante", r.phi, r.n, reto, (reto,))]
+    else:
+        reto = math.ceil(100 * (d.pilar + d.comprimento - 2 * c) - r.phi / 10.0 - 1e-6)
+        dobra = math.ceil(100 * r.lb_tir - 1e-6)
+        lista = [Item("tirante", r.phi, r.n, reto + dobra, (reto, dobra))]
+    lista.append(Item("solda", r.phi, lados, larg, (larg,)))
     lacos = []
     for y in r.y_costura:
-        x = _cm(d.pilar - c + r.fim_costura(y))
+        x = _comprimento_do_laco(r, y)
         lacos.append((2 * x + 3 * larg + GANCHOS[r.phi_cost], x, larg))
     lista += _agrupar("costura", r.phi_cost, lacos)
     dentro = _cm(d.b - 2 * c - 2 * r.phi_cost / 1000.0)
     estribos = []
     for x in r.x_estribos:
         alt = _cm(r.altura_estribo(x))
-        estribos.append((2 * (dentro + alt) + GANCHOS[r.phi_transv], dentro, alt))
+        estribos += [(2 * (dentro + alt) + GANCHOS[r.phi_transv], dentro, alt)] * lados
     lista += _agrupar("estribo", r.phi_transv, estribos)
     (_x0, _y0), (_x1, y1), (_x2, y2) = construtiva(r)
     incl, frente = _cm(math.dist((_x0, _y0), (_x1, y1))), _cm(y2 - y1)
-    lista.append(Item("construtiva", PHI_CONSTRUTIVA, 2, incl + frente, (incl, frente)))
+    lista.append(Item("construtiva", PHI_CONSTRUTIVA, 2 * lados, incl + frente, (incl, frente)))
     if d.pino is not None:                                 # sempre por último, para as outras não mudarem de número
         reta, perna = _cm(embutimento(r) + d.pino.altura), _cm(PERNA)
-        lista.append(Item("pino", d.pino.phi, 1, reta + perna, (reta, perna)))
+        lista.append(Item("pino", d.pino.phi, lados, reta + perna, (reta, perna)))
     return lista
+
+
+def _comprimento_do_laco(r, y: float) -> int:
+    """cm, do laço da costura na altura `y`: da face de trás do pilar à ponta ou, no passante, de uma ponta à outra."""
+    d = r.dados
+    return _cm(d.pilar + 2 * r.fim_costura(y) if d.oposto else d.pilar - d.cobrimento + r.fim_costura(y))
+
+
+def _antes(d) -> float:
+    """m, do canto do desenho à face esquerda do pilar: o consolo da face oposta."""
+    return d.comprimento if d.oposto else 0.0
 
 
 def embutimento(r) -> float:
@@ -125,11 +143,11 @@ class _Folha(pd._Det):
         g = math.radians(graus)
         self.texto(nivel, texto, (c[0] - meia * math.cos(g), c[1] - meia * math.sin(g)), h, graus)
 
-    def chamadas(self, numerados, x: float, y: float) -> float:
-        """Uma linha por posição; devolve a base da última."""
+    def chamadas(self, numerados, x: float, y: float, quantidade: str = "") -> float:
+        """Uma linha por posição; devolve a base da última. `quantidade`: como escrever a da peça, quando não é só o número."""
         for marca, item in numerados:
             with self.no_conjunto(f"N{marca}"):
-                self.palavras(vd.N_TEXTOS_ARMACAO, [str(item.n), f"N{marca}", f"ø {texto_bitola(item.phi)}",
+                self.palavras(vd.N_TEXTOS_ARMACAO, [quantidade or str(item.n), f"N{marca}", f"ø {texto_bitola(item.phi)}",
                                                     f"C={item.comprimento}"], (x, y), pd.T)
             y -= PASSO
         return y + PASSO
@@ -168,9 +186,10 @@ def documento(r, vezes: int = 1) -> dd.DocumentoDesenho:
     d = r.dados
     # as colunas da referência (6,0 e 10,6 cm da face esquerda do pilar); a peça grande empurra a coluna seguinte
     ponta_n2 = 0.6 + _e(pos[0][1].medidas[0] / 100.0) + 0.3 + 2.6
-    coluna = max(6.0, _e(d.pilar + d.comprimento) + 1.9, ponta_n2)
+    coluna = max(6.0, _e(_antes(d) + d.pilar + d.comprimento) + 1.9, ponta_n2)
     _corte_a(f, r, pos, coluna)
-    coluna += max(4.6, f.sec(d.b) + 3.0)
+    forma = f.sec(construtiva(r)[1][0] - construtiva(r)[0][0]) * 2 + VAO_DAS_FORMAS + 1.0 if d.oposto else 0.0
+    coluna += max(4.6, f.sec(d.b) + 3.0, forma)
     if d.almofada is not None:
         _corte_b(f, r, coluna)
         coluna += max(4.0, f.sec(d.pilar + d.comprimento)) + 1.8
@@ -195,20 +214,25 @@ def _topo(r) -> float:
 
 
 def _elevacao(f: _Folha, r) -> float:
-    """O pilar com o consolo; a origem do papel é a face esquerda do pilar na base do consolo."""
+    """O pilar com o consolo; a origem do papel é a face esquerda do pilar na base do consolo ou, com o consolo da face oposta, a ponta dele."""
     d = r.dados
-    p = _e(d.pilar)
+    esq = _e(_antes(d))
+    p = esq + _e(d.pilar)
 
     def P(x: float, y: float):
         return p + _e(x), _e(y)
     pe, topo = -PILAR_LIVRE, _topo(r)
-    meio, q = p / 2, 0.1
-    f.poli(vd.N_TEXTOS, [(meio - q, pe), (0.0, pe), (0.0, topo), (p, topo), P(0, d.h), P(d.comprimento, d.h),
+    meio, q = (esq + p) / 2, 0.1
+
+    def nos_dois(pontos) -> list:
+        """Os pontos (m, da face) neste consolo e, se houver, no da face oposta."""
+        return [pontos] + ([[(-d.pilar - x, y) for x, y in pontos]] if d.oposto else [])
+    de_la = [P(-d.pilar, 0), P(-d.pilar - d.comprimento, d.h_misula), P(-d.pilar - d.comprimento, d.h), P(-d.pilar, d.h)] if d.oposto else []
+    f.poli(vd.N_TEXTOS, [(meio - q, pe), (esq, pe), *de_la, (esq, topo), (p, topo), P(0, d.h), P(d.comprimento, d.h),
                          P(d.comprimento, d.h_misula), P(0, 0), (p, pe), (meio + q, pe)])
     f.poli(vd.N_TEXTOS, [(meio - q, pe), (meio - q / 3, pe + 0.18), (meio + q / 3, pe - 0.18), (meio + q, pe)])
     c = d.cobrimento
     y_tir = r.d
-    dobra = itens(r)[0].medidas[1] / 100.0
     numeros = {}
     for n, i in enumerate(itens(r), 1):
         numeros.setdefault((i.peca, i.medidas), n)
@@ -216,32 +240,38 @@ def _elevacao(f: _Folha, r) -> float:
     def marca(peca: str, *medidas) -> str:
         return f"N{next(n for (p_, m), n in numeros.items() if p_ == peca and (not medidas or m == medidas))}"
     with f.no_conjunto("N1"):
-        x = c + (r.phi_transv + r.phi / 2) / 1000.0 - d.pilar
-        f.poli(vd.N_ELEVACAO, [P(x, y_tir - dobra), P(x, y_tir), P(d.comprimento - c, y_tir)])
+        if d.oposto:
+            f.linha(vd.N_ELEVACAO, P(c - d.pilar - d.comprimento, y_tir), P(d.comprimento - c, y_tir))
+        else:
+            x, dobra = c + (r.phi_transv + r.phi / 2) / 1000.0 - d.pilar, itens(r)[0].medidas[1] / 100.0
+            f.poli(vd.N_ELEVACAO, [P(x, y_tir - dobra), P(x, y_tir), P(d.comprimento - c, y_tir)])
     larg = _cm(d.b - 2 * c)
     for y in r.y_costura:
-        with f.no_conjunto(marca("costura", _cm(d.pilar - c + r.fim_costura(y)), larg)):
-            f.linha(vd.N_ELEVACAO, P(c - d.pilar, y), P(r.fim_costura(y), y))
+        with f.no_conjunto(marca("costura", _comprimento_do_laco(r, y), larg)):
+            f.linha(vd.N_ELEVACAO, P(-d.pilar - r.fim_costura(y) if d.oposto else c - d.pilar, y), P(r.fim_costura(y), y))
     dentro = _cm(d.b - 2 * c - 2 * r.phi_cost / 1000.0)
     for x in r.x_estribos:
         alt = r.altura_estribo(x)
         with f.no_conjunto(marca("estribo", dentro, _cm(alt))):
-            f.linha(vd.N_ELEVACAO, P(x, d.h - c), P(x, d.h - c - alt))
+            for a, b in nos_dois([(x, d.h - c), (x, d.h - c - alt)]):
+                f.linha(vd.N_ELEVACAO, P(*a), P(*b))
     with f.no_conjunto(marca("construtiva")):
-        f.poli(vd.N_ELEVACAO, [P(*q) for q in construtiva(r)])
+        for pontos in nos_dois(construtiva(r)):
+            f.poli(vd.N_ELEVACAO, [P(*q) for q in pontos])
     acima = 0.0
     if d.pino is not None:
         q, xp = d.pino, d.pino.x
         acima, fundo = _e(q.altura), d.h - embutimento(r)
         with f.no_conjunto(marca("pino")):
-            f.poli(vd.N_ELEVACAO, [P(xp, d.h + q.altura), P(xp, fundo), P(xp - PERNA, fundo)])
+            for pontos in nos_dois([(xp, d.h + q.altura), (xp, fundo), (xp - PERNA, fundo)]):
+                f.poli(vd.N_ELEVACAO, [P(*v) for v in pontos])
         f.cota_em(P(xp, d.h), P(xp, d.h + q.altura), (1.0, 0.0), texto_bitola(100 * q.altura), _e(d.comprimento - xp) + 0.75)
         f.cota_em(P(0.0, d.h + q.altura), P(xp, d.h + q.altura), (0.0, 1.0), texto_bitola(100 * xp), 0.45, "a")
     if d.almofada is not None:
         a, esp = d.almofada.a / 2, max(_e(d.almofada.altura), 0.06)
         x0, y0 = P(d.a - a, d.h)
         f.poli(vd.N_TEXTOS, [(x0, y0), (x0 + _e(2 * a), y0), (x0 + _e(2 * a), y0 + esp), (x0, y0 + esp)], fechada=True)
-        f.marca_deitada(p * 0.35, _e(d.h) + 1.35, "B", False)
+        f.marca_deitada(esq + (p - esq) * 0.35, _e(d.h) + 1.35, "B", False)
         f.marca_deitada(p + 0.75, _e(d.h) + 1.35, "B", True)
     f.marca_do_corte(p + 0.15, _e(d.h) + 0.3 + (acima + 0.9 if acima else 0.0), "A", True)
     f.marca_do_corte(p + 0.15, -0.3, "A", False)
@@ -251,7 +281,7 @@ def _elevacao(f: _Folha, r) -> float:
     f.cota_em((x, hm), (x, _e(d.h)), (1.0, 0.0), texto_bitola(100 * d.h_ponta), 0.75)
     if hm > 0:
         f.cota_em((x, 0.0), (x, hm), (1.0, 0.0), texto_bitola(100 * d.h_misula), 0.75)
-    f.cota_em((0.0, 0.0), (p, 0.0), (0.0, -1.0), texto_bitola(100 * d.pilar), PILAR_LIVRE - 0.6)
+    f.cota_em((esq, 0.0), (p, 0.0), (0.0, -1.0), texto_bitola(100 * d.pilar), PILAR_LIVRE - 0.6)
     f.cota_em((p, 0.0), (x, 0.0), (0.0, -1.0), texto_bitola(100 * d.comprimento), PILAR_LIVRE - 0.6)
     return pe
 
@@ -262,9 +292,9 @@ def _borda(r) -> float:
 
 
 def _tirante(f: _Folha, r, pos, y_topo: float) -> float:
-    """N1 em perspectiva (o da frente cheio, os de trás tracejados) e a barra N2 soldada na ponta, a 45°."""
+    """N1 em perspectiva (o da frente cheio, os de trás tracejados) e a barra N2 soldada na ponta, a 45°; no passante, nas duas pontas."""
     (_, tir), (_, sol) = pos[0], pos[1]
-    reto, dobra = (_e(v / 100.0) for v in tir.medidas)
+    reto, dobra = (_e(v / 100.0) for v in (*tir.medidas, 0)[:2])
     fundo = _e(sol.medidas[0] / 100.0) * math.sqrt(0.5)
     x0, y = 0.6, y_topo - fundo
     passo = _e((r.dados.b - 2 * _borda(r)) / (r.n - 1)) * math.sqrt(0.5)
@@ -272,17 +302,27 @@ def _tirante(f: _Folha, r, pos, y_topo: float) -> float:
         for k in range(r.n - 1, 0, -1):
             s = passo * k
             f.tracos(vd.N_ELEVACAO, (x0 + s, y + s), (x0 + s + reto, y + s))
-            f.tracos(vd.N_ELEVACAO, (x0 + s, y + s), (x0 + s, y + s - dobra))
-        f.poli(vd.N_ELEVACAO, [(x0, y - dobra), (x0, y), (x0 + reto, y)])
-        f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[0]), (x0 + reto / 2, y + 0.06))
-        f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[1]), (x0 - 0.1, y - dobra / 2), graus=90.0)
+            if dobra:
+                f.tracos(vd.N_ELEVACAO, (x0 + s, y + s), (x0 + s, y + s - dobra))
+        f.poli(vd.N_ELEVACAO, [*([(x0, y - dobra)] if dobra else []), (x0, y), (x0 + reto, y)])
+        if dobra:                                          # a reta tem a medida no C=
+            f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[0]), (x0 + reto / 2, y + 0.06))
+            f.ao_centro(vd.N_TEXTOS_ARMACAO, str(tir.medidas[1]), (x0 - 0.1, y - dobra / 2), graus=90.0)
     with f.no_conjunto("N2"):
         f.linha(vd.N_ELEVACAO, (x0 + reto, y), (x0 + reto + fundo, y + fundo))
+        if not dobra:
+            f.tracos(vd.N_ELEVACAO, (x0, y), (x0 + fundo, y + fundo))
         f.palavras(vd.N_TEXTOS_ARMACAO, [str(sol.n), "N2", f"ø {texto_bitola(sol.phi)}", f"C={sol.comprimento}"],
                    (x0 + reto + 0.3, y - 0.1), pd.T, 45.0)
         f.texto(vd.N_TEXTOS_ARMACAO, "(soldado)", (x0 + reto + 0.3 + PASSO * 0.7, y - 0.1 - PASSO * 0.7), pd.T, 45.0)
-    base = y - dobra - 0.5
-    return f.chamadas(pos[:1], 0.0, base)
+    base = f.chamadas(pos[:1], 0.0, y - dobra - 0.5)
+    d = r.dados
+    if d.desce > 0:                                        # D-3627: o lugar dele não é o do cobrimento
+        with f.no_conjunto("N1"):
+            for linha in (f"(eixo a {texto(100 * (d.h - r.d))} cm do topo,", "sob o tirante do consolo vizinho)"):
+                base -= PASSO
+                f.texto(vd.N_TEXTOS_ARMACAO, linha, (0.0, base), pd.T)
+    return base
 
 
 def _costura(f: _Folha, pos, y_topo: float) -> float:
@@ -355,7 +395,7 @@ def _corte_a(f: _Folha, r, pos, x0: float) -> None:
     lacos = {i.medidas: n for n, i in pos if i.peca == "costura"}
     chamado = set()
     for y in r.y_costura:
-        n = lacos[(_cm(d.pilar - d.cobrimento + r.fim_costura(y)), _cm(d.b - 2 * d.cobrimento))]
+        n = lacos[(_comprimento_do_laco(r, y), _cm(d.b - 2 * d.cobrimento))]
         barra(n, [d.cobrimento + r.phi_cost / 2000.0, d.b - d.cobrimento - r.phi_cost / 2000.0], y)
         if n in chamado:
             pontos.pop()
@@ -391,13 +431,18 @@ def _corte_a(f: _Folha, r, pos, x0: float) -> None:
     (xa, ya), (xb, yb), (xc, yc) = [(f.sec(q[0] - eixo[0][0]), f.sec(q[1] - eixo[0][1])) for q in eixo]
     y_pe = y - 0.7 - yc
     giro = math.degrees(math.atan2(yb - ya, xb - xa))
+    inicio = x
     with f.no_conjunto(f"N{ultimo}"):
+        if d.oposto:                                       # as do consolo da face oposta, tracejadas, ao lado
+            for a, b in zip(((xa, ya), (xb, yb)), ((xb, yb), (xc, yc))):
+                f.tracos(vd.N_ELEVACAO, (x + xb - a[0], y_pe + a[1]), (x + xb - b[0], y_pe + b[1]))
+            x += xb + VAO_DAS_FORMAS
         f.poli(vd.N_ELEVACAO, [(x + xa, y_pe + ya), (x + xb, y_pe + yb), (x + xc, y_pe + yc)])
         g = math.radians(giro)
         f.ao_centro(vd.N_TEXTOS_ARMACAO, str(item.medidas[0]),
                     (x + xb / 2 - 0.1 * math.sin(g), y_pe + yb / 2 + 0.1 * math.cos(g)), graus=giro)
         f.ao_centro(vd.N_TEXTOS_ARMACAO, str(item.medidas[1]), (x + xb + 0.3, y_pe + (yb + yc) / 2), graus=90.0)
-    f.chamadas(construtivas, x, y_pe - 0.5)
+    f.chamadas(construtivas, inicio, y_pe - 0.5, "2x2" if d.oposto else "")
 
 
 def _corte_b(f: _Folha, r, x0: float) -> None:

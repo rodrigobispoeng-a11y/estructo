@@ -177,7 +177,7 @@ def entrada_do_lance(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar
     fck = opcoes.fck_calculo(fck_do_pilar(edificio, pilar, pav))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
     if fck_final_da_peca(edificio, pilar, "Pilar") is not None:
-        opcoes = com_o_desaprumo_da_peca(opcoes, comprimento, min(b, h))
+        opcoes = com_o_desaprumo_da_peca(opcoes, max([comprimento, *(e.do_lance[0] for e in es if e.do_lance)]), min(b, h))
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
@@ -211,11 +211,17 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                            restricao=restricao)
     d, la, geo_pilar, geo_lance, giro, es = ent.dados, ent.lance, ent.geo_pilar, ent.geo_lance, ent.giro, ent.es
     comprimento, secao = d.comprimento, la.secao
-    localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
-    demandas = ()
-    if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
-        demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
-                                       d.opcoes, secao.concreto.fck)
+    # PRE.10: a dispensa da 15.9.2 depende do comprimento, e as combinações de uma etapa de montagem podem ter outro
+    por_medida: dict = {}
+    for e in es:
+        por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
+    localizados, demandas = None, ()
+    for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
+        localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
+        if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
+            demandas += demandas_das_faixas(geo_pilar, geo_lance, do_grupo, localizados, secao.concreto.fcd, ell, d.opcoes,
+                                            secao.concreto.fck)
+    if demandas:
         d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)

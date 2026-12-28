@@ -238,15 +238,25 @@ def test_fabricacao_da_continua():
     _por(p, e)
     F = fb.fabricacao(e)
     pecas = [m for m in F.barras if m.peca.perfil == _tercas(e)[0].perfil]
-    assert [m.quantidade for m in pecas] == [1, 1]
-    for m in pecas:
-        assert m.peca.comprimento == pytest.approx(6640.0, abs=0.1) and not m.peca.eixo_a_eixo
+    # os dois são a mesma peça, um de cabeça para baixo e lido da outra ponta (MET.22b)
+    assert [m.quantidade for m in pecas] == [2]
+    x = pecas[0].peca
+    assert x.comprimento == pytest.approx(6640.0, abs=0.1) and not x.eixo_a_eixo
     # do lado de fora: 40; o suporte a 6040; as pontas do transpasse a 40 da ponta de cada perfil
-    um, outro = (sorted({(round(q.s), round(q.v)) for q in m.peca.furos}) for m in pecas)
-    assert um == [(s, v) for s in (40, 5480, 6040, 6600) for v in (-40, 40)]
-    assert outro == [(s, v) for s in (40, 600, 1160, 6600) for v in (-40, 40)]
-    assert all(len(m.peca.furos) == 8 for m in pecas)
+    furos = sorted({(round(q.s), round(q.v)) for q in x.furos})
+    assert furos in ([(s, v) for s in lado for v in (-40, 40)] for lado in ((40, 5480, 6040, 6600), (40, 600, 1160, 6600)))
+    assert len(x.furos) == 8
     assert sum(F.parafusos.values()) == 2 * 3 + 4
+
+
+def test_corrente_com_chapa_numa_ponta_e_terca_na_outra():
+    """A chapa de nó leva a barra inteira para a face dela; a ponta presa na terça sobe ainda com a terça, e só ela."""
+    from estructo.geometria.solidos_metalicos import trechos_da_barra
+    b = bm.BarraMetalica("CO", inicio=(0, 0, 0), fim=(2.0, 0, 0), perfil='L 2" × 3/16"')
+    [t] = trechos_da_barra(b, lgm.NoPerfil(desvios={0: (0.0, 0.03, 0.0)}, subidas={1: (0.0, 0.0, 0.1)}))
+    assert (*t.a, *t.b) == pytest.approx((0, 0.03, 0, 2.0, 0.03, 0.1))
+    [t] = trechos_da_barra(b, lgm.NoPerfil(subidas={1: (0.0, 0.0, 0.1)}))
+    assert (*t.a, *t.b) == pytest.approx((0, 0, 0, 2.0, 0, 0.1))
 
 
 def test_na_prancha_o_suporte_fica_em_cima_da_viga():

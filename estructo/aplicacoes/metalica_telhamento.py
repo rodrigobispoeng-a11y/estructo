@@ -22,6 +22,7 @@ from estructo.aplicacoes.metalica_folha import (
     MONTAGEM,
     N_CHAPA,
     N_FURO,
+    N_COTA,
     N_MARCA,
     N_OCULTA,
     N_QUADRO,
@@ -40,6 +41,7 @@ from estructo.aplicacoes.metalica_folha import (
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import arremates_fechamento as ar
+from estructo.modelo import calhas
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
@@ -56,6 +58,7 @@ RECORTADA_MM, LINHA_DE_RECORTADAS_MM, ALTURA_DAS_RECORTADAS_MM = 150.0, 620.0, 4
 DENTRO = 0.30                # m: um eixo a menos disto da parede ainda é dela
 NO_VALE = 0.012              # m, da borda da chapa: o corte ao longo dela passa pelo vale da onda
 COM_CALHA = "BEIRAL COM CALHA"
+ENTRE_AGUAS, NO_CONDUTOR = "CALHA ENTRE ÁGUAS", "CALHA ENTRE ÁGUAS NO CONDUTOR"                    # AS.9o
 LONGE_DO_OITAO = 1.5         # m
 ATRAS = 95.0                 # mm do que se vê atrás do plano do corte
 
@@ -454,7 +457,7 @@ def _contornos_dos_arremates(f: _Folha, oc: mv.Ocupado, v: Vista) -> list[tuple]
     direita = np.array([math.cos(g), math.sin(g), 0.0]) if not v.em_pe else _da_parede(d.p.faces[v.faces[0]])[1]
     cima = mv.Z if v.em_pe else np.array([-math.sin(g), math.cos(g), 0.0])
     for x, marca in d.arremates:
-        if x.face not in v.faces or x.tipo in (ar.SUPORTE, ar.PINGADEIRA):               # AS.9m: embaixo da telha
+        if x.face not in v.faces or x.tipo in (*ar.DE_BARRA, ar.PINGADEIRA):               # AS.9m: embaixo da telha
             continue
         if x.tipo == ar.CONDUTOR:
             volta = [(float(np.dot(p, direita)), float(np.dot(p, cima))) for p in (aba[0] for aba in x.abas)]
@@ -559,7 +562,7 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     linhas, com_calha = [], any(x.tipo in ar.DA_CALHA for x, _m in dela)
     for marca, xs in groupby(sorted(dela, key=lambda i: int(i[1].rpartition("-A")[2])), key=lambda i: i[1]):
         xs = [x for x, _m in xs]
-        linhas.append([marca, str(len(xs)), xs[0].peca + (f", {_dec(1000 * xs[0].espessura)} mm" if com_calha and xs[0].tipo != ar.SUPORTE else ""), _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
+        linhas.append([marca, str(len(xs)), xs[0].peca + (f", {_dec(1000 * xs[0].espessura)} mm" if com_calha and xs[0].tipo not in ar.DE_BARRA else ""), _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
     if linhas:
         _d, y = tabela(f, x0, y - 9.0 * mm, "ARREMATES" + (f" - {ar.NOME.upper().replace(' MM', ' mm')}" if not com_calha else ""),
                        (("MARCA", 18), ("QUANT.", 14), ("PEÇA", 54 if com_calha or any(x.vao for x, _m in dela) else 34), ("DESENV. (mm)", 24), ("COMPRIMENTO (mm)", 32), ("kg", 18)), linhas,
@@ -589,6 +592,7 @@ def _notas(v: Vista) -> list[str]:
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
             *([d.p.faces[k].calha.nota() for k in v.faces if d.p.faces[k].calha][:1]),
+            *([d.p.faces[k].rincao.nota() for k in v.faces if d.p.faces[k].rincao][:1]),
             *(["Arremates com o comprimento total; dividir em barras com transpasse."] if any(x.face in v.faces for x, _m in d.arremates) else []),
             "Fixadores: os típicos estão nos detalhes do telhamento; confirmar com o fabricante e com a sucção do vento do projeto. Não estão nos quadros.",
             *([f"Planta girada {_dec(v.giro, 1)}° para as terças saírem na horizontal."] if v.giro else []),
@@ -705,8 +709,10 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
     s_baixo, s_alto = baixo[3] if baixo else face.regiao.bounds[1], face.regiao.bounds[3]
     if face.calha is not None:                               # AS.9m
         x, z = _da_calha(face)
-        ao_longo(COM_CALHA, s_baixo, 0.40, -1.0, ((-1000 * face.calha.beiral.fim_da_telha - 160.0, max(q[0] for q in x) + 60.0), (min(z) - 60.0, 160.0)),
-                 [(ap[0], s_baixo, alto, 1.0)], _junto_de_um_suporte(d, k))
+        escora = _na_longarina(face)
+        ate = min(z) if escora is None else min(*z, escora[1] - 50.0)                # AS.9q: até embaixo da longarina
+        ao_longo(COM_CALHA, s_baixo, 0.40, -1.0, ((-1000 * face.calha.beiral.fim_da_telha - 160.0, max(q[0] for q in x) + 60.0), (ate - 60.0, 160.0)),
+                 [(ap[0], s_baixo, alto, 1.0)], _junto_de_um_suporte(d, k, face.calha))
         if (t := next((t for ts in face.calha.condutores for t in ts), None)) is not None:
             ref = saida[-1] if saida else None
             if ref is not None:
@@ -714,7 +720,17 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
                                      meia=((min(q[0] for q in x) - 90.0, max(q[0] for q in x) + 60.0), (min(z) - 260.0, 60.0)), pontas=tuple((t, q[1]) for q in ref.pontas)))
     elif "Beiral" in face.arremates:
         ao_longo("BEIRAL", s_baixo, 0.40, -1.0, ((-(max(0.0, ap[0] - s_baixo) * 1000 + 180.0), 120.0), (-260.0, 120.0)), [(ap[0], s_baixo, alto, 1.0)] if ap[0] - s_baixo > 0.03 else ())
-    else:
+    elif face.rincao is not None:                            # AS.9o: a origem é a ponta da telha desta água
+        r = face.rincao
+        meio = _meio_da_calha(r)
+        baixo_z = 1000 * (r.perfil[2][1] - r.barra[2] - r.da_telha(0, r.v["calha_b"] / 2 - calhas.ENTRA))
+        ao_longo(ENTRE_AGUAS, s_baixo, 0.40, -1.0, ((meio - 1000 * r.distancias[0] - 160.0, meio + 1000 * r.distancias[1] + 160.0), (baixo_z - 170.0, 160.0)), (),
+                 _junto_de_um_suporte(d, k, r))
+        if saida and (t := next((t for ts in r.condutores for t in ts), None)) is not None:
+            ref = saida[-1]
+            saida.append(replace(ref, titulo=NO_CONDUTOR, centro=ref.centro + 1000 * (t - ref.pontas[0][0]) * np.array(face.t),
+                                 meia=(ref.meia[0], (baixo_z - 200.0, ref.meia[1][1])), pontas=tuple((t, q[1]) for q in ref.pontas)))
+    elif "Calha" in face.arremates:
         ao_longo("CALHA", s_baixo, 0.40, -1.0, ((-480.0, 480.0), (-260.0, 260.0)))
     if any(b[0] == ar.CUMEEIRA for b in face.bordas):
         ao_longo("CUMEEIRA", s_alto, 0.40, 1.0, ((-480.0, 480.0), (-330.0, 120.0)), [(ap[-1], s_alto, 0.0, -1.0)] if s_alto - ap[-1] > 0.03 else ())
@@ -735,13 +751,39 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
     return saida
 
 
-def _junto_de_um_suporte(d: DaMacro, k: int) -> float:
+def _meio_da_calha(r) -> float:
+    """AS.9o: em mm, da ponta da telha ao meio da calha entre águas."""
+    return 500 * r.v["calha_b"] - 1000 * calhas.ENTRA
+
+
+def _cotas_entre_aguas(f: _Folha, oc: mv.Ocupado, r, alto_da_telha: float) -> tuple[float, float, float, float]:
+    """AS.9o: a largura e a altura da calha, quanto cada telha entra e de terça a terça, na origem da ponta da telha. Devolve o vão de dentro da calha."""
+    meio, x, z0 = _meio_da_calha(r), 500 * r.v["calha_b"], r.da_telha(0, r.v["calha_b"] / 2 - calhas.ENTRA)
+    fundo, alto = (1000 * (z - z0) for z in (r.perfil[2][1], r.no_lado))
+    entra = calhas.ENTRA
+
+    def em_cima(k: int, de: float) -> tuple[float, float]:
+        """O alto da telha do lado k a `de` (m) do meio da calha."""
+        return meio + (2 * k - 1) * 1000 * de, 1000 * (r.da_telha(k, de) - z0 + alto_da_telha * math.hypot(1.0, r.lados[k].tangente))
+    lados = [[em_cima(k, de) for de in (r.v["calha_b"] / 2, r.v["calha_b"] / 2 - entra, r.distancias[k])] for k in (0, 1)]
+    topo = max(p[1] for lado in lados for p in lado[:2])
+    for p, q, lado, onde in (((meio - x, fundo), (meio + x, fundo), (0.0, 1.0), COTA_1),
+                             (*((x, topo) for x, _z in lados[0][:2]), (0.0, 1.0), COTA_1), (*((x, topo) for x, _z in lados[1][1::-1]), (0.0, 1.0), COTA_1),
+                             (*((lado[2][0], max(p[2][1] for p in lados)) for lado in lados), (0.0, 1.0), COTA_2)):
+        _cotar(f, oc, np.array(p), np.array(q), np.array(lado), onde, f"{math.dist(p, q):.0f}")
+    f.medida((meio + x, fundo), (meio + x, alto), (1.0, 0.0), COTA_1, " ")                       # o número entre a linha e a calha: do outro lado passa a terça
+    m = f.p((meio + x, (fundo + alto) / 2))
+    f.texto(N_COTA, f"{alto - fundo:.0f}", (m[0] + (COTA_1 - 1.7) * f.t, m[1]), alinhar="centro", angulo=math.pi / 2)
+    return meio - x, fundo, meio + x, alto
+
+
+def _junto_de_um_suporte(d: DaMacro, k: int, calha) -> float:
     """O vale da telha com um suporte da calha logo atrás do corte, longe dos oitões."""
     face = d.p.faces[k]
-    b = face.calha.beiral
+    b = calha.beiral
     atras = -float(np.sign(np.dot(np.cross(b.fora, mv.Z), b.t))) or 1.0
     t0, _s0, t1, _s1 = face.regiao.bounds
-    ts = [t for f in b.faixas for t in face.calha.posicoes_dos_suportes(*f)]
+    ts = [t for f in b.faixas for t in calha.posicoes_dos_suportes(*f)]
     onda = [(a[0] + b[0]) / 2 for a, b in pairwise(d.p.produto.secao(d.p.variante)) if a[2] == b[2] == min(q[2] for q in d.p.produto.secao(d.p.variante))]
     vales = sorted(c.t0 + x for c in d.p.chapas if c.face == k and c.inteira for x in (NO_VALE, *(x for x in onda if 0.03 < x < d.p.produto.util - 0.03)))
     dentro = [t for t in vales if t0 + LONGE_DO_OITAO < t < t1 - LONGE_DO_OITAO] or vales
@@ -753,6 +795,12 @@ def _da_calha(face) -> tuple[list, list]:
     b = face.calha.beiral
     pontos = [(1000 * (x - b.fim_da_telha), 1000 * (z - b.telha(b.fim_da_telha))) for x, z in face.calha.perfil]
     return pontos, [q[1] for q in pontos]
+
+
+def _na_longarina(face) -> tuple[float, float] | None:
+    """AS.9q: em mm, na origem de `_da_calha`, onde o suporte escora na longarina."""
+    c, b = face.calha, face.calha.beiral
+    return None if c.z_da_longarina is None else (1000 * (b.dentro - c.barra[2] / 2 - b.fim_da_telha), 1000 * (c.z_da_longarina - b.telha(b.fim_da_telha)))
 
 
 def _fim_das_tercas(d: DaMacro, k: int, t: float, sinal: float) -> float:
@@ -855,7 +903,7 @@ def corpos(edificio, macros: list[DaMacro]) -> list:
 
 def _do_arremate(d: DaMacro, x, marca: str) -> str:
     texto = f"{marca}  {ar.NOMES[x.tipo].upper()}{x.medida}"
-    if x.tipo == ar.SUPORTE:
+    if x.tipo in ar.DE_BARRA:
         texto += f" A CADA {_int(d.valores['suportes'])} mm"
     return texto
 
@@ -952,8 +1000,15 @@ def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:
     if c.titulo == COM_CALHA:                                # o fundo, o lado de fora e quanto a telha entra
         pontos, _z = _da_calha(d.p.faces[c.face])
         (x0, _a), (_b, fundo), (x1, _c), (x2, fora), _borda = pontos
-        for a, b, lado in (((x0, fundo), (x1, fundo), (0.0, -1.0)), ((x2, fundo), (x2, fora), (1.0, 0.0)), ((x0, 0.0), (0.0, 0.0), (0.0, -1.0))):
+        escora = _na_longarina(d.p.faces[c.face])
+        com_escora = escora is not None and escora[1] < fundo - 20.0                 # AS.9q: a cota dela desce do fundo, e a largura vai para dentro da calha
+        for a, b, lado in (((x0, fundo), (x1, fundo), (0.0, 1.0 if com_escora else -1.0)), ((x2, fundo), (x2, fora), (1.0, 0.0)), ((x0, 0.0), (0.0, 0.0), (0.0, -1.0))):
             _cotar(f, oc, np.array(a), np.array(b), np.array(lado), COTA_1, f"{math.dist(a, b):.0f}")
+        if com_escora:
+            alto = fundo - 1000 * d.p.faces[c.face].calha.barra[2]                   # de baixo do suporte ao eixo da longarina
+            _cotar(f, oc, np.array((escora[0], alto)), np.array(escora), np.array((1.0, 0.0)), COTA_1, f"{alto - escora[1]:.0f}")
+    if c.titulo == ENTRE_AGUAS:
+        x0, fundo, x1, fora = _cotas_entre_aguas(f, oc, d.p.faces[c.face].rincao, d.p.produto.alto(d.p.variante))
     abas = []
     for x, _marca in d.arremates:
         trechos = [tuple(map(c.mapa, t)) for aba in x.abas if (t := _no_plano([no_corte(1000 * np.array(p)) for p in aba], c.meia)) is not None]
@@ -979,9 +1034,16 @@ def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:
     for texto, trechos in alvos.items():                     # do trecho mais comprido; não havendo lugar livre, de outro ponto da peça
         trechos.sort(key=lambda t: (-t[0], t[1], t[2]))
         alvos[texto] = [tuple(np.add(a, np.subtract(b, a) * u)) for u in (0.5, 0.25, 0.75) for n, a, b in trechos[:3] if n >= 0.5 * trechos[0][0]]
-    da_calha = f"  {ar.NOMES[ar.CALHA].upper()}" if c.titulo == COM_CALHA else None
+    if c.titulo == COM_CALHA and escora is not None:         # AS.9q: no pé dela, embaixo da cota, com o que a prende
+        quem = ar.ESCORA if d.p.faces[c.face].calha.caminho_da_escora() else ar.SUPORTE
+        texto = next((t for t in alvos if f"  {ar.NOMES[quem].upper()}" in t), None)
+        if texto:
+            del alvos[texto]
+            _chamar(f, oc, [texto, "PARAFUSO EM FURO OBLONGO NA VERTICAL", "COM CALÇO ATÉ A LONGARINA"], [(escora[0] + 500 * d.p.faces[c.face].calha.barra[2], escora[1] - 25.0)], c.meia)
+    da_calha = f"  {ar.NOMES[ar.CALHA].upper()}" if c.titulo in (COM_CALHA, ENTRE_AGUAS) else None
     for texto, pontos in sorted(alvos.items(), key=lambda i: (da_calha is not None and not i[0].endswith(da_calha), i[1][0])):
-        _chamar(f, oc, [texto], pontos, c.meia)
+        preso = c.titulo == ENTRE_AGUAS and f"  {ar.NOMES[ar.SUPORTE].upper()}" in texto
+        _chamar(f, oc, [texto, "01 PARAFUSO EM CADA TERÇA, O DE UM LADO", "EM FURO OBLONGO NA HORIZONTAL"] if preso else [texto], pontos, c.meia)
         if da_calha and texto.endswith(da_calha):            # dentro da calha só a chamada dela
             oc.caixa(*f.p((x0 + 1.0, fundo + 1.0)), *f.p((x1, fora)))
     return f.caixa(f.objetos[desde:])

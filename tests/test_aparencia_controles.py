@@ -139,7 +139,9 @@ def test_ocultar_comandos_em_construcao(qtbot):
     r.definir_ocultar_em_construcao(True)
     assert all(r.botoes[i].isHidden() for i in em_obra)
     assert not any(r.botoes[i].isHidden() for i in prontos if i not in r._funcionalidade_do_botao)
-    vazios = [g for g in r._grupos if all(b.isHidden() for i, b in g.botoes.items() if i not in g.ocultos)]
+    # os grupos que o tipo de estrutura tira (IU.RM1: a metálica) ficam escondidos com ou sem a preferência
+    vazios = [g for g in r._grupos if all(b.isHidden() for i, b in g.botoes.items() if i not in g.ocultos)
+              and not set(g.botoes) <= r.fora_do_tipo]
     assert vazios and all(g.isHidden() for g in vazios)          # ex.: Colisões › Verificar
     assert all(g.separador is None or g.separador.isHidden() for g in vazios)
     r.definir_ocultar_em_construcao(False)

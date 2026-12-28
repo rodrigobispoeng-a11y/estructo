@@ -57,6 +57,7 @@ class JanelaCargasElemento(QDialog):
         self.catalogo = catalogo                          # CT.1: tabelas de norma e cargas por código da instalação
         self._origens: list[dict | None] = []
         self._trechos: list = []                          # D-467: trecho da carga na viga (None = inteira)
+        self._regioes: list = []                          # D-468: polígono da carga na laje (None = inteira)
         self._exibidos: list[tuple[str, float, bool]] = []      # (texto mostrado, valor interno, por área): sem edição, vale o exato
         coluna = QVBoxLayout(self)
         onde = ("Carga por área na laje (contorno até o eixo das vigas, menos furos e aberturas)" if tipo == "Laje"
@@ -336,7 +337,11 @@ class JanelaCargasElemento(QDialog):
         if t is not None:
             descricao.setToolTip(f"Só no trecho de {formatar_numero(t[0], 2)} a {formatar_numero(t[1], 2)} m do eixo "
                                  "(lançado na planta)")
+        regiao = getattr(carga, "regiao", None)
+        if regiao:
+            descricao.setToolTip("Só na região lançada na planta")
         self._trechos.append(t)
+        self._regioes.append(regiao)
         self._origens.append(carga.origem)
         self._exibidos.append((valor.text(), carga.valor, area))
         self.tabela.blockSignals(False)
@@ -419,6 +424,7 @@ class JanelaCargasElemento(QDialog):
             del self._origens[r]
             del self._exibidos[r]
             del self._trechos[r]
+            del self._regioes[r]
         self._conferir()
 
     # --- leitura -----------------------------------------------------------------------------------
@@ -442,7 +448,7 @@ class JanelaCargasElemento(QDialog):
                 descricao = origem.get("descricao", descricao)
             saida.append(el.CargaAplicada(natureza, valor, descricao, origem,
                                           self.tabela.cellWidget(r, 4).currentData() or "", self._trechos[r],
-                                          por_area=area))
+                                          self._regioes[r], area))
         return saida
 
     def _conferir(self) -> None:

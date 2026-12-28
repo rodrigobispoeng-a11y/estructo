@@ -62,6 +62,7 @@ class _Vaos(QWidget):
             linha.addSpacing(70)
             linha.addWidget(c, 1)
             col.addLayout(linha)
+        self._origem: list[tuple] = []                       # (valor mostrado, valor de entrada) de cada célula
         self._mostrar()
         self.numero.valueChanged.connect(self._mostrar)
         for w in (self.numero, *self.campos):
@@ -72,11 +73,15 @@ class _Vaos(QWidget):
             c.setVisible(k < self.numero.value())
 
     def valores(self) -> list[float]:
-        return [round(c.value(), 4) for c in self.campos[:self.numero.value()]]
+        """As medidas das células; a que ninguém mudou volta exata, sem o arredondamento do campo."""
+        vistos = [c.value() for c in self.campos[:self.numero.value()]]
+        originais = self._origem + [(None, None)] * (len(vistos) - len(self._origem))
+        return [original if v == visto else round(v, 4) for v, (visto, original) in zip(vistos, originais)]
 
     def definir(self, valores) -> None:
         for c, v in zip(self.campos, valores):
             c.setValue(v)
+        self._origem = [(c.value(), v) for c, v in zip(self.campos, valores)]     # o campo mostra 2 casas
         for c in self.campos[len(valores):]:
             c.setValue(valores[-1])
         self.numero.setValue(len(valores))
@@ -297,6 +302,7 @@ class CalculadoraReservatorio(QWidget):
         self._origem["phi"] = (self.phi.value(), d.phi)
         self.com_lencol.setChecked(d.profundidade_lencol is not None)
         self.lencol.setValue(d.profundidade_lencol if d.profundidade_lencol is not None else 1.0)
+        self._origem["profundidade_lencol"] = (self.lencol.value(), d.profundidade_lencol or 1.0)
         self._carregando = False
         achado = next((n for n, m in mr.MODELOS.items() if {**vars(m), "nome": ""} == {**vars(self.dados()), "nome": ""}),
                       PERSONALIZADO)
@@ -314,7 +320,8 @@ class CalculadoraReservatorio(QWidget):
         return mr.DadosReservatorio(
             nome=self.nome.text().strip() or "RES1", situacao=self.situacao.currentText(), vaos_x=self.vaos_x.valores(),
             vaos_y=self.vaos_y.valores(), phi=valor("phi", self.phi.value(), math.radians(self.phi.value())),
-            profundidade_lencol=self.lencol.value() if self.com_lencol.isChecked() and
+            profundidade_lencol=valor("profundidade_lencol", self.lencol.value(), self.lencol.value())
+            if self.com_lencol.isChecked() and
             self.situacao.currentText() != "Suspenso" else None, **k)
 
     def _entrada_mudou(self, *_args, do_modelo: bool = False) -> None:

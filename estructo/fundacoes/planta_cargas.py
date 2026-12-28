@@ -326,13 +326,51 @@ def reacoes_e_grupos(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=N
     return por_pilar, membros
 
 
-def reacoes_por_caso(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=None, agrupar=None
+@dataclass(frozen=True)
+class DaEtapa:
+    """PRE.10b (D-3616): as combinações de uma etapa de montagem do pré-moldado para a planta, com o nome dela no fim, características e
+    por elemento da tabela."""
+    casos: list
+    tipos: dict                      # caso do pórtico da etapa → tipo
+    reacoes: dict                    # curto → {elemento: vetor}
+    membros: dict                    # grupo → [curtos]
+
+
+def da_etapa(projeto, edificio, portico, etapa: str) -> DaEtapa:
+    """As combinações do edifício `edificio` da etapa: as do ELU ÷ o γf dela e as de serviço. FOGO e COMBFLU são da estrutura acabada."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes import planta_cargas_6122 as p6
+    snap, resultados, combs = portico[:3]
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    vtn = getattr(portico, "vtn", None)
+    casos = [c for c in casos_da_planta(snap, combs, coef.gama_q, psi[2], com_vtn=vtn is not None) if c.tipo == "combinação" and c.grupo in ("ELU1", "ELU2")]
+    casos += p6.casos_els(snap, combs, p6.ELS, len(casos) + 1)
+    agrupar, _primeiros = agrupador(edificio, [p.id for p in pilares_da_fundacao(edificio)], cm.posicoes_das_bases(snap))
+    reacoes, membros = reacoes_e_grupos(snap, resultados, casos, vtn, getattr(portico, "enrijecido", None), agrupar)
+
+    def marcada(curto: str) -> str:
+        base = curto.removesuffix(SUFIXO_ELU2)
+        return f"{base} ({etapa}){curto[len(base):]}"
+    return DaEtapa([replace(c, titulo=marcada(c.titulo), curto=marcada(c.curto)) for c in casos], tipos_dos_casos(snap),
+                   {marcada(c): por for c, por in reacoes.items()}, {g: [marcada(c) for c in curtos] for g, curtos in membros.items()})
+
+
+def com_as_etapas(reacoes: dict, membros: dict, etapas) -> tuple[dict, dict]:
+    """As reações e os grupos da estrutura acabada com os das `etapas` (`DaEtapa`)."""
+    for x in etapas:
+        reacoes = {**reacoes, **x.reacoes}
+        membros = {g: [*membros.get(g, []), *x.membros.get(g, [])] for g in {**membros, **x.membros}}
+    return reacoes, membros
+
+
+def reacoes_por_caso(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=None, agrupar=None, etapas=()
                      ) -> dict[str, dict]:
     """{curto do caso: {pilar: vetor}} dos casos simples e combinações (`acoes_na_fundacao`, 1ª ordem, D-2261) e das
     envoltórias (extremo do grupo, com os concomitantes). `vtn` e `elu2`: (snapshot, resultados) do pórtico VTN e do
     pórtico das fundações (transição enrijecida, D-2022), quando existem. `agrupar`: {pilar: vetor} → {elemento:
-    vetor} (`agrupador`), aplicado antes das envoltórias: o extremo é o do bloco, não o de cada pilar dele."""
-    por_pilar, membros = reacoes_e_grupos(snap, resultados, casos, vtn, elu2, agrupar)
+    vetor} (`agrupador`), aplicado antes das envoltórias: o extremo é o do bloco, não o de cada pilar dele. `etapas`:
+    as `DaEtapa` do pré-moldado, que entram nas envoltórias."""
+    por_pilar, membros = com_as_etapas(*reacoes_e_grupos(snap, resultados, casos, vtn, elu2, agrupar), etapas)
     for c in casos:
         if c.tipo != "envoltória":
             continue
@@ -492,6 +530,7 @@ def processar(projeto, edificio, portico=None, opcoes: OpcoesPlantaCargas | None
     """(casos, escolhidos, linhas, avisos) da planta de cargas do edifício. `portico`: o `PorticoResolvido`, se já
     houver (senão monta)."""
     from estructo.analitico import combinacoes as cm
+    from estructo.aplicacoes import etapas_no_calculo as ec
     from estructo.aplicacoes import pilares_do_modelo as pm
     opcoes = opcoes or opcoes_do_edificio(edificio)
     portico = portico or pm.portico_resolvido(projeto, edificio, "planta de cargas")
@@ -505,6 +544,6 @@ def processar(projeto, edificio, portico=None, opcoes: OpcoesPlantaCargas | None
     pontos = pontos_de_carga(edificio, snap)
     agrupar, primeiros = agrupador(edificio, [p.id for p in pontos], cm.posicoes_das_bases(snap), pontos)
     reacoes = reacoes_por_caso(snap, resultados, casos, vtn=vtn, elu2=getattr(portico, "enrijecido", None),
-                               agrupar=agrupar)
+                               agrupar=agrupar, etapas=ec.na_planta_de_cargas(portico))
     escolhidos, linhas = linhas_da_tabela(edificio, reacoes, opcoes, casos, primeiros, pontos)
     return casos, escolhidos, linhas, list(avisos)

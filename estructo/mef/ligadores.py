@@ -123,6 +123,12 @@ class Ligadores:
                                                                                              np.unique(n[n > 8]))) if len(k)]
         return self
 
+    def sem_carga(self) -> "Ligadores":
+        """Os mesmos ligadores para outra análise, sem o que esta deixou neles."""
+        outros = Ligadores()
+        outros._itens, outros.solo = self._itens, self.solo
+        return outros.fechar()
+
     def forca_tentada(self) -> np.ndarray:
         """Como `forca`, na última avaliação, aceita ou não."""
         f = np.zeros((len(self._itens), 3))

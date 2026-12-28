@@ -1,5 +1,6 @@
 """AS.9n (D-3588): uma terça de cada lado da cumeeira. Oráculos: contas à mão no próprio teste, no telhado de 12 m com 10 % (água de 6,0299 m)."""
 import math
+import re
 
 import pytest
 
@@ -104,10 +105,10 @@ def test_o_x_da_cobertura_vai_ate_a_terca_de_cima(antes, depois):
     assert altos() == (ids, pytest.approx(sorted({6 - recuo[depois], 6 + recuo[depois]}), abs=1e-4))
 
 
-def _de_alma_cheia(e) -> list[str]:
+def _de_alma_cheia(e, perfil: str = "W 310 × 38,7") -> list[str]:
     for k in range(4):
         for x in (0.0, 12.0):
-            e.barras_metalicas.append(bm.BarraMetalica(f"B{len(e.barras_metalicas) + 1}", inicio=(x, k * PASSO, H), fim=(6.0, k * PASSO, H + 0.6), perfil="W 310 × 38,7",
+            e.barras_metalicas.append(bm.BarraMetalica(f"B{len(e.barras_metalicas) + 1}", inicio=(x, k * PASSO, H), fim=(6.0, k * PASSO, H + 0.6), perfil=perfil,
                                                        funcao="Viga de cobertura"))
     return [b.id for b in e.barras_metalicas[:2]]
 
@@ -130,11 +131,37 @@ def test_a_verificacao_nao_piora_com_duas(trelica):
         r[quantas] = {}
         for x in lido.perfis:
             r[quantas][x.tipo] = max(r[quantas].get(x.tipo, 0.0), x.aproveitamento)
-        avisos[quantas] = lido.avisos
+        avisos[quantas] = [re.sub(r"(no nó da emenda: ).*?…", r"\1", a) for a in lido.avisos]        # o nome da corrente muda com a terça de que ela sai
     assert avisos[cj.UMA] == avisos[cj.DUAS] and set(r[cj.UMA]) == set(r[cj.DUAS])
     for tipo, antes in r[cj.UMA].items():
         # o último painel encurta de 1,51 para 1,36 m e a corrente inclinada, com 2,50 m de base, deita: a força dela sobe com 1/sen, 8 %, e a flexão do peso junto
         assert r[cj.DUAS][tipo] <= (1.15 if tipo == bm.CORRENTE else 1.10) * antes, tipo
+
+
+def test_na_viga_de_altura_variavel_o_trecho_da_cumeeira_conta_inteiro(monkeypatch):
+    """A viga que afina até a cumeeira não tem seção depois da ponta: os trechos param nela, e o que passa entra só no Lb. A
+    mão-francesa fica na terça de cima de uma das vigas, a 15 cm da cumeeira, e é o único ponto seguro das duas: os 15 cm somam-se aos 6,03 m da outra."""
+    from estructo.aco import altura_variavel as av
+    from estructo.aco import verificacao_edificio as ve
+    p, e = _galpao()
+    base = _de_alma_cheia(e, "IV 500/300 × 150 × 6,3 × 9,5")
+    tr = _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, posicao=cj.ESPACAMENTO, espacamento=1.6)
+    _por(e, cj.COBERTURA, base=base, perfil="TQ 60 × 2,00")
+    _por(e, cj.CORRENTES, base=list(tr.barras.values()))
+    _por(e, cj.MAOS, base=base)
+    vistos, conta = [], av.verificar
+
+    def espia(*a, **k):
+        vistos.append((k["trechos"], k["destravados"]))
+        return conta(*a, **k)
+    monkeypatch.setattr(av, "verificar", espia)
+    vigas = [x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if x.tipo == "Viga de cobertura"]
+    assert len(vigas) == len(vistos) == 8 and all(x.verificado for x in vigas)
+    inteira, ponta = 6 * math.sqrt(1.01), 0.15
+    achados = sorted((len(trechos), tuple(round(v, 3) for par in trechos for v in par), {q: round(v, 3) for q, v in lb.items()}) for trechos, lb in vistos)
+    com, sem = round(inteira - ponta, 3), round(inteira, 3)
+    lb = round(inteira + ponta, 3)
+    assert achados == [(1, (0.0, sem), {0: lb})] * 4 + [(2, (0.0, com, com, sem), {1: lb})] * 4
 
 
 def test_uma_mao_francesa_na_cumeeira():

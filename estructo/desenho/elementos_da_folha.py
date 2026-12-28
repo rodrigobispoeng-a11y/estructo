@@ -96,7 +96,7 @@ def _e_planta(doc) -> bool:
     """Planta de fôrmas, de armadura de lajes ou de cabos (a elevação dos cabos e o detalhe típico não são)."""
     tipo, ap = campo_do_item(doc, "tipo", ""), campo_do_item(doc, "aplicacao")
     return tipo == "planta_formas" or (tipo == "armadura_laje" and isinstance(ap, dict)
-                                       and ap.get("tipo") in ("laje", "cabos_laje") and ap.get("formato") != "tipico")
+                                       and ap.get("tipo") in ("laje", "cabos_laje", "diafragma") and ap.get("formato") != "tipico")
 
 
 class ElementosDasFolhas:

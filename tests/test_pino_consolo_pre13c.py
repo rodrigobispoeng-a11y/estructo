@@ -103,7 +103,9 @@ def test_no_modelo_o_pino_vem_da_familia():
     p, e = pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, PONTAS)
     for x in cm.calcular(p, e, {}):
         assert x.dados.pino == pn.DadosPino(20.0, 0.21, 0.35, 0.01, pytest.approx((0.35, 0.35)), 40.0) and x.resultado.pino.ok
-    (doc,), avisos = cm.documentos(p, e, {})
+    docs, avisos = cm.documentos(p, e, {})
+    doc, dos_opostos = sorted(docs, key=lambda d: d.nome)
+    assert (doc.nome, dos_opostos.nome) == ("C1=C4", "C2=C3") and ["50A", 20.0, 2, 81] in dos_opostos.aplicacao["aco"]
     assert x.dados.cobrimento == 0.025                     # do pilar pré-moldado: 40 − 10,5 − 2,5 − 0,8 = 26,2, ou seja, 26 + 35 + 20
     assert ["50A", 20.0, 1, 81] in doc.aplicacao["aco"] and not avisos
     e.familias_consolo = [replace(f, pino=0.0) for f in e.familias_consolo]

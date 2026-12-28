@@ -186,15 +186,24 @@ class Cena3D:
         return 0.0 if m <= 0.0 else fracao * diagonal / m
 
 
-def tipo_da_barra(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico]) -> str:
+def _pontas(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico], offsets: dict | None = None):
+    """As duas pontas (x, y, z) da barra; com os `offsets` do snapshot, as do trecho deformável (D-4282: a viga ligada à base do pilar)."""
+    saida = []
+    for no, off in ((nos[b.no_i], b.offset_i), (nos[b.no_j], b.offset_j)):
+        v = offsets[off].vetor if offsets and off else (0.0, 0.0, 0.0)
+        saida.append((no.x + v[0], no.y + v[1], no.z + v[2]))
+    return saida
+
+
+def tipo_da_barra(b: ct.BarraAnalitica, nos: dict[str, ct.NoAnalitico], offsets: dict | None = None) -> str:
     """Grelha: o tipo do snapshot; pórtico: pilar se a barra for vertical (mais de 45° com o plano), senão viga."""
     if b.tipo in vg.TIPO_DA_BARRA:
         return vg.TIPO_DA_BARRA[b.tipo]
     if b.tipo in ("estaca", "malha_do_bloco"):         # SE.7c e SE.3c: o pórtico com a fundação
         return "estaca"
-    ni, nj = nos[b.no_i], nos[b.no_j]
-    dz = abs(nj.z - ni.z)
-    dh = math.hypot(nj.x - ni.x, nj.y - ni.y)
+    (xi, yi, zi), (xj, yj, zj) = _pontas(b, nos, offsets)
+    dz = abs(zj - zi)
+    dh = math.hypot(xj - xi, yj - yi)
     return "pilar" if dz > dh else "viga"
 
 
@@ -410,15 +419,15 @@ class _Avaliador(vg._Avaliador):
             return chave, guardadas[chave]
         algum = next(iter(self.resultados.values()), None)
         trechos = []
+        offsets = {o.id: o for o in snap.offsets}
         for b in snap.barras:
             if b.tipo == "elo_rigido" or (barras is not None and b.id not in barras):
                 continue
-            tipo = tipo_da_barra(b, nos)
+            tipo = tipo_da_barra(b, nos, offsets)
             if tipo not in tipos:
                 continue
             if direcoes is not None:
-                ni, nj = nos[b.no_i], nos[b.no_j]
-                if direcao((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) not in direcoes:
+                if direcao(*_pontas(b, nos, offsets)) not in direcoes:
                     continue
             eixos = algum.eixos.get(b.id) if algum is not None else None
             if eixos is None:

@@ -12,10 +12,12 @@ import itertools
 import math
 from dataclasses import dataclass, replace
 
+from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes.ligacoes_do_pilar import nas_pecas
+from estructo.colisao import consolo_no_pilar as c3p
 from estructo.colisao import pilar_pre_3d as pp3
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
@@ -38,6 +40,7 @@ FAIXA, DIREITA = 1.2, 1.0           # da última barra à linha das faixas e del
 N_CALICE = 234                      # o 231 da fôrma é aqui a seção do lance de cima, tracejada
 ENTRE_QUADROS = 3.0                 # do quadro da armadura à fôrma
 ENTRE_DEITADAS = 0.36               # entre os textos deitados de faixas curtas vizinhas
+ESPERA = 1.2                        # da última barra longitudinal às que saem do topo (PRE.23o)
 CHAMADA_EM = 0.9                    # a chamada da barra acima do pé dela
 
 
@@ -56,6 +59,13 @@ class PilarArmado:
     grampos: list                   # [(posição, quantos por camada)]
     fck_fases: tuple[float, float]
     cinta: object = None            # posição do estribo do cintamento do topo, quando é mais grosso que o da peça (PRE.13b)
+    esperas: tuple = ()             # as `EsperaDoTopo` da ligação com a capa do piso (PRE.23o)
+
+
+    @property
+    def marca_das_esperas(self) -> int:
+        """Depois de todas as outras: elas não mudam de número."""
+        return max([self.estribo.numero, *(g.numero for g, _n in self.grampos), *([self.cinta.numero] if self.cinta else [])]) + 1
 
 
 # --- cálculo do modelo ------------------------------------------------------------------------------------
@@ -130,7 +140,8 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     fck = edificio.pre_moldado.pilar.fck
     ligacoes = ligacoes or plg.LigacoesDoPilar()
     da_cinta = _cintamento(edificio, dados, ligacoes, criterios, 5.0, 15.0)
-    recuo_mm = da_cinta.phi if da_cinta is not None else 0.0        # as barras são retas: o estribo mais grosso do topo as recua na peça toda
+    # as barras são retas: o estribo mais grosso do topo as recua na peça toda, e o laço do consolo, que passa por fora delas, também (D-3701)
+    recuo_mm = max([da_cinta.phi if da_cinta is not None else 0.0, *(r.phi_cost for _i, _n, r in ligacoes.consolos)])
     por: dict[str, list] = {}
     for e in esforcos or ():
         if e.pilar == pilar.id and e.estado_limite == "ELU":
@@ -201,16 +212,21 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
     trechos = pu.apertar(trechos, zonas_de_estribos(edificio, peca, criterios))
     no_topo = min(s for _a, b, s in trechos if b > dados.comprimento - min(dados.b, dados.h) + 1e-6)
     cintamento = _cintamento(edificio, dados, ligacoes, criterios, phi_t, no_topo)
-    armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento)
+    armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento, recuo_mm)
     armado.armada.cintamento, armado.armada.tirantes = cintamento, ligacoes.tirantes
     armado.armada.contatos = tuple(plg.contatos(ligacoes.topo, dados.cobrimento, pc._criterio("pre_moldados_tensao_almofada_topo", edificio, criterios)))
     armado.armada.avisos += _avisos_das_ligacoes(arranjo, ligacoes, cintamento) + _avisos_do_contato(armado.armada.contatos)
     if bc.encontram_barras(ligacoes.bainhas, arranjo, dados.b, dados.h, dados.cobrimento, max(phi_t, recuo_mm)):
         armado.armada.avisos.append("a bainha da armadura da capa encontra uma barra longitudinal do pilar: afaste as barras da capa ou mude o número de barras do pilar")
+    a = al.do_pilar(peca, *dados.fases, dados.cobrimento, arranjo, max(phi_t, recuo_mm), pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))
+    armado.armada.alca, armado.armada.sem_alca, armado.armada.alcas_fora = a            # PRE.23g
+    armado.peca = replace(peca, alcas_fora=a[2])
+    armado.armada.avisos += al.aviso(armado.armada.sem_alca)
     if casos:
         armado.armada.dados_montagem = montagem
         armado.armada.montagem = pmt.verificar(arranjo, dados, max(phi_t, recuo_mm), montagem, casos)
     armado.armada.avisos += da_montagem
+    armado.esperas = ligacoes.esperas
     return armado
 
 
@@ -248,7 +264,7 @@ def _avisos_do_contato(contatos) -> list[str]:
     return saida
 
 
-def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque=None, cintamento=None) -> PilarArmado:
+def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque=None, cintamento=None, recuo_mm: float = 0.0) -> PilarArmado:
     from estructo.aplicacoes.pilares_do_modelo import grampos as opcao_de_grampos
     c = dados.cobrimento
     fases = tuple(f.fck for f in dados.fases)
@@ -279,7 +295,7 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
                         comprimento_cm=ar._comprimento_estribo_cm(*(v / 100.0 for v in estribo.medidas_cm), cintamento.phi,
                                                                  pdt.ACO_FERRO[_aco_da_cinta(replace(estribo, bitola_mm=cintamento.phi))]))
     estribo = replace(estribo, numero=n + 1, quantidade=camadas - da_cinta, quantidades=[camadas - da_cinta], espacamento_cm=unico)
-    verificacoes = pu.verificar_fases(arranjo, dados, max(phi_t, cintamento.phi if grossa else 0.0))
+    verificacoes = pu.verificar_fases(arranjo, dados, max(phi_t, recuo_mm, cintamento.phi if grossa else 0.0))
     avisos = [f"{v.fase.nome}: não atende com o estribo ø {texto_bitola(phi_t)}" for v in verificacoes if not v.atende]
     avisos += [f"{fase.nome}: VSd = {v:.0f} kN maior que a parcela do concreto, {vc:.0f} kN; conferir os estribos"
                for fase, v, vc in pu.cortante_do_icamento(dados) if v > vc]
@@ -290,7 +306,8 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
 
 def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=None, ligacoes=None) -> dict[str, list]:
     """{id do pilar: [peça armada, ou o motivo, em texto, da que este cálculo não cobre]}, para o memorial dos pilares pedidos."""
-    lista = [x for x in pc.pecas(edificio, criterios) if x.elemento == pc.PILAR and (pilar_ids is None or x.elemento_id in pilar_ids)]
+    lista = nas_pecas([x for x in pc.pecas(edificio, criterios) if x.elemento == pc.PILAR and (pilar_ids is None or x.elemento_id in pilar_ids)],
+                      {k: x.bainhas for k, x in (ligacoes or {}).items()})
     pilares, reacoes = {p.id: p for p in edificio.pilares}, reacoes_montagem.reacoes(edificio, criterios) if lista else {}
     saida: dict[str, list] = {}
     for peca in lista:
@@ -308,7 +325,7 @@ def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=
 def assinatura(p: PilarArmado) -> tuple:
     """O que precisa coincidir para duas peças saírem no mesmo desenho."""
     a = p.armada
-    return (p.peca.forma, a.fck, p.fck_fases, a.dados.cobrimento, a.arranjo, a.estribo_mm,
+    return (p.peca.forma, a.fck, p.fck_fases, a.dados.cobrimento, a.arranjo, a.estribo_mm, a.alca and a.alca.medidas, a.sem_alca, a.alcas_fora,
             tuple((b.inicio, b.comprimento_cm) for b in a.barras),
             tuple((round(f.s0, 4), round(f.s1, 4), f.espacamento_cm, f.quantidade, f.cinta_mm) for f in a.faixas))
 
@@ -320,7 +337,7 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     este cálculo não cobre fica fora dos ids, com o aviso, e sai pelo detalhe por lance; a do
     pilar que a Central recusa (`resultados`) também fica fora, para sair como impossível de dimensionar."""
     lista = nas_pecas([p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR],
-                      {k: x.bainhas for k, x in (ligacoes or {}).items()})
+                      {k: x.bainhas for k, x in (ligacoes or {}).items()}, {k: x.esperas for k, x in (ligacoes or {}).items()})
     if not lista or not esforcos:
         return [], [], set()
     pilares = {p.id: p for p in edificio.pilares}
@@ -346,12 +363,13 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     for k, membros in enumerate(grupos.values(), 1):
         nome = "=".join(m.peca.nome for m in membros)
         if so_do_detalhe in (None, nome):
-            docs.append(documento(edificio, membros, criterios, f"PP{k}"))
+            docs.append(documento(edificio, membros, criterios, f"PP{k}", ligacoes))
     return docs, avisos, feitos
 
 
-def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "PP1") -> dd.DocumentoDesenho:
-    """A prancha do grupo: o quadro da armadura e, pelo critério, a fôrma ao lado. `marca`: o nome do grupo no título."""
+def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "PP1", ligacoes=None) -> dd.DocumentoDesenho:
+    """A prancha do grupo: o quadro da armadura e, pelo critério, a fôrma ao lado. `marca`: o nome do grupo no título;
+    `ligacoes`: {id do pilar: `LigacoesDoPilar`}, com os consolos calculados, que podem mudar de um pilar para outro do grupo."""
     E = round(pc._criterio("pre_moldados_escala_armadura", edificio, criterios))
     S = round(pc._criterio("pre_moldados_escala_armadura_secao", edificio, criterios))
     primeiro = membros[0]
@@ -359,6 +377,9 @@ def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "
     com_forma = bool(pc._criterio("pre_moldados_forma_com_armadura", edificio, criterios))
     if com_forma:
         _forma_ao_lado(d, edificio, [m.peca for m in membros], criterios)
+    if primeiro.armada.alca is not None:
+        x0, y0, _x1, _y1 = pdt.caixa_de(d.objetos, d.m)
+        al.detalhe(d, primeiro.armada.alca, primeiro.armada.dados.h, x0 / d.m, y0 / d.m - 0.9)
     _notas(d, edificio, primeiro)
     nome = "=".join(m.peca.nome for m in membros)
     proprios = {n for n, _t in pdt.NIVEIS}
@@ -376,6 +397,10 @@ def documento(edificio, membros: list[PilarArmado], criterios=(), marca: str = "
                      "icamento": [{"fase": v.fase.nome, "face": v.face, "msd": round(v.msd, 3), "mrd": round(v.mrd, 3),
                                    "sigma": round(v.sigma, 1), "limite": v.limite} for v in a.verificacoes],
                      "objetos": [o.id for o in d.objetos]}
+    consolos = {m.peca.elemento_id: c3p.dados(m.peca, {i: (n, r) for i, n, r in ligacoes[m.peca.elemento_id].consolos})
+                for m in membros if m.peca.elemento_id in (ligacoes or {})}
+    if any(consolos.values()):
+        doc.aplicacao["modelo_3d"]["consolos"] = consolos
     return doc
 
 
@@ -400,7 +425,7 @@ def _quadro_da_armadura(p: PilarArmado, E: int, S: int, marca: str, nomes: list[
     pdt._anexar(d, g, MARGEM_SECAO - min(x0 + 0.5, 0.0), max(alto / 2.0 - (y0 + y1) / 2.0, livre - y0))
     primeira = MARGEM_SECAO - min(x0 + 0.5, 0.0) + x1 + BARRA_1
     xs = [primeira + BARRA_2 * (len(barras) - 1 - k) for k in range(len(barras))]      # a de baixo à direita
-    faixa = primeira + BARRA_2 * (len(barras) - 1) + FAIXA
+    faixa = primeira + BARRA_2 * (len(barras) - 1) + FAIXA + (ESPERA if p.esperas else 0.0)
     direita = faixa + DIREITA + (0.9 if len(a.faixas) > 1 else 0.0)        # o comprimento das faixas, uma linha a mais
     deitadas = [pdt.comprimento_linha(_palavras_deitadas(p, f)) for f, y0, y1 in _trechos_das_faixas(p, E, alto) if not _cabe_em_pe(p, f, y0, y1)]
     if deitadas:
@@ -414,11 +439,13 @@ def _quadro_da_armadura(p: PilarArmado, E: int, S: int, marca: str, nomes: list[
         if k:                                               # do topo da peça ao pé da barra emendada
             d.cota((x, b.pe), (x, alto), (-1.0, 0.0), f"{round(a.dados.comprimento * 100 - a.barras[k].inicio * 100):d}",
                    afastamento=0.45)
+    if p.esperas:
+        _esperas(d, p, primeira + BARRA_2 * (len(barras) - 1) + ESPERA, alto)
     _faixas(d, p, faixa, alto)
     fundo = 0.12
     for texto, pos, giro in ((f"1:{S}", (direita * 0.3, fundo), 0.0), (f"1:{E}", (direita - 0.08, fundo), 90.0)):
         d.texto(pdt.N_INDICACAO, texto, pos, estilo.escala_texto, giro)
-    y = alto + 0.5
+    y = alto + 0.5 + (p.esperas[0].para_fora * 100.0 / E if p.esperas else 0.0)
     for linha in reversed(pd.lista_de_nomes(nomes)):
         d.texto(pdt.N_TEXTOS, linha, (0.0, y), pd.SUBTITULO_MM / 10.0)
         y += 0.46
@@ -492,6 +519,20 @@ def _barra(d, b, x: float, alto: float) -> None:
     inicio = min(b.pe + CHAMADA_EM, max(topo - 0.2 - comprimento, b.pe + 0.4))
     d.palavras(pdt.N_TEXTOS, palavras, (x + pdt.CHAMADA_BARRA, inicio), pdt.T, 90.0)
     d.simbolo((x + pdt.SIMBOLO, inicio - pdt.SIMBOLO), b.simbolo)
+
+
+def _esperas(d, p: PilarArmado, x: float, alto: float) -> None:
+    """As barras que saem retas do topo, com o trecho de fora e o de dentro cotados à esquerda e a chamada embaixo delas."""
+    e, n = p.esperas[0], p.marca_das_esperas
+    corte = round(e.comprimento * 100)
+    pe, topo = alto - e.embutida * 100.0 / d.E, alto + e.para_fora * 100.0 / d.E
+    with d.no_conjunto(f"N{n}"):
+        d.ferro(Ferro(pontos=[(x, pe), (x, topo)], bitola=e.phi, aco=pdt.ACO_FERRO["CA-50"], marca=n, quantidade=len(p.esperas), tipo="reto",
+                      comprimento_cm=corte, arcos=[]))
+        palavras = [str(len(p.esperas)), f"N{n}", pdt.palavras_bitola(e.phi), f"C={corte}"]
+        d.palavras(pdt.N_TEXTOS, palavras, (x + pdt.T / 2.0, pe - 0.2 - pdt.comprimento_linha(palavras)), pdt.T, 90.0)
+    for a, b, v in ((pe, alto, e.embutida), (alto, topo, e.para_fora)):
+        d.cota((x, a), (x, b), (-1.0, 0.0), f"{round(v * 100):d}", afastamento=0.45)
 
 
 def _trechos_das_faixas(p: PilarArmado, E: int, alto: float) -> list[tuple]:
@@ -579,9 +620,14 @@ def _notas(d, edificio, p: PilarArmado) -> None:
               f"Aço: CA-50; estribos {_acos_dos_estribos(p)}; cobrimento {n(dados.cobrimento * 100)} cm",
               (f"Içamento: alças a {n(saque.apoio * 100, 0)} cm das pontas; furo de levantamento a "
                f"{n(levantamento.apoio * 100, 0)} cm do topo"),
+              *al.notas(a.alca, a.sem_alca, "com o laço ao longo do pilar" + (
+                  f", a {n(abs(a.alcas_fora) * 100)} cm do meio da face, uma de cada lado, por causa dos furos" if a.alcas_fora else "")),
               f"Tolerâncias: comprimento ± {n(comprimento)} mm; seção {n(menos)} e + {n(mais)} mm"]
     if len(a.barras) > 1:
         linhas.append(f"Emenda das barras longitudinais: traspasse de {a.traspasse_cm} cm")
+    if p.esperas:
+        e = p.esperas[0]
+        linhas.append(f"N{p.marca_das_esperas}: sai reta do topo; dobrar na obra a 90°, com pino de {n(5.0 * e.phi / 10.0)} cm, para dentro da capa do piso")
     x0, y0, _x1, _y1 = pdt.caixa_de(d.objetos, d.m)
     for k, linha in enumerate(linhas):
         d.texto(pdt.N_TEXTOS, linha, (x0 / d.m, y0 / d.m - 0.6 - 0.36 * k), pdt.T)

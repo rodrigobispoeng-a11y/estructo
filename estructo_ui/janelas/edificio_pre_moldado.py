@@ -5,6 +5,8 @@ cobrimento segue o mínimo da NBR 9062; o valor que vale aparece em cinza no cam
 """
 from __future__ import annotations
 
+import copy
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
@@ -150,6 +152,7 @@ class AbaPreMoldados(QWidget):
             self.fabricacao[elemento].setCurrentText(peca.fabricacao)
             self.cobrimentos[elemento].definir_valor(dados.cobrimentos.get(elemento))
         self.ac.setChecked(dados.ac_ate_045)
+        self._regioes, self._etapas = copy.deepcopy(dados.regioes), copy.deepcopy(dados.etapas)     # PRE.9: editadas na janela delas
         self.justificativa.setText(dados.justificativa_cobrimento)
         self._carregando = False
 
@@ -164,7 +167,8 @@ class AbaPreMoldados(QWidget):
                  for e in ELEMENTOS}
         cobrimentos = {e: v for e, c in self.cobrimentos.items() if (v := valor(c)) is not None}
         return pm.PreMoldado(**pecas, ac_ate_045=self.ac.isChecked(), cobrimentos=cobrimentos,
-                             justificativa_cobrimento=self.justificativa.text().strip())
+                             justificativa_cobrimento=self.justificativa.text().strip(),
+                             regioes=self._regioes, etapas=self._etapas)
 
     def mostrar_automaticos(self, edificio, criterios) -> None:
         """Em cinza, o valor que vale em cada campo em branco; o mínimo de cobrimento com a origem na dica."""

@@ -1,8 +1,22 @@
 """AS.9m: a calha do beiral no galpão da AS.9a: a planta e os detalhes em PDF, a janela da macro e o canto em 3D.
 
-QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1100x24" python tools/bench/capturar_as9m.py <pasta de saída> [Retangular|"Lado de fora inclinado"]"""
+QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1100x24" python tools/bench/capturar_as9m.py <pasta de saída> [Retangular|"Lado de fora inclinado"] [parede]
+
+Com `parede` (AS.9q), o suporte escora também na longarina do alto."""
+import copy
 import os
 import sys
+
+
+def na_parede(ed, telha) -> None:
+    """Liga a longarina no alto das paredes de lado e escora nela os suportes da calha."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import conjuntos_metalicos as cj
+    fechamento = copy.deepcopy(next(c for c in ed.conjuntos_metalicos if c.nome == "FE1"))
+    fechamento.parametros["topo"] = True
+    cm.aplicar(ed, cj.lancar(ed, fechamento))
+    telha.parametros["apoio"] = cj.NA_PAREDE
+
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -31,6 +45,8 @@ if __name__ == "__main__":
     projeto, ed = galpao()
     telha = next(c for c in ed.conjuntos_metalicos if c.tipo == cj.COBRIR)
     telha.parametros["calha"] = sys.argv[2] if len(sys.argv) > 2 else cj.RETANGULAR
+    if "parede" in sys.argv[3:]:
+        na_parede(ed, telha)
     escolha = md.Escolha(desenhos=frozenset(f"{n} - {telha.nome}" for n in ("Planta de telhamento", "Detalhes do telhamento")))
     for d in md.documentos(ed, projeto.criterios, escolha)[0]:
         saida_folha.exportar_pdf_documento(d, os.path.join(saida, f"AS.9m-{d.nome.replace(' ', '-')}.pdf"))

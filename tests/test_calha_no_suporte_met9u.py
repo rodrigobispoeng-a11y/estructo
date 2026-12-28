@@ -3,6 +3,7 @@ elementos finitos, a torção que o pórtico entrega aos apoios e o colapso da a
 import itertools
 import math
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from estructo.aco import calha_no_suporte as cns
 from estructo.aco import suporte_terca as st
 from estructo.aco import suportes_do_edificio as sd
 from estructo.aco import torcao_barras as tb
+from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import E, G, aco
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
@@ -262,12 +264,29 @@ def test_longarina_avulsa_do_mesmo_perfil_nao_entra_no_grupo_da_terca(monkeypatc
     assert [(g.tipo, g.nos) for g in vistos] == [(sd.lgm.SUPORTE, [a]), (sd.lgm.SUPORTE_DA_LONGARINA, [b])]
 
 
-def test_terca_de_altura_variavel_no_beiral_fica_sem_verificacao():
-    """O Anexo G não traz a torção da calha: melhor sem conta do que aprovada sem ela."""
-    from estructo.modelo import perfis_metalicos as pf
-    perfil = "IV 200/250 × 100 × 4,75 × 6,3"
-    assert pf.perfil(perfil).alturas
-    p, e, _t = _galpao(perfil=perfil)
-    v = _verificador(p, e)
-    r = v.peca(_do_beiral(v, e))
-    assert "calha" in r.motivo and not r.verificacoes
+def test_terca_de_altura_variavel_no_beiral_leva_a_torcao_do_portico():
+    """O pórtico entrega o momento da calha à terça, e a conta da seção de cada estação (D-4240) o verifica: sem a calha essa linha cai."""
+    perfil, usos = "IV 200/250 × 100 × 4,75 × 6,3", []
+    com_calha, e, _t = _galpao(perfil=perfil)
+    v = _verificador(com_calha, e)
+    onde = v.pecas[_do_beiral(v, e)].elemento
+    for calha in (cj.RETANGULAR, cj.SEM_CALHA):
+        v = _verificador(*_galpao(calha, perfil=perfil)[:2])
+        r = v.peca(next(k for k, p in enumerate(v.pecas) if getattr(p.elemento, "funcao", "") == "Terça" and p.elemento.inicio == onde.inicio and p.elemento.fim == onde.fim))
+        assert not r.motivo
+        usos.append(max((q.aproveitamento for q in r.verificacoes if q.nome == ve.TORCAO), default=0.0))
+    assert usos[0] > 0.2 and usos[0] > 3 * usos[1]
+
+
+def test_as_repeticoes_da_escada_tem_a_mesma_calha():
+    """Com a escada na estrutura, as combinações (aqui 2 e uma da sucção local) vêm três vezes, e com duas terças no nó mais duas, misturadas."""
+    v = SimpleNamespace(_nomes=["C1", "C2"], _nomes_locais=["C1 local"], _da_escada={0: ()}, ultimas=[])
+    leitor = SimpleNamespace(v=v, nomes=["C1", "C2", "C1 local"] * 3, _mudancas=lambda p, b, no: [])
+    forcas, nomes, de = sd._Leitor._alternadas(leitor, [(None, None)] * 2, "no", np.zeros((9, 2, 3)))
+    assert len(forcas) == len(nomes) == len(de) == 15 and de == [0, 1, 2] * 5
+
+
+def test_com_a_nervura_no_meio_as_duas_colunas_dividem_a_tracao():
+    """A D-4070 repete os parafusos em duas colunas: o binário da calha é o mesmo na altura e cada coluna leva metade dos 2,5 kN."""
+    zero, m = np.zeros(1), np.array([0.2])
+    assert [float(st._tracao(FLAT, q, zero, m)[0]) for q in (PONTA, replace(PONTA, entre_colunas=0.07))] == pytest.approx([2.5, 1.25])

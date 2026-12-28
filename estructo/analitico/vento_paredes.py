@@ -312,7 +312,7 @@ class Paredes:
             if b.origem and b.origem[0].elemento_id in de_pe:
                 pi, pj, _comp = geo.trecho(b.id)
                 prumos.append((b, pi, pj))
-        self._coberturas = [(b.inicio, b.fim) for b in edificio.barras_metalicas if b.funcao in FECHAM_NO_ALTO] if nomes else []
+        self._coberturas = [t for b in edificio.barras_metalicas if b.funcao in FECHAM_NO_ALTO for q in (bm.linha(b),) for t in zip(q, q[1:])] if nomes else []
         levam = set()
         for f in paredes(edificio)[0]:
             for eixo in (0, 1):

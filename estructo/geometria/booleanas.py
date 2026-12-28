@@ -50,10 +50,18 @@ def _solido(vert, faces):
             pontos.append(chave)
         novo.append(indice[chave])
     tris = [(novo[a], novo[b], novo[c]) for a, b, c in faces if len({novo[a], novo[b], novo[c]}) == 3]
-    s = m3.Manifold(m3.Mesh64(np.array(pontos, dtype=np.float64), np.array(tris, dtype=np.uint64)))
+    if not tris:
+        raise ValueError("o sólido não tem volume")
+    try:
+        s = m3.Manifold(m3.Mesh64(np.array(pontos, dtype=np.float64), np.array(tris, dtype=np.uint64)))
+    except m3.ManifoldError as erro:
+        raise ValueError(f"o sólido não fecha para a operação ({erro})") from erro
     if s.status() != m3.Error.NoError:
         raise ValueError(f"o sólido não fecha para a operação ({s.status().name})")
     return s
+
+
+solido_da_malha = _solido         # AS.1: a conferência do modelo de aço
 
 
 def _resultado(obj, n: int):

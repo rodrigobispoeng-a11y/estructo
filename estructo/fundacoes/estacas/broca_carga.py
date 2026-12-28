@@ -159,9 +159,19 @@ def reacoes_caracteristicas(snap, resultados, combs, ids) -> dict[str, tuple[flo
 
 
 def acoes_do_portico(_projeto, edificio, portico) -> dict[str, tuple[float, str]]:
-    """O que as brocas leem do pórtico: as `reacoes_caracteristicas` delas."""
+    """O que as brocas leem do pórtico: as `reacoes_caracteristicas` delas e, no pré-moldado, a maior das etapas de montagem (D-3616)."""
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    from estructo.fundacoes.blocos import cargas as cb
     snap, resultados, combs, _avisos = portico
-    return reacoes_caracteristicas(snap, resultados, combs, {p.id for p in br.brocas(edificio)})
+    ids = {p.id for p in br.brocas(edificio)}
+    saida = reacoes_caracteristicas(snap, resultados, combs, ids)
+    das_etapas, acoes = ec.nas_fundacoes(portico, ((cb.CARACTERISTICA,),))
+    for c in das_etapas:
+        for pid in ids & set(acoes[c.nome]):
+            n = float(acoes[c.nome][pid].N)
+            if pid not in saida or n > saida[pid][0]:
+                saida[pid] = (n, c.nome)
+    return saida
 
 
 def processar(projeto, edificio, portico=None, par: pm.Parametros | None = None, acoes=None) -> ProcessamentoBrocas:
@@ -174,7 +184,8 @@ def processar(projeto, edificio, portico=None, par: pm.Parametros | None = None,
         return proc
     criterios = getattr(projeto, "criterios", ()) or ()
     if acoes is None:
-        portico = portico if portico is not None else pdm.portico_resolvido(projeto, edificio, "sapatas", extras=False)
+        from estructo.aplicacoes import etapas_no_calculo as ec
+        portico = portico if portico is not None else pdm.portico_resolvido(projeto, edificio, "sapatas", extras=ec.tem_etapas(edificio))
         acoes = acoes_do_portico(projeto, edificio, portico)
     reac = acoes
     for p in brocas:

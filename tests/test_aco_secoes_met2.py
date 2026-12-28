@@ -49,7 +49,8 @@ def test_soldados_dao_a_tabela_publicada(nome, valores):
 
 def test_catalogo_de_soldados_e_tubos():
     conta = collections.Counter(p.familia for p in pf.catalogo().values())
-    assert [conta[f] for f in pf.SOLDADO.values()] == [122, 132, 174] and set(conta) == {*pf.FAMILIAS_DE_ACO} - {pf.VARIAVEL}      # AS.4b: esta não tem tabela
+    assert [conta[f] for f in pf.SOLDADO.values()] == [122, 132, 174]
+    assert set(conta) == {*pf.FAMILIAS_DE_ACO} - {*pf.SO_PROPRIAS, pf.VARIAVEL}                                          # AS.4b: esta não tem tabela
     assert (conta[pf.TUBO_RETANGULAR], conta[pf.TUBO_CIRCULAR]) == (166, 89)
     p = pf.perfil("VS 500 × 86")
     assert (p.h, p.b, p.tw, p.tf, p.massa) == (500, 250, 6.3, 16, 85.9)

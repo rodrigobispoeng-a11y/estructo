@@ -61,6 +61,7 @@ class CombinacaoAnalise:
     finalidade: str                              # ELU | característica | frequente | quase permanente
     parcelas: tuple[tuple[str, float], ...]      # (caso, fator γ·ψ)
     regra: str = "gerador dos blocos (D-215)"
+    etapa: str = ""                              # PRE.10: a etapa de montagem de que veio; "" = estrutura acabada
 
 
 @dataclass(frozen=True)
@@ -366,6 +367,10 @@ def _barra(snap: ct.AnalysisSnapshot, barra_id: str) -> ct.BarraAnalitica:
 
 def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica) -> float:
     return ss._comprimento(snap, b, _indice(snap)["offsets"])
+
+
+def comprimento(snap: ct.AnalysisSnapshot, barra_id: str) -> float:
+    return _comprimento(snap, _barra(snap, barra_id))
 
 
 def _local(v, eixos) -> tuple[float, float, float]:

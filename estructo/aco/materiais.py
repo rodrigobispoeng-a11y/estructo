@@ -2,6 +2,7 @@
 Tensões em MPa, peso específico em kN/m³."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 E, G, NI = 200_000.0, 77_000.0, 0.3
@@ -14,6 +15,20 @@ class Aco:
     nome: str
     fy: float
     fu: float
+
+
+@dataclass(frozen=True)
+class AcoAliviado(Aco):
+    """O do tubo laminado a quente, ou tratado para alívio de tensões: flamba menos (NBR 16239:2013, 5.2). Só o critério da obra o cria (D-4420)."""
+
+
+def aliviado(a: Aco) -> Aco:
+    return AcoAliviado(a.nome, a.fy, a.fu)
+
+
+def sem_alivio(a: Aco) -> Aco:
+    """O aço da barra dobrada a frio depois de pronta."""
+    return Aco(a.nome, a.fy, a.fu)
 
 
 # fu é o menor valor da faixa. Os limites de espessura de cada produto ficam por conta de quem escolhe o aço.
@@ -34,10 +49,42 @@ ACOS = tuple(Aco(*a) for a in (
     ("NBR 5004 Q-45", 450, 550), ("NBR 7008 ZAR 250", 250, 360), ("NBR 7008 ZAR 280", 280, 380), ("NBR 7008 ZAR 320", 320, 390),
     ("NBR 7008 ZAR 345", 345, 430), ("NBR 7008 ZAR 400", 400, 450)))
 _POR_NOME = {a.nome: a for a in ACOS}
+_PROPRIOS: dict[str, Aco] = {}                              # BP.1: os do escritório e os do projeto; só `aco.biblioteca` muda
+
+
+def definir_proprios(proprios) -> None:
+    _PROPRIOS.clear()
+    _PROPRIOS.update({a.nome: a for a in proprios if a.nome not in _POR_NOME})
+
+
+def acos() -> tuple[Aco, ...]:
+    """Os das normas e os próprios."""
+    return (*ACOS, *_PROPRIOS.values())
+
+
+class NomesDosAcos(Sequence):
+    """Os nomes, sempre os de agora: as opções de um critério ou de um parâmetro são montadas ao importar o módulo.
+    `de_fabrica`: os nomes das normas que cabem ali; vazio, todos."""
+
+    def __init__(self, de_fabrica: tuple[str, ...] = ()) -> None:
+        self.de_fabrica = tuple(de_fabrica) or tuple(_POR_NOME)
+
+    def _nomes(self) -> tuple[str, ...]:
+        return (*self.de_fabrica, *_PROPRIOS)
+
+    def __len__(self) -> int:
+        return len(self._nomes())
+
+    def __getitem__(self, k):
+        return self._nomes()[k]
 
 
 def aco(nome: str) -> Aco:
-    a = _POR_NOME.get(nome)
+    a = _POR_NOME.get(nome) or _PROPRIOS.get(nome)
+    if a is None:
+        from estructo.modelo import perfis_metalicos
+        perfis_metalicos.catalogo()                         # no processo de trabalho, é ele que traz os próprios
+        a = _PROPRIOS.get(nome)
     if a is None:
         raise ValueError(f"aço fora da lista: {nome or 'vazio'}")
     return a

@@ -108,9 +108,9 @@ def _arremate(c, peca, numero: int) -> ChapaNaVista:
     from estructo.geometria.solidos_metalicos import _silhueta
     from estructo.modelo import arremates_fechamento as ar
     vs, tris, arestas = [], [], []
-    if peca.tipo == ar.SUPORTE:
+    if peca.tipo in ar.DE_BARRA:
         vs, tris, arestas = _barra_dobrada(peca)
-    for aba in peca.abas if peca.tipo != ar.SUPORTE else ():
+    for aba in peca.abas if peca.tipo not in ar.DE_BARRA else ():
         q = np.array(aba)
         n = np.cross(q[1] - q[0], q[2] - q[1])
         n *= peca.espessura / 2 / np.linalg.norm(n)

@@ -883,7 +883,9 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
         lote_verde = None
     if lote_verde:
         mesclados = 0
-        for n, sha in pelo_topo(api, lote_verde, fila):
+        topos = pelo_topo(api, lote_verde, fila)
+        topo_falhou = False
+        for n, sha in topos:
             pr = next((p for p in fila if p["number"] == n), None)
             if not pr or not pr["head"]["sha"].startswith(sha):
                 log(f"#{n}: mudou depois de entrar no lote (ou saiu da fila); não mescla por este lote")
@@ -891,6 +893,22 @@ def avancar(api: Api, verde: tuple[int, str] | None = None, rodada_atual: int | 
             if _mesclar(api, pr, log, lentos=False):
                 mesclados += 1
                 fila = [p for p in fila if p["number"] != n]
+            else:
+                topo_falhou = True
+        # 26/12/2026: o topo escolhido (#2421, que continha o #2440) deu 405 porque a main andou durante o lote e ele
+        # passou a conflitar com ela; o #2440, limpo com a main e verde no mesmo lote, ficou de fora e o lote verde se
+        # perdeu. Topo que não mescla: os de baixo que ele cobria (base main, mesmo commit do lote) entram um a um.
+        if topo_falhou:
+            ja = {n for n, _ in topos}
+            atuais = {p["number"]: p for p in api.prs_abertos()}
+            for n, sha in lote_verde:
+                pr = atuais.get(n)
+                if n in ja or not pr or empilhado(pr) or not pr["head"]["sha"].startswith(sha):
+                    continue
+                log(f"#{n}: o topo que o cobria não mesclou; entra sozinho com o commit do lote")
+                if _mesclar(api, pr, log, lentos=False):
+                    mesclados += 1
+                    fila = [p for p in fila if p["number"] != n]
         if mesclados:
             _disparar_lentos(api, log)
             main = api.sha_main()

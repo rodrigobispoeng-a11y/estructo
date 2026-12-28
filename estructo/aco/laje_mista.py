@@ -14,6 +14,7 @@ import numpy as np
 from estructo.aco.materiais import E, GAMA_A1
 from estructo.modelo.catalogo_steel_deck import DadosDeck, sobrecarga_da_tabela
 from estructo.modelo.produtos_fechamento import Produto
+from estructo.normas import materiais_6118 as mt
 
 GAMA_C = 1.4
 # Tabela 1 da NBR 8800:2024. Construção: peso do aço 1,15; o concreto fresco é variável (N.4.3), 1,30. Uso: aço 1,25, concreto moldado no local
@@ -187,8 +188,7 @@ def nervura(produto: Produto, ht: float) -> tuple[float, float]:
 def inercia_mista(produto: Produto, d: DadosDeck, ht: float, fck: float) -> float:
     """m⁴/m, em aço: a média da seção fissurada e da não fissurada, com o módulo do concreto pela metade para a fluência (EN 1994-1-1:2004, 9.8.2(5)
     e 5.4.2.2(11)); Ecs pela NBR 6118:2023, 8.2.8, com agregado de granito."""
-    eci = 5600 * math.sqrt(fck) if fck <= 50 else 21_500 * (fck / 10 + 1.25) ** (1 / 3)
-    n = 2 * E / (min(1.0, 0.8 + 0.2 * fck / 80) * eci)
+    n = 2 * E / mt.ecs(fck)
     a, i, df, tc = d.area * 1e-6, d.inercia * 1e-12, ht - d.cg / 1000, ht - produto.altura
     baixo, _av = nervura(produto, ht)
     bm = (baixo + produto.rampa) / produto.passo              # largura média das nervuras em 1 m
@@ -222,7 +222,7 @@ def cortante_vertical(produto: Produto, ht: float, fck: float) -> float:
     """kN/m (N.3.1.3), a favor da segurança: sem armadura longitudinal (ρ = 0, kv = 1) e sem somar a parte da fôrma."""
     _baixo, av = nervura(produto, ht)
     por_metro = av / produto.passo * 1e6                      # mm²/m
-    tau = 0.25 * 0.21 * fck ** (2 / 3) / GAMA_C * fragilidade(fck)
+    tau = 0.25 * 0.7 * mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO) / GAMA_C * fragilidade(fck)
     return min(tau * 1.2, 0.285 * math.sqrt(fck)) * por_metro / 1000
 
 

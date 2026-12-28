@@ -6,7 +6,7 @@ arquivo da Trimble fica no repositório, e nada é gravado na instalação do Te
 
 O estilo não é copiado aqui: textos, títulos, espessuras e escalas vêm dos módulos das pranchas metálicas. Os códigos do
 Tekla (tipo de cota, traço, representação) são os das enumerações da biblioteca oficial de desenho, `Tekla.Structures.
-Drawing` 2025. O que as fontes não confirmam está em `A_CONFERIR` e sai no LEIA-ME.
+Drawing` 2025. Conferido no Tekla 2025 em 28/12/2026 (TK.7b); o que sai diferente da prancha está em `DIFERENCAS`.
 """
 from __future__ import annotations
 
@@ -23,34 +23,34 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.tekla import template_listas as tl
 
 NOME = "ESTRUCTO"
-FONTE = "Romans"
+FONTE = tl.FONTE
+FONTE_DOS_FUROS = "ISOCPEUR"             # o Ø da RomanD sai no PDF com a barra quase sem traço
 TEXTO_MM, TITULO_DO_CORTE_MM = mf.sd.TEXTO_MM, mf.SUBTITULO_MM
 ESPESSURA_HACHURA_MM = 0.13
-LINHA_BASE_MM = 0.01                     # XS_BASE_LINE_WIDTH de fábrica: a caneta 20 imprime 0,20 mm
+LINHA_BASE_MM = 0.1                      # XS_BASE_LINE_WIDTH do ambiente, lido na tela de impressão: a caneta 2 imprime 0,2 mm
 
 # cores do Tekla (`DrawingColors`)
 PRETO, HACHURA, TITULO = 153, 155, 162
+SEM_IMPRIMIR = 152
 INTOCADAS = {0, 150, 151, 152}           # sem cor, fundo, especial e invisível
 # `LineTypesEnum`, `Part.Representation`, `Bolt.Representation`, `DimensionTypes`, `DimensionValue*`
 CONTINUA, TRACEJADA, TRACO_PONTO = 1, 2, 4
 CONTORNO, EXATO = 1, 8
 SIMBOLO_POR_DIAMETRO = 8
 RELATIVA, RELATIVA_E_ACUMULADA = 1, 3
-SOLDA_FABRICA_E_OBRA = 3                 # sem enumeração pública: é o valor das vistas de conjunto do ambiente
+MARCA_EM_TODA_VISTA = 1                  # 3 é «nenhuma» na tela
+SEM_SOLDA, SOLDA_FABRICA_E_OBRA = 0, 3                 # sem enumeração pública: é o valor das vistas de conjunto do ambiente
 MILIMETRO, UMA_CASA_SE_HOUVER, UM_DECIMO = 1, 1, 10
 TIQUE_A_45 = 1                           # `dimension_arrows.sym`, símbolo 1: traço de (-0,6; -0,6) a (0,6; 0,6)
 MEIO_TIQUE_DO_TEKLA = 0.6
 
-A_CONFERIR = (
-    "tamanho impresso do tique da cota (alvo: 1,5 mm)",
-    "cota do eixo X com a corrente e a acumulada juntas",
-    "marca de peça sem moldura e a chamada dela",
-    "símbolo de cada diâmetro de furo, que é o do ambiente Brasil e não o quadro do escritório",
-    "solda de fábrica desenhada nas vistas",
-    "quantidade e peso das peças iguais somados numa linha, e parafusos vezes o número de conjuntos",
-    "escala do título, que o Tekla tira da maior escala da folha",
-    "lugar da lista na folha: ela tem 188 mm e a do ambiente Brasil tem 175 mm",
-    "folga de 1 mm e sobra de 1,8 mm da linha de chamada (opções avançadas do modelo)",
+DIFERENCAS = (                           # vistas no Tekla em 28/12/2026, no modelo de teste
+    "o carimbo é o do ambiente do Tekla",
+    "todo furo sai com o mesmo símbolo, círculo e cruz, e não com o do quadro do escritório",
+    "as listas usam ponto na casa decimal; as cotas usam vírgula",
+    "a linha de chamada passa 1,7 mm da linha de cota (na prancha, 1,8 mm)",
+    "na folha A4 a peça tem só o quadro do ambiente, sem o título do Estructo",
+    "várias peças na mesma folha A1 são arrumadas à mão",
 )
 
 
@@ -109,7 +109,7 @@ _ALTURA = re.compile(r"(^|\.)(dim_text_height|text_height|ReferenceTextHeight|Fo
 
 
 def _de_todos(a: Atributos) -> None:
-    """O que vale em todo arquivo: Romans, texto de 2 mm e uma cor só, com a hachura à parte para a pena mais fina."""
+    """O que vale em todo arquivo: a fonte, texto de 2 mm e uma cor só, com a hachura à parte para a pena mais fina."""
     for chave in a.onde:
         if chave.endswith("_en"):
             continue
@@ -177,16 +177,21 @@ def _titulo_do_corte(a: Atributos) -> None:
     nome = ("NAME", int(codigo[1]) if codigo else 25)
     a.por(f"{p}1.ContentString", conteudo("CORTE", " ", nome, "-", nome, altura=TITULO_DO_CORTE_MM))
     a.por(f"{p}2.ContentString", conteudo("ESCALA", " ", ESCALA))
+    a.por("dc.SectionMark.ViewLabelMarkSymbolColor", SEM_IMPRIMIR)
 
 
-def _vista(a: Atributos, nome: str, regra: str, corte: bool, escala: float) -> None:
+def _vista(a: Atributos, nome: str, regra: str, corte: bool, escala: float, solda: int = SOLDA_FABRICA_E_OBRA) -> None:
     a.por("in_file", nome)
     a.por("StyleName", nome)
     a.por("view_scale", escala)
     _pecas(a, "vp", "vnp", "vs")
     _marcas(a, "vpm", POSICAO)
-    a.por("vsm.create", 0)                                             # os parafusos vão na lista
-    a.por("vwel.create", SOLDA_FABRICA_E_OBRA)
+    a.por("vsm.frame_type", 0)                                         # quantidade e diâmetro dos furos, sem moldura
+    a.por("vwel.create", solda)
+    a.por("label_colour", SEM_IMPRIMIR)                                # é a cor do sublinhado, que a prancha não tem
+    conteudo_do_furo = a.onde.get("vsm.ContentString1")
+    if conteudo_do_furo is not None:
+        a.linhas[conteudo_do_furo] = a.linhas[conteudo_do_furo].replace(f'font="{FONTE}"', f'font="{FONTE_DOS_FUROS}"')
     _titulo_da_vista(a, corte)
     a.por("ViewDimensioning.in_file", regra)
     a.por("ViewDimensioning.aDimensioningPlugins", f",albl_General,{regra},")
@@ -220,6 +225,9 @@ def _montagem(a: Atributos, nome: str, folha: str) -> None:
     _cotas(a, "dd.")
     _pecas(a, "dp", "dnpart", "ds")
     _marcas(a, "dpm", CONJUNTO, " ", PERFIL, secundarias=False)
+    a.por("dpm.in_all_views", MARCA_EM_TODA_VISTA)                     # a base não marca as peças
+    a.por("dpm.OutOfPlane", 1)                                         # nem as que estão fora do plano da vista
+    a.por("dview.label_colour", SEM_IMPRIMIR)
     _titulo_do_corte(a)
     a.por("dgrid.line_type", TRACO_PONTO)
     a.por("dgrid.text_height", TITULO_DETALHE_MM)                      # a letra do eixo
@@ -241,7 +249,7 @@ def _dimensao(a: Atributos, nome: str) -> None:
 
 
 def penas(xml: str) -> str:
-    """As opções de impressão: tudo preto, 0,20 mm; título 0,59 mm; hachura mais fina."""
+    """As opções de impressão: tudo preto, 0,2 mm; título 0,6 mm; hachura 0,1 mm. A pena é um inteiro de décimos."""
     def pena(m: re.Match) -> str:
         mm = {TITULO: ESPESSURA_TITULO_PDF, HACHURA: ESPESSURA_HACHURA_MM}.get(int(m[2]), ESPESSURA_PADRAO_PDF)
         return f'{m[1]}{m[2]}" Pen="{round(mm / LINHA_BASE_MM)}"'
@@ -278,14 +286,15 @@ ATRIBUTOS = {
     f"{CHAPA}.wdcd": (f"{_AMB}/new_standard.wdcd", lambda a: _regra(a, CHAPA)),
     f"{CONJ}.vi": (f"{_AMB}/new_standard_5.vi", lambda a: _vista(a, CONJ, CONJ, False, 10.0)),
     f"{CORTE}.vi": (f"{_AMB}/new_standard_6.vi", lambda a: _vista(a, CORTE, CONJ, True, 10.0)),
-    f"{CHAPA}.vi": (f"{_AMB}/new_standard.vi", lambda a: _vista(a, CHAPA, CHAPA, False, 5.0)),
-    f"{CORTE_CHAPA}.vi": (f"{_AMB}/new_standard_2.vi", lambda a: _vista(a, CORTE_CHAPA, CHAPA, True, 5.0)),
+    f"{CHAPA}.vi": (f"{_AMB}/new_standard.vi", lambda a: _vista(a, CHAPA, CHAPA, False, 5.0, SEM_SOLDA)),
+    f"{CORTE_CHAPA}.vi": (f"{_AMB}/new_standard_2.vi", lambda a: _vista(a, CORTE_CHAPA, CHAPA, True, 5.0, SEM_SOLDA)),
     f"{CONJ}.ad": (f"{_AMB}/standard.ad", lambda a: _desenho(a, CONJ, CONJ, CONJ, CORTE, mf.ESCALAS_DE_PECA)),
     f"{CHAPA}.wd": (f"{_AMB}/standard.wd", lambda a: _desenho(a, CHAPA, CHAPA, CHAPA, CORTE_CHAPA, ESCALAS_DE_CHAPA)),
     f"{MONTAGEM}.gd": (f"{_AMB}/ESTRUTURAS METÁLICAS - MONTAGEM.gd", lambda a: _montagem(a, MONTAGEM, FOLHA_DA_MONTAGEM)),
 }
 FOLHAS = {f"{CONJ}.lay": tl.LISTAS, f"{CHAPA}.lay": tl.CHAPA}
-PENAS = (f"{NOME}.PdfPrintOptions.xml", f"{_GER}/standard_A1.PdfPrintOptions.xml")
+PENAS = (f"{NOME}_A1.PdfPrintOptions.xml", f"{_GER}/standard_A1.PdfPrintOptions.xml")
+PENAS_A4 = f"{NOME}_A4.PdfPrintOptions.xml"
 BASES = sorted({b for b, _f in ATRIBUTOS.values()} | {f"{_AMB}/{FOLHA_DO_DETALHE}.lay", PENAS[1]})
 
 
@@ -307,7 +316,9 @@ def gerar(ambiente: Path, destino: Path) -> Relatorio:
         pronto[f"attributes/{nome}"] = a.bytes()
     for nome, lista in FOLHAS.items():
         pronto[f"attributes/{nome}"] = folha((ambiente / f"{_AMB}/{FOLHA_DO_DETALHE}.lay").read_bytes(), lista)
-    pronto[f"attributes/{PENAS[0]}"] = penas((ambiente / PENAS[1]).read_bytes().decode("utf-8")).encode("utf-8")
+    impressao = penas((ambiente / PENAS[1]).read_bytes().decode("utf-8"))
+    pronto[f"attributes/{PENAS[0]}"] = impressao.encode("utf-8")
+    pronto[f"attributes/{PENAS_A4}"] = impressao.replace("<PaperSize>A1<", "<PaperSize>A4<").encode("utf-8")
     for lista, texto in tl.listas().items():
         pronto[f"{lista}.tpl"] = texto.replace("\n", "\r\n").encode("cp1252")
     for nome, dados in pronto.items():
@@ -321,7 +332,7 @@ def gerar(ambiente: Path, destino: Path) -> Relatorio:
 
 def leia_me() -> str:
     folga = f"{FOLGA_DA_CHAMADA_MM:.1f}"
-    conferir = "\n".join(f"   - {x}" for x in A_CONFERIR)
+    diferencas = "\n".join(f"   - {x}" for x in DIFERENCAS)
     return f"""TEMPLATE DE DESENHO DO TEKLA NO ESTILO DO ESTRUCTO (metálica)
 
 Use primeiro num modelo de teste. Nada aqui vai na pasta do ambiente do Tekla.
@@ -329,15 +340,18 @@ Use primeiro num modelo de teste. Nada aqui vai na pasta do ambiente do Tekla.
 1. Com o modelo fechado, copie a pasta "attributes" e os arquivos .tpl para dentro da pasta do modelo.
 2. Abra o modelo. Em Arquivo > Configurações > Opções avançadas, confira:
    - XS_DIMENSION_EXTENSION_LINE_ORIGIN_OFFSET = {folga}
-   - XS_BASE_LINE_WIDTH = {LINHA_BASE_MM} (a caneta 20 imprime 0,20 mm)
+   - XS_BASE_LINE_WIDTH = {LINHA_BASE_MM} (a caneta 2 imprime 0,2 mm)
    Feche e abra o modelo se mudar alguma.
 3. Conjuntos: nas propriedades do desenho de conjunto, carregue {CONJ}.
 4. Chapas e peças soltas: nas propriedades do desenho de peça, carregue {CHAPA}.
 5. Montagem: nas propriedades do desenho de arranjo geral, carregue {MONTAGEM}.
-6. Impressão em PDF: em Imprimir desenhos, carregue a configuração {NOME}.
+6. Impressão em PDF: em Imprimir desenhos, carregue {NOME}_A1, e {NOME}_A4 nas chapas em folha A4.
+   As duas opções só aparecem na lista um tempo depois de o modelo abrir.
 
-A CONFERIR NO PRIMEIRO TESTE
-{conferir}
+As fontes {FONTE} e {FONTE_DOS_FUROS} vêm com o AutoCAD. Sem elas no Windows, o Tekla troca a letra.
+Os parafusos de obra entram na lista do conjunto que os recebe (o pilar). Para passar à viga, a opção avançada é
+XS_REPORT_BOLTS_WITH_SUPPORTING_MEMBER.
 
-O que o Tekla não repete: o arranjo automático de várias peças na mesma folha A1. O carimbo é o que já está no Tekla.
+O QUE SAI DIFERENTE DA PRANCHA DO ESTRUCTO
+{diferencas}
 """

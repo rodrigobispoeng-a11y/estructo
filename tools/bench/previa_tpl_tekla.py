@@ -18,7 +18,7 @@ from estructo.tekla import template_listas as tl
 PX = 12                                  # por mm
 T = {"T_QUANT": "6", "T_MARCA": "VG1", "T_PERFIL": "W200X15", "T_ACO": "ASTM A572 Gr. 50", "T_ESCALA": "1:10", "T_PESO": "78,86"}
 PC = [["VG1-1", "6", "VIGA", "W200X15", "4722", "71,02", "426,12"]]
-CH = [["TP1", "12", "CH9.5*135", "ASTM A36", "3,92", "47,04"]]
+CH = [["TP1", "12", "150 x 135 x 9.5", "ASTM A36", "3,92", "47,04"]]
 PF = [["A325", "19", "50", "A325N", "48"]]
 EXEMPLO = {"TITULO": [T], **{f"{s}_LINHA": [{f"{s}_{i}": v for i, v in enumerate(q)} for q in linhas] for s, linhas in (("PC", PC), ("CH", CH), ("PF", PF))},
            "PC_TOTAL": [{"PC_SOMA": "426,12"}], "CH_TOTAL": [{"CH_SOMA": "47,04"}]}
@@ -29,18 +29,24 @@ def blocos(texto: str, recuo: int):
     return re.findall(rf"^{e}(\w+) _tmp_\d+\n{e}\{{\n(.*?)\n{e}\}};", texto, re.MULTILINE | re.DOTALL)
 
 
+def itens(corpo: str):
+    """Os itens da linha; a dos parafusos fica dentro da linha da peça, que não tem altura."""
+    dentro = blocos(corpo, 8)
+    return blocos(dentro[0][1], 12) if dentro and dentro[0][0] == "row" else dentro
+
+
 def main() -> None:
-    filas = [(re.search(r'name = "(\w+)"', c)[1], float(re.search(r"height = ([\d.]+)", c)[1]), blocos(c, 8))
+    filas = [(re.findall(r'name = "((?!_)\w+)"', c)[0].replace("_PECA", "_LINHA"), max(map(float, re.findall(r"height = ([\d.]+)", c))), itens(c))
              for texto in tl.listas().values() for _t, c in blocos(texto, 4)]
     img = Image.new("L", (int((tl.LARGURA_MM + 10) * PX), int((sum(h for _n, h, _b in filas) + 20) * PX)), 255)
     d, y0 = ImageDraw.Draw(img), 5.0
-    for nome, altura, itens in filas:
+    for nome, altura, partes in filas:
         for valores in EXEMPLO.get(nome, [{}]):
             y0 += altura
 
             def p(x, y, base=y0):
                 return (x + 5) * PX, (base - y) * PX
-            for tipo, c in itens:
+            for tipo, c in partes:
                 k = dict(re.findall(r"(\w+) = (.*);", c))
                 pena = round((0.59 if k.get("fontcolor", k.get("color")) == str(tl.TITULO) else 0.2) * PX)
                 if tipo == "lineorarc":
@@ -52,7 +58,9 @@ def main() -> None:
                     x, y = map(float, k["location"].strip("()").split(","))
                     t = valores[k["name"].strip('"')]
                 h = float(k["fontsize"])
-                x -= largura_do_texto(t, h) * {"LEFT": 0, "CENTERED": 0.5, "RIGHT": 1}[k["justify"]]
+                if tipo == "valuefield":                               # `x` é a esquerda do campo; o valor se alinha dentro dele
+                    sobra = float(k["length"]) * h * tl.LETRA - largura_do_texto(t, h)
+                    x += sobra * {"LEFT": 0, "CENTERED": 0.5, "RIGHT": 1}[k["justify"]]
                 for traco in tracos_do_texto(t, h)[0]:
                     d.line([p(x + a, y + b) for a, b in traco], 0, pena)
     img.save(sys.argv[1])

@@ -76,7 +76,7 @@ def test_igual_ao_painel_so_com_a_diagonal_tracionada():
     for qual in (lambda ed: ed.pilares[1], lambda ed: ed.pavimentos[1].vigas[0]):
         peca, peca1 = (_normais(q, qual(ed)) for q, ed in ((v, e), (v1, e1)))
         assert peca[maior] == pytest.approx(peca1[maior], rel=0.05, abs=0.5) and peca[maior] < -1.0
-    assert not [a for a in v.avisos if "toda a borda" in a] and [a for a in v.avisos if "reações horizontais" in a]
+    assert not [a for a in v.avisos if "toda a borda" in a] and [a for a in v.avisos if "a um apoio só" in a]
     q = next(x for x in v.peca(next(i for i, y in enumerate(v.pecas) if y.elemento is xs[0][0])).verificacoes if x.nome == "Esbeltez")
     assert q.resistente == 300.0
 

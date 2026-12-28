@@ -105,3 +105,22 @@ def test_enviar_a_prancha_em_alta_resolucao(janela):
     mm = recebido["largura_m"] * 1000.0 / recebido["escala"]                     # largura impressa
     assert recebido["w"] / (mm / 25.4) >= 300.0 - 1e-6 or recebido["w"] // tw == 8
     assert recebido["jpeg"][:2] == b"\xff\xd8" and recebido["anotacoes"] == [] and math.isfinite(mm)
+
+
+def test_sombra_desligada_e_ligada_no_painel_volta_igual(janela, monkeypatch):
+    """26/12/2026: a caixa «Sombra no chão» punha a sombra das outras janelas, sem a folga do chão e com os marcadores de
+    colisão."""
+    import numpy as np
+    janela.sessao.hospedeiros = [h for h in janela.sessao.hospedeiros if getattr(h, "papel", "") != "fundacao"]
+    janela._carregar()
+    r = janela.vista.renderer
+    postas, original = [], r.definir_sombra
+    monkeypatch.setattr(r, "definir_sombra", lambda c: (postas.append(list(c)), original(c))[1])
+    janela.definir_detalhe_bim(True)
+    antes = postas[-1]
+    janela.editor_bim._sombra_mudou(False)
+    assert postas[-1] == []
+    janela.editor_bim._sombra_mudou(True)
+    assert len(postas[-1]) == len(antes) > 0
+    for a, b in zip(antes, postas[-1], strict=True):
+        assert np.asarray(a[0]).shape == np.asarray(b[0]).shape and np.allclose(a[0], b[0])

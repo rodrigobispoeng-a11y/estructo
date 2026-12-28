@@ -23,6 +23,7 @@ cada um (D-2623, `dos_auxiliares`): o deslocamento das verticais muda. As combin
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 from estructo.analitico import desaprumo as dp
@@ -40,15 +41,15 @@ class FatorViga:
     aviso: str | None = None
 
 
-def fator(valor: float | None, limite_nos_fixos: float = 1.1) -> tuple[float, str | None]:
+def fator(valor: float | None, limite_nos_fixos: float = 1.1, inteiro_acima: float = math.inf) -> tuple[float, str | None]:
     """(fator dos horizontais, aviso) pelo γz/FAVt da combinação (15.5.3 e 15.7.2; sem corte em 1,3, como o TQS)."""
     if valor is None:
         return 1.0, "γz não aplicável (ΔM ≥ M1): vigas com os horizontais em 1ª ordem"
     if valor <= limite_nos_fixos:
         return 1.0, None
-    f = max(1.0, 0.95 * valor)
+    f = dp.multiplicador(valor, inteiro_acima)
     if valor > dp.GAMA_Z_LIMITE:
-        return f, (f"γz = {valor:.3f} > {dp.GAMA_Z_LIMITE:g}: horizontais × 0,95·γz = {f:.3f} mesmo assim, como a "
+        return f, (f"γz = {valor:.3f} > {dp.GAMA_Z_LIMITE:g}: horizontais × {dp.nome_do_multiplicador(valor, inteiro_acima)} = {f:.3f} mesmo assim, como a "
                    "transferência do TQS (D-1850); o 15.7.2 pede outro processo")
     return f, None
 
@@ -62,7 +63,7 @@ def fatores(snap, resultados, combs, limite_nos_fixos: float = 1.1, favt=None) -
     for g in gamas:
         if g.valor is None and any(a.startswith(("S6-GAMA-Z-SEM-HORIZONTAL", "S6-GAMA-Z-M1")) for a in g.avisos):
             continue                                   # sem tombamento: a 2ª ordem global é desprezável
-        f, aviso = fator(g.valor, limite_nos_fixos)
+        f, aviso = fator(g.valor, limite_nos_fixos, dp.gama_z_inteiro_acima(snap))
         saida[g.combinacao] = FatorViga(g.combinacao, f, g.valor, aviso)
     return saida
 
@@ -72,6 +73,7 @@ def majorar(snap, combs, mapa: dict[str, FatorViga]) -> list:
     if not mapa:
         return list(combs)
     hor = dp.horizontais(snap, [k.id for k in snap.casos])
+    inteiro = dp.gama_z_inteiro_acima(snap)
     saida = []
     for c in combs:
         x = mapa.get(c.nome)
@@ -79,7 +81,8 @@ def majorar(snap, combs, mapa: dict[str, FatorViga]) -> list:
             saida.append(c)
             continue
         saida.append(replace(c, parcelas=tuple((n, f * x.fator if n in hor else f) for n, f in c.parcelas),
-                             regra=f"{c.regra}; horizontais × 0,95·γz = {x.fator:.4f} (15.7.2, D-1850)"))
+                             regra=f"{c.regra}; horizontais × {dp.nome_do_multiplicador(x.valor or 0.0, inteiro)} = "
+                                   f"{x.fator:.4f} (15.7.2, D-1850)"))
     return saida
 
 
@@ -135,7 +138,7 @@ def dos_auxiliares(projeto, edificio, portico) -> dict[str, dict[str, FatorViga]
                 mapa[c.nome] = replace(principal[c.nome], aviso="FAVt não aplicável neste pórtico (ΔM ≥ M1): fica o do "
                                                                 "principal (D-2623)")
                 continue
-            x, aviso = fator(f[0], limite)
+            x, aviso = fator(f[0], limite, dp.gama_z_inteiro_acima(portico[0]))
             mapa[c.nome] = FatorViga(c.nome, x, f[0], aviso)
         saida[qual] = mapa
     try:
@@ -158,11 +161,12 @@ def avisos(mapa: dict[str, FatorViga]) -> tuple[str, ...]:
     maior = max(mapa.values(), key=lambda x: x.fator)
     saida = []
     if maior.fator > 1.0:
-        saida.append(f"VI.10b3f: horizontais do pórtico × 0,95·γz nas combinações de ELU (15.7.2, como o TQS); maior "
+        qual = "γz" if maior.valor and abs(maior.fator - maior.valor) < 1e-9 else "0,95·γz"         # γz inteiro: PRE.7
+        saida.append(f"VI.10b3f: horizontais do pórtico × {qual} nas combinações de ELU (15.7.2, como o TQS); maior "
                      f"fator {maior.fator:.3f} ({maior.combinacao})")
     acima = [x.combinacao for x in mapa.values() if x.aviso]
     if acima:
-        saida.append(f"2ª ordem global das vigas fora do 0,95·γz em {len(acima)} combinação(ões) "
+        saida.append(f"2ª ordem global das vigas com γz acima de 1,3 ou não aplicável em {len(acima)} combinação(ões) "
                      f"({', '.join(acima[:4])}{'…' if len(acima) > 4 else ''}): {mapa[acima[0]].aviso}")
     return tuple(saida)
 

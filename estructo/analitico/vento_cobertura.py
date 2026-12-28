@@ -1,12 +1,14 @@
 """Vento na cobertura do edifício metálico: das terças para o pórtico (MET.21c2, D-3078). Sem Qt; kN, m.
 
 O telhado sai das terças lançadas: entre duas vizinhas paralelas há um pano de telha, e cada uma recebe a metade dele. A pressão
-(Ce − cpi)·q age perpendicular ao pano (`estructo.cargas.vento_cobertura`, NBR 6123:2023, 6.2 e 6.3), no mesmo caso do vento que já traz a
+(Ce − cpi)·q age perpendicular ao pano (`estructo.cargas.vento_cobertura`, NBR 6123:2023, 6.1 a 6.3), no mesmo caso do vento que já traz a
 força de arrasto dos pisos. Cada caso se desdobra pelos dois cpi do edifício."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+
+import numpy as np
 
 from estructo.analitico import barras_soltas
 from estructo.analitico import contrato as ct
@@ -28,6 +30,11 @@ JUNTAS = 0.05               # m: terças lado a lado na mesma linha
 FORA_DO_EIXO = 0.50         # m: diferença de cota entre a terça e a peça que a apoia
 EMENDA = 0.30               # m: folga entre as pontas de duas terças seguidas
 MESMA_AGUA = 3.0            # graus: diferença de inclinação dentro da mesma água
+LINHAS_DO_ARCO = 5          # linhas de terça para ler um arco: com quatro, o telhado de topo plano também cabe num círculo
+PANOS_DO_ARCO = 4           # inclinações diferentes: com três é o telhado de topo plano; com quatro pode ser mansarda, e sai um aviso
+PANO_LONGO = 0.2            # parte do vão num pano reto só, a partir da qual o arco pode ser mansarda ou topo plano
+FORA_DO_ARCO = 0.08         # parte da flecha: quanto a terça pode sair do círculo (a do banzo reto entre nós fica na corda)
+ARCO_CENTRADO = 0.05        # parte do vão: quanto o ponto mais alto pode sair do meio
 CLASSE = "A"                # telhas e terças são peças de vedação: S2 da classe A (5.3.2), também a favor da segurança nos pórticos
 
 
@@ -59,7 +66,7 @@ class Cobertura:
     theta: float            # graus, a maior das águas
     a: float
     b: float
-    h: float                # até o beiral
+    h: float                # até a ponta do beiral (Detalhe I da Tabela 7): nas duas águas, a mais alta dos dois lados; na uma água, a baixa. No arco, até a terça mais baixa
     z: float                # até o ponto mais alto, onde se toma o S2
     t0: float
     t1: float
@@ -71,6 +78,8 @@ class Cobertura:
     paredes: tuple[float, float, float, float] | None = None        # (t0, t1, s0, s1) dos pilares; fora disso é beiral
     s0: float = 0.0         # as bordas do telhado, com o beiral
     s1: float = 0.0
+    raio: float = 0.0       # do telhado em arco (AS.4p), com o centro em s_meio
+    poligonal: bool = False # telhado em arco de poucos panos retos, que as terças não distinguem de uma mansarda
 
     @property
     def v(self) -> tuple[float, float]:
@@ -78,7 +87,75 @@ class Cobertura:
 
     @property
     def nome(self) -> str:
+        if self.forma == vc.EM_ARCO:
+            return (f"cobertura em arco, flecha de {_n(self.flecha, 2)} m no vão de {_n(self.vao, 1)} m (f/ℓ2 = {_n(self.flecha / self.vao, 3)}), "
+                    f"comprimento de {_n(self.t1 - self.t0, 1)} m")
         return f"cobertura de {self.forma}, {_n(self.theta, 1)}°, {_n(self.a, 1)} × {_n(self.b, 1)} m"
+
+    @property
+    def h_b(self) -> float:
+        """A altura relativa das Tabelas 6 a 8: b é a menor distância entre paredes, sem os beirais (cortes da Tabela 7)."""
+        if self.paredes is None:
+            return self.h / self.b
+        return self.h / min(self.paredes[1] - self.paredes[0], self.paredes[3] - self.paredes[2])
+
+    def no_lado_alto(self, s: float) -> bool:
+        """Uma água: se `s` está na metade alta."""
+        return (s < self.s_meio) == (self.sobe < 0)
+
+    def locais(self, s: float) -> tuple[float, float, float, float | None]:
+        """cpe médio de cada zona (`vento_cobertura.cpes_locais`) no lado do telhado em que está `s`. Com a cumeeira na menor dimensão, fora da figura da norma, o dos oitões em toda
+        a borda (D-3983)."""
+        theta = self.theta if self.forma == vc.UMA_AGUA else self.inclinacoes[0 if s < self.s_meio else 1]
+        oitao, perto, longe, alto = vc.cpes_locais(self.forma, theta, self.h_b, self.no_lado_alto(s))
+        return (oitao, perto, longe, alto) if self.t1 - self.t0 >= 0.95 * self.a else (oitao, oitao, oitao, alto)
+
+    def locais_mais_nocivos(self) -> tuple[float, float, float, float | None]:
+        """O pior dos dois lados do telhado em cada zona."""
+        aguas = [self.locais(self.s_meio + d) for d in (-1e-6, 1e-6)]
+        return tuple(min((v for v in zona if v is not None), default=None) for zona in zip(*aguas))
+
+    @property
+    def x(self) -> float:
+        """m: até onde vai, a partir do oitão, o primeiro trecho dos beirais. Nas duas águas é a faixa das partes E e G (figura da Tabela 7); na uma
+        água, b (figura da Tabela 8)."""
+        if self.forma == vc.UMA_AGUA:
+            return self.b
+        return vc.faixa_de_barlavento(max(self.t1 - self.t0, self.b), self.b, self.h)
+
+    @property
+    def vao(self) -> float:
+        """ℓ2 do telhado em arco."""
+        return self.s1 - self.s0
+
+    @property
+    def abertura(self) -> float:
+        """rad: metade do ângulo central do arco."""
+        return math.asin(min(1.0, self.vao / (2 * self.raio)))
+
+    @property
+    def flecha(self) -> float:
+        return self.raio * (1.0 - math.cos(self.abertura))
+
+    @property
+    def ponta(self) -> float:
+        """m: a largura das partes A1 e D1 do telhado em arco (Figura 7-b), que lá tem ℓ1 como o vão, porque o vento corre ao longo da geratriz."""
+        return min(vc.LARGURA_DA_PONTA * self.vao, (self.t1 - self.t0) / 2)
+
+    @property
+    def abatido(self) -> bool:
+        """Arco sem linha na Tabela 15, entre o de 1/10 e o telhado plano."""
+        return self.forma == vc.EM_ARCO and self.flecha / self.vao < min(vc.TABELA_15) - vc.FOLGA
+
+    def nas_partes(self, s: float, meia: float) -> tuple[float, ...]:
+        """Quanto do trecho s ± meia cai em cada uma das seis partes iguais do arco, no sentido de s; soma 1."""
+        def onde(x):
+            return 3.0 * (1.0 + math.asin(max(-1.0, min(1.0, (x - self.s_meio) / self.raio))) / self.abertura)
+        meia = max(meia, 1e-6)
+        a, b = (min(6.0, max(0.0, onde(x))) for x in (s - meia, s + meia))
+        if b - a < 1e-12:
+            return tuple(1.0 if k == min(5, int(a)) else 0.0 for k in range(6))
+        return tuple(max(0.0, min(b, k + 1.0) - max(a, float(k))) / (b - a) for k in range(6))
 
     def fora_da_parede(self, p: Pano, coef: "Coeficientes") -> float:
         """A parte da largura do pano que é beiral do lado de onde vem o vento perpendicular à cumeeira."""
@@ -109,8 +186,8 @@ class Coeficientes:
     def com_beiral(self, p: Pano, cpi: float, fora: float):
         """(t0, t1, Ce, coeficiente da face de baixo): o cpi e, no beiral de barlavento, o da parede (Tabela 7, nota 1)."""
         c = self.cobertura
-        parede = vc.parede_a_barlavento(c.h / c.b)
-        for t0, t1, ce in self.faixas(p.s):
+        parede = vc.parede_a_barlavento(c.h_b)
+        for t0, t1, ce in self.faixas(p.s, _em_planta(p) / 2):
             if not self.ao_longo or c.paredes is None:
                 yield t0, t1, ce, cpi + fora * max(0.0, parede - cpi)
                 continue
@@ -125,18 +202,37 @@ class Coeficientes:
             return c.theta
         return c.inclinacoes[0 if s < c.s_meio else 1]
 
-    def faixas(self, s: float) -> tuple[tuple[float, float, float], ...]:
-        """(t0, t1, Ce) ao longo da cumeeira, no lado do telhado em que está `s`."""
+    def _faixas_do_arco(self, s: float, meia: float) -> tuple[tuple[float, float, float], ...]:
         c = self.cobertura
+        if not self.ao_longo:
+            ces = vc.arco_transversal(c.flecha / c.vao, c.h / c.vao, c.h_b)[::self.sentido]
+            return ((-math.inf, math.inf, sum(k * ce for k, ce in zip(c.nas_partes(s, meia), ces))),)
+        total = c.t1 - c.t0
+        faixas = [((k + 1) * total / 4, ce) for k, ce in enumerate(vc.TABELA_16)]
+        plano = vc.longitudinal(vc.DUAS_AGUAS, 0.0, max(total, c.b), c.b, c.h, c.h_b) if c.abatido else ()
+        cortes = sorted({x for x, _ce in (*faixas, *plano) if x < total - 1e-6} | {0.0, total})
+        partes = []
+        for x0, x1 in zip(cortes, cortes[1:]):
+            ce = min(next(ce for x, ce in fs if (x0 + x1) / 2 < x) for fs in (faixas, plano) if fs)
+            if partes and partes[-1][2] == ce:
+                x0 = partes.pop()[0]
+            partes.append((x0, x1, ce))
+        return tuple((c.t0 + a, c.t0 + b, ce) if self.sentido > 0 else (c.t1 - b, c.t1 - a, ce) for a, b, ce in partes)
+
+    def faixas(self, s: float, meia: float = 0.0) -> tuple[tuple[float, float, float], ...]:
+        """(t0, t1, Ce) ao longo da cumeeira, no lado do telhado em que está `s`; no arco, a média das partes no trecho s ± meia."""
+        c = self.cobertura
+        if c.forma == vc.EM_ARCO:
+            return self._faixas_do_arco(s, meia)
         antes, theta = s < c.s_meio, self._da_agua(s)
         if not self.ao_longo:
             barlavento = antes == (self.sentido > 0)
             if self.a_45:
-                alto = antes == (c.sobe < 0)
-                return ((-math.inf, math.inf, vc.a_45(theta, c.h / c.b, barlavento == alto, alto)),)
-            return ((-math.inf, math.inf, vc.transversal(c.forma, theta, c.h / c.b, barlavento, lado_alto=antes == (c.sobe < 0))),)
+                alto = c.no_lado_alto(s)
+                return ((-math.inf, math.inf, vc.a_45(theta, c.h_b, barlavento == alto, alto)),)
+            return ((-math.inf, math.inf, vc.transversal(c.forma, theta, c.h_b, barlavento, lado_alto=c.no_lado_alto(s))),)
         saida, x0 = [], 0.0
-        for ate, ce in vc.longitudinal(c.forma, theta, max(c.t1 - c.t0, c.b), c.b, c.h):
+        for ate, ce in vc.longitudinal(c.forma, theta, max(c.t1 - c.t0, c.b), c.b, c.h, c.h_b):
             if ate > x0:
                 t = (c.t0 + x0, c.t0 + ate) if self.sentido > 0 else (c.t1 - ate, c.t1 - x0)
                 saida.append((*t, ce))
@@ -154,7 +250,10 @@ class Coeficientes:
                 if x1 > x0 + 1e-6:
                     partes.append(f"{_c(ce)} de {_n(x0, 1)} a {_n(x1, 1)} m")
                 x0 = max(x0, x1)
-            return "ao longo da cumeeira: " + "; ".join(partes)
+            return f"ao longo da {'geratriz' if c.forma == vc.EM_ARCO else 'cumeeira'}: " + "; ".join(partes)
+        if c.forma == vc.EM_ARCO:
+            return ("perpendicular à geratriz, nas seis partes iguais do arco a partir de barlavento: "
+                    + "; ".join(_c(ce) for ce in vc.arco_transversal(c.flecha / c.vao, c.h / c.vao, c.h_b)))
         lados = [self.faixas(c.s_meio + d)[0][2] for d in ((-1e-6, 1e-6) if self.sentido > 0 else (1e-6, -1e-6))]
         return f"{'a 45° da' if self.a_45 else 'perpendicular à'} cumeeira: {_c(lados[0])} a barlavento e {_c(lados[1])} a sotavento"
 
@@ -195,24 +294,44 @@ def _grupos(edificio) -> tuple[list, list[str]]:
     return grupos, fora
 
 
-def _caibros(edificio, u) -> list[tuple[float, float, float, float, float]]:
-    """(t, s da ponta baixa em s, z ali, s da outra, z ali) das peças que passam sob as terças."""
+def _caibros(edificio, u) -> list[tuple[float, tuple[tuple[float, float], ...]]]:
+    """(t, ((s, z), …) da ponta baixa em s à outra) das peças que passam sob as terças; a curva, em trechos (AS.4c)."""
     v, saida = (-u[1], u[0]), []
     for b in edificio.barras_metalicas:
         if b.funcao not in CAIBROS:
             continue
-        (t0, s0, z0), (t1, s1, z1) = sorted(((p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1], p[2]) for p in (b.inicio, b.fim)),
-                                            key=lambda p: p[1])
-        if s1 - s0 > 0.05 and abs(t1 - t0) <= 0.1 * (s1 - s0):
-            saida.append(((t0 + t1) / 2, s0, z0, s1, z1))
+        linha = [(p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1], p[2]) for p in bm.linha(b)]
+        if linha[0][1] > linha[-1][1]:
+            linha.reverse()
+        ts = [p[0] for p in linha]
+        if (linha[-1][1] - linha[0][1] > 0.05 and max(ts) - min(ts) <= 0.1 * (linha[-1][1] - linha[0][1])
+                and all(q[1] > p[1] for p, q in zip(linha, linha[1:]))):
+            saida.append(((ts[0] + ts[-1]) / 2, tuple(p[1:] for p in linha)))
     return saida
+
+
+def _cota_no_caibro(k, s: float) -> float:
+    """A cota do eixo da peça em `s`, com a ponta prolongada na reta dela."""
+    pts = k[1]
+    (s0, z0), (s1, z1) = next((par for par in zip(pts, pts[1:]) if s <= par[1][0]), pts[-2:])
+    return z0 + (z1 - z0) * (s - s0) / (s1 - s0)
 
 
 def _sob(k, x: _Terca) -> bool:
     """A terça se apoia na peça `k`."""
-    t, s0, z0, s1, z1 = k
-    return (x.t0 - 0.1 <= t <= x.t1 + 0.1 and s0 - 0.05 <= x.s <= s1 + 0.05
-            and abs(z0 + (z1 - z0) * (x.s - s0) / (s1 - s0) - x.z) <= FORA_DO_EIXO)
+    t, pts = k
+    return (x.t0 - 0.1 <= t <= x.t1 + 0.1 and pts[0][0] - 0.05 <= x.s <= pts[-1][0] + 0.05
+            and abs(_cota_no_caibro(k, x.s) - x.z) <= FORA_DO_EIXO)
+
+
+def _ate_a_ponta(k, s: float, lado: int) -> tuple[float, float]:
+    """(quanto a peça passa de `s` para o `lado`, rampa dali até a ponta)."""
+    ponta, z = k[1][-1 if lado > 0 else 0]
+    passa = lado * (ponta - s)
+    if passa < 1e-6:
+        (s0, z0), (s1, z1) = k[1][-2:] if lado > 0 else k[1][:2]
+        return passa, (z1 - z0) / (s1 - s0)
+    return passa, (z - _cota_no_caibro(k, s)) / (ponta - s)
 
 
 def _panos(edificio, u, tercas) -> tuple[list[Pano], dict[str, str]]:
@@ -232,9 +351,8 @@ def _panos(edificio, u, tercas) -> tuple[list[Pano], dict[str, str]]:
         for y in xs[1:]:
             juntar(xs[0].id, y.id)
         for m in range(k):                      # as duas vigas que se encontram na cumeeira
-            (t, s0, z0, s1, z1), (tt, r0, w0, r1, w1) = caibros[k], caibros[m]
-            if xs and apoiadas[m] and abs(t - tt) <= 0.1 and any(math.hypot(p - q, y - w) <= EMENDA for p, y in ((s0, z0), (s1, z1))
-                                                                 for q, w in ((r0, w0), (r1, w1))):
+            (t, pts), (tt, outros) = caibros[k], caibros[m]
+            if xs and apoiadas[m] and abs(t - tt) <= 0.1 and any(math.dist(p, q) <= EMENDA for p in (pts[0], pts[-1]) for q in (outros[0], outros[-1])):
                 juntar(xs[0].id, apoiadas[m][0].id)
     mesmo = {frozenset((x.id, y.id)) for xs in apoiadas for x in xs for y in xs}
     panos = []
@@ -254,8 +372,7 @@ def _panos(edificio, u, tercas) -> tuple[list[Pano], dict[str, str]]:
             for lado in (-1, 1):
                 perto = min((y for y in aqui if lado * (y.s - x.s) > JUNTAS), key=lambda y: (math.hypot(y.s - x.s, y.z - x.z), y.t0), default=None)
                 # até onde vai a viga de cobertura além da terça, e a rampa dela
-                passa, rampa = max(((lado * ((k[3] if lado > 0 else k[1]) - x.s), (k[4] - k[2]) / (k[3] - k[1])) for k in sob
-                                    if t0 - 0.1 <= k[0] <= t1 + 0.1), default=(0.0, 0.0))
+                passa, rampa = max((_ate_a_ponta(k, x.s, lado) for k in sob if t0 - 0.1 <= k[0] <= t1 + 0.1), default=(0.0, 0.0))
                 if perto is not None:
                     vao, m = abs(perto.s - x.s), (perto.z - x.z) / (perto.s - x.s)
                     if not (JUNTAS < passa < vao - JUNTAS and abs(math.atan(rampa) - math.atan(m)) > math.radians(MESMA_AGUA)):
@@ -292,6 +409,69 @@ def _em_planta(p: Pano) -> float:
     return p.largura / math.hypot(1.0, p.rampa)
 
 
+def _linhas(tercas) -> list[_Terca]:
+    """Uma terça de cada linha, na ordem de s."""
+    linhas: list[_Terca] = []
+    for x in sorted(tercas, key=lambda x: x.s):
+        if not linhas or x.s - linhas[-1].s > JUNTAS:
+            linhas.append(x)
+    return linhas
+
+
+def _circulo(tercas) -> tuple[float, float, bool] | None:
+    """(centro em s, raio, se é de poucos panos retos) do arco das terças, por mínimos quadrados em s² + z² = 2·s·sc + 2·z·zc + k; None quando elas não formam um."""
+    linhas = _linhas(tercas)
+    if len(linhas) < LINHAS_DO_ARCO:
+        return None
+    s = np.array([x.s for x in linhas])
+    z = np.array([x.z for x in linhas])
+    ms, mz = s.mean(), z.mean()
+    s, z = s - ms, z - mz
+    (sc, zc, k), *_resto, sv = np.linalg.lstsq(np.column_stack((2 * s, 2 * z, np.ones_like(s))), s * s + z * z, rcond=None)
+    if sv[-1] < 1e-6 * sv[0] or zc >= z.max():                       # numa reta só, ou com a concavidade para cima
+        return None
+    raio = math.sqrt(k + sc * sc + zc * zc)
+    if np.any(np.abs(s - sc) >= raio):
+        return None
+    # todas as terças, também as dos outros vãos: o telhado pode mudar de forma ao longo do comprimento
+    todas = np.array([(x.s - ms, x.z - mz) for x in tercas])
+    if np.any(np.abs(todas[:, 0] - sc) >= raio):
+        return None
+    fora = np.abs(zc + np.sqrt(raio * raio - (todas[:, 0] - sc) ** 2) - todas[:, 1]).max()
+    if fora > FORA_DO_ARCO * (z.max() - z.min()):
+        return None
+    # duas águas com terças mal distribuídas passam perto de um círculo, mas cada água tem uma inclinação só
+    angulo = np.arcsin((s - sc) / raio)
+    do_circulo, de_fato = (angulo[1:] + angulo[:-1]) / 2, -np.arctan(np.diff(z) / np.diff(s))
+    for lado in (s[1:] <= sc + JUNTAS, s[:-1] >= sc - JUNTAS):
+        if np.count_nonzero(lado) > 1 and np.ptp(de_fato[lado]) < 0.5 * np.ptp(do_circulo[lado]):
+            return None
+    # os panos retos, sem o trecho curto entre as terças duplas da cumeeira ou de uma quebra
+    muda, largos = min(math.radians(1.0), 0.3 * (angulo[-1] - angulo[0]) / len(de_fato)), np.diff(s)
+    retos: list[list[float]] = []                                    # [inclinação, largura, trechos]
+    for m, largo in zip(de_fato, largos):
+        if largo < 0.5 * np.median(largos):
+            continue
+        if retos and abs(m - retos[-1][0]) <= muda:
+            retos[-1][1:] = retos[-1][1] + largo, retos[-1][2] + 1
+        else:
+            retos.append([m, largo, 1])
+    if len(retos) < PANOS_DO_ARCO:                                   # com três é o topo plano entre duas águas
+        return None
+    longo = any(n > 1 and largo >= PANO_LONGO * largos.sum() for _m, largo, n in retos)
+    return float(sc + ms), float(raio), longo or len(retos) == PANOS_DO_ARCO
+
+
+def _ponta_do_beiral(tercas, panos, paredes, borda: float, lado: int) -> float:
+    """A cota do telhado na ponta do beiral de um lado, ou a 0,1·b da parede quando ele é maior que o do Detalhe I da Tabela 7."""
+    s = borda
+    if paredes is not None:
+        limite = 0.1 * min(paredes[1] - paredes[0], paredes[3] - paredes[2])
+        s = max(borda, paredes[2] - limite) if lado < 0 else min(borda, paredes[3] + limite)
+    da_terca = {x.id: x for x in tercas}
+    return min(da_terca[p.terca_id].z + p.rampa * (s - da_terca[p.terca_id].s) for p in panos if abs(p.s + lado * _em_planta(p) / 2 - borda) <= JUNTAS)
+
+
 def _cobertura(edificio, u, tercas, panos, base):
     if len(tercas) < 2 or not panos:
         return f"não há outra terça a menos de {VAO_DA_TELHA:.0f} m"
@@ -300,12 +480,19 @@ def _cobertura(edificio, u, tercas, panos, base):
     t0, t1 = min(x.t0 for x in tercas), max(x.t1 for x in tercas)
     sobem, descem = [p for p in panos if graus[p] > 1.0], [p for p in panos if graus[p] < -1.0]
     planos = [p for p in panos if abs(graus[p]) <= 1.0]
-    for agua in (sobem, descem):
+    meio, raio, poligonal = (s0 + s1) / 2, 0.0, False
+    arco = _circulo(tercas) if sobem and descem else None
+    if arco and abs(arco[0] - meio) > ARCO_CENTRADO * (s1 - s0):
+        return "arco com um lado mais alto que o outro, fora das tabelas de telhado em arco"
+    for agua in () if arco else (sobem, descem):
         valores = [abs(graus[p]) for p in agua]
         if valores and max(valores) - min(valores) > MESMA_AGUA:
-            return "inclinação que varia dentro da mesma água (arco), fora das tabelas de telhado plano"
-    meio = (s0 + s1) / 2
-    if sobem and descem:
+            if len(_linhas(tercas)) < LINHAS_DO_ARCO:
+                return f"inclinação que varia dentro da mesma água; para ler um telhado em arco são precisas {LINHAS_DO_ARCO} linhas de terça"
+            return "inclinação que varia dentro da mesma água sem formar um arco de círculo, fora das tabelas"
+    if arco:
+        forma, raio, poligonal = vc.EM_ARCO, *arco[1:]
+    elif sobem and descem:
         cumeeira = (max(p.s for p in sobem) + min(p.s for p in descem)) / 2
         if max(p.s for p in sobem) > min(p.s for p in descem):
             return "calha entre águas ou telhado múltiplo, com coeficientes próprios na norma"
@@ -327,11 +514,14 @@ def _cobertura(edificio, u, tercas, panos, base):
         paredes = None                                               # uma fila só de pilares não diz onde está a parede
     media = [sum(abs(graus[p]) for p in agua) / len(agua) if agua else 0.0 for agua in (sobem, descem)]
     lados = (t1 - t0, s1 - s0)
-    h = min(x.z for x in tercas) - base
+    if forma == vc.EM_ARCO:
+        h = min(x.z for x in tercas) - base
+    else:
+        h = (max if forma == vc.DUAS_AGUAS else min)(_ponta_do_beiral(tercas, panos, paredes, s0, -1), _ponta_do_beiral(tercas, panos, paredes, s1, 1)) - base
     if h <= 0.0:
-        return "terças abaixo do piso mais baixo"
+        return "beiral abaixo do piso mais baixo"
     c = Cobertura(u, forma, max(media), max(lados), min(lados), h, max(x.z for x in tercas) - base, t0, t1, meio, 1 if sobem else -1,
-                  tuple(panos), tuple(media), sum(_em_planta(p) * (p.t1 - p.t0) for p in panos) / (lados[0] * lados[1]), paredes, s0, s1)
+                  tuple(panos), tuple(media), sum(_em_planta(p) * (p.t1 - p.t0) for p in panos) / (lados[0] * lados[1]), paredes, s0, s1, raio, poligonal)
     try:
         for angulo in (math.atan2(u[1], u[0]), math.atan2(u[0], -u[1])):
             for s in (s0, s1):
@@ -341,9 +531,30 @@ def _cobertura(edificio, u, tercas, panos, base):
     return c
 
 
+def _ressalvas_do_arco(c: Cobertura) -> list[str]:
+    prop = (c.t1 - c.t0) / c.vao
+    saida = [f"Vento na {c.nome}: com vento oblíquo, a sucção local nas pontas do telhado chega a cpe {_c(vc.PONTA_DO_ARCO)}. As terças são verificadas "
+             f"com ela em {_n(c.ponta, 1)} m de cada extremidade; confira à parte as telhas e as fixações. A norma dá estes coeficientes "
+             "como orientação e pede estudo especial em edificação de grandes dimensões."]
+    if not vc.ENSAIADO[0] < prop < vc.ENSAIADO[1]:
+        saida.append(f"Vento na {c.nome}: o comprimento é {_n(prop, 1)} vez(es) o vão, fora da faixa ensaiada, de 0,5 a 3.")
+    if c.poligonal:
+        saida.append(f"Vento na {c.nome}: as terças formam poucos panos retos, lidos como arco. Em telhado de mansarda ou de topo plano estes coeficientes "
+                     "não valem.")
+    if c.abatido:
+        saida.append(f"Vento na {c.nome}: arco mais abatido que 1/10 do vão, sem linha na tabela. Usada a maior sucção entre a linha de 1/10 e o telhado plano; "
+                     f"nas terças, telhas e fixações junto às bordas, cpe {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h_b))}.")
+    return saida
+
+
 def _ressalvas(c: Cobertura) -> list[str]:
+    if c.forma == vc.EM_ARCO:
+        saida = _ressalvas_do_arco(c)
+        if c.coberto < COBERTO:
+            saida.append(f"Vento na {c.nome}: as terças cobrem {100 * c.coberto:.0f} % do retângulo do telhado. Confira se faltam terças.")
+        return saida
     saida = [f"Vento na {c.nome}: na faixa de {_n(faixa_local(c), 1)} m junto às bordas, a sucção local chega a "
-             f"cpe {_c(vc.cpe_medio(c.forma, c.theta, c.h / c.b))}. As terças são verificadas com ela; confira à parte as telhas e as fixações."]
+             f"cpe {_c(min(v for v in c.locais_mais_nocivos() if v is not None))}. As terças são verificadas com ela; confira à parte as telhas e as fixações."]
     if c.coberto < COBERTO:
         saida.append(f"Vento na {c.nome}: as terças cobrem {100 * c.coberto:.0f} % do retângulo do telhado. Telhado recortado ou de quatro águas não está nas "
                      "tabelas de planta retangular: confira os coeficientes e se faltam terças.")
@@ -432,23 +643,46 @@ def _na_faixa(p: Pano, a: float, b: float) -> float:
     return max(0.0, min(p.s + meia, b) - max(p.s - meia, a)) / (2 * meia)
 
 
+def _acrescimos_do_arco(c: Cobertura, p: Pano, coef: Coeficientes):
+    """Tabela 17: as partes A1 e D1, nas duas extremidades do comprimento (D-3981). No arco abatido, também as bordas do telhado plano."""
+    y = faixa_local(c) if c.abatido else 0.0
+    borda = vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h_b) if c.abatido else 0.0
+    no_beiral = min(1.0, _na_faixa(p, c.s0, c.s0 + y) + _na_faixa(p, c.s1 - y, c.s1))
+    cortes = sorted({c.t0, c.t0 + y, c.t0 + c.ponta, c.t1 - c.ponta, c.t1 - y, c.t1})
+    for f0, f1, ce in coef.faixas(p.s, _em_planta(p) / 2):
+        for t0, t1 in zip(cortes, cortes[1:]):
+            a, b = max(p.t0, f0, t0), min(p.t1, f1, t1)
+            if b - a < 1e-6:
+                continue
+            meio = (a + b) / 2
+            longe = min(meio - c.t0, c.t1 - meio)                       # do oitão mais próximo
+            ponta = min(0.0, vc.PONTA_DO_ARCO - ce) if longe < c.ponta else 0.0
+            na_borda = min(ponta, borda - ce)
+            mais = na_borda if longe < y else no_beiral * na_borda + (1.0 - no_beiral) * ponta
+            if mais < 0.0:
+                yield a, b, mais
+
+
 def _acrescimos(c: Cobertura, p: Pano, coef: Coeficientes):
     """(t0, t1, ΔCe médio na largura do pano) da sucção local sobre a do caso de vento; ΔCe negativo."""
-    y, h_b = faixa_local(c), c.h / c.b
-    borda, cumeeira = vc.cpe_medio(c.forma, c.theta, h_b), vc.cpe_medio_na_cumeeira(c.forma, c.theta, h_b)
+    if c.forma == vc.EM_ARCO:
+        yield from _acrescimos_do_arco(c, p, coef)
+        return
+    y, x = faixa_local(c), c.x
+    oitao, perto, longe, cumeeira = c.locais(p.s)
     no_beiral = min(1.0, _na_faixa(p, c.s0, c.s0 + y) + _na_faixa(p, c.s1 - y, c.s1))
     no_alto = min(1.0 - no_beiral, _na_faixa(p, c.s_meio - y, c.s_meio + y)) if cumeeira is not None else 0.0
-    cortes = sorted({c.t0, min(c.t0 + y, c.t1), max(c.t1 - y, c.t0), c.t1})
+    cortes = sorted({min(max(t, c.t0), c.t1) for t in (c.t0, c.t0 + y, c.t0 + x, c.t1 - x, c.t1 - y, c.t1)})
     for f0, f1, ce in coef.faixas(p.s):
         for t0, t1 in zip(cortes, cortes[1:]):
             a, b = max(p.t0, f0, t0), min(p.t1, f1, t1)
             if b - a < 1e-6:
                 continue
-            mais = min(0.0, borda - ce)
-            if (a + b) / 2 < c.t0 + y or (a + b) / 2 > c.t1 - y:                 # junto ao oitão, o pano inteiro
-                yield a, b, mais
+            do_oitao = min((a + b) / 2 - c.t0, c.t1 - (a + b) / 2)
+            if do_oitao < y:                                                     # junto ao oitão, o pano inteiro
+                yield a, b, min(0.0, oitao - ce)
             else:
-                yield a, b, no_beiral * mais + (no_alto * min(0.0, cumeeira - ce) if no_alto else 0.0)
+                yield a, b, no_beiral * min(0.0, (perto if do_oitao < x else longe) - ce) + (no_alto * min(0.0, cumeeira - ce) if no_alto else 0.0)
 
 
 def com_succao_local(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot | None, dict[str, str]]:
@@ -521,6 +755,20 @@ def _cargas_nas_tercas(c: Cobertura, q: float, caso: str, barras, trechos) -> li
             for (bid, trecho), soma in juntas.items() if any(abs(x) > 1e-9 for x in soma[1:])]
 
 
+def _texto_local(c: Cobertura) -> str:
+    def beiral(perto: float, longe: float) -> str:
+        if _c(perto) == _c(longe) or 2 * c.x >= c.t1 - c.t0:
+            return _c(perto)
+        return f"{_c(perto)} até {_n(c.x, 1)} m do oitão, {_c(longe)} no resto"
+    oitao, perto, longe, alto = c.locais_mais_nocivos()
+    if c.forma == vc.UMA_AGUA:
+        lados = {c.no_lado_alto(c.s_meio + d): beiral(*c.locais(c.s_meio + d)[1:3]) for d in (-1e-6, 1e-6)}
+        onde = f"nos beirais: {lados[True]}" if lados[True] == lados[False] else f"no beiral alto: {lados[True]}; no beiral baixo: {lados[False]}"
+    else:
+        onde = f"nos beirais: {beiral(perto, longe)}"
+    return f"cpe médio na faixa de {_n(faixa_local(c), 1)} m junto às bordas. Oitões: {_c(oitao)}; {onde}" + (f"; cumeeira: {_c(alto)}" if alto is not None else "")
+
+
 def quadro(edificio) -> list[tuple[str, list[tuple[str, str]]]]:
     """[(telhado e pressão, [(direção do vento, coeficientes)])] para a tela e o relatório."""
     saida = []
@@ -530,8 +778,11 @@ def quadro(edificio) -> list[tuple[str, list[tuple[str, str]]]]:
         por_texto: dict[str, list[str]] = {}
         for k in edificio.vento.casos:
             por_texto.setdefault(c.ce(k.angulo).texto(), []).append(f"{round(math.degrees(k.angulo), 6):g}°")
-        alta, alto = vc.cpe_medio(c.forma, c.theta, c.h / c.b), vc.cpe_medio_na_cumeeira(c.forma, c.theta, c.h / c.b)
-        local = (f"cpe médio {_c(alta)} nas bordas" + (f" e {_c(alto)} na cumeeira" if alto is not None else "")
-                 + f", na faixa de {_n(faixa_local(c), 1)} m")
-        saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", local)]))
+        if c.forma == vc.EM_ARCO:
+            local = f"cpe {_c(vc.PONTA_DO_ARCO)} em {_n(c.ponta, 1)} m de cada extremidade, com vento oblíquo"
+            if c.abatido:
+                local += f"; {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h_b))} na faixa de {_n(faixa_local(c), 1)} m junto às bordas"
+            saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", local)]))
+            continue
+        saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", _texto_local(c))]))
     return saida

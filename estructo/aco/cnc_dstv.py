@@ -46,6 +46,7 @@ class FuroNC:
     d: float
     alongado: float = 0.0                            # do oblongo, a distância entre os centros
     angulo: float = 0.0
+    escareado: tuple = ()                            # AS.7b: (ø da boca, profundidade do cone, ângulo dele em °)
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,7 @@ class PecaCNC:
     marca: str
     aco: str
     perfil: str
-    codigo: str                                      # I, U, C, L, M (tubo retangular), RO (tubo redondo) ou B (chapa)
+    codigo: str                                      # I, T, U, C, L, M (tubo retangular), SO (especial), RO (tubo redondo) ou B (chapa)
     comprimento: float
     medidas: tuple[float, float, float, float, float]         # altura, largura da mesa, t da mesa, t da alma e raio
     massa: float                                     # kg/m; da chapa, kg/m²
@@ -98,7 +99,7 @@ class PecaCNC:
 
 
 # a borda de que o desenhista cota o y; as coordenadas são as mesmas
-_REFERENCIA = {"U": "u", "L": "u", "B": "u", "RO": "u", "C": "o", "M": "o"}
+_REFERENCIA = {("U", "v"): "u", ("L", "v"): "u", ("B", "v"): "u", ("RO", "v"): "u", ("C", "v"): "o", ("M", "v"): "o", ("T", "v"): "u", ("T", "o"): "o"}
 
 
 def simples(texto: str) -> str:
@@ -126,7 +127,7 @@ def escrever(p: PecaCNC) -> str:
     linhas += [""] * 4
     for c in p.contornos:
         linhas.append(c.bloco)
-        ref = _REFERENCIA.get(p.codigo, "s") if c.face == "v" else "s"
+        ref = _REFERENCIA.get((p.codigo, c.face), "s")
         for k, q in enumerate(c.pontos):
             y = f"{_n(q.y):11.2f}{q.marca}{_n(q.raio):{10 if q.marca else 11}.2f}" if k else f"{ref}{_n(q.y):10.2f}{_n(q.raio):11.2f}"
             linhas.append((f"  {c.face}" if not k else "   ") + f"{_n(q.x):11.2f}{y}" + "".join(f"{_n(v):11.2f}" for v in (*q.chanfro, 0.0, 0.0)[:4]))
@@ -134,6 +135,9 @@ def escrever(p: PecaCNC) -> str:
         linhas.append("BO")
         for f in sorted((f for f in p.furos if f.face == face), key=lambda f: (f.x, f.y)):
             oblongo = f"{0:10.2f}l{_n(f.alongado):10.2f}{0:10.2f}{_n(f.angulo):10.2f}" if f.alongado else ""
+            if f.escareado:                                  # a boca, com o «s» de Senkung, a profundidade e o ângulo; depois, o furo que atravessa
+                boca, fundo, angulo = f.escareado
+                linhas.append(f"  {f.face}{_n(f.x):11.2f}s{_n(f.y):10.2f}s{_n(boca):10.2f}{_n(fundo):10.2f}{0:10.2f}{0:10.2f}{_n(angulo):10.2f}")
             linhas.append(f"  {f.face}{_n(f.x):11.2f}s{_n(f.y):10.2f}{_n(f.d):11.2f}{oblongo}")
     if p.dobras:
         linhas.append("KA")
@@ -157,7 +161,7 @@ def ler(texto: str) -> PecaCNC:
     corpo = linhas[k + 23:]
     p = PecaCNC(c[3], c[4], c[6], c[7], float(c[8].split(",")[0]), tuple(map(float, c[9:14])), float(c[14]), float(c[15]),
                 tuple(map(float, c[16:20])), quantidade=int(c[5]), ordem=c[0])
-    bloco, face, pontos = "", "", []
+    bloco, face, pontos, boca = "", "", [], ()
 
     def fechar() -> None:
         if pontos:
@@ -180,7 +184,11 @@ def ler(texto: str) -> PecaCNC:
         if bloco == "KA":
             p.dobras.append(Dobra(*v[:6]))
         elif bloco == "BO":
-            p.furos.append(FuroNC(face, v[0], v[1], v[2], *((v[4], v[6]) if len(v) > 4 else ())))
+            if n[1][1] == "s":
+                boca = v[2], v[3], v[6]
+                continue
+            p.furos.append(FuroNC(face, v[0], v[1], v[2], *((v[4], v[6]) if len(v) > 4 else ()), escareado=boca))
+            boca = ()
         elif bloco in (EXTERNO, INTERNO):
             pontos.append(Ponto(v[0], v[1], v[2], n[1][1], tuple(v[3:7]) if any(v[5:7]) else (v[3], v[4])))
     fechar()

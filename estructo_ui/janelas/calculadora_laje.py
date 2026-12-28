@@ -233,17 +233,23 @@ class CalculadoraLaje(QWidget):
             res, docs, erro_planta = em_segundo_plano.executar(lambda: _resolver_e_desenhar(dados),
                                                                 "Calculando a laje…", self, titulo="Calculadora de laje")
         except ValueError as erro:
-            self.erro.setText(f"⚠ {erro}")
-            self.estado.definir(FALHA, str(erro))
-            return False
+            return self._falhar(str(erro))
         lp = res.laje
         self._resolvida = res
         if lp.erro is not None or lp.dimensionamento is None:
-            self.erro.setText(f"⚠ {lp.erro}")
-            self.estado.definir(FALHA, str(lp.erro))
-            return False
+            return self._falhar(str(lp.erro))
         self._mostrar(res, docs, erro_planta, self.dados())
         return True
+
+    def _falhar(self, motivo: str) -> bool:
+        """Sem cálculo, a tela não mostra o resultado de outros dados (as plantas ficam as do último cálculo)."""
+        self.erro.setText(f"⚠ {motivo}")
+        self.estado.definir(FALHA, motivo)
+        self.resultado = None
+        self.resumo.setText("")
+        self.tabela.setRowCount(0)
+        self.avisos.clear()
+        return False
 
     def mostrar_elemento(self, verificacao, resolvida, dados=None, modelo_mudou: bool = False) -> None:
         """R.15: abre com a laje do modelo (`verificacao_do_elemento.LajeDoEdificio`): as armaduras e as plantas do último

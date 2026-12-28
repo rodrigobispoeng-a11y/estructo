@@ -61,8 +61,9 @@ def no_eixo(entrada, apoio) -> tuple[tuple[float, float], tuple[float, float], b
 def no_apoio(edificio, pav, viga, entrada, apoio, h_peca: float, meio_da_capa: float, criterio: float) -> tuple[list[BainhaDaCapa], list[str]]:
     """(bainhas das barras do `apoio` da capa em cada repetição da planta, avisos). `apoio`: o `ApoioDaCapa`, com as `posicoes`;
     `meio_da_capa`: do eixo da largura da peça ao da faixa das barras; `criterio`: o diâmetro mínimo do furo."""
-    from estructo.geometria.solidos import faixa_viga, solidos_do_pilar
+    from estructo.geometria.solidos import faixa_viga
     from estructo.modelo import pecas_pre_moldadas as pc
+    from estructo.modelo import topo_na_capa
     from estructo.vigas.entrada import PILAR
     na_viga = next(a for a in entrada.apoios if a.nome == apoio.nome)
     pilar = next((q for q in edificio.pilares if q.nome == apoio.nome), None)
@@ -74,7 +75,7 @@ def no_apoio(edificio, pav, viga, entrada, apoio, h_peca: float, meio_da_capa: f
     giro = math.atan2(uy, ux) - pilar.angulo
     ao_longo = None if dobra else "u" if _seno_do_giro(giro) < TOL else "v" if _seno_do_giro(giro - math.pi / 2) < TOL else None
     c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
-    prismas = solidos_do_pilar(edificio, pilar)
+    prismas = topo_na_capa.solidos(edificio, pilar)
     locais = [[((x - pilar.x) * c + (y - pilar.y) * s, -(x - pilar.x) * s + (y - pilar.y) * c) for x, y in p.contorno] for p in prismas]
     if not prismas:
         return [], []
@@ -155,7 +156,7 @@ def conferir(bainhas) -> list[str]:
     if juntas:
         avisos.append("bainhas da armadura da capa a menos de 2,5 cm uma da outra: use menos barras, mais grossas, ou alargue a faixa delas")
     if cruzam:
-        avisos.append("as bainhas das vigas das duas direções se cruzam na mesma altura: desça as barras da capa de uma delas")
+        avisos.append("as bainhas da capa das duas direções se cruzam na mesma altura: desça as barras da capa das vigas de uma delas")
     return avisos
 
 

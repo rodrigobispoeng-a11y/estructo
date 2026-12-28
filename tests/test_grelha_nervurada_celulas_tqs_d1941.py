@@ -60,6 +60,8 @@ def _caso(ligado=True):
                    espessura=0.25, nervura=el.NervuraLaje(forma, 0.04, 0.0, 0.0, [el.VazioLaje(c) for c in VAZIOS]))
     cob.lajes.append(laje)
     proj.criterios.append(Criterio("grelha_nervurada_celulas_tqs", 1.0 if ligado else 0.0, "edifício", ed.id))
+    # D-3896 desligada: a cubeta da faixa de borda não cabe entre a face da viga e a nervura (na OBRA-8 ela cabe)
+    proj.criterios.append(Criterio("grelha_nervurada_celula_inteira_na_borda", 0.0, "edifício", ed.id))
     return proj, ed, cob
 
 

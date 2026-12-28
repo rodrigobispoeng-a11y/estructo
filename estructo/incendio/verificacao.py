@@ -307,6 +307,9 @@ def _laje(lp, laje, pav_id: str, trrf: int, cr: Criterios) -> ElementoIncendio:
                                 "pela NBR 15200", **base)
     if lp.erro or pa is None or d is None:
         return ElementoIncendio(tipo="Laje", dimensoes="—", pendencia=lp.erro or "laje sem dimensionamento", **base)
+    if getattr(lp, "passiva_rpus", None) is not None:
+        return ElementoIncendio(tipo="Protendida", dimensoes=f"h = {_cm(pa.h)} cm",
+                                pendencia="laje protendida: o c1 das armaduras ativas não é verificado", **base)
     from estructo.lajes.macica_recortada import apoios_da_laje
     apoios = apoios_da_laje(lp)
     continua, cob = any(getattr(a, "vizinha_id", "") for a in apoios), float(d.parametros.cobrimento)
@@ -445,7 +448,10 @@ def combinacoes_sem_vento(portico) -> set[str] | None:
 
 
 def _na_situacao(combinacao: str, sem_vento) -> bool:
-    """A combinação do lance vem com sufixo quando sai de outro par do pórtico («ELU1 (transição enrijecida)»)."""
+    """A combinação do lance vem com sufixo quando sai de outro par do pórtico («ELU1 (transição enrijecida)») e
+    com a posição da carga concentrada do piso («ELU1 com carga concentrada em V1 a 2,00 m», D-4220)."""
+    from estructo.analitico.carga_concentrada_piso import sem_a_posicao
+    combinacao = sem_a_posicao(combinacao)
     if sem_vento is None or combinacao in sem_vento:
         return True
     partes = combinacao.split(" (")

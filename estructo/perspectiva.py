@@ -126,6 +126,7 @@ TEXTURAS = ("Nenhuma", "Concreto liso", "Concreto aparente", "Concreto granular"
 GRUPOS = ("Pilares", "Vigas", "Lajes", "Escadas", "Fundações", "Contenções")
 GRUPO_DO_TIPO = {
     "Pilar": "Pilares", "Viga": "Vigas", "Capa": "Vigas", "Barra metálica": "Vigas", "Chapa metálica": "Vigas", "Parafusos": "Vigas",
+    "Fechamento": "Vigas",
     "Consolo": "Pilares", "Laje": "Lajes", "Painel": "Lajes",
     "Enchimento": "Lajes", "Cubeta": "Lajes",
     "Escada": "Escadas", "Bloco": "Fundações", "Estaca": "Fundações", "Sapata": "Fundações", "Tubulão": "Fundações",

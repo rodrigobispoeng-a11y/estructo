@@ -6,6 +6,7 @@ Perfis do catálogo Gerdau, em mm: HP 250 × 62,0 (d 246, bf 256) e W 310 × 38,
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import math
 from types import SimpleNamespace
@@ -117,12 +118,12 @@ def test_lugares_do_galpao(g):
 
 
 def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
-    """A viga na alma do pilar e a viga em viga entraram na MET.29d; o U e a viga que não cabe continuam fora."""
+    """A viga na alma do pilar e a viga em viga entraram na MET.29d, e o U, na MET.29i; o Ue e a viga que não cabe continuam fora."""
     g = galpao(girado=False)
-    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil='U 6" × 12,20'),
+    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="Ue 150 × 60 × 20 × 2,00"),
                                 el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert len(motivos) == 2 and any("só tem viga de perfil I ou H" in m for m in motivos), motivos
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H, U, T ou tubo" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
@@ -271,7 +272,8 @@ def test_sentido_do_momento_separa():
 def test_perfis_diferentes_nao_se_juntam(g):
     g.e.pavimentos[2].vigas[0].perfil = "W 200 × 15,0"
     grupos = lp.agrupar(g.e, g.projeto, lp.lugares(g.e), None)
-    assert [(x.no, len(x.lugares)) for x in grupos] == [(lgp.BASE, 6), (lgp.MESA, 3), (lgp.MESA, 9)]
+    # as outras 9 pontas: 6 na Cobertura, onde o pilar acaba no topo da viga (D-3265), ou 3 no pavimento da viga trocada
+    assert [(x.no, len(x.lugares)) for x in grupos] == [(lgp.BASE, 6), (lgp.MESA, 3), (lgp.MESA, 6), (lgp.MESA, 3)]
 
 
 # --- do cálculo ao 3D ---------------------------------------------------------------------------------------------------
@@ -352,7 +354,7 @@ def test_viga_soldada_corta_na_face_e_solda(g):
     assert sorted(m.criadas) == ["ENB1", "ENB2", "ENC1", "ENC2", "S", "SE"]
 
 
-@pytest.mark.parametrize("tipo", [lt.TOPO, lt.CHAPA_SIMPLES, lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.BASE])
+@pytest.mark.parametrize("tipo", [lt.TOPO, lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.EMENDA_TOPO, lt.EMENDA_TALAS, lt.BASE])
 @pytest.mark.parametrize("viga, pilar", [(W, HP), ("W 200 × 15,0", "W 250 × 73,0"), ("W 530 × 66,0", "W 360 × 91,0")])
 def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
     """As sugeridas pela calculadora têm macro com as mesmas medidas, sem mexer em nada."""
@@ -362,11 +364,10 @@ def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
 
 def test_o_que_a_macro_nao_repete_nao_vai(g):
     casos = [
-        (entrada(lt.CANTONEIRAS), "ainda não tem macro"),
+        (dataclasses.replace(entrada(lt.TOPO), tipo="Tipo novo"), "ainda não tem macro"),
         (entrada(lt.TOPO, furos=lt.Furacao(20.0, posicoes=[(-50, 0), (50, 0)])), "M20"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),
-        (entrada(lt.BASE, cortante="chave"), "placa de cisalhamento"),
         (entrada(lt.TOPO, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992"),
         # milímetro não vira polegada: 16 mm não é 5/8" (15,9) nem 22 mm é 7/8" (22,2)
         (entrada(lt.TOPO, furos=lt.Furacao(16.0, posicoes=[(-50, 0), (50, 0)])), "M16"),
@@ -374,6 +375,8 @@ def test_o_que_a_macro_nao_repete_nao_vai(g):
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0)], atrito=0.35)), "atrito"),
         (entrada(lt.TOPO, fw=550.0), "eletrodo"),
         (entrada(lt.SOLDADA, enrijecedores=2, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992")]
+    com_chave = il.parametros(entrada(lt.BASE, cortante="chave", chave_altura=140.0, chave_largura=150.0, chave_t=19.0))         # MET.38e: a macro já põe a placa de cisalhamento
+    assert (com_chave["barra"], com_chave["h_barra"], com_chave["b_barra"], com_chave["t_barra"]) == (lgm.EM_CHAPA, 140.0, 150.0, 19.0)
     for p, motivo in casos:
         with pytest.raises(il.NaoVaiAo3D, match=motivo):
             il.parametros(p)
@@ -642,9 +645,9 @@ def test_digitada_segue_o_apoio_e_o_perfil_do_no(g):
     s = il.situacao(g.e, base)
     assert s.nome == il.DESATUALIZADA and "nasce em viga" in s.motivo and il.importar(g.e).diferenca is None
     q.nasce_em = el.APOIOS_PILAR[0]
-    # o pilar com um perfil por lance: vale o do nó, não o de qualquer lance
+    # o pilar com um perfil por lance: vale o do nó, não o de qualquer lance. Com outro perfil em cima, o do nó acaba no topo da viga (D-4423)
     viga = g.e.pavimentos[1].vigas[0]
-    mesa = dimensionada(g, entrada(lt.TOPO), [(viga.id, q.id)])
+    mesa = dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), [(viga.id, q.id)])
     q.lances[1].perfil = OUTRO_HP
     assert il.situacao(g.e, mesa).nome == il.PRONTA
     q.lances[0].perfil, q.lances[1].perfil = OUTRO_HP, HP
@@ -735,3 +738,17 @@ def test_contraventamento_nao_perde_a_forca_da_diagonal():
         lj.reler(lida, x, do_portico=True)
     with pytest.raises(lm.LigacaoInvalida, match="não vem do pórtico"):
         lj.com_lugares(lida, x, [q.pecas for q in lugares[:2]])
+
+
+def test_resultado_guardado_com_cantos_vivos_fica_desatualizado():
+    """D-3697: a assinatura muda na entrada com enrijecedor de cantos vivos, também quando só a viga do outro lado o tem, e em nenhuma outra."""
+    import hashlib
+
+    def antiga(d):
+        return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    for d, muda in (({"enrijecedores": 10.0, "chanfro": 25.0}, False), ({"enrijecedores": 0.0, "chanfro": 0.0}, False), ({}, False), ({"enrijecedores": 10.0}, True),
+                    ({"enrijecedores": 10.0, "chanfro": 0.0}, True), ({"enrijecedores": 10.0, "chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False),
+                    ({"enrijecedores": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 0.0}}, True), ({"chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, True),
+                    ({"chanfro": 30.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False)):
+        assert (lgp.assinatura(d) != antiga(d)) is muda, d

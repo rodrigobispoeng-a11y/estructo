@@ -150,18 +150,13 @@ def isolinhas(mp: MapaPlanta, niveis) -> dict:
                 pts = []
                 for k in range(4):
                     a, b = q[k], q[(k + 1) % 4]
-                    if (a - c) * (b - c) < 0:
+                    if (a >= c) != (b >= c):                  # nó com o valor do nível: a curva passa por ele
                         t = (c - a) / (b - a)
                         pa, pb = p[k], p[(k + 1) % 4]
                         pts.append((pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1])))
-                if len(pts) == 2:
-                    segs.append((pts[0], pts[1]))
-                elif len(pts) == 4:                          # sela: liga pela média do quadrado
-                    meio = sum(q) / 4
-                    if (meio - c) * (q[0] - c) > 0:
-                        segs += [(pts[0], pts[3]), (pts[1], pts[2])]
-                    else:
-                        segs += [(pts[0], pts[1]), (pts[2], pts[3])]
+                if len(pts) == 4 and (sum(q) / 4 >= c) != (q[0] >= c):     # sela: o meio fica do lado dos cantos 1 e 3,
+                    pts = [pts[3], *pts[:3]]                                # e a curva isola os cantos 0 e 2
+                segs += [(pts[k], pts[k + 1]) for k in range(0, len(pts), 2) if pts[k] != pts[k + 1]]
         out[float(c)] = segs
     return out
 

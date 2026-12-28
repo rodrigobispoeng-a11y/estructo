@@ -138,11 +138,10 @@ def test_segunda_diagonal_vai_para_o_outro_canto(calc):
     assert _cabecalho(c) == ["Caso", *cj.ESFORCOS, "N D2"] and c.casos.item(0, 7).text() == "-3" and c.casos.item(0, 3).text() == "-6,12"
 
 
-def test_na_base_so_uma_diagonal_na_mesa_ou_na_alma(calc):
+def test_na_base_a_diagonal_vai_na_mesa_ou_na_alma(calc):
     c = calc
     _tipo(c, lt.BASE)
     c.contra.com.setChecked(True)
-    assert not c.mais_barra.isEnabled()
     c.contra.apoio.setCurrentIndex(c.contra.apoio.findData(lt.ALMA))
     assert c.atualizar_previa(), c.erro.text()
     p = c.dados()
@@ -202,16 +201,6 @@ def test_as_barras_da_trelica_ficam_quando_o_tipo_volta(calc):
     assert [d.angulo for d in c.dados().diagonais] == [45, -45]
     _tipo(c, lt.TRELICA)
     assert [d.angulo for d in c.dados().diagonais] == [30, -45] and c.barras.cellWidget(0, 4).findText(cx.UMA_REDONDA) < 0
-
-
-def test_duas_vigas_e_contraventamento_nao_vao_juntos(calc):
-    c = calc
-    _tipo(c, lt.TOPO)
-    c.dois_lados.setChecked(True)
-    assert cx.CONTRA not in c._itens and c.atualizar_previa(), c.erro.text()
-    c.dois_lados.setChecked(False)
-    c.contra.com.setChecked(True)
-    assert not c.secao_ligacao.layout_conteudo.itemAt(0).layout().isRowVisible(c.dois_lados)
 
 
 def test_clique_no_3d_abre_o_item_da_peca(calc):

@@ -11,6 +11,7 @@ import math
 
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
+from estructo_ui.observadores_vtk import fraco
 
 LARGURA_MARCACAO = 2.0
 TAMANHO_TEXTO_MARCACAO = 18
@@ -37,7 +38,7 @@ class CamadaMarcacoes:
         self.selecionada: Marcacao | None = None     # 04/12/2026: a marcação escolhida (Delete apaga, arrasto move)
         self.historico: list[list[Marcacao]] = []    # cópias antes de cada mudança: o Ctrl+Z / Desfazer volta uma
         self._atores: list = []
-        self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self.atualizar())
+        self._observador = renderer.ren.AddObserver("StartEvent", fraco(self.atualizar, com_args=False))
 
     # --- pontos -----------------------------------------------------------------------------------------------------
     def ponto_3d(self, x: float, y: float) -> tuple[float, float, float]:
@@ -305,6 +306,7 @@ def editor_texto(pai):
 
     class EditorTextoMarcacao(QLineEdit):
         cancelado = Signal()
+        esc_proprio = True       # o filtro do Esc da janela principal (`teclas_globais`) deixa a tecla chegar aqui
 
         def event(self, evento):
             # digitando, toda tecla sem Ctrl/Alt é da caixa: o Esc cancela (não conclui a Marcação pelo atalho da

@@ -16,6 +16,7 @@ from PySide6.QtGui import QBrush
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QFont
 from PySide6.QtGui import QFontMetricsF
+from PySide6.QtGui import QLinearGradient
 from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QPen
 from PySide6.QtGui import QPolygonF
@@ -470,7 +471,7 @@ class DesenhoPlantaMixin:
         # ficam na cena com os itens delas; só as que mudaram (e o que vem depois das figuras) são refeitas
         contexto = self._contexto_das_partes()
         partes = getattr(self, "_partes", None)
-        if partes is not None and (contexto is None or partes["contexto"] != contexto):
+        if partes is not None and (contexto is None or partes["contexto"] != contexto and not self._so_mudaram_os_layers(partes["contexto"], contexto)):
             partes = None
         cena = self.cena
         gravar = isinstance(cena, CenaPlanta)
@@ -530,6 +531,7 @@ class DesenhoPlantaMixin:
         desenhos = yield from self._depois_das_figuras_em_passos(
             fonte, partes.get("desenhos") if partes is not None else None,
             vazios_antigos=partes.get("vazios") if partes is not None and gravar else None,
+            paineis_antigos=partes.get("paineis") if partes is not None and gravar else None,
             eixos_antigos=partes.get("eixos") if partes is not None and gravar else None)
         if gravar:
             cena.gravados = None
@@ -544,6 +546,7 @@ class DesenhoPlantaMixin:
             self._partes["resto"] = resto
             self._partes["desenhos"] = desenhos
             self._partes["vazios"] = getattr(self, "_vazios_da_cena", None)
+            self._partes["paineis"] = getattr(self, "_paineis_da_cena", None)
             self._partes["eixos"] = getattr(self, "_eixos_da_cena", None)
             self._partes["avulsos"] = cena.gravados = []    # o que entra na cena até o próximo redesenho
         yield
@@ -628,13 +631,14 @@ class DesenhoPlantaMixin:
         return esgotar(self._depois_das_figuras_em_passos(fonte, desenhos_antigos))
 
     def _depois_das_figuras_em_passos(self, fonte: QFont, desenhos_antigos: list | None = None,
-                                      vazios_antigos: tuple | None = None, eixos_antigos: tuple | None = None):
+                                      vazios_antigos: tuple | None = None, eixos_antigos: tuple | None = None,
+                                      paineis_antigos: tuple | None = None):
         if self.modo_plotagem and getattr(self, "arranjar_fundacao", False):
             self.arranjar_fundacao_na_folha()         # D-1549: a folha com o arranjo do Ctrl+P
         self._desenhar_vazios(vazios_antigos)
         yield
         self._desenhar_capiteis(fonte)
-        self._desenhar_paineis(fonte)
+        paineis_novos = self._desenhar_paineis(fonte, paineis_antigos)
         yield
         # IU.F141: os desenhos e os eixos que o redesenho por partes (MS.2) mantém ainda estão na cena aqui; no desenho
         # inteiro eles só entram depois dos cortes: a caixa dos cortes completos fica sem eles nos dois casos
@@ -657,7 +661,7 @@ class DesenhoPlantaMixin:
         # IU.F98: o que entrou neste redesenho antes das cargas (as que ficam na cena vêm depois disso na pilha)
         gravados = getattr(self.cena, "gravados", None)
         mantidos = getattr(self, "_desenhos_mantidos", set())
-        self._desenhar_cargas([*(gravados or ()), *(i for seg in partes or () if len(seg) > 3 and seg[2] not in mantidos
+        self._desenhar_cargas([*(gravados or ()), *paineis_novos, *(i for seg in partes or () if len(seg) > 3 and seg[2] not in mantidos
                                                   for i in seg[3])])
         yield
         self._desenhar_volumetria()
@@ -699,9 +703,16 @@ class DesenhoPlantaMixin:
                 # que leu (`_partes_lidas`) e fica se elas saem iguais (OBRA-7: OK dos parâmetros refazia ~1.900)
                 self.estilo_plotagem_escolhido,
                 None if modelo is None else repr(modelo),
-                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False), self._chave_dos_layers(),
+                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
                 un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
-                self._fonte_base().toString())
+                self._fonte_base().toString(), self._chave_dos_layers())
+
+    def _so_mudaram_os_layers(self, antes: tuple, agora: tuple) -> bool:
+        """MT.2e: os layers só escolhem as figuras que aparecem e as que ficam mais claras; as que continuam à vista ficam na cena."""
+        if antes[:-1] != agora[:-1]:
+            return False
+        self._voltar_dos_bloqueados()
+        return True
 
     def _valor_da_figura(self, f: pl.Figura, apoios_iguais: bool):
         """O que decide os itens da figura além do contexto; None: refeita sempre (a cortina lê o último cálculo)."""
@@ -738,7 +749,7 @@ class DesenhoPlantaMixin:
 
     def _desenhar_as_figuras_em_passos(self, fonte: QFont, partes: dict | None, contexto):
         cena = self.cena
-        self._primeira_cota_mantida = None
+        self._primeira_cota_mantida = self._primeiro_painel_mantido = None
         gravar = contexto is not None
         visiveis = self._figuras_visiveis(self.figuras)
         if not gravar:
@@ -800,6 +811,15 @@ class DesenhoPlantaMixin:
             if eixos and eixos[2] and eixos[2][0].scene() is cena:
                 fim = eixos[2][0]
         self._primeira_cota_mantida = fim
+        # MT.2i: os painéis do redesenho anterior vêm antes das cotas (`_desenhar_paineis`). As cargas levam os textos deles para
+        # outro ponto da pilha, longe das linhas: o primeiro item é posto de novo antes do primeiro texto, e as figuras vão antes dele
+        paineis = partes.get("paineis") if partes is not None else None
+        primeiros = self._primeiros_dos_paineis([itens for _valor, itens in paineis[1]] if paineis else ())
+        for item in primeiros.values():
+            if self._primeiro_painel_mantido is None:
+                fim = self._primeiro_painel_mantido = item
+            else:
+                fim.stackBefore(item)
         # IU.F91: os X dos vazios do redesenho anterior ficam entre as figuras e as cotas (`_desenhar_vazios`)
         vazios = partes.get("vazios") if partes is not None else None
         if vazios and vazios[1] and vazios[1][0].scene() is cena:
@@ -1541,7 +1561,8 @@ class DesenhoPlantaMixin:
         caneta = QPen(QColor(self.cores["Abertura"][0]), 0.8)
         caneta.setCosmetic(True)
         n = len(gravados) if gravados is not None else 0
-        fim = getattr(self, "_primeira_cota_mantida", None) if gravados is not None else None
+        fim = (getattr(self, "_primeiro_painel_mantido", None) or getattr(self, "_primeira_cota_mantida", None)) \
+            if gravados is not None else None
         if fim is not None and fim.scene() is not cena:
             fim = None
         proximo, alvo = [None] * len(plano), fim
@@ -1650,36 +1671,98 @@ class DesenhoPlantaMixin:
             self.cena.addItem(texto)
             self.itens_capitel += [item, texto]
 
-    def _desenhar_paineis(self, fonte: QFont) -> None:
-        """PRE.8: os painéis alveolares, com a posição de cada um. Não pegam clique (editam-se pela laje)."""
-        self.itens_paineis: list = []
-        if (not self.visivel_no_modelo("Laje") or self.edificio is None or not self.pavimento_ativo
-                or not self.parte_visivel("Laje", "paineis")):
-            return
-        for ident, linhas, rotulos in pl.paineis_do_pavimento(self.edificio, self.pavimento_ativo):
-            caminho = QPainterPath()
-            for linha in linhas:
-                caminho.addPolygon(QPolygonF([QPointF(*p) for p in linha]))
-            item = QGraphicsPathItem(caminho)
-            item.setPen(self.caneta_parte("Laje", "paineis"))
-            item.setZValue(Z["Viga"] + 0.2)                # PRE.8d: o painel apoiado aparece sobre a viga
-            item.setData(1, "painel")
-            item.setData(2, ident)
-            self.cena.addItem(item)
-            self.itens_paineis.append(item)
-            for nome, ponto, angulo in rotulos if self._texto_no_modelo("secoes") else ():
-                texto = TextoCad(nome)
-                texto.setFont(fonte)
-                texto.setBrush(QColor(self.cores["texto"]))
-                bw, bh = texto.boundingRect().width(), texto.boundingRect().height()
-                texto.setTransform(QTransform().rotate(-angulo).translate(-bw / 2, -bh / 2))
-                self._anotacao(texto, pl.ALTURA_TEXTO_MM, texto.font())
-                texto.setPos(*ponto)
-                texto.setZValue(Z_ROTULO)
-                texto.setData(1, "painel")
-                texto.setData(2, ident)
-                self.cena.addItem(texto)
-                self.itens_paineis.append(texto)
+    def _desenhar_paineis(self, fonte: QFont, antigos: tuple | None = None) -> list:
+        """PRE.8: os painéis alveolares, com a posição de cada um. Não pegam clique (editam-se pela laje).
+
+        MT.2i (28/12/2026): `antigos` são os do redesenho anterior, (caneta, [(valor da laje, itens)]). A laje com as mesmas
+        linhas e posições fica na cena com os itens dela; a que mudou entra antes da próxima que ficou, e a última, antes da
+        primeira cota mantida: a pilha é a da planta desenhada inteira. Devolve os itens novos."""
+        cena = self.cena
+        gravados = getattr(cena, "gravados", None)
+        n = len(gravados) if gravados is not None else 0
+        visiveis = (self.visivel_no_modelo("Laje") and self.edificio is not None and self.pavimento_ativo
+                    and self.parte_visivel("Laje", "paineis"))
+        valores = pl.paineis_do_pavimento(self.edificio, self.pavimento_ativo) if visiveis else []
+        caneta = self.caneta_parte("Laje", "paineis") if valores else None
+        com_textos = self._texto_no_modelo("secoes")
+        velhos = {valor[0]: (k, valor, itens) for k, (valor, itens) in enumerate(antigos[1])} if antigos is not None else {}
+        plano, ultimo = [], -1
+        for valor in valores:
+            k, antes, itens = velhos.get(valor[0], (-1, None, None))
+            if k > ultimo and antes == valor and antigos[0] == caneta and itens[0].scene() is cena:
+                ultimo = k
+                del velhos[valor[0]]
+            else:
+                itens = None
+            plano.append((valor, itens))
+        for _k, _valor_antes, itens in velhos.values():
+            self._tirar_itens(itens)
+        fim = getattr(self, "_primeira_cota_mantida", None) if gravados is not None else None
+        if fim is not None and fim.scene() is not cena:
+            fim = None
+        # o item novo vai antes do próximo de mesmo Z que ficou; os capitéis, refeitos agora, antes dos painéis
+        primeiros = self._primeiros_dos_paineis([itens for _valor, itens in plano if itens is not None])
+        for item in self.itens_capitel:
+            if (alvo := primeiros.get(item.zValue()) or fim) is not None:
+                item.stackBefore(alvo)
+        proximos, primeiros = [None] * len(plano), {}
+        for i in range(len(plano) - 1, -1, -1):
+            proximos[i] = primeiros
+            if plano[i][1] is not None:
+                primeiros = {**primeiros, **self._primeiros_dos_paineis([plano[i][1]])}
+        feitos, novos = [], []
+        for (valor, itens), depois_dele in zip(plano, proximos):
+            if itens is None:
+                itens = self._itens_dos_paineis(valor, caneta, fonte, com_textos)
+                novos += itens
+                for item in itens:
+                    cena.addItem(item)
+                    if (alvo := depois_dele.get(item.zValue()) or fim) is not None:
+                        item.stackBefore(alvo)
+            feitos.append((valor, itens))
+        self.itens_paineis: list = [item for _valor_da_laje, itens in feitos for item in itens]
+        if gravados is not None:                            # fora do `resto`, que sai a cada redesenho
+            del gravados[n:]
+        self._paineis_da_cena = (caneta, feitos) if gravados is not None else None
+        return novos
+
+    def _primeiros_dos_paineis(self, grupos) -> dict:
+        """Z → o primeiro item dele em `grupos`, os itens de cada laje (as linhas e depois os textos), na ordem, que estão na cena."""
+        primeiros: dict = {}
+        for itens in grupos:
+            for item in itens[:2]:
+                if item.scene() is self.cena:
+                    primeiros.setdefault(item.zValue(), item)
+            if len(primeiros) == 2:
+                break
+        return primeiros
+
+    def _itens_dos_paineis(self, valor: tuple, caneta: QPen, fonte: QFont, com_textos: bool) -> list:
+        """As linhas dos painéis de uma laje e a posição de cada um, ainda fora da cena."""
+        ident, linhas, rotulos = valor
+        caminho = QPainterPath()
+        for linha in linhas:
+            caminho.addPolygon(QPolygonF([QPointF(*p) for p in linha]))
+        item = QGraphicsPathItem(caminho)
+        item.setPen(caneta)
+        item.setZValue(Z["Viga"] + 0.2)                # PRE.8d: o painel apoiado aparece sobre a viga
+        item.setData(1, "painel")
+        item.setData(2, ident)
+        itens = [item]
+        cor = QColor(self.cores["texto"])
+        for nome, ponto, angulo in rotulos if com_textos else ():
+            texto = TextoCad(nome)
+            texto.setFont(fonte)
+            texto.setBrush(cor)
+            caixa = texto.boundingRect()
+            texto.setTransform(QTransform().rotate(-angulo).translate(-caixa.width() / 2, -caixa.height() / 2))
+            self._anotacao(texto, pl.ALTURA_TEXTO_MM, fonte)
+            texto.setPos(*ponto)
+            texto.setZValue(Z_ROTULO)
+            texto.setData(1, "painel")
+            texto.setData(2, ident)
+            itens.append(texto)
+        return itens
 
     def _faces_da_sapata(self, f: pl.Figura, item) -> list:
         """Pedido do Eng. Rodrigo (21/11/2026), modo de plotagem: as faces da sapata em cinza (duas claras e duas
@@ -2670,13 +2753,35 @@ class DesenhoPlantaMixin:
         fundo = self.fundo_pintado()
         return _misturar(fundo, QColor("#FFFFFF" if fundo.lightnessF() < 0.5 else "#000000"), 0.7)
 
-    def _pintar_do_mapa(self, item, tipo: str, cor: str) -> None:
+    def _pintar_do_mapa(self, item, tipo: str, cor) -> None:
+        """`cor`: "#RRGGBB" ou, no elemento com trechos em lotes diferentes (AS.8c), ((caixa em m, cor) de cada um)."""
+        if not isinstance(cor, str):
+            if len(cor) > 1:
+                item.setBrush(QBrush(self._em_faixas(cor)))
+                return
+            cor = cor[0][1]
+            if not cor:                              # a classe dele está desligada
+                return
         cheio = QColor(cor)
         if tipo in ("Pilar", "Viga"):                # opacos: o pilar esconde as linhas das vigas que chegam nele
             cheio = _misturar(self.fundo_pintado(), cheio, 0.9 if tipo == "Pilar" else 0.65)
         else:
             cheio.setAlpha(100)
         item.setBrush(QBrush(cheio))
+
+    def _em_faixas(self, trechos) -> QLinearGradient:
+        """Cada vão da viga na cor dele, com a troca no meio do apoio."""
+        meios = [QPointF((c[0] + c[3]) / 2, (c[1] + c[4]) / 2) for c, _cor in trechos]
+        saida, d = QLinearGradient(meios[0], meios[-1]), meios[-1] - meios[0]
+        n = QPointF.dotProduct(d, d) or 1.0
+        em = [(QPointF.dotProduct(m - meios[0], d) / n, (abs(d.x()) * (c[3] - c[0]) + abs(d.y()) * (c[4] - c[1])) / 2 / n) for m, (c, _cor) in zip(meios, trechos)]
+        trocas = [min(1.0, max(0.0, (a + b + u - v) / 2)) for (a, b), (u, v) in zip(em, em[1:])]
+        fundo = self.fundo_pintado()
+        for (_c, cor), a, b in zip(trechos, (0.0, *(t + 1e-6 for t in trocas)), (*trocas, 1.0)):
+            cheio = _misturar(fundo, QColor(cor), 0.65) if cor else QColor(Qt.GlobalColor.transparent)
+            saida.setColorAt(min(1.0, a), cheio)
+            saida.setColorAt(b, cheio)
+        return saida
 
     def _assinatura_do_estilo(self) -> tuple:
         """O que, além da seleção, decide o estilo dos itens: os próprios itens (refeitos a cada redesenho), cores,
@@ -2706,6 +2811,7 @@ class DesenhoPlantaMixin:
 
     def _aplicar_escala(self, escala: float) -> None:
         super()._aplicar_escala(escala)
+        self._por_a_cota_direta()
         # IU.F131: com o zoom longe, as lajes em que cubetas vizinhas dividiriam pixel se soltam (e se juntam de volta)
         if cubetas_juntas.na_escala(getattr(self, "cena", None), abs(self._escala)):
             self._cubetas_em_dia()

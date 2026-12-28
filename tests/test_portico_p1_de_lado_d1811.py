@@ -12,12 +12,20 @@ I_ef = 1,4·I·G/E, D-188, conferida nas outras 30 ligações do mesmo piso, raz
 de sempre (1,92·10⁻⁵ medido e calculado).
 
 Caso de teste (o da D-1525 com o pilar retangular): Fundação 0, Piso 1 a 3 m. P1 (0; 0) e P2 (6; 0), 20 × 20; P3 (3;
-0,10), 40 (x) × 14 (y), da fundação ao Piso 1. VA (0; 0)–(6; 0), 30 × 50. O eixo da VA fica 3 cm fora da face do P3 (a
+0,10), 14 × 40 girado 90° (40 em x), da fundação ao Piso 1. VA (0; 0)–(6; 0), 30 × 50. O eixo da VA fica 3 cm fora da face do P3 (a
 meia altura 0,07 < 0,10) e a largura entra 8 cm nele (D-1525). Cálculo à mão da P1 de lado no P3 (um lance, L = 3,00):
     Capo = 0,14 (y, perpendicular à VA), Lapo = 0,40 (x)
     Leqv = mín(1,5 × 0,30; 0,40) = 0,40
-    I = 0,75 × 0,40 × 0,14³/12 × (1/3,00) / 1,0 / 1,1 = 1,8709·10⁻⁵ m⁴
+    I = 0,75 × 0,40 × 0,14³/12 × (1/3,00) / 1,0 / 1,1 = 2,0788·10⁻⁵ m⁴
+
+D-4230 (VI.11j7, 26/12/2026; FOR*MSE.GRE do TQS V25 da OBRA-15): Capo e Lapo são o B e o H da seção como lançada. O P12 é 14 × 40
+(B = 14), e o caso é lançado assim (antes 40 × 14, a mesma planta; o resultado esperado não mudou). Com o P3 lançado 40 × 14 sem
+giro, como o P27 da OBRA-15 (50 × 19, a 7,19·10⁻⁴ m⁴ no TQS contra 1,04·10⁻⁴ pelo lado perpendicular):
+    Capo = 0,40, Lapo = 0,14; Leqv = mín(0,45; 0,14) = 0,14
+    I = 0,75 × 0,14 × 0,40³/12 × (1/3,00) / 1,0 / 1,1 = 1,6970·10⁻⁴ m⁴
 """
+import math
+
 import pytest
 
 from estructo.analitico import portico
@@ -25,6 +33,7 @@ from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
 I_MAO = 0.75 * 0.40 * 0.14 ** 3 / 12 * (1 / 3.00) / 1.0 / 1.1
+I_LANCADO_40_14 = 0.75 * 0.14 * 0.40 ** 3 / 12 * (1 / 3.00) / 1.0 / 1.1
 
 
 def _pilar(ed, nome, x, y, b, h, nasce, morre):
@@ -37,14 +46,15 @@ def _pilar(ed, nome, x, y, b, h, nasce, morre):
     return p
 
 
-def _gerar(modelo: str, modo: float | None):
+def _gerar(modelo: str, modo: float | None, lancado=(0.14, 0.40), giro: float = math.pi / 2, **outros):
     ed = Edificio("D-1811", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Cobertura")])
     ed.modelo_estrutural = modelo
     fund, _piso = ed.pavimentos
     _pilar(ed, "P1", 0.0, 0.0, 0.20, 0.20, fund, fund)
     _pilar(ed, "P2", 6.0, 0.0, 0.20, 0.20, fund, fund)
-    p3 = _pilar(ed, "P3", 3.0, 0.10, 0.40, 0.14, fund, fund)
+    p3 = _pilar(ed, "P3", 3.0, 0.10, *lancado, fund, fund)
+    p3.angulo = giro
     ed.pavimentos[1].vigas.append(el.Viga("VA", b=0.30, h=0.50, pontos=[(0.0, 0.0), (6.0, 0.0)]))
     crit = [Criterio(k, v, "edifício", ed.id) for k, v in (("portico_lepmol", 1.5), ("portico_redmol", 1.0),
                                                            ("portico_fator_modulo", 1.1),
@@ -52,6 +62,7 @@ def _gerar(modelo: str, modo: float | None):
                                                            ("portico_vi_p1_modulo_tangente", 0.0),
                                                            ("portico_p1_fator_inercia", 0.75),
                                                            ("portico_flexibilizar_ligacoes", 1.0))]
+    crit += [Criterio(k, v, "edifício", ed.id) for k, v in outros.items()]
     if modo is not None:
         crit.append(Criterio("portico_p1_eixo_fora", modo, "edifício", ed.id))
     snap = portico.gerar(Projeto(edificios=[ed], criterios=crit), ed)
@@ -73,6 +84,13 @@ def test_p1_de_lado_com_o_lado_perpendicular_como_capo():
         assert m is not None and m.comprimento == pytest.approx(0.10)
         assert m.inercia == pytest.approx(I_MAO, rel=1e-9)
     assert any(d.codigo == "K2-P1-DE-LADO" and "D-1811" in d.mensagem for d in snap.diagnosticos)
+
+
+def test_a_secao_lancada_ao_contrario_da_a_ligacao_do_outro_lado_d4230():
+    snap, p3 = _gerar("IV", 1.0, lancado=(0.40, 0.14), giro=0.0)
+    assert [m.inercia for m in _molas_no_p3(snap, p3)] == pytest.approx([I_LANCADO_40_14] * 2, rel=1e-9)
+    snap, p3 = _gerar("IV", 1.0, lancado=(0.40, 0.14), giro=0.0, portico_p1_de_lado_secao_lancada=0.0)      # como antes
+    assert [m.inercia for m in _molas_no_p3(snap, p3)] == pytest.approx([I_MAO] * 2, rel=1e-9)
 
 
 def test_padrao_pelo_modelo_vi_com_p1_iv_rigida():

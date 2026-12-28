@@ -162,6 +162,8 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: {rotulo} deve ser positivo (ou o do edifício)."))
     if getattr(sapata, "tensao_admissivel", None) is not None and not _positivo(sapata.tensao_admissivel):
         p.append(Problema(ERRO, f"{base}.tensao_admissivel", f"{nome}: tensão admissível deve ser positiva (ou vazia)."))
+    if sapata.lado_divisa not in ("", *LADOS_DIVISA):
+        p.append(Problema(ERRO, f"{base}.lado_divisa", f"{nome}: lado da divisa desconhecido ({sapata.lado_divisa})."))
     df = getattr(sapata, "profundidade", None)
     if df is not None and not (_finito(df) and _positivo(sapata.altura) and df >= sapata.altura - 1e-9):
         p.append(Problema(ERRO, f"{base}.profundidade", f"{nome}: a cota de apoio Df deve ser no mínimo a altura (h1)."))
@@ -241,10 +243,15 @@ def validar_viga_alavanca(va, base: str, edificio=None, pavimento=None) -> list:
 
 # --- P.6i2: lançamento -------------------------------------------------------------------------------------------
 LADOS_DIVISA = ("Esquerda", "Direita", "Abaixo", "Acima")   # lado da divisa no sistema local (x local = eixo do pilar)
+PARA_FORA = {"Esquerda": (-1.0, 0.0), "Direita": (1.0, 0.0), "Abaixo": (0.0, -1.0), "Acima": (0.0, 1.0)}
+# MET.20s (D-3557, hipóteses), m: da placa de base à divisa, e da face do pilar à divisa sem placa de base lançada
+DA_PLACA_A_DIVISA = 0.05
+AFASTAMENTO_SEM_PLACA = 0.20
 
 
 def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes=None,
-                   lado_divisa: str = LADOS_DIVISA[0], com_divisa: bool | None = None) -> list[tuple[float, float]]:
+                   lado_divisa: str = LADOS_DIVISA[0], com_divisa: bool | None = None,
+                   afastamento: float = 0.0) -> list[tuple[float, float]]:
     """P.6i2: retângulo da base (local, anti-horário) em volta da envoltória das seções dos pilares (u0..u1, v0..v1).
     - `aba` (m): a base passa a aba da envoltória em todos os lados; na de divisa, menos no lado da divisa, em que a
       face da sapata fica na face do pilar;
@@ -252,6 +259,7 @@ def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes
       face do pilar do lado da divisa e centrado na outra direção.
     `com_divisa` None = só a de divisa encosta na divisa; True também na associada de divisa (sapatas especiais,
     fatia 1, 27/11/2026: pilar na divisa e pilar interno na mesma base, sem viga alavanca).
+    `afastamento` (m): da face do pilar à divisa, sob pilar metálico (MET.20s).
     ValueError se a base não cobrir os pilares ou se faltar medida."""
     us = [q[0] for s in secoes_locais for q in s]
     vs = [q[1] for s in secoes_locais for q in s]
@@ -261,21 +269,26 @@ def contorno_local(tipo: str, secoes_locais, aba: float | None = None, dimensoes
     divisa = (tipo == "Divisa") if com_divisa is None else bool(com_divisa)
     if divisa and lado_divisa not in LADOS_DIVISA:
         raise ValueError(f"lado da divisa desconhecido ({lado_divisa})")
+    af = float(afastamento) if divisa else 0.0
+    if not (_finito(af) and af >= 0):
+        raise ValueError("o afastamento da divisa deve ser um número não negativo")
     if dimensoes is not None:
         b, l = (float(x) for x in dimensoes)
         if not (_positivo(b) and _positivo(l)):
             raise ValueError("as dimensões da sapata devem ser positivas")
         if b < u1 - u0 - 1e-9 or l < v1 - v0 - 1e-9:
             raise ValueError("a sapata não cobre o pilar (dimensões menores que a seção)")
+        if af and (b < u1 - u0 + af - 1e-9 if lado_divisa in ("Esquerda", "Direita") else l < v1 - v0 + af - 1e-9):
+            raise ValueError("a sapata não cobre o pilar afastado da divisa")
         uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
         a, c = (uc - b / 2, uc + b / 2), (vc - l / 2, vc + l / 2)
         if divisa:
-            a = {"Esquerda": (u0, u0 + b), "Direita": (u1 - b, u1)}.get(lado_divisa, a)
-            c = {"Abaixo": (v0, v0 + l), "Acima": (v1 - l, v1)}.get(lado_divisa, c)
+            a = {"Esquerda": (u0 - af, u0 - af + b), "Direita": (u1 + af - b, u1 + af)}.get(lado_divisa, a)
+            c = {"Abaixo": (v0 - af, v0 - af + l), "Acima": (v1 + af - l, v1 + af)}.get(lado_divisa, c)
     else:
         if aba is None or not (_finito(aba) and aba >= 0):
             raise ValueError("a aba da sapata deve ser um número não negativo")
-        e = {lado: (0.0 if divisa and lado == lado_divisa else float(aba)) for lado in LADOS_DIVISA}
+        e = {lado: (af if divisa and lado == lado_divisa else float(aba)) for lado in LADOS_DIVISA}
         a, c = (u0 - e["Esquerda"], u1 + e["Direita"]), (v0 - e["Abaixo"], v1 + e["Acima"])
     if a[1] - a[0] <= 1e-9 or c[1] - c[0] <= 1e-9:
         raise ValueError("a sapata ficaria sem área (aba zero sobre pilar sem largura)")
@@ -288,13 +301,14 @@ def _de_5_em_5(m: float) -> float:
 
 
 def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dimensoes=None,
-                           lado_divisa: str | None = None) -> list[tuple[float, float]]:
+                           lado_divisa: str | None = None, afastamento: float = 0.0) -> list[tuple[float, float]]:
     """Sapatas especiais, fatia 1 (27/11/2026): base retangular (local, anti-horário) com o centroide na resultante das
     cargas verticais dos pilares, para a pressão no solo ficar uniforme (Bowles, Foundation Analysis and Design, 5ª ed.,
     1996, §9-3, sapata associada retangular). `cargas`: N (kN, > 0 compressão) de cada seção, na mesma ordem.
     - direção da divisa (`lado_divisa`): a base começa na face do pilar mais próxima da divisa e vai até o simétrico
       dela em relação à resultante (comprimento = 2 × distância da divisa à resultante); essa medida sai do cálculo, a
       de `dimensoes` nessa direção é ignorada. Se a base não cobrir os pilares, recusa: caso de viga alavanca;
+      `afastamento` (m): da face do pilar à divisa, sob pilar metálico (MET.20x); a base começa na divisa;
     - direção sem divisa: base simétrica em relação à resultante, com a `aba` do pilar mais afastado dela, ou com a
       medida de `dimensoes` (B em u, L em v), que precisa cobrir os pilares; com `aba` também dada, a medida que não
       cobre cresce até a aba do pilar mais afastado (fatia 2, associada na resultante sem divisa).
@@ -321,7 +335,7 @@ def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dime
         vals = [q[eixo] for s in secoes for q in s]
         lo, hi, r = min(vals), max(vals), resultante[eixo]
         if lado_divisa in (menor, maior):
-            face = lo if lado_divisa == menor else hi
+            face = lo - afastamento if lado_divisa == menor else hi + afastamento
             comprimento = _de_5_em_5(2 * abs(r - face))
             a, b = (face, face + comprimento) if lado_divisa == menor else (face - comprimento, face)
             if a > lo + 1e-9 or b < hi - 1e-9:
@@ -348,12 +362,14 @@ def contorno_na_resultante(secoes_locais, cargas, aba: float | None = None, dime
 
 def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Isolada", aba: float | None = 0.40,
                        dimensoes=None, lado_divisa: str = LADOS_DIVISA[0], altura: float = 0.60,
-                       altura_borda: float = 0.25, nome: str = "S1", com_divisa: bool | None = None, cargas=None):
+                       altura_borda: float = 0.25, nome: str = "S1", com_divisa: bool | None = None, cargas=None,
+                       afastamento: float | None = 0.0):
     """P.6i2: sapata sob o pilar (isolada, de divisa) ou os pilares (associada) que nascem na planta. Origem no centro
     das seções e eixo x pelo pilar (um) ou pela direção entre os dois centros mais afastados (vários), como o bloco
     (`modelo.blocos.centro_dos_pilares`, `angulo_dos_pilares`); base por `contorno_local`. ValueError com o motivo.
     `com_divisa`: ver `contorno_local` (associada de divisa). `cargas` (N por pilar, na ordem de `ids_pilares`): base
-    centrada na resultante (`contorno_na_resultante`), com a divisa em `lado_divisa` se `com_divisa`."""
+    centrada na resultante (`contorno_na_resultante`), com a divisa em `lado_divisa` se `com_divisa`. `afastamento`:
+    ver `afastamento_da_divisa`."""
     from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
     from estructo.modelo.elementos import TIPOS_SAPATA, Sapata
     if tipo not in TIPOS_SAPATA:
@@ -381,10 +397,12 @@ def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Is
                     altura=float(altura), altura_borda=float(altura_borda), pilares=[p.id for p in pilares])
     locais = [[para_local(sapata, q) for q in s] for s in secoes]
     divisa = (tipo == "Divisa") if com_divisa is None else bool(com_divisa)
+    af = afastamento_da_divisa(edificio, pavimento_id, sapata, divisa, lado_divisa, afastamento)
     if cargas is not None:
-        base = contorno_na_resultante(locais, cargas, aba, dimensoes, lado_divisa if divisa else None)
+        base = contorno_na_resultante(locais, cargas, aba, dimensoes, lado_divisa if divisa else None, af)
     else:
-        base = contorno_local(tipo, locais, aba, dimensoes, lado_divisa, com_divisa)
+        base = contorno_local(tipo, locais, aba, dimensoes, lado_divisa, com_divisa, af)
+    sapata.lado_divisa = lado_divisa if af else ""
     sapata.contorno = [(float(u), float(v)) for u, v in base]
     return sapata
 
@@ -577,6 +595,22 @@ def eixo_da_viga_alavanca(edificio, pav, va):
     return a, b
 
 
+def sapata_do(pav, ident: str):
+    return next((s for s in getattr(pav, "sapatas", None) or () if s.id == ident), None)
+
+
+def fundacao_do_equilibrio(pav, va):
+    """A sapata do equilíbrio da viga alavanca ou, com o equilíbrio lançado num pilar, a fundação dele. None se não houver."""
+    return sapata_do(pav, va.equilibrio) or fundacao_do_pilar(pav, va.equilibrio)
+
+
+def viga_por_cima(pav, f):
+    """MET.20p (D-3556): a viga alavanca mais alta que a fundação `f`, em cima da qual o pilar dela assenta; o fundo da viga fica na base das sapatas."""
+    vigas = [v for v in getattr(pav, "vigas_alavanca", None) or () if float(v.h) > float(getattr(f, "altura", 0.0)) + 1e-6
+             and any(x is not None and x.id == f.id for x in (sapata_do(pav, v.sapata_divisa), fundacao_do_equilibrio(pav, v)))]
+    return max(vigas, key=lambda v: float(v.h), default=None)
+
+
 def viga_alavanca_entre(edificio, pav, divisa_id: str, equilibrio_id: str, b: float = 0.25, h: float = 0.60,
                         nome: str = "VA1"):
     """P.6i2: viga alavanca da sapata de divisa ao equilíbrio (outra sapata da planta ou pilar que nasce nela).
@@ -619,6 +653,54 @@ def secoes_no_sistema_da_sapata(edificio, pavimento_id: str, sapata):
     return pilares, [[para_local(sapata, q) for q in secao_do_pilar(edificio, p, pavimento_id)] for p in pilares]
 
 
+def _alem(secao, lado: str) -> float:
+    """m, da origem ao ponto da seção (local) mais perto da divisa em `lado`."""
+    x, y = PARA_FORA[lado]
+    return max(x * u + y * v for u, v in secao)
+
+
+def _na_divisa(edificio, pavimento_id: str, sapata, lado: str) -> list:
+    """Os pilares da sapata com a face mais perto da divisa em `lado` (até 5 cm uma da outra): são os que decidem onde ela fica."""
+    if lado not in PARA_FORA:
+        raise ValueError(f"lado da divisa desconhecido ({lado})")
+    pilares, locais = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    alem = [_alem(s, lado) for s in locais]
+    return [p for p, a in zip(pilares, alem) if a >= max(alem) - DA_PLACA_A_DIVISA - 1e-6]
+
+
+def sob_pilar_metalico(edificio, pavimento_id: str, sapata, lado: str | None = None) -> bool:
+    """`lado`: a divisa desse lado fica junto só de pilar metálico, e a sapata pode se afastar dele (MET.20s, MET.20x). None: há algum
+    pilar metálico na sapata."""
+    from estructo.modelo.conjuntos_metalicos import perfis_do_pilar
+    if not sapata.pilares:
+        return False
+    if lado is not None:
+        return all(perfis_do_pilar(edificio, p, pavimento_id) for p in _na_divisa(edificio, pavimento_id, sapata, lado))
+    return any(perfis_do_pilar(edificio, p, pavimento_id) for p in pilares_da_fundacao(edificio) if p.id in sapata.pilares)
+
+
+def afastamento_da_divisa(edificio, pavimento_id: str, sapata, divisa: bool, lado: str, pedido: float | None) -> float:
+    """MET.20s (D-3557) e MET.20x (D-3758): m, da face do pilar à divisa. `pedido` None: o que as placas de base lançadas passam da face para
+    esse lado, mais `DA_PLACA_A_DIVISA`, de 5 em 5 cm para cima (sem placa no pilar da divisa, pelo menos `AFASTAMENTO_SEM_PLACA`). `divisa`: a
+    sapata encosta na divisa (a de divisa e a associada com o pilar na divisa). Sem ela ou com pilar de concreto junto da divisa é zero, e
+    pedir outro valor é recusado."""
+    from estructo.modelo import placas_de_base
+    if not divisa or not sob_pilar_metalico(edificio, pavimento_id, sapata, lado):
+        if pedido:
+            raise ValueError("a sapata só se afasta da divisa sob pilar metálico" if divisa else "o afastamento da divisa é só da sapata na divisa")
+        return 0.0
+    if pedido is not None:
+        return float(pedido)
+    pilares, secoes = secoes_no_sistema_da_sapata(edificio, pavimento_id, sapata)
+    placas = {p.id: placas_de_base.do_pilar(edificio, p) for p in pilares}
+    face = max(_alem(s, lado) for s in secoes)
+    minimo = 0.0 if all(placas[p.id] for p in _na_divisa(edificio, pavimento_id, sapata, lado)) else AFASTAMENTO_SEM_PLACA
+    alem = max((_alem([para_local(sapata, c) for c in q.contorno], lado) for qs in placas.values() for q in qs), default=None)
+    if alem is None:
+        return minimo
+    return round(max(minimo, _de_5_em_5(max(alem - face, 0.0) + DA_PLACA_A_DIVISA)), 9)
+
+
 def parametros_da_sapata(edificio, pavimento_id: str, sapata) -> dict:
     """P.6i3b: as escolhas da janela de lançamento que reproduzem a sapata (para os dois cliques e o inspector),
     lidas no sistema local dela: abas = distância da envoltória das seções dos pilares à borda em cada lado; abas iguais
@@ -631,16 +713,20 @@ def parametros_da_sapata(edificio, pavimento_id: str, sapata) -> dict:
     lado = LADOS_DIVISA[0]
     rentes = [k for k in LADOS_DIVISA if abs(abas[k]) < 1e-6]
     # associada de divisa (sapatas especiais, fatia 1): um lado só rente à face dos pilares
-    divisa = sapata.tipo == "Divisa" or (sapata.tipo == "Associada" and len(rentes) == 1)
+    guardado = sapata.lado_divisa if sapata.tipo in ("Divisa", "Associada") and sapata.lado_divisa in abas else ""
+    divisa = sapata.tipo == "Divisa" or (sapata.tipo == "Associada" and (len(rentes) == 1 or bool(guardado)))
     if divisa:
         lado = rentes[0] if rentes else LADOS_DIVISA[0]
+    afastada = bool(guardado) and abas[guardado] >= 1e-6 and sob_pilar_metalico(edificio, pavimento_id, sapata, guardado)      # MET.20s
+    lado = guardado or lado                                                         # também se o pilar virou concreto depois
     outras = [v for k, v in abas.items() if not (divisa and k == lado)]
     por_aba = all(abs(v - outras[0]) < 1e-6 for v in outras) and outras[0] >= -1e-9
-    if divisa and abs(abas[lado]) >= 1e-6:
+    if divisa and not afastada and abs(abas[lado]) >= 1e-6:
         por_aba = False
     return {"tipo": sapata.tipo, "modo": "aba" if por_aba else "dimensoes", "divisa": divisa,
             "aba": round(max(outras[0], 0.0), 9) if por_aba else 0.40,
             "b": round(a1 - a0, 9), "l": round(c1 - c0, 9), "lado_divisa": lado,
+            "afastamento": round(abas[lado], 9) if afastada else 0.0 if divisa else None,
             "altura": float(sapata.altura), "altura_borda": float(sapata.altura_borda), "folga": float(sapata.folga)}
 
 
@@ -665,11 +751,15 @@ def campos_redimensionados(edificio, pavimento_id: str, sapata, valores: dict) -
         raise ValueError("a folga deve ser um número não negativo")
     por_aba = valores.get("modo", "aba") == "aba"
     com_divisa = True if tipo == "Divisa" else (tipo == "Associada" and bool(valores.get("divisa", False)))
+    lado = valores.get("lado_divisa", LADOS_DIVISA[0])
+    af = afastamento_da_divisa(edificio, pavimento_id, sapata, com_divisa, lado, valores.get("afastamento", 0.0))
     contorno = contorno_local(tipo, locais, valores.get("aba") if por_aba else None,
-                              None if por_aba else (valores["b"], valores["l"]),
-                              valores.get("lado_divisa", LADOS_DIVISA[0]), com_divisa)
-    return {"tipo": tipo, "contorno": [(float(u), float(v)) for u, v in contorno], "altura": h1, "altura_borda": h0,
-            "folga": folga}
+                              None if por_aba else (valores["b"], valores["l"]), lado, com_divisa, af)
+    campos = {"tipo": tipo, "contorno": [(float(u), float(v)) for u, v in contorno], "altura": h1, "altura_borda": h0,
+              "folga": folga}
+    if (novo := lado if af else "") != sapata.lado_divisa:
+        campos["lado_divisa"] = novo
+    return campos
 
 
 def campos_na_resultante(edificio, pavimento_id: str, sapata, cargas: dict) -> dict:
@@ -690,8 +780,11 @@ def campos_na_resultante(edificio, pavimento_id: str, sapata, cargas: dict) -> d
     s0, s1, t0, t1 = _caixa([q for sec in locais for q in sec])
     aba = max(min(s0 - a0, a1 - s1, t0 - c0, c1 - t1), 0.0)
     contorno = contorno_na_resultante(locais, [cargas[p.id] for p in pilares], aba=aba, dimensoes=(par["b"], par["l"]),
-                                      lado_divisa=par["lado_divisa"] if par["divisa"] else None)
-    return {"contorno": [(float(u), float(v)) for u, v in contorno]}
+                                      lado_divisa=par["lado_divisa"] if par["divisa"] else None, afastamento=par["afastamento"] or 0.0)
+    campos = {"contorno": [(float(u), float(v)) for u, v in contorno]}
+    if sapata.lado_divisa and not par["afastamento"]:                               # o pilar virou concreto: a base voltou à face dele
+        campos["lado_divisa"] = ""
+    return campos
 
 
 # --- P.6i3a: forma em 3D e em planta --------------------------------------------------------------------------------
@@ -741,6 +834,15 @@ def plataforma(edificio, pavimento_id: str, sapata):
         return None
     g = float(sapata.folga)
     return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
+
+
+def topo_na_planta(edificio, pavimento_id: str, sapata) -> list[tuple[float, float]]:
+    """D-4237: contorno em planta do topo plano da sapata: a base inteira na sapata reta, a plataforma na chanfrada."""
+    topo = plataforma(edificio, pavimento_id, sapata)
+    if topo is None:
+        return contorno_na_planta(sapata)
+    u0, u1, v0, v1 = topo
+    return [para_planta(sapata, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
 
 
 def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> list[str]:

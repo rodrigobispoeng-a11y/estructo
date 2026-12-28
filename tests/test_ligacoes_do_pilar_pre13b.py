@@ -181,17 +181,17 @@ def com_bainhas():
 
 
 def test_bainhas_no_lugar_das_barras_da_capa(com_bainhas):
-    """P2 de 40 × 40, capa de 30 cm no meio, 4 ø16 com o centro a 3,93 cm da face dela: 5 + 3,93 = 8,93 cm da face do pilar, e as outras a
-    5 + 11,31. Peça de 60 cm no cálice: o nível 4,00 fica a 4,60 da base e as barras 3,93 cm abaixo."""
+    """P2 de 40 × 40, capa de 30 cm no meio, 4 ø16 por dentro da suspensão ø10, que sobe até a capa: o centro a 2,5 + 1,0 + 0,8 = 4,3 cm da face
+    dela, 9,3 cm da do pilar, e as outras a cada 21,4/3 = 7,13. Peça de 60 cm no cálice: o nível 4,00 fica a 4,60 da base e as barras 4,3 cm abaixo."""
     p, e, grelhas, docs, _a = com_bainhas
     de = {q.nome: lp.bainhas_dos_pilares(p, e, grelhas)[q.id] for q in e.pilares}
     peca = {x.nome: x for x in lp.nas_pecas(pc.pecas(e, p.criterios), {q.id: de[q.nome] for q in e.pilares})}["P2"]
     assert [(eixo, d) for _s, eixo, _x, d in peca.bainhas] == [("u", 0.038)] * 4
-    assert [x for _s, _e, x, _d in peca.bainhas] == pytest.approx([0.0893, 0.1631, 0.2369, 0.3107], abs=2e-4)
-    assert {round(s, 4) for s, *_r in peca.bainhas} == {4.5607}
+    assert [x for _s, _e, x, _d in peca.bainhas] == pytest.approx([0.0930, 0.1643, 0.2357, 0.3070], abs=2e-4)
+    assert {round(s, 4) for s, *_r in peca.bainhas} == {4.557}
     assert len(de["P1"]) == len(de["P3"]) == 4
     doc = next(d for d in docs if d.nome == "P2")
-    assert "4x BAINHA ø38" in _textos(doc) and "456,1" in _textos(doc)
+    assert "4x BAINHA ø38" in _textos(doc) and "455,7" in _textos(doc)
     assert not any("bainha" in t for d in docs if d.aplicacao["tipo"] == "viga_peca" for t in _textos(d))
 
 
@@ -217,8 +217,10 @@ def test_ancoragem_reta_que_nao_cabe_avisa(com_bainhas):
 
 
 def test_pilar_que_termina_no_nivel_da_laje_avisa_e_nao_tem_bainha():
-    """As barras ficam 3,8 cm abaixo do topo: não cabe a bainha de 3,8 com 2,5 cm de concreto em cima."""
+    """O pilar acaba 1 cm abaixo do nível, e as barras 3,3 cm abaixo do topo dele: não cabe a bainha de 3,8 com o concreto em cima."""
     p, e = _engastada()
+    for q in e.pilares:
+        q.desnivel_topo = 0.01
     grelhas = {}
     docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
     assert lp.bainhas_dos_pilares(p, e, grelhas) == {}
@@ -241,7 +243,7 @@ def test_pilar_girado_leva_a_bainha_no_outro_eixo(com_bainhas):
     grelhas = {}
     lp.do_modelo(p, e, grelhas)
     dele = lp.bainhas_dos_pilares(p, e, grelhas)[pilar.id]
-    assert {b.eixo for b in dele} == {"v"} and [b.posicao for b in dele] == pytest.approx([0.0893, 0.1631, 0.2369, 0.3107], abs=2e-4)
+    assert {b.eixo for b in dele} == {"v"} and [b.posicao for b in dele] == pytest.approx([0.0930, 0.1643, 0.2357, 0.3070], abs=2e-4)
 
 
 def _duas_vigas(e, q=30.0):
@@ -257,6 +259,9 @@ def test_duas_vigas_no_mesmo_pilar_dividem_a_bainha():
     """As duas barras não cabem no furo de uma: ø do furo ≥ φ1 + φ2 + 1 cm, com aviso."""
     p, e = _dois_andares()
     _duas_vigas(e, 75.0)
+    # o caso foi montado com 0,4 nas vigas e 0,8 nos pilares (antes da PRE.7), que dão 2 ø25 na capa
+    antes = {"pre_moldados_inercia_vigas": 0.4, "pre_moldados_inercia_pilares_ate_1": 0.8}
+    p.criterios = [c for c in p.criterios if c.chave not in antes] + [Criterio(k, v, "edifício", e.id) for k, v in antes.items()]
     grelhas = {}
     _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
     dele = lp.bainhas_dos_pilares(p, e, grelhas)[e.pilares[1].id]

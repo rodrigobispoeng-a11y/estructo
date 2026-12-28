@@ -37,7 +37,7 @@ from estructo.aco import barra_carregada as bc
 from estructo.aco import dobrados as do
 from estructo.aco import parafusos_transpasse as pt
 from estructo.aco import perfis_dobrados as pd
-from estructo.aco.materiais import ACOS
+from estructo.aco.materiais import acos
 from estructo.aco.secoes import SecaoAco
 from estructo.modelo import perfis_metalicos as pf
 from estructo_ui import tema
@@ -185,13 +185,13 @@ class CalculadoraPerfilMetalico(QWidget):
     def _montar_entrada(self, d: bc.DadosBarra) -> QWidget:
         self.nome = QLineEdit(d.nome)
         self.familia = QComboBox()
-        self.familia.addItems((*bc.FAMILIAS, bc.SOB_MEDIDA))
+        self.familia.addItems((*bc.familias(), bc.SOB_MEDIDA))
         self.perfil = QComboBox()
         self.perfil.setMaxVisibleItems(18)
         self.campo_perfil = self._campo_do_perfil()
         self._listar_perfis(d.perfil)
         self.aco = QComboBox()
-        for a in ACOS:
+        for a in acos():
             self.aco.addItem(f"{a.nome} (fy {a.fy:g})", a.nome)
         self.aco.setCurrentIndex(self.aco.findData(d.aco))
         self.busca = CampoSegmentado((("A família", False), ("I e H", True)), False)
@@ -317,7 +317,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.parafuso_diametro.setCurrentIndex(self.parafuso_diametro.findData(0.0127))
         self.parafuso_diametro.setToolTip("Parafusos na alma, nas pontas do transpasse e nos suportes")
         self.parafuso_classe = QComboBox()
-        self.parafuso_classe.addItems(pt.CLASSES)
+        self.parafuso_classe.addItems(pt.classes())
         self.parafusos_ponta, self.parafusos_suporte = QSpinBox(), QSpinBox()
         for w, quantos, dica in ((self.parafusos_ponta, d.parafusos_ponta, "Em cada ponta do transpasse, numa linha vertical"),
                                  (self.parafusos_suporte, d.parafusos_suporte, "Entre a terça e a chapa do suporte, numa linha vertical. Com a mesa apoiada, "
@@ -555,7 +555,7 @@ class CalculadoraPerfilMetalico(QWidget):
         self.sob_medida.setVisible(sob_medida)
         self.perfil.blockSignals(True)
         self.perfil.clear()
-        self.perfil.addItems([p.nome for p in bc.perfis_da_familia(self.familia.currentText())])
+        self.perfil.addItems([p.nome for p in bc.perfis_da_familia(self.familia.currentText(), escolhido)])
         self.perfil.setCurrentIndex(max(self.perfil.findText(escolhido), 0))
         self.perfil.blockSignals(False)
 

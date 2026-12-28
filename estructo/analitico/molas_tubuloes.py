@@ -94,10 +94,11 @@ def recalque_do_peso(t: tb.Tubulao, fuste: profundas.Fuste) -> np.ndarray:
     return acima[-1] / fuste.nos[-1].kz + np.append(np.cumsum(encurta[::-1])[::-1], 0.0)
 
 
-def aplicar(gerador, modelo: int, pilares: dict, por_pilar: dict) -> None:
-    """Troca a base dos critérios pela rigidez acoplada do tubulão nos vínculos do pórtico. `por_pilar`: {pilar: índices dos vínculos}."""
+def aplicar(gerador, modelo: int, pilares: dict, por_pilar: dict, metalicos: dict | None = None) -> None:
+    """Troca a base dos critérios pela rigidez acoplada do tubulão nos vínculos do pórtico. `por_pilar`: {pilar: índices dos vínculos};
+    `metalicos`: o de `molas_blocos.aplicar`."""
     for pav in gerador.ed.pavimentos:
-        for t in sorted(getattr(pav, "tubuloes", ()) or (), key=lambda x: (x.nome, x.id)):
+        for t in mbl.da_vez(gerador, getattr(pav, "tubuloes", ()), metalicos):
             membros = [pilares[i] for i in t.pilares if i in pilares]
             if not membros:
                 continue

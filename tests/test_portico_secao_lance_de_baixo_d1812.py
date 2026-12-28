@@ -57,7 +57,9 @@ def _gerar(regra: float | None):
                                                            # OBRA-9 no V22: Eci no pórtico e no superelemento (D-2597)
                                                            ("portico_vi_p1_modulo_tangente", 0.0),
                                                            ("portico_p1_fator_inercia", 0.75),
-                                                           ("portico_flexibilizar_ligacoes", 1.0))]
+                                                           ("portico_flexibilizar_ligacoes", 1.0),
+                                                           # os lados da D-1811, com que este oráculo foi escrito (D-4230)
+                                                           ("portico_p1_de_lado_secao_lancada", 0.0))]
     if regra is not None:
         crit.append(Criterio("portico_secao_do_lance_de_baixo", regra, "edifício", ed.id))
     return portico.gerar(Projeto(edificios=[ed], criterios=crit), ed), p3

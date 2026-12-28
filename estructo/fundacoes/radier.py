@@ -20,6 +20,9 @@ Modelo VI ou na grelha da planta no Modelo IV. Este módulo lê o resultado e ve
 Radier estaqueado (SE.5, `radier_estacas`): com estacas na laje, as molas delas somam às do solo; saem a carga de cada uma contra a
 admissível, a parcela da carga que vai às estacas e a punção de cada estaca, de baixo para cima (D-2819).
 
+A carga concentrada do piso de steel deck (AS.9i5, D-4222) entra em tudo: na flexão e na cortante, com todas as posições dela; no solo, nas estacas e na punção,
+com as dos extremos.
+
 As barras de verdade (dobras, emendas, posições) saem em `radier_armacao`; a prancha, em `aplicacoes.radier_desenho`.
 """
 from __future__ import annotations
@@ -28,6 +31,8 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
+
+import numpy as np
 
 from estructo.fundacoes import kv_nspt
 from estructo.fundacoes import radier_estacas as res
@@ -41,6 +46,7 @@ INFERIOR, SUPERIOR = "inferior", "superior"
 FACES = (INFERIOR, SUPERIOR)
 ESPACO_LIVRE = 0.05                               # m, entre a barra da malha e a do reforço intercalado
 DENSIDADE_ACO = 7850.0                            # kg/m³
+RECALQUE_DESPREZIVEL, ESFORCO_DESPREZIVEL = 1e-6, 0.05      # m; kN ou kN·m: a posição da carga concentrada que não passa disso num ponto não se repete por ele
 
 
 @dataclass(frozen=True)
@@ -281,9 +287,10 @@ def _fora_dos_pilares(p, q, poligonos) -> tuple[float, float] | None:
     return (u0, u1) if u1 - u0 > 1e-6 else None
 
 
-def ler_esforcos(proc, laje, poligonos):
+def ler_esforcos(proc, laje, poligonos, movel=None):
     """(trechos com o momento das duas faces, [(x, y, v)] da cortante nos nós), envoltória de ELU. A cortante é a
-    resultante das duas direções, com o máximo de cada uma (a favor da segurança)."""
+    resultante das duas direções, com o máximo de cada uma (a favor da segurança). `movel`: a `carga_concentrada_piso.Movel` dos casos que `proc` traz; cada
+    combinação vale sem a força e com ela em cada posição."""
     from estructo.analitico import combinacoes as cm
     from estructo.lajes.esforcos import _direcao, larguras_das_secoes
     from estructo.lajes.wood_armer import TorcaoDaGrelha
@@ -294,6 +301,7 @@ def ler_esforcos(proc, laje, poligonos):
     freq = [c for c in proc.combinacoes if c.finalidade == cb.FREQUENTE]
     torcao, bases = TorcaoDaGrelha(proc), larguras_das_secoes(snap)
     casos = sorted({caso for c in (*combs, *freq) for caso, _f in c.parcelas})
+    sozinhas = [cm.CombinacaoAnalise(k, cb.ELU, ((k, 1.0),)) for k in movel.nomes] if movel else []
     trechos, cortantes = [], defaultdict(lambda: {"x": 0.0, "y": 0.0})
     for b in _barras_da_laje(snap, laje.id):
         ests = cm.estacoes(snap, b.id)
@@ -306,15 +314,26 @@ def ler_esforcos(proc, laje, poligonos):
         por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
         m, v = {f: 0.0 for f in FACES}, [0.0, 0.0]
         m_freq = {f: 0.0 for f in FACES} if freq else {}
+        # [momento, torção e cortante; sem a força e com ela em cada posição; ponta]
+        da_forca = np.zeros((3, 1 + len(sozinhas), 2))
+        for n, k in enumerate(sozinhas, 1):
+            es = cm.esforcos_nas_estacoes(snap, proc.resultados[k.nome], b.id, ests)
+            da_forca[:, n] = [-e[4] for e in es], torcao.com_sinal(b.id, k), [e[2] for e in es]
         for c in (*combs, *freq):
             alvo = m if c.finalidade == cb.ELU else m_freq
             my = [-sum(f * float(por_caso[caso][k][4]) for caso, f in c.parcelas) for k in (0, 1)]
-            mt = torcao.nas_estacoes(b.id, c, ests)
+            f_movel = movel.fatores.get(c.nome, 0.0) if movel else 0.0
+            if f_movel:
+                my, mt = (np.array(q) + f_movel * d for q, d in zip((my, torcao.com_sinal(b.id, c)), da_forca))
+                my, mt = my.T, np.abs(mt).T
+            else:
+                mt = torcao.nas_estacoes(b.id, c, ests)
             for u in fora:                         # na face do pilar, linear entre os nós: a favor da segurança no pico
                 mu, tu = my[0] + u * (my[1] - my[0]), mt[0] + u * (mt[1] - mt[0])
-                alvo[INFERIOR], alvo[SUPERIOR] = max(alvo[INFERIOR], (tu + mu) / base), max(alvo[SUPERIOR], (tu - mu) / base)
+                alvo[INFERIOR], alvo[SUPERIOR] = max(alvo[INFERIOR], float(np.max(tu + mu)) / base), max(alvo[SUPERIOR], float(np.max(tu - mu)) / base)
             for k in (0, 1) if alvo is m else ():
-                v[k] = max(v[k], abs(sum(f * float(por_caso[caso][k][2]) for caso, f in c.parcelas)) / base)
+                vz = sum(f * float(por_caso[caso][k][2]) for caso, f in c.parcelas)
+                v[k] = max(v[k], float(np.max(np.abs(vz + f_movel * da_forca[2, :, k]))) / base)
         d = _direcao(b)
         s = [(z[0] if d == "x" else z[1]) for z in (p, q)]
         s0, s1 = (s[0] + u * (s[1] - s[0]) for u in fora)
@@ -689,19 +708,35 @@ def cobrimento(edificio) -> float:
     return max(cobrimento_da_laje(edificio), float(solo) / 1000.0)
 
 
+def _posicoes_que_pedem(proc, laje, movel, estacas) -> list[str]:
+    """Os casos da carga concentrada que dão o maior ou o menor recalque de algum nó da laje ou esforço na cabeça de alguma estaca."""
+    snap, casos = proc.snapshot, list(movel.nomes)
+    nos = [v.no for v in snap.vinculos if any(o.elemento_id == laje.id for o in v.origem)]
+    no_da = {i: v.no for v in snap.vinculos for i in res.ids_no_vinculo(v, laje.id)}
+    xyz = {n.id: (n.x, n.y, n.z) for n in snap.nos}
+    linhas = []
+    for k in casos:
+        u = proc.resultados[k].deslocamentos
+        linhas.append([*(float(u[n][2]) / RECALQUE_DESPREZIVEL for n in nos),
+                       *(float(x) / ESFORCO_DESPREZIVEL for e in estacas if e.id in no_da for x in e.na_cabeca(xyz[no_da[e.id]], u[no_da[e.id]]))])
+    a = np.array(linhas)
+    return [casos[i] for i in sorted({int(i) for x in (a, -a) for i, maior in zip(x.argmax(axis=0), x.max(axis=0)) if maior > 1.0})]
+
+
 # --- o radier inteiro --------------------------------------------------------------------------------------------------
-def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, admissivel: float | None = None, origem: str = "") -> Radier:
-    """O radier pela análise pronta `proc` (snapshot, resultados, combinações com ELU e característica). `kv`: ver
-    `ler_solo`."""
+@dataclass
+class Leitura:
+    """O que o dimensionamento tira de uma análise: a da estrutura acabada ou a de uma etapa de montagem (`radier_etapas`)."""
+    solo: Solo
+    estacas: list
+    trechos: list[Trecho]
+    cortantes: list[tuple[float, float, float]]
+    esforcos: dict                                # pilar → [(combinação de ELU, N, Mx, My)]
+
+
+def pilares_no_radier(edificio, pav, laje) -> list[tuple]:
+    """[(pilar, lance, contorno na base)] dos que nascem na `laje`."""
     from estructo.geometria.solidos import caixa_do_pilar
-    from estructo.lajes import processamento as lp
-    from estructo.lajes.cortante_rpu import vrd1
-    from estructo.modelo import desnivel_do_nivel
-    from estructo.puncao.do_modelo import _crit
-    par = replace(lp.parametros(projeto, edificio, pav), bitolas=BITOLAS, cobrimento=cobrimento(edificio))
-    h = float(laje.espessura)
-    # o shaft hospedado na laje conta como furo dela em todo o cálculo (a grelha também o abre)
-    laje = replace(laje, furos=[*laje.furos, *(a.contorno for a in pav.aberturas if a.laje_id == laje.id and len(a.contorno) > 2)])
     contorno = [tuple(map(float, q[:2])) for q in laje.contorno]
     pilares = []
     for p in edificio.pilares:
@@ -712,11 +747,42 @@ def dimensionar(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, a
         poli = [tuple(q[:2]) for q in caixa_do_pilar(p, lance)]
         if pg.ponto_no_poligono(pg.centroide(poli), contorno) != pg.FORA:
             pilares.append((p, lance, poli))
+    return pilares
+
+
+def com_os_shafts(pav, laje):
+    """O shaft hospedado na laje conta como furo dela em todo o cálculo (a grelha também o abre)."""
+    return replace(laje, furos=[*laje.furos, *(a.contorno for a in pav.aberturas if a.laje_id == laje.id and len(a.contorno) > 2)])
+
+
+def ler(projeto, edificio, pav, laje, proc, esforcos: dict, kv: float, admissivel: float | None = None, origem: str = "",
+        movel=None) -> Leitura:
+    """`proc`: snapshot, resultados e combinações com ELU e característica. `kv`: ver `ler_solo`; `movel`: ver `ler_esforcos`."""
+    from estructo.modelo import desnivel_do_nivel
+    laje = com_os_shafts(pav, laje)
+    pilares = pilares_no_radier(edificio, pav, laje)
     molas = res.do_radier(projeto, edificio, pav, laje, float(pav.cota) - desnivel_do_nivel(pav, laje.nivel_auxiliar),
                           res.cargas_usadas(proc.snapshot))
+    trechos, cortantes = ler_esforcos(proc, laje, [poli for *_r, poli in pilares], movel)
+    if movel:
+        combs = [c for c in proc.combinacoes if c.finalidade in (cb.ELU, cb.CARACTERISTICA)]
+        proc = SimpleNamespace(snapshot=proc.snapshot, resultados=proc.resultados,
+                               combinacoes=[*proc.combinacoes, *movel.repetidas(combs, _posicoes_que_pedem(proc, laje, movel, molas))])
     solo = ler_solo(proc, laje, kv, admissivel, origem, [(p.nome, pg.centroide(poli)) for p, _l, poli in pilares], molas)
-    estacas = res.ler(proc, laje, molas) if molas else []
-    trechos, cortantes = ler_esforcos(proc, laje, [poli for *_r, poli in pilares])
+    return Leitura(solo, res.ler(proc, laje, molas) if molas else [], trechos, cortantes,
+                   {p.id: list(esforcos.get(p.id, ())) for p, *_r in pilares})
+
+
+def dimensionar(projeto, edificio, pav, laje, leitura: Leitura, kv: float) -> Radier:
+    """O radier com os esforços de `leitura`."""
+    from estructo.lajes import processamento as lp
+    from estructo.lajes.cortante_rpu import vrd1
+    from estructo.puncao.do_modelo import _crit
+    par = replace(lp.parametros(projeto, edificio, pav), bitolas=BITOLAS, cobrimento=cobrimento(edificio))
+    h = float(laje.espessura)
+    laje = com_os_shafts(pav, laje)
+    pilares = pilares_no_radier(edificio, pav, laje)
+    solo, estacas, trechos, cortantes, esforcos = leitura.solo, leitura.estacas, leitura.trechos, leitura.cortantes, leitura.esforcos
     from estructo.fundacoes import radier_armacao as rar
     from estructo.fundacoes import radier_furos as rf
     from estructo.fundacoes.blocos import fissuracao as fs
@@ -824,45 +890,76 @@ def do_edificio(projeto, edificio, portico=None, alvos=None, erros: dict | None 
     """Os radiers do edifício. Modelo VI: a laje dentro do pórtico, com o vento e a 2ª ordem global; Modelo IV: a grelha da planta, só
     com as cargas verticais (aviso). `alvos`: [(pavimento, laje)], sem ele todas as lajes sobre base elástica; `erros`: recebe os
     motivos dos que não fecham, no lugar da exceção."""
-    from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
-    from estructo.vigas import processamento as vp
+    from estructo.fundacoes import radier_etapas as ret
     if alvos is None:
         alvos = [(pav, laje) for pav in edificio.pavimentos for laje in pav.lajes if kv_nspt.no_solo(laje)]
     if not alvos:
         return []
     portico = portico if portico is not None else pm.portico_resolvido(projeto, edificio, "radier")
-    snap, resultados, combs = portico[:3]
-    mapa, resultados, avisos2 = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)
-    esforcos = defaultdict(list)
-    elu = [c for c in combs if c.finalidade == cb.ELU]
-    base: dict = {}
-    for e in cm.esforcos_de_pilares(snap, resultados, elu, mapa):
-        if e.estacao == "base" and e.cota <= base.get((e.pilar, e.combinacao), (math.inf,))[0]:
-            base[(e.pilar, e.combinacao)] = (e.cota, e)
-    for (pilar, nome), (_cota, e) in base.items():
-        esforcos[pilar].append((nome, e.N, e.Mx, e.My))
+    leituras, avisos2 = ler_do_portico(projeto, edificio, portico, alvos)
     saida = []
     for pav, laje in alvos:
+        leitura = leituras[laje.id]
         try:
-            if edificio.modelo_estrutural == "VI":
-                proc = SimpleNamespace(snapshot=snap, resultados=resultados,
-                                       combinacoes=[mapa[c.nome][0] if c.nome in mapa else c for c in combs])
-            else:
-                proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
-            r = dimensionar(projeto, edificio, pav, laje, proc, esforcos, _kv_do_radier(projeto, edificio, pav, laje),
-                            *tensao_admissivel(projeto, edificio, pav, laje))
+            if isinstance(leitura, ValueError):
+                raise leitura
+            r = dimensionar(projeto, edificio, pav, laje, ret.envoltoria(leitura, ret.das_etapas(portico, laje.id)), _kv_do_radier(projeto, edificio, pav, laje))
         except ValueError as erro:
             if erros is None:
                 raise
             erros[laje.id] = (laje.nome, pav.id, str(erro))
             continue
         r.avisos += avisos2
-        if edificio.modelo_estrutural != "VI" and any(c.tipo in cb.HORIZONTAIS for c in snap.casos):
+        if edificio.modelo_estrutural != "VI" and any(c.tipo in cb.HORIZONTAIS for c in portico[0].casos):
             r.nao_verificado.append("Modelo IV: o vento não entra na flexão nem na tensão do solo do radier; use o Modelo VI")
         saida.append(r)
     return saida
 
 
-__all__ = ["BITOLAS", "Malha", "NoSolo", "PontoCortante", "ProcessamentoRadiers", "Radier", "Reforco", "Solo", "Trecho", "ancoragem", "armar", "dimensionar",
+def ler_do_portico(projeto, edificio, portico, alvos, grelha=None, fracao: float = 1.0) -> tuple[dict, list[str]]:
+    """({id da laje: `Leitura` ou o ValueError dela}, avisos da 2ª ordem) dos `alvos`. `grelha(pavimento)`: a da planta no Modelo IV, no lugar da
+    grelha do modelo (as etapas de montagem); `fracao`: a da carga variável que as combinações dela já trazem."""
+    from estructo.analitico import carga_concentrada_piso as ccp
+    from estructo.aco import tirantes_na_fundacao as tn                                         # MET.39d
+    from estructo.analitico import combinacoes as cm
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    from estructo.vigas import processamento as vp
+    snap, resultados, combs = portico[:3]
+    mapa, resultados, avisos2 = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)
+    resultados, combs, mapa = tn.no_portico(edificio, snap, resultados, combs, mapa)
+    esforcos = defaultdict(list)
+    elu = [c for c in combs if c.finalidade == cb.ELU]
+    base: dict = {}
+    for e in cm.esforcos_de_pilares(snap, resultados, elu, mapa):
+        if e.estacao == "base" and e.cota <= base.get((e.pilar, e.combinacao), (math.inf,))[0]:
+            base[(e.pilar, e.combinacao)] = (e.cota, e)
+    nas_bases = [e for _cota, e in base.values()]
+    nas_bases += ccp.nos_pilares(edificio, snap, combs, nas_bases, cm.coeficientes_do_projeto(projeto, edificio)[0].gama_q)      # D-4222
+    for e in nas_bases:
+        esforcos[e.pilar].append((e.combinacao, e.N, e.Mx, e.My))
+    com_ela, nas = ccp.com_os_casos(edificio, portico)
+    movel = nas and ccp.movel(projeto, edificio, combs, snap, nas)
+    saida = {}
+    for pav, laje in alvos:
+        try:
+            if edificio.modelo_estrutural == "VI":
+                proc = SimpleNamespace(snapshot=com_ela[0], resultados={**com_ela[1], **resultados},
+                                       combinacoes=[mapa[c.nome][0] if c.nome in mapa else c for c in combs])
+            else:
+                proc = grelha(pav.id) if grelha is not None else vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
+                if nas:
+                    # na etapa de montagem a fração da variável já está na força; o fator da combinação da grelha também a traz
+                    combs_g = [replace(c, parcelas=tuple((k, f / fracao) for k, f in c.parcelas)) for c in proc.combinacoes]
+                    movel = ccp.movel(projeto, edificio, combs_g, proc.snapshot, nas)
+                    s, da_forca = ccp.na_grelha(projeto, edificio, pav.id, proc.snapshot, ccp.nas_da_transicao(edificio, com_ela))
+                    proc = SimpleNamespace(snapshot=s, resultados={**proc.resultados, **da_forca}, combinacoes=proc.combinacoes)
+            saida[laje.id] = ler(projeto, edificio, pav, laje, proc, esforcos, _kv_do_radier(projeto, edificio, pav, laje),
+                                 *tensao_admissivel(projeto, edificio, pav, laje), movel=movel)
+        except ValueError as erro:
+            saida[laje.id] = erro
+    return saida, avisos2
+
+
+__all__ = ["BITOLAS", "Leitura", "Malha", "NoSolo", "PontoCortante", "ProcessamentoRadiers", "Radier", "Reforco", "Solo", "Trecho", "ancoragem", "armar", "dimensionar",
            "do_edificio", "lajes_radier", "ler_esforcos", "ler_solo", "processar", "tensao_admissivel", "verificar_puncao"]

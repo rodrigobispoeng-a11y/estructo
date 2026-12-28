@@ -24,6 +24,7 @@ from estructo.aplicacoes import metalica_desenho as md
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
+from estructo.modelo import pecas_soldadas as ps
 
 
 @pytest.fixture
@@ -81,7 +82,7 @@ def test_so_conta_a_que_foi_para_o_3d(g):
 
 def test_viga_dos_dois_lados_nao_conta_como_verificada(g):
     """D-3262: o painel da alma do pilar com as duas vigas ainda não foi conferido."""
-    dimensionada(g, entrada(lt.TOPO), na_mesa(g))
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), na_mesa(g))
     importar(g)
     dets = [v for k, v in verificadas(g).items() if k.startswith("DET")]
     assert sum(v.nos for v in dets) == 12 and all(v.feitos == v.nos for v in dets)
@@ -93,10 +94,10 @@ def test_o_no_do_meio_pede_as_duas_vigas(g):
     """Só as pontas dimensionadas: o nó do meio fica a conferir, e as pontas contam."""
     um_lado = [q for q in na_mesa(g) if _um_lado(g, q[1])]
     assert len(um_lado) == 8
-    dimensionada(g, entrada(lt.TOPO), um_lado)
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), um_lado)
     importar(g)
     dets = [v for k, v in verificadas(g).items() if k.startswith("DET")]
-    # D-3265: na Cobertura a chapa passa do topo do pilar, e a fila de cima não tem mesa atrás
+    # D-3265: na Cobertura a chapa passa do topo do pilar, e a fila de cima não tem mesa atrás. A calculadora recusa este detalhe; a prancha o acusa se já está no 3D
     assert sorted((v.no_quadro, v.nos) for v in dets) == [("A CONFERIR", 4), ("LG1, 80 %", 4), ("LG1, 80 %, parafuso solto", 4)]
     assert [v.ok for v in dets if v.no_quadro == "LG1, 80 %"] == [True]
 
@@ -233,7 +234,7 @@ def test_viga_soldada_no_mesmo_no_e_nos_sem_detalhe(g):
 
 
 def test_viga_soldada_que_chega_ao_no_verificado(g):
-    dimensionada(g, entrada(lt.TOPO), [q for q in na_mesa(g) if _um_lado(g, q[1])])
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), [q for q in na_mesa(g) if _um_lado(g, q[1])])
     importar(g)
     pav = g.e.pavimentos[1]
     nova = copy.deepcopy(pav.vigas[0])
@@ -250,9 +251,9 @@ def test_viga_soldada_que_chega_ao_no_verificado(g):
 
 def test_soldas_diferentes_no_mesmo_detalhe(g):
     pontas = [q for q in na_mesa(g) if _um_lado(g, q[1])]
-    p = entrada(lt.TOPO)
+    p = entrada(lt.TOPO, fim_do_pilar=0.0)
     dimensionada(g, p, pontas[::2])
-    dimensionada(g, entrada(lt.TOPO, solda_mesa=p.solda_mesa + 3.0, solda_alma=p.solda_mesa + 3.0), pontas[1::2])
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0, solda_mesa=p.solda_mesa + 3.0, solda_alma=p.solda_mesa + 3.0), pontas[1::2])
     importar(g)
     dets = [v for k, v in verificadas(g).items() if len(v.ligacoes) == 2]
     assert dets and all(not v.ok and "detalhes diferentes" in v.no_quadro for v in dets)
@@ -281,3 +282,28 @@ def test_a_troca_de_escala_mantem_o_que_a_prancha_diz(g):
     assert "VERIFICADA" in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25, "m1"))
     assert "VERIFICADA" not in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25, "m2"))
     assert "VERIFICADA" not in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25))
+
+
+def test_projeto_de_antes_dos_parametros_novos_continua_no_3d():
+    """TK.5h: a macro guardada sem o tipo da solda é de filete, e a ligação verificada continua na prancha."""
+    g = com_base_e_mezanino()
+    antes = {k: v.no_quadro for k, v in verificadas(g).items()}
+    for m in g.e.ligacoes_metalicas:
+        assert m.parametros.pop("solda") == ps.FILETE
+        m.parametros.pop("inclinada", None)
+    assert {k: v.no_quadro for k, v in verificadas(g).items()} == antes and any("%" in v for v in antes.values())
+    assert il.importar(g.e).diferenca is None
+    cm.aplicar(g.e, lgm.lancar(g.e, copy.deepcopy(g.e.ligacoes_metalicas[0])))      # uma refeita, com todos os parâmetros, entre as antigas
+    assert "solda" in g.e.ligacoes_metalicas[0].parametros and "solda" not in g.e.ligacoes_metalicas[1].parametros
+    assert {k: v.no_quadro for k, v in verificadas(g).items()} == antes
+
+
+@pytest.mark.parametrize("tipo", (ps.FILETE, ps.TOTAL))
+def test_solda_da_base_no_detalhe(tipo):
+    """TK.5h: a de penetração sai com o tipo na cauda, e sem a perna de um filete."""
+    g = com_base_e_mezanino()
+    for s in g.e.soldas_metalicas:
+        s.tipo, s.perna = tipo, 13.0 if tipo == ps.FILETE else 0.0
+    b = next(d for d in md.documentos(g.e, g.projeto.criterios)[0] if "CHUMBADOR" in textos(d) and "TÍP." in textos(d))
+    linhas = textos(b).split("\n")
+    assert ("PENETRAÇÃO" in linhas) == (tipo == ps.TOTAL) and ("13" in linhas) == (tipo == ps.FILETE)

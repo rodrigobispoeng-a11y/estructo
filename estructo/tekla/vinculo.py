@@ -4,7 +4,8 @@ O Tekla dá a cada peça um GUID que não muda quando ela é movida nem quando o
 `Edificio.ponte_tekla`, o GUID de cada peça que é dele, enviada ou feita no Tekla:
 
     {"envios": [marcas dos envios, em ordem],
-     "pecas": {guid: {"ids": [identificação da peça], "envio": envio que a criou ou "", "marca": [geometria, seção] ou None}}}
+     "pecas": {guid: {"ids": [identificação da peça], "envio": envio que a criou ou "", "marca": [geometria, seção] ou None}},
+     "componentes": {guid: {"ligacao": id da ligação daqui, "parametros": os que o componente tinha quando ela foi igualada a ele}}}
 
 A placa feita no Tekla que cobre vários painéis é de várias lajes: `ids` tem todas. Com isso a peça movida é a mesma, e a que sumiu foi apagada lá, não é elemento novo daqui. A `marca` só vai na peça feita no Tekla, que não
 leva a dela gravada. Cada envio grava a sua marca na malha do modelo: num modelo fechado sem salvar ela não está, e o que só esse envio criou
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 
+from estructo.tekla.curvas import completar
 from estructo.tekla.marca import marca
 
 MAXIMO_DE_ENVIOS = 50
@@ -47,6 +49,8 @@ def pecas_do_modelo(guardado: dict, lido: dict) -> dict[str, dict]:
 def identificar(lido: dict, pecas: dict[str, dict]) -> dict:
     """A leitura com cada peça reconhecida pelo GUID (`vinculo`: os ids que o edifício guarda). A cópia feita no Tekla leva junto a identificação
     da original: aqui ela a perde (fica em `id_alheio` e `tipo_alheio`), e vale como peça feita lá."""
+    itens = {i["nome"]: i for i in lido.get("perfis", ())}
+    lido = {**lido, "pecas": [completar(p, itens.get(p.get("perfil"))) for p in lido.get("pecas", ())]}
     donos = {i: g for g, d in pecas.items() for i in d["ids"]}
     por_id: dict[str, list[dict]] = {}
     for p in lido.get("pecas", ()):
@@ -78,7 +82,7 @@ def nova_marca() -> str:
 def guardar(guardado: dict, pecas: dict[str, dict], envio: str = "") -> dict:
     """O registro com estas peças; `envio`: a marca do envio que acabou de ser gravado."""
     envios = [*((guardado or {}).get("envios") or ()), *([envio] if envio else ())]
-    return {"envios": envios[-MAXIMO_DE_ENVIOS:], "pecas": pecas}
+    return {**(guardado or {}), "envios": envios[-MAXIMO_DE_ENVIOS:], "pecas": pecas}
 
 
 def ligada(ids: list[str], p: dict) -> dict:

@@ -255,7 +255,7 @@ def _parafusos(obra: _Obra, f: Feito, g: mef.Ligacao, lugar: _Lugar, v: dict, s:
             raise LigacaoInvalida(str(erro)) from None
         eixo = lugar.E @ dele[0].eixo
         if any(g.peca(n).barra == PILAR for n in dele[0].pecas):          # na alma do pilar, entre duas vigas, o parafuso é um só
-            lugares = gl._a_furar(obra, antes, lugares, eixo)  # noqa: SLF001
+            lugares = gl._a_furar(obra, antes, lugares, eixo, gl._d(f.auto)[1])  # noqa: SLF001
         f.parafusar(f"PF{k if k > 1 else ''}{s}", lugares, eixo, {**v, "diametro": f.auto["diametro"]})
 
 
@@ -277,7 +277,7 @@ def _soldas(f: Feito, g: mef.Ligacao, dono, v: dict, ids: set[str], s: str) -> N
         # a trava só entra depois da viga no lugar
         grupos.setdefault((principal, perna, como, ps.OBRA if outra.startswith("CT") else ps.FABRICA), []).append(outra)
     for k, ((principal, perna, lados, uniao), outras) in enumerate(grupos.items(), 1):
-        f.soldar(f"S{k}{s}", principal, outras, {**v, "perna": perna, "lados": lados}, uniao)
+        f.soldar(f"S{k}{s}", principal, outras, {"solda": ps.FILETE, "perna": perna, "lados": lados}, uniao)
 
 
 def _levar(obra: _Obra, f: Feito, v: dict, p: lt.Parametros, g: mef.Ligacao, lugar: _Lugar, ids: dict[str, str], s: str) -> None:
@@ -503,7 +503,11 @@ def _a_outra(obra: _Obra, O, X, tan: float, embaixo: float, viga: str, outra: st
 
 
 def por_cima(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria import terca_no_apoio as tn
     viga, apoio, *resto = obra.x.pecas[:3]
+    if tn.cuida(obra, viga, apoio):
+        tn.apoiar(obra, v, f)
+        return
     outra = resto[0] if resto else ""
     for k, n in enumerate(no_topo(obra, viga, apoio, outra)):
         s, e = gl._numero(k), n.encontro  # noqa: SLF001
@@ -592,14 +596,19 @@ def _vista(f: Feito, p: lt.Parametros, e: Encontro) -> None:
 def pares(edificio, ids) -> list[list[str]]:
     """[viga, apoio] ou [viga, apoio, a outra viga] das peças escolhidas em que uma passa por cima da outra, sem ligação entre elas."""
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo == lm.SOBRE} | {(x.pecas[2], x.pecas[1]) for x in edificio.ligacoes_metalicas if x.tipo == lm.SOBRE and len(x.pecas) > 2}
+    from estructo.geometria import terca_no_apoio as tn
     todas, achados, recusadas = ps.pecas(edificio), defaultdict(list), []
+    em_i = {i for i in ids if tn.e_terca_em_i(*todas[i])}    # sobre viga ou banzo, elas têm a leitura delas
     with gl.muitas(edificio, len(ids)):
         for i in ids:
             for j in ids:
                 if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not gl._perto(todas[i], todas[j]):  # noqa: SLF001
                     continue
+                obra = _Obra(edificio, lm.LigacaoMetalica(tipo=lm.SOBRE, pecas=[i, j]))
+                if i in em_i and tn.cuida(obra, i, j):
+                    continue
                 try:
-                    achados[j] += [(i, n) for n in no_topo(_Obra(edificio, lm.LigacaoMetalica(tipo=lm.SOBRE, pecas=[i, j])), i, j)]
+                    achados[j] += [(i, n) for n in no_topo(obra, i, j)]
                 except LigacaoInvalida as erro:
                     if FORA_DO_EIXO not in str(erro):
                         recusadas.append([i, j])

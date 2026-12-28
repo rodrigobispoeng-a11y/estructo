@@ -268,8 +268,8 @@ class JanelaPosicao(QDialog):
         for b in self.setas.values():
             b.setEnabled("desloc_lateral" in lido)
         self.grupo_empurrar.setVisible("desloc_lateral" in lido or not lido)
-        self.grupo_encostar.setVisible("BarraMetalica" in tipos or not lido)
-        self.grupo_encostar.setEnabled("BarraMetalica" in tipos and bool(lido))
+        self.grupo_encostar.setVisible(bool(tipos - {"Pilar"}) or not lido)
+        self.grupo_encostar.setEnabled(bool(tipos - {"Pilar"}) and bool(lido))
         self.figura.setEnabled(bool(lido))
         self.botao_restaurar.setEnabled(bool(lido))
         self.lugar.setText(texto_do_lugar(lido["pos_plano"], lido["pos_altura"]) if lido else "")
@@ -335,14 +335,14 @@ class JanelaPosicao(QDialog):
     def _esperar(self, ligado: bool) -> None:
         self.esperando = ligado
         self.botao_apoio.setText("Clique na peça de apoio…" if ligado else "Escolher a peça de apoio")
-        self._avisar("Clique na vista na peça em que as barras vão encostar." if ligado else "", erro=False)
+        self._avisar("Clique na vista na peça de apoio." if ligado else "", erro=False)
 
     def _encostar_em(self, apoio: str) -> None:
         ids = self.ids
         self.botao_apoio.setChecked(False)
         if self.folga.valido():
             self._executar(lambda: pp.encostar(self.edificio, ids, apoio, self.lado.valor(), self.folga.valor() / 1000.0))
-        QTimer.singleShot(0, self, lambda: self.selecionar(ids))                  # depois do clique, a seleção volta às barras
+        QTimer.singleShot(0, self, lambda: self.selecionar(ids))                  # depois do clique, a seleção volta às peças
 
 
 def _de_prumo(peca) -> bool:

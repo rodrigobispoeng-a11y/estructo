@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 from itertools import combinations, pairwise
 
 import ezdxf
@@ -15,6 +16,7 @@ from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_contravento as cv
+from estructo.aco import ligacao_emendas as em
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
@@ -27,13 +29,27 @@ VIGA, PILAR = lt.Barra("Viga", se.secao("W 310 × 38,7"), ACO), lt.Barra("Pilar"
 L25 = se.secao('L 2.1/2" × 1/4"')
 
 
+EMENDAS = {lt.EMENDA_PILAR: ("W 310 × 38,7", "W 310 × 52,0", {}), "duplas": ("W 310 × 97,0", "W 310 × 97,0", {"mesas": em.DUPLAS, "encostadas": False}),
+           "chapas": ("W 250 × 73,0", "W 310 × 97,0", {"como": em.CHAPAS, "alinhado": em.DIREITA}), lt.EMENDA_L: ('L 3" × 5/16"', "", {}), "dupla": ('L 3" × 5/16"', "", {"barra": em.L_DUPLA}),
+           "traspasse": ('L 4" × 3/8"', "", {"barra": em.TRASPASSE})}         # MET.14l: pilar de cima, de baixo e escolhas
+
+
 def parametros(tipo: str) -> lt.Parametros:
     if tipo == lt.TRELICA:
         p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(n, L25, ACO), a, 2) for n, a in (("D1", 45), ("D2", -45))])
         p.casos = {"ELU 1": (60.0, -60.0)}
+    elif tipo == lt.CONTORNO:
+        p = lt.Parametros(tipo=tipo, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=replace(VIGA, nome="Segunda viga")))
+        p = cv.sugerir(p, [lt.Diagonal(lt.Barra("D1", L25, ACO), 45.0, 2)])
+        p.casos = {"A": (50.0,)}
     elif tipo == lt.CRUZAMENTO:
         p = cv.sugerir(lt.Parametros(tipo=tipo), [lt.Diagonal(lt.Barra(n, L25, ACO), a, 3) for n, a in (("D1", 45), ("D2", -45))])
         p.casos = {"ELU 1": (60.0, -60.0)}
+    elif tipo in EMENDAS:
+        cima, baixo, k = EMENDAS[tipo]
+        barra = lambda n, s: lt.Barra(n, se.secao(s), ACO)  # noqa: E731
+        p = lt.sugerir(lt.EMENDA_PILAR if baixo else lt.EMENDA_L, barra("Pilar de cima" if baixo else "Barra", cima), barra("Pilar de baixo", baixo) if baixo else None, emenda=em.Emenda(**k))
+        p.casos = {"ELU 1": (-300.0, 0.0, 20.0, 0.0, 30.0, 0.0) if baixo else (80.0,)}
     else:
         p = lt.sugerir(tipo, VIGA, PILAR)
         p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 5.0, 0.0)}
@@ -269,11 +285,11 @@ def _trelica(barras, no_x: float | None = None) -> lm.Ligacao:
     return lt.montar(p)
 
 
-@pytest.mark.parametrize("tipo", [*lt.TIPOS, anc.GANCHO, anc.PARABOLT, anc.QUIMICO])
+@pytest.mark.parametrize("tipo", [*lt.TIPOS, *(e for e in EMENDAS if e not in lt.TIPOS), anc.GANCHO, anc.PARABOLT, anc.QUIMICO])
 def test_textos_nao_se_sobrepoem(tipo):
     """Nenhum texto do detalhe cai em cima de outro."""
-    p = parametros(tipo if tipo in lt.TIPOS else lt.BASE)
-    if tipo not in lt.TIPOS:
+    p = parametros(tipo if tipo in (*lt.TIPOS, *EMENDAS) else lt.BASE)
+    if tipo not in (*lt.TIPOS, *EMENDAS):
         lt.ancorar(p, tipo)
     assert not _sobrepostos(de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p)))
 

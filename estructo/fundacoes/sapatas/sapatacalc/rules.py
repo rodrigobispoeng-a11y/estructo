@@ -183,15 +183,17 @@ def coef_k(razao):
 
 
 def bloco(fck):
-    """αc e λ do diagrama retangular (17.2.2)."""
+    """αc·ηc e λ do diagrama retangular (17.2.2 e 8.2.10.1: ηc = (40/fck)^(1/3) acima de 40 MPa), pela classe (D-2431)."""
+    fck = _mt.fck_da_classe(fck)
+    eta = 1. if fck <= 40 else (40/fck)**(1/3)
     if fck <= 50:
-        return .85, .8
-    return .85*(1-(fck-50)/200), .8-(fck-50)/400
+        return .85*eta, .8
+    return .85*eta*(1-(fck-50)/200), .8-(fck-50)/400
 
 
 def x_d_limite(fck):
     """14.6.4.3: x/d ≤ 0,45 até C50 e ≤ 0,35 acima."""
-    return .45 if fck <= 50 else .35
+    return .45 if _mt.fck_da_classe(fck) <= 50 else .35
 
 
 def fctm(fck):
@@ -215,8 +217,8 @@ def area_barra(phi_mm):
 
 
 def alfa_v2(fck):
-    """22.3.2 e 19.5.3.1: αv2 = 1 − fck/250."""
-    return 1-fck/250
+    """22.3.2 e 19.5.3.1: αv2 = 1 − fck/250, com o fck da classe (D-2434)."""
+    return 1-_mt.fck_da_classe(fck)/250
 
 
 def fbd(fck, gamma_c, phi_mm, boa_aderencia=True, eta_1=ETA1_NERVURADA):

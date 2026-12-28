@@ -28,6 +28,9 @@ PROCESSAMENTO = "Processamento"
 EMISSAO = "Emissão"
 # TK.6 (D-3332): os pedidos à ponte com o Tekla que mudam algo; só com tela, e a pessoa conclui em qualquer nível
 PONTE = "Ponte"
+# BP.3: muda a biblioteca de perfis e materiais do escritório, que é um arquivo de todos os projetos e não se desfaz. A função devolve uma
+# `biblioteca_dados.Mudanca`; em qualquer nível que não o Leitura vira proposta, e só o aceite do engenheiro grava
+BIBLIOTECA = "Biblioteca"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -854,11 +857,13 @@ def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
            "Nova sapata sob o pilar (Isolada, Divisa) ou os pilares (Associada) que nascem na planta. Base pela `aba` "
            "(cm, além da seção em todos os lados; na de divisa, menos no lado da divisa) ou por `b` × `l` (cm, x e y "
            "locais), não os dois; alturas h1 (`altura`) e h0 (`altura_borda`) em cm. O pilar não pode ter outra "
-           "fundação.", {"aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
+           "fundação. `afastamento` (cm): da face do pilar à divisa, só na de divisa sob pilar metálico; vazio = o que a placa de base pede.",
+           {"afastamento": "cm", "aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
            chave_pavimento="pavimento_id")
 def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "Isolada", aba: float | None = None,
                  b: float | None = None, l: float | None = None, lado_divisa: str = "Esquerda",  # noqa: E741
-                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = ""):
+                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = "",
+                 afastamento: float | None = None):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import sapatas as sp
     pav = _pavimento(edificio, pavimento_id)
@@ -874,7 +879,8 @@ def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "I
         sapata = sp.sapata_sob_pilares(edificio, pav.id, ids, tipo, aba=aba_m, dimensoes=dimensoes,
                                        lado_divisa=lado_divisa, altura=_positivo("altura", altura) / 100.0,
                                        altura_borda=_positivo("altura_borda", altura_borda) / 100.0, nome=titulo,
-                                       com_divisa=True if tipo == "Divisa" else None)
+                                       com_divisa=True if tipo == "Divisa" else None,
+                                       afastamento=None if afastamento is None else float(afastamento) / 100.0)
     except ValueError as erro:
         raise cmd.ComandoRecusado(str(erro)) from erro
     sapata.folga = _positivo("folga", folga) / 100.0
@@ -1235,7 +1241,8 @@ def dividir_viga(edificio, id: str, posicao: float, nome_novo: str = ""):   # no
     if tipo != "Viga":
         raise cmd.ComandoRecusado(f"{viga.nome} não é uma viga")
     pav = _pavimento(edificio, pav_id)
-    return cmd.dividir_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
+    from estructo.modelo.edicao_especial import dividir_uma_viga
+    return dividir_uma_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
 
 
 @registrar("trocar_perfis", MODELAGEM, "Troca o perfil de aço de pilares, vigas e barras de uma vez. `trocas`: lista de {id, perfil, "
@@ -1243,6 +1250,13 @@ def dividir_viga(edificio, id: str, posicao: float, nome_novo: str = ""):   # no
 def trocar_perfis(edificio, trocas: list[dict]):
     from estructo.modelo.barras_de_aco import trocar_perfis as trocar
     return trocar(edificio, trocas)
+
+
+@registrar("contraflecha_das_vigas", MODELAGEM, "Põe a contraflecha de fábrica em vigas e barras de aço de uma vez. `contraflechas`: {id: metros}, "
+           "para cima no meio do vão; zero a tira. O relatório Perfis de aço sugere a de cada viga mista.")
+def contraflecha_das_vigas(edificio, contraflechas: dict[str, float]):
+    from estructo.modelo.barras_de_aco import dar_contraflechas
+    return dar_contraflechas(edificio, contraflechas)
 
 
 @registrar("agrupar_perfis", MODELAGEM, "Agrupa peças de aço do mesmo tipo (`ids`): passam a dividir o perfil, os extremos e as outras propriedades "
@@ -1258,6 +1272,13 @@ def desagrupar_perfis(edificio, ids: list[str]):
     return gp.desagrupar(edificio, ids)
 
 
+@registrar("atribuir_regiao_de_montagem", MODELAGEM, "Põe os pilares, vigas e lajes `ids` do edifício pré-moldado na região de montagem `regiao` "
+           "(o id da região); vazia, tira a região e o elemento entra em todas as etapas.")
+def atribuir_regiao_de_montagem(edificio, ids: list[str], regiao: str = ""):
+    from estructo.modelo import etapas_montagem as em
+    return em.atribuir_regiao(edificio, ids, regiao)
+
+
 @registrar("posicionar_perfis", MODELAGEM, "Ajusta a posição das peças de aço `ids` em relação à linha lançada, sem mudar a linha. `campos`: pos_plano "
            "(Meio, Esquerda, Direita), pos_altura (Meio, Acima, Abaixo), desloc_lateral e desloc_altura (m, para a direita e para cima), ponta_inicio e "
            "ponta_fim (m; positivo passa da ponta da linha) e angulo (rad). Os lados são os de quem olha do início para o fim. A viga não gira nem "
@@ -1270,8 +1291,8 @@ def posicionar_perfis(edificio, ids: list[str], campos: dict):
     return pp.posicionar(edificio, ids, **campos)
 
 
-@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, À direita ou "
-           "À esquerda do apoio; `folga` em m.")
+@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras e vigas de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, "
+           "À direita ou À esquerda do apoio; `folga` em m.")
 def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cima", folga: float = 0.0):
     from estructo.modelo import posicao_perfis as pp
     return pp.encostar(edificio, ids, apoio_id, lado, float(folga))
@@ -1289,6 +1310,14 @@ def numerar_pecas(edificio, do_zero: bool = False):
     return np.numerar(edificio, _criterios_da_sessao(), do_zero)
 
 
+@registrar("trocar_marca", MODELAGEM, "Troca à mão a marca `marca` de uma peça de aço por `nova`, na obra já numerada. `chapa`: a marca é de uma chapa. O nome "
+           "antigo não se usa em outra peça.")
+def trocar_marca(edificio, marca: str, nova: str, chapa: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    from estructo.modelo.marcas_fixas import CHAPA, PECA
+    return np.trocar_marca(edificio, CHAPA if chapa else PECA, marca, nova, _criterios_da_sessao())
+
+
 @registrar("escolher_peca_principal", MODELAGEM, "A peça `id` passa a ser a principal do conjunto soldado dela, e a igual a ela nos conjuntos de mesma marca: dá a "
            "função, a marca e a posição do desenho.")
 def escolher_peca_principal(edificio, id: str):
@@ -1296,10 +1325,398 @@ def escolher_peca_principal(edificio, id: str):
     return np.trocar_principal(edificio, id, _criterios_da_sessao())
 
 
+def _plano(origem, eixo_x, eixo_y):
+    """O SCU dos argumentos: a origem e duas direções."""
+    from estructo.modelo import ajuste_de_pecas as aj
+    o = tuple(float(c) for c in origem)
+    return aj.scu_por_pontos(o, *(tuple(a + float(b) for a, b in zip(o, d)) for d in (eixo_x, eixo_y)))
+
+
+@registrar("estender_perfis", MODELAGEM, "Leva a ponta mais perto das peças de aço `ids` (perfil ou chapa) até a face da peça `limite_id`, encurtando ou "
+           "estendendo, com `folga` em m. Sem limite, anda `distancia` m na ponta `ponta` (0 início, 1 fim; na chapa, o número do lado). A linha do "
+           "pórtico não muda.", {"distancia": "m", "folga": "m"})
+def estender_perfis(edificio, ids: list[str], limite_id: str = "", distancia: float | None = None, ponta: int | None = None, folga: float = 0.0):
+    from estructo.modelo import ajuste_de_pecas as aj
+    return aj.estender_varias(edificio, ids, None if ponta is None else {i: int(ponta) for i in ids}, limite_id, None,
+                              None if distancia is None else float(distancia), float(folga))
+
+
+@registrar("recortar_no_encontro", MODELAGEM, "Corta cada perfil de aço de `ids` no encontro com os outros da lista: a ponta para na face e a mesa se "
+           "recorta quando precisa. `meia_esquadria` corta os dois de canto a canto; `folga` em mm.")
+def recortar_no_encontro(edificio, ids: list[str], meia_esquadria: bool = False, folga: float = 0.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    novas = candidatas(edificio, lgm.ENCONTRO, ids, {**lgm.padroes(lgm.ENCONTRO), "forma": lgm.MEIA_ESQUADRIA if meia_esquadria else lgm.RETO, "folga": float(folga)})
+    if not novas:
+        raise cm.ComandoRecusado("as peças não se encontram, ou já têm o corte")
+    return lgm.lancar(edificio, novas)
+
+
+@registrar("recortar_a_ponta", MODELAGEM, "Corta a ponta dos perfis de aço `ids`, sem depender de outra peça. `ponta`: início, fim ou duas. `encurtar` em mm "
+           "(negativo estica a barra); `inclina_altura` e `inclina_largura` em graus, zero no esquadro. O dente das mesas: `altura_em_cima`, `altura_embaixo` e "
+           "`comprimento` em mm.", {"encurtar": "mm", "altura_em_cima": "mm", "altura_embaixo": "mm", "comprimento": "mm"})
+def recortar_a_ponta(edificio, ids: list[str], ponta: str = "início", encurtar: float = 0.0, inclina_altura: float = 0.0, inclina_largura: float = 0.0,
+                     altura_em_cima: float = 0.0, altura_embaixo: float = 0.0, comprimento: float = 100.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    quais = {"início": lgm.NO_INICIO, "fim": lgm.NO_FIM, "duas": lgm.NAS_DUAS_PONTAS}
+    if ponta not in quais:
+        raise cm.ComandoRecusado("a ponta é início, fim ou duas")
+    novas = candidatas(edificio, lgm.NA_PONTA, ids, {
+        **lgm.padroes(lgm.NA_PONTA), "ponta": quais[ponta], "recuo": float(encurtar), "inclina_altura": math.radians(inclina_altura),
+        "inclina_largura": math.radians(inclina_largura), "recorte_cima": float(altura_em_cima), "recorte_baixo": float(altura_embaixo),
+        "recorte_comprimento": float(comprimento)})
+    if not novas:
+        raise cm.ComandoRecusado("escolha os perfis de aço a recortar")
+    return lgm.lancar(edificio, novas)
+
+
+@registrar("abrir_na_alma", MODELAGEM, "Abre a alma dos perfis de aço I ou U de `ids` com um vazio redondo, de `diametro`, ou retangular, de `largura` (ao longo da "
+           "peça) por `altura` com os cantos no `raio` (sem ele, o usual). `posicao`: do começo da peça ao centro do primeiro (sem ela, no meio); "
+           "`acima_do_meio`: do meio da altura ao centro. `quantidade` vazios de `espacamento` em `espacamento`. Medidas em mm. A resistência não se verifica.",
+           {"diametro": "mm", "largura": "mm", "altura": "mm", "raio": "mm", "posicao": "mm", "acima_do_meio": "mm", "espacamento": "mm"})
+def abrir_na_alma(edificio, ids: list[str], diametro: float | None = None, largura: float | None = None, altura: float | None = None, raio: float | None = None,
+                  posicao: float | None = None, acima_do_meio: float = 0.0, quantidade: int = 1, espacamento: float = 500.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    if None in (largura, altura) if diametro is None else (largura, altura, raio) != (None, None, None):
+        raise cm.ComandoRecusado("diga só o diâmetro ou, na retangular, a largura, a altura e, se quiser, o raio")
+    forma = {"forma": lgm.CIRCULAR, "diametro": float(diametro)} if diametro is not None else \
+        {"forma": lgm.QUADRADA, "largura": float(largura), "altura": float(altura), "raio": None if raio is None else float(raio)}
+    novas = candidatas(edificio, lgm.ABERTURA, ids, {
+        **lgm.padroes(lgm.ABERTURA), **forma, "posicao": None if posicao is None else float(posicao), "excentricidade": float(acima_do_meio),
+        "quantidade": int(quantidade), "passo": float(espacamento)})
+    if not novas:
+        raise cm.ComandoRecusado("escolha os perfis de aço a abrir")
+    return lgm.lancar(edificio, novas)
+
+
+@registrar("cortar_no_plano", MODELAGEM, "Corta os perfis de aço `ids` no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`, "
+           "também inclinado. Sai o lado mais curto; a barra que acaba antes cresce até o plano.")
+def cortar_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float]):
+    from estructo.modelo import ajuste_de_pecas as aj
+    return aj.cortar_no_scu(edificio, ids, _plano(origem, eixo_x, eixo_y))
+
+
+@registrar("dividir_na_peca", MODELAGEM, "Divide cada viga ou barra metálica de `ids` onde ela cruza a peça de aço `alvo_id` ou, sem ela, o plano que passa em "
+           "`origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`. A ligação e a solda ficam no pedaço em que estão.")
+def dividir_na_peca(edificio, ids: list[str], alvo_id: str = "", origem: list[float] | None = None, eixo_x: list[float] | None = None,
+                    eixo_y: list[float] | None = None):
+    from estructo.modelo import ajuste_de_pecas as aj
+    plano = None if alvo_id else _plano(origem or [0.0, 0.0, 0.0], eixo_x or [1.0, 0.0, 0.0], eixo_y or [0.0, 1.0, 0.0])
+    return aj.dividir_em(edificio, ids, alvo_id, plano, nomear=_nomear_como_a_tela)
+
+
+@registrar("enrijecer_no_plano", MODELAGEM, "Enrijecedores nos perfis de aço `ids`, no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e "
+           "`eixo_y`, também inclinado. `espessura` em mm. `no_esquadro`: no mesmo ponto, perpendicular ao perfil.", {"espessura": "mm"})
+def enrijecer_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float], espessura: float = 9.5,
+                       no_esquadro: bool = False):
+    from estructo.modelo import ajuste_de_pecas as aj
+    return aj.enrijecer_no_scu(edificio, ids, _plano(origem, eixo_x, eixo_y), {"espessura": float(espessura)}, bool(no_esquadro))
+
+
+@registrar("copiar_pecas_de_aco", MODELAGEM, "`vezes` cópias das peças de aço `ids` a cada (dx, dy, dz) m, com as chapas, os parafusos, as soldas e as "
+           "ligações delas. Pilar e viga do pavimento só em planta.", {"dx": "m", "dy": "m", "dz": "m"})
+def copiar_pecas_de_aco(edificio, ids: list[str], dx: float = 0.0, dy: float = 0.0, dz: float = 0.0, vezes: int = 1):
+    from estructo.modelo import nos_metalicos as nm
+    return nm.copiar(edificio, ids, (float(dx), float(dy), float(dz)), int(vezes))
+
+
+@registrar("copiar_com_ajuste", MODELAGEM, "Copia as chapas, os parafusos e as barras `ids`, que estão no perfil `de_id`, para os perfis `para_ids`, "
+           "ajustados à seção e ao comprimento de cada um. `medir`: Da ponta mais perto, Do início, Do fim ou Do meio.")
+def copiar_com_ajuste(edificio, ids: list[str], de_id: str, para_ids: list[str], medir: str = "Da ponta mais perto"):
+    from estructo.modelo import ajuste_de_pecas as aj
+    from estructo.modelo import comandos as cm
+    if medir not in aj.REFERENCIAS:
+        raise cm.ComandoRecusado(f"medir: use {', '.join(aj.REFERENCIAS)}")
+    return aj.copiar_com_ajuste(edificio, ids, de_id, para_ids, medir)
+
+
+@registrar("espelhar_pecas_de_aco", MODELAGEM, "Espelha as peças de aço `ids`, com o que está ligado nelas, no plano que passa em `origem` (x, y, z em m) com as "
+           "direções `eixo_x` e `eixo_y`. `apagar_originais` move em vez de copiar.")
+def espelhar_pecas_de_aco(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float], apagar_originais: bool = False):
+    from estructo.modelo import ajuste_de_pecas as aj
+    return aj.espelhar(edificio, ids, _plano(origem, eixo_x, eixo_y), bool(apagar_originais))
+
+
+@registrar("dividir_chapas", MODELAGEM, "Corta as chapas de aço `ids` pela linha que passa nos pontos `a` e `b` (x, y, z em m), na perpendicular a elas, "
+           "com `folga` em m tirada entre as partes. Os furos e as soldas ficam na parte de cada um.", {"folga": "m"})
+def dividir_chapas(edificio, ids: list[str], a: list[float], b: list[float], folga: float = 0.0):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.dividir(edificio, ids, lambda c: tc.linha_por_pontos(c, a, b), float(folga))
+
+
+@registrar("juntar_chapas", MODELAGEM, "Junta chapas de aço `ids` encostadas, de mesma espessura e aço, numa só, com o nome da primeira. As que se "
+           "encontram em ângulo viram uma chapa dobrada, com `raio` interno em mm (sem ele, 1,5 vez a espessura).", {"raio": "mm"})
+def juntar_chapas(edificio, ids: list[str], raio: float | None = None):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.juntar(edificio, ids, None if raio is None else float(raio))
+
+
+@registrar("dobrar_chapa", MODELAGEM, "Dobra a chapa de aço `id` na linha dos pontos `a` e `b` (x, y, z em m, no plano dela). `angulo` em graus, positivo "
+           "para a frente; `raio` interno em mm (sem ele, 1,5 vez a espessura). Sai do lugar a parte menor ou, com `outra_parte`, a maior.",
+           {"angulo": "°", "raio": "mm"})
+def dobrar_chapa(edificio, id: str, a: list[float], b: list[float], angulo: float = 90.0, raio: float | None = None, outra_parte: bool = False):  # noqa: A002
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.dobrar(edificio, id, tc.linha_por_pontos(tc._chapa(edificio, id), a, b),  # noqa: SLF001
+                     float(angulo), None if raio is None else float(raio), bool(outra_parte))
+
+
+@registrar("criar_aba_na_chapa", MODELAGEM, "Uma aba dobrada no lado `lado` (de 0, na ordem do contorno) da chapa de aço `id`. `altura` por fora em m; "
+           "`angulo` em graus, positivo para a frente; `raio` interno em mm; `recuo` em m, de cada ponta do lado. `manter_medida` conserva a "
+           "medida da chapa por fora.", {"altura": "m", "angulo": "°", "raio": "mm", "recuo": "m"})
+def criar_aba_na_chapa(edificio, id: str, lado: int, altura: float, angulo: float = 90.0, raio: float | None = None, recuo: float = 0.0,  # noqa: A002
+                       manter_medida: bool = False):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.criar_aba(edificio, id, int(lado), float(altura), float(angulo), None if raio is None else float(raio), float(recuo), bool(manter_medida))
+
+
+@registrar("desdobrar_chapas", MODELAGEM, "Tira as dobras das chapas de aço `ids`; cada uma volta a ser plana, com o contorno aberto.")
+def desdobrar_chapas(edificio, ids: list[str]):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.desdobrar(edificio, ids)
+
+
+@registrar("chanfrar_cantos_da_chapa", MODELAGEM, "Corta os cantos salientes das chapas de aço `ids`. `tipo`: Reto, Arredondado ou Côncavo; `medida` em m (no "
+           "reto, ao longo do lado, com `outra` no lado seguinte; nos outros, o raio). `cantos`: os números deles, de 0; sem eles, todos.",
+           {"medida": "m", "outra": "m"})
+def chanfrar_cantos_da_chapa(edificio, ids: list[str], tipo: str = "Reto", medida: float = 0.02, outra: float | None = None, cantos: list[int] | None = None):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.chanfrar_cantos(edificio, ids, tipo, float(medida), None if outra is None else float(outra),
+                              None if cantos is None else {i: [int(k) for k in cantos] for i in ids})
+
+
+@registrar("chanfrar_lados_da_chapa", MODELAGEM, "Abre o chanfro de solda nos lados das chapas de aço `ids`. `angulo` em graus, `nariz` em mm; `face`: Frente, "
+           "Atrás ou Dois lados. `lados`: os números deles, de 0; sem eles, todos. `tirar` desfaz.", {"angulo": "°", "nariz": "mm"})
+def chanfrar_lados_da_chapa(edificio, ids: list[str], angulo: float = 45.0, nariz: float = 2.0, face: str = "Frente", lados: list[int] | None = None,
+                            tirar: bool = False):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.chanfrar_lados(edificio, ids, float(angulo), float(nariz), face, None if lados is None else {i: [int(k) for k in lados] for i in ids}, bool(tirar))
+
+
+@registrar("alongar_furos_da_chapa", MODELAGEM, "Troca os furos redondos das chapas e dos perfis de aço `ids` por oblongos. `tipo`: Pouco alongado ou Muito alongado (NBR "
+           "8800:2024, Tabela 14), Comprimento (com `comprimento` total em mm) ou Redondo. `angulo` em graus, a partir do eixo x da chapa; no perfil e na "
+           "chapa de ligação, 0 ao longo da peça ou 90 atravessado, em todos os furos do grupo de parafusos. A resistência "
+           "da ligação com o furo alongado não é verificada.", {"angulo": "°", "comprimento": "mm"})
+def alongar_furos_da_chapa(edificio, ids: list[str], tipo: str = "Pouco alongado", angulo: float = 0.0, comprimento: float = 0.0):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.alongar_furos(edificio, ids, tipo, float(angulo), float(comprimento))
+
+
+@registrar("criar_furos_e_parafusos", MODELAGEM, "Cria um grupo de furos, de parafusos ou de chumbadores nas peças de aço que estiverem no lugar, com a mesma "
+           "distribuição. Os `pontos` [[x, y], ...] em m são do plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`; a cabeça fica do "
+           "lado para onde o plano olha. `objeto`: Furos, Parafusos ou Chumbadores. `distribuicao`: «Por um ponto, no centro» ou «Por um ponto, no canto» (um "
+           "ponto), «Em um retângulo» (dois cantos opostos; com `por_borda`, o passo é o que sobra) ou «Polar» (o centro, com `circulo` em m, ou o centro e o "
+           "lugar do primeiro). `furo` em mm: 0 é o padrão do diâmetro. `so_a_da_frente`: fura só a peça do lado de quem olha.",
+           {"pontos": "m", "passo_x": "m", "passo_y": "m", "borda_x": "m", "borda_y": "m", "circulo": "m", "furo": "mm", "embutimento": "mm", "graute": "mm",
+            "inicio": "°", "abertura": "°"})
+def criar_furos_e_parafusos(edificio, objeto: str, origem: list[float], eixo_x: list[float], eixo_y: list[float], pontos: list[list[float]],
+                            distribuicao: str = "Por um ponto, no centro", linhas: int = 2, colunas: int = 2, passo_x: float = 0.07, passo_y: float = 0.07,
+                            borda_x: float = 0.04, borda_y: float = 0.04, por_borda: bool = True, sentido: str = "Direita e acima", quantidade: int = 6,
+                            circulo: float | None = None, inicio: float = 0.0, abertura: float = 360.0, diametro: str = '3/4"', classe: str = "", furo: float = 0.0,
+                            so_a_da_frente: bool = False, tipo_do_chumbador: str = "Reto com porca embutida", embutimento: float = 300.0, graute: float = 0.0,
+                            inverter: bool = False):
+    from estructo.aplicacoes import lancar_pecas as lp
+    v = lp.ValoresDosParafusos(
+        diametro=diametro, classe=classe or ("ASTM A36" if objeto == lp.CHUMBADORES else lp.ValoresDosParafusos.classe), linhas=int(linhas), colunas=int(colunas),
+        passo_v=float(passo_y), passo_h=float(passo_x), arranjo=distribuicao, quantidade=int(quantidade), circulo=None if circulo is None else float(circulo),
+        inicio=float(inicio), abertura=float(abertura), borda_v=float(borda_y), borda_h=float(borda_x), sentido=sentido,
+        medida=lp.PELA_BORDA if por_borda else lp.PELO_PASSO, objeto=objeto, furo=float(furo), pecas=lp.SO_A_DA_FRENTE if so_a_da_frente else lp.TODAS,
+        tipo=tipo_do_chumbador, embutimento=float(embutimento), graute=float(graute), inverter=bool(inverter))
+    lp.conferir(v, pontos)
+    return lp.parafusos(edificio, _plano(origem, eixo_x, eixo_y), pontos, v).diferenca
+
+
+@registrar("mudar_distribuicao_dos_furos", MODELAGEM, "Muda a distribuição dos grupos `ids` de furos, parafusos ou chumbadores já lançados. Só o que for "
+           "dado muda: o centro do grupo fica no lugar e, em «Por um ponto, no canto», o canto. `distribuicao` troca o arranjo (os mesmos nomes de "
+           "`criar_furos_e_parafusos`); `largura` e `altura` são as do retângulo.",
+           {"passo_x": "m", "passo_y": "m", "borda_x": "m", "borda_y": "m", "circulo": "m", "largura": "m", "altura": "m", "inicio": "°", "abertura": "°"})
+def mudar_distribuicao_dos_furos(edificio, ids: list[str], distribuicao: str | None = None, linhas: int | None = None, colunas: int | None = None,
+                                 passo_x: float | None = None, passo_y: float | None = None, borda_x: float | None = None, borda_y: float | None = None,
+                                 por_borda: bool | None = None, sentido: str | None = None, largura: float | None = None, altura: float | None = None,
+                                 quantidade: int | None = None, circulo: float | None = None, inicio: float | None = None, abertura: float | None = None):
+    from estructo.aplicacoes import distribuicao_de_furos as df
+    from estructo.aplicacoes import lancar_pecas as lp
+    campos = {"arranjo": distribuicao, "linhas": linhas, "colunas": colunas, "passo_h": passo_x, "passo_v": passo_y, "borda_h": borda_x, "borda_v": borda_y,
+              "medida": None if por_borda is None else lp.PELA_BORDA if por_borda else lp.PELO_PASSO, "sentido": sentido, "largura": largura, "altura": altura,
+              "quantidade": quantidade, "circulo": circulo, "inicio": inicio, "abertura": abertura}
+    return df.mudar(edificio, ids, **{c: x for c, x in campos.items() if x is not None})
+
+
+@registrar("furar_chapa", MODELAGEM, "Abre furos redondos sem parafuso na chapa de aço `id`, com o `diametro` em mm, nos `pontos` [[x, y], ...] em m, nos eixos da "
+           "chapa aberta (os do contorno dela).", {"diametro": "mm", "pontos": "m"})
+def furar_chapa(edificio, id: str, pontos: list[list[float]], diametro: float):  # noqa: A002
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.furar(edificio, id, pontos, float(diametro))
+
+
+@registrar("tirar_furos_da_chapa", MODELAGEM, "Fecha os furos lançados nas chapas de aço `ids`, redondos e oblongos, e as aberturas do meio delas. `perto`: [[x, y], ...] em m nos eixos da "
+           "chapa, para fechar só os mais próximos; sem ele, todos os furos e aberturas. O furo de um parafuso sai com o parafuso.", {"perto": "m"})
+def tirar_furos_da_chapa(edificio, ids: list[str], perto: list[list[float]] | None = None):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.tirar_furos(edificio, ids, None if perto is None else {i: perto for i in ids})
+
+
+@registrar("escarear_furos_da_chapa", MODELAGEM, "Abre a boca em cone dos furos redondos das chapas de aço `ids`, para o parafuso de cabeça escareada. `boca`: o diâmetro na "
+           "face, em mm (sem ele, o da cabeça do parafuso do furo); `angulo` do cone em graus; `face`: Da cabeça do parafuso, Frente ou Atrás. `perto`: "
+           "[[x, y], ...] em m nos eixos da chapa, para mudar só os furos mais próximos. `tirar` volta ao furo reto. A resistência do parafuso escareado "
+           "não é verificada.", {"boca": "mm", "angulo": "°", "perto": "m"})
+def escarear_furos_da_chapa(edificio, ids: list[str], boca: float | None = None, angulo: float = 82.0, face: str = "Da cabeça do parafuso",
+                            perto: list[list[float]] | None = None, tirar: bool = False):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.escarear(edificio, ids, None if boca is None else float(boca), float(angulo), face, None if perto is None else {i: perto for i in ids}, bool(tirar))
+
+
+@registrar("recortar_chapa", MODELAGEM, "Tira da chapa de aço `id` o que está dentro do `contorno` [[x, y], ...] em m, nos eixos da chapa aberta (os do contorno dela), ou do "
+           "círculo de `diametro` em mm e `centro` [x, y] em m. `raio` em mm nos cantos do recorte. O recorte que não chega à borda abre um vazio no meio.",
+           {"contorno": "m", "centro": "m", "diametro": "mm", "raio": "mm"})
+def recortar_chapa(edificio, id: str, contorno: list[list[float]] | None = None, centro: list[float] | None = None,  # noqa: A002
+                   diametro: float = 0.0, raio: float = 0.0):
+    from estructo.modelo import recorte_de_chapas as rc
+    from estructo.modelo.comandos import ComandoRecusado
+    if (contorno is None) == (centro is None):
+        raise ComandoRecusado("dê o contorno do recorte ou o centro e o diâmetro")
+    forma = rc.circulo(*map(float, centro), float(diametro) / 1000) if contorno is None else [tuple(map(float, p)) for p in contorno]
+    return rc.recortar(edificio, id, forma, float(raio) / 1000)
+
+
+@registrar("recortar_chapa_em_volta", MODELAGEM, "Recorta a chapa de aço `id` para as peças de aço `outras` passarem por ela, com `folga` em mm em toda a volta. `forma`: "
+           "Contorno da peça ou Retangular; `raio` em mm nos cantos.", {"folga": "mm", "raio": "mm"})
+def recortar_chapa_em_volta(edificio, id: str, outras: list[str], folga: float = 0.0, forma: str = "Contorno da peça", raio: float = 0.0):  # noqa: A002
+    from estructo.modelo import recorte_de_chapas as rc
+    return rc.recortar_em_volta(edificio, id, outras, float(folga) / 1000, forma, float(raio) / 1000)
+
+
+@registrar("levar_chapa_ao_encontro", MODELAGEM, "Leva um lado da chapa de aço `id` à face da peça `alvo`. `encontro`: Em bisel, rente à peça; No esquadro; ou Meia-esquadria com "
+           "a outra chapa, que corta as duas. `lado`: o número dele, de 0; sem ele, o mais perto. `folga` em mm entre as faces. O bisel vai até 60°.", {"folga": "mm"})
+def levar_chapa_ao_encontro(edificio, id: str, alvo: str, encontro: str = "Em bisel, rente à peça", lado: int | None = None, folga: float = 0.0):  # noqa: A002
+    from estructo.modelo import recorte_de_chapas as rc
+    return rc.encontrar(edificio, id, alvo, encontro, None if lado is None else int(lado), float(folga) / 1000)
+
+
+@registrar("ampliar_chapas", MODELAGEM, "Leva o contorno das chapas de aço `ids` para fora, à `distancia` em m; negativa encolhe. Os furos ficam no lugar.",
+           {"distancia": "m"})
+def ampliar_chapas(edificio, ids: list[str], distancia: float):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.ampliar(edificio, ids, float(distancia))
+
+
+@registrar("girar_pecas_de_aco", MODELAGEM, "Gira as peças de aço `ids`, com o que está ligado nelas, de `angulo` graus em torno do eixo que passa em `origem` "
+           "(x, y, z em m) na `direcao`, anti-horário para quem olha da ponta dele. Com `vezes`, faz cópias a cada giro; `avanco` anda no eixo a cada uma.",
+           {"angulo": "graus", "avanco": "m"})
+def girar_pecas_de_aco(edificio, ids: list[str], origem: list[float], angulo: float, direcao: list[float] = (0.0, 0.0, 1.0), vezes: int = 0,
+                       avanco: float = 0.0):
+    import math
+
+    from estructo.modelo import ajuste_de_pecas as aj
+    eixo = aj.eixo_por_pontos(origem, [a + b for a, b in zip(origem, direcao)])
+    return aj.girar(edificio, ids, eixo, math.radians(float(angulo)), int(vezes), float(avanco))
+
+
+@registrar("definir_lote_fase", MODELAGEM, "Põe as peças de aço que levam os elementos `ids` num lote de fabricação (`lote`), numa fase de montagem (`fase`) ou nos "
+           "dois; texto vazio tira. Omitido, o outro não muda.")
+def definir_lote_fase(edificio, ids: list[str], lote: str | None = None, fase: str | None = None):
+    from estructo.aplicacoes import listas_aco as li
+    todas = li.pecas(edificio, _criterios_da_sessao())
+    return li.definir(edificio, li.do_modelo(todas, ids), todas, lote, fase)
+
+
+def _busca_de_aco(condicoes: list[dict], todas: bool, nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import lotes_aco as la
+    try:
+        busca = la.BuscaSalva(nome, [la.CondicaoDeBusca(str(c["campo"]), str(c.get("operador", "é")), str(c.get("valor", ""))) for c in condicoes], bool(todas))
+    except (KeyError, TypeError, AttributeError) as erro:
+        raise cmd.ComandoRecusado("cada condição é {campo, operador, valor}") from erro
+    if problema := la.problema_da_busca(busca):
+        raise cmd.ComandoRecusado(problema)
+    return busca
+
+
+CONDICOES = ("`condicoes`: lista de {campo, operador, valor}. Campos de texto: Peça, Marca, Nome, Perfil, Aço, Pavimento, Lote, Fase (é, não é, contém, não contém, "
+             "começa com); de número: Comprimento (mm), Peso (kg), Espessura de chapa (mm) (é, a partir de, até). `todas`: cumprir todas ou basta uma.")
+
+
+@registrar("salvar_busca_de_aco", MODELAGEM, "Guarda no projeto uma busca de peças de aço com `nome`; a de mesmo nome é trocada. " + CONDICOES)
+def salvar_busca_de_aco(edificio, nome: str, condicoes: list[dict], todas: bool = True):
+    from estructo.modelo import lotes_aco as la
+    return la.salvar_busca(edificio, _busca_de_aco(condicoes, todas, nome))
+
+
+@registrar("apagar_busca_de_aco", MODELAGEM, "Apaga a busca de peças de aço salva com este `nome`.")
+def apagar_busca_de_aco(edificio, nome: str):
+    from estructo.modelo import lotes_aco as la
+    return la.apagar_busca(edificio, nome)
+
+
+@registrar("buscar_pecas_de_aco", LEITURA, "Peças de aço que saem da fábrica, com marca, perfil, peso, lote e fase, e o peso e o centro de gravidade do conjunto delas. "
+           "`busca`: o nome de uma busca salva; ou " + CONDICOES + " Sem busca nem condições, todas as peças.",
+           {"comprimento": "mm", "peso": "kg", "centro": "m"})
+def buscar_pecas_de_aco(projeto, busca: str = "", condicoes: list[dict] | None = None, todas: bool = True, edificio_id: str = "") -> dict:
+    from estructo.aplicacoes import listas_aco as li
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import lotes_aco as la
+    e = edificio_do_projeto(projeto, edificio_id)
+    escolhida = None
+    if busca:
+        o = la.da(e)
+        escolhida = next((b for b in o.buscas if b.nome.casefold() == busca.casefold()), None) if o else None
+        if escolhida is None:
+            raise cmd.ComandoRecusado(f"não há busca com o nome {busca}")
+    elif condicoes:
+        escolhida = _busca_de_aco(condicoes, todas)
+    pecas = li.pecas(e, projeto.criterios)
+    if escolhida is not None:
+        pecas = li.buscar(pecas, escolhida)
+    conta = li.pesar(pecas)
+    return {"quantidade": conta.quantidade, "peso": round(conta.peso, 2), "centro": [round(v, 4) for v in conta.centro] if conta.centro else None,
+            "pecas": [{"marca": p.marca, "peca": p.funcao, "nome": p.nome, "perfil": p.perfil, "aco": p.aco, "comprimento": round(p.comprimento, 1),
+                       "peso": round(p.peso, 2), "pavimento": p.pavimento, "lote": p.lote, "fase": p.fase, "ids": list(p.ids)} for p in pecas]}
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
-    from estructo.modelo import comandos as cmd
-    return cmd.unir_vigas(edificio, id_a, id_b)
+    from estructo.modelo.edicao_especial import unir_duas_vigas
+    return unir_duas_vigas(edificio, id_a, id_b)
+
+
+@registrar("dividir_pecas", MODELAGEM, "Divide cada viga ou barra metálica de `ids` em `partes` iguais ou, com `distancia`, em duas, a essa "
+           "distância da ponta inicial (da final com `do_fim`). A ligação e a solda ficam no pedaço em que estão; o corte que passa por dentro de uma é "
+           "recusado, menos na emenda.", {"distancia": "m"})
+def dividir_pecas(edificio, ids: list[str], partes: int = 0, distancia: float | None = None, do_fim: bool = False):
+    from estructo.modelo import edicao_especial as ee
+    return ee.dividir(edificio, ids, int(partes), None if distancia is None else float(distancia), bool(do_fim), _nomear_como_a_tela)
+
+
+@registrar("unir_pecas", MODELAGEM, "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor numeração. "
+           "As ligações continuam na peça unida, e a emenda entre as duas sai.")
+def unir_pecas(edificio, ids: list[str]):
+    from estructo.modelo import edicao_especial as ee
+    return ee.unir(edificio, ids)
+
+
+@registrar("ajustar_ponta", MODELAGEM, "Leva a ponta mais perto de cada viga ou barra metálica de `ids` até a reta (x1, y1)–(x2, y2) da planta, "
+           "encurtando ou estendendo.", {"x1": "m", "y1": "m", "x2": "m", "y2": "m"})
+def ajustar_ponta(edificio, ids: list[str], x1: float, y1: float, x2: float, y2: float):
+    from estructo.modelo import edicao_especial as ee
+    return ee.ajustar_na_linha(edificio, ids, (float(x1), float(y1)), (float(x2), float(y2)))
+
+
+@registrar("cortar_pecas", MODELAGEM, "Tira de cada viga ou barra metálica de `ids` o que fica dentro do `contorno` da planta (lista de [x, y]).",
+           {"contorno": "m"})
+def cortar_pecas(edificio, ids: list[str], contorno: list[list[float]]):
+    from estructo.modelo import edicao_especial as ee
+    return ee.cortar_por_poligono(edificio, ids, [(float(p[0]), float(p[1])) for p in contorno], _nomear_como_a_tela)
+
+
+@registrar("copiar_para_pavimentos", MODELAGEM, "Copia os elementos de `ids` para as plantas de `destinos` (ids), nas mesmas coordenadas. Os "
+           "pilares não se copiam: vão do pavimento em que nascem ao em que morrem.")
+def copiar_para_pavimentos(edificio, ids: list[str], destinos: list[str]):
+    from estructo.modelo import edicao_especial as ee
+    return ee.copiar_para_pavimentos(edificio, ids, destinos)
 
 
 @registrar("desagrupar_volumetria", MODELAGEM, "Os sólidos dos grupos tocados por `ids` deixam de andar juntos.")
@@ -1800,6 +2217,79 @@ def redefinir_detalhes(edificio, detalhe_id: str, inseridos: list[str] | None = 
     if detalhe is None:
         raise cmd.ComandoRecusado(f"detalhe típico {detalhe_id} não existe na biblioteca do escritório")
     return cmd.redefinir_detalhes(edificio, detalhe, inseridos)
+
+
+# --- BP.3: a biblioteca de perfis e materiais do escritório -------------------------------------------------------------
+_GRUPO = "perfis, aços, meios de ligação ou telhas e painéis"
+
+
+@contextlib.contextmanager
+def _recusa_da_biblioteca():
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        yield
+    except (ValueError, TypeError) as erro:
+        raise ComandoRecusado(str(erro)) from erro
+
+
+@registrar("listar_biblioteca", LEITURA,
+           "Biblioteca de perfis e materiais, a de fábrica e a do escritório, com a origem de cada item e se o projeto o usa. Sem `grupo`, a contagem; "
+           f"`grupo`: {_GRUPO}. Os perfis pedem `categoria` (a lista vem sem ela) ou `busca`, um trecho do nome.")
+def listar_biblioteca(projeto, grupo: str = "", categoria: str = "", busca: str = "") -> dict:
+    from estructo.aco import biblioteca_dados as bd
+    with _recusa_da_biblioteca():
+        return bd.listar(grupo, categoria, busca)
+
+
+@registrar("ler_item_da_biblioteca", LEITURA,
+           "Dados de um item da biblioteca, com as unidades, no formato que `criar_na_biblioteca` e `editar_na_biblioteca` recebem; no perfil, também as "
+           "propriedades da seção. `tipo` só nos meios de ligação de fábrica com nome repetido (o 5.8 é parafuso e chumbador).")
+def ler_item_da_biblioteca(projeto, grupo: str, nome: str, tipo: str = "") -> dict:
+    from estructo.aco import biblioteca_dados as bd
+    with _recusa_da_biblioteca():
+        return bd.ler(grupo, nome, tipo)
+
+
+_SO_COM_ACEITE = " Vale para todos os projetos e não se desfaz: fica como proposta até o engenheiro aceitar."
+_DADOS = "as unidades de `ler_item_da_biblioteca` (perfis, parafusos e produtos em mm; tensões em MPa)"
+
+
+@registrar("criar_na_biblioteca", BIBLIOTECA,
+           f"Cria um item na biblioteca do escritório. `grupo`: {_GRUPO}. `dados`: os campos de `ler_item_da_biblioteca` de um item parecido, com nome novo."
+           + _SO_COM_ACEITE, unidades={"dados": _DADOS}, desfaz=False)
+def criar_na_biblioteca(projeto, grupo: str, dados: dict):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.criar(grupo, dados)
+
+
+@registrar("copiar_na_biblioteca", BIBLIOTECA,
+           "Copia um item, de fábrica ou próprio, para a biblioteca do escritório. `novo_nome` vazio: o nome com um número. `mudancas`: os campos a trocar na "
+           "cópia; no perfil, mudar uma medida recalcula a área e a massa. `tipo` como em `ler_item_da_biblioteca`." + _SO_COM_ACEITE, unidades={"mudancas": _DADOS}, desfaz=False)
+def copiar_na_biblioteca(projeto, grupo: str, nome: str, novo_nome: str = "", mudancas: dict | None = None, tipo: str = ""):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.copiar(grupo, nome, novo_nome, mudancas, tipo)
+
+
+@registrar("editar_na_biblioteca", BIBLIOTECA,
+           "Muda campos de um item do escritório. Os de fábrica não mudam, e os que o projeto aberto usa também não: copie com outro nome."
+           + _SO_COM_ACEITE, unidades={"mudancas": _DADOS}, desfaz=False)
+def editar_na_biblioteca(projeto, grupo: str, nome: str, mudancas: dict):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.editar(grupo, nome, mudancas)
+
+
+@registrar("apagar_da_biblioteca", BIBLIOTECA,
+           "Apaga itens do escritório. O projeto que os usa guarda os valores." + _SO_COM_ACEITE, desfaz=False)
+def apagar_da_biblioteca(projeto, grupo: str, nomes: list[str]):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.apagar(grupo, nomes)
+
+
+@registrar("usar_perfis_da_biblioteca", BIBLIOTECA,
+           "Tira perfis de fábrica das listas de escolha (`em_uso` falso) ou os traz de volta. As peças lançadas não mudam." + _SO_COM_ACEITE, desfaz=False)
+def usar_perfis_da_biblioteca(projeto, nomes: list[str], em_uso: bool = False):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.usar_perfis(nomes, em_uso)
 
 
 def como_json(valor: Any) -> Any:

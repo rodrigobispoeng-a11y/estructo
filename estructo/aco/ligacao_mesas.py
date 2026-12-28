@@ -15,7 +15,7 @@ from estructo.aco.ligacao_tipos import X, Y, Z
 PARAFUSADAS, SOLDADAS, DIRETAS = "parafusadas", "soldadas", "diretas"
 COMO = {PARAFUSADAS: "Chapas parafusadas nas mesas da viga", SOLDADAS: "Chapas soldadas nas mesas da viga", DIRETAS: "Mesas da viga soldadas no pilar"}
 CHAPA_DE = {1: "Chapa de mesa superior", -1: "Chapa de mesa inferior"}
-TAMPA, NERVURA, REFORCO = "Tampa do pilar", "Nervura da tampa", "Reforço da alma"
+TAMPA, NERVURA, REFORCO = "Tampa do pilar", "Nervura da tampa", "Reforço do pilar"
 COM_REFORCO = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA)
 ALEM_DA_MESA = 150.0                                        # mm, do reforço além das mesas da viga quando não há enrijecedores (AISC 341, E3.6e.3)
 DEGRAU = 5.0                                                # mm, que sobram ao lado do pé do cordão
@@ -41,7 +41,7 @@ def alturas(p: lt.Parametros) -> list[tuple[str, float]]:
     (_, ts), (_, ti) = lt._mesas(p.viga.secao)
     h, t = p.viga.secao.h / 2, p.t_tala / 1000
     if p.tipo != lt.CHAPAS_DE_MESA or p.mesas.como == DIRETAS:
-        r = [("superior", h - ts / 2), ("inferior", -h + ti / 2)]
+        r = [("superior", h - ts / 2), ("inferior", -h + ti / 2)][:2 if ti else 1]          # o T só tem a de cima
     else:
         r = [("superior", h + t / 2), ("inferior", -h - t / 2)]
     return r[1:] if tem_tampa(p) else r
@@ -110,7 +110,8 @@ def _chapa_de_mesa(p: lt.Parametros, g: Ligacao, face: float, k: int) -> None:
         comp = q.comprimento / 1000
     a = face * X + z0
     g.pecas.append(Peca(nome, [_retangulo(a, a + comp * X, larg)], t, p.aco_chapa))
-    g.contatos.append((mesa, nome))
+    if q.como == PARAFUSADAS:                               # na solda sobreposta o programa de referência não conta o apoio de uma na outra (D-3352)
+        g.contatos.append((mesa, nome))
     no_pilar = min(larg, lt._mesas(p.pilar.secao)[0][0]) / 2
     for lado, txt in ((k, "por fora"), (-k, "por dentro")):
         g.soldas.append(Solda(f"{nome}, no pilar, {txt}", nome, lt._no_apoio(p), a - no_pilar * Y, a + no_pilar * Y, lado * Z, p.solda_mesa, p.fw))
@@ -164,7 +165,7 @@ def _por_a_tampa(p: lt.Parametros, g: Ligacao, face: float) -> None:
     x0 = face - _alem_dos_furos(q.furos_tampa)
     z0 = (p.viga.secao.h / 2 + p.t_tala / 2000) * Z
     g.pecas.append(Peca(nome, [_retangulo(x0 * X + z0, x1 * X + z0, _largura(p, 1))], p.t_tala / 1000, p.aco_chapa))
-    g.contatos += [(TAMPA, nome), (f"{p.viga.nome} mesa superior", nome)]
+    g.contatos.append((TAMPA, nome))
     _soldar_na_viga(p, g, 1, face + (0.0 if q.como == DIRETAS else p.folga / 1000), x1)
     lt._parafusos(q.furos_tampa, g, face * X, -X, Y, -Z, (nome, TAMPA), "T")
 
@@ -184,7 +185,7 @@ def reforcar(p: lt.Parametros, g: Ligacao) -> None:
     passa das mesas da viga."""
     if p.tipo not in COM_REFORCO or p.apoio != lt.MESA:
         raise LigacaoInvalida("a chapa de reforço da alma só se põe quando a viga chega à mesa do pilar")
-    if p.reforco_lados not in (1, 2):
+    if p.reforco_pilar_lados not in (1, 2):
         raise LigacaoInvalida("o reforço da alma vai de um lado ou dos dois")
     alma, s = f"{p.pilar.nome} alma", p.pilar.secao
     if any(e.barra == p.pilar.nome for e in p.livres) or any(c.peca == alma for c in p.cortes):
@@ -197,11 +198,11 @@ def reforcar(p: lt.Parametros, g: Ligacao) -> None:
         if z1 - z0 < 0.060:
             continue
         k += 1
-        for lado, txt in ((1, "direito"), (-1, "esquerdo"))[:p.reforco_lados]:
+        for lado, txt in ((1, "direito"), (-1, "esquerdo"))[:p.reforco_pilar_lados]:
             nome = f"{REFORCO} {txt}" + (f" {k}" if k > 1 else "")
-            y = lado * (s.tw + p.reforco / 1000) / 2 * Y
+            y = lado * (s.tw + p.reforco_pilar / 1000) / 2 * Y
             c = [x * X + z * Z + y for x, z in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))]
-            g.pecas.append(Peca(nome, [np.array(c)], p.reforco / 1000, p.aco_chapa))
+            g.pecas.append(Peca(nome, [np.array(c)], p.reforco_pilar / 1000, p.aco_chapa))
             g.contatos.append((alma, nome))
             for a, b, onde, v in zip(c, c[1:] + c[:1], ("embaixo", "junto da mesa ligada", "em cima", "junto da mesa de trás"), (-Z, X, Z, -X)):
                 g.soldas.append(Solda(f"{nome}, {onde}", nome, alma, a, b, v, p.solda_alma, p.fw))

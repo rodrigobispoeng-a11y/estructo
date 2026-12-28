@@ -11,11 +11,14 @@ from estructo.modelo import Edificio, Obra, Pavimento, Projeto
 from estructo_ui.comandos import APELIDOS, FORA_DAS_ETAPAS, RegistroComandos, normalizar
 from estructo_ui.janela_principal import JanelaPrincipal
 from estructo_ui.ribbon import ABA_VER, CONTEXTUAIS, ETAPAS, GRANDE, LIMITES
+from estructo_ui.ribbon_aco import ARRANJO
 
 # Tabela 3.3 e coluna "Abas (antes de Ver)" da tabela 3.4; R.13 (24/12/2026): as abas quase vazias foram reunidas
 ABAS_POR_ETAPA = {
     "Projeto": ["Projeto"],
-    "Modelo": ["Modelo", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações", "Desenho"],   # D.2L, J.3g
+    # D.2L, J.3g; IU.RM1 (26/12/2026): as duas da estrutura metálica só aparecem no edifício metálico
+    "Modelo": ["Modelo", "Estrutura metálica", "Ligações e fabricação", "Pilares", "Vigas", "Lajes", "Fundações", "Instalações",
+               "Desenho"],
     "Cargas": ["Cargas"],
     "Análise": ["Análise"],
     "Dimensionamento": ["Vigas", "Pilares", "Lajes", "Fundações", "Outros", "Protensão"],
@@ -56,7 +59,9 @@ def test_abas_de_cada_etapa():
 def test_limites_de_crescimento():
     assert len(ETAPAS) <= LIMITES["etapas"]
     for e in ETAPAS:
-        assert len(e.abas) + 1 <= LIMITES["abas_por_etapa"], e.nome   # +1: aba Ver
+        do_aco = [a for a in e.abas if a.nome in ARRANJO]                 # IU.RM1: só no edifício metálico
+        assert len(e.abas) - len(do_aco) + 1 <= LIMITES["abas_por_etapa"], e.nome   # +1: aba Ver
+        assert len(e.abas) + 1 <= LIMITES["abas_por_etapa_no_aco"], e.nome
     for aba in [a for e in ETAPAS for a in e.abas] + [ABA_VER] + list(CONTEXTUAIS):
         assert 1 <= len(aba.grupos) <= LIMITES["grupos_por_aba"], aba.nome
         for g in aba.grupos:
@@ -138,7 +143,7 @@ def test_barra_de_etapas_troca_o_ribbon(janela):
     for e in ETAPAS:
         janela.registro.executar(f"etapa.{e.numero}")
         assert janela.etapa_atual == e.numero
-        assert janela.ribbon.nomes_das_abas() == ABAS_POR_ETAPA[e.nome] + ["Ver"]
+        assert janela.ribbon.nomes_das_abas() == [a for a in ABAS_POR_ETAPA[e.nome] if a not in ARRANJO] + ["Ver"]
         assert janela.acoes_etapa[e.numero].isChecked()
         assert sum(a.isChecked() for a in barra.actions()) == 1
 

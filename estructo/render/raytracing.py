@@ -54,6 +54,9 @@ class Material:
 
 CONCRETO = Material()
 ACO = Material(cor=(0.56, 0.57, 0.58), rugosidade=0.35, metalico=1.0, especular=0.5)
+# estrutura metálica: pintura cinza neutra. O metal puro reflete o céu do preset e a peça sai azul; sem `metalico`, o preset
+# «armaduras» não põe nela a textura das barras
+ACO_PINTADO = Material(cor=(0.26, 0.26, 0.255), rugosidade=0.45, especular=0.5)
 PAPEIS = ("concreto", "piso", "aco")       # papel de cada malha: o preset escolhe o material
 
 

@@ -36,6 +36,7 @@ Licenças conferidas nas páginas oficiais dos projetos; confirmar de novo na ve
 | pyclipper (Clipper 6) | 1.3.0.post6 | MIT (ligação); Clipper: Boost Software License 1.0 | Sim | `requirements.txt` (J.1n, 09/11/2026) | Diferença de polígonos: encontros na vista 3D (VIS-09) |
 | manifold3d | 4.0.0 | Apache-2.0 (Manifold, Emmett Lalish e outros; traz Clipper2, Boost Software License 1.0, e oneTBB, Apache-2.0), só depende do numpy | Sim | `requirements.txt` (N.5, ADR-0020, 23/12/2026) | União, diferença e interseção dos sólidos de volumetria (`estructo/geometria/booleanas.py`) |
 | segno | 1.6.6 | BSD-3-Clause, puro Python, sem dependências | Sim | `requirements.txt` (G.10b4, 28/11/2026) | QR code do modelo 3D na folha «Perspectivas da estrutura» |
+| XlsxWriter | 3.3.5 | BSD-2-Clause, puro Python, sem dependências | Sim | `requirements.txt` (AS.8, 26/12/2026) | Lista de material das estruturas metálicas em planilha `.xlsx` (`estructo/aplicacoes/planilha_aco.py`) |
 | zxing-cpp | 3.2.0.post1 | Apache-2.0 | Sim | `requirements-dev.txt` (só testes, G.10b4, 28/11/2026) | Oráculo: lê o QR code desenhado na folha |
 | ruff | 0.17.6 | MIT | Sim | `requirements-dev.txt` (só testes, revisão do código I4, 10/12/2026) | Verificador de importações sem uso (`tests/test_sem_importacoes_sobrando.py`) |
 | pyqtgraph | 0.13.7 | MIT (conferida no METADATA da wheel); depende só de numpy e do PySide6 já em uso | Sim | `requirements.txt` (U.12a, 12/11/2026; D-233) | Curvas 2D de interação do pilar (Mx-My e N-M) |
@@ -67,3 +68,4 @@ Pendências: a licença de cada candidata é conferida de novo na versão escolh
 | Clipper (C++, cópia do pyclipper 1.3.0.post6 em `nucleo/clipper/`) | 6.4.2 | Boost Software License 1.0 | Sim | Dentro do `estructo_nucleo` (IU.F163); o mesmo código que o pyclipper já traz | Diferença e interseção de polígonos do recorte da edição do 3D no núcleo, iguais às do pyclipper |
 | Rust (compilador e biblioteca padrão) | estável (1.97 no teste) | MIT OR Apache-2.0 | Sim | Só no build | Linguagem do `estructo_nucleo` (ADR-0017) |
 | Inno Setup | 6.x (instalado no Predator) | Licença própria do Inno Setup (livre, inclusive comercial) | Sim | Compila `instalador/estructo.iss` |
+| Sedes dos municípios (`estructo/normas/dados/municipios.csv`, de github.com/kelvins/municipios-brasileiros, dados do IBGE) | dezembro/2026 | MIT, © 2016 Kelvin S. do Prado | Sim | Dado no pacote (`estructo/normas/municipios.py`, VN.7) | V0 pelo município no mapa de isopletas |

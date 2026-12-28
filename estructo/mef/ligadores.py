@@ -117,11 +117,24 @@ class Ligadores:
         self._itens.append((np.concatenate([na, nb]), eixos @ np.hstack([-ba, bb]), lei))
         return len(self._itens) - 1
 
+    def mola_de_modo(self, nos: np.ndarray, modo: np.ndarray, rigidez: float) -> int:
+        """Mola elástica no deslocamento generalizado Σ `modo` (n, 3) · u dos `nos`, como o empenamento de uma seção."""
+        b = np.zeros((3, 6 * len(nos)))
+        b[0] = np.hstack([modo, np.zeros((len(nos), 3))]).ravel()
+        self._itens.append((np.asarray(nos), b, Lei(rigidez, rigidez, 0.0)))
+        return len(self._itens) - 1
+
     def fechar(self) -> "Ligadores":
         n = np.array([len(i[0]) for i in self._itens])
         self.lotes = [_Lote([self._itens[j] for j in k], k) for k in (np.flatnonzero(n <= 8), *(np.flatnonzero(n == v) for v in
                                                                                              np.unique(n[n > 8]))) if len(k)]
         return self
+
+    def sem_carga(self) -> "Ligadores":
+        """Os mesmos ligadores para outra análise, sem o que esta deixou neles."""
+        outros = Ligadores()
+        outros._itens, outros.solo = self._itens, self.solo
+        return outros.fechar()
 
     def forca_tentada(self) -> np.ndarray:
         """Como `forca`, na última avaliação, aceita ou não."""

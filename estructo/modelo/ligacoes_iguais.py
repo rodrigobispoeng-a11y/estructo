@@ -12,9 +12,10 @@ import copy
 from dataclasses import dataclass, field
 
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import pecas_soldadas as ps
 
 SEM_LUGAR = "estas peças já têm esta ligação, ou não a formam"
-DO_LUGAR = frozenset({"posicao"})                    # diz onde a ligação fica na peça, não como ela é
+DO_LUGAR = frozenset({"posicao", "ponta"})                    # diz onde a ligação fica na peça, não como ela é
 
 
 @dataclass
@@ -70,17 +71,31 @@ def grupo_de(edificio, ident: str) -> Grupo | None:
     return next((g for g in grupos(edificio) if any(x.id == ident for x in g.todas)), None)
 
 
-def sem_calculo(edificio) -> dict[tuple, str]:
-    """As peças → o que dizer da macro que está nelas sem ser o detalhe de uma ligação calculada: a escrava não herda o resultado da mestre (D-3471)."""
+def _fora_do_projeto(edificio) -> dict[tuple, lgm.LigacaoMetalica]:
+    """As peças → a macro que está nelas sem ser o detalhe de uma ligação do projeto."""
     dona, saida = donas(edificio), {}
-    segue = {x.id: g.mestre.nome for g in grupos(edificio) for x in g.escravas}
     for x in edificio.ligacoes_metalicas:
-        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA, *lgm.DE_PORTICO):
+        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA, *lgm.DE_PORTICO, lgm.MONTADA):
             continue
         pecas = tuple(x.pecas[:2])
-        texto = f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "")
-        saida.update({q: texto for q in ((pecas, pecas[::-1]) if x.tipo in (*lgm.DE_EMENDA, *lgm.DE_PORTICO) else (pecas,))})
+        if x.tipo == lgm.MONTADA and len(x.pecas) > 2:       # cada peça com a que recebe a ligação
+            saida.update({q: x for i in x.pecas[1:] for q in ((x.pecas[0], i), (i, x.pecas[0]))})
+            continue
+        saida.update({q: x for q in ((pecas, pecas[::-1]) if x.tipo in (*lgm.DE_EMENDA, *lgm.DE_PORTICO, lgm.MONTADA) else (pecas,))})
     return saida
+
+
+def sem_calculo(edificio) -> dict[tuple, str]:
+    """As peças → o que dizer da macro que está nelas sem ser o detalhe de uma ligação calculada: a escrava não herda o resultado da mestre (D-3471)."""
+    segue = {x.id: g.mestre.nome for g in grupos(edificio) for x in g.escravas}
+    return {q: f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "") for q, x in _fora_do_projeto(edificio).items()}
+
+
+def seguem_o_projeto(edificio) -> dict[tuple, tuple]:
+    """As peças → (a ligação do projeto, a macro) onde a macro segue o detalhe calculado sem que o nó esteja na ligação (MET.29f)."""
+    dona = donas(edificio)
+    segue = {x.id: dona[g.mestre.id] for g in grupos(edificio) if g.mestre.id in dona for x in g.escravas}
+    return {q: (segue[x.id], x) for q, x in _fora_do_projeto(edificio).items() if x.id in segue}
 
 
 def sem_dona(edificio, dif) -> list[lgm.LigacaoMetalica]:
@@ -127,21 +142,56 @@ def a_refazer(edificio, novas) -> list[lgm.LigacaoMetalica]:
 
 
 # --- copiar -------------------------------------------------------------------------------------------------------------
-def _mesmo_lugar(a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
+def _altura(o) -> float:
+    """Quanto a altura da seção aponta para cima, de −1 a 1; zero na peça de pé."""
+    from estructo.modelo import barras_metalicas as bm
+    if isinstance(o, bm.BarraMetalica):
+        z = float(bm.eixos_locais(o.inicio, o.fim, o.angulo)[2][2])
+        return z if abs(z) > 0.01 else 0.0
+    return 1.0 if type(o).__name__ == "Viga" else 0.0
+
+
+def _no_espelho_de(edificio, x: lgm.LigacaoMetalica, modelo: lgm.LigacaoMetalica) -> None:
+    """`x` conta as medidas como o `modelo`. O U espelhado fica de cabeça para baixo e o outro não: o «em cima» dele é o que se vê (D-4245)."""
+    from estructo.modelo.barras_metalicas import BarraMetalica, giro_do_espelho
+    lgm.com_o_espelho_de(x, modelo)
+    if set(x.pecas) == set(modelo.pecas):
+        return
+    todas = {i: o for i, (_t, o) in ps.pecas(edificio).items()}
+    for de, para in zip(modelo.pecas, x.pecas):
+        a, b = todas.get(de), todas.get(para)
+        em_u = any(isinstance(o, BarraMetalica) and giro_do_espelho(o.perfil) > 3.0 for o in (a, b))
+        if em_u and (virou := _altura(a) * _altura(b)):
+            virada = (de in modelo.viradas) != (virou < 0)
+            x.viradas = [i for i in x.pecas if (virada if i == para else i in x.viradas)]
+
+
+def _onde(edificio, x: lgm.LigacaoMetalica) -> tuple:
+    """(ponta, posição em mm) do começo que a peça tem agora."""
+    ponta, posicao = (x.parametros.get(k) for k in ("ponta", "posicao"))
+    if x.invertidas:
+        from estructo.modelo.ajuste_de_pecas import _quadro
+        ponta = {lgm.NO_INICIO: lgm.NO_FIM, lgm.NO_FIM: lgm.NO_INICIO}.get(ponta, ponta)
+        posicao = None if posicao is None else 1000 * _quadro(edificio, x.pecas[0]).L - posicao
+    return ponta, None if posicao is None else round(posicao, 1)
+
+
+def _mesmo_lugar(edificio, a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
     """Se as duas não cabem juntas: a mesma ponta no mesmo apoio, o mesmo pé, a mesma emenda ou o mesmo nó."""
     if a.tipo in lgm.DE_PONTA:
         return b.tipo in lgm.DE_PONTA and a.pecas[:2] == b.pecas[:2]
     if set(a.pecas) != set(b.pecas) or a.tipo != b.tipo and not {a.tipo, b.tipo} <= set(lgm.DE_EMENDA):
         return False
     if len(a.pecas) == 1 and a.tipo != lgm.BASE:     # numa peça só cabem várias, em posições diferentes
-        return a.parametros.get("posicao") == b.parametros.get("posicao")
+        return _onde(edificio, a) == _onde(edificio, b)
     return True
 
 
 def copias(edificio, modelo: lgm.LigacaoMetalica, ids, seguir: bool = False, trocar: bool = False,
-           parametros: dict | None = None) -> tuple[list[lgm.LigacaoMetalica], list[str]]:
+           parametros: dict | None = None, espelho: lgm.LigacaoMetalica | None = None) -> tuple[list[lgm.LigacaoMetalica], list[str]]:
     """(as ligações como `modelo` nas peças `ids`, prontas para `lancar`; por que algum lugar ficou de fora). `seguir`: nascem escravas dele, ou da mestre
-    dele. `trocar`: a ligação que já está no lugar passa a ser como o modelo; sem isso, fica como está. `parametros`: outros valores; na cópia com vínculo, só os do lugar."""
+    dele. `trocar`: a ligação que já está no lugar passa a ser como o modelo; sem isso, fica como está. `parametros`: outros valores; na cópia com vínculo, só os do lugar.
+    `espelho`: a ligação de que vêm os eixos em que os valores se contam, quando não é o modelo (D-4245)."""
     from estructo.geometria.ligacoes_metalicas import candidatas
     mestre = mestre_de(edificio, modelo.id) or modelo
     v = {**modelo.parametros, **{k: x for k, x in (parametros or {}).items() if not seguir or k in DO_LUGAR}}
@@ -149,7 +199,8 @@ def copias(edificio, modelo: lgm.LigacaoMetalica, ids, seguir: bool = False, tro
     vazio.ligacoes_metalicas = []                    # todos os lugares possíveis, também os ocupados
     dona, prontas, fora, nomes = donas(edificio), [], [], []
     for x in candidatas(vazio, modelo.tipo, ids, v):
-        ja = next((y for y in edificio.ligacoes_metalicas if _mesmo_lugar(x, y)), None)
+        _no_espelho_de(edificio, x, espelho or modelo)
+        ja = next((y for y in edificio.ligacoes_metalicas if _mesmo_lugar(edificio, x, y)), None)
         if ja is not None and ja.id in (modelo.id, mestre.id):
             continue
         if ja is not None and not trocar:
@@ -210,6 +261,23 @@ def soltar(edificio, ident: str):
     if ident in dona:
         raise cm.ComandoRecusado(f"{x.nome} é um dos nós de {dona[ident].nome}: use «Separar» em «Ligações do projeto»")
     return _trocar_vinculos(edificio, {ident: ""}, f"Soltar {x.nome} de {g.mestre.nome}")
+
+
+def por_no_grupo(edificio, ident: str, alvo: str):
+    """A ligação `ident`, que já existe, passa a seguir a mestre do grupo de `alvo`, com o detalhe dela (MET.29f). As que a seguiam vão junto."""
+    from estructo.modelo import comandos as cm
+    por_id, dona = {x.id: x for x in edificio.ligacoes_metalicas}, donas(edificio)
+    x, mestre = por_id[ident], mestre_de(edificio, alvo) or por_id[alvo]
+    if ident in dona:
+        raise cm.ComandoRecusado(f"{x.nome} é o detalhe calculado de {dona[ident].nome}")
+    g = grupo_de(edificio, ident)
+    if alvo == ident or g is not None and any(y.id == alvo for y in g.todas):
+        raise cm.ComandoRecusado(f"{x.nome} já é deste grupo" if alvo != ident else f"escolha outra ligação, não a própria {x.nome}")
+    do_lugar = {k: x.parametros[k] for k in DO_LUGAR if k in x.parametros and k in lgm.conferir(mestre.tipo, mestre.parametros)}
+    y = next((y for y in copias(edificio, mestre, x.pecas, seguir=True, trocar=True, parametros=do_lugar, espelho=x)[0] if y.id == ident), None)
+    if y is None:
+        raise cm.ComandoRecusado(f"as peças de {x.nome} não formam a ligação de {mestre.nome}")
+    return lgm.lancar(edificio, y, f"Pôr {x.nome} no grupo de {mestre.nome}")
 
 
 def tornar_mestre(edificio, ident: str):

@@ -36,7 +36,7 @@ class JanelaCobertura(QDialog):
             self.composicao.addItem(f"{t.descricao} ({formatar_numero(t.peso, 2)} kN/m²)", t.codigo)
         self.composicao.addItem("Valor digitado", "")
         self.composicao.setCurrentIndex(max(self.composicao.findData(carga.composicao or ""), 0)
-                                        if carga.composicao or carga.permanente else 0)
+                                        if carga.composicao or carga.permanente or carga.variavel else 0)
         form.addRow("Telhado", self.composicao)
         self.g = QLineEdit(formatar_numero(de_interna(carga.permanente, "pressao", self.unidade), 3))
         self.g.setObjectName("pesoCobertura")

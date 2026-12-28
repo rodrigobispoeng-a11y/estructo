@@ -7,6 +7,7 @@ pórtico final. Nada muda no modelo aqui: `barras_de_aco.trocar_perfis` faz a di
 from __future__ import annotations
 
 import copy
+import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
@@ -112,11 +113,23 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
     return saida
 
 
-def _candidatos(perfil: str, altura_maxima: float | None) -> list[pf.Perfil]:
+def _candidatos(perfil: str, altura_maxima: float | None, com_pares: bool = False) -> list[pf.Perfil]:
+    """`com_pares`: o banzo que recebe duas cantoneiras em U por dentro das mesas, que só muda para outro com a mesma largura entre elas (MET.37)."""
     atual = pf.perfil(perfil)
-    familia = atual.familia
-    return sorted((p for p in (pf.mesmas_alturas(atual) if atual.alturas else pf.catalogo().values())
-                   if p.familia == familia and (altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9)), key=lambda p: (p.massa, p.h))
+    if atual.alturas:
+        todos = pf.mesmas_alturas(atual)
+    elif atual.familia == pf.PAR_EM_U:                        # as duas cantoneiras em U continuam com a largura de dentro do banzo
+        todos = [p for p in pf.pares_da_largura(atual.b) if p.nome == perfil or not pf.fora_de_uso(p)]
+    else:
+        todos = pf.oferecidos((atual.familia,), perfil)
+    if com_pares:
+        todos = [p for p in todos if abs(pf.largura_interna(p) - pf.largura_interna(atual)) <= 0.1]
+    return sorted((p for p in todos if altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9), key=lambda p: (p.massa, p.h))
+
+
+def recebem_pares(edificio) -> set[str]:
+    """Os ids dos banzos com duas cantoneiras em U por dentro das mesas (MET.37)."""
+    return {b.id for _par, banzos in ba.pares_e_banzos(edificio) for b in banzos}
 
 
 def _pior(verificados) -> float | None:
@@ -134,7 +147,7 @@ def _mais_leve(v, pecas, candidatos, limite: float, massa_minima: float) -> str:
         if c.massa < massa_minima - 1e-9:
             continue
         for n, k in enumerate(ordem):
-            if v.nao_passa(k, c.nome, limite) or not _passa(v.peca(k, c.nome), limite):
+            if v.nao_passa(k, c.nome, limite) or not _passa(v.com_concentrada(k, c.nome, limite), limite):
                 ordem.insert(0, ordem.pop(n))
                 break
         else:
@@ -160,6 +173,8 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
     if not grupos:
         proposta.impedimento = "Nenhuma peça em perfil de aço na escolha."
         return proposta
+    com_pares = recebem_pares(copia_ed)
+    recebe = [bool(com_pares & set(g.alvos)) for g in grupos]
     parados: set[int] = set()                        # grupos que ficam como estão
     condicao = " ".join(t for t in (f"até {formatar_numero(altura_maxima * 100, 1)} cm" if altura_maxima else "",
                                     f"com até {formatar_numero(aproveitamento * 100, 0)} %" if aproveitamento < 1.0 else "") if t)
@@ -178,7 +193,10 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
         avisar(texto)
         checar()
         v = ve.Verificador(copia, copia_ed, portico_resolvido(copia, copia_ed, "perfis de aço", extras=False), checar)
-        return v, v.resultado(), [_pecas_do_grupo(v, g) for g in grupos]
+        final, pecas = v.resultado(), [_pecas_do_grupo(v, g) for g in grupos]
+        for k in {k for ks in pecas for k in ks}:                # nas peças do patamar da escada, também a força concentrada (D-4449)
+            final.perfis[k] = v.com_concentrada(k, feita=final.perfis[k])
+        return v, final, pecas
 
     primeiro = None
     for volta in range(1, VOLTAS + 1):
@@ -187,7 +205,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
             primeiro = final
             for g, ks in zip(grupos, pecas):
                 g.antes = _pior(final.perfis[k] for k in ks)
-                g.massa_antes = sum(v.pecas[k].L for k in ks) * pf.perfil(g.atual).massa
+                g.massa_antes = sum(v.pecas[k].massa(g.atual) for k in ks)
         if volta == VOLTAS:
             proposta.impedimento = "Os perfis não se estabilizaram: a cada troca os esforços mudam. Restrinja a escolha ou agrupe as peças."
             break
@@ -202,12 +220,12 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
             else:
                 avisar(f"Volta {volta}: {g.tipo.lower()} {g.novo}")
                 minima = pf.perfil(g.novo).massa if volta > VOLTAS_LIVRES else 0.0
-                melhor = _mais_leve(v, ks, _candidatos(g.atual, altura_maxima), aproveitamento, minima)
+                melhor = _mais_leve(v, ks, _candidatos(g.atual, altura_maxima, recebe[n]), aproveitamento, minima)
                 if melhor:
                     if melhor != g.novo:
                         mudou.append((g, melhor))
                     continue
-                g.motivo = sem_perfil
+                g.motivo = sem_perfil + (", com a mesma largura entre as mesas, por causa das cantoneiras em U" if recebe[n] else "")
             parados.add(n)
             if g.muda:
                 mudou.append((g, g.atual))
@@ -229,7 +247,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
         for n, g in enumerate(grupos):
             if n in parados:
                 continue
-            leves = [c for c in _candidatos(g.atual, altura_maxima) if c.massa < pf.perfil(g.novo).massa - 1e-9 and (n, c.nome) not in tentados]
+            leves = [c for c in _candidatos(g.atual, altura_maxima, recebe[n]) if c.massa < pf.perfil(g.novo).massa - 1e-9 and (n, c.nome) not in tentados]
             leve = _mais_leve(v, pecas[n], leves, aproveitamento, 0.0)
             if not leve:
                 continue
@@ -243,23 +261,58 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
                 trocar([(g, antigo)])
     for g, ks in zip(grupos, pecas):
         g.depois = _pior(final.perfis[k] for k in ks)
-    for g in grupos:
-        g.massa_depois = g.massa_antes * pf.perfil(g.novo).massa / pf.perfil(g.atual).massa
+        g.massa_depois = sum(v.pecas[k].massa(g.novo) for k in ks)
     grande = next((a for a in final.avisos if a.startswith(GRANDE)), "")
     if grande and not proposta.impedimento:
         proposta.impedimento = grande
     proposta.avisos = [a for a in final.avisos if a != grande and not a.startswith("S6-")]
     proposta.avisos += _deixam_de_atender(primeiro, final, {i for g in grupos if g.muda for i in g.alvos})
+    if any(g.muda for g in grupos):
+        proposta.avisos[:0] = _ligacoes_que_deixam(primeiro, final)
     return proposta
 
 
 def _deixam_de_atender(antes, depois, trocados) -> list[str]:
     """As peças que ficam com o perfil de agora e deixam de atender com os esforços novos."""
     ruins = {(p.elemento_id, p.nome) for p in antes.reprovados}
-    reprovam = [p for p in depois.reprovados if (p.elemento_id, p.nome) not in ruins]
+    reprovam = [p for p in depois.reprovados if (p.elemento_id, p.nome) not in ruins and (p.barras or p.banzos)]          # as outras: `_ligacoes_que_deixam`
     inteiros = [p.nome for p in reprovam if p.banzos]                # D-3144: cada barra atende, mas o pilar treliçado inteiro não
     novos = [p.nome for p in reprovam if p.elemento_id not in trocados and not p.banzos]
     saida = [f"Pilares treliçados que deixam de atender à flambagem do conjunto: {', '.join(inteiros)}. Mantenha o banzo ou a diagonal de "
              "agora."] if inteiros else []
-    return saida + [f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
-            + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + "."] if novos else []
+    if novos:
+        saida.append(f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
+                     + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + ".")
+    return saida
+
+
+def _locais(r) -> list:
+    """(linha, chaves) das ligações e dos outros detalhes verificados com o edifício. As chaves dizem onde ela vale: no suporte, cada lugar da chapa, porque
+    há uma linha por tamanho de chapa, todas com o mesmo nome; nas outras, o nome, porque a peça que responde pela linha pode mudar com os esforços."""
+    def lugares(p):
+        return {(p.tipo, x) for x in (p.detalhe.lugares if p.detalhe else (p.elemento_id, *p.banzos))}
+    saida = [(p, {(p.tipo, p.nome)}) for p in r.perfis if not p.barras and not p.banzos]
+    return saida + [(p, {(p.tipo, p.elemento_id, p.nome)}) for p in r.chapas] + [(p, lugares(p)) for p in r.suportes]
+
+
+def _ligacoes_que_deixam(antes, depois) -> list[str]:
+    """AS.11o: as ligações e os outros detalhes que atendem agora e não com os perfis propostos, e os que perdem a verificação."""
+    de, para = _locais(antes), _locais(depois)
+
+    def novas(ruim) -> list:
+        """Uma linha por nome, a pior."""
+        ja = set().union(*(chaves for p, chaves in de if ruim(p)))
+        lista = sorted((p for p, chaves in para if ruim(p) and not chaves <= ja), key=lambda p: (-(p.aproveitamento or 0.0), p.nome))
+        return list({p.nome: p for p in reversed(lista)}.values())[::-1]
+
+    def texto(p) -> str:
+        if not p.verificado:
+            return f"{p.nome} ({p.motivo})"
+        q, a = p.verificacoes[0].nome, p.aproveitamento
+        return f"{p.nome} ({q[:1].lower()}{q[1:]}, {f'{formatar_numero(100 * a, 0 if a > 1.1 else 1)} %' if math.isfinite(a) else 'não resiste'})"
+    saida = []
+    for comeco, lista, fim in (("Deixam de atender", novas(lambda p: p.verificado and not p.ok), "Reforce essas ligações e peças ou mantenha o perfil de agora."),
+                               ("Ficam sem verificação", novas(lambda p: not p.verificado), "Confira-as à parte ou mantenha o perfil de agora.")):
+        if lista:
+            saida.append(f"{comeco} com os perfis propostos: {', '.join(map(texto, lista[:6]))}{f' e mais {len(lista) - 6}' if len(lista) > 6 else ''}. {fim}")
+    return saida

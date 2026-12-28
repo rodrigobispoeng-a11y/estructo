@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 
 from estructo.cena3d import CaixaCorte, PlanoCorte, RegiaoCorte
 from estructo.geometria.secao_corte import alinhar_ao_eixo, distancia_ao_longo, poligono_do_plano_na_caixa
+from estructo_ui.observadores_vtk import fraco
 
 COR_PLANO = (1.0, 0.86, 0.45)          # plano aceso: âmbar transparente
 OPACIDADE_PLANO = 0.25
@@ -87,7 +88,7 @@ class CamadaPlanos:
         self._cena: list = []                  # atores 3D: face e borda
         self._tela: list = []                  # atores 2D: tesouras e setas
         self._texturas: dict = {}
-        self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self.atualizar())
+        self._observador = renderer.ren.AddObserver("StartEvent", fraco(self.atualizar, com_args=False))
 
     def definir(self, pontos, contorno=(), setas=None, preenchido: bool = True, escala: float = 1.0) -> None:
         self.pontos, self.setas, self.escala = list(pontos), setas, max(1.0, float(escala))
@@ -282,9 +283,7 @@ class PlanosDeCorte:
     def definir_corte_pela_face(self, ligado: bool) -> None:
         """Liga a ferramenta: o ponteiro mostra a tesoura na face e o clique cria o plano nela."""
         if ligado:
-            self.definir_modo_medicao(None)
-            self.encerrar_volumetria()
-            self.cancelar_caixa_livre()
+            self._sair_dos_outros_modos("face")
             self.acender_plano(None)
         self.corte_pela_face = bool(ligado)
         self.acao_corte_face.blockSignals(True)

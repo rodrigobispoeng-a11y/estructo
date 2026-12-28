@@ -4547,11 +4547,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            niveis = diferenca.niveis
+            niveis, avisos = diferenca.niveis, diferenca.avisos
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
             if diferenca.niveis != niveis:            # AS.2d: quem ajusta monta a diferença de novo
                 from dataclasses import replace
                 diferenca = replace(diferenca, niveis=niveis)
+            if avisos and avisos != diferenca.avisos[:len(avisos)]:
+                from dataclasses import replace
+                diferenca = replace(diferenca, avisos=tuple(dict.fromkeys((*avisos, *diferenca.avisos))))
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4568,7 +4571,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
         self.layers.avisar_criados(edificio, diferenca)
+        self._avisar_do_comando(diferenca)
         return True
+
+    def _avisar_do_comando(self, diferenca) -> None:
+        """AS.6j: o que o comando mudou além do pedido, como o grampo do piso que perdeu o lugar. Depois do texto de quem o deu, que tomaria a barra."""
+        if diferenca.avisos:
+            QTimer.singleShot(0, self, lambda: self.ligacoes.avisar(" ".join(diferenca.avisos)))
 
     def executar_dominio_ia(self, diferenca, chave, origem: str) -> None:
         """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
@@ -4592,6 +4601,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                        origem=origem))
         self.statusBar().showMessage(diferenca.descricao, 4000)
         self.realcar_ia([e.id for e in (*diferenca.criados, *diferenca.alterados)])
+        self._avisar_do_comando(diferenca)
 
     def realcar_ia(self, ids) -> None:
         """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta, no 3D e na árvore, e é nele que o Delete, o

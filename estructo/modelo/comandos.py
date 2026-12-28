@@ -176,6 +176,7 @@ class Diferenca:
     apagados: tuple[Entrada, ...] = ()
     # AS.2d: os pavimentos antes e depois, quando a mesma ação os muda (o IFC revisado); None = não mudam. Um Ctrl+Z desfaz os dois
     niveis: tuple[tuple[Nivel, ...], tuple[Nivel, ...]] | None = None
+    avisos: tuple[str, ...] = ()              # AS.6j: o que quem deu o comando precisa saber e a tela mostra depois dele
 
     @property
     def vazia(self) -> bool:

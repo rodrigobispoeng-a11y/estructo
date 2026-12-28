@@ -9,6 +9,7 @@ cobertura guardam em que barras se apoiam e se refazem quando a tesoura delas mu
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import re
 from collections import Counter
@@ -786,6 +787,7 @@ class _Barras(dict):
         self.resumo = ""                      # para o painel
         self.avisos: list[str] = []
         self.base: list[str] | None = None    # AS.6d: em que barras a macro acabou apoiada, quando é ela que as acha
+        self.sem_lugar: set[str] = set()      # AS.6j: do piso, as peças com uma ponta sem lugar para o grampo ou o parafuso
         self.apoios: list[str] | None = None  # AS.10: os perfis que a macro achou sozinha, um por fixação; ficam em `ConjuntoMetalico.base`
 
     def por(self, chave: str, a, b, perfil: str, funcao: str, articulada: tuple[bool, bool] = (True, True), altura=None, **k) -> None:
@@ -2000,15 +2002,17 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
     return acompanhar(edificio, lancar_so(edificio, conjunto, manter_perfis))
 
 
-def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, como_estao: bool = False):
+def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, como_estao: bool = False, recado=None):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
     causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar. `como_estao`: os parâmetros não mudaram, e a barra que
-    continua guarda o perfil que tem; a do requadro do piso, também a cota do eixo dele (D-3669)."""
+    continua guarda o perfil que tem; a do requadro do piso, também a cota do eixo dele, que sobe e desce
+    com o piso (D-3669 e D-4434). `recado`: o `edicoes_no_piso.Recado` que recebe o que há a avisar."""
     if conjunto.tipo in SEM_BARRAS:
         return _lancar_chapas(edificio, copy.deepcopy(conjunto))
     novo = all(c.id != conjunto.id for c in edificio.conjuntos_metalicos)
-    return _mudar(edificio, f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", copy.deepcopy(conjunto), manter_perfis=manter_perfis, como_estao=como_estao)
+    return _mudar(edificio, f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", copy.deepcopy(conjunto), manter_perfis=manter_perfis, como_estao=como_estao,
+                  recado=recado)
 
 
 def com_as_barras(edificio, barras, descricao: str):
@@ -2018,8 +2022,9 @@ def com_as_barras(edificio, barras, descricao: str):
 
 
 def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, barras=(), manter_perfis: bool = False,
-           como_estao: bool = False):
+           como_estao: bool = False, recado=None):
     from estructo.modelo import comandos as cm
+    from estructo.modelo import edicoes_no_piso as ep
     from estructo.modelo import encosto_longarinas as el
     from estructo.modelo import ligacoes_modelo as lm
     antigas = {b.id: b for b in edificio.barras_metalicas}
@@ -2029,6 +2034,7 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
     listas = lm.pecas_do_edificio(edificio)
     contas, entradas = Counter({t: len(v) for t, v in listas.items()}), ([], [], [])
 
+    @functools.cache
     def _de_antes(ident: str) -> dict:
         """As barras que a macro dá sem a mudança deste comando, para saber o quanto as do edifício foram giradas."""
         try:
@@ -2073,15 +2079,24 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
         minhas = {k: antigas[i] for k, i in c.barras.items() if i in antigas}
         no_lugar, velhas = {_lugar(v): v for v in minhas.values()}, {}
+        do_comando = conjunto is not None and c.id == conjunto.id
+        como_estava = como_estao and do_comando or c.tipo == PISO and not do_comando       # os parâmetros não mudaram
+        chapas = {k: i for k, i in de_antes.criadas.items() if c.tipo == PISO and como_estava}
+        if chapas:
+            por_id = {x.id: x for x in edificio.chapas_metalicas}
+            chapas = {k: por_id[i] for k, i in chapas.items() if i in por_id}
+        sobe_o_piso = ep.subida(chapas, feitas.feito.chapas) if chapas else 0.0
         for chave, b in feitas.items():
             velha, trocado = _no_lugar(b, iguais) if manter else (minhas.get(chave) or minhas.get(_a_mesma(c.tipo, chave)), "")
             velhas[chave], b.perfil = velha, trocado or b.perfil
-            if como_estao and velha is not None and conjunto is not None and c.id == conjunto.id:
+            if como_estava and velha is not None:
                 if c.tipo == PISO and b.perfil != velha.perfil:                    # em planta ela segue a viga de apoio; a cota é a do perfil que fica
-                    b.inicio, b.fim = ((*p[:2], q[2]) for p, q in ((b.inicio, velha.inicio), (b.fim, velha.fim)))
+                    sobe = 0.0 if recado is not None and velha.id in recado.levadas else sobe_o_piso          # D-4434: a que o comando moveu já está onde fica
+                    b.inicio, b.fim = ((*p[:2], round(q[2] + sobe, 6)) for p, q in ((b.inicio, velha.inicio), (b.fim, velha.fim)))
                 b.perfil = velha.perfil
         pares = {k: no_lugar.get(_lugar(b), velhas[k]) for k, b in feitas.items()}
-        _virar_como(feitas, pares, minhas.values(), _de_antes(c.id) if minhas else {})
+        if minhas and not (c.tipo == PISO and ep.nada_virado(de_antes, c, minhas, feitas)):
+            _virar_como(feitas, pares, minhas.values(), _de_antes(c.id))
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
@@ -2107,6 +2122,10 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
         c.barras = novas
         if feitas.apoios is not None:
             c.base = feitas.apoios
+        if chapas:
+            ep.guardar_chapas(chapas, feitas.feito.chapas, lambda: getattr(getattr(_de_antes(c.id), "feito", None), "chapas", {}), recado)
+        if recado is not None and c.tipo == PISO:
+            recado.sem_lugar[c.id] = feitas.sem_lugar
         if feitas.feito is not None:                                            # AS.5: as peças que não são barra
             for x, y in zip(entradas, lm.diferenca_das_pecas(listas, contas, c, feitas.feito, novas)):
                 x.extend(y)

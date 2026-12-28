@@ -26,7 +26,6 @@ FERRO_LONGO, ESTRIBO = f"{td.NOME}_BARRA", f"{td.NOME}_ESTRIBO"
 
 TITULO_DO_CORTE_MM = round(10 * vd.T_CORTE, 1)                             # «Corte A», em pena de texto
 
-TITULO_AO_EIXO_MM = 14.0                 # do eixo da peça ao título, para ele não cair nas chamadas dos ferros
 CENTIMETRO, INTEIRO, UM_INTEIRO = 2, 0, 1
 METRO, DUAS_CASAS, UM_CENTESIMO = 3, 4, 100
 VISIVEL, ESCONDIDA = 0, 1
@@ -42,6 +41,7 @@ NOME_DA_PECA, NOME_DA_BARRA, BITOLA, COMPRIMENTO, QUANTIDADE, ESPACAMENTO = 25, 
 EM_CM = {COMPRIMENTO, ESPACAMENTO}
 NOME_DO_ELEMENTO = {NOME_DA_PECA: "NAME", NOME_DA_BARRA: "NAME", COMPRIMENTO: "LENGTH", ESPACAMENTO: "CC"}    # sem ele, o valor sai vazio
 DIAMETRO = "ø"
+OUTRA_LINHA = object()
 JUNTO = object()                         # tira o espaço que o Tekla põe entre dois pedaços da marca
 
 DIFERENCAS = (
@@ -68,11 +68,13 @@ def _utf8(texto: str) -> str:
 
 
 def chamada(*partes, cor: int = PRETO, altura: float = TEXTO_MM) -> str:
-    """Conteúdo de marca: texto fixo, `subType` de um elemento ou `JUNTO`. O Tekla separa os pedaços com um espaço."""
+    """Conteúdo de marca: texto fixo, `subType` de um elemento, `JUNTO` ou `OUTRA_LINHA`. O Tekla separa os pedaços com um espaço."""
     xml = ""
     for p in partes:
         if p is JUNTO:
             dentro = "<BackSpace/>"
+        elif p is OUTRA_LINHA:
+            dentro = "<LineFeed/>"
         else:
             fonte = td.FONTE_DOS_FUROS if p == DIAMETRO else td.FONTE
             unidade = f' unit="{CENTIMETRO}" format="1"' if p in EM_CM else ""
@@ -132,8 +134,8 @@ def _armadura(a: Atributos, barra: str, marca: str, corte: bool) -> None:
 def _titulo_da_peca(a: Atributos, p: str, aparece: bool) -> None:
     a.por(f"{p}.create", int(aparece))
     a.por(f"{p}.frame_type", SEM_MOLDURA)
-    a.por(f"{p}.ContentString1", chamada(NOME_DA_PECA, cor=TITULO, altura=TITULO_DETALHE_MM))
-    a.por(f"{p}.txpl.text_freepl_min", TITULO_AO_EIXO_MM)
+    # a linha em branco levanta o título: o Tekla o encosta na peça, por cima das chamadas dos ferros
+    a.por(f"{p}.ContentString1", chamada(NOME_DA_PECA, OUTRA_LINHA, " ", cor=TITULO, altura=TITULO_DETALHE_MM))
     a.por(f"{p}.ContentString2", "")
 
 

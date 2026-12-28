@@ -40,10 +40,10 @@ def ambiente(tmp_path):
     referencia = "\n".join(f"{p}.rl_main_{t} 1" for p in ("dp", "dnpart") for t in ("beam", "plate", "polygon"))
     itens = "".join(f"<{x}>9</{x}>" for x in ("LineColor", "mark1Items", "textMark1", "SegCreate", "SegUnits", "SegTextProp", "bMark1"))
     prefixo = "\n".join(f'PrefixMark.ContentString{k} ""' for k in range(1, 5))
-    textos = {".dim": dimensao, ".rdim": f'{dimensao}aPrefix ""\n{prefixo}\n', ".vi": f"{_vista()}\nvpm.txpl.text_freepl_min 5.000000\n" + _barra("vrebar", "vrm"),
+    textos = {".dim": dimensao, ".rdim": f'{dimensao}aPrefix ""\n{prefixo}\n', ".vi": _vista() + _barra("vrebar", "vrm"),
               ".drtxt": 'in_file "x"\nout_file "x"\nfont_name "Arial"\nheight 2.500000\n',
               ".viewdim": 'in_file "x"\nout_file "x"\naDimensioningPlugins ",x,"\n',
-              ".cud": _sem_vistas(_desenho_metalico("dv", "dnp")) + f"{ligadas}\ndpm.txpl.text_freepl_min 5.000000\n" + _barra("drebar", "drmark"),
+              ".cud": _sem_vistas(_desenho_metalico("dv", "dnp")) + f"{ligadas}\n" + _barra("drebar", "drmark"),
               ".gd": f"{_desenho_metalico('dview', 'dnpart', False)}{referencia}\ndgrid.text_frame 0\n" + _barra("drebar", "drebar_mark"),
               ".OverallDimXml": DIM_XML, ".ShapeDimXml": DIM_XML, "Form.xml": f"<config>{itens}</config>",
               ".dwgsetting": "<DwgExportOptions><Preferences /><LayerRules>x</LayerRules></DwgExportOptions>",

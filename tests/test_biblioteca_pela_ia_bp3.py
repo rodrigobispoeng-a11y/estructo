@@ -51,7 +51,7 @@ def test_produto_vai_e_volta(nome):
 def test_perfis_acos_e_meios_vao_e_voltam():
     vistos = set()
     for p in pf.catalogo().values():
-        if p.familia in vistos or not bb.pode_tirar_de_uso(p):
+        if p.familia in vistos or p.familia == pf.CABO or not bb.pode_tirar_de_uso(p):          # o cabo de aço não se copia (MET.39c)
             continue
         vistos.add(p.familia)
         x = bd._copia(bd.PERFIS, p.nome, "Cópia")  # noqa: SLF001

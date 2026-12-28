@@ -174,6 +174,8 @@ def _perto(j, x: float, y: float, escala: float = 600.0) -> None:
 def _clicar(j, qtbot, ponto, **resto) -> None:
     from PySide6.QtCore import QPoint, Qt
     qtbot.wait(60)                                                           # a instrução e o painel mudam o tamanho do quadro
+    if j.em_3d:
+        j.quadro._camera()                                                   # na máquina lenta ele ainda não pintou no tamanho novo, e o clique é lido nele
     x, y = j.quadro.simbolos.projetar(ponto)
     qtbot.mouseMove(j.quadro, QPoint(round(x), round(y)))
     qtbot.mouseClick(j.quadro, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)), **resto)

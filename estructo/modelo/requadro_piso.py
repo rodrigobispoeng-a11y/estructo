@@ -121,7 +121,7 @@ def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
         nomes = [v["perfil_requadro"]]
     melhor = None
     for nome in nomes:
-        barras, recusas = _montar(s, bordas, nome, todas, obstaculos)
+        barras, recusas = _montar(s, bordas, nome, todas, obstaculos, v)
         pior = max((x for b in barras for x in _aproveitamentos(b, barras, v)), default=0.0)
         nota = (len(recusas), max(pior, 1.0 + 1e-6))                 # menos bordas sem requadro primeiro; entre os que passam, o mais leve
         if melhor is None or nota < melhor[0]:
@@ -176,6 +176,16 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
     return saida
 
 
+def livre_do_chumbador(v: dict) -> float:
+    """m, da face da viga de concreto à barra que corre na frente dos chumbadores da placa: a chapa, a ponta deles e a chave (D-3480)."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.geometria.pecas_de_aco import rosca_do_chumbador
+    from estructo.modelo import pecas_soldadas as ps
+    grupo = ps.ParafusosMetalicos(diametro=v["parafuso_requadro"], tipo=ps.PARABOLT)
+    d, t = PARAFUSOS[v["parafuso_requadro"]][0], v["t_requadro"]
+    return (max(rosca_do_chumbador(grupo, t), t + d) + d) / 1000.0
+
+
 def _embaixo(forma, apoios) -> list:
     from shapely.geometry import box
     return [x for x in apoios if forma.intersection(box(x.s - x.viga.meia, x.t0, x.s + x.viga.meia, x.t1)).area > 1e-6]
@@ -187,7 +197,7 @@ def viga(s, b: BarraDoRequadro):
 
 
 # --- as barras ---------------------------------------------------------------------------------------------------------------------
-def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequadro], list[str]]:
+def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[BarraDoRequadro], list[str]]:
     from shapely.geometry import LineString, Point, box
 
     from estructo.modelo.perfis_metalicos import perfil
@@ -255,6 +265,12 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
                 nova = BarraDoRequadro("", nome, (m.s, t), (n.s, t), (m.viga, n.viga))
                 novas.append((t, m.s, n.s, larg / 2, nova))
                 lados.append((t, nova))
+            # AS.6i (D-4430): a travessa corre na frente dos chumbadores das barras do requadro que chegam à viga de concreto
+            chumbadas = [(ponta[0], apoio) for _t, quem in lados if isinstance(quem, BarraDoRequadro)
+                         for ponta, apoio in zip((quem.a, quem.b), quem.apoios) if isinstance(apoio, mp.Viga) and not apoio.perfil]
+            if any(abs(s0 - eixo) - larg / 2 - apoio.meia < livre_do_chumbador(v) for s0, apoio in chumbadas):
+                raise _NaoCabe("a borda está perto demais da viga de concreto; leve-a até o eixo da viga ou afaste-a "
+                               f"{1000 * (larg + livre_do_chumbador(v)):.0f} mm da face dela, para os chumbadores")
             meias = [larg / 2 if isinstance(quem, BarraDoRequadro) else quem.meia for _t, quem in lados]
             vaga(k, eixo - larg / 2, eixo + larg / 2, lados[0][0] + meias[0], lados[1][0] - meias[1], (eixo, lados[0][0]), (eixo, lados[1][0]))
         except _NaoCabe as erro:
@@ -331,27 +347,30 @@ def criar(s, v: dict, f, saida, edificio, c) -> str:
         setattr(obra, campo, [o for o in getattr(edificio, campo) if o.id not in meus])
     pede = {"espessura": v["t_requadro"], "diametro": v["parafuso_requadro"], "aco": v["aco"]}
     parafusos, concreto = 0, False
-    for b in s.requadro:
-        feitos = set()
-        for ponta, apoio in enumerate(b.apoios):
-            dela = isinstance(apoio, BarraDoRequadro)
-            ident = apoio.chave if dela else apoio.id
-            if not dela and not apoio.perfil:
-                _na_de_concreto(s, v, f, b, ponta, apoio)
-                concreto = True
-                continue
-            if ident in feitos:                                      # a viga dobrada em U recebe as duas pontas de uma vez
-                continue
-            feitos.add(ident)
-            if not dela:
-                f.de_fora.add(ident)
-            try:
-                feito = gl.gerar(obra, lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.chave, ident], parametros=pede))
-            except lm.LigacaoInvalida as erro:
-                s.avisos.append(f"a ligação da barra {b.chave} do requadro não foi criada: {erro}.")
-                continue
-            parafusos += _juntar(f, feito, b.chave, [saida[b.chave].inicio, saida[b.chave].fim])
-            s.avisos += [f"requadro {b.chave}: {t}" for t in feito.avisos]
+    # os perfis das ligações são lidos uma vez só: aqui as barras estão com os nomes daqui, que a leitura de quem chamou não tem
+    ids = {i for b in s.requadro for i in (b.chave, *(x.chave if isinstance(x, BarraDoRequadro) else x.id for x in b.apoios))}
+    with gl.muitas(obra, 0, de_novo=True), gl.lidas(obra, ids=ids):
+        for b in s.requadro:
+            feitos = set()
+            for ponta, apoio in enumerate(b.apoios):
+                dela = isinstance(apoio, BarraDoRequadro)
+                ident = apoio.chave if dela else apoio.id
+                if not dela and not apoio.perfil:
+                    _na_de_concreto(s, v, f, b, ponta, apoio)
+                    concreto = True
+                    continue
+                if ident in feitos:                                      # a viga dobrada em U recebe as duas pontas de uma vez
+                    continue
+                feitos.add(ident)
+                if not dela:
+                    f.de_fora.add(ident)
+                try:
+                    feito = gl.gerar(obra, lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.chave, ident], parametros=pede))
+                except lm.LigacaoInvalida as erro:
+                    s.avisos.append(f"a ligação da barra {b.chave} do requadro não foi criada: {erro}.")
+                    continue
+                parafusos += _juntar(f, feito, b.chave, [saida[b.chave].inicio, saida[b.chave].fim])
+                s.avisos += [f"requadro {b.chave}: {t}" for t in feito.avisos]
     if concreto:
         s.avisos.append("a placa chumbada do requadro na viga de concreto não é verificada.")
     return f"Requadro com {len(s.requadro)} barras {s.requadro[0].perfil}" + (f" e {parafusos} parafusos. " if parafusos else ". ")

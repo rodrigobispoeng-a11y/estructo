@@ -1068,6 +1068,7 @@ class VistaPrincipal(QWidget):
     abrirEditor = Signal(object)    # Alvo
     abrirEmModeloVista = Signal(object, str)    # Alvo, modelo de vista da Planta (29/11/2026: clique na prévia)
     elementoClicado = Signal(str, bool)      # I.4: clique na vista 3D (ID, Ctrl)
+    areaEscolhida = Signal(object, bool)     # MET.40: a caixa da ligação escolhe várias peças
     menuPedido3d = Signal(object, object, str)      # R.15: botão direito num elemento da vista 3D
     abrirEmJanela = Signal()                 # I.6: vista 3D em janela própria
     pedirEstilos = Signal(object)            # I.6d: Estilos de visualização (a vista 3D que pediu)
@@ -1151,6 +1152,7 @@ class VistaPrincipal(QWidget):
             from estructo_ui.vista3d.widget import Vista3D
             self.vista3d = Vista3D(self, self.fundo_escuro)
             self.vista3d.elementoClicado.connect(self.elementoClicado)
+            self.vista3d.areaEscolhida.connect(self.areaEscolhida)
             self.vista3d.menuPedido3d.connect(self.menuPedido3d)
             self.vista3d.abrirEmJanela.connect(self.abrirEmJanela)
             self.vista3d.pedirEstilos.connect(self.pedirEstilos)
@@ -1336,6 +1338,7 @@ class EditorEmConstrucao(QWidget):
     entra no G02/G05A: por enquanto, a moldura identificada."""
     modeloTrocado = Signal(str, str)        # (janela, modelo de vista)
     elementoClicado = Signal(str, bool)     # I.4: clique na janela 3D (ID, Ctrl)
+    areaEscolhida = Signal(object, bool)    # MET.40
     menuPedido3d = Signal(object, object, str)     # R.15: botão direito num elemento da janela 3D
     abrirEmJanela = Signal()
     pedirEstilos = Signal(object)
@@ -1447,6 +1450,7 @@ class EditorEmConstrucao(QWidget):
                 from estructo_ui.vista3d.widget import Vista3D
                 vista = Vista3D(janela, escuro)
                 vista.elementoClicado.connect(self.elementoClicado)
+                vista.areaEscolhida.connect(self.areaEscolhida)
                 vista.menuPedido3d.connect(self.menuPedido3d)
                 vista.duploCliqueVazio.connect(lambda n=nome: self.alternar_maximizada(n))
                 vista.abrirEmJanela.connect(self.abrirEmJanela)

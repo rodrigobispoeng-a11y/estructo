@@ -402,7 +402,9 @@ jobs:
     if: needs.onde.outputs.alvo == 'linux'
     # 24.04 fixo: o ambiente em que a suíte inteira foi conferida (27/11/2026)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # 55 min (28/12/2026): a parte mais pesada passou de 40 min sem falha nem trava (lote #2773/#2812, parte 8 em
+    # 100 % ao ser cortada; 27/12 a parte 3 de outro lote); as partes normais levam 20 a 35 min
+    timeout-minutes: 55
     strategy:
       # uma parte vermelha cancela as outras: o PR já está vermelho e os minutos param de contar
       fail-fast: true

@@ -109,20 +109,34 @@ PRODUTOS: dict[str, Produto] = {p.nome: p for p in (
                                                          Variante("100 mm", 0.100, 13.7, 4.70)), BRANCO, _KINGSPAN),
 )}
 PRODUTO_LIVRE, ESPESSURA_LIVRE = "Medidas abaixo", "A de baixo"
+_PROPRIOS: dict[str, Produto] = {}            # BP.4b: os do escritório e os do projeto aberto; só `aco.biblioteca` muda
+
+
+def definir_proprios(produtos_proprios) -> None:
+    _PROPRIOS.clear()
+    _PROPRIOS.update({p.nome: p for p in produtos_proprios})
+
+
+def produtos() -> dict[str, Produto]:
+    """Os de fábrica e os próprios."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    catalogo()                                # no processo de trabalho, é ele que traz os próprios
+    return {**PRODUTOS, **_PROPRIOS}
 
 
 def da_linha(linha: str) -> tuple[str, ...]:
-    return tuple(p.nome for p in PRODUTOS.values() if p.linha == linha) or (PRODUTO_LIVRE,)
+    return tuple(p.nome for p in produtos().values() if p.linha == linha) or (PRODUTO_LIVRE,)
 
 
 def espessuras(produto: str) -> tuple[str, ...]:
-    return tuple(v.nome for v in PRODUTOS[produto].variantes) if produto in PRODUTOS else (ESPESSURA_LIVRE,)
+    p = produtos().get(produto)
+    return tuple(v.nome for v in p.variantes) if p is not None else (ESPESSURA_LIVRE,)
 
 
 def do_painel(v: dict) -> tuple[Produto, Variante]:
     """O produto dos parâmetros da macro; em «Outro», o das medidas digitadas."""
     if v["linha"] != OUTRO:
-        p = PRODUTOS[v["produto"]]
+        p = produtos()[v["produto"]]
         return p, p.variante(v["espessura"])
     var = Variante(f"{v['livre_e'] * 1000:.0f} mm", v["livre_e"], v["livre_peso"] / KN)
     return Produto(f"Painel de {v['livre_util']:.2f} m".replace(".", ","), OUTRO, v["livre_util"], 12.0, (var,), CINZA, "medidas digitadas"), var

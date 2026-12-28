@@ -48,7 +48,8 @@ def _por(e, tipo, pontos=(), base=(), u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0),
 
 
 def _tesoura(e, **valores):
-    return _por(e, cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], **{"quantidade": 4, **valores})
+    """Com a alma dos banzos de pé, a dos oráculos destes testes; a deitada, com as cantoneiras em U, está em test_tesoura_em_u_met37."""
+    return _por(e, cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], **{"quantidade": 4, "alma": "De pé", **valores})
 
 
 def _das(e, conjunto) -> dict:
@@ -60,9 +61,9 @@ def _superiores(conjunto, repeticao: int = 1) -> list[str]:
     return [i for k, i in conjunto.barras.items() if k.startswith(f"{repeticao}|BS")]
 
 
-def _completo():
+def _completo(**valores):
     p, e = _galpao()
-    t = _tesoura(e)
+    t = _tesoura(e, **valores)
     tercas = _por(e, cj.TERCAS, base=_superiores(t))
     cobertura = _por(e, cj.COBERTURA, base=_superiores(t))
     vertical = _por(e, cj.VERTICAL, [(0.0, 0.0, 0.0), (0.0, PASSO, 0.0), (0.0, PASSO, H), (0.0, 0.0, H)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0),

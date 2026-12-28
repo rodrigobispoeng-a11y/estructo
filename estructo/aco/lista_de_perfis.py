@@ -65,7 +65,7 @@ def listar(v: ve.Verificador, grupo: tp.Grupo, avisar=None) -> list[PerfilDaList
     pecas = tp._pecas_do_grupo(v, grupo)  # noqa: SLF001
     if not pecas:
         return []
-    candidatos = tp._candidatos(grupo.atual, None)  # noqa: SLF001
+    candidatos = tp._candidatos(grupo.atual, None, bool(tp.recebem_pares(v._edificio) & set(grupo.alvos)))  # noqa: SLF001
     saida = []
     for n, p in enumerate(candidatos, 1):
         if avisar is not None:

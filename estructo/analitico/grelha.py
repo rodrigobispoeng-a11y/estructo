@@ -5653,7 +5653,7 @@ class _Gerador:
             if v is None or v.mola_regra is None or v.mola_regra.coeficientes:
                 continue
             a = self.nos[no]["xyz"][:2]
-            achadas, rente = [], []
+            achadas, rente, atravessam = [], [], []
             for b in self.barras:
                 if b.tipo != "grelha_laje" or no not in (b.no_i, b.no_j):
                     continue
@@ -5663,6 +5663,7 @@ class _Gerador:
                     continue
                 t = ((a[0] - o[0]) / L, (a[1] - o[1]) / L)
                 if pg.ponto_no_poligono(o, poli) != pg.FORA and b.origem[0].motivo.endswith("_pilar"):
+                    atravessam.append((-t[0], -t[1]))
                     continue                             # trecho da malha dentro do pilar (ou na face dele): não chega a ele
                 k = 0 if abs(t[0]) >= abs(t[1]) else 1
                 if 1e-6 < abs(t[1 - k]) and L * abs(t[1 - k]) < self.precisao:
@@ -5723,6 +5724,26 @@ class _Gerador:
                     self.aviso("K3-G11-QUINA", f"{pilar.nome}: duas linhas da malha no mesmo nó da face, uma só na quina do pilar; mola "
                                "G11 da que corta o pilar (hipótese D-3856)", pilar.id)
                     achadas = [achadas[cordas.index(max(cordas))]]
+                else:
+                    # D-4289: a linha que atravessa o pilar já se liga ao centro dele pela malha de dentro (D-2125) e não tem mola G11: a mola é
+                    # só da que para na face
+                    param = [x for x in achadas if not any(x[0][0] * d[0] + x[0][1] * d[1] > 0.999 for d in atravessam)]
+                    if len(param) == 1:
+                        achadas = param
+                    elif len(param) == 2 and min(cordas) > pg.TOL:
+                        # as duas param na face (HIPÓTESE): cada uma com a sua mola, como as duas do canto (D-2232) e como seriam com os
+                        # cruzamentos a 1 cm um do outro, em dois nós
+                        self.aviso("K3-G11-DUAS-LINHAS", f"{pilar.nome}: duas linhas da malha param no mesmo nó da face; uma mola G11 para "
+                                   "cada uma, somadas nele (hipótese D-4289)", pilar.id)
+                        for i, ((t, largura, h), corda) in enumerate(zip(achadas, cordas)):
+                            chegada[(no, i)] = (pilar, poli, a, t, self._largura_g11_faixa_macica(no, a, t, poli, largura), corda, h)
+                        continue
+            if len(achadas) > 1 and all(any(x[0][0] * d[0] + x[0][1] * d[1] > 0.99 for d in atravessam) for x in achadas) and \
+                    any(b.tipo == "elo_rigido" and no in (b.no_i, b.no_j) for b in self.barras):
+                # D-4289: as duas atravessam (a barra curta fundida a um nó a menos da precisão chega um pouco torta); o nó já está preso ao
+                # centro do pilar pelo elo da malha de dentro, sem mola na face
+                del self.vinculos[v.id]
+                continue
             if len(achadas) != 1:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem uma barra de laje entrando no pilar; "
                            "mola sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
@@ -5735,12 +5756,14 @@ class _Gerador:
                 self.aviso("K3-G11-SEM-REGRA", f"{pilar.nome}: apoio G11 sem corda do pilar na direção da barra; mola "
                            "sem fórmula conferida (D-186), o solver bloqueia", pilar.id)
                 continue
-            chegada[no] = (pilar, poli, a, t, largura, corda, h)
+            chegada[(no, 0)] = (pilar, poli, a, t, largura, corda, h)
         feitos = set()
-        for no, (pilar, poli, a, t, largura, corda, h) in sorted(chegada.items(), key=lambda x: (x[1][2], x[0])):
-            if no in feitos:
+        molas: dict[str, list] = {no: [] for no, _i in chegada}           # nó → (coeficientes, medidas) de cada linha que entra por ele
+        for chave, (pilar, poli, a, t, largura, corda, h) in sorted(chegada.items(), key=lambda x: (x[1][2], x[0])):
+            if chave in feitos:
                 continue
-            feitos.add(no)
+            feitos.add(chave)
+            no = chave[0]
             d = min(corda, self.p("grelha_g11_fator_espessura") * h) if h > pg.TOL else corda
             fim = (a[0] + corda * t[0], a[1] + corda * t[1])
             par = None if d < corda - 1e-6 else next(
@@ -5750,19 +5773,28 @@ class _Gerador:
             if par is not None:
                 feitos.add(par)
                 largura = (largura + chegada[par][4]) / 2
-                del self.vinculos[ct.id_curto("V", par)]
+                par = par[0]
                 origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "trecho_rigido", None, self.k, 1,
                                              "apoio_laje_grelha"),)
                 self.barras.append(ct.BarraAnalitica(ct.id_curto("B", "elo_rigido", no, par), "elo_rigido", no, par,
                                                      (0.0, 0.0, 1.0), "", "", self.p("P17_formulacao"), LIVRE, LIVRE,
                                                      None, None, None, None, (), "", origem))
-            v = self.vinculos[ct.id_curto("V", no)]
             coef = self._coef_g11(pilar, t, largura, d, self._lance_g11.get(no))
-            if coef:
-                self.vinculos[v.id] = replace(v, restricoes=(False,) * 6,
-                                              mola_regra=replace(v.mola_regra, coeficientes=coef,
-                                                                 material_id=self.material,
-                                                                 medidas_g11=(self._medida_g11,)))
+            molas[no].append((coef, self._medida_g11 if coef else None))
+        for no, partes in molas.items():
+            if not partes:                               # a mola das linhas dele ficou na outra face, pelo elo rígido
+                del self.vinculos[ct.id_curto("V", no)]
+                continue
+            if not all(coef for coef, _m in partes):
+                continue
+            soma: dict[tuple[str, str], float] = {}
+            for coef, _m in partes:
+                for g1, g2, k in coef:
+                    soma[(g1, g2)] = soma.get((g1, g2), 0.0) + k
+            v = self.vinculos[ct.id_curto("V", no)]
+            self.vinculos[v.id] = replace(v, restricoes=(False,) * 6, mola_regra=replace(
+                v.mola_regra, coeficientes=tuple((g1, g2, k) for (g1, g2), k in soma.items()), material_id=self.material,
+                medidas_g11=tuple(m for _c, m in partes)))
 
     @staticmethod
     def _canto_reentrante(a, rente) -> bool:

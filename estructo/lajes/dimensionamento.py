@@ -87,8 +87,7 @@ class ParametrosLaje:
     # vãos das duas (critério `lajes_negativo_continuidade_fracao`)
     fracao_continuidade: float = 0.25
     # VI.11e3c (D-2463, critério `lajes_minima_md_min_tqs`): mínima das maciças como o TQS grava nas faixas FAP/FAN:
-    # As,mín = maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1 e Tabela
-    # 17.3), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos
+    # As,mín = maior(0,15 %·b·h, D-4410; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos
     minima_md_min_tqs: bool = False
     gama_n: float = 1.0              # D-4172: γn da laje em balanço (`balanco.gama_n`), aqui só no Md,mín; os momentos já vêm com ele
     # VI.11e3g (D-2555, critério `lajes_nervurada_uni_minima_alma`): negativo da nervurada unidirecional com a mínima da
@@ -176,6 +175,7 @@ class Camada:
     avisos: list = field(default_factory=list)
     regioes: tuple = ()          # D-2643: ((t0, t1, n), ...), m: só nestas larguras do lado; n = 0: barras pelo espaçamento
     na_viga_de_desnivel: bool = False    # D-4170: a barra ancora na viga de desnível; a camada é só desta laje, não da vizinha
+    nao_coube: bool = False      # VI.10e9: o momento não coube na seção; as barras são as do maior que coube
 
     @property
     def as_necessaria(self) -> float:
@@ -188,7 +188,7 @@ class Camada:
 
     @property
     def ok(self) -> bool:
-        return self.as_efetiva >= self.as_necessaria - 1e-9
+        return not self.nao_coube and self.as_efetiva >= self.as_necessaria - 1e-9
 
 
 @dataclass
@@ -286,15 +286,44 @@ def md_minimo(h: float, par: ParametrosLaje) -> float:
     return 0.8 * (1.0 * h * h / 6.0) * fctk_sup * 1000.0 * par.gama_n
 
 
+RHO_MIN_ABSOLUTA = 0.0015        # NBR 6118:2023 17.3.5.2.1: a taxa mínima que vale junto com o As do Md,mín
+
+
+def rho_min(par: ParametrosLaje) -> float:
+    """A taxa mínima (fração de b·h) que acompanha o Md,mín. Como o TQS (D-4410), 0,15 % em qualquer classe: acima do C30 manda o As do Md,mín,
+    e não a Tabela 17.3 (0,208 % no C50). Com `minima_md_min_tqs` desligado, a Tabela 17.3."""
+    return RHO_MIN_ABSOLUTA if par.minima_md_min_tqs else rho_min_tabela(par.fck)
+
+
+def minima_tqs(h: float, d: float, par: ParametrosLaje) -> float:
+    """cm²/m: maior(0,15 %·b·h; As do Md,mín com a altura útil `d`), 17.3.5.2.1 (D-2463, D-4410)."""
+    return max(RHO_MIN_ABSOLUTA * h * 1e4, as_flexao(md_minimo(h, par), h, d, par.fck_flexao, par.fyk_flexao))
+
+
+def minima_da_faixa_tqs(h: float, direcao: str, par: ParametrosLaje, d: float) -> float:
+    """cm²/m: a `minima_tqs` da faixa maciça armada só com ela, com a altura útil da bitola que a cobre, como as FAP do TQS (D-4410). `d`: a
+    altura útil com `camadas_tqs` desligado."""
+    if not par.camadas_tqs:
+        return minima_tqs(h, d, par)
+    phi = min(par.bitolas)
+    for _ in range(2):
+        minima = minima_tqs(h, par.altura_util(h, phi, direcao), par)
+        nova = escolher(minima, min(2 * h, 0.20), h * 1000 / 8, par)[0]
+        if nova == phi:
+            break
+        phi = nova
+    return minima
+
+
 # D-2463: papéis com a mínima do TQS (`minima_md_min_tqs`); a secundária de uma direção fica com a Tabela 19.1
 _PAPEIS_MINIMA_TQS = (POSITIVA_2D, PRINCIPAL, NEGATIVA_BORDA, NEGATIVA_CONTINUIDADE, NEGATIVA_PILAR, NEGATIVA_INTERNA)
 
 
 def _camada(papel, direcao, face, md, h, d, as_min, regra, s_max, phi_max, par, lado="") -> Camada:
     if par.minima_md_min_tqs and papel in _PAPEIS_MINIMA_TQS:
-        tqs = max(rho_min_tabela(par.fck) * h * 1e4, as_flexao(md_minimo(h, par), h, d, par.fck_flexao, par.fyk_flexao))
+        tqs = minima_tqs(h, d, par)
         if tqs > as_min:
-            as_min, regra = tqs, "como o TQS: maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup), 17.3.5.2.1 (D-2463)"
+            as_min, regra = tqs, "como o TQS: maior(0,15 %·b·h; As do Md,mín = 0,8·W0·fctk,sup), 17.3.5.2.1 (D-2463, D-4410)"
     c = Camada(papel, direcao, face, lado, md, d, as_flexao(md, h, d, par.fck_flexao, par.fyk_flexao), as_min, regra, s_max=s_max)
     c.bitola, c.espacamento, c.avisos = escolher(c.as_necessaria, s_max, phi_max, par, face)
     return c
@@ -318,7 +347,7 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
         if par.camadas_tqs:                    # D-2463: pela direção das barras, não pela principal
             d1, d2 = par.altura_util(h, phi_p, dp), par.altura_util(h, phi_s, ds)
         if painel.uma_direcao:
-            p = _camada(PRINCIPAL, dp, INFERIOR, mom.positivo[dp], h, d1, *_com_malha(rho * ac,
+            p = _camada(PRINCIPAL, dp, INFERIOR, mom.positivo[dp], h, d1, *_com_malha(rho_min(par) * ac,
                         "Tabela 19.1: ρs ≥ ρmín", par), s_principal, phi_max, par)
             as_sec_min = max(0.2 * p.as_efetiva, 0.9, 0.5 * rho * ac)
             s = _camada(SECUNDARIA, ds, INFERIOR, mom.positivo[ds], h, d2, *_com_malha(as_sec_min,
@@ -373,7 +402,7 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
             for _ in range(2):
                 d_n = par.altura_util(h, phi_n, direcao) if par.camadas_tqs else h - c - phi_n / 2000   # D-2463
                 n = _camada(NEGATIVA_BORDA, direcao, SUPERIOR, md_borda, h, d_n,
-                            par.minima_borda * rho * ac, regra, s_principal,
+                            par.minima_borda * rho_min(par) * ac, regra, s_principal,
                             phi_max, par, lado=lado)
                 if n.bitola == phi_n:
                     break
@@ -398,7 +427,7 @@ def dimensionar_no_desnivel(p, lado: str, md: float, par: ParametrosLaje) -> Cam
     h, direcao, phi = p.h, lado[0], min(par.bitolas)
     for _ in range(2):
         d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000         # D-2463
-        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, md, h, d, rho_min_tabela(par.fck) * h * 1e4,
+        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, md, h, d, rho_min(par) * h * 1e4,
                       "Tabela 19.1: armadura negativa, ρs ≥ ρmín", min(2 * h, 0.20), h * 1000 / 8, par, lado=lado)
         if cam.bitola == phi:
             break
@@ -417,7 +446,8 @@ def dimensionar_continuidade(pa, lado_a: str, ma: float, pb, lado_b: str, mb: fl
     - s ≤ mín(2h; 20 cm) e φ ≤ h/8 (20.1)."""
     h = min(pa.h, pb.h)
     c = par.cobrimento
-    rho = rho_min_tabela(par.fck)
+    # D-4410: entre lajes de espessuras diferentes a taxa da Tabela 17.3 continua na mais grossa (o Md,mín da camada é o da mais fina)
+    rho = rho_min(par) if abs(pa.h - pb.h) < 1e-6 else rho_min_tabela(par.fck)
     ac = max(pa.h, pb.h) * 1.0 * 1e4           # cm² por metro, na laje mais grossa (D-667)
     phi_max = h * 1000 / 8
     s_max = min(2 * h, 0.20)

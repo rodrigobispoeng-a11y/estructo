@@ -49,8 +49,8 @@ def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, 
     from estructo.aco.fabricacao import PARAFUSOS
     fw, saida = eletrodo("E70XX"), []
     outra = v["t_lateral"] if furos else web[0]
-    perna = lg.perna_minima(min(piso if v["degrau"] == cj.DE_CHAPA else v["espessura"], outra))
-    if v["degrau"] == cj.DE_CHAPA:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
+    perna = lg.perna_minima(min(piso if v["degrau"] != cj.DE_GRADE else v["espessura"], outra))
+    if v["degrau"] != cj.DE_GRADE:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
         q, comp = 1000 * ((4 + 6 * antes / largura) * forca + resto) / largura, largura
     else:                                                    # na grade a chapa da frente leva a força pela altura dela, com um filete só
         from estructo.modelo.macros_escada import _frente

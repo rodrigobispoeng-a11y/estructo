@@ -435,6 +435,8 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     """(a peça, o que não coube no arquivo). `furos`: [(ponto, direção, ø, distância de cada face furada ao ponto...)]. `massa` (kg/m): do
     perfil fora do catálogo. `rasgos` do tubo, que não estão nas faces: [(A, B, normal da chapa, largura)], um por parede (MET.22b10)."""
     q, avisos = perfil_pelo_nome(nome, massa), []
+    if q.forma == "R":
+        raise SemNC("barra redonda: corta-se e rosqueia-se fora da máquina de perfis")
     if q.alturas:                                            # AS.4b: o DSTV só descreve o I de altura constante
         raise SemNC("perfil soldado de altura variável: corta-se em chapas")
     dentro: dict[int, list] = {}

@@ -79,7 +79,7 @@ class ModoEnrijecer:
         if self._sob is None or not self._no_ponto:
             return
         quadro, fantasma = self.quadro_3d, None
-        peca = e3.peca_na_tela(quadro.conteudo, quadro.camera, self._sob, detalhes=quadro._com_corpo, linhas=quadro._linhas)  # noqa: SLF001
+        peca = e3.peca_na_tela(quadro.conteudo, quadro.camera, self._sob, detalhes=quadro._com_corpo)  # noqa: SLF001
         lugar = self._lugar_em(peca.id, self._sob) if peca is not None and self._que_ligam({peca.id}) else None
         if lugar is not None:
             linhas, texto = [], _texto(lugar)

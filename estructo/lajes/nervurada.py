@@ -1072,6 +1072,7 @@ class DirecaoMacico:
     # L.10n5 (D-504): região com vários pilares (faixa maciça da borda livre): um negativo por pilar; D-4330: um por faixa
     negativos_pilar: list = field(default_factory=list)       # NegativoPilar
     fator_minimo: float = 0.67    # parcela da ρmín da Tabela 19.1 (1,00 na unidirecional, D-2558)
+    regra_min: str = ""           # o texto da mínima do positivo, para a memória (D-4410)
 
     @property
     def as_necessaria(self) -> float:
@@ -1135,26 +1136,25 @@ def dimensionar_direcao_macico(direcao: str, m_pos: float, m_neg: float, v: floa
                                sobre_pilar: str = "", fator_minimo: float | None = None) -> DirecaoMacico:
     """Uma direção da região maciça (hipóteses no cabeçalho, D-502). `comprimento`: extensão da complementar (m);
     `encosta`: a região toca um apoio da direção (sem negativo próprio). `fator_minimo`: None, a mesma mínima do positivo das maciças
-    (D-2463): ρmín inteira e o As do Md,mín, como as faixas do capitel nas FAP do TQS (D-2644), ou 0,67·ρmín com o critério desligado."""
+    (D-2463): 0,15 %·h ou o As do Md,mín (D-4410), como as faixas do capitel nas FAP do TQS (D-2644), ou 0,67·ρmín com o critério desligado."""
     from estructo.concreto import ancoragem as anc
-    from estructo.vigas.parametros import rho_min_tabela
-    do_md_min = 0.0
+    do_md_min, rho, minima = 0.0, dm.rho_min_tabela(par.fck), ""
     if fator_minimo is None:
         fator_minimo = 1.0 if par.minima_md_min_tqs else 0.67
         if par.minima_md_min_tqs:
-            do_md_min = dm.as_flexao(dm.md_minimo(h, par), h, d, par.fck_flexao, par.fyk_flexao)
+            rho, minima = dm.rho_min(par), "17.3.5.2.1: maior entre 0,15 %·b·h e o As do Md,mín"        # D-4410
+            do_md_min = dm.minima_da_faixa_tqs(h, direcao, par, d)
     ac = h * 1.0 * 1e4
-    rho = rho_min_tabela(par.fck)
+    minima = minima or f"Tabela 19.1: ρs ≥ {fator_minimo:.2f}".replace(".", ",").replace("19,1", "19.1") + "·ρmín"
     phi_max = h * 1000 / 8                                     # 20.1
     s_max = min(2 * h, 0.20)                                   # 20.1
     r = DirecaoMacico(direcao, m_pos, combinacao, m_neg, v, d, dm.as_flexao(m_pos, h, d, par.fck_flexao, par.fyk_flexao),
                       max(fator_minimo * rho * ac, do_md_min), as_nervuras, encosta=encosta, sobre_pilar=sobre_pilar,
-                      fator_minimo=fator_minimo)
+                      fator_minimo=fator_minimo, regra_min=minima)
     falta = r.as_necessaria - as_nervuras
     if falta > 1e-9:
         c = dm.Camada(PAPEL_MACICO, direcao, dm.INFERIOR, md=m_pos, d=d, as_calc=falta, as_min=0.0,
-                      regra_min=f"Tabela 19.1: ρs ≥ {fator_minimo:.2f}".replace(".", ",").replace("19,1", "19.1")
-                      + "·ρmín (maciça), menos as barras das nervuras", s_max=s_max)
+                      regra_min=minima + " (maciça), menos as barras das nervuras", s_max=s_max)
         c.bitola, c.espacamento, c.avisos = dm.escolher(falta, s_max, phi_max, par)
         r.complementar = c
         r.avisos += c.avisos
@@ -1169,7 +1169,7 @@ def dimensionar_direcao_macico(direcao: str, m_pos: float, m_neg: float, v: floa
         phi_n = min(par.bitolas)
         for _ in range(2):
             n = dm._camada(PAPEL_MACICO_NEG, direcao, dm.SUPERIOR, m_neg, h, h - par.cobrimento - phi_n / 2000,
-                           rho * ac, "Tabela 19.1: negativa, ρs ≥ ρmín", s_max, phi_max, par)
+                           max(rho * ac, do_md_min), minima if do_md_min else "Tabela 19.1: negativa, ρs ≥ ρmín", s_max, phi_max, par)
             if n.bitola == phi_n:
                 break
             phi_n = n.bitola
@@ -1989,9 +1989,63 @@ def agrupar_nervuras(linhas: list, direcao: str, intereixo: float, pm1: float, p
     return saida
 
 
+LARGURA_NO_CAPITEL_JUNTAS = 0.60         # da distância entre nervuras: a maior linha maciça lida no TQS sem separar (36,57 de 60,95 cm; D-4411)
+M_NO_CAPITEL = 0.01                       # kN·m: abaixo disso não há momento positivo dentro do capitel
+
+
+def capitel_separa_nervuras(proc, painel, direcao: str, coords: list, caixas: list, intereixo: float) -> bool:
+    """D-4411: as nervuras em `coords`, que cruzam um capitel (`caixas`), ficam em faixa própria? No TQS só se separaram com momento positivo
+    dentro do capitel e barra maciça larga. Sem os dois sinais, todas as da direção são uma faixa só; com um deles, ou com alguma
+    passagem sem barra maciça na grelha, ficam à parte, a favor da segurança. O momento conta em todas as linhas da malha dentro do
+    capitel; a largura, só nas das nervuras (as outras têm a da célula sem fôrma)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.lajes import esforcos as es
+    if proc is None or not coords:
+        return True
+    snap = proc.snapshot
+    secoes = {s.id: dict(s.dimensoes) for s in snap.secoes}
+    k = 0 if direcao == "x" else 1
+    passagens = {(c, q) for c in coords for q in trechos_macicos(caixas, direcao, c)}
+    pedidos, medidas = [], set()
+    for b in snap.barras:
+        if b.tipo != "grelha_laje" or b.origem[0].elemento_id != painel.laje_id or es._direcao(b) != direcao:
+            continue
+        t = es._alinhamento(snap, b, direcao, painel)
+        dentro = trechos_macicos(caixas, direcao, t)
+        if not dentro:
+            continue
+        ests = cm.estacoes(snap, b.id)
+        us = [p[k] for p in cm.pontos_da_barra(snap, b.id, ests)]
+        meio = 0.5 * (min(us) + max(us))
+        dentro = [q for q in dentro if q[0] <= meio <= q[1]]
+        if not dentro:
+            continue
+        largura = secoes[b.secao_id].get("b")
+        if largura is None:                                   # nervura em T dentro do capitel: fora dos casos lidos
+            return True
+        minhas = {(c, q) for c in coords for q in dentro if abs(t - c) <= 1e-3}
+        if minhas and largura > LARGURA_NO_CAPITEL_JUNTAS * intereixo + 1e-3:
+            return True
+        medidas |= minhas
+        pedidos.append((b.id, ests))
+    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    if medidas != passagens or not elu:
+        return True
+    mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, pedidos, 4)
+    return max(-float(m) for por_combinacao in mys for m in por_combinacao) > M_NO_CAPITEL
+
+
 def md_da_nervura(g: fxs.Agrupamento, coord: float) -> float:
     """kN·m: o Md da nervura em `coord` na faixa dela: M̄, ou Mmáx na zona do máximo."""
     return g.md_zona_max if g.unica or any(abs(f.coord - coord) < 1e-9 for f in g.zona_max) else g.md_demais
+
+
+def minima_do_retangulo(h: float, direcao: str, par: dm.ParametrosLaje, phi_abaixo: float = 0.0) -> float:
+    """cm²/m da faixa maciça junto da viga: como o TQS (D-4410), ou ρmín·h da Tabela 17.3 com o critério desligado."""
+    if not par.minima_md_min_tqs:
+        return dm.rho_min_tabela(par.fck) * h * 1e4
+    return dm.minima_da_faixa_tqs(h, direcao, par, h - par.cobrimento - (phi_abaixo + max(par.bitolas)) / 1000)
 
 
 def escolher_arranjo(md: float, sec: SecaoNervura, fck: float, cobrimento: float, phi_abaixo: float = 0.0,
@@ -2186,14 +2240,18 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         if agrupadas:
             meio = sec.intereixo / 2
             linhas = []
+            # as que cruzam o capitel ficam à parte só na direção do maior vão, e só quando o TQS as separa (D-4411)
+            cruzam = [c for c in (coord_de.get(id(f), f.coord) for f in faixas) if trechos_macicos(caixas[d], d, c)]
+            lido_no_tqs = furos is None and not aberturas and all(capitel_retangular(q) for q in nervura.capiteis)
+            a_parte = d != painel.direcao_principal and bool(cruzam) and not (
+                lido_no_tqs and not capitel_separa_nervuras(proc, painel, d, cruzam, caixas[d], sec.intereixo))
             for f in faixas:
                 c = coord_de.get(id(f), f.coord)
                 if bordas[id(f)] is not None or (eixos and not eixos[0] + meio < c < eixos[-1] - meio):
                     continue                                  # junto da viga: cada uma com o momento dela
                 t = do_trecho.get(id(f))
                 linhas.append((id(f), c, md_de(f), (None if t is None else (round(t.u0, 3), round(t.u1, 3)),
-                                                    # as que cruzam o capitel ficam à parte só na direção do maior vão, como no TQS
-                                                    d != painel.direcao_principal and bool(trechos_macicos(caixas[d], d, c)))))
+                                                    a_parte and bool(trechos_macicos(caixas[d], d, c)))))
             base = mom.agrupamentos[d]
             for ids, a in agrupar_nervuras(linhas, d, sec.intereixo, base.pm1, base.pm2, base.regra_demais,
                                            md_minimo(sec, par.fck_flexao, par.fyk_flexao)):
@@ -2243,8 +2301,9 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
                     res.avisos += [f"faixa maciça junto da viga em {d}, {'y' if d == 'x' else 'x'} = {n.coord:.2f} m: {a}" for a in n.avisos]
                     continue
                 except ErroNervurada:                         # não cabem barras a 8 cm na largura dela: as da nervura, com a mesma mínima
+                    minima = minima_do_retangulo(painel.h, d, par, phi_abaixo) * borda.b
                     arr, as_c, as_m, dd = escolher_arranjo(md, sec, par.fck_flexao, par.cobrimento, phi_abaixo, bitolas, maximo,
-                                                           par.fyk_flexao, dm.rho_min_tabela(par.fck) * borda.b * painel.h * 1e4)
+                                                           par.fyk_flexao, minima)
             n = NervuraDim(d, coord, largura, md, f.combinacao, v, dd, as_c, as_m, arr, grupo=grupo, md_proprio=md_proprio)
             n.vrd1 = tl.vrd1(sec.bw, dd, arr.area, par.fck)
             if n.v > n.vrd1 + 1e-9 and t is None and not macicos and largura_borda is not None:

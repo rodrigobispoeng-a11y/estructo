@@ -54,8 +54,97 @@ def placa_do_pe(f, furos, lados: tuple[float, float], t: float, corte: tuple[flo
             Passo("σ", c.sd, "MPa"), Passo("balanço", m, "mm"), Passo("t", t, "mm"))))
     if puxa > 0.0:
         b = min(abs(x) - corte[0] / 2 for x, _y in furos)
-        saida.append(placa_rigida("Flexão da placa do pé", t, b, min(3.5 * b, lados[1] / 2), d, puxa / n, aco.fu))
+        if b > 0.0:
+            p = min(3.5 * b, lados[1] / 2)
+        else:                                                                    # ao lado da longarina: até a ponta da mesa
+            b = min(abs(y) - corte[1] / 2 for _x, y in furos)
+            p = 2 * min(1.75 * b, lados[0] / 2 - max(abs(x) for x, _y in furos))
+        saida.append(placa_rigida("Flexão da placa do pé", t, b, p, d, puxa / n, aco.fu))
     return saida
+
+
+def pe_com_cantoneiras(f, furos, entre: float, comprimento: float, q, g: float, diametro: str, alma: tuple[float, float, float], d: float, embutimento: float, fck: float,
+                       aco: Aco) -> list[Conferencia]:
+    """D-4346: as duas cantoneiras `q` do pé, com `comprimento` mm, uma de cada lado da alma, com o furo a `g` da quina nas duas abas. `furos`: os quatro chumbadores (ao longo, de
+    través) do meio da ligação; `entre`: os dois parafusos da alma; `alma`: (espessura, fu, do furo ao corte). A articulação do pórtico está no piso para os parafusos e na
+    linha deles para os chumbadores: a favor da segurança, cada um leva o momento da força horizontal nos `g` mm."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    fx, fy, fz = (float(x) for x in f)
+    baixo, puxa, v, t = max(-fz, 0.0), max(fz, 0.0), math.hypot(fx, fy), 1000 * q.tw
+    db, furo, _porca = PARAFUSOS[diametro]
+    n, x, y = len(furos), max(abs(p[0]) for p in furos), max(abs(p[1]) for p in furos)
+    # --- os parafusos da alma, em corte duplo; de través, a alma empurra uma cantoneira e puxa a outra
+    m = abs(fx) * g
+    corte = math.hypot(fx / 2, abs(fz) / 2 + m / entre)
+    c = lg.combinados(abs(fy) / 2, corte / 2, db, lg.classe("ASTM A325"))
+    passos = (Passo("V", abs(fz), "kN"), Passo("H", abs(fx), "kN"), Passo("de través", abs(fy), "kN"), Passo("altura dos furos", g, "mm"), Passo("entre eles", entre, "mm"))
+    saida = [Conferencia("Parafusos do pé", c.item, c.sd, c.rd, "", passos=(*passos, *c.passos))]
+    for nome, esp, fu, livre, forca in (("Pressão no furo da cantoneira do pé", t, aco.fu, 1000 * q.b - g - furo / 2, corte / 2),
+                                        ("Pressão no furo da longarina no pé", alma[0], alma[1], alma[2] - furo / 2, corte)):
+        c = lg.contato(forca, livre, db, esp, fu)
+        saida.append(Conferencia(nome, c.item, c.sd, c.rd, passos=c.passos))
+    # --- os chumbadores: de través, a cantoneira puxada leva a força toda e gira na quina dela, com o furo de baixo a `g` como o de cima; ao longo da escada, as duas
+    # giram, com o concreto apertado na metade da frente ou de trás
+    de_lado, ao_longo = abs(fy) * g / g / 2, m / (x + comprimento / 4) / 2
+    t_max = puxa / n + de_lado + ao_longo
+    aperta = baixo + 2 * (de_lado + ao_longo)
+    base, nomes = _base(furos, (comprimento, 2 * (y + 1000 * q.b - g)), t, (comprimento + 2 * SEM_BORDA, 2 * y + 2 * SEM_BORDA, 2.0 * anc.PARABOLTS[d].hef), fck, 0.0, d, embutimento)
+    e = bp.EsforcoBase(aperta, (0.0, 0.0), 0.0, 0.0, np.zeros(0),
+                       {k: (puxa / n + (de_lado if p[1] > 0 else 0.0) + (ao_longo if p[0] > 0 else 0.0), v / n) for k, p in nomes.items()}, v, {k: (fx / n, fy / n) for k in nomes})
+    saida += _do_grupo("Chumbadores do pé", base, e)
+    # --- a aba deitada
+    if t_max > 0.0:
+        b = g - t
+        saida.append(placa_rigida("Flexão da cantoneira do pé", t, b, min(1.75 * b, comprimento / 2 - x) + min(1.75 * b, x), d, t_max, aco.fu))
+    # de través, a aba em pé puxada pelos parafusos, em balanço da quina
+    if abs(fy) > 0.0:
+        saida.append(Conferencia("Aba em pé da cantoneira do pé", "5.4.2", abs(fy) * (g - t / 2) / 1000, (comprimento - 2 * (furo + 2.0)) * t * t / 4 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
+            Passo("de través", abs(fy), "kN"), Passo("braço", g - t / 2, "mm"), Passo("comprimento", comprimento, "mm"), Passo("t", t, "mm"))))
+    if aperta > 0.0:
+        sigma = bp.pressao_resistente(fck, 1.0)
+        c = min(t * math.sqrt(aco.fy / GAMA_A1 / (3 * sigma)), 1000 * q.b - t)               # EN 1993-1-8:2005, 6.2.5(4)
+        area = 2 * (t + c) * comprimento
+        # as parcelas dos momentos apertam uma cantoneira só, ou uma ponta
+        s = 1000 * (baixo / area + 2 * de_lado / (area / 2) + 2 * ao_longo / (area / 4))
+        saida.append(Conferencia("Pressão no concreto do pé", "6.6.5", s, sigma, "MPa", passos=(Passo("C", baixo, "kN"), Passo("balanço", c, "mm"), Passo("área", area, "mm²"))))
+    return saida
+
+
+def pe_da_central(f, torcao: float, de_pe: float, furos, lados: tuple[float, float], t: float, corte: tuple[float, float], parede: float, perna: float, fw: float, d: float,
+                  embutimento: float, graute: float, fck: float, aco: Aco, na_frente: bool = False) -> list[Conferencia]:
+    """D-4347: a placa do pé da longarina central. `torcao` e `de_pe`: kN·m em torno do eixo da escada em planta e da vertical, nos dois sentidos; `furos`: (ao longo, de través) do
+    meio dos quatro chumbadores; `corte`: (comprimento, largura) do tubo cortado na horizontal e `parede`, a espessura dele. A torção puxa os chumbadores de um lado e aperta o concreto
+    embaixo da parede do outro, sem contar com a carga que alivia a tração. `na_frente`: a torção entra pelo primeiro degrau, e o chumbador da frente leva a tração sozinho."""
+    fx, fy, fz = (float(x) for x in f)
+    baixo, puxa, v = max(-fz, 0.0), max(fz, 0.0), math.hypot(fx, fy)
+    n, xs, ys = len(furos), [abs(p[0]) for p in furos], [abs(p[1]) for p in furos]
+    polar, y = sum(a * a + b * b for a, b in furos), min(ys)
+    par = 1000 * torcao / (y + corte[1] / 2)                                      # kN, o binário
+    base, nomes = _base(furos, lados, t, (lados[0] + 2 * SEM_BORDA, lados[1] + 2 * SEM_BORDA, 2.0 * anc.PARABOLTS[d].hef), fck, graute, d, embutimento)
+    saida = []
+    for lado in (1.0, -1.0):
+        for sinal in (1.0, -1.0):
+            vs = {k: (fx / n - sinal * 1000 * de_pe * b / polar, fy / n + sinal * 1000 * de_pe * a / polar) for k, (a, b) in nomes.items()}
+            fila = [k for k, (a, b) in nomes.items() if b * lado > 0 and (a < 0 or not na_frente)]
+            ns = {k: puxa / n + (par / len(fila) if k in fila else 0.0) for k in nomes}
+            e = bp.EsforcoBase(baixo + par, (0.0, 0.0), 0.0, 0.0, np.zeros(0), {k: (ns[k], math.hypot(*vs[k])) for k in nomes}, v, vs)
+            saida += _do_grupo("Chumbadores do pé", base, e)
+    b = y - corte[1] / 2
+    saida.append(placa_rigida("Flexão da placa do pé", t, b, min(1.75 * b, lados[0] / 2 - max(xs)) + min(1.75 * b, min(xs)), d, max(ns.values()), aco.fu))
+    sigma = bp.pressao_resistente(fck, 1.0)
+    c = min(t * math.sqrt(aco.fy / GAMA_A1 / (3 * sigma)), (lados[1] - corte[1]) / 2, (corte[1] - 2 * parede) / 2)               # EN 1993-1-8:2005, 6.2.5(4)
+    area = (parede + 2 * c) * corte[0]
+    saida.append(Conferencia("Pressão no concreto do pé", "6.6.5", 1000 * (baixo / 2 + par) / area, sigma, "MPa", passos=(
+        Passo("C", baixo, "kN"), Passo("binário da torção", par, "kN"), Passo("balanço", c, "mm"), Passo("área embaixo de uma parede", area, "mm²"))))
+    saida.append(solda_do_tubo("Solda do pé", math.hypot(v, fz), torcao, de_pe, corte, perna, fw))
+    return saida
+
+
+def solda_do_tubo(titulo: str, forca: float, momento: float, torcao: float, corte: tuple[float, float], perna: float, fw: float) -> Conferencia:
+    """O filete em volta do tubo cortado, `corte` = (comprimento, largura), com o `momento` que o dobra para os lados e a `torcao` no plano do corte, kN·m."""
+    h, b = corte
+    q = 1000 * forca / (2 * (h + b)) + 1e6 * momento / (b * h + b * b / 3) + 1e6 * torcao / (2 * b * h)
+    return cordao(titulo, q, perna, fw, Passo("F", forca, "kN"), Passo("M", momento, "kN·m"), Passo("T", torcao, "kN·m"), Passo("comprimento", 2 * (h + b), "mm"))
 
 
 def perna_do_vies(perna: float, t: float, vies: float) -> float:
@@ -106,15 +195,17 @@ def topo_no_aco(f, zs: list[float], alto: float, borda: float, da_alma: float, d
 
 
 def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float, comprimento: float, do_eixo: float, perna: float, fw: float, d: float,
-                     embutimento: float, bloco: tuple[float, float, float], fck: float, aco: Aco, vies: float = 0.0) -> list[Conferencia]:
+                     embutimento: float, bloco: tuple[float, float, float], fck: float, aco: Aco, vies: float = 0.0,
+                     torcao: float = 0.0) -> list[Conferencia]:
     """A chapa chumbada na face da viga. `furos`: (altura, de través) do centro da chapa; `larg`: a da longarina; `comprimento` da solda; `do_eixo`:
     da face da viga ao eixo dela, onde o pórtico tem a articulação: o momento até lá puxa a fila de cima ou a de baixo. `f`: (normal à face, ao longo dela, para cima).
-    `vies`, rad: da longarina com a normal da face: a articulação fica de lado e a força vertical torce a chapa no plano dela (D-3727)."""
+    `vies`, rad: da longarina com a normal da face: a articulação fica de lado e a força vertical torce a chapa no plano dela (D-3727). `torcao`: kN·m que a
+    longarina central traz nesse plano (D-4347)."""
     fx, fy, fz = (float(x) for x in f)
     base, nomes = _base(furos, lados, t, bloco, fck, 0.0, d, embutimento)
     n, z, saida = len(furos), max(q[0] for q in furos) - min(q[0] for q in furos), []
     m = abs(fz) * do_eixo / 1e3
-    v, torce = math.hypot(fy, fz), abs(fz) * do_eixo * abs(math.tan(vies)) / 1e3
+    v, torce = math.hypot(fy, fz), abs(fz) * do_eixo * abs(math.tan(vies)) / 1e3 + torcao
     polar = sum(a * a + b * b for a, b in nomes.values())
     for lado, sinal in ((1.0, 1.0), (-1.0, 1.0), *(((1.0, -1.0), (-1.0, -1.0)) if torce else ())):
         vs = {k: (fz / n + sinal * 1000 * torce * b / polar, fy / n - sinal * 1000 * torce * a / polar) for k, (a, b) in nomes.items()}
@@ -126,7 +217,7 @@ def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float
     b = min(abs(q[1]) for q in furos) - larg / 2
     saida.append(placa_rigida("Flexão da chapa do topo", t, b, min(1.75 * b, lados[0] / 2 - z / 2) + min(1.75 * b, z / 2), d, ft, aco.fu))
     q = 1000 * math.hypot(v, fx) / comprimento + 6e6 * math.hypot(m, torce) / comprimento ** 2
-    return [*saida, cordao("Solda da chapa do topo", q, perna, fw, Passo("F", math.hypot(v, fx), "kN"), Passo("M", m, "kN·m"), *((Passo("torção", torce, "kN·m"),) if vies else ()), Passo("comprimento", comprimento, "mm"))]
+    return [*saida, cordao("Solda da chapa do topo", q, perna, fw, Passo("F", math.hypot(v, fx), "kN"), Passo("M", m, "kN·m"), *((Passo("torção", torce, "kN·m"),) if torce else ()), Passo("comprimento", comprimento, "mm"))]
 
 
 # ------------------------------------------------------------------------------------------------ alma do apoio do montante

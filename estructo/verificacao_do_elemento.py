@@ -121,6 +121,7 @@ def da_viga(vp, local: str = "", um: str = "tf·m", uf: str = "tf", caa: str = "
         folgas.append((ok, -(rf.as_adotada / area if area > 0 else 0.0)))
     motivos = [f"furo {i}: não atende" for i, f in enumerate(r.furos, 1) if not (f.ok_borda and not f.corta_barra and f.resiste)]
     motivos += [f"{s}: sem barra" for s in vp.sem_barra if s not in {x.valores[0] for x in linhas}]
+    motivos += [f"armadura de cima no apoio: {x}" for x in vp.falta_no_apoio]
     motivos += list(vp.ligacao)
     governa = min(range(len(linhas)), key=folgas.__getitem__) if linhas else 0
     return Verificacao(vp.viga_id, titulo, colunas, tuple(linhas), all(x.ok for x in linhas) and not motivos,

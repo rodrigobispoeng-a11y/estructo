@@ -13,7 +13,7 @@ import math
 import numpy as np
 from shapely.geometry import MultiPoint, Polygon
 
-from estructo.tekla import ligacoes
+from estructo.tekla import curvas, ligacoes
 from estructo.tekla.marca import _normal, cantos, chapa_de_aco, espessura_da_chapa, iguais, marca
 from estructo.tekla.receber import Peca, _Leitura, _m
 from estructo.tekla.simular import leitura
@@ -56,6 +56,7 @@ class _Lugar:
         self.topo = d["maximo"][2] / 1000.0
         self.planta = _planta(d) if d.get("classe") == "ContourPlate" else None
         self.linha = [_m(q) for q in d.get("linha", ())]
+        self.arco = [_m(q) for q in d.get("arco", ())]
 
     def e_de(self, ident: str) -> bool:
         elemento, ocorrencia = _chave(ident)
@@ -64,6 +65,8 @@ class _Lugar:
     def junto(self, outro: _Lugar) -> bool:
         if (self.planta is None) != (outro.planta is None):
             return False
+        if self.arco or outro.arco:                                      # AS.4m: a barra reta na corda do arco não é a curva
+            return bool(self.arco and outro.arco) and curvas.no_mesmo_lugar(self.arco, outro.arco)
         if chapa_de_aco(self.dados) or chapa_de_aco(outro.dados):
             return self._mesma_chapa(outro)
         if self.planta is None:
@@ -135,6 +138,10 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False,
         iguais_a = [q for q in livres if p.junto(q)] if p is not None else []
         do_tekla = [q for q in iguais_a if not q.id]
         movidas = [q for q in livres if q.e_de(d["id"])] if not iguais_a else []
+        mudou_aqui = [q for q in movidas if p is not None and bool(q.arco) != bool(p.arco) and not mudou_no_tekla(q.dados)]
+        if mudou_aqui:                                                    # AS.4m: a barra feita no Tekla que aqui se curvou, ou se endireitou
+            movidas = [q for q in movidas if q not in mudou_aqui]
+            avisos.append(f"{d['nome']}: mudou de forma; a peça antiga ficou no Tekla, apague-a lá.")
         if do_tekla or movidas:
             reconhecidas += 1
             como_la = not substituir and any(mudou_no_tekla(q.dados) for q in do_tekla) or bool(movidas)

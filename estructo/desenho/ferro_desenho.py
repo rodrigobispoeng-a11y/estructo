@@ -952,7 +952,12 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         return saida
     if len(comp) == 1:                      # barra reta: o C= já é o comprimento (prancha 016 do escritório, D-960)
         return saida
-    saida.append(_texto(f"{round(comp[i] * 100):d}",
+    if f.comprimento_cm is None and not f.fechada:      # sem C declarado, as medidas são pelas faces externas, como o C (D-139)
+        from estructo.desenho.forma_ferro import trechos
+        cotas = [math.floor(t.medida_cm + 0.5 + 1e-6) for t in trechos(f)]
+    else:
+        cotas = [round(c * 100) for c in comp]
+    saida.append(_texto(f"{cotas[i]:d}",
                         em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio_reta), ang, alt))
     # dobras: o comprimento além da ponta, no meio da dobra; L.10n5 (borda livre, D-504): a dobra e o retorno para
     # dentro, cada um com o seu comprimento; o retorno (paralelo ao trecho reto) leva o texto do lado de fora dele
@@ -961,7 +966,7 @@ def _textos_laje(f: Ferro, mm: float) -> list:
             continue
         p0, p1 = pts[j], pts[j + 1]
         md = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
-        t = f"{round(comp[j] * 100):d}"
+        t = f"{cotas[j]:d}"
         uj = _unit(p0, p1)
         if abs(uj[0] * u[1] - uj[1] * u[0]) < 1e-6:          # paralelo ao trecho reto: o retorno
             lado_n = 1.0 if (md[0] - meio_reta[0]) * nrm[0] + (md[1] - meio_reta[1]) * nrm[1] > 0 else -1.0

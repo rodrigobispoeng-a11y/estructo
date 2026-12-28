@@ -350,6 +350,7 @@ def test_cada_marca_soldada_tem_um_simbolo_na_folha(ligado):
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_editor as me
     from estructo.aplicacoes.metalica_folha import N_SOLDA
+    from estructo.desenho import comandos_documento as cd
     vistos = 0
     for d in md.documentos(ligado.e, ligado.projeto.criterios)[0]:
         if not (soldadas := {q["marca"]: q["solda"] for q in me.pecas(d) if q["solda"]}):
@@ -360,7 +361,15 @@ def test_cada_marca_soldada_tem_um_simbolo_na_folha(ligado):
         assert all(o.id in d.aplicacao["objetos"] for o in simbolos)          # da folha: o «Refazer do modelo» os troca pelos de agora
         assert not any("SOLDA DE" in (o.anotacao.texto or "") for o in d.objetos if o.anotacao is not None)       # a nota não repete o símbolo
         mm = d.escala / 1000
-        for o in simbolos:                                                   # a ponta está na peça que o símbolo diz
+        nos_cortes = d.aplicacao.get("soldas_dos_cortes", {})                 # MET.37: a solda de topo no perfil aparece no corte
+        for marca, i in nos_cortes.items():
+            [o] = [o for o in simbolos if o.id == i]
+            assert {**soldadas[marca], "cauda": ""} == {**o.anotacao.conteudo, "cauda": ""}
+            x, y = o.anotacao.pontos[0]
+            assert any(c[0] <= x <= c[2] and c[1] <= y <= c[3] for c in (v["caixa"] for v in d.aplicacao["vistas"] if not v["eixo"]))
+        with pytest.raises(cd.ComandoRecusado, match="já têm o símbolo"):    # e o editor não a repete na vista
+            me.marcar_todas(d, com_solda=True)
+        for o in (o for o in simbolos if o.id not in nos_cortes.values()):   # a ponta está na peça que o símbolo diz
             x, y = o.anotacao.pontos[0]
             assert any(q["caixa"][0] - 5 * mm <= x <= q["caixa"][2] + 5 * mm and q["caixa"][1] - 5 * mm <= y <= q["caixa"][3] + 5 * mm
                        and {**q["solda"], "cauda": ""} == {**o.anotacao.conteudo, "cauda": ""} for q in d.aplicacao["pecas_no_desenho"] if q.get("solda"))

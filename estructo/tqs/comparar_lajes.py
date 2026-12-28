@@ -15,6 +15,9 @@ direção das barras da faixa).
 
 Capitel da nervurada (D-4330): o negativo sobre o pilar fica na região maciça (`nervurada.DirecaoMacico`), fora das camadas da
 laje. As faixas maciças das FAN do TQS sobre o capitel entram no máximo da laje; sem ele, o placar lia só o negativo da borda.
+
+Positivo da nervurada (D-4410): também fora das camadas. O da região maciça é o `DirecaoMacico.as_necessaria` (cm²/m, barras das nervuras
+mais as complementares) e só ele faz par com uma faixa maciça das FAP; o das nervuras é por nervura e fica sem par.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from estructo.tqs.comparar_vigas import INFO, SEM_PAR, TOL_AS, ComparacaoViga, H
 
 MACICA = "macica"
 SINAIS = {"+": "inferior", "-": "superior"}
+CAPITEL = "+ capitel"             # D-4410: o positivo da região maciça da nervurada, par só da faixa maciça do TQS
 
 
 @dataclass(frozen=True)
@@ -70,9 +74,19 @@ def camadas_dos_capiteis(nervurada) -> list:
     return saida
 
 
+def positivos_dos_capiteis(nervurada) -> dict[str, float]:
+    """D-4410: direção das barras → maior As necessário (cm²/m) do positivo nas regiões maciças da nervurada."""
+    saida: dict[str, float] = {}
+    for reg in getattr(nervurada, "regioes", ()):
+        for d, r in reg.direcoes.items():
+            saida[d.upper()] = max(saida.get(d.upper(), 0.0), r.as_necessaria)
+    return saida
+
+
 def lajes_do_estructo(proc) -> dict[str, dict]:
     """{nome da laje: {(sinal, «X»/«Y»): cm²/m}} de um `lajes.processamento.ProcessamentoLajes`: em cada laje
-    dimensionada, o maior As necessário das camadas, com as dos capitéis da nervurada, por face e direção das barras."""
+    dimensionada, o maior As necessário das camadas, com as dos capitéis da nervurada, por face e direção das barras. O positivo
+    das regiões maciças vai à parte, com o sinal `CAPITEL`."""
     saida: dict[str, dict] = {}
     vizinhas: list[tuple[str, tuple, float]] = []
     for lp in proc.lajes.values():
@@ -92,6 +106,8 @@ def lajes_do_estructo(proc) -> dict[str, dict]:
                 if getattr(c, "papel", "") == NEGATIVA_CONTINUIDADE and not getattr(c, "na_viga_de_desnivel", False) else None
             if apoio is not None and apoio.vizinha_id:
                 vizinhas.append((apoio.vizinha_id, k, c.as_necessaria))
+        for d, v in positivos_dos_capiteis(getattr(lp, "nervurada", None)).items():
+            item[(CAPITEL, d)] = v
     nomes = {getattr(lp, "laje_id", k): lp.nome for k, lp in proc.lajes.items()}
     for vid, k, v in vizinhas:
         if vid in nomes and nomes[vid] in saida:
@@ -117,6 +133,8 @@ def comparar_planta(planta: str, tqs: list[AsLajeTQS], estructo: dict[str, dict]
         for t in sorted(linhas, key=lambda x: (x.sinal != "+", x.direcao)):
             rot = f"As/m {'positivo' if t.sinal == '+' else 'negativo'} {t.direcao} (pico da laje)"
             ve = None if e is None else e.get((t.sinal, t.direcao))
+            if t.sinal == "+" and t.tipo == MACICA and e is not None:
+                ve = max((v for v in (ve, e.get((CAPITEL, t.direcao))) if v is not None), default=None)
             if ve is None:
                 comp.linhas.append(Linha(nome, None, "Aço necessário", rot, "cm²/m", t.as_cm2_m, None, "", "",
                                          SEM_PAR if e is None else INFO, "informativo: sem par no Estructo"))

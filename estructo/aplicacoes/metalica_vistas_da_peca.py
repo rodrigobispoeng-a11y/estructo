@@ -94,7 +94,14 @@ def peca_do_documento(edificio, criterios, doc) -> Peca:
     from estructo.aplicacoes import metalica_desenho as md
     _exigir_peca(doc)
     o, chapa = md._obra(edificio, criterios, fb.fabricacao(edificio, criterios)), _folha_do(doc) == CHAPAS
-    return conferida(na_fabricacao(o, md.marca_da_chapa(o, doc) if chapa else md.marca_do_conjunto(o, doc).marca, bool(doc.aplicacao.get("peca_simples")), chapa), doc)
+    return conferida(com_a_interrupcao(na_fabricacao(o, md.marca_da_chapa(o, doc) if chapa else md.marca_do_conjunto(o, doc).marca, bool(doc.aplicacao.get("peca_simples")), chapa), doc), doc)
+
+
+def com_a_interrupcao(p: Peca, doc) -> Peca:
+    """A peça com a interrupção escolhida no desenho (MET.30e), para as vistas criadas saírem como as da folha."""
+    x = (doc.aplicacao or {}).get("interrupcao")
+    p.desenho.interrupcao = tuple(x) if x else None
+    return p
 
 
 def conferida(p: Peca, doc) -> Peca:
@@ -172,7 +179,7 @@ def fatiado(d: mj.Desenho, planos, para, corta: bool = False) -> tuple[mj.Desenh
     perfil = dentro(d.do_perfil)
     if perfil[1] - perfil[0] < 1.0:
         perfil = dentro(d.acabado)
-    return mj.Desenho(corpos, nomes, furos, dentro(d.acabado), perfil, d.vertical, d.simples, d.escada, zero=d.do_perfil[0]), secoes
+    return mj.Desenho(corpos, nomes, furos, dentro(d.acabado), perfil, d.vertical, d.simples, d.escada, zero=d.do_perfil[0], interrupcao=d.interrupcao), secoes
 
 
 # --- desenhar ---------------------------------------------------------------------------------------------------------------
@@ -197,6 +204,9 @@ def desenhar(peca: Peca, c: dict, escala_doc: int) -> Desenhada:
     f = _Folha(c["escala"])
     f.com_meio = True
     f.em(0.0, 0.0)
+    f.diz_escala = c.get("escala_escrita")                   # a escolhida nas propriedades (MET.30d)
+    if f.diz_escala is None:                                 # o corte na escala do desenho sai como os da folha, sem a repetir
+        f.diz_escala = c["tipo"] != CORTE or abs(f.escala - escala_doc) > 1e-9
     feita = (_perspectiva if c["tipo"] == PERSPECTIVA else _plana)(f, peca, c)
     if not f.objetos:
         raise cd.ComandoRecusado("não há peça nessa vista")
@@ -243,7 +253,8 @@ def _titulo(f: _Folha, c: dict, x: float, y: float) -> None:
 
 
 def _escrever_escala(f: _Folha, c: dict, x: float, y: float) -> None:
-    f.texto(N_QUADRO, f"ESCALA 1:{cm.escrever(f.escala)}", (x, y - 4.0 * f.mm), alinhar="esquerda")
+    if f.diz_escala:
+        f.texto(N_QUADRO, f"ESCALA 1:{cm.escrever(f.escala)}", (x, y - 4.0 * f.mm), alinhar="esquerda")
 
 
 def _plana(f: _Folha, peca: Peca, c: dict) -> tuple[dict, list]:
@@ -288,10 +299,10 @@ def _sem_repetir(pecas) -> list:
 
 def _ao_longo(f: _Folha, inteira: mj.Desenho, d: mj.Desenho, secoes, c: dict, direita, cima) -> tuple[dict, list]:
     """A peça deitada ou em pé, com os trechos lisos interrompidos, como nas vistas do conjunto."""
-    tr = mj.trechos(d, f.escala)
+    tr = mj.trechos(d, f.escala, inteira=inteira)
     for m in (24.0, 34.0, 48.0):
-        if tr.cortes and tr.comprimento / f.escala < mj.CURTA_MM:
-            tr = mj.trechos(d, f.escala, m)
+        if tr.curta(f.escala):
+            tr = mj.trechos(d, f.escala, m, inteira)
     outro = direita if d.vertical else cima
     v = mj.Vista(f, d, tr, outro, 0.0, 0.0, por_tras=not d.vertical and float(direita @ ES) < 0)
     v.com_ocultas = v.com_ocultas and c["ocultas"]

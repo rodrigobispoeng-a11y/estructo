@@ -28,6 +28,8 @@ NO_LUGAR = 100.0                 # mm: o meio da peça nas duas revisões, para 
 DE_COTA = np.array([1.0, 1.0, 1 / 3])        # a obra que sobe até 30 cm é a mesma (`leitura_aco_ifc.NIVEL_QUE_ANDOU`)
 MINIMO = 0.30                    # das peças no lugar: abaixo, é outra obra
 MESMA_PONTA = 50.0               # mm: a peça que só mudou de comprimento tem uma das pontas aqui
+MESMA_BARRA = 0.60               # m: a barra da peça de vários perfis, de uma revisão para a outra
+COS_DA_DIRECAO = 0.9988          # 3°, entre a barra de antes e a de agora, a partir da ponta que não mudou
 ANDOU = 2.0                      # mm: menos que isto é arredondamento do arquivo
 NOVA, SAIU, MUDOU, OUTRA_MARCA, LUGAR = "Nova", "Saiu", "Mudou", "Outra marca", "Mudou de lugar"
 ORDEM = (MUDOU, OUTRA_MARCA, LUGAR, NOVA, SAIU)
@@ -590,13 +592,42 @@ def _elementos(edificio) -> dict[str, tuple[str, object]]:
 
 
 def _trocas(novo, antes: pd.DetalhamentoMetalico, velhas: _Lugares, novas: _Lugares, pares: dict[int, int]) -> dict[str, str]:
-    """{id no edifício montado agora: o id de antes} do que continua sendo pilar, viga ou barra. As barras da peça curva seguem a ordem dos trechos."""
+    """{id no edifício montado agora: o id de antes} do que continua sendo pilar, viga ou barra. As barras da peça curva seguem a ordem dos trechos; as da
+    peça de vários perfis soldados, o lugar de cada uma, porque a revisão pode ter um perfil a mais ou a menos (AS.2m)."""
     dos_novos = pd.elementos(novo)
     saida = {}
     for k, q in pares.items():
         novos, velhos = novas.lugares[k].elementos, velhas.lugares[q].elementos
         if novos and velhos and hasattr(dos_novos[novos[0]], "inicio") == _era_barra(antes, velhos[0]):
-            saida.update(zip(novos, velhos))
+            varios = any(sum(x.tipo == pd.PERFIL for x in p.partes) > 1 for p in (novas.pecas[k], velhas.pecas[q]))
+            saida.update(_no_lugar_delas([dos_novos[i] for i in novos], velhos, antes, (novas.centros[k] - velhas.centros[q]) / 1000.0)
+                         if varios and _era_barra(antes, velhos[0]) else zip(novos, velhos))
+    return saida
+
+
+def _no_lugar_delas(novas: list, velhas: tuple[str, ...], antes: pd.DetalhamentoMetalico, andou: np.ndarray) -> dict[str, str]:
+    """{barra nova: a de antes} da mesma peça: primeiro a de mesmo perfil e as pontas mais perto, contadas também com a peça inteira no lugar de antes; do que
+    sobra, a de outro perfil nesse lugar; e por fim a que só mudou de comprimento, com uma ponta e a direção de antes."""
+    votos = []
+    for n, i in enumerate(velhas):
+        era = ast.literal_eval(antes.assinaturas.get(i, "()"))
+        if not era:
+            continue
+        p, q = np.array(era[2]), np.array(era[3])
+        for k, b in enumerate(novas):
+            for d in (np.zeros(3), andou):
+                a, c = np.array(b.inicio) - d, np.array(b.fim) - d
+                longe = min(max(np.linalg.norm(a - p), np.linalg.norm(c - q)), max(np.linalg.norm(a - q), np.linalg.norm(c - p)))
+                perto, daqui, de_la = min(((np.linalg.norm(x - y), x2 - x, y2 - y) for x, x2 in ((a, c), (c, a)) for y, y2 in ((p, q), (q, p))), key=lambda t: t[0])
+                mesmo_rumo = daqui @ de_la > COS_DA_DIRECAO * np.linalg.norm(daqui) * np.linalg.norm(de_la)
+                if longe < MESMA_BARRA:
+                    votos.append((int(b.perfil != era[1]), round(float(longe), 3), k, n))
+                elif b.perfil == era[1] and perto < MESMA_PONTA / 1000.0 and mesmo_rumo:
+                    votos.append((2, round(float(perto), 3), k, n))
+    saida: dict[str, str] = {}
+    for _vez, _d, k, n in sorted(votos):
+        if novas[k].id not in saida and velhas[n] not in saida.values():
+            saida[novas[k].id] = velhas[n]
     return saida
 
 

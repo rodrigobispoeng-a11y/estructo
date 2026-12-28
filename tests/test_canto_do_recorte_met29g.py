@@ -10,14 +10,19 @@ from test_macros_de_ligacao_met28 import fazer, galpao
 
 from estructo.aco import cnc_dstv as nc
 from estructo.aco import cnc_pecas as cp
+from estructo.aco import comparar_pecas as cpp
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
+from estructo.aco import numeracao as nu
 from estructo.aplicacoes import metalica_folha as mf
+from estructo.aplicacoes import numerar_pecas as np_
 from estructo.geometria import canto_do_recorte as cr
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria.solidos_metalicos import das_vigas
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import marcas_fixas as marcas
+from estructo.modelo import pecas_soldadas as ps
 
 LADO_A_LADO = {"recorte_cima": 35.0, "recorte_baixo": 30.0, "recorte_comprimento": 90.0, "linhas": 1, "altura": 80.0}
 
@@ -115,6 +120,72 @@ def test_no_cnc_o_canto_e_um_arco(g):
     assert sorted(arcos) == pytest.approx([-20.0, -20.0, -10.0], abs=0.05)  # reentrantes; o de 10, da ponta típica
     assert not any(q.marca for q in alma.pontos)
     assert "-20.00" in nc.escrever(peca)
+
+
+def test_so_o_raio_diferente_aparece_na_comparacao(g):
+    """Oráculo à mão, só na ponta da macro: dois recortes, de 35 e de 30 mm de altura, com o canto de 20 e depois de 10 mm. Na outra ponta, o típico
+    de 20 mm de altura com o canto de 10 não muda."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    [antes] = np_.da_peca(g.e, g.v3.id)
+    g.h.desfazer()
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=10.0, **LADO_A_LADO)
+    [depois] = np_.da_peca(g.e, g.v3.id)
+    [d] = [d for d in cpp.comparar(antes.ficha, depois.ficha) if d.o_que != "Peso"]
+    assert d.o_que == "Recortes"
+    assert d.a.count("raio de 20 mm") == 2 and d.a.count("raio de 10 mm") == 1
+    assert d.b.count("raio de 20 mm") == 0 and d.b.count("raio de 10 mm") == 3
+    assert not cpp.comparar(antes.ficha, antes.ficha)
+
+
+def test_a_marca_guardada_acusa_o_raio_que_mudou(g):
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    g.h.executar(np_.numerar(g.e))
+    x.recortes = [(*r[:5], 0.01) for r in x.recortes]
+    [linha] = np_.da_peca(g.e, g.v3.id)
+    assert linha.situacao == nu.MUDOU and linha.mudanca.startswith("Recortes: ") and "raio de 20 mm" in linha.mudanca
+
+
+def test_ficha_gravada_sem_o_raio_e_de_canto_vivo(g):
+    """A ficha de antes da MET.29g tem quatro números em cada recorte: a peça saiu com o canto vivo."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    [x] = np_.da_peca(g.e, g.v3.id)
+    antiga = {**x.ficha, "recortes": [r[:4] for r in x.ficha["recortes"]]}
+    viva = {**x.ficha, "recortes": [[*r[:4], 0.0] for r in x.ficha["recortes"]]}
+    assert not cpp.comparar(antiga, viva) and not cpp.comparar(antiga, antiga)
+    [d] = cpp.comparar(antiga, x.ficha)
+    assert d.o_que == "Recortes" and d.a.count("canto vivo") == 3 and "canto vivo" not in d.b
+
+
+def _com_chapa_na_alma(g):
+    """Uma chapa de 80 × 100 × 6,3 soldada na face da alma da V3, no meio do vão, longe dos recortes."""
+    [s] = das_vigas(g.e, {g.v3.id})[g.v3.id]
+    z = np.array(s.vertices)[:, 2]
+    c = ps.ChapaMetalica("CX", origem=(3.0 + 0.0043 / 2, 2.5, (z.min() + z.max()) / 2), u=(0.0, 1.0, 0.0), v=(0.0, 0.0, 1.0),
+                         contorno=[(-0.04, -0.05), (0.04, -0.05), (0.04, 0.05), (-0.04, 0.05)], espessura=6.3, posicao=ps.FRENTE)
+    g.h.executar(cm.criar(g.e, c))
+    g.h.executar(ps.soldar(g.e, g.v3.id, [c.id]))
+
+
+def _da_v3(g):
+    [x] = [x for x in np_.da_peca(g.e, g.v3.id) if x.classe == marcas.PECA]
+    return x
+
+
+def test_a_viga_com_chapa_soldada_tambem_compara_os_recortes(g):
+    """Oráculo à mão: os mesmos três recortes da viga solta; soldar a chapa não os muda, e trocar o raio da macro de 20 para 10 muda dois."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    solta = _da_v3(g)
+    _com_chapa_na_alma(g)
+    assert any(isinstance(x.objeto, cs.Soldado) and g.v3.id in x.objeto.ids for x in fb.fabricacao(g.e).numeracao.linhas)
+    de_20 = _da_v3(g)
+    mudou = {d.o_que for d in cpp.comparar(solta.ficha, de_20.ficha)}
+    assert "Chapa a mais na segunda" in mudou and "Recortes" not in mudou
+    for _k in range(3):
+        g.h.desfazer()
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=10.0, **LADO_A_LADO)
+    _com_chapa_na_alma(g)
+    [d] = [d for d in cpp.comparar(de_20.ficha, _da_v3(g).ficha) if d.o_que != "Peso"]
+    assert d.o_que == "Recortes" and d.a.count("raio de 20 mm") == 2 and d.b.count("raio de 10 mm") == 3
 
 
 def test_raio_zero_deixa_o_canto_vivo_e_o_que_nao_cabe_se_recusa(g):

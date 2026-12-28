@@ -210,8 +210,8 @@ def test_raio_na_ponta_fora_do_esquadro(g, sobe, de_lado, virada):
     cortes = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
     assert len(cortes) == len(_cantos_com_raio(d)) == len(x.recortes) == 2
     for q, _r in _cantos_com_raio(d):
-        no_eixo = [1000 * c for c in x.recortes[0][2]]                     # o fim do recorte, no eixo da viga; a borda da alma fica a 65 e a 70 dele
-        assert min(abs(math.dist(q, no_eixo) - k) for k in (65.0, 70.0)) < 0.05 and ao_longo(q) == pytest.approx(ao_longo(no_eixo), abs=0.01)
+        fins = [[1000 * c for c in r[2]] for r in x.recortes]              # o fim de cada recorte, no eixo da viga; a borda da alma fica a 65 e a 70 dele
+        assert any(min(abs(math.dist(q, f) - k) for k in (65.0, 70.0)) < 0.05 and ao_longo(q) == pytest.approx(ao_longo(f), abs=0.01) for f in fins)
     for c in cortes:
         assert min(map(ao_longo, c["contorno"])) == pytest.approx(ponta - 20.0, abs=0.05)
 

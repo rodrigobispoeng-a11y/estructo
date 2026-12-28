@@ -1552,10 +1552,29 @@ def mover_da_chamada(doc, ident: str, k: int, ponto) -> cd.DiferencaDocumento:
             pts[k] = ponto
         if len(pts) > 1 and any(math.dist(q, pts[-1]) < 1e-9 for q in pts[:-1]):
             raise cd.ComandoRecusado("o texto não pode ficar em cima da ponta da linha")
-        velho, d.pontos = tuple(d.pontos[0]), pts
+        mm, solda = doc.escala / 1000.0, d.tipo == "Solda"
+        meio = sm.meio_do_trecho(d, mm) if solda else None
+        velho, no_joelho, d.pontos = tuple(d.pontos[0]), k == len(d.pontos) - 1, pts
+        if solda and no_joelho:                              # pelo joelho, o trecho sai para longe da ponta
+            d.conteudo = {c: v for c, v in d.conteudo.items() if c != "sentido"}
+        elif solda:                                          # a ponta ou uma dobra: o trecho horizontal fica onde está
+            sm.por_o_trecho(d, meio, mm)
         if k == 0:
             reler(doc, d, velho)
     return _com_a_chamada(doc, ident, "Mover tag", mudar)
+
+
+def mover_o_trecho(doc, ident: str, meio) -> cd.DiferencaDocumento:
+    """O trecho horizontal do símbolo de solda com o meio em `meio`; a ponta fica no ponto da solda."""
+    meio = _ponto(meio)
+
+    def mudar(d) -> None:
+        if d.tipo != "Solda":
+            raise cd.ComandoRecusado("escolha um símbolo de solda")
+        sm.por_o_trecho(d, meio, doc.escala / 1000.0)
+        if any(math.dist(q, d.pontos[-1]) < 1e-9 for q in d.pontos[:-1]):
+            raise cd.ComandoRecusado("o símbolo não pode ficar em cima da ponta da linha")
+    return _com_a_chamada(doc, ident, "Mover símbolo de solda", mudar)
 
 
 def com_a_seta(doc, ident: str, ponto) -> cd.DiferencaDocumento:

@@ -81,7 +81,7 @@ def caixa_da_marca(d, mm: float) -> tuple:
         pts += p.linhas[0]
     if d.tipo == "Solda":                                   # o símbolo todo, com a linha de referência; a de chamada, não
         joelho = tuple(d.pontos[-1])
-        de = next((k for k, x in enumerate(p.linhas) if tuple(x[0]) == joelho and abs(x[1][1] - joelho[1]) < 1e-9), 0)
+        de = max((k for k, x in enumerate(p.linhas) if tuple(x[0]) == joelho and abs(x[1][1] - joelho[1]) < 1e-9), default=0)     # a de chamada vem antes
         pts += [q for x in p.linhas[de:] for q in x]
     if not pts:
         pts = [q for x in p.linhas for q in x]
@@ -165,7 +165,9 @@ def arrumar_marcas(doc, ids=()) -> cd.DiferencaDocumento:
     oc, alterados = _ocupado(doc, {o.id for o in alvo}), []
     for o in alvo:
         depois = copy.deepcopy(o)
-        depois.anotacao.pontos = [*(tuple(q) for q in o.anotacao.pontos[:sm.setas(o.anotacao)]), lugar_livre(doc, o.anotacao, oc)]
+        if depois.anotacao.tipo == "Solda":                  # no lugar novo, o trecho sai para longe da ponta
+            depois.anotacao.conteudo.pop("sentido", None)
+        depois.anotacao.pontos = [*(tuple(q) for q in o.anotacao.pontos[:sm.setas(o.anotacao)]), lugar_livre(doc, depois.anotacao, oc)]
         if math.dist(depois.anotacao.pontos[-1], o.anotacao.pontos[-1]) > 1e-6:
             alterados.append(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
     if not alterados:

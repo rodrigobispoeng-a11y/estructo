@@ -39,7 +39,7 @@ def _pontos(q):
 def test_todo_perfil_do_catalogo_volta_do_nome_parametrico():
     for p in pm.catalogo().values():
         if p.familia in pm.FAMILIAS_DE_ACO and not p.forma.startswith("2"):               # os compostos não vão (AS.4a)
-            assert tp.perfil_do_estructo({"perfil": tp.parametrico(p)}) == (p.nome, True), p.nome
+            assert tp.perfil_do_estructo({"perfil": tp.parametrico(p), "material": tp.NORMA_DO_CABO if p.familia == pm.CABO else ""}) == (p.nome, True), p.nome
 
 
 def test_perfil_pelo_catalogo_do_tekla():

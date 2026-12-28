@@ -14,13 +14,13 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import asdict, dataclass, replace
-from functools import lru_cache
+from functools import cache, lru_cache
 
+import numpy as np
 import shapely
 from shapely import affinity, box                          # o de `shapely.geometry` dá o mesmo anel em quatro vezes o tempo
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
-from shapely.strtree import STRtree
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secao_pi
@@ -30,6 +30,7 @@ from estructo.modelo.formas_nervura import FormaNervura
 
 FIM, INICIO = "No fim", "No início"
 LADOS = (FIM, INICIO)
+RETOS = (0.0, 90.0, 180.0, 270.0)       # graus: a laje de lados em x e y continua assim no sistema dos painéis
 ATE_O_EIXO, PASSA, ENTRADA = "Até o eixo da viga", "Passa direto pelo apoio", "Entrada fixa"
 APOIOS = (ATE_O_EIXO, PASSA, ENTRADA)
 MAIOR_VIGA = 3.0             # m: até onde a ponta procura o eixo da viga
@@ -60,13 +61,42 @@ CHAVES = {"apoio": "pre_moldados_alveolar_apoio", "folga_pilar": "pre_moldados_a
           "recorte_minimo": "pre_moldados_alveolar_recorte_minimo", "faixa_maxima": "pre_moldados_alveolar_faixa_maxima"}
 
 
-_PERTO = Guardados(1 << 6)               # MT.2h: por árvore, como em `_ARVORES`; a árvore vive enquanto está aqui
-_ARVORES = Guardados(1 << 6)             # MT.2g: a árvore dos contornos do pavimento, que o mesmo comando pede várias vezes
+_OBSTACULOS = Guardados(1 << 6)          # MT.2g: os contornos do pavimento com o que cada laje toca; o mesmo comando os pede várias vezes
+FOLGA_TOQUE = 0.02                       # m: a laje toca a viga ou o pilar até esta distância
 _CONFERIDAS, _DISTRIBUIDOS = Guardados(1 << 8), Guardados(1 << 12)       # MT.2: mover uma viga refaz só os painéis das lajes que ela toca
 
 
 # --- seção -------------------------------------------------------------------------------------------------------------
+class _SecaoLida:
+    """MT.2i: o que as contas tiram de uma seção de painel sem problemas. As lajes de um comando têm quase sempre a mesma, e comparar com a
+    última lida sai mais barato que refazer a conta, ou uma chave de 150 pontos, em cada uma."""
+    def __init__(self, s: SecaoPainel) -> None:
+        self.contorno, self.alveolos = list(s.contorno), [list(a) for a in s.alveolos]
+        self.tipo = _tipo_da_secao(s)
+        b, h = s.largura, s.altura
+        self.medidas = h, b, b - s.area / h
+
+
+_ULTIMAS_SECOES: list[_SecaoLida] = []
+
+
+def _secao_lida(s: SecaoPainel) -> _SecaoLida | None:
+    """None: seção com problemas, que cada conta trata do jeito dela."""
+    for lida in tuple(_ULTIMAS_SECOES):
+        if lida.contorno == s.contorno and lida.alveolos == s.alveolos:
+            return lida
+    if _problemas_pelo_valor(s):
+        return None
+    lida = _SecaoLida(s)
+    _ULTIMAS_SECOES[:] = [lida, *_ULTIMAS_SECOES[:3]]
+    return lida
+
+
 def problemas_da_secao(s: SecaoPainel) -> list[str]:
+    return [] if _secao_lida(s) is not None else _problemas_pelo_valor(s)
+
+
+def _problemas_pelo_valor(s: SecaoPainel) -> list[str]:
     try:
         chave = tuple(map(tuple, s.contorno)), tuple(tuple(map(tuple, a)) for a in s.alveolos)
         hash(chave)
@@ -89,6 +119,11 @@ def _problemas_da_secao(s: SecaoPainel) -> list[str]:
 
 def tipo_da_secao(secao: SecaoPainel) -> str:
     """O tipo da laje que a seção faz: π a de duas nervuras sem alvéolos, alveolar o resto."""
+    lida = _secao_lida(secao)
+    return lida.tipo if lida is not None else _tipo_da_secao(secao)
+
+
+def _tipo_da_secao(secao: SecaoPainel) -> str:
     return LAJE_PI if not secao.alveolos and secao_pi.e_pi(secao.contorno) else ALVEOLAR
 
 
@@ -171,8 +206,12 @@ def peso_do_painel(secao: SecaoPainel, gama: float) -> float:
 def forma_equivalente(secao: SecaoPainel) -> FormaNervura:
     """A T de mesma área, para o que lê a laje como nervurada: a largura do painel é o intereixo e o vazio, o que falta para
     o maciço."""
-    b, h = secao.largura, secao.altura
-    vazio = b - secao.area / h
+    lida = _secao_lida(secao)
+    if lida is not None:
+        h, b, vazio = lida.medidas
+    else:
+        b, h = secao.largura, secao.altura
+        vazio = b - secao.area / h
     return FormaNervura(secao.nome, secao.fabricante, "unidirecional", h, b, vazio, vazio)
 
 
@@ -231,7 +270,7 @@ def _poligono_guardado(contorno: tuple, folga: float | None):
 @lru_cache(maxsize=1 << 12)
 def _folgado(contorno: tuple):
     """MT.2h: o contorno da laje com 2 cm em volta, para achar o que ela toca."""
-    return _poligono_guardado(contorno, None).buffer(0.02)
+    return _poligono_guardado(contorno, None).buffer(FOLGA_TOQUE)
 
 
 def _retangulo(g) -> tuple[float, float, float, float] | None:
@@ -243,6 +282,91 @@ def _retangulo(g) -> tuple[float, float, float, float] | None:
     x0, y0, x1, y1 = limites = *map(min, zip(*q)), *map(max, zip(*q))
     em_l = all((a[0] == b[0]) != (a[1] == b[1]) for a, b in zip(q, q[1:]))
     return limites if em_l and all(x in (x0, x1) and y in (y0, y1) for x, y in q) else None
+
+
+def _anel_reto(contorno) -> tuple[float, float, float, float] | None:
+    """MT.2i: o `_retangulo` de um contorno do modelo, sem passar pelo GEOS."""
+    if len(contorno) != 4:
+        return None
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = contorno
+    if not (ax == bx and by == cy and cx == dx and dy == ay or ay == by and bx == cx and cy == dy and dx == ax) or ax == cx or ay == cy:
+        return None
+    return min(ax, cx), min(ay, cy), max(ax, cx), max(ay, cy)
+
+
+def _girado_reto(q, angulo: float) -> tuple[float, float, float, float]:
+    """O `_girado` de um retângulo, em ângulo que está em `RETOS`. O + 0.0 tira o zero negativo, como a soma da translação no `affinity`."""
+    x0, y0, x1, y1 = q
+    if angulo == 90.0:
+        x0, y0, x1, y1 = y0, -x1, y1, -x0
+    elif angulo == 180.0:
+        x0, y0, x1, y1 = -x1, -y1, -x0, -y0
+    elif angulo == 270.0:
+        x0, y0, x1, y1 = -y1, x0, -y0, x1
+    return x0 + 0.0, y0 + 0.0, x1 + 0.0, y1 + 0.0
+
+
+def _livre_reto(contorno, obstaculos, angulo: float) -> tuple | None:
+    """MT.2i: (a laje, o que sobra dela sem os `obstaculos`), os dois como limites, quando o que sobra é um retângulo: laje e obstáculos de lados em x e
+    y, e cada obstáculo que entra na laje come uma borda inteira. None: não é esse o caso, e a conta geral decide."""
+    da_laje = _anel_reto(contorno) if angulo in RETOS else None
+    if da_laje is None:
+        return None
+    x0, y0, x1, y1 = da_laje
+    faltam = []
+    for c in obstaculos:
+        if len(c) < 3:
+            continue
+        q = _anel_reto(c)
+        if q is None:
+            return None
+        if q[0] <= x1 and q[2] >= x0 and q[1] <= y1 and q[3] >= y0:
+            faltam.append(q)
+    todos = faltam
+    while faltam:
+        sobram = []
+        for a0, b0, a1, b1 in faltam:
+            if a0 >= x1 or a1 <= x0 or b0 >= y1 or b1 <= y0:             # fora do que ainda sobra
+                continue
+            em_x, em_y = a0 <= x0 and a1 >= x1, b0 <= y0 and b1 >= y1
+            if em_x and em_y:
+                return None
+            if em_x and b0 <= y0:
+                y0 = b1
+            elif em_x and b1 >= y1:
+                y1 = b0
+            elif em_y and a0 <= x0:
+                x0 = a1
+            elif em_y and a1 >= x1:
+                x1 = a0
+            else:
+                sobram.append((a0, b0, a1, b1))
+        if len(sobram) == len(faltam):                                   # nenhum come uma borda inteira
+            return None
+        faltam = sobram
+    # um canto de obstáculo no meio de um lado do que sobra deixa um vértice a mais no polígono: conta geral
+    for a0, b0, a1, b1 in todos:
+        if any(x in (x0, x1) and y0 < y < y1 or y in (y0, y1) and x0 < x < x1 for x in (a0, a1) for y in (b0, b1)):
+            return None
+    return _girado_reto(da_laje, angulo), _girado_reto((x0, y0, x1, y1), angulo)
+
+
+def _corpo_do_reto(trecho, avancos) -> tuple[float, float, float, float]:
+    """O retângulo do trecho arrastado de cada avanço, com as mesmas somas da conta geral (`_varrido`)."""
+    a0, b0, a1, b1 = trecho
+    return (min(a0, *(a0 + dx / 2 - abs(dx) / 2 for dx in avancos)), b0,
+            max(a1, *(a1 + dx / 2 + abs(dx) / 2 for dx in avancos)), b1)
+
+
+def _corpo_sozinho(da_laje, trecho, y0: float, y1: float) -> tuple[float, float, float, float]:
+    """MT.2i: o `_corpos` da faixa com um trecho só, em retângulos, até o eixo da viga e sem viga com aba."""
+    vaos, bordas = ([], []), ([], [])
+    for i in range(AMOSTRAS):
+        y = y0 + (i + 0.5) * (y1 - y0) / AMOSTRAS
+        if trecho[1] <= y <= trecho[3] and da_laje[1] <= y <= da_laje[3]:
+            _anotar(vaos, bordas, trecho[0], trecho[2], da_laje[0] - 1e-6, da_laje[2] + 1e-6, ())
+            break
+    return _corpo_do_reto(trecho, [sinal * min(min(b, default=0.0), MAIOR_VIGA) for sinal, b in zip((-1.0, 1.0), bordas)])
 
 
 def _estendido(p: Polygon, a: float):
@@ -317,9 +441,7 @@ def _corpos(laje, da_laje, livre_na_faixa, faixa, crit: CriteriosPaineis, com_ab
             corpos.append(unary_union([t, *(_varrido(t, dx) for dx in avancos)]))
             dos_corpos.append(_retangulo(corpos[-1]))
             continue
-        a0, b0, a1, b1 = reto
-        dos_corpos.append((min(a0, *(a0 + dx / 2 - abs(dx) / 2 for dx in avancos)), b0,
-                           max(a1, *(a1 + dx / 2 + abs(dx) / 2 for dx in avancos)), b1))              # as mesmas somas da conta geral
+        dos_corpos.append(_corpo_do_reto(reto, avancos))
         corpos.append(None)
     if not com_aba.is_empty or crit.ate == PASSA:
         corpos = [box(*r) if c is None else c for c, r in zip(corpos, dos_corpos)]
@@ -338,8 +460,9 @@ def _aberto(g):
 
 
 def _painel_reto(retos, tiram, ocupado) -> tuple | None:
-    """O painel sem recorte nenhum: (o retângulo dele, os limites). None: tem recorte, encosta no que não devia ou é pequeno, e a conta geral
-    decide. `retos`: o `_retangulo` do painel inteiro, da faixa, da laje e do trecho fora das vigas; `ocupado`: [(painel já posto, limites)]."""
+    """Os limites do painel sem recorte nenhum. None: tem recorte, encosta no que não devia ou é pequeno, e a conta geral
+    decide. `retos`: o `_retangulo` do painel inteiro, da faixa, da laje e do trecho fora das vigas; `tiram`: [(o que recorta, limites)];
+    `ocupado`: [(painel já posto, limites)], o reto sem o polígono (MT.2i)."""
     if None in retos:
         return None
     x0, y0, x1, y1 = (f(q[k] for q in retos[:3]) for k, f in enumerate((max, max, min, min)))
@@ -349,8 +472,13 @@ def _painel_reto(retos, tiram, ocupado) -> tuple | None:
         return None
     if any(q[3] > y0 and q[1] < y1 and q[0] < x1 and q[2] > x0 for _g, q in ocupado):
         return None
-    p = box(x0, y0, x1, y1, ccw=False)                                     # no sentido em que o GEOS devolve
-    return None if any(g.intersects(p) for g in tiram) else (p, (x0, y0, x1, y1))
+    perto = [g for g, q in tiram if q[0] <= x1 and q[2] >= x0 and q[1] <= y1 and q[3] >= y0]
+    return None if perto and any(g.intersects(p) for p in [box(x0, y0, x1, y1)] for g in perto) else (x0, y0, x1, y1)
+
+
+def _posto(ocupado) -> list:
+    """Os polígonos dos painéis já postos; o reto, no sentido em que o GEOS devolve."""
+    return [box(*q, ccw=False) if g is None else g for g, q in ocupado]
 
 
 def _varrido(p: Polygon, dx: float):
@@ -389,48 +517,62 @@ def distribuir(contorno, largura_painel: float, angulo: float, crit: CriteriosPa
     vigas em T ou L invertido, que recebem o painel na aba. `ajustes`: os feitos à mão, resolvidos (`ajustes_alveolares.resolver`).
     `minima_do_pi`: a menor largura do painel π; zero, painel alveolar."""
     from estructo.modelo import ajustes_alveolares as aj
-    laje = _girado(_poligono(contorno), angulo)
-    livre = laje.difference(_girado(_uniao([*vigas, *pilares]), angulo))        # o desenho da viga para na face do pilar
-    if livre.is_empty:
-        return [], []
-    _x0, y0, _x1, y1 = livre.bounds
-    x_min, _y, x_max, _y2 = laje.bounds
+    # MT.2i: na laje retangular entre vigas que a contornam, tudo por mínimos e máximos; os polígonos só se alguém os pedir
+    reta = None if com_aba or ajustes or crit.ate != ATE_O_EIXO else _livre_reto(contorno, [*vigas, *pilares], angulo)
+    girada = cache(lambda: _girado(_poligono(contorno), angulo))
+    sem_vigas = cache(lambda: girada().difference(_girado(_uniao([*vigas, *pilares]), angulo)))        # o desenho da viga para na face do pilar
+    if reta is None:
+        if sem_vigas().is_empty:
+            return [], []
+        _x0, y0, _x1, y1 = sem_vigas().bounds
+        x_min, _y, x_max, _y2 = girada().bounds
+        da_laje = _retangulo(girada())
+    else:
+        da_laje, (livre_0, y0, livre_1, y1) = reta
+        x_min, _y, x_max, _y2 = da_laje
     cheios = [_poligono(p, aj.folga_do_pilar(p, ajustes, crit.folga_pilar)) for p in pilares if len(p) >= 3]
     pilar = _girado(unary_union([*cheios, *aj.recortes(ajustes)]), angulo) if cheios or ajustes else VAZIO
-    abas = _girado(_uniao(com_aba), angulo)
-    furos = _girado(_uniao(vazios), angulo)
-    tiram = [g for g in (pilar, furos) if not g.is_empty]
-    shapely.prepare(tiram)
-    da_laje = _retangulo(laje)
+    abas = _girado(_uniao(com_aba), angulo) if com_aba else VAZIO
+    furos = _girado(_uniao(vazios), angulo) if vazios else VAZIO
+    tiram = [(g, g.bounds) for g in (pilar, furos) if not g.is_empty]
+    shapely.prepare([g for g, _q in tiram])
     pontas = [(_girado(Point(a), angulo), _girado(Point(b), angulo).x) for a, b in aj.pontas(ajustes)]
-    onde_ha_viga = unary_union([laje, _girado(_uniao(vigas), angulo)]) if pontas else laje
+    onde_ha_viga = unary_union([girada(), _girado(_uniao(vigas), angulo)]) if pontas else None
     paineis, ocupado = [], []
     fila = larguras_do_pi(y1 - y0, largura_painel, minima_do_pi, crit.lado) if minima_do_pi else larguras(y1 - y0, largura_painel, crit)
     baixos = [y0]
     for largura, _e in fila[:-1]:
         baixos.append(baixos[-1] + largura)
-    faixas = [box(x_min - 1.0, b, x_max + 1.0, b + largura) for b, (largura, _e) in zip(baixos, fila)]
-    livres = shapely.intersection(livre, faixas).tolist() if faixas else []        # MT.2h: numa chamada só
-    cobertas = bool(faixas) and baixos[-1] + fila[-1][0] >= y1 - 1e-9        # os painéis cobrem a laje toda, de viga a viga
-    for (largura, e_painel), y, faixa, livre_na_faixa in zip(fila, baixos, faixas, livres):
-        cobertas = cobertas and (bool(e_painel) or livre_na_faixa.is_empty)
+    das_faixas = [(x_min - 1.0, b, x_max + 1.0, b + largura) for b, (largura, _e) in zip(baixos, fila)]
+    if reta is None:
+        livres = shapely.intersection(sem_vigas(), [box(*q) for q in das_faixas]).tolist() if fila else []        # MT.2h: numa chamada só
+    else:
+        livres = [(livre_0, max(q[1], y0), livre_1, min(q[3], y1)) for q in das_faixas]
+    cobertas = bool(fila) and baixos[-1] + fila[-1][0] >= y1 - 1e-9        # os painéis cobrem a laje toda, de viga a viga
+    for (largura, e_painel), y, da_faixa, livre_na_faixa in zip(fila, baixos, das_faixas, livres):
         if e_painel:
             borda = 0.0 if largura >= largura_painel - 1e-9 or crit.lado == FIM else largura_painel - largura
             borda = max(0.0, largura_painel - largura) / 2 if minima_do_pi else borda
-            da_faixa = x_min - 1.0, y, x_max + 1.0, y + largura
-            for inteiro, trecho, do_inteiro, do_trecho in _corpos(laje, da_laje, livre_na_faixa, faixa, crit, abas):
+            if reta is None:
+                corpos = _corpos(girada(), da_laje, livre_na_faixa, box(*da_faixa), crit, abas)
+            elif (livre_na_faixa[2] - livre_na_faixa[0]) * (livre_na_faixa[3] - livre_na_faixa[1]) > 1e-9:
+                corpos = [(None, None, _corpo_sozinho(da_laje, livre_na_faixa, da_faixa[1], da_faixa[3]), livre_na_faixa)]
+            else:
+                corpos = []
+            for inteiro, trecho, do_inteiro, do_trecho in corpos:
                 reto = None if pontas else _painel_reto((do_inteiro, da_faixa, da_laje, do_trecho), tiram, ocupado)
                 if reto is not None:
-                    ocupado.append(reto)
-                    x0, b0, x1, b1 = reto[1]
+                    ocupado.append((None, reto))
+                    x0, b0, x1, b1 = reto
                     cobertas = cobertas and x0 <= do_trecho[0] and b0 <= do_trecho[1] and x1 >= do_trecho[2] and b1 >= do_trecho[3]
                     paineis.append(PainelLaje(_na_planta([(x0, b0), (x0, b1), (x1, b1), (x1, b0)], angulo), [],
                                               *(round(borda + b - y, 6) + 0.0 for b in (b0, b1))))
                     continue
                 cobertas = False
-                corpo = (box(*do_inteiro) if inteiro is None else inteiro).intersection(faixa).intersection(laje).difference(pilar).difference(furos)
+                faixa, trecho = box(*da_faixa), box(*do_trecho) if trecho is None else trecho
+                corpo = (box(*do_inteiro) if inteiro is None else inteiro).intersection(faixa).intersection(girada()).difference(pilar).difference(furos)
                 corpo = aj.com_as_pontas(corpo, pontas, faixa, onde_ha_viga, unary_union([pilar, furos])) if pontas else corpo
-                corpo = corpo.difference(unary_union([g for g, _q in ocupado])) if ocupado else corpo
+                corpo = corpo.difference(unary_union(_posto(ocupado))) if ocupado else corpo
                 corpo = _aberto(corpo)
                 for p in sorted(_partes(corpo), key=lambda q: q.bounds):
                     p = p.simplify(1e-5)
@@ -439,11 +581,13 @@ def distribuir(contorno, largura_painel: float, angulo: float, crit: CriteriosPa
                     ocupado.append((p, p.bounds))
                     paineis.append(PainelLaje(_pontos(p.exterior, angulo), [_pontos(f, angulo) for f in p.interiors],
                                               *(round(borda + p.bounds[k] - y, 6) + 0.0 for k in (1, 3))))
+        else:
+            cobertas = cobertas and (livre_na_faixa.is_empty if reta is None else livre_na_faixa[1] >= livre_na_faixa[3])
     if cobertas:                                              # MT.2h: não sobra faixa para concretar
         return paineis, []
     # o que o ajuste tirou do painel também é concretado no local, até a face do elemento
     dentro = _girado(unary_union([*cheios, *aj.elementos(ajustes)]), angulo) if cheios or ajustes else VAZIO
-    sobra = livre.difference(unary_union([*(g for g, _q in ocupado), dentro, furos]))
+    sobra = sem_vigas().difference(unary_union([*_posto(ocupado), dentro, furos]))
     faixas = [_pontos(q.exterior, angulo) for p in _partes(sobra.buffer(-FRESTA, join_style=2).buffer(FRESTA, join_style=2))
               for q in _sem_furos(p.simplify(1e-5))]
     return paineis, faixas
@@ -493,9 +637,7 @@ def medidas(painel: PainelLaje, angulo: float, vigas=None, nervuras=()) -> Medid
     p = Polygon(painel.contorno, painel.furos)
     local = _girado(p, angulo)
     x0, y0, x1, y1 = local.bounds
-    c, s = math.cos(math.radians(angulo)), math.sin(math.radians(angulo))
-    ym = (y0 + y1) / 2
-    eixo = tuple((c * x - s * ym, s * x + c * ym) for x in (x0, x1))
+    eixo = _eixo(x0, x1, (y0 + y1) / 2, angulo)
     apoios = (0.0, 0.0)
     if vigas is not None:
         sobre = _girado(p.intersection(vigas), angulo)
@@ -511,6 +653,18 @@ def medidas(painel: PainelLaje, angulo: float, vigas=None, nervuras=()) -> Medid
         ponta = min(0.5, (x1 - x0) / 2)
         apoios = (entrada(box(x0 - 1, y0, min(x0 + ponta, meio), y1)), entrada(box(max(x1 - ponta, meio), y0, x1 + 1, y1)))
     return MedidasPainel(x1 - x0, y1 - y0, eixo, p.area, apoios)
+
+
+def eixo_do_painel(contorno, angulo: float) -> tuple:
+    """O `eixo` das `medidas` do painel, que só depende do contorno de fora; o do retangular sai sem o GEOS (MT.2i)."""
+    reto = _anel_reto(contorno) if angulo in RETOS else None
+    x0, y0, x1, y1 = _girado_reto(reto, angulo) if reto is not None else _girado(Polygon(contorno), angulo).bounds
+    return _eixo(x0, x1, (y0 + y1) / 2, angulo)
+
+
+def _eixo(x0: float, x1: float, ym: float, angulo: float) -> tuple:
+    c, s = math.cos(math.radians(angulo)), math.sin(math.radians(angulo))
+    return tuple((c * x - s * ym, s * x + c * ym) for x in (x0, x1))
 
 
 def _apoio_da_nervura(sobre, y0: float, y1: float) -> float:
@@ -631,7 +785,7 @@ def distribuir_nas_lajes(edificio, laje_ids, secao: SecaoPainel, capa: float, an
         direcao = angulo_do_menor_vao(laje.contorno, vigas, pilares) if direcao is None else float(direcao)
         depois.tipo, depois.espessura = tipo, round(capa + secao.altura, 9)
         depois.nervura = NervuraLaje(forma=forma_equivalente(secao), capa=capa, angulo=direcao, painel=copy.deepcopy(secao),
-                                     distribuicao=asdict(criterios), tabela=copy.deepcopy(tabela),
+                                     distribuicao=dict(vars(criterios)), tabela=copy.deepcopy(tabela),
                                      armacao=armacao if tabela is not None else "", ajustes=guardados)
         _refazer(depois, *em_volta, textos=lidas[pav_id].textos)
         if not depois.nervura.paineis:
@@ -760,6 +914,40 @@ def conferir_tabela(tabela, secao: SecaoPainel, capa: float, armacao: str) -> No
         raise cm.ComandoRecusado(motivo)
 
 
+def _caixas(contornos) -> tuple[np.ndarray, np.ndarray]:
+    """A caixa de cada contorno, em [x0, y0, x1, y1] por coluna, e quais são retângulos de lados em x e y."""
+    retos = [_anel_reto(c) for c in contornos]
+    caixas = [q or (*map(min, zip(*c)), *map(max, zip(*c))) for q, c in zip(retos, contornos)]
+    return np.array(caixas, dtype=float).reshape(-1, 4).T, np.array([q is not None for q in retos], dtype=bool)
+
+
+class _Obstaculos:
+    """MT.2i: os contornos do pavimento que as lajes podem tocar. As caixas descartam os longe e resolvem o retângulo com retângulo; o
+    GEOS fica com o contorno inclinado ou recortado e com o que está no limite dos 2 cm."""
+
+    def __init__(self, contornos: tuple) -> None:
+        self.contornos, self.tocados = contornos, {}             # contorno da laje → os que ela toca
+        self.caixas, self.retos = _caixas(contornos)
+
+    def que_tocam(self, laje: tuple, vizinhas) -> list[int]:
+        """Os índices, em ordem, dos contornos a até 2 cm da laje: os que cruzam o `_folgado` dela. `vizinhas`: dá as outras lajes que
+        o comando vai pedir, para a conta das caixas ser uma só."""
+        if laje not in self.tocados:
+            faltam = [c for c in {laje: None, **dict.fromkeys(vizinhas())} if c not in self.tocados]
+            (x0, y0, x1, y1), retas = _caixas(faltam)
+            a0, b0, a1, b1 = self.caixas
+            dx, dy = (np.maximum(a[None, :] - q[:, None], p[:, None] - b[None, :]) for a, q, p, b in ((a0, x1, x0, a1), (b0, y1, y0, b1)))
+            menor, maior = np.minimum(dx, dy), np.maximum(dx, dy)            # a distância entre as caixas; negativa, elas se sobrepõem
+            de_frente = retas[:, None] & self.retos[None, :] & (menor < 0.0) & (maior < FOLGA_TOQUE - 1e-6)
+            achados: list[list[int]] = [[] for _c in faltam]
+            onde = np.nonzero(~(maior > FOLGA_TOQUE + 1e-6))
+            for i, k, certo in zip(*(x.tolist() for x in onde), de_frente[onde].tolist()):
+                if certo or _folgado(faltam[i]).intersects(_poligono(self.contornos[k])):
+                    achados[i].append(k)
+            self.tocados.update(zip(faltam, achados))                        # só depois de prontas: a conta pode falhar no meio
+        return self.tocados[laje]
+
+
 class PlantaLida:
     """MT.2: as vigas, os pilares e as abas do pavimento, lidos uma vez para todas as lajes dele. Vale enquanto só as lajes mudam."""
 
@@ -771,9 +959,10 @@ class PlantaLida:
         self.textos: dict[int, str] = {}                 # id do contorno → o `repr` dele, na chave de `_refazer`; os contornos vivem com a leitura
 
     @staticmethod
-    def _lidos(contornos) -> tuple[list, STRtree]:
+    def _lidos(contornos) -> tuple[list, _Obstaculos]:
         contornos = [c for c in contornos if len(c) >= 3]
-        return contornos, _ARVORES(tuple(tuple(map(tuple, c)) for c in contornos), lambda: STRtree([_poligono(c) for c in contornos]))
+        chave = tuple(tuple(map(tuple, c)) for c in contornos)
+        return contornos, _OBSTACULOS(chave, lambda: _Obstaculos(chave))
 
     def em_volta(self, laje) -> tuple[list, list, list, list, dict]:
         """(vigas, pilares, aberturas, vigas com aba, contornos dos elementos com recorte pedido) que tocam a laje. Todas as aberturas dela
@@ -782,19 +971,11 @@ class PlantaLida:
         contorno = tuple(map(tuple, laje.contorno))
 
         def perto(lidos):
-            contornos, arvore = lidos
-            if not contornos:
-                return []
-            achados = _PERTO((id(arvore),), dict, (arvore,))         # {contorno da laje: os que ela toca}
-            if contorno not in achados:
-                # MT.2h: numa consulta só, as lajes de painéis do pavimento que ainda não se procuraram nesta árvore
-                faltam = list({contorno, *(c for x in self.pav.lajes if e_de_paineis(x) and len(x.contorno) >= 3
-                                           and (c := tuple(map(tuple, x.contorno))) not in achados)})
-                tocam: list[list[int]] = [[] for _c in faltam]
-                for k, i in arvore.query([_folgado(c) for c in faltam], predicate="intersects").T.tolist():
-                    tocam[k].append(i)
-                achados.update(zip(faltam, map(sorted, tocam)))
-            return [contornos[k] for k in achados[contorno]]
+            contornos, obstaculos = lidos
+            return [contornos[k] for k in obstaculos.que_tocam(contorno, vizinhas)] if contornos else []
+
+        def vizinhas():
+            return (tuple(map(tuple, x.contorno)) for x in self.pav.lajes if e_de_paineis(x) and len(x.contorno) >= 3)
         return (perto(self.vigas), perto(self.pilares),
                 [list(a.contorno) for a in self.pav.aberturas if a.laje_id == laje.id and len(a.contorno) >= 3],
                 perto(self.abas), aj.contornos(self.edificio, self.pav, laje))
@@ -821,8 +1002,17 @@ def menor_largura_do_pi(secao: SecaoPainel) -> float:
     return secao_pi.ler(secao.contorno).largura_minima if tipo_da_secao(secao) == LAJE_PI else 0.0
 
 
-def _refazer(laje, vigas, pilares, aberturas, com_aba=(), elementos=None, textos: dict | None = None) -> None:
-    """`textos`: o `PlantaLida.textos`, quando as vigas, os pilares e as abas saem dela."""
+def _refazer(laje, vigas, pilares, aberturas, com_aba=(), elementos=None, textos: dict | None = None,
+             feitos: tuple | None = None) -> None:
+    """`feitos`: o `_distribuidos` da laje, de quem já o tem."""
+    n = laje.nervura
+    paineis, faixas = feitos or _distribuidos(laje, vigas, pilares, aberturas, com_aba, elementos, textos)
+    n.paineis = [PainelLaje(list(p.contorno), [list(f) for f in p.furos], p.corte_0, p.corte_1) for p in paineis]
+    n.faixas_moldadas = [list(f) for f in faixas]
+
+
+def _distribuidos(laje, vigas, pilares, aberturas, com_aba=(), elementos=None, textos: dict | None = None) -> tuple:
+    """O `distribuir` da laje, guardado: quem recebe só lê. `textos`: o `PlantaLida.textos`, quando as vigas, os pilares e as abas saem dela."""
     from estructo.modelo import ajustes_alveolares as aj
     n = laje.nervura
     dados = (laje.contorno, n.painel.largura, n.angulo, criterios_guardados(n), [*laje.furos, *aberturas], vigas, pilares, com_aba)
@@ -835,10 +1025,7 @@ def _refazer(laje, vigas, pilares, aberturas, com_aba=(), elementos=None, textos
             t = textos[id(c)] = repr(c)
         return t
     chave = (repr((*dados[:5], n.ajustes, elementos if n.ajustes else None, minima)), *(tuple(map(texto, x)) for x in (vigas, pilares, com_aba)))
-    paineis, faixas = _DISTRIBUIDOS(chave,
-                                    lambda: distribuir(*dados, aj.resolver(n.ajustes, elementos or {}), minima))
-    n.paineis = [PainelLaje(list(p.contorno), [list(f) for f in p.furos], p.corte_0, p.corte_1) for p in paineis]
-    n.faixas_moldadas = [list(f) for f in faixas]
+    return _DISTRIBUIDOS(chave, lambda: distribuir(*dados, aj.resolver(n.ajustes, elementos or {}), minima))
 
 
 def _refazer_excecoes(laje, em_volta) -> None:
@@ -871,7 +1058,7 @@ def alterar(edificio, laje_ids, capa: float | None = None, angulo: float | None 
     for laje_id in laje_ids:
         _pav_id, laje = _de_paineis(edificio, laje_id)
         n = laje.nervura
-        crit = CriteriosPaineis(**{**asdict(criterios_guardados(n)), **criterios})
+        crit = CriteriosPaineis(**{**vars(criterios_guardados(n)), **criterios})
         difs.append(distribuir_nas_lajes(edificio, [laje_id], n.painel, n.capa if capa is None else capa,
                                          n.angulo if angulo is None else angulo, crit, n.tabela,
                                          n.armacao if armacao is None else armacao, lidas))
@@ -925,13 +1112,14 @@ def redistribuir_na_diferenca(edificio, dif):
             if not e_de_paineis(laje) or len(laje.contorno) < 3:
                 continue
             lida = lida or PlantaLida(edificio, pav.id)
+            em_volta = lida.em_volta(laje)
+            feitos = _distribuidos(laje, *em_volta, textos=lida.textos)
+            if not laje.excecoes and feitos == (laje.nervura.paineis, laje.nervura.faixas_moldadas):
+                continue
             depois = copy.copy(laje)                                                                        # inteira, só se mudar
             depois.nervura, depois.excecoes = copy.copy(laje.nervura), copy.copy(laje.excecoes)
-            em_volta = lida.em_volta(laje)
-            _refazer(depois, *em_volta, textos=lida.textos)
+            _refazer(depois, *em_volta, feitos=feitos)
             _refazer_excecoes(depois, em_volta)
-            if not laje.excecoes and (depois.nervura.paineis, depois.nervura.faixas_moldadas) == (laje.nervura.paineis, laje.nervura.faixas_moldadas):
-                continue
             if _retrato(depois) == _retrato(laje):
                 continue
             # MT.2h: a nervura e as exceções de antes ficam com o «antes», e a laje do modelo recebe outras: só o resto dela se copia, e só

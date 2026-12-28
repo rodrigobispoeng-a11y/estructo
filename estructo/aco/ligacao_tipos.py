@@ -2127,7 +2127,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     placa = "Placa de base"
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
-        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy, vizinhas)
+        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), 1000 * max(t for _b, t in s.mesas or ((s.b, s.tf),)), p.bloco_dx, p.bloco_dy, vizinhas)
     do_no = max((z for no in p.nos for _x, _y, z in no.contorno), default=0.0) / 1000
     H = t + max(1.1 * s.h, 0.25, do_no + s.h / 2 if p.nos else 0.0)
     if p.contra is not None:

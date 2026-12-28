@@ -30,11 +30,13 @@ ORIGENS = (DO_PORTICO, DIGITADOS, DE_EXEMPLO)
 class LugarDaLigacao:
     """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar; o apoio e as barras do nó de treliça), e a macro criada no 3D. `lado`: 1 na viga que é a do outro lado do
     apoio na entrada, quando as duas têm detalhes diferentes (D-3266).
-    `virada`: na viga que passa pelo pilar de mesas diferentes, a primeira ponta chega à mesa de baixo."""
+    `virada`: na viga que passa pelo pilar de mesas diferentes, a primeira ponta chega à mesa de baixo.
+    `girada`: a base recebe o detalhe girado 180° em volta do pilar, porque o contraventamento dela chega pelo outro lado (D-3759)."""
     pecas: list[str] = field(default_factory=list)
     macro: str = ""
     lado: int = 0
     virada: bool = False
+    girada: bool = False
 
 
 @dataclass

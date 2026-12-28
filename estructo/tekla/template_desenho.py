@@ -18,7 +18,7 @@ from pathlib import Path
 from estructo.aplicacoes import metalica_folha as mf
 from estructo.desenho import estilos_cota
 from estructo.desenho.cotas_metalica import FOLGA_DA_CHAMADA_MM
-from estructo.desenho.saida_folha import ESPESSURA_PADRAO_PDF, ESPESSURA_TITULO_PDF
+from estructo.desenho.saida_folha import ESPESSURA_FERRO_PDF, ESPESSURA_FERROLONG_PDF, ESPESSURA_PADRAO_PDF, ESPESSURA_TITULO_PDF
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.tekla import template_listas as tl
 
@@ -31,6 +31,7 @@ LINHA_BASE_MM = 0.1                      # XS_BASE_LINE_WIDTH do ambiente, lido 
 
 # cores do Tekla (`DrawingColors`)
 PRETO, HACHURA, TITULO = 153, 155, 162
+FERRO, FERROLONG = 160, 163              # as barras do template do concreto (`template_concreto`)
 SEM_IMPRIMIR = 152
 INTOCADAS = {0, 150, 151, 152}           # sem cor, fundo, especial e invisível
 # `LineTypesEnum`, `Part.Representation`, `Bolt.Representation`, `DimensionTypes`, `DimensionValue*`
@@ -141,15 +142,18 @@ def _cotas(a: Atributos, p: str = "") -> None:
         a.por(p + "dim_type_x", RELATIVA_E_ACUMULADA)
 
 
-def _pecas(a: Atributos, peca: str, vizinha: str, parafuso: str) -> None:
+def _pecas(a: Atributos, peca: str, vizinha: str, parafuso: str = "") -> None:
     for p, como in ((peca, EXATO), (vizinha, CONTORNO)):
         for chave, valor in (("draw_as", como), ("draw_hidden", 1), ("draw_own", 1), ("visible_linetype", CONTINUA),
-                             ("hidden_linetype", TRACEJADA), ("reference_linetype", TRACO_PONTO), ("FilletEdges", 0)):
+                             ("hidden_linetype", TRACEJADA), ("reference_linetype", TRACO_PONTO)):
             a.por(f"{p}.{chave}", valor)
+        if parafuso:                                                   # peça de aço: sem a linha da concordância dos perfis
+            a.por(f"{p}.FilletEdges", 0)
         for tipo in ("beam", "plate", "polygon"):                      # a prancha não põe eixo na elevação da peça
             a.por(f"{p}.cl_main_{tipo}", 0)
             a.por(f"{p}.cl_second_{tipo}", 0)
-    a.por(f"{parafuso}.draw_as", SIMBOLO_POR_DIAMETRO)
+    if parafuso:
+        a.por(f"{parafuso}.draw_as", SIMBOLO_POR_DIAMETRO)
 
 
 def _marcas(a: Atributos, p: str, *partes, secundarias: bool = True) -> None:
@@ -248,10 +252,14 @@ def _dimensao(a: Atributos, nome: str) -> None:
     _cotas(a)
 
 
+ESPESSURAS = {TITULO: ESPESSURA_TITULO_PDF, HACHURA: ESPESSURA_HACHURA_MM, FERRO: ESPESSURA_FERRO_PDF, FERROLONG: ESPESSURA_FERROLONG_PDF}
+
+
 def penas(xml: str) -> str:
-    """As opções de impressão: tudo preto, 0,2 mm; título 0,6 mm; hachura 0,1 mm. A pena é um inteiro de décimos."""
+    """As opções de impressão: tudo preto, 0,2 mm; título 0,6 mm; ferro 0,4 mm e ferro na seção 0,3 mm; hachura 0,1 mm. A pena
+    é um inteiro de décimos."""
     def pena(m: re.Match) -> str:
-        mm = {TITULO: ESPESSURA_TITULO_PDF, HACHURA: ESPESSURA_HACHURA_MM}.get(int(m[2]), ESPESSURA_PADRAO_PDF)
+        mm = ESPESSURAS.get(int(m[2]), ESPESSURA_PADRAO_PDF)
         return f'{m[1]}{m[2]}" Pen="{round(mm / LINHA_BASE_MM)}"'
     xml = re.sub(r'(<LineThickness Color=")(\d+)" Pen="\d+"', pena, xml)
     return re.sub(r'(<PlotColor Color="(\d+)" PlotColor=")[0-9A-Fa-f]{6}"',
@@ -262,10 +270,10 @@ CAMPO_DO_NOME = 256                      # bytes de cada nome de quadro no `.lay
 LISTA_DO_AMBIENTE = "Lista de Material - Detalhamento Estruturas Metalicas"
 
 
-def folha(dados: bytes, lista: str) -> bytes:
+def folha(dados: bytes, lista: str, do_ambiente: str = LISTA_DO_AMBIENTE) -> bytes:
     """A folha do ambiente com a nossa lista no lugar da dele. O arquivo é binário de campos fixos: só o nome muda, no
     mesmo campo, e o tamanho não. Recusa o arquivo que não for assim."""
-    velho, novo = LISTA_DO_AMBIENTE.encode("cp1252"), lista.encode("cp1252")
+    velho, novo = do_ambiente.encode("cp1252"), lista.encode("cp1252")
     partes = dados.split(velho.ljust(CAMPO_DO_NOME, b"\0"))
     if len(partes) == 1 or velho in b"".join(partes):
         raise ValueError("A folha do Tekla não tem a lista de material esperada; escolha o quadro na mão.")
@@ -298,36 +306,55 @@ PENAS_A4 = f"{NOME}_A4.PdfPrintOptions.xml"
 BASES = sorted({b for b, _f in ATRIBUTOS.values()} | {f"{_AMB}/{FOLHA_DO_DETALHE}.lay", PENAS[1]})
 
 
-def gerar(ambiente: Path, destino: Path) -> Relatorio:
-    """Grava em `destino` a pasta para copiar no modelo: `attributes/` e as listas na raiz. `ambiente` é só lido."""
-    ambiente, destino = Path(ambiente), Path(destino)
+def conferir(ambiente: Path, destino: Path, bases) -> None:
     if destino.resolve().is_relative_to(ambiente.resolve()):
         raise ValueError("O destino não pode ficar dentro da instalação do Tekla.")
-    faltam = [b for b in BASES if not (ambiente / b).is_file()]
+    faltam = [b for b in bases if not (ambiente / b).is_file()]
     if faltam:
         raise FileNotFoundError("Faltam arquivos do ambiente do Tekla: " + "; ".join(faltam))
-    r, pronto = Relatorio(), {}
-    for nome, (base, trocar) in ATRIBUTOS.items():
+
+
+def trocados(ambiente: Path, atributos: dict, r: Relatorio) -> dict[str, bytes]:
+    """Os arquivos de atributos já no estilo; as chaves que a base não tem ficam no relatório."""
+    pronto = {}
+    for nome, (base, trocar) in atributos.items():
         a = Atributos((ambiente / base).read_bytes())
         _de_todos(a)
         trocar(a)
         if a.ausentes:
             r.ausentes[nome] = a.ausentes
         pronto[f"attributes/{nome}"] = a.bytes()
-    for nome, lista in FOLHAS.items():
-        pronto[f"attributes/{nome}"] = folha((ambiente / f"{_AMB}/{FOLHA_DO_DETALHE}.lay").read_bytes(), lista)
-    impressao = penas((ambiente / PENAS[1]).read_bytes().decode("utf-8"))
-    pronto[f"attributes/{PENAS[0]}"] = impressao.encode("utf-8")
-    pronto[f"attributes/{PENAS_A4}"] = impressao.replace("<PaperSize>A1<", "<PaperSize>A4<").encode("utf-8")
-    for lista, texto in tl.listas().items():
-        pronto[f"{lista}.tpl"] = texto.replace("\n", "\r\n").encode("cp1252")
+    return pronto
+
+
+def impressao(ambiente: Path) -> dict[str, bytes]:
+    xml = penas((ambiente / PENAS[1]).read_bytes().decode("utf-8"))
+    return {f"attributes/{PENAS[0]}": xml.encode("utf-8"),
+            f"attributes/{PENAS_A4}": xml.replace("<PaperSize>A1<", "<PaperSize>A4<").encode("utf-8")}
+
+
+def gravar(destino: Path, pronto: dict[str, bytes], leia: str, texto: str, r: Relatorio) -> Relatorio:
     for nome, dados in pronto.items():
         (destino / nome).parent.mkdir(parents=True, exist_ok=True)
         (destino / nome).write_bytes(dados)
         r.arquivos.append(destino / nome)
-    (destino / "LEIA-ME.txt").write_text(leia_me(), encoding="utf-8-sig", newline="\r\n")
-    r.arquivos.append(destino / "LEIA-ME.txt")
+    (destino / leia).write_text(texto, encoding="utf-8-sig", newline="\r\n")
+    r.arquivos.append(destino / leia)
     return r
+
+
+def gerar(ambiente: Path, destino: Path) -> Relatorio:
+    """Grava em `destino` a pasta para copiar no modelo: `attributes/` e as listas na raiz. `ambiente` é só lido."""
+    ambiente, destino = Path(ambiente), Path(destino)
+    conferir(ambiente, destino, BASES)
+    r = Relatorio()
+    pronto = trocados(ambiente, ATRIBUTOS, r)
+    for nome, lista in FOLHAS.items():
+        pronto[f"attributes/{nome}"] = folha((ambiente / f"{_AMB}/{FOLHA_DO_DETALHE}.lay").read_bytes(), lista)
+    pronto |= impressao(ambiente)
+    for lista, texto in tl.listas().items():
+        pronto[f"{lista}.tpl"] = texto.replace("\n", "\r\n").encode("cp1252")
+    return gravar(destino, pronto, "LEIA-ME.txt", leia_me(), r)
 
 
 def leia_me() -> str:

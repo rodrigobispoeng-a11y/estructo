@@ -13,9 +13,34 @@ from estructo.aco import terca_do_edificio as te
 from estructo.aco import torcao_das_outras_pecas as tp
 from estructo.aco.escadas import CONCENTRADA
 from estructo.aco.pisos import QUADRADO
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import macros_escada_giro as eg
 
 SOMA = " com 2,5 kN no patamar"
 FORA = ("Flecha", "Flecha do vento", "Esbeltez")              # só a resistência: a flecha e a esbeltez não mudam com ela (D-4446)
+
+
+def quadro_de(c, prefixo: str) -> dict[str, list[str]]:
+    """Os ids das travessas, das vigas e dos pilaretes de um patamar da escada `c`; `prefixo`: o das chaves dele."""
+    travessas = sorted(k for k in c.barras if k.startswith(prefixo + "T"))
+    return {nome: [c.barras[k] for k in chaves if k in c.barras] for nome, chaves in (
+        ("travessas", travessas), ("vigas", [prefixo + k for k in eg.VIGAS]), ("pilaretes", [prefixo + k for k in sorted(eg.CANTOS.values())]))}
+
+
+def no_quadro(edificio) -> set[str]:
+    """Os ids das barras dos patamares das escadas em L e em U."""
+    return {i for c in edificio.conjuntos_metalicos if c.tipo == cj.ESCADA_LU for prefixo in eg.PREFIXOS for ids in quadro_de(c, prefixo).values() for i in ids}
+
+
+def dos_patamares(v) -> dict[tuple[str, str], NoQuadro]:
+    """(id da macro, prefixo) → o `NoQuadro` de cada patamar das escadas em L e em U do edifício do `Verificador` `v`."""
+    saida = {}
+    for c in v.edificio.conjuntos_metalicos if v.pecas else ():
+        for prefixo in eg.PREFIXOS if c.tipo == cj.ESCADA_LU else ():
+            q = quadro_de(c, prefixo)
+            if q["travessas"] or q["vigas"]:
+                saida[c.id, prefixo] = NoQuadro(v, q["travessas"] + q["vigas"], q["pilaretes"])
+    return saida
 
 
 class NoQuadro:
@@ -107,17 +132,21 @@ class NoQuadro:
         todas = [q, *(x.na_ponta(elemento_id, fim) for x in self._casos)]
         return [n for nomes, _f in todas for n in nomes], np.concatenate([f for _n, f in todas])
 
+    def da_peca(self, k: int, perfil: str = ""):
+        """De cada lugar da força, (`PerfilVerificado`, as verificações com ela) da peça `k`, com o perfil dela ou com outro."""
+        ident = next((i for i, ks in self._pecas.items() if k in ks), None)
+        for x, (dona, para_todas) in zip(self._casos, self._onde.values()) if ident is not None else ():
+            if para_todas or dona == ident:                      # longe dela, bastam os três lugares
+                r = x.peca(k, perfil)
+                yield r, [q for q in r.verificacoes if q.nome not in FORA and SOMA in q.combinacao]
+
     def das_barras(self, ids: list[str]):
         """(`PerfilVerificado` da mais solicitada, verificações de todas, com a força, e o motivo de alguma ficar sem conta)."""
         pior, casos, motivo = None, [], ""
         for ident in ids:
             for k in self._pecas.get(ident, ()):
-                for x, (dona, para_todas) in zip(self._casos, self._onde.values()):
-                    if not (para_todas or dona == ident):        # longe dela, bastam os três lugares
-                        continue
-                    r = x.peca(k)
+                for r, dela in self.da_peca(k):
                     motivo = motivo or r.motivo
-                    dela = [q for q in r.verificacoes if q.nome not in FORA and SOMA in q.combinacao]
                     casos += dela
                     maior = max((q.aproveitamento for q in dela), default=0.0)
                     if dela and (pior is None or maior > pior[0]):

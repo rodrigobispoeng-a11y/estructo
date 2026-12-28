@@ -601,6 +601,18 @@ def _marcas(v: Vista, lados: bool) -> None:
         mv.chamada_livre(f, v.oc, [texto], alvo)
 
 
+def _da_quina(peca, a: float, b: float, em_cima: bool) -> float:
+    """mm do recorte, da quina mais comprida da mesa que ele tira ao fim dele. Na ponta inclinada a mesa pode acabar antes da ponta da peça (MET.42)."""
+    k = 0 if (a + b) / 2 < (peca.s0 + peca.s1) / 2 else 1
+    if not any(getattr(peca, "pontas", ())) or not peca.pontas[k] or peca.variacao:
+        return b - a
+    p, n = pf.perfil(peca.perfil), peca.pontas[k]
+    secao = [(1000 * u, 1000 * w) for u, w in pf.contorno(p)]
+    eixo = peca.eixos_dos_cortes(secao)[k]
+    ss = [eixo - (n[1] * u + n[2] * w) / n[0] for u, w in secao if (w > 0) == em_cima and abs(w) > p.h / 2 - p.tf - 0.1]
+    return b - max(a, min(ss)) if k == 0 else min(b, max(ss)) - a
+
+
 def _fora_dos_furos(v: Vista, c, s0: float, s1: float, w: float) -> float:
     """MET.37: onde a seta da marca toca a chapa, o mais perto do meio sem cair num furo dela."""
     furos = [(float(p[0]), float(p @ v.outro), ø) for p, _dire, ø, k in v.d.furos if v.d.corpos[k] is c]
@@ -616,13 +628,44 @@ def _dos_recortes(v: Vista, peca) -> None:
     ditos = set()
     meio = (peca.s0 + peca.s1) / 2
     for a, b, v0, v1, raio in sorted(getattr(peca, "recortes", ()), key=lambda r: (r[0], -r[2])):
-        texto = f"{_mm(b - a)}x{_mm(v1 - v0)}" + (f" R{_mm(raio)}" if raio else "")
+        texto = f"{_mm(_da_quina(peca, a, b, v0 + v1 > 0))}x{_mm(v1 - v0)}" + (f" R{_mm(raio)}" if raio else "")
         if texto not in ditos:
             ditos.add(texto)
             dentro, para = (b, 1.0) if (a + b) / 2 < meio else (a, -1.0)
             nivel, sobe = (v0, 1.0) if v1 > 0 else (v1, -1.0)
             canto = arco(dentro, nivel, para, sobe, raio)
             mv.chamada_livre(v.f, v.oc, ["RECORTE", texto], v.p(*canto[len(canto) // 2]), preferir=(-para, sobe))
+
+
+def _nas_faces(v: Vista) -> list[tuple]:
+    """MET.42d: [(contorno, `_janela` dele)] das aberturas na alma do perfil que se veem de frente, em (s, altura)."""
+    saida, vistas = [], set()
+    furos = {(round(float(p[0])), round(float(p @ v.outro))) for p, *_x in v.d.furos}
+    for c in v.d.perfis:
+        for k, aneis in c.vazios.items():
+            if abs(float(vs.normal(c.faces[k]) @ v.para)) < 0.9:
+                continue
+            for anel in aneis:
+                q = [(float(p[0]), float(p @ v.outro)) for p in anel]
+                lados = tuple(round(f(p[i] for p in q)) for i in (0, 1) for f in (min, max))
+                meio = (round(sum(p[0] for p in q) / len(q)), round(sum(p[1] for p in q) / len(q)))
+                if lados not in vistas and meio not in furos:
+                    vistas.add(lados)
+                    saida.append((q, _janela(q)))
+    return sorted(saida, key=lambda x: min(x[0]))
+
+
+def _das_aberturas(v: Vista) -> None:
+    """A forma, as medidas e a altura de cada abertura, uma vez as iguais; o lugar ao longo da peça está nas cotas."""
+    iguais: dict[tuple, list] = {}
+    w0, w1 = v.largura(v.d.perfis[:1])
+    for q, (textos, _cx, _cy) in _nas_faces(v):
+        meio = (min(p[1] for p in q) + max(p[1] for p in q)) / 2
+        onde = "NO MEIO DA ALTURA" if abs(meio - (w0 + w1) / 2) < 0.5 else f"EIXO A {_mm(round(w1 - meio, 1))} DO TOPO"
+        iguais.setdefault((*textos, onde), []).append(q)
+    for (titulo, *resto), qs in iguais.items():
+        q = qs[-1]
+        mv.chamada_livre(v.f, v.oc, [(f"{len(qs)} × " if len(qs) > 1 else "") + titulo, *resto], v.p(*max(q, key=lambda p: p[0] - p[1])), preferir=(1.0, -1.0))
 
 
 def _na_curva(peca) -> list[tuple]:
@@ -741,6 +784,10 @@ def cortes(d: Desenho) -> list[Corte]:
             grupos.append([i])
     if not grupos:
         s = a + 0.62 * (b - a)
+        vazios = sorted((float(q[:, 0].min()), float(q[:, 0].max())) for c in d.perfis for aneis in c.vazios.values() for q in map(np.asarray, aneis))
+        for s0, s1 in vazios if d.curva is None else ():     # o corte mostra a alma inteira
+            if s0 - 25.0 < s < s1 + 25.0 and np.ptp((s0, s1)) > 1.0:
+                s = s1 + 50.0
         return [Corte("A", s, -1.0, s - 50.0, [], [])]
     saida, vistos = [], set()
     marca = {id(c): n for c, n in zip(d.corpos, d.nomes)}
@@ -1042,7 +1089,10 @@ def o_que_cotar(v: Vista, alma: bool) -> tuple[list, list]:
     d = v.d
     a, b = d.do_perfil
     furos = [q for q in d.furos if abs(float(q[1] @ v.para)) > 0.9 and d.principal(d.corpos[q[3]]) and not v._encoberto(q[0], q[3])]
-    return _referencias(v, False) if alma or not furos else [a, b], [a, *(float(q[0][0]) for q in furos), b] if furos else []
+    ss = [float(q[0][0]) for q in furos]
+    if janelas := _nas_faces(v) if alma else ():             # MET.42d
+        ss = sorted([*ss, *(s for _v, (_t, cx, _cy) in janelas for s in cx)])
+    return _referencias(v, False) if alma or not furos else [a, b], [a, *ss, b] if ss else []
 
 
 def _dos_furos_de_atravessado(v: Vista) -> None:
@@ -1200,6 +1250,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         v.chamar_oblongos()
         if qual == "alma":
             _dos_recortes(v, peca)
+            _das_aberturas(v)
         elif v is vistas[0][0]:
             _da_boca(v, peca)
         feitas.append([desde, len(f.objetos)])
@@ -1252,6 +1303,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
+    if getattr(peca, "contraflecha", 0.0):                                    # AS.9l; NBR 8800:2024, 10.2.1
+        notas.append(f"CONTRAFLECHA DE {_mm(peca.contraflecha)} mm NO MEIO DO VÃO, PARA CIMA.")
     if d.simples:
         notas.append("Uma ponta cortada pela ligação; a outra no eixo, a definir com a ligação dela." if d.uma_ponta else
                      "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
@@ -1489,6 +1542,17 @@ def _arcos(contorno) -> tuple[list[tuple], list[tuple]]:
     return arcos, [p for i, p in enumerate(contorno) if i not in fora]
 
 
+def _do_raio(contorno, meio, raio: float) -> str:
+    """O raio do arco. O que entra na chapa e é o de um tubo redondo do catálogo sai com o dele: os décimos de milímetro dos cantos dão meio milímetro para mais ou para menos (MET.25u)."""
+    from shapely.geometry import Point, Polygon
+    if Polygon(contorno).convex_hull.exterior.distance(Point(meio)) > 1.0:
+        do_tubo = min((p.h / 2 for p in pf.catalogo().values() if p.forma == "TC"), key=lambda r: abs(r - raio), default=0.0)
+        if abs(do_tubo - raio) <= RAIO_DO_TUBO:
+            return f"R{_mm(round(do_tubo, 1))}"
+    return f"R{raio:.0f}"
+
+
+RAIO_DO_TUBO = 0.5                             # mm
 CURVA_MM = 60.0                                # mm de papel do arco da chapa calandrada
 
 
@@ -1510,9 +1574,11 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     mm, n = f.mm, o.f.quantas[c]
     f.em(0.0, 0.0)
     f.anel(N_CHAPA, c.contorno)
+    aberturas, oc = getattr(c, "aberturas", ()), mv.Ocupado()
     for v in getattr(c, "vazios", ()):
-        f.anel(N_FURO, v)
-    oc = mv.Ocupado()
+        f.anel(N_CHAPA if v in aberturas else N_FURO, v)
+    for a, b in ((p, q) for v in aberturas for p, q in zip(v, (*v[1:], v[0]))):
+        oc.reta(f.p(a), f.p(b))
     for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]):
         oc.reta(f.p(a), f.p(b))
     for x, y, d in c.furos:
@@ -1532,6 +1598,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
             t = _mm(v)
             z = onde + s * (3.4 * mm + _largura(t, sd.TEXTO_MM) * mm / 2)
             f.texto(N_COTA, t, (z, lugar) if em_pe else (lugar, z), angulo=0.0 if em_pe else math.pi / 2)
+            meia, x, y = _largura(t, sd.TEXTO_MM) * mm / 2, *((z, lugar) if em_pe else (lugar, z))
+            dx, dy = (meia, 1.3 * mm) if em_pe else (1.3 * mm, meia)
+            oc.caixa(x - dx, y - dy, x + dx, y + dy)         # nenhuma chamada em cima do número
         f.juntar(ACUMULADAS, desde)
     rodas = _furos_em_roda(c.furos)
     da_roda = {q for r in rodas for q in r.furos}
@@ -1539,16 +1608,23 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     redonda = _redonda(c.contorno)                          # o disco: o diâmetro diz tudo, sem cota nos lados do polígono
     centros += [r.centro for r in rodas if redonda is None or math.dist(r.centro, redonda[0]) > 0.5]
     xs, ys = [x for x, _y in centros], [y for _x, y in centros]
+    janelas = [_janela(v) for v in aberturas]               # MET.42b: a redonda e a girada pelo centro; as outras, de lado a lado
+    xs, ys = xs + [x for _t, cx, _cy in janelas for x in cx], ys + [y for _t, _cx, cy in janelas for y in cy]
     for x1, y1, x2, y2, *_r in getattr(c, "dobras", ()):                    # AS.7: a linha de dobra em cota
         xs += [x1] if abs(x1 - x2) < 0.05 else []
         ys += [y1] if abs(y1 - y2) < 0.05 else []
     if redonda is None or xs:
         fila([0.0, L, *xs], alto + FILA_MM * mm, alto, False, bool(xs))
     numeros = (_largura(f"{L:.0f}", sd.TEXTO_MM) + 3.4) * mm if xs else 0.0
-    arcos, cantos = _arcos(c.contorno) if redonda is None else ([], [])
+    # o canto redondo volta ao vértice (MET.42b); o arco que não se fecha num canto se cota pelas pontas e o raio (AS.6e)
+    cantos, nos_cantos = _sem_arcos(c.contorno) if redonda is None else ([], [])
+    arcos, cantos = _arcos(cantos) if cantos else ([], [])
     if redonda is None or ys:
         fila([0.0, H, *ys], -FILA_MM * mm, 0.0, True, bool(ys))
     cantos_x, cantos_y = _unicos([0.0, L, *(x for x, _y in cantos)]), _unicos([0.0, H, *(y for _x, y in cantos)])
+    for r in sorted({r for r, _p in nos_cantos}):
+        lugares = [p for x, p in nos_cantos if x == r]
+        mv.chamada_livre(f, oc, [f"{len(lugares)} × R{_mm(r)}" if len(lugares) > 1 else f"R{_mm(r)}"], f.p(lugares[0]), raio=0.0, nivel=N_CHAPA)
     if len(cantos_x) > 2 and redonda is None:
         fila(cantos_x, -FILA_MM * mm, 0.0, False, False)
     if len(cantos_y) > 2 and redonda is None:
@@ -1556,8 +1632,10 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for d, quantos in sorted(Counter(d for *_p, d in c.furos).items()):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
+    for v, (textos, _cx, _cy) in zip(aberturas, janelas):
+        mv.chamada_livre(f, oc, textos, f.p(max(v, key=lambda p: p[0] + p[1])), raio=0.0, nivel=N_CHAPA)
     for meio, raio in arcos:
-        mv.chamada_livre(f, oc, [f"R{raio:.0f}"], f.p(meio))
+        mv.chamada_livre(f, oc, [_do_raio(c.contorno, meio, raio)], f.p(meio))
     for r in rodas:
         _roda(f, oc, r, sozinha=redonda is not None and len(centros) == 0)
     if redonda is not None:
@@ -1565,7 +1643,10 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         mv.chamada_livre(f, oc, [f"DISCO ø{_mm(2 * raio)}"], f.p((x, y)), raio=raio / 1000.0)
     for a, b, tira, texto, na_frente in _biseis(c):
         f.reta(N_CHAPA, a, b, cheia=na_frente)
-        mv.chamada_livre(f, oc, [texto], f.p(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)), raio=0.0, nivel=N_CHAPA)
+        meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        cabe = 2 * _largura(texto, sd.TEXTO_MM) * mm < larg    # na chapa grande, para dentro, longe das cotas; na pequena, onde houver lugar
+        lado = (math.copysign(4.0, L / 2 - meio[0]), math.copysign(4.0, H / 2 - meio[1])) if cabe else (1.0, -1.0)
+        mv.chamada_livre(f, oc, [texto], f.p(meio), raio=0.0, nivel=N_CHAPA, preferir=lado)
     if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos or c.escareados):
         _trabalho_da_chapa(f, oc, c)
     x0, y0, _x1, y1 = f.caixa()
@@ -1587,7 +1668,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         f.em(0.0, 0.0)
     depois = len(f.objetos)
     curvada = f" (desenvolvida, raio externo {_mm(curva)})" if curva else " (desenvolvida)" if dobra or getattr(c, "dobras", ()) else ""
-    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}{curvada}"
+    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {c.espessura_escrita}{curvada}"
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
     inteira = [[0, da_dobra], [depois, len(f.objetos)]]
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),
@@ -1629,6 +1710,80 @@ def _redonda(contorno) -> tuple[tuple[float, float], float] | None:
     raios = [math.dist(p, centro) for p in contorno]
     lados = [math.dist(a, b) for a, b in zip(contorno, [*contorno[1:], contorno[0]])]
     return (centro, sum(raios) / n) if max(raios) - min(raios) <= 0.3 and max(lados) - min(lados) <= 0.5 else None
+
+
+def _janela(v) -> tuple[list[str], list[float], list[float]]:
+    """MET.42b: (a chamada, os x e os y que se cotam) de uma abertura da chapa."""
+    roda = _redonda(v)
+    if roda:
+        return [f"ABERTURA ø{_mm(2 * roda[1])}"], [roda[0][0]], [roda[0][1]]
+    cantos, arcos = _sem_arcos(v)
+    if rasgo := _rasgo(v):                                   # as pontas são meias-voltas: não há vértice a que voltar
+        cantos, arcos = rasgo
+    raios = sorted({r for r, _p in arcos})
+    embaixo = [" e ".join(f"R{_mm(r)}" for r in raios)] if raios else []
+    xs, ys = ([f(p[k] for p in v) for f in (min, max)] for k in (0, 1))
+    if len(cantos) == 4:
+        d = [np.array(cantos[(k + 1) % 4]) - np.array(cantos[k]) for k in range(4)]
+        a, b = (float(np.linalg.norm(d[k])) for k in (0, 1))
+        giro = math.degrees(math.atan2(d[0][1], d[0][0])) % 180.0
+        if abs(float(d[0] @ d[1])) < 0.005 * a * b and np.linalg.norm(d[0] + d[2]) < 0.5 and 0.3 < giro % 90.0 < 89.7:
+            a, b, giro = (a, b, giro) if a >= b else (b, a, (giro + 90.0) % 180.0)
+            meio = [sum(p[k] for p in cantos) / 4 for k in (0, 1)]
+            return [f"ABERTURA {_mm(round(a))} × {_mm(round(b))}, a {_mm(round(giro, 1))}°", *embaixo], [meio[0]], [meio[1]]
+    return [f"ABERTURA {' × '.join(_mm(round(q[1] - q[0], 1)) for q in (xs, ys))}", *embaixo], xs, ys
+
+
+def _rasgo(v):
+    """Como `_sem_arcos`, para o rasgo de pontas redondas: os cantos do retângulo em volta e o raio, a meia largura. Nada, se não for um."""
+    from shapely.geometry import Polygon
+    g = Polygon(v)
+    cantos = list(g.minimum_rotated_rectangle.exterior.coords)[:4]
+    a, b = sorted(math.dist(cantos[k], cantos[k + 1]) for k in (0, 1))
+    if len(v) < 16 or abs(g.area - (a * b - (1 - math.pi / 4) * a * a)) > 0.01 * a * a or b - a < 0.5:
+        return None
+    return cantos, [(round(a) / 2 if abs(a - round(a)) < 0.3 else round(a / 2, 1), cantos[0])]
+
+
+def _sem_arcos(contorno) -> tuple[list, list]:
+    """MET.42b: (o contorno com cada canto redondo de volta ao vértice dos dois lados, [(raio, meio do arco)]). O arco vem em cordas iguais, de até 12° cada uma; a
+    cota vai ao vértice, e o raio, à chamada. O arco que não se fecha num canto fica como está."""
+    n = len(contorno)
+    lados = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(contorno, (*contorno[1:], contorno[0]))]
+    L = [math.hypot(*d) for d in lados]
+    giro = [math.degrees(math.atan2(lados[k - 1][0] * lados[k][1] - lados[k - 1][1] * lados[k][0], lados[k - 1][0] * lados[k][0] + lados[k - 1][1] * lados[k][1])) for k in range(n)]
+    # o lado k é corda quando continua, com o mesmo comprimento e a mesma virada, num vizinho
+    def segue(k: int) -> bool:
+        a, b = k % n, (k + 1) % n
+        return abs(L[a] - L[b]) < 0.25 and 0.5 < abs(giro[b]) < 12.5
+    corda = [segue(k) or segue(k - 1) for k in range(n)]
+    if all(corda) or not any(corda):
+        return list(contorno), []
+    k0 = next(k for k in range(n) if not corda[k])
+    saida, arcos, k = [], [], k0 + 1
+    while k <= k0 + n:                                       # do vértice em que acaba um lado reto ao vértice em que começa o outro
+        if not corda[k % n]:
+            saida.append(tuple(contorno[k % n]))
+            k += 1
+            continue
+        fim = k
+        while corda[fim % n]:
+            fim += 1
+        a, b, u, v = contorno[k % n], contorno[fim % n], lados[(k - 1) % n], lados[fim % n]
+        det = u[0] * v[1] - u[1] * v[0]
+        t = ((b[0] - a[0]) * v[1] - (b[1] - a[1]) * v[0]) / det if abs(det) > 1e-6 * math.hypot(*u) * math.hypot(*v) else -1.0
+        q = (a[0] + t * u[0], a[1] + t * u[1])
+        # no canto, o lado reto vira meia corda ao entrar no arco; se vira uma inteira, ele também é corda, de comprimento um pouco diferente (AS.6e)
+        segue_o_arco = L[k % n] > 10.0 and max(abs(giro[k % n]), abs(giro[fim % n])) > 0.75 * abs(giro[(k + 1) % n])
+        if fim - k < 3 or segue_o_arco or t <= 0 or abs(math.dist(q, a) - math.dist(q, b)) > 0.5:
+            saida += [tuple(contorno[j % n]) for j in range(k, fim + 1)]
+        else:
+            saida.append(q)
+            r = math.dist(q, a) / math.tan(abs(math.atan2(det, u[0] * v[0] + u[1] * v[1])) / 2)          # pela tangente: as cordas vêm em décimos de mm
+            meio_mm = round(2 * r) / 2
+            arcos.append((meio_mm if abs(r - meio_mm) < 0.15 else round(r, 1), contorno[(k + fim) // 2 % n]))
+        k = fim + 1
+    return saida, arcos
 
 
 def _roda(f, oc, r: _RodaDeFuros, sozinha: bool) -> None:

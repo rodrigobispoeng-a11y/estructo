@@ -473,7 +473,7 @@ class Marca:
     @property
     def elementos(self) -> list[str]:
         """Os ids, no modelo, de tudo o que esta marca cobre: a viga, o pilar ou a barra de cada peça; na treliça, todas as barras."""
-        ids = [i for p in self.pecas for i in ([b.id for _k, b in p.barras] if isinstance(p, Trelica) else [p.elemento_id])]
+        ids = [i for p in self.pecas for i in ([b.id for _k, b in p.barras] if isinstance(p, Trelica) else getattr(p, "elementos", None) or [p.elemento_id])]
         return list(dict.fromkeys(i for i in ids if i))
 
 

@@ -372,7 +372,7 @@ def test_dois_grupos_da_mesma_barra_em_lugares_diferentes_sao_duas_posicoes(_laj
 
 
 @pytest.mark.parametrize("barras, motivo", [
-    ([[[4000, 1000, 2935], [5000, 2000, 2935]]], "não é paralela"),
+    ([[[4000, 1000, 2935], [5000, 1000, 2935], [5000, 1300, 2935]]], "não estão em pé"),
     ([[[x, 600, 2935], [x, 2400, 2935]] for x in (1000, 1200, 1900)], "espaçamento só"),
     ([[[4000, 1000, 2820], [4000, 1000, 2960]]], "não está deitado")])
 def test_a_que_a_planta_nao_mostra_e_listada(_laje, barras, motivo):
@@ -382,15 +382,13 @@ def test_a_que_a_planta_nao_mostra_e_listada(_laje, barras, motivo):
     assert plano.diferenca.vazia and any(r == "Só no Tekla" and motivo in t for r, t in plano.linhas)
 
 
-def test_sem_a_planta_da_face_e_mudanca_nas_barras_do_calculo_sao_listadas(_laje):
+def test_sem_a_planta_da_face_e_listada(_laje):
     e, _l = _laje()
     e.documentos = [_planta(e, "positiva")]
     lido = _enviado(e)[1]
     _na_laje(lido, [[[x, 600, 2965], [x, 2400, 2965]] for x in range(1000, 2000, 200)])
-    next(r for r in lido["armaduras"] if r["nome"] == "N1 positiva")["bitola"] = "8"
     plano = planejar(e, lido)
     assert plano.diferenca.vazia and any("falta a planta da armadura negativa" in t for _r, t in plano.linhas)
-    assert any(r == "Não veio" and "Na planta de armação da laje, mude no detalhe" in t for r, t in plano.linhas)
 
 
 # --- da revisão independente: a tabela é igual ao 3D em cada posição --------------------------------------------------

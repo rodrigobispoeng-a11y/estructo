@@ -910,7 +910,13 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
 
 
 def ajustar_ligacoes(edificio, dif):
-    """A diferença com as ligações das peças mudadas refeitas, na mesma ação (um Ctrl+Z desfaz tudo)."""
+    """A diferença com as ligações das peças mudadas refeitas, na mesma ação (um Ctrl+Z desfaz tudo), e com o piso metálico cujo parafuso fica no lugar
+    delas (AS.6h)."""
+    from estructo.modelo.embaixo_do_piso import acompanhar_ligacoes
+    return acompanhar_ligacoes(edificio, _com_as_ligacoes(edificio, dif))
+
+
+def _com_as_ligacoes(edificio, dif):
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
     from estructo.modelo import comandos as cm

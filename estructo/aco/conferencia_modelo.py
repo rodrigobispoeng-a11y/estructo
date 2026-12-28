@@ -17,7 +17,9 @@ import numpy as np
 
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.pecas_detalhadas import CHUMBADOR
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
@@ -454,6 +456,7 @@ class _Conferencia:
         self.tubos = [x for xs in self.prismas.values() for x in xs if x.vazio]
         self._secoes: dict[tuple, list] = {}
         self.ancoradas = {t[0] for q in self.parafusos if q.grupo.chumbador and not q.lido for t in q.trechos}
+        self.ancoradas |= {i for x in edificio.ligacoes_metalicas if x.tipo == lgm.BASE for i in x.criadas.values()}          # a barra de cisalhamento (MET.38d)
 
     # --- o que se confere -----------------------------------------------------------------------------------------------
     def _corpos(self) -> list[_Corpo]:
@@ -603,17 +606,17 @@ class _Conferencia:
 
     def _pegas(self, g, todos) -> list[pa.Pega]:
         """As do modelo. Junto de peça lida de um arquivo, a dela sai do sólido: as chapas soldadas nela não têm prisma."""
-        w, saida = np.array(g.direcao, float), []
+        w, saida, longe = np.array(g.direcao, float), [], max(2 * pa.ALCANCE, pa.alcance(g))
         prontas = pa.pegas(self.e, g, todos)
         for x, pronta in zip(g.lugares, prontas):
             p = np.array(x, float)
-            lidas = {c.id for c in self._perto(p - 2 * pa.ALCANCE, p + 2 * pa.ALCANCE) if c.id in self.detalhadas}
+            lidas = {c.id for c in self._perto(p - longe, p + longe) if c.id in self.detalhadas}
             if lidas:
                 from estructo.aco.fabricacao import PARAFUSOS
-                solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, 2 * pa.ALCANCE, 1.0 if g.chumbador else NO_ANEL, 2 * pa.ALCANCE, lidas)
-                vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + 2 * pa.ALCANCE)
-                            and np.all(y.caixa[1] > p - 2 * pa.ALCANCE)]
-                pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)])
+                solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, longe, 1.0 if g.chumbador else NO_ANEL, longe, lidas)
+                vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + longe)
+                            and np.all(y.caixa[1] > p - longe)]
+                pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)], g.atravessa)
             saida.append(pronta)
         return saida
 
@@ -801,10 +804,15 @@ class _Conferencia:
         return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
+        if all(self._redonda(i) for i in (a, b)):            # MET.39: as redondas do X se desviam uma da outra na montagem
+            return
         lo, hi = _caixa(x)
         self.em_choque[a].add(b)
         self.em_choque[b].add(a)
         self._anotar(CHOQUE, (a, b), f"parte em comum de {' × '.join(_mm(1000 * c) for c in hi - lo)}", (lo + hi) / 2, t, _arestas(x))
+
+    def _redonda(self, i: str) -> bool:
+        return self.todas.get(i, ("",))[0] == ps.BARRA and pf.flexivel(self.todas[i][1].perfil)
 
     def _descricao(self, i: str) -> str:
         return f"{self.nomes[i]} ({ps.descricao(*self.todas[i])})" if i in self.todas else self.nomes[i]
@@ -815,7 +823,8 @@ class _Conferencia:
             return False
         livres = [i for i in (a, b) if i not in self.detalhadas]
         lo, hi = _caixa(x)
-        alcance = max((float(np.ptp(np.array(y.secao), axis=0).max()) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
+        # a cantoneira do par em U fica fora do eixo da barra: conta a distância a ele, e não só o tamanho dela
+        alcance = max((float(max(np.ptp(y.secao, axis=0).max(), np.abs(y.secao).max())) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
         return any(np.all(p >= lo - alcance) and np.all(p <= hi + alcance) for i in livres for p, _h in self._pontas(i))
 
     def _pontas(self, i: str) -> list[tuple[np.ndarray, float]]:

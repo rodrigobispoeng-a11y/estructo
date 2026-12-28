@@ -16,11 +16,14 @@ import numpy as np
 
 from estructo.aco import base_do_no as bn
 from estructo.aco import chapa_de_no as cn
+from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lg
+from estructo.aco.ligacao_contravento import ponta_do_flexivel
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import esticadores as es
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -45,9 +48,17 @@ FOLGA_NO_NO = 10.0               # mm, entre a barra e os perfis do nó
 MEDIDAS = 5.0                    # mm, de que as medidas da chapa são múltiplos
 FOLGA = 0.005                    # m, de cada chapa ao plano que separa duas vizinhas, e do pé dela à ponta do perfil
 ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interferência
+PE_NA_BASE = 40.0                # mm, o menor pé da chapa de nó entre o pilar e o chumbador
+CHANFROS = (30.0, 20.0, 10.0, 0.0)           # mm, no canto do recorte em volta do chumbador
 PE_DO_PILAR = 0.20               # m, do nó no pé ao topo da chapa de base
 SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
+COM_ESTICADOR = "Com esticador"
+DO_PE_AO_ESTICADOR = 1.0         # m, da ponta de baixo da barra ao meio do esticador; na barra curta, um quarto dela
+ENCOSTO_DAS_REDONDAS = 1.0       # mm: menos que isso é encostar, e não atravessar
+LONGE_DO_X = 0.40                # m, do meio do esticador ao cruzamento das duas barras
+LONGE_DO_LACO = 0.05             # m, do cruzamento ao laço do cabo
+MENOR_PEDACO = 0.30              # m, da ponta da barra ao meio do esticador: a solda, a rosca e a chave
 DO_NO = "tipica:no:"              # começo do id das ligações daqui, que não estão no modelo
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
@@ -60,17 +71,24 @@ class Tipicos:
     onde: dict[str, str] = field(default_factory=dict)       # id da chapa → o lugar dela, o mesmo em toda montagem, para a marca fixa (AS.2)
     chapas: int = 0
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
+    fora_das_mesas: set = field(default_factory=set)         # MET.37: as duas cantoneiras em U que não encostam nas mesas do banzo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
     contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
     sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
     excentricos: dict = field(default_factory=dict)          # (barra, ponta) → (pilar, vetor em m do cruzamento dos eixos ao ponto de trabalho) (D-3751)
+    esticadores: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] do esticador de cada tirante de barra redonda (MET.39b)
+    esticadas: dict = field(default_factory=dict)            # barra → (centro do esticador em mm, direção para cima, diâmetro)
+    sem_esticador: list = field(default_factory=list)        # os tirantes curtos demais para ele, ou todos, com «Sem esticador» nos critérios
+    terminais_no_cruzamento: list = field(default_factory=list)     # MET.39c: os cabos do X que se cruzam no esticador ou no laço de um deles
+    redondas_juntas: list = field(default_factory=list)      # os tirantes do X que ocupam o mesmo lugar, por causa das chapas de nó do projetista
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
 
-def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
+def completar(edificio, r, cobertos, trelicas, aco_do_perfil, bases=None) -> Tipicos:
     """`r`: `fabricacao.Regras`; `cobertos`: os elementos já detalhados num arquivo; `trelicas`: [[barra]] de cada tesoura ou pilar treliçado;
-    `aco_do_perfil`: perfil → nome do aço, para o pé da chapa soldada numa borda só."""
+    `aco_do_perfil`: perfil → nome do aço, para o pé da chapa soldada numa borda só; `bases`: pilar → a `ligacoes_metalicas.Base`
+    que vale no lugar da lançada ou da dos critérios."""
     saida = Tipicos(edificio)
     nas_trelicas = {b.id for bs in trelicas for b in bs}
     cat = pf.catalogo()
@@ -80,11 +98,13 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
     novo = copy.copy(edificio)
     for campo in (*ps.CAMPOS, "barras_metalicas", "ligacoes_metalicas"):
         setattr(novo, campo, list(getattr(edificio, campo)))
-    m = _Montagem(novo, edificio, r, cobertos, saida)
+    m = _Montagem(novo, edificio, r, cobertos, saida, bases or {})
     m.contraventar(soltas)
     m.calcar(soltas)
-    for bs in trelicas:
-        m.da_trelica([b for b in bs if b.perfil in cat])
+    m.esticar(soltas)
+    with gl.muitas(novo, gl.MUITAS + 1 if trelicas else 0):          # MT.2g: os perfis lidos uma vez para todas elas
+        for bs in trelicas:
+            m.da_trelica([b for b in bs if b.perfil in cat])
     m.aumentar_os_pes(aco_do_perfil)
     m.juntar()
     if m.pares:
@@ -103,7 +123,8 @@ def _meia_largura(perfil: str) -> float:
 
 
 class _Montagem:
-    def __init__(self, novo, original, r, cobertos, saida: Tipicos) -> None:
+    def __init__(self, novo, original, r, cobertos, saida: Tipicos, bases: dict) -> None:
+        self.bases = bases
         self.e, self.r, self.cobertos, self.saida = novo, r, cobertos, saida
         self.tipo = {i: t for i, (t, _p) in ps.pecas(original).items()}
         self.funcao = {b.id: b.funcao for b in original.barras_metalicas}
@@ -118,7 +139,9 @@ class _Montagem:
         self.lado: dict[str, np.ndarray] = {i: np.array(d) for (i, _k), d in self.do_modelo.items()}
         self.soltas: list[tuple] = []                        # [(barra, ponta)] da treliça, sem ligação
         self.pares_em_x: list[tuple] = []                    # [(barra, barra)] dos contraventamentos
+        self._postas: dict[int, tuple] = {}                  # id do objeto da chapa → (ela, o que o prisma lê dela, `_Convexo`)
         self.dos_nos: list[tuple] = []                       # [(apoio, ponto, dividido, Feito)] das chapas dos contraventamentos
+        self.recortadas: set[tuple] = set()                  # (id() do Feito, chave) das chapas recortadas em volta do chumbador
 
     # -- contraventamentos
     def _apoios(self, b, ponta) -> list[tuple]:
@@ -166,6 +189,8 @@ class _Montagem:
             if len(livres) == 2:                             # a barra já presa pelo projetista fica como ele a pôs
                 outra = outra_do_x.get(b.id, b)
                 lado = -1 if (_pe(outra), outra.id) < (_pe(b), b.id) else 1             # as duas do X, uma de cada lado da chapa
+                if pf.flexivel(b.perfil) and any(i == outra.id for i, _k in self.do_modelo):       # MET.39b: a outra está onde o projetista a pôs
+                    lado = -1 if float(self.lado[outra.id] @ n) > 0 else 1
                 self.lado[b.id] = lado * n
                 giradas[b.id] = replace(b, angulo=_giro_na_chapa(b, n, lado))
             for k, x in zip(livres, c):
@@ -242,7 +267,7 @@ class _Montagem:
         q = next((x[2] for x in apoios if self.tipo[x[2].id] == ps.PILAR), None)
         if q is None or para[2] <= 0:
             return p
-        topo = bn.do_pilar(self.e, self.r, self.de[q.id]).topo
+        topo = self._base(self.de[q.id]).topo
         return np.array([p[0], p[1], topo]) if 0 < topo - p[2] < PE_DO_PILAR else p
 
     def calcar(self, barras) -> None:
@@ -253,6 +278,12 @@ class _Montagem:
         for a, b in self.pares_em_x:
             if {a.nome, b.nome} & set(self.saida.sem_no):
                 continue                                     # a ponta sem chapa já tem o seu aviso
+            if all(pf.flexivel(x.perfil) for x in (a, b)):
+                if self._se_atravessam(a, b):                # MET.39b: nas chapas daqui uma passa na frente da outra (`_espessura`); nas lançadas, nem sempre
+                    self.saida.redondas_juntas += [a.nome, b.nome]
+                elif not (self._no_cabo(a, b) and self._no_cabo(b, a)):
+                    self.saida.terminais_no_cruzamento += [a.nome, b.nome]
+                continue
             if any((x.id, k) not in prontas for x in (a, b) for k in (0, 1)) or not {a.id, b.id} <= set(self.lado):
                 self.saida.sem_cruzamento += [a.nome, b.nome]                # presa pelo projetista, a barra fica onde ele a pôs
                 continue
@@ -318,6 +349,74 @@ class _Montagem:
         self.saida.cruzamentos.append(f)
         return True
 
+    def _feitos(self) -> list:
+        """O que as ligações daqui e as do projetista criam."""
+        return [*(f for _x, f in self.pares), *self.e.ligacoes_metalicas]
+
+    def _eixo_montado(self, b) -> tuple[np.ndarray, np.ndarray]:
+        """m, as pontas do eixo da barra afastada pelas chapas de nó. A ponta sem desvio acompanha a outra."""
+        desvios = {k: np.array(v, float) for f in self._feitos() for i, k, v in f.desvios if i == b.id}
+        zero = next(iter(desvios.values()), np.zeros(3))
+        a, z = (np.array(p, float) + desvios.get(k, zero) for k, p in enumerate((b.inicio, b.fim)))
+        return a, z
+
+    def _se_atravessam(self, a, b) -> bool:
+        """As duas barras redondas do X, com os eixos mais perto do que a soma dos raios."""
+        atuais = {x.id: x for x in self.e.barras_metalicas}
+        (pa_, qa), (pb, qb) = (self._eixo_montado(atuais[x.id]) for x in (a, b))
+        n = _uni(np.cross(qa - pa_, qb - pb))
+        return 1000 * abs(float((pb - pa_) @ n)) < (pf.perfil(a.perfil).b + pf.perfil(b.perfil).b) / 2 - ENCOSTO_DAS_REDONDAS
+
+    def _no_cabo(self, a, outra) -> bool:
+        """MET.39c: o cruzamento fica no trecho de cabo entre os dois laços de `a`. Verdade nos outros perfis."""
+        if not pf.do_cabo(a.perfil):
+            return True
+        d, onde = _uni(np.array(a.fim, float) - np.array(a.inicio, float)), _onde_cruza(a, outra)
+        s = [(float((np.array(c, float) - onde) @ d), float(np.array(n, float) @ d)) for f in self._feitos() for i, c, _z, n in f.cortes if i == a.id]
+        return all(x < -LONGE_DO_LACO if n < 0 else x > LONGE_DO_LACO for x, n in s)
+
+    def esticar(self, barras) -> None:
+        """MET.39b: o esticador de cada tirante de barra redonda, perto da ponta de baixo, ao alcance da mão, e longe do cruzamento do X (D-4303). A barra
+        sai em dois pedaços, com rosca direita e esquerda nas pontas que entram nele."""
+        cruza = {x.id: _onde_cruza(x, y) for p, q in self.pares_em_x for x, y in ((p, q), (q, p))}
+        for b in (b for b in self.e.barras_metalicas if b.id in {x.id for x in barras if es.do_perfil(x.perfil)}):
+            cortes = [(c, n) for f in self._feitos() for i, c, _z, n in f.cortes if i == b.id]
+            if b.nome in self.saida.sem_no or len(cortes) < 2:             # a barra que ainda vai até o nó não tem detalhe de ponta
+                continue
+            if self.r.esticador != COM_ESTICADOR:
+                self.saida.sem_esticador.append(b.nome)
+                continue
+            a, z = self._eixo_montado(b)
+            if _pe(b) == _pe(replace(b, inicio=b.fim, fim=b.fim)):          # da ponta de baixo para a de cima
+                a, z = z, a
+            d = _uni(z - a)
+            s = sorted(float((np.array(c, float) - a) @ d) for c, _n in cortes)
+            livre, tem = s[-1] - s[0], es.ESTICADORES[es.do_perfil(b.perfil)]
+            onde = s[0] + min(DO_PE_AO_ESTICADOR, livre / 4)
+            if b.id in cruza and abs((meio := float((cruza[b.id] - a) @ d)) - onde) < LONGE_DO_X:
+                onde = meio + LONGE_DO_X
+            vao = es.VAO / 1000.0
+            if min(onde - s[0], s[-1] - onde) < MENOR_PEDACO:
+                self.saida.sem_esticador.append(b.nome)
+                continue
+            centro, n = a + onde * d, self.lado.get(b.id)
+            n = _uni(np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))) if n is None else _uni(n - float(n @ d) * d)
+            c, larg, w = tem.comprimento / 2, tem.largura / 2, tem.largura / 6
+            f = gl.Feito()
+            f.chapa("ES1", centro, d, np.cross(n, d), [(-c, w - larg), (w - c, -larg), (c - w, -larg), (c, w - larg), (c, larg - w), (c - w, larg), (w - c, larg), (-c, larg - w)],
+                    tem.grossura, es.ACO)
+            f.chapas["ES1"].oblongos = [(0.0, 0.0, tem.janela, es.ABERTURA, 0.0)]
+            f.chapas["ES1"].esticador = es.do_perfil(b.perfil)
+            f.cortar(b.id, centro - vao / 2 * d, centro + vao / 2 * d, d)
+            self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[b.id]), f))
+            self.saida.esticadores.append(f)
+            self.saida.esticadas[b.id] = (1000 * centro, d, es.do_perfil(b.perfil))
+
+    def _espessura(self, barras) -> float:
+        """mm, da chapa de nó. Com barra redonda, a usual da calculadora, com que os dois tirantes do X passam um pelo outro sem se tocar."""
+        pontas = [ponta_do_flexivel(b.perfil).t for b in barras if pf.flexivel(b.perfil)]
+        return max(self.r.t_simples, lt._chapa(1.25 * max(pontas))) if pontas else self.r.t_simples
+
     def _calco(self, a, b, n, x: float, y: float) -> gl.Feito:
         """A chapa entre as duas barras, no esquadro com a primeira, com 2x por 2y (m) em volta de onde se cruzam os meios das faces de contato."""
         (pa_, da), (pb, db) = ((np.array(q.inicio) + _contato(q, lado * n)[1], _uni(np.array(q.fim) - np.array(q.inicio))) for q, lado in ((a, 1), (b, -1)))
@@ -358,12 +457,64 @@ class _Montagem:
         if motivo not in (DESCE, NO_CHUMBADOR):
             return motivo
         # MET.22b5: soldada também na chapa de base, com a barra mais acima até passar dos chumbadores
-        base = bn.do_pilar(self.e, self.r, self.de[apoio])
+        base = self._base(self.de[apoio])
         for folga in bn.FOLGAS:
             motivo = self._uma_chapa(apoio, barras, vigas, p, dividido, replace(base, folga=float(folga)))
             if motivo != NO_CHUMBADOR:
                 return motivo
-        return motivo
+        # MET.20r: com chumbador no plano dela, por cima das pontas deles, e entre eles e o pilar ela desce até a chapa de base (D-3559)
+        acima = replace(base, topo=base.topo + (base.alto + bn.LIVRE) / 1000, chumbadores=(), solda=False)
+        if self._uma_chapa(apoio, barras, vigas, p, dividido, acima):
+            return NO_CHUMBADOR
+        feito = self.pares[-1][1]
+        for k in range(len(feito.nos)):                      # uma chapa de cada lado do pilar
+            self._descer_ate_a_base(apoio, base, feito, k)
+        return ""
+
+    def _descer_ate_a_base(self, apoio: str, base, feito, qual: int) -> None:
+        """O pé que a chapa de nó presa só no pilar ganha entre ele e o chumbador, soldado também na chapa de base: o mais largo que não bate, com o canto do
+        recorte chanfrado. Sem lugar para o pé mínimo, ela fica como estava."""
+        from shapely.geometry import Polygon
+        no = feito.nos[qual]
+        if no.apoios[0][0] != apoio or len(no.apoios) > 1:                 # com a viga no canto, a chapa já tem duas bordas presas
+            return
+        c = feito.chapas[no.chave]
+        sobe, fora, face = np.array([c.u[2], c.v[2]]), np.array(no.apoios[0][1], float), no.apoios[0][2]
+        if abs(float(np.linalg.norm(sobe)) - 1.0) > 1e-6 or abs(float(sobe @ fora)) > 1e-6:
+            return
+        antes = c.contorno
+        casco = np.array([(1000 * float(np.dot(q, fora)), 1000 * float(np.dot(q, sobe))) for q in antes])               # mm: da chapa para fora do pilar e para cima
+        chao, baixo = 1000 * (base.topo - c.origem[2]), float(casco[:, 1].min())
+        no_fundo = casco[np.abs(casco[:, 1] - baixo) < 0.05, 0]
+        if len(no_fundo) < 2 or no_fundo.min() > face + 0.05 or baixo <= chao:
+            return
+        para = fora[0] * np.array(c.u) + fora[1] * np.array(c.v)
+        limite = min(base.alcance(c.origem, para) - gl.DA_BORDA_DA_BASE, float(no_fundo.max()))
+
+        def no_plano(q) -> list:
+            pontos = [(round(float(a), 7), round(float(b), 7)) for a, b in (np.array(q.exterior.coords[:-1]) / 1000) @ np.array([fora, sobe])]
+            return pontos if Polygon(pontos).exterior.is_ccw else pontos[::-1]
+        for largura in np.arange(MEDIDAS * math.floor((limite - face) / MEDIDAS + 1e-6), PE_NA_BASE - 1e-6, -MEDIDAS):
+            for chanfro in CHANFROS:
+                x = face + float(largura)
+                if x + chanfro > no_fundo.max() or baixo - chanfro < chao:
+                    continue
+                pe = Polygon([(face, chao), (x, chao), (x, baixo - chanfro), (x + chanfro, baixo), (x + chanfro, baixo + 1.0), (face, baixo + 1.0)])
+                junta = Polygon(casco).union(pe).simplify(0.02)
+                if junta.geom_type != "Polygon" or junta.interiors:
+                    continue
+                # a parte que já existia passa por cima da ponta do chumbador; ao lado dele, só o pé
+                if bn.bate(base, self.e, gl.Feito(chapas={no.chave: replace(c, contorno=no_plano(pe))})):
+                    continue
+                c.contorno = no_plano(junta)
+                if not self._vizinhas(feito):
+                    feito.nos[qual] = replace(no, apoios=(*no.apoios, (gl.NA_BASE, tuple(sobe), chao)), na_base=(tuple(fora), limite))
+                    self.recortadas.add((id(feito), no.chave))
+                    if base.chapa:                           # a dos critérios já é do conjunto do pilar
+                        k = next(k for k, s in feito.soldas.items() if s.principal == apoio and no.chave in s.secundarias)
+                        feito.soldas[f"SP{no.chave[2:]}"] = replace(feito.soldas[k], nome=f"SP{no.chave[2:]}", id=ps._novo_id(), principal=base.chapa)
+                    return
+        c.contorno = antes
 
     def _uma_chapa(self, apoio: str, barras, vigas, p, dividido: bool, base) -> str:
         tubo = any(pf.perfil(b.perfil).forma in TUBOS for b in barras)
@@ -373,7 +524,7 @@ class _Montagem:
         if not tubo:
             v["passo"] = 5.0 * math.ceil(3 * _diametro(v["diametro"]) / 5.0 - 1e-9)
         x = lm.LigacaoMetalica(tipo=lm.NO, pecas=[apoio, *(b.id for b in barras), *vigas],
-                               parametros={**v, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "medidas": MEDIDAS})
+                               parametros={**v, "espessura": self._espessura(barras), "aco": self.r.aco_chapas, "medidas": MEDIDAS})
         if tubo:
             v["cobre"] = cobre_do_tubo(2000 * max(_meia_largura(b.perfil) for b in barras))
             x.parametros["cobre"] = v["cobre"]
@@ -401,8 +552,16 @@ class _Montagem:
 
     def _vizinhas(self, feito) -> bool:
         """Uma das chapas ocuparia o lugar de outra já posta."""
-        postas = [*self.e.chapas_metalicas, *(c for _x, f in self.pares if f is not feito for c in f.chapas.values())]
-        return any(_se_atravessam(a, b) for a in feito.chapas.values() for b in postas)
+        postas = [self._posta(c) for c in (*self.e.chapas_metalicas, *(c for _x, f in self.pares if f is not feito for c in f.chapas.values()))]
+        return any(_convexos_se_atravessam(a, b) for a in map(_da_chapa, feito.chapas.values()) for b in postas)
+
+    def _posta(self, c) -> _Convexo:
+        """MT.2g: o prisma da chapa já posta, feito outra vez só quando ela mudou."""
+        agora = c.contorno, c.origem, c.u, c.v, c.espessura, c.posicao, c.dobras
+        pronta = self._postas.get(id(c))
+        if pronta is None or pronta[1] != agora:
+            pronta = self._postas[id(c)] = c, (list(c.contorno), *agora[1:6], list(c.dobras)), _da_chapa(c)
+        return pronta[2]
 
     # -- o pé da chapa soldada numa borda só (MET.22b6)
     def aumentar_os_pes(self, aco_do_perfil) -> None:
@@ -412,9 +571,11 @@ class _Montagem:
         perfis = {q.id: q.nome for q in self.prismas}
         for apoio, p, dividido, feito in self.dos_nos:
             for no in feito.nos:
-                if len(no.apoios) != 1:
-                    continue
                 c = feito.chapas[no.chave]
+                if len(no.apoios) != 1:
+                    if (id(feito), no.chave) in self.recortadas:
+                        self._subir_o_topo(apoio, p, dividido, feito, no, perfis, aco_do_perfil)
+                    continue
                 contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
                 onde = vc.apoios_da_chapa(no, contorno)
                 if len(onde) != 1:
@@ -425,6 +586,39 @@ class _Montagem:
                 pe = cn.pe_maior(chapa, pontas, [b.eixo for b in no.barras], self._livre(apoio, p, dividido, feito, c, onde[0][1], [b.ident for b in no.barras]))
                 if pe is not None:
                     c.contorno = _com_o_pe(c.contorno, pe)
+
+    def _subir_o_topo(self, apoio: str, p, dividido: bool, feito, no, perfis, aco_do_perfil) -> None:
+        """Na chapa recortada em volta do chumbador, a solda no pilar sobe de 5 em 5 mm até a altura acima do recorte aguentar a força mínima da ligação. Como o eixo da
+        barra passa embaixo, é o outro lado da D-3406. Se nem assim aguenta, fica a altura em que ela trabalha menos."""
+        from estructo.aco import verificacao_chapas_de_no as vc
+        c = feito.chapas[no.chave]
+        antes, (sobe, face) = c.contorno, (np.array(no.apoios[1][1], float), no.apoios[0][2])
+        na_face = [k for k, q in enumerate(antes) if abs(1000 * float(np.dot(q, no.apoios[0][1])) - face) < 0.05]
+        k = max(na_face, key=lambda i: float(np.dot(antes[i], sobe)))
+        perto, serve, menor = None, antes, math.inf
+        for passo in range(int(PE_MAXIMO / cn.PASSO_DO_PE) + 1):
+            novo = [tuple(round(float(a), 7) for a in np.array(q) + passo * cn.PASSO_DO_PE / 1000 * sobe) if i == k else q for i, q in enumerate(antes)]
+            contorno = tuple((1000 * x, 1000 * y) for x, y in novo)
+            c.contorno = novo
+            if passo:
+                if perto is None:
+                    c.contorno = _com_o_pe(antes, [1000 * (np.array(antes[k]) + PE_MAXIMO / 1000 * sobe)])
+                    perto = self._em_volta(c, antes, {apoio, *(b.ident for b in no.barras)})
+                    c.contorno = novo
+                no_perfil = any(x.s0 + FOLGA <= float(x.local(c.ponto(*novo[k]))[0]) <= x.s1 - FOLGA for x in self.de[apoio])
+                bate = any(_convexos_se_atravessam(_da_chapa(c), q) for q in perto) or self._vizinhas(feito) or \
+                    dividido and (not self._separar(feito, self.de[apoio][0].R[:, 0], p) or c.contorno != novo)
+                if not no_perfil or bate:
+                    break
+            chapa = vc.da_conta(perfis, feito, no, contorno, vc.apoios_da_chapa(no, contorno))
+            pontas = [vc.ponta_na_conta(b, perfis[b.ident], buscar_aco(aco_do_perfil(perfis[b.ident])), chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
+                      for j, b in enumerate(no.barras, 1)]
+            uso = cn.uso_da_minima(chapa, pontas, [b.eixo for b in no.barras])
+            if uso < menor - 1e-9:
+                serve, menor = novo, uso
+            if uso <= 1.0:
+                break
+        c.contorno = serve
 
     def _livre(self, apoio: str, p, dividido: bool, feito, c, pe, barras) -> tuple[float, float]:
         """mm que o pé pode crescer além de cada ponta sem bater em nada nem passar de 5 mm da ponta do perfil: a mesma folga da cumeeira, para
@@ -447,7 +641,8 @@ class _Montagem:
         return tuple(saida)
 
     def _pe_bate(self, apoio: str, p, dividido: bool, feito, c, perto) -> bool:
-        if any(_convexos_se_atravessam(_da_chapa(c), q) for q in perto) or self._vizinhas(feito):
+        minha = _da_chapa(c) if perto else None
+        if any(_convexos_se_atravessam(minha, q) for q in perto) or self._vizinhas(feito):
             return True
         inteiro = c.contorno
         if dividido and (not self._separar(feito, self.de[apoio][0].R[:, 0], p) or c.contorno != inteiro):
@@ -457,7 +652,7 @@ class _Montagem:
 
     def _em_volta(self, c, antes, meus: set) -> list[tuple]:
         """Os perfis perto da chapa `c` que ela não tocava com o contorno `antes`. As barras com chapa de nó, cortadas e no lugar em que encostam nela."""
-        pontos = _da_chapa(c)[0]
+        pontos = _da_chapa(c).pontos
         a, z = pontos.min(0) - 0.01, pontos.max(0) + 0.01
         menor = _da_chapa(replace(c, contorno=antes))
         return [s for q in self._no_lugar if q.id not in meus and (q.caixa[0] < z).all() and (q.caixa[1] > a).all()
@@ -468,7 +663,7 @@ class _Montagem:
         """Os perfis da fabricação, com as barras cortadas pelas ligações típicas. Fora os que o modelo põe no eixo do apoio e a obra põe por cima ou
         por fora dele, num suporte (D-3162): atravessariam a chapa só no desenho."""
         mudam = defaultdict(list)
-        for f in (f for _x, f in self.pares if not any(f is q for q in self.saida.cruzamentos)):               # a emenda no meio não muda as pontas
+        for f in (f for _x, f in self.pares if not any(f is q for q in (*self.saida.cruzamentos, *self.saida.esticadores))):               # a emenda no meio não muda as pontas
             for i, a, _z, n in f.cortes:
                 mudam[i].append((np.array(a, float), np.array(n, float)))
         desvios = {i: np.array(d, float) for _x, f in self.pares for i, _k, d in f.desvios}
@@ -488,7 +683,10 @@ class _Montagem:
         for i, a, _z, _n in feito.cortes:
             if lado * float((np.array(a) - p) @ eixo) - self._meia(i, eixo) < FOLGA:
                 return False
-        for c in feito.chapas.values():
+        de_ponta = _chapas_de_ponta(feito)
+        if any(lado * float((np.array(c.ponto(x, y)) - p) @ eixo) < FOLGA for c in de_ponta for x, y in c.contorno):
+            return False
+        for c in (c for c in feito.chapas.values() if not any(c is q for q in de_ponta)):
             c.contorno = _aparar(c.contorno, [lado * float((np.array(c.ponto(x, y)) - p) @ eixo) - FOLGA for x, y in c.contorno])
         return True
 
@@ -498,17 +696,21 @@ class _Montagem:
         _s, eu, ev = (np.array(q) for q in bm.eixos_locais(b.inicio, b.fim, b.angulo))
         return max(abs(u * float(eu @ d) + v * float(ev @ d)) for u, v in pf.contorno(pf.perfil(b.perfil)))
 
+    def _base(self, pilar) -> gl.Base:
+        return self.bases.get(pilar[0].id) or bn.do_pilar(self.e, self.r, pilar)
+
     def _acima_da_base(self, pilar, feito, p, base=None) -> str:
         """No pé do pilar a chapa de nó para em cima da chapa de base."""
         pe = min(float(q.origem[2]) + q.s0 for q in pilar)
         if p[2] > pe + 1.0:
             return ""
-        base = base or bn.do_pilar(self.e, self.r, pilar)
+        base = base or self._base(pilar)
         limite = base.topo
         d = max((_diametro(g.diametro) for g in feito.parafusos.values()), default=0.0)
         folga = 0.0 if feito.parafusos else bn.FOLGAS[0] / 1000.0 - 1e-6                # o tubo soldado na obra pede espaço embaixo
         if any(q[2] < limite + lg.borda_minima(d) / 1000.0 for g in feito.parafusos.values() for q in g.lugares) or \
-                any(a[2] - self._meia(i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes):
+                any(a[2] - self._meia(i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes) or \
+                any(c.ponto(x, y)[2] < limite for c in _chapas_de_ponta(feito) for x, y in c.contorno):
             return DESCE
         for c in feito.chapas.values():
             altura = [c.ponto(x, y)[2] - limite for x, y in c.contorno]
@@ -599,7 +801,7 @@ class _Montagem:
         do_meio = [x for k, x in nos.items() if k[0] in dos_montantes]
         nos_banzos = [x for k, x in nos.items() if k[0] not in dos_montantes]
         # a barra sozinha por último: onde a chapa dela não couber, ela se solda direto
-        with gl.muitas(self.e, len(nos)):
+        with gl.muitas(self.e, len(nos), de_novo=bool(self.saida.cruzadas)):             # as diagonais em X giraram depois da leitura
             soldadas += self._ligar_nos([x for x in nos_banzos if len(x) > 1 or not do_meio])
             de_lado = {i for _x, f in self.pares for i, _k, _d in f.desvios if i in dos_montantes}
             soldadas += self._ligar_nos(do_meio, de_lado)
@@ -625,6 +827,9 @@ class _Montagem:
         """Põe as ligações de cada nó, [_Ponta], e devolve as sem chapa: [(pontas, Feito)]."""
         soldadas = []
         for pontas in sorted(nos, key=len, reverse=True):    # o nó com mais barras escolhe primeiro o lado da chapa
+            if any(pf.perfil(x.barra.perfil).forma == "2LU" or _por_dentro(x) is not None for x in pontas):
+                self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)]), self._nas_mesas(pontas)))
+                continue
             if (self.r.no_trelica == EM_TODOS or _cruzam(pontas) or _rasa(pontas)) and self._chapa_soldada(pontas, pontas[0].banzo.id in de_lado):
                 continue
             if _cruzam(pontas):
@@ -640,10 +845,34 @@ class _Montagem:
             self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)]), f))
         return soldadas
 
+    def _nas_mesas(self, pontas) -> gl.Feito:
+        """MET.37: o nó sem chapa das cantoneiras em U, soldadas por dentro das mesas do banzo: o montante vai até junto da alma dele; a diagonal, até
+        o montante ou, sem ele, até o meio do nó. No perfil que não as recebe por dentro, a barra para na face."""
+        f = gl.Feito()
+        montante = next((x for x in pontas if x.barra.funcao == "Montante"), None)
+        for x in pontas:
+            fundo, sobe = _por_dentro(x), float(x.d @ x.G)
+            t, n = (x.face if fundo is None else fundo) / sobe, -x.G
+            if fundo is None and pf.perfil(x.barra.perfil).forma == "2LU":
+                self.saida.fora_das_mesas.add(x.barra.nome)
+            if fundo is not None and (x is montante or len(pontas) == 1) and min(abs(float(x.banzo.local(x.p)[0]) - e) for e in (x.banzo.s0, x.banzo.s1)) < CHEGA:
+                # na cumeeira, onde o outro banzo desce para o outro lado, a ponta sai no esquadro
+                t, n = (fundo + x.meia * abs(float(x.d @ x.banzo.R[:, 0]))) / sobe, -x.d
+            if fundo is not None and x is not montante and len(pontas) > 1:
+                # corte paralelo ao montante, ou no esquadro do banzo no meio do nó, com o canto de dentro aquém da alma
+                ao_longo, meia = (montante.d, montante.meia + FOLGA) if montante is not None else (x.G, FOLGA / 2)
+                n = _uni(x.d - float(x.d @ ao_longo) * ao_longo)
+                t = meia / float(x.d @ n)
+                canto = t * sobe - x.meia / float(x.d @ n) * abs(float(ao_longo @ x.G))
+                t += max(0.0, fundo - canto) / sobe
+                n = -n
+            f.cortar(x.barra.id, x.p + t * x.d, x.p + (min(t, 0.0) - ALEM) * x.d, n)
+        return f
+
     def _chapa_soldada(self, pontas, por_tras: bool = False) -> bool:
         """`por_tras`: o perfil que recebe a chapa está encostado de lado nela, que o atravessa de borda a borda."""
         x = lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)],
-                               parametros={"prender": lm.SOLDADA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas})
+                               parametros={"prender": lm.SOLDADA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "medidas": MEDIDAS})
         for lado in (lm.AUTOMATICO, lm.FRENTE, lm.ATRAS):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado})
@@ -663,7 +892,7 @@ class _Montagem:
     # -- o edifício da fabricação
     def _parafuso(self, barras) -> str:
         """O dos critérios ou, na aba estreita, o maior que respeita a borda mínima."""
-        aba = min(_maior_face(b, b.angulo)[0] for b in barras)
+        aba = min(ponta_do_flexivel(b.perfil).largura if pf.flexivel(b.perfil) else _maior_face(b, b.angulo)[0] for b in barras)
         menores = [k for k in lm.DIAMETROS if _diametro(k) <= _diametro(self.r.parafuso) + 0.01 and lg.borda_minima(_diametro(k)) <= aba / 2 + 0.5]
         return menores[-1] if menores else self.r.parafuso
 
@@ -704,18 +933,34 @@ class _Ponta:
         self.face = max(float((self.banzo.origem - self.p) @ self.G + u * (self.banzo.R[:, 1] @ self.G) + v * (self.banzo.R[:, 2] @ self.G))
                         for u, v in self.banzo.secao)
 
-    @property
+    @cached_property
     def meia(self) -> float:
         """m, a meia altura da barra no plano do nó."""
-        lado = np.cross(self.d, _uni(np.cross(self.banzo.R[:, 0], self.G)))
+        lado = _vetoriais(self.d, _uni(_vetoriais(self.banzo.R[:, 0], self.G)))
         return max(abs(u * float(self.prisma.R[:, 1] @ lado) + v * float(self.prisma.R[:, 2] @ lado)) for u, v in self.prisma.secao)
 
-    @property
+    @cached_property
     def na_face(self) -> tuple[float, float]:
         """m, ao longo do banzo: o que a barra ocupa na face dele."""
         a, sen = self.banzo.R[:, 0], float(self.d @ self.G)
         meio = self.face * float(self.d @ a) / sen
         return meio - self.meia / sen, meio + self.meia / sen
+
+
+def _por_dentro(x: _Ponta) -> float | None:
+    """MET.37: m, do nó até onde a barra pode ir por dentro das mesas do banzo em U, na direção de `G`; nada quando elas não se abrem para a barra ou
+    ela não cabe. O par de cantoneiras encosta nas duas mesas; a barra sozinha se solda na alma."""
+    p, barra = pf.perfil(x.banzo.nome), pf.perfil(x.barra.perfil)
+    livre = pf.largura_interna(p)
+    if not livre or float(x.banzo.R[:, 1] @ x.G) < 0.99:
+        return None
+    if barra.forma == "2LU":
+        if abs(livre - barra.b) > 0.5:
+            return None
+    elif max(abs(float((x.prisma.origem - x.p) @ x.banzo.R[:, 2]) + u * float(x.prisma.R[:, 1] @ x.banzo.R[:, 2]) + v * float(x.prisma.R[:, 2] @ x.banzo.R[:, 2]))
+             for u, v in x.prisma.secao) > livre / 2000 + 1e-6:
+        return None
+    return float((x.banzo.origem - x.p) @ x.G) - p.b / 2000 + pf.fundo_livre(p)
 
 
 def _cruzam(pontas) -> bool:
@@ -794,40 +1039,77 @@ def _com_o_pe(contorno, pe) -> list:
     return pontos if casco.exterior.is_ccw else pontos[::-1]
 
 
-def _se_atravessam(a, b) -> bool:
-    """Duas chapas planas de contorno convexo ocupam o mesmo lugar."""
-    return _convexos_se_atravessam(_da_chapa(a), _da_chapa(b))
+class _Convexo:
+    """Um prisma convexo para o teorema do eixo separador. `lados`: a normal da seção e as arestas dela. A chapa recortada em volta do chumbador
+    entra pelo casco dela, a favor da segurança."""
+
+    def __init__(self, pontos: np.ndarray, lados: np.ndarray) -> None:
+        self.pontos, self.lados = pontos, lados
+        self.menor, self.maior = pontos.min(0).tolist(), pontos.max(0).tolist()
+
+    @cached_property
+    def eixos(self) -> np.ndarray:
+        """As normais das faces dele."""
+        n = self.lados[0]
+        return _unitarios(np.vstack((n, _vetoriais(n, self.lados[1:]))))
 
 
-def _da_chapa(c) -> tuple:
-    """(os vértices, a normal e as arestas da seção) do prisma convexo."""
-    pontos = np.array([c.ponto(x, y, z) for z in c.faixa for x, y in c.contorno])
+def _vetoriais(a, b) -> np.ndarray:
+    return np.stack((a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1], a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
+                     a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]), -1)
+
+
+def _unitarios(v) -> np.ndarray:
+    m = np.sqrt((v * v).sum(-1))
+    fica = m > 1e-6
+    return v[fica] / m[fica, None]
+
+
+def _da_chapa(c) -> _Convexo:
     m = len(c.contorno)
-    return pontos, [np.array(c.normal), *(pontos[(k + 1) % m] - pontos[k] for k in range(m))]
+    if c.dobras:
+        pontos = np.array([c.ponto(x, y, z) for z in c.faixa for x, y in c.contorno])
+    else:                                                    # as contas de `ChapaMetalica.ponto`, na mesma ordem
+        x, y, z = np.array([(x, y, z) for z in c.faixa for x, y in c.contorno], float).T[:, :, None]
+        pontos = np.array(c.origem, float) + x * np.array(c.u, float) + y * np.array(c.v, float) + z * np.array(c.normal, float)
+    return _Convexo(pontos, np.vstack((c.normal, np.roll(pontos[:m], -1, 0) - pontos[:m])))
 
 
-def _do_perfil(q) -> tuple:
-    """O mesmo do perfil, com a seção sem reentrâncias: a favor da segurança."""
+def _do_perfil(q) -> _Convexo:
+    """O prisma do perfil, com a seção sem reentrâncias: a favor da segurança."""
     from shapely.geometry import MultiPoint
     secao = np.array(MultiPoint(q.secao).convex_hull.exterior.coords[:-1])
     m = len(secao)
     pontos = np.array([(s, u, v) for s in (q.s0, q.s1) for u, v in secao]) @ q.R.T + q.origem
-    return pontos, [q.R[:, 0], *(pontos[(k + 1) % m] - pontos[k] for k in range(m))]
+    return _Convexo(pontos, np.vstack((q.R[:, 0], np.roll(pontos[:m], -1, 0) - pontos[:m])))
 
 
-def _convexos_se_atravessam(a, b) -> bool:
-    """Dois prismas convexos, de `_da_chapa` ou `_do_perfil`, ocupam o mesmo lugar (teorema do eixo separador)."""
-    pontos, lados = (a[0], b[0]), (a[1], b[1])
-    if (pontos[0].min(0) > pontos[1].max(0)).any() or (pontos[1].min(0) > pontos[0].max(0)).any():
+def _convexos_se_atravessam(a: _Convexo, b: _Convexo) -> bool:
+    """Dois prismas convexos ocupam o mesmo lugar (teorema do eixo separador). As caixas e as faces, que separam quase todos, vão primeiro."""
+    if any(p > q for p, q in zip(a.menor, b.maior)) or any(p > q for p, q in zip(b.menor, a.maior)):
         return False
-    eixos = [n for ls in lados for n in (ls[0], *(np.cross(ls[0], q) for q in ls[1:]))] + [np.cross(p, q) for p in lados[0] for q in lados[1]]
-    eixos = np.array([e / m for e in eixos if (m := float(np.linalg.norm(e))) > 1e-6])
-    pa_, pb = pontos[0] @ eixos.T, pontos[1] @ eixos.T
-    return bool((np.minimum(pa_.max(0), pb.max(0)) - np.maximum(pa_.min(0), pb.min(0)) > ENCOSTA).all())
+
+    def separa(eixos) -> bool:
+        pa_, pb = a.pontos @ eixos.T, b.pontos @ eixos.T
+        return bool((np.minimum(pa_.max(0), pb.max(0)) - np.maximum(pa_.min(0), pb.min(0)) <= ENCOSTA).any())
+    return not (separa(a.eixos) or separa(b.eixos) or separa(_unitarios(_vetoriais(a.lados[:, None], b.lados[None]).reshape(-1, 3))))
 
 
 def _uni(v) -> np.ndarray:
     return np.asarray(v, float) / float(np.linalg.norm(v))
+
+
+def _chapas_de_ponta(feito) -> list:
+    """As dos tirantes flexíveis, com as peças compradas dos cabos: não se aparam."""
+    return [*(feito.chapas[b.chapa] for no in feito.nos for b in no.barras if b.chapa), *(c for c in feito.chapas.values() if c.esticador)]
+
+
+def _onde_cruza(b, outra) -> np.ndarray:
+    """m, o ponto do eixo de `b` mais perto do da outra."""
+    a, d = np.array(b.inicio, float), np.array(b.fim, float) - np.array(b.inicio, float)
+    e, r = np.array(outra.fim, float) - np.array(outra.inicio, float), np.array(outra.inicio, float) - a
+    n = np.cross(d, e)
+    return a + float(np.cross(r, e) @ n) / float(n @ n) * d
 
 
 def _para_um_lado(n) -> np.ndarray:

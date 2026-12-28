@@ -25,6 +25,8 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
+DO_CABO = 170.0                  # mm do terminal do cabo mostrados depois da chapa de olhal
+DA_REDONDA = 70.0                # mm de barra redonda mostrados depois da chapa de ponta
 ALEM_DOS_PARAFUSOS = 260.0       # mm de viga mostrados depois da ligação
 
 
@@ -116,6 +118,12 @@ def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     texto, espelhados = mn.titulo(d)
     mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob="; ".join(x for x in (espelhados, verificada) if x))
     return _documento(f, nome, LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
+
+
+def _parafusadas(corpos, bs) -> list:
+    """Os corpos por onde passa algum destes parafusos."""
+    hastes = [(np.minimum(b.p, b.p + b.d * b.mm), np.maximum(b.p, b.p + b.d * b.mm)) for b in bs]
+    return [c for c in corpos if any((c.caixa[0] < z).all() and (a < c.caixa[1]).all() for a, z in hastes)]
 
 
 def cortado(corpos, planos) -> list:
@@ -351,6 +359,10 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         dela = mc.no_eixo_do_apoio(n.apoio, v, np.mean([b.meio for b in bs], 0), bs[0].d) if len(n.vigas) > 1 else n.ponto
         longe = max(float((b.p - dela) @ d) for b in bs) + BARRA_ALEM
         perfil = [c for c in v.corpos if c.tipo == pd.PERFIL]
+        if mc.flexivel(v):                                   # MET.39b: a chapa de ponta inteira e o começo da barra
+            de_ponta = mc.terminal_no_no(v, n.ponto)
+            longe = max([longe, *(float((q - dela) @ d) + (DO_CABO if v.terminais else DA_REDONDA) for c in _parafusadas(de_ponta, bs) for fa in c.faces for q in fa)])
+            corpos += cortado(de_ponta, [(dela + longe * d, -d)])
         corpos += cortado(perfil, [(dela + longe * d, -d)])
         barras.append((v, d, bs, longe, perfil, dela))
     # a chapa que passa por trás da aba da barra fica tracejada
@@ -375,7 +387,8 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         g = np.array([-e[1], e[0]])
         q = np.vstack([fa for c in perfil for fa in c.faces]) - dela
         w = [float(p @ x * g[0] + p @ y * g[1]) for p in q]
-        inicio = min(float(p @ d) for p in q)
+        encosta = mc.terminal_no_no(v, n.ponto) if mc.flexivel(v) else perfil
+        inicio = min(float((p - dela) @ d) for c in encosta for fa in c.faces for p in fa)
         _quebra(f, oc, c0 + e * longe + g * min(w), c0 + e * longe + g * max(w))
         mv.reta_tracejada(f, mv.N_EIXO, tuple(c0), tuple(c0 + e * (longe + 40)), mv.EIXO_LONGO)
         lado = _lado_livre(e, barras, x, y)
@@ -392,6 +405,15 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
             continue
         alvo = c0 + e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
         chamadas.append((["REQUADRO" if n.requadro else "CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
+        for c in mc.terminal_no_no(v, n.ponto) if mc.flexivel(v) else ():
+            fim = max(float((q - dela) @ d) for fa in c.faces for q in fa)
+            largo = max(float((q - dela) @ x * g[0] + (q - dela) @ y * g[1]) * -lado for fa in c.faces for q in fa)
+            if not v.terminais:                              # a borda de fora, junto do rasgo
+                chamadas.append((_texto_da_chapa(o, n, c), c0 + e * (longe - DA_REDONDA - 15.0) - g * lado * largo, -g * lado + e * 0.2))
+            elif _parafusadas([c], bs):
+                chamadas.append((_texto_da_chapa(o, n, c), c0 + e * 0.5 * (inicio + fim) - g * lado * largo, -g * lado + e * 0.2))
+            elif (comeca := min(float((q - dela) @ d) for fa in c.faces for q in fa)) < longe - 60.0:             # a peça comprada, do lado das cotas
+                chamadas.append((_texto_da_chapa(o, n, c), c0 + e * (0.35 * comeca + 0.65 * min(fim, longe)) - g * lado * largo * (0.0 if fim > longe else 1.0), g * lado + e * 0.6))
         b = max(bs, key=lambda b: float((b.p - dela) @ d))
         q = b.p - n.ponto
         chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.7 * b.ø, -g * lado - e * 0.4))
@@ -651,6 +673,8 @@ def _texto_da_chapa(o, n: mc.No, c) -> list:
     forma = forma or next((k for k, m in o.f.chapas.items() if m == marca), None)
     if forma is None:
         return [marca] if marca else []
+    if getattr(forma, "esticador", ""):                      # MET.39c: a peça comprada do cabo
+        return [marca, *forma.texto().split(": ")]
     perna = _perna(o, n, forma)
     return [marca, f"Ch {_mm(forma.largura)} × {_mm(forma.altura)} × {_mm(forma.t)}", *([f"SOLDA {_mm(perna)} mm, 2 LADOS"] if perna else [])]
 

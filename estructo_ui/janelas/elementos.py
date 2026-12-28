@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import math
 from collections import Counter
 from dataclasses import fields
@@ -16,6 +17,7 @@ from typing import Any
 from estructo.modelo import Edificio, Pavimento
 from estructo.desenho import padroes_hachura as _ph
 from estructo.modelo import elementos as el
+from estructo.modelo import flambagem as fl
 from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
@@ -51,7 +53,7 @@ AJUDA_PERFIL = ("Perfil de aço do catálogo, com a altura no y local do pilar e
 # campos da viga e do pilar que não dizem nada numa barra de aço
 SO_DO_CONCRETO = ("b", "h", "forma", "mesa", "mesa_largura", "viga_faixa", "retracao", "protensao", "cobrimento", "ambiente",
                   "adaptacao_plastica", "simula_cortina", "acao_local", "acao_local_inversao", "fck", "pilar_parede",
-                  "nao_linearidade", "puncao_obrigatoria", "estaca_broca", "revestimento", "altura_fundacao")
+                  "nao_linearidade", "puncao_obrigatoria", "estaca_broca", "revestimento", "altura_fundacao", "flambagem_x", "flambagem_y")
 
 
 def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
@@ -70,6 +72,62 @@ def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
                                                                         else ba.da_familia(f, *(x for x in nomes if ba.familia_de(x) == f))))),
             *(_medidas_do_perfil() if nomes and all(ba.familia_de(n) in ba.COM_MEDIDAS for n in nomes) else ()),
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
+
+
+GRUPO_FLAMBAGEM, EM_BRANCO = "Flambagem e travamentos", "Em branco, vale o automático. "
+AJUDA_FLAMBAGEM = {
+    fl.KLX: "Comprimento de flambagem no plano da alma, já com o K",
+    fl.KLY: "Comprimento de flambagem no plano das mesas, já com o K",
+    fl.KLZ: "Comprimento de flambagem por torção. No automático, o maior entre KLx e KLy, sem diminuir quando eles são digitados menores",
+    fl.CIMA: "Distância entre os pontos que seguram a mesa de cima, a comprimida pela carga para baixo. Zero: travada em todo o comprimento. O valor digitado "
+             "usa Cb = 1",
+    fl.BAIXO: "Distância entre os pontos que seguram a mesa de baixo, a comprimida pela sucção do vento e junto dos apoios contínuos. Zero: travada em todo o "
+              "comprimento. O valor digitado usa Cb = 1"}
+NO_PILAR = {fl.CIMA: "a mesa do lado positivo do y da seção", fl.BAIXO: "a mesa do lado negativo do y da seção"}
+
+
+def _propriedades_da_flambagem(pilar: bool = False, complemento: str = "") -> tuple:
+    """MET.35d: os comprimentos da peça de aço; em branco, os automáticos, que a primeira linha mostra."""
+    def textos(campo):
+        if pilar and campo in NO_PILAR:
+            return fl.rotulos(True)[campo], f"Distância entre os pontos que seguram {NO_PILAR[campo]}. Zero: travada em todo o comprimento. O valor digitado usa Cb = 1"
+        return fl.ROTULOS[campo], AJUDA_FLAMBAGEM[campo]
+    return (Propriedade("flamb_automatico", "Automático", GRUPO_FLAMBAGEM, CALCULADO, calcular=lambda o: o.get("flamb_automatico"),
+                        ajuda="Os comprimentos que o programa achou pelas peças que travam esta, no último processamento global"),
+            *(Propriedade(f"flamb_{c}", rotulo, GRUPO_FLAMBAGEM, NUMERO, grandeza="comprimento", minimo=fl.minimo(c), maximo=fl.MAXIMO, casas=3,
+                          obrigatorio=False, ajuda=EM_BRANCO + ajuda + complemento) for c in fl.CAMPOS for rotulo, ajuda in (textos(c),)))
+
+
+CAMPOS_FLAMBAGEM = {"flamb_automatico", *(f"flamb_{c}" for c in fl.CAMPOS)}
+
+
+class _ComFlambagem:
+    """MET.35d: `verificados` são os `PerfilVerificado` do último processamento global, postos pela janela."""
+    verificados: tuple = ()
+
+    def _digitados(self) -> dict:
+        raise NotImplementedError
+
+    def _da_peca(self, p) -> bool:
+        return True
+
+    def _ler_flambagem(self, chave: str):
+        campo = chave.removeprefix("flamb_")
+        if campo != "automatico":
+            return self._digitados().get(campo)
+        from estructo.unidades import formatar_numero
+        achados = [p.automatico for p in self.verificados if getattr(p, "automatico", None) and self._da_peca(p)]
+        if not achados:
+            return "Aparece depois do processamento global"
+        kx, ky, kz, lb, _baixo = (formatar_numero(max(a[c] for a in achados), 2) for c in fl.CAMPOS)
+        return f"KLx {kx} m, KLy {ky} m, KLz {kz} m, Lb {lb} m nas duas mesas" + (" (o maior dos trechos)" if len(achados) > 1 else "")
+
+
+def _com_flambagem(valores: dict, alteracoes: dict) -> dict:
+    for c in fl.CAMPOS:
+        if f"flamb_{c}" in alteracoes:
+            valores = fl.com(valores, c, alteracoes[f"flamb_{c}"])
+    return valores
 
 
 def _medidas_do_perfil() -> tuple:
@@ -105,7 +163,7 @@ def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
     familia = valores.get("perfil_familia")
     if familia is None or not isinstance(familia, str):
         return set()
-    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil"}
+    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil", *CAMPOS_FLAMBAGEM}
 
 
 def _familia_do_perfil(objeto) -> str:
@@ -116,6 +174,10 @@ def _familia_do_perfil(objeto) -> str:
 def _perfil_da_familia(objeto, familia: str) -> str:
     from estructo.modelo.barras_de_aco import parecido
     return parecido(objeto.get("perfil") or "", familia)
+
+
+def _tem_perfil(edificio, objetos) -> bool:
+    return bool(_propriedades_do_perfil(edificio, objetos))
 
 
 def descricao_pilar(edificio: Edificio, objetos=()) -> DescricaoObjeto:
@@ -203,6 +265,7 @@ def descricao_pilar(edificio: Edificio, objetos=()) -> DescricaoObjeto:
         Propriedade("flambagem_y", "Coef. de flambagem Y", "Detalhamento", NUMERO, grandeza="adimensional",
                     minimo=0.0, minimo_inclusivo=False),
         Propriedade("pe_direito_duplo", "Pé-direito duplo", "Detalhamento", ESCOLHA, opcoes=SIM_NAO),
+        *(_propriedades_da_flambagem(pilar=True, complemento=". Vale para os lances de «Alterar a seção em»") if _tem_perfil(edificio, objetos) else ()),
     ))
 
 
@@ -301,7 +364,8 @@ def descricao_viga(edificio, objetos=()) -> DescricaoObjeto:
     if perfis := _propriedades_do_perfil(edificio, objetos):           # MET.20b
         props = DESCRICAO_VIGA.propriedades
         k = next(i for i, p in enumerate(props) if p.chave == "b")
-        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, *props[k:]))
+        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, *props[k:],
+                                                                   *_propriedades_da_flambagem(complemento=". Vale para cada vão da viga")))
     marca = _moldada_no_local(edificio)
     if not marca:
         return DESCRICAO_VIGA
@@ -427,7 +491,7 @@ class _NaOcorrencia:
 _NADA = object()
 
 
-class AtributosPilar(_NaOcorrencia):
+class AtributosPilar(_NaOcorrencia, _ComFlambagem):
     """Vê o pilar como dicionário para o inspector. "b" e "h" são da planta de trabalho (ou da
     primeira planta do pilar, se ele não passa por ela); "escopo" fica no adaptador."""
 
@@ -444,6 +508,13 @@ class AtributosPilar(_NaOcorrencia):
 
     def _lance(self) -> el.LancePilar | None:
         return self.pilar.lance(self.pavimento_id or "") or (self.pilar.lances[0] if self.pilar.lances else None)
+
+    def _digitados(self) -> dict:
+        return getattr(self._lance(), "flambagem", {})
+
+    def _da_peca(self, p) -> bool:
+        lance = self._lance()
+        return lance is not None and any(planta == lance.pavimento_id for planta, _oc in p.lances)
 
     def _nome_planta(self, pav_id: str) -> str:
         return next((p.nome for p in self.edificio.pavimentos if p.id == pav_id), "—")
@@ -478,6 +549,8 @@ class AtributosPilar(_NaOcorrencia):
             return lido
         if chave == "escopo":
             return self.escopo
+        if chave in CAMPOS_FLAMBAGEM:
+            return self._ler_flambagem(chave)
         if chave == "perfil":
             return getattr(self._lance(), "perfil", "")
         if chave == "perfil_familia":
@@ -522,6 +595,12 @@ class AtributosPilar(_NaOcorrencia):
     def __setitem__(self, chave: str, valor: Any) -> None:
         if chave == "escopo":
             self.escopo = valor
+        elif chave in CAMPOS_FLAMBAGEM:
+            lance = self._lance()
+            if lance is not None:
+                iguais = [lc for lc in self.pilar.lances if self.escopo != "atual" and lc.perfil == lance.perfil]
+                for lc in iguais or [lance]:
+                    lc.flambagem = _com_flambagem(lc.flambagem, {chave: valor})
         elif chave in ("perfil", "perfil_familia"):
             lance = self._lance()
             if lance is not None:
@@ -1789,6 +1868,7 @@ class AtributosSapata:
             novos = sp.campos_redimensionados(self.edificio, self.pavimento.id, self.obj, valores | geometria)
             if "b" not in geometria and "l" not in geometria:
                 novos.pop("contorno")                   # só altura ou folga: a base fica como está (mesmo descentrada)
+                novos.pop("lado_divisa", None)
             campos |= novos
         return campos
 
@@ -2349,19 +2429,27 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
           for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
+        Propriedade("sem_peso_proprio", "Desabilitar peso próprio", "Carga por metro da barra", ESCOLHA, opcoes=SIM_NAO,       # D-3592
+                    ajuda="O peso do perfil entra sozinho no caso Peso próprio. «Sim» tira o desta barra"),
+        Propriedade("cargas_3d", "Outras cargas", "Carga por metro da barra", CALCULADO, calcular=lambda o: o.get("cargas_3d"),       # MET.35
+                    ajuda="As lançadas com Carga em barra, em Modelo › Cargas na estrutura. Editar carga abre a lista delas"),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
-        Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (em X)", True)),
-                    ajuda="Vale para as duas diagonais de um X, com a função Contraventamento ou Tirante e o mesmo perfil")))
+        Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (flexível)", True)),
+                    ajuda="A barra afrouxa quando seria comprimida, como o tirante. A barra redonda e o cabo de aço são sempre assim"),
+        *_propriedades_da_flambagem(pilar=bool(objetos) and all(o.get("funcao") in fl.EM_PE for o in objetos))))
 
 
-class AtributosBarraMetalica:
+class AtributosBarraMetalica(_ComFlambagem):
     """Adaptador do painel; aplica pelo comando de domínio, uma ação só no Ctrl+Z."""
     tipo_titulo = "Barra metálica"
     dominio = True
 
     def __init__(self, barra, edificio) -> None:
         self.obj, self.edificio = barra, edificio
+
+    def _digitados(self) -> dict:
+        return self.obj.flambagem
 
     def titulos_em_uso(self) -> list[str]:
         return [b.nome for b in self.edificio.barras_metalicas]
@@ -2370,6 +2458,8 @@ class AtributosBarraMetalica:
         ponta, _, k = chave.partition("_")
         if ponta in ("inicio", "fim") and k.isdigit():
             return float(getattr(self.obj, ponta)[int(k)])
+        if chave in CAMPOS_FLAMBAGEM:
+            return self._ler_flambagem(chave)
         if chave == "perfil_familia":
             return _familia_do_perfil(self)
         if ponta == "medida":
@@ -2378,6 +2468,9 @@ class AtributosBarraMetalica:
         if chave == "comprimento":
             from estructo.modelo.barras_metalicas import comprimento_montado
             return f"{formatar_numero(comprimento_montado(self.obj), 3)} m"
+        if chave == "cargas_3d":
+            from estructo.aplicacoes.cargas_em_3d import rotulo
+            return "; ".join(map(rotulo, self.obj.cargas_3d)) or "—"
         if chave == "raio":
             from estructo.modelo.barras_metalicas import arco as arco_da_barra
             arco = arco_da_barra(self.obj)
@@ -2401,15 +2494,18 @@ class AtributosBarraMetalica:
     @staticmethod
     def comando(edificio, objetos, alteracoes: dict):
         from estructo.modelo import comandos as cm
-        from estructo.modelo.barras_metalicas import CURVA, POSICAO, erro_da_curva
+        from estructo.modelo.barras_metalicas import CURVA, POSICAO, do_tirante, erro_da_curva
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, *CURVA, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
-                                                                   "perfil", "carga_permanente", "carga_variavel")}
+                                                                   "perfil", "carga_permanente", "carga_variavel", "sem_peso_proprio")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             if any(c.startswith("medida_") for c in alteracoes):
                 campos["perfil"] = _com_medidas(campos.get("perfil", o.obj.perfil), alteracoes)
+            if CAMPOS_FLAMBAGEM & set(alteracoes):
+                campos["flambagem"] = _com_flambagem(o.obj.flambagem, alteracoes)
+            campos |= do_tirante(campos.get("perfil", ""))                         # MET.39
             for ponta in ("inicio", "fim"):
                 p = tuple(alteracoes.get(f"{ponta}_{k}", getattr(o.obj, ponta)[k]) for k in range(3))
                 if p != tuple(getattr(o.obj, ponta)):
@@ -2489,7 +2585,9 @@ def _dos_parafusos(objetos, chave: str) -> list[str]:
         pegas = [[g for g in pa.pegas(edificio, o.obj) if g.trechos] for o in objetos]
     if chave == "comprimentos":
         return [", ".join(dict.fromkeys(pa.comprimento(o.obj, g.espessura) for g in gs)) or "—" for o, gs in zip(objetos, pegas)]
-    return [", ".join(dict.fromkeys(todas[i][1].nome for g in gs for i in g.ids if i in todas)) or "nenhuma peça" for gs in pegas]
+    fora = [len(o.obj.lugares) - len(gs) for o, gs in zip(objetos, pegas)]
+    return [(", ".join(dict.fromkeys(todas[i][1].nome for g in gs for i in g.ids if i in todas)) or "nenhuma peça") + (f"; {n} fora das peças" if gs and n else "")
+            for gs, n in zip(pegas, fora)]
 
 
 def _macros_das_barras(objetos) -> list[str]:
@@ -2604,6 +2702,49 @@ class AtributosChapaMetalica(_DetalheMetalico):
         return campos
 
 
+LIVRE = "Livre"                                          # AS.7e: os lugares não fazem nenhuma das distribuições
+_ROTULOS_DA_DISTRIBUICAO = {
+    "linhas": "Linhas", "colunas": "Colunas", "passo_v": "Entre linhas", "passo_h": "Entre colunas", "borda_v": "Borda na vertical", "borda_h": "Borda na horizontal",
+    "sentido": "Para", "medida": "Medida dada", "largura": "Largura do retângulo", "altura": "Altura do retângulo", "quantidade": "Quantidade",
+    "circulo": "Diâmetro do círculo", "inicio": "Ângulo do primeiro", "abertura": "Ângulo total"}
+_AJUDA_DA_DISTRIBUICAO = {
+    "medida": "A outra sai do tamanho do retângulo", "circulo": "O que passa pelo centro dos furos", "abertura": "Do primeiro ao último; 360° é a volta inteira",
+    "inicio": "A partir da horizontal da vista em que o grupo foi lançado", "sentido": "Para onde as linhas e as colunas crescem, a partir do canto",
+    "linhas": "Na vertical da vista em que o grupo foi lançado", "colunas": "Na horizontal da vista em que o grupo foi lançado"}
+
+
+_ENTRE_ELES = Propriedade("dist_entre_eles", "Menor distância", "Distribuição", CALCULADO, calcular=lambda o: o.get("dist_entre_eles") or "—",
+                          ajuda="Entre os centros dos dois mais próximos")
+
+
+def _da_distribuicao(objetos) -> tuple[Propriedade, ...]:
+    """AS.7e: os campos do arranjo em uso, quando é o mesmo em todos. O grupo que uma ligação criou só mostra: ele muda nos valores dela."""
+    from estructo.aplicacoes import distribuicao_de_furos as df
+    from estructo.aplicacoes import lancar_pecas as lp
+    if not {o.obj.id for o in objetos}.isdisjoint(i for x in objetos[0].edificio.ligacoes_metalicas for i in x.criadas.values()):
+        return (Propriedade("dist_da_ligacao", "Distribuição", "Distribuição", CALCULADO, calcular=lambda o: o.get("dist_da_ligacao"),
+                            ajuda="Muda nos valores da ligação"),)
+    ds = [o.distribuicao for o in objetos]
+    livre = ((LIVRE, LIVRE),) if None in ds else ()
+    saida = [Propriedade("dist_arranjo", "Distribuição", "Distribuição", ESCOLHA, opcoes=(*livre, *_opcoes(lp.ARRANJOS)),
+                         ajuda="O centro do grupo fica no lugar; no arranjo a partir do canto, o canto")]
+    if None in ds or len({d["arranjo"] for d in ds}) > 1 or len({d.get("medida") for d in ds}) > 1:
+        return (*saida, _ENTRE_ELES)
+    for c in df.em_uso(ds[0]):
+        opcoes = {"sentido": lp.SENTIDOS, "medida": lp.MEDIDAS_DO_RETANGULO}.get(c)
+        if opcoes:
+            tipo = {"tipo": ESCOLHA, "opcoes": _opcoes(opcoes)}
+        elif c in ("linhas", "colunas", "quantidade"):
+            tipo = {"tipo": NUMERO, "grandeza": "adimensional", "casas": 0, "minimo": 2.0 if c == "quantidade" else 1.0, "maximo": 100.0 if c == "quantidade" else 50.0}
+        elif c in ("inicio", "abertura"):
+            limites = {"minimo": math.radians(1.0), "maximo": 2 * math.pi + 1e-9} if c == "abertura" else {}
+            tipo = {"tipo": NUMERO, "grandeza": "angulo", "casas": 1, **limites}
+        else:
+            tipo = {"tipo": NUMERO, "grandeza": "comprimento_armadura", "casas": 1, "minimo": 0.0, "minimo_inclusivo": c.startswith("borda"), "maximo": 100000.0}
+        saida.append(Propriedade(f"dist_{c}", _ROTULOS_DA_DISTRIBUICAO[c], "Distribuição", ajuda=_AJUDA_DA_DISTRIBUICAO.get(c, ""), **tipo))
+    return (*saida, _ENTRE_ELES)
+
+
 def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import PARAFUSOS
     from estructo.modelo.ligacoes_modelo import CLASSES, CLASSES_DE_CHUMBADOR
@@ -2612,13 +2753,15 @@ def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
     classes = dict.fromkeys((*prontas, *(o.obj.classe for o in objetos)))
     tipo = Propriedade("objeto", "Tipo", "Identificação", ESCOLHA, opcoes=_opcoes((FURO, PARAFUSO, *CHUMBADORES)),
                        ajuda="Furo, parafuso ou chumbador nos mesmos lugares")          # AS.7d
+    distribuicao = _da_distribuicao(objetos)
     furo = Propriedade("largura_do_furo", "Diâmetro do furo", "Furos", NUMERO, grandeza="comprimento_armadura", minimo=3.0, maximo=500.0, casas=1)
     if all(o.obj.so_furo for o in objetos):
         return DescricaoObjeto("Furos", "parafusos", (
             Propriedade("nome", "Nome", "Identificação", TEXTO), tipo, furo,
             Propriedade("quantidade", "Quantidade", "Furos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
             Propriedade("presas", "Nas peças", "Furos", CALCULADO, calcular=lambda o: o.get("presas")),
-            Propriedade("oblongos", "Oblongos", "Furos", CALCULADO, calcular=lambda o: o.get("oblongos"), ajuda="Muda com a ferramenta «Furo oblongo»")))
+            Propriedade("oblongos", "Oblongos", "Furos", CALCULADO, calcular=lambda o: o.get("oblongos"), ajuda="Muda com a ferramenta «Furo oblongo»"),
+            *distribuicao))
     do_chumbador = (Propriedade("embutimento", "Embutimento", "Chumbadores", NUMERO, grandeza="comprimento_armadura", minimo=30.0, maximo=5000.0, casas=0),
                     Propriedade("graute", "Graute", "Chumbadores", NUMERO, grandeza="comprimento_armadura", minimo=0.0, maximo=1000.0, casas=0)
                     ) if all(o.obj.chumbador for o in objetos) else ()
@@ -2632,14 +2775,33 @@ def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
         Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas"),
                     em_bloco=lambda os: _dos_parafusos(os, "presas")),
         Propriedade("oblongos", "Furos oblongos", "Parafusos", CALCULADO, calcular=lambda o: o.get("oblongos"),
-                    ajuda="As peças em que o furo destes parafusos é oblongo. Muda com a ferramenta «Furo oblongo»")))
+                    ajuda="As peças em que o furo destes parafusos é oblongo. Muda com a ferramenta «Furo oblongo»"),
+        *distribuicao))
 
 
 class AtributosParafusosMetalicos(_DetalheMetalico):
     tipo_titulo = "Parafusos"
     campo, plural = "parafusos_metalicos", "grupos de parafusos"
 
+    @functools.cached_property
+    def distribuicao(self) -> dict | None:                   # AS.7e
+        from estructo.aplicacoes import distribuicao_de_furos as df
+        return df.atual(self.edificio, self.obj)
+
     def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "dist_da_ligacao":
+            from estructo.aplicacoes import distribuicao_de_furos as df
+            ligacao = df.da_ligacao(self.edificio, self.obj.id)
+            return f"da ligação {ligacao.nome}" if ligacao is not None else (self.distribuicao or {}).get("arranjo", LIVRE)
+        if chave == "dist_entre_eles":
+            from estructo.aplicacoes import distribuicao_de_furos as df
+            return df.entre_eles(self.obj)
+        if chave.startswith("dist_"):
+            c = chave.removeprefix("dist_")
+            valor = (self.distribuicao or {"arranjo": LIVRE}).get(c, padrao)
+            if valor is None or isinstance(valor, str) or c in ("linhas", "colunas", "quantidade"):
+                return valor
+            return math.radians(valor) if c in ("inicio", "abertura") else round(1000.0 * valor, 4)
         if chave == "objeto":
             return self.obj.tipo
         if chave == "oblongos":
@@ -2659,8 +2821,34 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
             campos["furo"] = alteracoes["largura_do_furo"]
         return campos | (mudar_o_tipo(self.obj, alteracoes["objeto"], campos) if alteracoes.get("objeto", self.obj.tipo) != self.obj.tipo else {})
 
+    @classmethod
+    def comando(cls, edificio, objetos, alteracoes: dict):
+        """AS.7e: com a distribuição, as bocas escareadas das chapas acompanham os furos, na mesma ação do desfazer."""
+        from estructo.aplicacoes import distribuicao_de_furos as df
+        from estructo.modelo import comandos as cm
+        pedida = {}
+        for chave, v in alteracoes.items():
+            if chave.startswith("dist_") and v != LIVRE:
+                c = chave.removeprefix("dist_")
+                pedida[c] = v if isinstance(v, str) or c in ("linhas", "colunas", "quantidade") else math.degrees(v) if c in ("inicio", "abertura") else v / 1000.0
+        if "arranjo" in pedida:                              # com outro arranjo, os campos do anterior já não valem
+            pedida = {c: v for c, v in pedida.items() if c == "arranjo" or c in df.CAMPOS[pedida["arranjo"]]}
+        if not pedida:
+            return super().comando(edificio, objetos, alteracoes)
+        alterados, mudados = [], []
+        for o in objetos:
+            campos = o.campos_de(alteracoes)
+            nova = df.nova(edificio, o.obj, pedida, dataclasses.replace(o.obj, **campos))
+            if nova:
+                mudados.append((o.obj, nova["lugares"]))
+            if campos or nova:
+                alterados += cm.alterar(edificio, o.obj.id, **campos, **nova).alterados
+        alterados += df.entradas_das_bocas(edificio, mudados)
+        nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} {cls.plural}"
+        return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
 
-class AtributosViga(_NaOcorrencia):
+
+class AtributosViga(_NaOcorrencia, _ComFlambagem):
     tipo_titulo = "Viga"
 
     def __init__(self, viga: el.Viga, pavimento: Pavimento | None = None) -> None:
@@ -2682,6 +2870,9 @@ class AtributosViga(_NaOcorrencia):
     def _elemento(self):
         return self.viga
 
+    def _digitados(self) -> dict:
+        return self.viga.flambagem
+
     def titulos_em_uso(self) -> list[str]:
         """Vigas numeram por planta, como no TQS."""
         return [v.nome for v in self.pavimento.vigas] if self.pavimento else [self.viga.nome]
@@ -2690,6 +2881,8 @@ class AtributosViga(_NaOcorrencia):
         lido = self._ler_na_ocorrencia(chave)
         if chave == "perfil_familia":
             return _familia_do_perfil(self)
+        if chave in CAMPOS_FLAMBAGEM:
+            return self._ler_flambagem(chave)
         return getattr(self.viga, chave, padrao) if lido is _NADA else lido
 
     def __getitem__(self, chave: str) -> Any:
@@ -2707,6 +2900,8 @@ class AtributosViga(_NaOcorrencia):
         self.viga.b, self.viga.h, self.viga.perfil = estado
 
     def __setitem__(self, chave: str, valor: Any) -> None:
+        if chave in CAMPOS_FLAMBAGEM:
+            chave, valor = "flambagem", _com_flambagem(self.viga.flambagem, {chave: valor})
         if chave == "perfil_familia":                     # MET.20b
             chave, valor = "perfil", _perfil_da_familia(self, valor)
         setattr(self.viga, chave, valor)

@@ -17,7 +17,7 @@ OUTRAS = "Outras ferramentas"
 # aba → grupo → ids na ordem da tela; «*» marca o botão grande e «=» a cópia de um comando que mora em outra aba
 ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     "Estrutura metálica": {
-        "Lançar": ("*metalica.nos_e_barras", "*metalica.vista_trabalho", "=modelagem.pilar", "=modelagem.viga"),
+        "Lançar": ("*metalica.nos_e_barras", "*metalica.vista_trabalho", "metalica.tirante", "=modelagem.pilar", "=modelagem.viga"),
         "Cobertura": ("*metalica.tesoura", "metalica.tercas", "metalica.correntes", "metalica.maos_francesas",
                       "metalica.contraventamento_cobertura"),
         "Pilares e paredes": ("*metalica.fechamento", "metalica.abertura", "metalica.contraventamento",
@@ -32,7 +32,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
                       "=editar.ajustar_ponta", "=editar.cortar"),
     },
     "Ligações e fabricação": {
-        "Ligações": ("*metalica.ligacoes_projeto", "*metalica.ligacoes", "metalica.importar_ligacoes",
+        "Ligações": ("*metalica.ligacoes_projeto", "*metalica.ligacoes_categoria", "*metalica.ligacoes", "metalica.importar_ligacoes",
                      "metalica.biblioteca_ligacoes"),
         "Soldas": ("metalica.soldar", "metalica.separar"),
         "Conjuntos": ("metalica.selecionar_conjunto", "metalica.isolar_conjunto", "metalica.ocultar_conjunto",

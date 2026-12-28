@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
 from estructo.aplicacoes import cores_aco as ca
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes import face_no_3d as fc
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -29,15 +29,18 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ajuste as aj
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
-from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
+from estructo_ui.vista_trabalho.fita import acao_da_fita
+from estructo_ui.vista_trabalho.quadro3d import DE_CARGA, MOVER, NO, Quadro3D
 
 EM_3D = "3d"                                    # o que o item «Estrutura 3D» da árvore guarda
 SO_3D = (NO, MOVER)
 INSTRUCAO = {qd.SELECIONAR: "Clique num nó ou numa barra, ou arraste uma janela. Ctrl soma, Delete apaga. O botão direito gira.",
              qd.BARRA: "Marque os nós em sequência. O traço prende em X, Y e Z; Shift só anda neles. Esc ou o botão direito larga.",
              NO: "Marque o lugar do nó, ou digite x;y;z.",
+             qd.PARAFUSOS: "Aponte a face da chapa ou do perfil.",
              MOVER: "Clique no nó e depois no lugar novo. As barras ligadas vão junto."}
 DICA_COORDENADA = "Em metros: x;y;z, ou x;y no nível escolhido; @dx;dy;dz a partir do último ponto; ou só o comprimento, na direção do cursor."
+NA_FACE = "x;y ou @dx;dy na face", "Em metros: x;y a partir do canto da face apontada, onde estão os eixos, ou @dx;dy a partir do último ponto."      # AS.7e
 ROTULOS = {"fx": "Fx", "fy": "Fy", "fz": "Fz ↓", "mx": "Mx", "my": "My", "mz": "Mz"}
 
 
@@ -59,12 +62,12 @@ class _Carga(QFrame):
         grade.setContentsMargins(6, 6, 6, 6)
         self.caso = CampoEscolha(casos, f"{carga.natureza}|{carga.caso}")          # texto: o Qt devolve tupla como lista
         self.caso.escolhaAlterada.connect(lambda _v: self.mudou.emit())
-        tirar = QToolButton(icon=icone("apagar"), toolTip="Tira esta carga")
-        tirar.clicked.connect(lambda: self.sair.emit(self))
+        self.tirar = QToolButton(icon=icone("apagar"), toolTip="Tira esta carga")
+        self.tirar.clicked.connect(lambda: self.sair.emit(self))
         grade.setColumnStretch(1, 1)
         grade.setColumnStretch(3, 1)
         grade.addWidget(self.caso, 0, 0, 1, 3)
-        grade.addWidget(tirar, 0, 3)
+        grade.addWidget(self.tirar, 0, 3)
         self.campos = {}
         for k, c in enumerate(nm.COMPONENTES):
             campo = CampoNumerico("forca" if c[0] == "f" else "momento", getattr(carga, c), casas=2)
@@ -74,6 +77,9 @@ class _Carga(QFrame):
             grade.addWidget(QLabel(ROTULOS[c]), linha, coluna)
             grade.addWidget(campo, linha, coluna + 1)
             self.campos[c] = campo
+
+    def sem_lixeira(self) -> None:
+        self.tirar.hide()
 
     def carga(self) -> nm.CargaNoNo:
         natureza, _barra, caso = self.caso.valor().partition("|")
@@ -266,11 +272,49 @@ class PainelNos(QFrame):
         return (tuple(c.valor() for c in self.vetor), self.vezes.value()) if all(c.valido() for c in self.vetor) else None
 
 
+class LinhaQueQuebra(QWidget):
+    """Dois grupos lado a lado; onde a largura não dá, o segundo desce, para a janela caber na tela de um notebook."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.grupos = [QWidget(), QWidget()]
+        for g in self.grupos:
+            QHBoxLayout(g).setContentsMargins(0, 0, 0, 0)
+        self.grade = QGridLayout(self)
+        self.grade.setContentsMargins(8, 4, 8, 4)
+        self.grade.setColumnStretch(2, 1)
+        self.grade.addWidget(self.grupos[0], 0, 0, Qt.AlignmentFlag.AlignLeft)
+        self.grade.addWidget(self.grupos[1], 0, 1, Qt.AlignmentFlag.AlignLeft)
+        self.quebrada = False
+
+    def _larguras(self) -> list[int]:
+        return [g.sizeHint().width() for g in self.grupos]
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(max(self._larguras()) + 16, super().minimumSizeHint().height())
+
+    def _arrumar(self) -> None:
+        quebra = sum(self._larguras()) + 16 + self.grade.horizontalSpacing() > self.width()
+        if quebra != self.quebrada:
+            self.quebrada = quebra
+            self.grade.removeWidget(self.grupos[1])
+            self.grade.addWidget(self.grupos[1], *((1, 0) if quebra else (0, 1)), Qt.AlignmentFlag.AlignLeft)
+
+    def resizeEvent(self, ev) -> None:  # noqa: N802
+        super().resizeEvent(ev)
+        self._arrumar()
+
+    def event(self, ev) -> bool:
+        if ev.type() == QEvent.Type.LayoutRequest:           # o texto do filtro mudou de largura
+            self._arrumar()
+        return super().event(ev)
+
+
 class Modo3D:
     """A parte 3D da janela. Usa dela: edificio, projeto, executor, campos, selecao, quadro_plano, vista e os avisos."""
 
-    def _montar_3d(self, barra, grupo, antes) -> None:
-        """As ferramentas, o quadro e o painel. `antes`: a ação da barra antes da qual entram as do 3D."""
+    def _montar_3d(self, grupo) -> None:
+        """As ferramentas, o quadro e o painel."""
         self.em_3d = False
         self._lida: e3.Estrutura | None = None              # com todos os layers, enquanto o modelo não muda
         self.quadro_3d = Quadro3D()
@@ -282,15 +326,11 @@ class Modo3D:
         self.quadro_3d.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_3d.rotulo_do_traco = self._rotulo_do_traco
         for nome, texto, desenho in ((NO, "Nó", "no_metalico"), (MOVER, "Mover nó", "mover")):
-            acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=INSTRUCAO[nome]))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.insertAction(antes, acao)
-            acao.setVisible(False)
-            self.acoes[nome] = acao
-        self.acao_tabela = QAction(icone("tabela_cargas"), "Tabela de nós", self, visible=False,
-                                   toolTip="Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.")
-        self.acao_tabela.triggered.connect(self.abrir_tabela)
-        barra.insertAction(antes, self.acao_tabela)
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, INSTRUCAO[nome], lambda n=nome: self.usar(n), grupo)
+            self.acoes[nome].setVisible(False)
+        self.acoes["tabela_nos"] = acao_da_fita(self, "Tabela de nós", "tabela_cargas",
+                                                "Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.", self.abrir_tabela)
+        self.acoes["tabela_nos"].setVisible(False)
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
@@ -301,9 +341,8 @@ class Modo3D:
 
     def _olhares(self) -> QWidget:
         """Os botões de vista e as opções do ponto livre, que só valem no 3D."""
-        self.opcoes_3d = QWidget()
-        linha = QHBoxLayout(self.opcoes_3d)
-        linha.setContentsMargins(8, 4, 8, 4)
+        self.opcoes_3d = LinhaQueQuebra()
+        linha, fim = (g.layout() for g in self.opcoes_3d.grupos)
         for desenho, dica, giro, altura in (("vista_iso", "Vista isométrica", 60.0, 22.0), ("vista_frente", "De frente (plano XZ)", 90.0, 0.0),
                                             ("vista_lado", "De lado (plano YZ)", 180.0, 0.0), ("vista_topo", "De cima (plano XY)", 90.0, 90.0)):
             botao = QToolButton(icon=icone(desenho), toolTip=dica)
@@ -326,9 +365,10 @@ class Modo3D:
         self.legenda_mapa.criterioEscolhido.connect(self.colorir_por)
         self.legenda_mapa.classeLigada.connect(self._ligar_classe)
         self.legenda_mapa.fecharPedido.connect(lambda: self.colorir_por(""))
-        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes, QLabel(" Cores"), self.escolha_das_cores):
+        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes):
             linha.addWidget(w)
-        linha.addStretch(1)
+        for w in (QLabel("Cores"), self.escolha_das_cores, self.filtro_de_casos):
+            fim.addWidget(w)
         return self.opcoes_3d
 
     @property
@@ -379,21 +419,27 @@ class Modo3D:
             self.acoes[nome].setVisible(not em_3d)
         for nome in SO_3D:
             self.acoes[nome].setVisible(em_3d)
-        self.acao_tabela.setVisible(em_3d)
+        self.acoes["tabela_nos"].setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
         self._mostrar_ou_nao_propriedades()
-        self.coordenada.setPlaceholderText("x;y;z ou @dx;dy;dz ou L" if em_3d else self._dica_plana[0])
-        self.coordenada.setToolTip(DICA_COORDENADA if em_3d else self._dica_plana[1])
         ferramenta = next((n for n, a in self.acoes.items() if a.isChecked()), qd.BARRA)
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, qd.PARAFUSOS, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
-        if not em_3d and ferramenta in SO_3D:
+        if not em_3d and ferramenta in (*SO_3D, *DE_CARGA):
             ferramenta = qd.SELECIONAR
+        # MET.38; o enrijecedor da biblioteca é só do 3D, e a escada, só das vistas planas
+        if self.modelo is not None and not self.modelo.por_pontos and (em_3d or self.modelo.tipo != lgm.ENRIJECEDORES):
+            ferramenta = self.modelo.id
         self.usar(ferramenta)
+
+    def _dica_da_coordenada(self, ferramenta: str) -> None:
+        texto, dica = self._dica_plana if not self.em_3d else NA_FACE if ferramenta == qd.PARAFUSOS else ("x;y;z ou @dx;dy;dz ou L", DICA_COORDENADA)
+        self.coordenada.setPlaceholderText(texto)
+        self.coordenada.setToolTip(dica)
 
     def _mostrar_3d(self, enquadrar: bool) -> None:
         if self._lida is None:
@@ -405,11 +451,15 @@ class Modo3D:
         self.nivel.trocar_opcoes(niveis, next((c for _n, c in niveis if abs(c - atual) < 1e-6), None))
         self.quadro_3d.cota, self.quadro_3d.divisoes = atual, self.divisoes.value()
         self.quadro_3d.definir_conteudo(e, enquadrar)
+        self.quadro_3d.faces = fc.Faces(self.edificio, {x.peca.id for x in (*e.pecas, *e.detalhes)})          # AS.7e: só se lê com a ferramenta em uso
+        if self.quadro_3d.face is not None and not self.quadro_3d.faces.ainda_tem(self.quadro_3d.face):
+            self.quadro_3d.face, self.quadro_3d.marcados = None, []
         self._pintar()                                          # com os sólidos que acabaram de ser montados
         self.arvore.setCurrentItem(self.item_3d)
         existem = [n.ponto for n in e.nos]
         self.quadro_3d.nos_escolhidos = [p for p in self.quadro_3d.nos_escolhidos if any(math.dist(p, q) <= nm.MESMO_NO for q in existem)]
         self.definir_selecao(self.selecao)
+        self._reler_carga()                              # MET.35
 
     def _mudar_nivel(self, cota) -> None:
         self.quadro_3d.cota = float(cota)
@@ -478,6 +528,9 @@ class Modo3D:
                 self.quadro_3d.update()
         elif self.ajuste:
             self._pontos_do_ajuste(pontos)
+        elif ferramenta == qd.PARAFUSOS:
+            vista = self.quadro_3d.face.vista
+            self.lancar_peca(ferramenta, [vista.no_plano(p)[:2] for p in pontos], vista)
         elif ferramenta == NO:
             self._fazer(lambda: nm.criar_no(self.edificio, pontos[0]), "Nó criado.")
         elif ferramenta == MOVER:
@@ -529,7 +582,8 @@ class Modo3D:
     def _previa_da_copia(self) -> None:
         if self.ajuste or self.tipo_da_ligacao or self.ligacao is not None:            # a prévia é da ferramenta em uso
             return
-        copia = self.painel_nos.copia() if self.em_3d and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
+        copia = self.painel_nos.copia() if self.em_3d and self.painel_cargas.isHidden() and \
+            self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
         self.quadro_3d.previa = []
         if copia is not None and math.hypot(*copia[0]) > bm.COMPRIMENTO_MINIMO:
             vetor, vezes = copia
@@ -540,7 +594,17 @@ class Modo3D:
     def _ponto_digitado_3d(self) -> None:
         if self.quadro_3d.ferramenta == qd.SELECIONAR and self.quadro_3d.alca is None:
             self.usar(qd.BARRA)
+        face = self.quadro_3d.face if self.quadro_3d.ferramenta == qd.PARAFUSOS else None
+        if self.quadro_3d.ferramenta == qd.PARAFUSOS and face is None:
+            self.avisar("Aponte antes a face da chapa ou do perfil: a coordenada se conta do canto dela.")
+            return
         try:
+            if face is not None:                             # AS.7e
+                ultimo = self.quadro_3d.ultimo_ponto
+                p = av.ponto_digitado(self.coordenada.text(), face.vista, face.vista.no_plano(ultimo)[:2] if ultimo else None, self.quadro_3d.cursor_na_face)
+                self.coordenada.clear()
+                self.quadro_3d.marcar(face.vista.no_espaco(*p))
+                return
             p = e3.ponto_digitado(self.coordenada.text(), self.quadro_3d.ultimo_ponto, self.quadro_3d.cursor_no_espaco, self.quadro_3d.cota)
         except ValueError as erro:
             self.avisar(str(erro).capitalize() + ".")

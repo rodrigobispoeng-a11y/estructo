@@ -17,6 +17,8 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from estructo.aco.materiais import ELETRODOS as DOS_ELETRODOS
+from estructo.aco.materiais import NomesDosMeios
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.vistas_trabalho import Ponto3, escalar, vetorial
 
@@ -30,7 +32,7 @@ FILETE, TOTAL, PARCIAL = "Filete", "Penetração total", "Penetração parcial"
 TIPOS_DE_SOLDA = (FILETE, TOTAL, PARCIAL)
 CONTORNO, DOIS_LADOS, UM_LADO = "Todo o contorno", "Dois lados", "Um lado"
 LADOS = (CONTORNO, DOIS_LADOS, UM_LADO)
-ELETRODOS = ("E70XX", "E60XX", "E80XX")
+ELETRODOS = NomesDosMeios(DOS_ELETRODOS, ("E70XX", "E60XX", "E80XX"))
 SIMPLES = "Simples"                                  # a classe da peça; a outra é «Composta»
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
@@ -114,6 +116,7 @@ class ChapaMetalica:
     barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
     concreto: float = 0.0                            # AS.11g: mm de enchimento em cima do piso da bandeja, que fica deitada; não é aço nem peça de fábrica
+    esticador: str = ""                              # MET.39b: a peça comprada pronta que este contorno representa: o diâmetro do esticador (`esticadores.ESTICADORES`) ou a peça do cabo (`cabos.pecas`)
 
     @property
     def normal(self) -> Ponto3:
@@ -193,6 +196,9 @@ class ChapaMetalica:
         """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso. Na madeira, o peso dela sobre o do aço."""
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
+        if self.esticador:
+            from estructo.modelo import esticadores
+            return esticadores.cheio(self.esticador)
         return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
 
     @property
@@ -234,6 +240,9 @@ class ChapaMetalica:
         from estructo.unidades import formatar_numero
         if self.perfil:
             return f"{self.perfil}, {formatar_numero(self.espessura, 0)} mm"
+        if self.esticador:
+            from estructo.modelo.esticadores import texto
+            return texto(self.esticador)
         a, b = self.medidas
         if self.calandrada:
             return "Calandrada " + " × ".join(formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (1000 * self.desenvolvida, self.espessura, self.calandrada))
@@ -259,10 +268,13 @@ class ParafusosMetalicos:
     tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
     embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
     graute: float = 0.0                              # mm, entre a chapa e o concreto
+    atravessa: bool = False                          # MET.9x: aperta as duas paredes do tubo por onde passa, com o vazio no meio
     # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
     oblongos: list = field(default_factory=list)
     furo: float = 0.0                                # AS.7d: mm, o diâmetro do furo; 0 = o padrão do parafuso
     pecas: list[str] = field(default_factory=list)   # AS.7d: só estas; vazia = todas as que estão encostadas umas nas outras ali
+    # AS.7e: de onde os lugares vieram (`aplicacoes.distribuicao_de_furos`): o arranjo e as medidas dele, com os eixos `u` e `v` no espaço
+    distribuicao: dict = field(default_factory=dict)
     revisao: int = 0
 
     def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
@@ -287,6 +299,12 @@ class ParafusosMetalicos:
         """Nas cópias: as peças de que o grupo fala passam a ser as copiadas."""
         self.oblongos = [(mapa.get(i, i), *resto) for i, *resto in self.oblongos]
         self.pecas = [mapa.get(i, i) for i in self.pecas]
+
+    def girar_direcoes(self, vetor) -> None:
+        """`vetor`: direção → direção, giro ou espelho. Os lugares são de quem chama."""
+        self.direcao = vetor(self.direcao)
+        if self.distribuicao:
+            self.distribuicao = {k: vetor(x) if k in ("u", "v") else x for k, x in self.distribuicao.items()}
 
 
 @dataclass
@@ -383,6 +401,8 @@ def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
         dados["lugares"] = [tuple(p) if isinstance(p, list) else p for p in dados["lugares"]]
     if isinstance(dados.get("oblongos"), list):
         dados["oblongos"] = [tuple(p) if isinstance(p, list) else p for p in dados["oblongos"]]
+    if isinstance(dados.get("distribuicao"), dict):
+        dados["distribuicao"] = {k: tuple(x) if isinstance(x, list) else x for k, x in dados["distribuicao"].items()}
     return construir(ParafusosMetalicos, dados, "parafusos")
 
 
@@ -545,6 +565,8 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "furo", "diâmetro do furo inválido."
     if not all(isinstance(i, str) for i in p.pecas):
         yield "pecas", "peça inválida."
+    if not isinstance(p.distribuicao, dict):
+        yield "distribuicao", "distribuição inválida."
     largura = p.largura_do_furo if p.diametro in PARAFUSOS else 0.0
     if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
                for o in p.oblongos):
@@ -831,7 +853,8 @@ def transformar_em_planta(x, ponto) -> None:
         if escalar(frente, x.normal) < 0:
             virar(x)
     elif isinstance(x, ParafusosMetalicos):
-        x.lugares, x.direcao = [(*ponto(p[:2]), p[2]) for p in x.lugares], vetor(x.direcao)
+        x.lugares = [(*ponto(p[:2]), p[2]) for p in x.lugares]
+        x.girar_direcoes(vetor)
 
 
 def virar(c: ChapaMetalica) -> None:

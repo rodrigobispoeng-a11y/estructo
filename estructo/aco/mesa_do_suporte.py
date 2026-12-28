@@ -57,6 +57,13 @@ def _diretas(a: Apoio, largura: float, frente: float) -> list[float]:
     return [y for y in a.almas if _na_dobra(a, largura, frente, y) >= a.alma * a.fy * KN * (frente + ESPRAIA * a.espessura)]
 
 
+def separadas(a: Apoio, largura: float, frente: float, entre: float) -> bool:
+    """Se duas chapas iguais, com `entre` metros de centro a centro, dobram cada uma o seu pedaço da mesa: a alma de uma, espraiada, e as charneiras a
+    45° dela não chegam às da outra (D-4072)."""
+    longe = [abs(y) - largura / 2 for y in a.almas if y not in _diretas(a, largura, frente)]
+    return entre >= frente + max([ESPRAIA * a.espessura, *(2 * x for x in longe)]) - 1e-9
+
+
 def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float, ...] = (), comprimento: float = 0.0,
                  na_ponta: bool = False) -> tuple[float, float]:
     """Mrd (kN·m), no sentido da viga, e Nrd (kN). `largura`: da chapa sobre a face; `frente`: a espessura dela com os filetes; `nervuras`: a posição de cada
@@ -79,18 +86,20 @@ def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float,
     return m * metade / GAMA_A1, n * metade / GAMA_A1
 
 
-def no_plano(a: Apoio, largura: float, frente: float, atras: float = math.inf, adiante: float = math.inf) -> float:
+def no_plano(a: Apoio, largura: float, frente: float, atras: float = math.inf, adiante: float = math.inf,
+             vizinhas: tuple[float, float] = (math.inf, math.inf)) -> float:
     """Mrd (kN·m) do momento no plano da chapa, em torno do eixo da viga (D-3776). `largura` e `frente` como em `resistencias`; `atras` e `adiante`: da
-    chapa às pontas livres da viga."""
+    chapa às pontas livres da viga; `vizinhas`: da chapa ao meio do caminho até a de trás e a da frente. A alma de lá em diante já segura a outra; o tubo
+    não precisa disso (D-4074)."""
     fy = a.fy * KN
     diretas = _diretas(a, largura, frente)
     if len(a.almas) == 1:                                           # a mesa gira com a chapa, torce dos dois lados dela e dobra a alma que a segura
+        dela = [max(0.0, min(x, meio)) for x, meio in zip((atras, adiante), vizinhas, strict=True)]    # a viga que segura só esta chapa
         torcao, alma = 0.6 * fy * a.espessura ** 2 / 2 * (largura - a.espessura / 3), min(a.alma, a.espessura) ** 2 / 4 * fy
-        # de cada lado, a torção só vai até onde a alma que há até a ponta a descarrega
-        m = sum(min(torcao, alma * max(0.0, x)) for x in (atras, adiante))
-        if diretas:
-            m += alma * (frente + sum(min(ESPRAIA / 2 * a.espessura, max(0.0, x)) for x in (atras, adiante)))
-        return m / GAMA_A1
+        # de cada lado, a torção só vai até onde a alma que há até a ponta, ou até a metade da vizinha, a descarrega; a do lado da vizinha conta uma vez só
+        embaixo = ESPRAIA / 2 * a.espessura if diretas else 0.0
+        m = sum(min(min(torcao, alma * x) + alma * min(embaixo, x), alma * meio) for x, meio in zip(dela, vizinhas, strict=True))
+        return (m + (alma * frente if diretas else 0.0)) / GAMA_A1
     # um binário: uma parede comprimida e a outra tracionada
     na_parede = a.alma * fy * (frente + ESPRAIA * a.espessura)
     m = sum(na_parede * abs(y) if y in diretas else _na_dobra(a, largura, frente, y) * largura / 2 for y in a.almas)

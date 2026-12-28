@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from estructo.aco import cabo
 from estructo.aco import chapa_de_no as cn
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes as lg
@@ -20,6 +21,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import cabos
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO = "Chapa de nó"
@@ -30,11 +32,10 @@ DESPREZIVEL = 0.05                       # kN
 def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
     """([`PerfilVerificado` de cada chapa, na ordem do projeto], os nomes das barras com ponta sem verificação). `v`: o `Verificador`."""
     from estructo.aco import conjuntos_soldados as cs
-    from estructo.aco import fabricacao as fb
     das_pecas = {p.elemento.id: k for k, p in enumerate(v.pecas) if p.tipo in bm.PASSAM}
     if not das_pecas:
         return [], []
-    tipicos = fb.nos_da_fabricacao(edificio, projeto.criterios)
+    tipicos = v.tipicos
     nomes = {x.id: x.nome for x in (*edificio.pilares, *(q for p in edificio.pavimentos for q in p.vigas), *edificio.barras_metalicas)}
     saida, feitas, perfis = [], set(), _perfis(tipicos.edificio)
     pilares = _pilares_com_excentricidade(v, tipicos.excentricos, das_pecas, nomes)
@@ -161,8 +162,8 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
     alinhados = v.alinhados([pecas[b.ident] for b in no.barras])
     for j, (b, (nomes_c, esf)) in enumerate(zip(no.barras, alinhados), 1):
         k = pecas[b.ident]
-        n, minima = _forcas(esf)
         p, aco_da_barra, _fator = v._com(k, "")  # noqa: SLF001
+        n, minima = _forcas(esf, not pf.flexivel(p.perfil))
         ponta = ponta_na_conta(b, p.perfil, aco_da_barra, chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
         t, q = int(n.argmax()), int(n.argmin())
         for x in cn.da_barra(chapa, ponta, max(0.0, float(n[t])), max(0.0, -float(n[q]))):
@@ -173,7 +174,7 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
     f = np.stack(forcas, 1)
     if any(pecas[b.ident] in v._da_escada for b in no.barras):  # noqa: SLF001
         f, nomes_c = misturar(f, nomes_c)
-    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in cn.nos_apoios(chapa, f, pontos)]
+    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in filter(None, (*cn.nos_apoios(chapa, f, pontos), cn.no_recorte(chapa, f, pontos)))]
     usadas = [Verificacao(x.titulo + (f", {quem}" if quem and len(no.barras) > 1 else ""), x.sd, x.rd, x.unidade, x.aproveitamento, combo, "", None, x.item,
                           x.passos) for x, quem, combo in achados if x.sd > (DESPREZIVEL if x.unidade == "kN" else 1e-4)]
     usadas += [x for x in do_no if not isinstance(x, str)]
@@ -185,11 +186,12 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
                         tuple(x for x in do_no if isinstance(x, str)))
 
 
-def _forcas(esf) -> tuple:
-    """kN, a maior força ao longo da barra em cada combinação, com o sinal, e o passo da força mínima, quando ela governa. `esf`: os esforços dela."""
+def _forcas(esf, com_minima: bool = True) -> tuple:
+    """kN, a maior força ao longo da barra em cada combinação, com o sinal, e o passo da força mínima, quando ela governa. `esf`: os esforços dela.
+    `com_minima`: falso no tirante de barra redonda, que a 6.1.5.2 deixa fora dos 45 kN."""
     n = esf[..., 0]
     n = n[np.arange(len(n)), np.abs(n).argmax(1)]
-    fator = _ate_a_minima(n)
+    fator = _ate_a_minima(n) if com_minima else 1.0
     return fator * n, (Passo("Força do pórtico elevada a", cn.FORCA_MINIMA, "kN", "6.1.5.2"),) if fator > 1 else ()
 
 
@@ -293,6 +295,19 @@ def ponta_na_conta(b, perfil: str, aco, chapa, parafusos) -> cn.Ponta:
     from estructo.aco.fabricacao import PARAFUSOS
     d, furo = PARAFUSOS[parafusos.diametro][:2]
     passo = b.comprimento / (b.furos - 1) if b.furos > 1 else math.inf
+    if b.chapa:                                              # MET.39b
+        from estructo.aco.ligacao_contravento import ponta_usual
+        if do_cabo := pf.do_cabo(perfil):                          # MET.39c
+            q = cabos.TERMINAIS[do_cabo].olhal
+            olhal = cn.Olhal(q.nariz, q.t, q.ponta, b.pino, cabos.furo_do_pino(b.pino), chapa.aco, cabo.resistencia(perfil, aco).rd)
+            area = q.largura * q.t
+            return cn.Ponta(b.inicio, b.direcao, b.comprimento, 0.0, b.furos, redonda=olhal,
+                            parafusada=cn.Parafusada(q.t, q.largura / 2, b.borda, passo, d, furo, lg.classe(parafusos.classe), chapa.aco, area, area, q.t / 2))
+        q = ponta_usual(p.b)
+        area = q.largura * q.t
+        return cn.Ponta(b.inicio, b.direcao, b.comprimento, 0.0, b.furos,
+                        parafusada=cn.Parafusada(q.t, q.largura / 2, b.borda, passo, d, furo, lg.classe(parafusos.classe), chapa.aco, area, area, q.t / 2),
+                        redonda=cn.Redonda(q.largura, q.t, p.b + gl.FOLGA_DA_REDONDA, q.solda_comprimento, q.solda, chapa.aco, ba.tracao_rosqueada(secao(perfil), aco).rd))
     s = secao(perfil)
     # presa por uma aba da cantoneira ou pela alma do U; nas outras formas, a meia altura fica a favor da segurança
     ec = 1000 * (max(s.xg, s.yg) if p.forma == "L" else s.xg if p.forma in ("U", "Ue") else max(s.h, s.b) / 2000)

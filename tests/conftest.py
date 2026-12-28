@@ -18,6 +18,7 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+os.environ["ESTRUCTO_PADROES_LIGACAO"] = ""            # os padrões de ligação do usuário (MET.38c)
 os.environ["ESTRUCTO_BIBLIOTECA_LIGACOES"] = ""       # a biblioteca de ligações do escritório (AS.3)
 os.environ["ESTRUCTO_CATALOGOS_TQS"] = ""             # a cópia dos catálogos do TQS (CT.1), também particular
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
@@ -27,6 +28,7 @@ os.environ["ESTRUCTO_CONFERIR_NO_COMANDO"] = "1"
 os.environ["ESTRUCTO_PLANTA_PLACA"] = "0"
 os.environ["ESTRUCTO_PLANTA_DUAS_ETAPAS"] = "0"     # IU.F105: os testes conferem a planta logo depois do comando
 os.environ["ESTRUCTO_SELECAO_DEPOIS_DO_QUADRO"] = "0"  # IU.F115: os testes conferem o painel logo depois do clique
+os.environ["ESTRUCTO_LISTA_DEPOIS_DO_QUADRO"] = "0"     # MT.2g: os testes leem «Peças e conjuntos» logo depois de abrir
 os.environ["ESTRUCTO_MEMORIA_LANCES"] = ""        # G3: sem a memória dos lances em disco (cada teste calcula)
 os.environ["ESTRUCTO_MEMORIA_GLOBAL"] = ""        # PG.56: sem o pórtico e as vigas do último global em disco
 # M3 (12/12/2026): as vigas da planta refeitas por partes (`planta._vigas_da_planta_guardadas`) são conferidas, em toda

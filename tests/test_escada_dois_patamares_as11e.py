@@ -9,6 +9,7 @@ import pytest
 
 from estructo.aco import conferencia_modelo
 from estructo.aco import verificacao_edificio
+from estructo.aco.concentrada_no_patamar import NoQuadro
 from estructo.aco.conjuntos_soldados import sem_contato
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import pilares_do_modelo as pdm
@@ -156,6 +157,25 @@ def test_segundo_patamar_por_cima_do_pe():
         resolve(primeiro=9, segundo=8)
 
 
+def test_terceiro_lance_que_cruza_baixo_sobre_o_primeiro():
+    """25 espelhos de 18 cm, pisos de 28 cm, longarina de 304,8 mm de altura. Primeira virada em L e segunda em U para o mesmo lado, com 11, 4 e 10 espelhos: o terceiro lance sai
+    da cota 15 × 0,18 = 2,70 m e volta sobre o primeiro. O pior ponto é onde ele entra na faixa do primeiro, em cima do décimo degrau, na cota 1,80 m. Ali, a 0,50 m do eixo do
+    primeiro e a 1,414 − 0,50 = 0,914 m do começo do terceiro, o eixo da longarina está 0,0573 + 0,914 × 18/28 = 0,6449 m acima da partida e a face de baixo,
+    0,1524 × √(1 + (18/28)²) = 0,1812 m abaixo do eixo: sobram 2,70 + 0,6449 − 0,1812 − 1,80 = 1,364 m.
+    Com 8, 9 e 8 espelhos, as mesmas viradas passam a mais de 2,10 m, e nada sai. Na U com L, o segundo lance curto também leva o terceiro por cima do primeiro."""
+    def resolve(**v):
+        v = cj.conferir(cj.ESCADA_LU, _parametros(**v))
+        return eg.resolver(cj.ConjuntoMetalico("EL0", cj.ESCADA_LU, [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)], (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), [], {}), v).avisos
+    baixo, = resolve(forma=cj.EM_L, primeiro=11, segundo=4)
+    assert baixo.startswith("sobram 1,36 m entre o terceiro lance e o primeiro lance")
+    baixo, = resolve(forma2=cj.EM_L, primeiro=11, segundo=5)
+    assert "entre o terceiro lance e o primeiro lance" in baixo
+    for forma, forma2 in ((cj.EM_L, cj.EM_U), (cj.EM_L, cj.EM_L), (cj.EM_U, cj.EM_L), (cj.EM_U, cj.EM_U)):
+        assert not resolve(forma=forma, forma2=forma2) and not resolve(forma=forma, forma2=forma2, giro2=DIREITA)
+    # para o outro lado o terceiro lance se afasta do primeiro, por mais curto que seja o do meio
+    assert not resolve(forma=cj.EM_L, giro2=DIREITA, primeiro=11, segundo=4)
+
+
 def test_volta_do_arquivo_e_aplica_de_novo(tmp_path):
     from estructo.modelo import arquivo_provisorio as arq
     p, e = _mezanino(altura=4.5)
@@ -227,8 +247,10 @@ def test_as_forcas_do_portico_na_ligacao_do_patamar():
     _dos_lados(e, folga=0.10, lados=(-1, 1))
     c = _dois(e)
     v, r = verificacao_edificio.Verificador(p, e, pdm.portico_resolvido(p, e)), _verificar(p, e)
+    com = NoQuadro(v, [i for k, i in c.barras.items() if k in eg.VIGAS or k[0] == "T"], [])
     for nome, k, fim in (("CE1", "V1", False), ("CE2", "V1", True), ("CE3", "V2", True), ("CE4", "V2", False)):
-        _nomes, f = v.na_ponta(c.barras[k], fim)
+        so_distribuida, (_nomes, f) = v.na_ponta(c.barras[k], fim)[1], com.na_ponta(c.barras[k], fim)
+        assert np.linalg.norm(f[:, :3], axis=1).max() > np.linalg.norm(so_distribuida[:, :3], axis=1).max()          # os 2,5 kN junto da ponta (D-4448)
         solda = next(y for x in r.perfis if x.nome == f"EL1-{nome}" for y in x.verificacoes if y.nome == "Solda da chapa do apoio no edifício")
         # F e M = V·5 mm num filete dos dois lados da alma: a maior das combinações
         q = max(math.hypot(a, b, z) for a, b, z in f[:, :3])

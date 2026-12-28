@@ -349,10 +349,12 @@ def test_cantoneiras_soldadas_em_viga_com_viga(no_apoio, na_viga_cype, folga):
 
 
 # --- lidos em 28/12/2026 (D-4370, D-4373): chapa de topo de 10 mm na alma de uma IPE 400 contínua, S275, M16 8.8, a força na face da alma -------------------
-def _chapa_na_viga(viga, vz, perna, filas, y, **mais):
+def _chapa_na_viga(viga, vz, perna, filas, y, segue=None, **mais):
     p = lt.sugerir(lt.TOPO, viga, lt.Barra("A1", IPE400, S275), apoio=lt.VIGA, desnivel=mais.pop("desnivel", 0.0))
     g = lt.montar(replace(p, aco_chapa=S275, t_chapa=10, solda_mesa=perna / 2 ** 0.5, solda_alma=perna / 2 ** 0.5, fw=427.62,
                           furos=lt.Furacao(16, "8.8", 2, [(k * y, z) for z in filas for k in (-1, 1)]), casos={"LC1": (0, 0, vz, 0, 0, 0)}, **mais))
+    if segue is not None:
+        g.extremos = [replace(x, segue=segue) for x in g.extremos]
     g.e = 210000.0
     return lm.calcular(g, rigidez=False)
 
@@ -375,8 +377,11 @@ def test_viga_em_tubo_com_chapa_de_topo():
 
 
 def test_viga_u_com_chapa_de_topo():
-    """UPN 200, 100 mm abaixo do topo do apoio, 50 kN no centro de gravidade. A torção puxa mais o parafuso aqui, e o quanto depende do trecho de viga modelado (D-4374)."""
-    r = _chapa_na_viga(lt.Barra("V1", se.secao_u(0.2, 0.075, 0.0085, 0.0115), S275), -50, 6, (-55, 55), 30, desnivel=100.0, sobra_sup=15, sobra_inf=15, sobra_lat=0)
-    assert _aproveitamentos(r, "Cisalhamento no parafuso") == pytest.approx([21.98, 29.79, 23.27, 30.91], rel=0.10)
-    assert max(_aproveitamentos(r, "Tração no parafuso")) > 19.12                          # mais severo que a referência
-    assert max(_soldas(r, "")) > 28.46
+    """UPN 200, 100 mm abaixo do topo do apoio, 50 kN no centro de gravidade. A referência, pelo que se deduz dela, modela só um trecho da viga: o corte compara-se com o trecho solto daqui.
+    No cálculo de verdade a viga continua além do corte, e a torção puxa mais o parafuso e a solda que na referência (D-4374)."""
+    viga, medidas = lt.Barra("V1", se.secao_u(0.2, 0.075, 0.0085, 0.0115), S275), dict(desnivel=100.0, sobra_sup=15, sobra_inf=15, sobra_lat=0)
+    solto = _chapa_na_viga(viga, -50, 6, (-55, 55), 30, segue=False, **medidas)
+    assert _aproveitamentos(solto, "Cisalhamento no parafuso") == pytest.approx([21.98, 29.79, 23.27, 30.91], rel=0.10)
+    r = _chapa_na_viga(viga, -50, 6, (-55, 55), 30, **medidas)
+    assert max(_aproveitamentos(r, "Tração no parafuso")) > max(_aproveitamentos(solto, "Tração no parafuso")) > 19.12
+    assert max(_soldas(r, "")) > max(_soldas(solto, "")) > 28.46

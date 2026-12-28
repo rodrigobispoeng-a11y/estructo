@@ -68,6 +68,8 @@ class BarrasDaBorda:
     traspasse: float
     curta: bool = False              # no canto reentrante, sem o comprimento para passar a força à fila vizinha
     largura: float = 0.0             # PRE.23n: m, da cinta; 0 = na capa
+    por_dentro: bool = False         # PRE.23v: depois de um canto reentrante, na cinta da viga de dentro, entre dois painéis
+    antes: float = 0.0               # e m, da linha da borda ao começo dela
 
     @property
     def adotada(self) -> float:
@@ -125,6 +127,7 @@ class LigacaoDoPilar:
     bainha: float = 0.0              # m, o diâmetro interno
     bainhas: tuple = ()              # `BainhaDaCapa`, uma por barra e repetição
     cruza: bool = False              # com a bainha de uma viga, na outra direção e na mesma altura
+    desce: float = 0.0               # PRE.23v: m, abaixo do meio da cinta, com a ligação da outra direção em cima
     esperas: tuple = ()              # PRE.23o: `EsperaDoTopo`, no pilar que termina no piso; `a`, `b`, `posicoes` e as bainhas ficam vazios
     motivo: str = ""                 # por que não se detalha
 
@@ -481,8 +484,8 @@ def as_da_ligacao(n: float, v: float, faces: int) -> float:
     return (abs(n) + abs(v) / (faces * MU_PILAR)) / FYD * 10.0
 
 
-def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, corre: BarrasDaBorda | None = None, na: str = "capa") -> LigacaoDoPilar:
-    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam."""
+def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, corre: BarrasDaBorda | None = None, na: str = "capa", desce: float = 0.0) -> LigacaoDoPilar:
+    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam. `desce`: m, do meio da altura para baixo."""
     from estructo.geometria.solidos import PilarDeAco
     from estructo.modelo import pecas_pre_moldadas as pc
     from estructo.modelo import topo_na_capa
@@ -493,7 +496,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
     if getattr(pilar, "inclinado", False) or any(isinstance(p, PilarDeAco) for p in prismas):
         return replace(vazia, motivo="pilar inclinado ou de aço")
     raio = pc.diametro_do_furo(BITOLAS_LIGACAO[0] / 1000.0, pc._criterio("pre_moldados_furo_pino", edificio, projeto.criterios)) / 2.0  # noqa: SLF001
-    cotas = [(i.cota - capa / 2.0, i.cota) for i in edificio.instancias_de(pav.id)]
+    cotas = [(i.cota - capa / 2.0 - desce, i.cota) for i in edificio.instancias_de(pav.id)]
     topo = max(p.z1 for p in prismas)
     no_topo = any(topo - z < raio + CONCRETO_NA_BAINHA - 1e-3 for z, _n in cotas)
     if no_topo:
@@ -514,7 +517,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
     faces = [(min(p[k] for p in local), max(p[k] for p in local)) for k in (0, 1)]
     if Polygon(local).area < 0.98 * (faces[0][1] - faces[0][0]) * (faces[1][1] - faces[1][0]):
         return replace(vazia, motivo="a seção do pilar não é retangular")
-    casos = [(fx * c + fy * s, -fx * s + fy * c) for d in lista for k, f in d.por_pilar if k == pilar.id for fx, fy in f]
+    casos = [(fx * c + fy * s, -fx * s + fy * c) for d in lista for k, f in d.por_pilar if k == pilar.id for fx, fy in f] or [(0.0, 0.0)]
     if no_topo:
         return _no_topo(vazia, pilar, piso, capa, cotas[0][1] - topo, faces, canto, casos, float(edificio.pre_moldado.pilar.fck))
     fck_no_pilar = min(FCK_GRAUTE, float(edificio.pre_moldado.pilar.fck))
@@ -535,6 +538,9 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
         for phi in BITOLAS_LIGACAO:
             lb = traspasse(piso.fck, max(phi, corre.phi)) if corre else _para_cima(anc.lb(piso.fck, phi) / 1000.0)
             furo = pc.diametro_do_furo(phi / 1000.0, 2.0 * raio)
+            if desce and capa / 2.0 - desce - furo / 2.0 < CONCRETO_NA_BAINHA - 1e-6:
+                porque.append((1, "a altura da cinta não dá para as bainhas das duas direções, uma embaixo da outra: preveja a capa ou painéis mais altos"))
+                break
             r = COBRIMENTO + phi / 2000.0
 
             def na_laje(lados_, p, lb=lb, r=r, de=de, ate=ate, ponto=ponto):
@@ -559,7 +565,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
                     porque.append((1, f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"))
                     continue
                 if corre:
-                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]))
+                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]) + desce)
                     if not all(na_laje(faces_com_laje, p, lb) for p in posicoes):
                         porque.append((2, "o traspasse com as barras da borda não cabe na cinta"))
                         continue
@@ -569,7 +575,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
                                 for z, nivel in cotas for p in posicoes)
                 meio = (posicoes[0] + posicoes[-1]) / 2.0
                 x = replace(vazia, n_kn=n_kn, v_kn=v_kn, necessaria=nec, phi=phi, n=n, eixo=eixo, posicoes=tuple(round(p - canto[1 - k], 4) for p in posicoes),
-                            a=ponto(pontas[0], meio), b=ponto(pontas[1], meio), ancoragem=lb, passa=len(faces_com_laje) == 2, bainha=furo, bainhas=bainhas, cruza=cruza)
+                            a=ponto(pontas[0], meio), b=ponto(pontas[1], meio), ancoragem=lb, passa=len(faces_com_laje) == 2, bainha=furo, bainhas=bainhas, cruza=cruza, desce=desce)
                 opcoes.append(((cruza, n * _area(phi) * x.comprimento), len(opcoes), x))
                 break
     return min(opcoes)[2] if opcoes else replace(vazia, motivo=min(porque)[1])

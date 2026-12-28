@@ -17,12 +17,11 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
-            cj.VAZAR: "macro_abertura_piso",
+            cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.VAZAR: "macro_abertura_piso", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
             cj.ESCADA: "macro_escada", cj.ESCADA_LU: "macro_escada_lu", cj.ESCADA_CENTRAL: "macro_escada_central", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
             cj.HELICOIDAL: "macro_escada_helicoidal", cj.PISO: "macro_piso"}
-CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura", cj.ABRIR: "Vão na cobertura",
-          cj.ESCADA_LU: "Escada L ou U", cj.ESCADA_CENTRAL: "Longarina central", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck", cj.VAZAR: "Vão no piso"}
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura", cj.ABRIR: "Vão na cobertura", cj.VAZAR: "Vão no piso",
+          cj.ESCADA_LU: "Escada L ou U", cj.ESCADA_CENTRAL: "Longarina central", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -164,8 +163,7 @@ class PainelMacro(QFrame):
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        # sem a macro a parede, as terças e a laje se fechariam
-        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR, cj.VAZAR, *SEM_SOLTAR) and not chapas)
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR, cj.VAZAR, *SEM_SOLTAR) and not chapas)        # sem a macro a parede, as terças e a laje se fechariam
         self.botao_apagar.setVisible(conjunto is not None)
         self.botao_padrao.setVisible(tipo in _COM_MODELO)
         do_piso = conjunto is not None and tipo == cj.PISO

@@ -132,15 +132,16 @@ def esforcos(x: np.ndarray, esf: np.ndarray, w: np.ndarray | None = None) -> bc.
     return bc.Esforcos(x, -esf[:, 4], -esf[:, 2], zero if w is None else w, esf[:, 5], -esf[:, 1], zero, 0.0)
 
 
+def _tirada(c: Continua, t: tc._Terca, x: np.ndarray, q: float, vaos: tuple[int, ...]) -> np.ndarray:
+    """(m, v, w) nos dois eixos, por tirar `q` dos `vaos`."""
+    nas_mesas = replace(t.linha, inercias=tuple(p.iy / _interno(t).iy for p in t.perfis))
+    base = tc._base_dos_vaos(t.linha, nas_mesas, c.travados, vaos)
+    return np.array([-q * eixo[2] * np.interp(x, base.x, v) for eixo, g in ((c.altura, base.qy), (c.largura, base.qx)) for v in (g.m, g.v, g.w)])
+
+
 def _interno(t: tc._Terca) -> SecaoAco:
     """A seção de inércia relativa 1."""
     return t.perfis[t.linha.inercias.index(1.0)]
-
-
-def _tirada(c: Continua, linha: tc.Linha, nas_mesas: tc.Linha, x: np.ndarray, q: float, vaos: tuple[int, ...]) -> np.ndarray:
-    """(m, v, w) nos dois eixos, por tirar `q` dos `vaos`."""
-    base = tc._base_dos_vaos(linha, nas_mesas, c.travados, vaos)
-    return np.array([-q * eixo[2] * np.interp(x, base.x, v) for eixo, g in ((c.altura, base.qy), (c.largura, base.qx)) for v in (g.m, g.v, g.w)])
 
 
 def acrescimos(c: Continua, t: tc._Terca, x: np.ndarray, todos: bool = False) -> dict[str, bc.Esforcos]:
@@ -149,8 +150,8 @@ def acrescimos(c: Continua, t: tc._Terca, x: np.ndarray, todos: bool = False) ->
     trechos = c.dos_trechos()
     if not c.variavel and not trechos:
         return {}
-    linha, s = t.linha, _interno(t)
-    vaos, nas_mesas = linha.vaos, replace(linha, inercias=tuple(p.iy / s.iy for p in t.perfis))
+    linha = t.linha
+    vaos = linha.vaos
     simetrica = not todos and not trechos and all(abs(a - b) < 1e-6 for a, b in zip((*vaos, *linha.inercias), (*reversed(vaos), *reversed(linha.inercias)), strict=True)) and len(linha.balancos) != 1 and all(
         abs(a[0] - b[1]) + abs(a[1] - b[0]) < 1e-6 for a, b in zip(linha.transpasses, reversed(linha.transpasses), strict=True))
     dentro = x.copy()
@@ -159,9 +160,9 @@ def acrescimos(c: Continua, t: tc._Terca, x: np.ndarray, todos: bool = False) ->
     saida = {}
     for nome, vaos_com_q in tc.alternancias(len(vaos), simetrica).items():
         sem = tuple(i for i in range(len(vaos)) if i not in vaos_com_q)
-        soma = _tirada(c, linha, nas_mesas, dentro, c.variavel, sem)
+        soma = _tirada(c, t, dentro, c.variavel, sem)
         for i in trechos.keys() & set(sem):
-            soma = soma + _tirada(c, linha, nas_mesas, dentro, trechos[i], (i,))
+            soma = soma + _tirada(c, t, dentro, trechos[i], (i,))
         saida[nome] = bc.Esforcos(x, *soma, 0.0)
     return saida
 

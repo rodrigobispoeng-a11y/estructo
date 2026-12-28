@@ -188,3 +188,27 @@ def test_solda_com_a_escada_numa_das_barras_so():
     um, o = np.ones((1, 3)), np.zeros(3)
     nomes, ((F, _M, _o), (G, _N, _q)) = sm.Verificador.alinhar([(["ELU1", "ELU1" + SOMA], np.vstack([um, 5 * um]), np.zeros((2, 3)), o), (["ELU1"], 2 * um, 0 * um, o)])
     assert nomes == ["ELU1", "ELU1" + SOMA] and F[:, 0].tolist() == [1.0, 5.0] and G[:, 0].tolist() == [2.0, 2.0]
+
+
+def test_solda_com_a_forca_na_borda_do_vao_numa_das_barras_so():
+    """A barra que recebe a força na borda separa os dois sentidos dela; a outra entra em cada um com a combinação que tem, com a carga concentrada ou sem ela."""
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    um, o = np.ones((1, 3)), np.zeros(3)
+    posicao = " com carga concentrada em V6 a 2,50 m"
+    com_borda = [f"ELU1{x}, borda do vão {y}" for y in ("tracionando", "comprimindo") for x in ("", posicao)]
+    nomes, ((F, _M, _o), (G, _N, _q)) = sm.Verificador.alinhar([(com_borda, np.arange(4.0)[:, None] * um, np.zeros((4, 3)), o), (["ELU1", "ELU1" + posicao], np.vstack([7 * um, 9 * um]), np.zeros((2, 3)), o)])
+    pares = dict(zip(nomes, zip(F[:, 0], G[:, 0])))
+    assert pares == {com_borda[0]: (0.0, 7.0), com_borda[1]: (1.0, 9.0), com_borda[2]: (2.0, 7.0), com_borda[3]: (3.0, 9.0)}
+
+
+def test_ligacoes_com_a_quebra_e_a_carga_nas_posicoes_do_no(com_pilar_no_meio):
+    """Nas posições das outras peças do nó, os esforços para as ligações, com a torção da conta da peça, são os mesmos que ela dá nas dela, e as contas guardadas não mudam."""
+    _p, _e, x = com_pilar_no_meio
+    v = x.v
+    todos = tuple(dict.fromkeys(c for k in range(len(v.pecas)) for c in v._moveis.get(k, ((),))[0]))  # noqa: SLF001
+    for k in range(len(v.pecas)):
+        antes, nomes = v.esforcos_nas_ligacoes(k)
+        esf, inteiros = v.nas_ligacoes_em(k, todos)
+        assert len(esf) == len(inteiros) == len(set(inteiros)) and set(nomes) <= set(inteiros)
+        assert esf[[inteiros.index(n) for n in nomes]] == pytest.approx(antes, abs=1e-6)
+        assert v.esforcos_nas_ligacoes(k)[0] == pytest.approx(antes, abs=1e-9)

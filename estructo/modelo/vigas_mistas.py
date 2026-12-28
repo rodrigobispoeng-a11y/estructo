@@ -209,9 +209,9 @@ def _ao_longo(edificio, c, v: dict, n: int, face, todas, avisos: list) -> list[T
         t = min(max(a.s, 0.0), lt)
         outras = [min(max(b.s, 0.0), lt) - t for b in face.paralelas if abs(b.s - a.s) > fc.NA_LINHA and juntas(a, b)]
         antes, depois = max((x for x in outras if x < 0), default=None), min((x for x in outras if x > 0), default=None)
-        lados = t if antes is None else -antes / 2, lt - t if depois is None else depois / 2
-        com_vaos = _ate_os_vaos([(x.s0, x.s1, x.t0, x.t1) for x in face.domos], t, *sorted((a.t0, a.t1)), lados)
-        no_vao = tuple(x < y - 1e-9 for x, y in zip(com_vaos, lados))
+        inteiros = t if antes is None else -antes / 2, lt - t if depois is None else depois / 2
+        lados = _ate_os_vaos(face, a, a.t0, a.t1, inteiros, True)
+        no_vao = tuple(x < y - 1e-9 for x, y in zip(lados, inteiros))
         peca = a.peca(edificio)[0]
         com = bool(v["viga_mista"] and quantos)
         if com and not peca.perfil:
@@ -223,9 +223,9 @@ def _ao_longo(edificio, c, v: dict, n: int, face, todas, avisos: list) -> list[T
             avisos.append((c.id, f"{c.nome}: {'o pino não cabe' if quantos == 1 else f'{quantos} pinos lado a lado não cabem'} na mesa de {a.nome} dentro da onda baixa "
                                  "da chapa, e a viga fica sem pinos; mude o canto da área ou a quantidade"))
         x0, x1 = a.no_eixo(a.t0, a.t1)
-        saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, com_vaos, 0.0, 0.0, 0.0, v["laje"], produto.nome, v["fck"], d, v["conector_h"],
-                            max(quantos, 1), v["conector_ao_longo"], _espalhadas(x0, x1, v["conector_ao_longo"]) if desvios else (), (antes is None, depois is None), no_vao,
-                            com, True, desvios, tuple(chapas), bool(v["vigas_escoradas"])))
+        saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, 0.0, 0.0, 0.0, v["laje"], produto.nome, v["fck"], d, v["conector_h"],
+                            max(quantos, 1), v["conector_ao_longo"], _espalhadas(x0, x1, v["conector_ao_longo"]) if desvios else (), (antes is None, depois is None),
+                            no_vao, com, True, desvios, tuple(chapas), bool(v["vigas_escoradas"])))
     return saida
 
 
@@ -257,7 +257,7 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
                     # a borda da nervura do apoio: a ponta da peça, não o corte da faixa
                     em_t = [t for t in _nervuras(produto, v["conector_passo"], a.t0, a.t1) if de <= t < ate] if de_aco else []
                     inteiros = s[i] - pontas[i], pontas[i + 1] - s[i]
-                    lados = _ate_os_vaos([(x.t0, x.t1, x.s0, x.s1) for x in face.domos], a.s, de, ate, inteiros)
+                    lados = _ate_os_vaos(face, a, de, ate, inteiros)
                     no_vao = [x < y - 1e-9 for x, y in zip(lados, inteiros)]
                     saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
@@ -288,16 +288,16 @@ def _sem_os_dois_sentidos(todos: list[Trecho]) -> list[Trecho]:
     return [replace(t, linhas=(), desvios=(), chapas=(), mista=False) if t.ao_longo and cruzada(t) else t for t in todos]
 
 
-def _ate_os_vaos(vaos, eixo: float, de: float, ate: float, lados) -> tuple[float, float]:
-    """AS.9s: a laje que conta de cada lado da viga não passa do vão que há naquele trecho dela, com ou sem requadro. `vaos`: (de, até) ao longo da viga e
-    (de, até) de través."""
+def _ate_os_vaos(face, a, de: float, ate: float, lados, ao_longo: bool = False) -> tuple[float, float]:
+    """AS.9s: a laje que conta de cada lado da viga não passa do vão que há naquele trecho dela, com ou sem requadro. `ao_longo`: a viga corre no sentido das nervuras."""
     antes, depois = lados
-    for v0, v1, w0, w1 in vaos:
-        if min(v1, ate) - max(v0, de) > 1e-6:
-            if w1 <= eixo + fc.NA_LINHA:
-                antes = min(antes, max(0.0, eixo - w1))
+    for x in face.domos:
+        (p0, p1), (r0, r1) = ((x.s0, x.s1), (x.t0, x.t1)) if ao_longo else ((x.t0, x.t1), (x.s0, x.s1))          # no sentido da viga e de través a ela
+        if min(p1, ate) - max(p0, de) > 1e-6:
+            if r1 <= a.s + fc.NA_LINHA:
+                antes = min(antes, max(0.0, a.s - r1))
             else:
-                depois = min(depois, max(0.0, w0 - eixo))
+                depois = min(depois, max(0.0, r0 - a.s))
     return antes, depois
 
 

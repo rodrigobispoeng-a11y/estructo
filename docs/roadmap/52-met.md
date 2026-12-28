@@ -181,6 +181,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9r Telha como trava ao giro da terça do beiral, por critério do edifício (D-3903)
 - [x] AS.9d Abertura na cobertura (corte das terças, travessas, barrotes, gola, vento) e telha translúcida em faixas (D-3904 e D-3905)
 - [x] AS.9s Abertura no steel deck e nos painéis de piso: chapas, carga, laje mista, viga mista e prancha (D-3906 a D-3909). Pronto com ok visual
+- [x] AS.9u2 [validação] Ligação do contorno dos vãos da cobertura (cantoneira parafusada nas almas) no relatório «Perfis de aço», e o estado da ligação do requadro nas folhas do piso (D-4040). Pronto com ok visual
+- [x] AS.9u3 Torção que a ligação do contorno do vão causa na terça e no barrote de apoio: segurada pela própria cantoneira ou, se ela não aguenta, verificada no apoio (D-4041)
+- [x] AS.9u4 [validação] A cantoneira do contorno do vão no 3D («Importar ligações» e macro «Cantoneira nas almas»), nos detalhes, na chapa desenvolvida e na lista de material (D-4042). Pronto com ok visual
+- [x] AS.9u5 [validação] Parede e guarda-corpo na borda dos vãos do piso e da cobertura, por lado, na macro da abertura: a carga chega ao requadro, às terças, às vigas e às ligações (D-4043). Ok visual do Rodrigo em 26/12
+- [x] AS.9u6 [validação] Força horizontal no guarda-corpo e vento na parede acima da cobertura: flexão de lado e torção da peça da borda, das vizinhas e da cantoneira (D-4044). Ok visual do Rodrigo em 26/12
+- [x] AS.9u7 [validação] Flecha de lado e movimento no alto da borda dos vãos, com a força horizontal em serviço (D-4045). Ok do Rodrigo em 26/12, com o limite vão/250
+- [x] AS.9u8 Viga de aço com quebra em planta: torção da borda dos vãos e das cargas dela, junto com a flexão, e flecha de lado (D-4046)
+- [x] AS.9u9 Ligação das pontas da viga verificada com a torção da borda dos vãos e da quebra em planta, nas «Ligações do projeto» (D-4047). Vale também na viga em viga, do requadro do piso
 - [x] AS.9t Fixadores da telha pela sucção do vento: arrancamento, rasgamento e tração do parafuso, com quantos bastam por telha (D-4050)
 - [x] AS.9v Telha à flexão entre as terças e as longarinas: momento, esmagamento no apoio, flecha e pessoa, com a espessura ou o vão que atendem (D-4130)
 - [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do

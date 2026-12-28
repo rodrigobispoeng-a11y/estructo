@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass
 
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras, _escalar, _soma
 
@@ -44,6 +45,7 @@ class VaoDaCobertura:
     dentro: tuple[int, ...]                   # as terças cortadas, na ordem da macro delas
     rampa: float                              # dz/ds, nunca negativa
     v: dict                                   # os parâmetros da abertura
+    lados: tuple[tuple[str, str], ...] = ()   # AS.9u5: (a chave do lado na macro, "t0", "t1", "s0" ou "s1")
 
     @property
     def inclinado(self) -> float:
@@ -144,7 +146,7 @@ def _vaos(c, tercas, da_macro: dict, g, filas, d) -> list[VaoDaCobertura]:
         saida.append(VaoDaCobertura(nome, c.id, tercas.id, o, n, d, t0, t1, s0, s1, t0 if a0 is None else a0, t1 if a1 is None else a1, (a0 is not None, a1 is not None),
                                     {**filas[abaixo], "s": ss[abaixo], "k": abaixo, "vizinha": ss[entre[1]]}, {**filas[acima], "s": ss[acima], "k": acima, "vizinha": ss[entre[-2]]},
                                     (abs(ss[abaixo] - s0) <= junto, abs(ss[acima] - s1) <= junto),
-                                    tuple(i for i in entre if s0 + junto < ss[i] < s1 - junto), rampa, v))
+                                    tuple(i for i in entre if s0 + junto < ss[i] < s1 - junto), rampa, v, tuple(bv.onde_cai(c.pontos, n, d).items())))
     return saida
 
 
@@ -177,7 +179,7 @@ def sem_lugar(edificio) -> list[str]:
     """As aberturas que já não cabem onde foram lançadas, porque mudou a estrutura em volta."""
     falhas: dict[str, str] = {}
     achados = {x.id for x in do_edificio(edificio, falhas)}
-    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura."
+    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura." + bv.fora_da_conta(c.parametros, [c.nome])
             for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR and c.id not in achados]
 
 
@@ -192,14 +194,23 @@ def cortar(vaos, k: int, p: float, q: float) -> list[tuple[float, float, bool, b
     return pedacos
 
 
-def cargas_nas_tercas(edificio) -> list:
+def cargas_nas_tercas(edificio, falhas: list | None = None) -> list:
     """O que a mais chega à terça que faz o papel da travessa, só ao longo do vão. Ela leva até o meio dele, e da macro já recebe até o meio do caminho da terça vizinha, que ali
-    está cortada. No vão baixo, que não passa dessa metade, a telha que falta desconta da permanente e a variável fica como estava. São `cargas_steel_deck.CargaDeApoio`: seguem para a análise com as dos pisos e não ficam gravadas na barra."""
+    está cortada. No vão baixo, que não passa dessa metade, a telha que falta desconta da permanente e a variável fica como estava. São `cargas_steel_deck.CargaDeApoio`: seguem para a análise com as dos pisos e não ficam gravadas na barra.
+    Com elas, a parede e o guarda-corpo das bordas, em qualquer peça em volta (AS.9u5); em `falhas`, (id da macro, a borda sem peça embaixo)."""
     from estructo.modelo.cargas_steel_deck import CargaDeApoio
     from estructo.modelo.fechamentos import Apoio
     saida, por_id = [], {b.id: b for b in edificio.barras_metalicas}
     macros = {c.id: c for c in edificio.conjuntos_metalicos}
-    for x in do_edificio(edificio):
+    vaos = do_edificio(edificio)
+    if falhas is not None:
+        falhas += [(c.id, f"{c.nome} não vale mais.{bv.fora_da_conta(c.parametros, [c.nome])}") for c in edificio.conjuntos_metalicos
+                   if c.tipo == cj.ABRIR and bv.tem(c.parametros) and all(x.id != c.id for x in vaos)]
+    for x in vaos:
+        das_bordas, sem_peca = bv.na_cobertura(edificio, x)
+        saida += das_bordas
+        if falhas is not None:
+            falhas += [(x.id, texto) for texto in sem_peca]
         v = {**cj.padroes(cj.TERCAS), **macros[x.tercas].parametros}
         meio = (x.s0 + x.s1) / 2
         for terca, na_borda, borda in ((x.abaixo, x.nas_bordas[0], x.s0), (x.acima, x.nas_bordas[1], x.s1)):
@@ -246,6 +257,8 @@ def abertura(c, v: dict, barras, macros, pilares=()) -> _Barras:
         vaos = das_tercas([c], macro, barras, pilares)
         da_terca = cj.conferir(cj.TERCAS, macro.parametros)
         for r, x in enumerate(vaos, 1):
+            if bv.tem(x.v):
+                bv.da_cobertura(x)                           # recusa a parede sem altura
             achou, prefixo = True, f"{r}|" if v["quantidade"] > 1 else ""
             normal = cj._normal_da_agua((x.ponto(0.0, 0.0), x.ponto(0.0, 1.0)), x.n)  # noqa: SLF001
             iguais = v["pecas"] == cj.IGUAIS
@@ -269,6 +282,16 @@ def abertura(c, v: dict, barras, macros, pilares=()) -> _Barras:
     return saida
 
 
+def cantos(x: VaoDaCobertura) -> list[cj.Ponto3]:
+    """Os quatro, na ordem em que foram marcados."""
+    onde = dict(x.lados)
+    fixo = {q[0]: getattr(x, q) for q in (onde["borda_baixo"], onde["borda_esquerda"])}
+    outro = {q[0]: getattr(x, q) for q in (onde["borda_cima"], onde["borda_direita"])}
+    baixo, esquerda = onde["borda_baixo"][0], onde["borda_esquerda"][0]
+    return [x.ponto(q["t"], q["s"]) for q in ({baixo: fixo[baixo], esquerda: fixo[esquerda]}, {baixo: fixo[baixo], esquerda: outro[esquerda]},
+                                              {baixo: outro[baixo], esquerda: outro[esquerda]}, {baixo: outro[baixo], esquerda: fixo[esquerda]})]
+
+
 def avisos(edificio, vaos=None) -> list[str]:
     """A abertura que não vale mais e o que cruza o vão e não é cortado por ele: o contraventamento da cobertura."""
     saida = sem_lugar(edificio)
@@ -277,4 +300,4 @@ def avisos(edificio, vaos=None) -> list[str]:
                  and all(abs(x.local(p)[2]) <= 0.30 for p in (b.inicio, b.fim)) and x.passa(b.inicio, b.fim)]
         if nomes:
             saida.append(f"{x.nome}: {', '.join(nomes[:8])} {'passam' if len(nomes) > 1 else 'passa'} pelo vão da cobertura. Mude a abertura ou o contraventamento.")
-    return saida
+    return saida + bv.em_dobro(edificio, [c for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR])

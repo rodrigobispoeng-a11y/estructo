@@ -1565,7 +1565,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         f.em(0.0, 0.0)
     depois = len(f.objetos)
     curvada = f" (desenvolvida, raio externo {_mm(curva)})" if curva else " (desenvolvida)" if dobra or getattr(c, "dobras", ()) else ""
-    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}{curvada}"
+    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {c.espessura_escrita}{curvada}"
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
     inteira = [[0, da_dobra], [depois, len(f.objetos)]]
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),

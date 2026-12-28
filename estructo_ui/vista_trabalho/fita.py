@@ -51,7 +51,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
         "Nós e reforços": (lgm.NO, lgm.ENRIJECEDORES, lgm.REFORCO),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),

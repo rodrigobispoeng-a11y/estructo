@@ -32,6 +32,7 @@ from estructo.aplicacoes.metalica_folha import (
     _mm,
     _tracejar,
 )
+from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import aberturas_piso as ap
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import perfis_metalicos as pf
@@ -56,7 +57,7 @@ def areas(edificio, gama: float = 25.0) -> list[al.DaArea]:
 
 def _forma(edificio, x: al.DaArea) -> tuple:
     return (tuple(np.round(x.face.regiao.exterior.coords, 3).ravel()), tuple((a.nome, a.peca(edificio)[0].perfil, round(a.s, 3), round(a.t0, 3), round(a.t1, 3)) for a in [*x.face.donos, *x.face.paralelas]),
-            tuple(x.barras), round(x.borda, 2), tuple((v.classe, *(round(k, 3) for k in (v.t0, v.t1, v.s0, v.s1))) for v in x.face.domos),
+            tuple(x.barras), round(x.borda, 2), tuple((v.classe, *(round(k, 3) for k in (v.t0, v.t1, v.s0, v.s1))) for v in x.face.domos), tuple(bv.notas_do_piso(edificio, x.face)),
             tuple(a.peca(edificio)[0].perfil for a in (*x.face.travessas, *x.face.barrotes)))
 
 
@@ -296,7 +297,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     bx0, by0, bx1, _by1 = f.caixa()
     vezes = f" ({x.vezes}×)" if x.vezes > 1 else ""
     mv.titulo(f, f"LAJE DE STEEL DECK - {nome.partition(' - ')[2]}{vezes}", (bx0, by0 - 6.0 * f.mm))
-    _quadros(f, x, _da_planta(x, itens, chapas, marcas, pinos), giro, tabela, bx1 + 14.0 * f.mm, dt.secao_da_chapa(f, x, bx1 + 14.0 * f.mm, caixa[3] + 24.0 * f.mm) - 4.0 * f.mm)
+    _quadros(f, o.edificio, x, _da_planta(x, itens, chapas, marcas, pinos), giro, tabela, bx1 + 14.0 * f.mm, dt.secao_da_chapa(f, x, bx1 + 14.0 * f.mm, caixa[3] + 24.0 * f.mm) - 4.0 * f.mm)
     return _documento(f, nome, MONTAGEM, ordem)
 
 
@@ -704,7 +705,7 @@ def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls
         corte("C", *(((lt - meio, s), (lt + fora, s)) if lado == "fim" else ((meio, s), (-fora, s))))
 
 
-def _notas_dos_vaos(x: al.DaArea) -> list[str]:
+def _notas_dos_vaos(x: al.DaArea, edificio) -> list[str]:
     por = {c: ", ".join(v.nome for v in x.face.domos if v.classe == c) for c in (ap.SEM_REFORCO, ap.REFORCO, ap.REQUADRO, ap.SEM_REQUADRO)}
     ns = [[n for n, chave in _posicoes_dos_vaos(x) if chave[0] == longa] for longa in (True, False)]
     saida = []
@@ -714,13 +715,16 @@ def _notas_dos_vaos(x: al.DaArea) -> list[str]:
         saida.append(f"{por[ap.REFORCO]}: {', '.join(ns[0])} dentro das nervuras ao lado do vão, a {_mm(x.cobrimento * 100)} cm do fundo, de viga a viga"
                      + (f"; {', '.join(ns[1])} apoiada na fôrma com espaçador de 2 cm." if ns[1] else "."))
     if por[ap.REQUADRO]:
-        saida.append(f"{por[ap.REQUADRO]}: requadro de aço montado antes da fôrma, que se fixa nele. A ligação das barras não foi dimensionada.")
+        dos_vaos = {v.id for v in x.face.domos if v.classe == ap.REQUADRO}
+        ids = [i for c in edificio.conjuntos_metalicos if c.id in dos_vaos for i in c.barras.values()]
+        saida.append(f"{por[ap.REQUADRO]}: requadro de aço montado antes da fôrma, que se fixa nele. {ap.da_ligacao(edificio, ids)}")
+    saida += bv.notas_do_piso(edificio, x.face)
     if x.face.domos and x.apoios:
         saida.append("A barra sobre a viga e a tela que o vão cortar repõem-se dos dois lados dele, com a mesma seção.")
     return saida
 
 
-def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: float) -> None:
+def _quadros(f: _Folha, edificio, x: al.DaArea, itens, giro: float, tabela, x0: float, y: float) -> None:
     mm = f.mm
     linhas = [[i.marca, str(i.quantidade), i.produto, _mm(i.largura * 1000), _mm(i.comprimento * 1000), i.corte if i.corte != fc.CONECTOR else "-", _dec(i.massa, 1)] for i in itens]
     _d, y = tabela(f, x0, y, "CHAPAS E PINOS", (("MARCA", 16), ("QUANT.", 14), ("PRODUTO", 44), ("LARGURA (mm)", 24), ("COMPRIMENTO (mm)", 32), ("CORTE", 20), ("kg", 18)),
@@ -755,7 +759,7 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
                 "para os lados dele, sem cortar."] if x.nas_vigas else []),
              *([f"{', '.join(fissura)}: controle da fissura, sem contar na resistência."] if fissura else []),
              *(["A armadura do balanço é resistente e conta a carga por área" + (" e a concentrada" if v["carga_concentrada"] else "") + "; parede ou guarda-corpo na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
-             *_notas_dos_vaos(x),
+             *_notas_dos_vaos(x, edificio),
              *([GIRADA.format(_dec(giro, 1))] if giro else []),
              *(f"VERIFICAR: {a}." for a in x.avisos),
              "Fixar as chapas em todos os apoios antes da concretagem e não acumular concreto.",

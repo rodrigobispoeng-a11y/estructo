@@ -34,9 +34,9 @@ SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
+NO_TOPO = 0.05                       # m, entre as faces de cima do requadro do piso e da viga
 PEDACOS = 8                  # AS.4b: quantos trechos de seção constante, pelo menos, na barra de altura variável, e retos, na curva
 NO_ARCO = 0.001              # m: até onde a linha partida se afasta do arco, para achar o que cruza com ele
-NO_TOPO = 0.05                       # m, entre as faces de cima do requadro do piso e da viga
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
@@ -250,7 +250,7 @@ class BarrasSoltas:
         self._do_requadro()
 
     def _do_requadro(self) -> None:
-        """D-3741: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
+        """D-3741 e AS.9s: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
         for m in self.barras:
             if m.funcao != bm.REQUADRO:
                 continue
@@ -578,7 +578,6 @@ class BarrasSoltas:
         if pilar is not None and pilar in g._nos_pilar_escada:
             return g._nos_pilar_escada[pilar]
         if b.funcao == bm.REQUADRO:                          # AS.9s: o perfil mais alto que a viga encosta nela pela face de cima, não pelo eixo
-            from estructo.modelo.perfis_metalicos import perfil
             na_viga = self._no_da_viga((*p[:2], p[2] + perfil(b.perfil).h / 2000))
         else:
             na_viga = self._no_da_viga(p)

@@ -18,18 +18,18 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Barrote", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
-           "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso")
-CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO = FUNCOES[-13:]
-# AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura. AS.6c e AS.9s: o requadro, em volta do vão do piso, com a face de cima na das vigas
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
+           "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso", "Barrote")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO, BARROTE = FUNCOES[-13:]
+# AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura. AS.6c e AS.9s: o requadro são as barras em volta do vão do piso, com a face de cima na das vigas
 DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)          # AS.5 e AS.10
 FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3665, D-3712) ou no piso (D-3717)
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
 COM_CONTRAFLECHA = ("Viga", "Barra", "Viga de cobertura")               # AS.9l: também o tipo da viga do pavimento
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE, REQUADRO)           # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
 FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
-NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA, REQUADRO)          # as que só se ligam pelas pontas
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 APOIAM_A_TERCA = ("Viga de cobertura", "Banzo", "Montante", "Barra", MONTANTE, PILAR)
 PREFIXO = "B"

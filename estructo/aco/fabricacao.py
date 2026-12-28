@@ -77,7 +77,8 @@ class Chapa:
     madeira: ClassVar[str] = ""     # AS.11c: nem prancha
     comprada: ClassVar[bool] = False
     rotulo: ClassVar[str] = ""
-    texto = px.ChapaExata.texto
+    dobras: ClassVar[tuple] = ()
+    texto, espessura_escrita = px.ChapaExata.texto, px.ChapaExata.espessura_escrita
 
     @property
     def contorno(self) -> list[tuple[float, float]]:

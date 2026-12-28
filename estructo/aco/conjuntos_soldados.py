@@ -162,6 +162,8 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     viradas, giradas ou espelhadas pela outra face, dão a mesma. A recortada em volta do chumbador (D-3559)
     fica de esquadro com as bordas. A xadrez tem um lado só (AS.6): a espelhada é outra, e o
     contorno é o de quem olha a face de cima."""
+    if c.aba:
+        return _em_l(edificio, c)
     if c.calandrada:
         return _calandrada(c)
     c = pa.com_os_oblongos(edificio, c)
@@ -222,6 +224,44 @@ def _exata(c: ps.ChapaMetalica, pontos: list, furos: list, em_bisel: list, escar
     return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, escareados=escareados, vazios=vazios,
                    dobra=(secao := _secao_da_dobra(c, pontos, trabalho[0], espelho, girar)),
                    secoes=() if secao or not dobras else _secoes_das_dobras(c, pontos, trabalho[0], espelho, girar))
+
+
+def _em_l(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
+    """AS.9u4: a chapa dobrada em L sai aberta, vista por dentro da dobra, e a espelhada é outra peça. O comprimento aberto é o do meio da espessura, com a
+    dobra em canto vivo."""
+    k, t = c.lado, c.espessura
+    pontos = [(1000 * k * x, 1000 * y) for x, y in c.aberta]
+    if ps._area(pontos) < 0:
+        pontos.reverse()
+    furos = [(1000 * k * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    furos += [(k * (t - 1000 * x), 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c.outra_aba)]
+    meio, ys = k * t / 2, [y for _x, y in pontos]            # a dobra fica no meio do canto
+    linha = [(meio, min(ys)), (meio, max(ys))]
+    melhor = None
+    for giro in range(4):
+        co, sn = ((1, 0), (0, 1), (-1, 0), (0, -1))[giro]
+
+        def girar(x, y, co=co, sn=sn):
+            return co * x - sn * y, sn * x + co * y
+        q = [girar(*p) for p in pontos]
+        x0, y0 = min(x for x, _y in q), min(y for _x, y in q)
+        a, b = max(x for x, _y in q) - x0, max(y for _x, y in q) - y0
+        contorno = [_dec(x - x0, y - y0) for x, y in q]
+        i = contorno.index(min(contorno))
+        os_furos = tuple(sorted((*_dec(gx - x0, gy - y0), d) for x, y, d in furos for gx, gy in [girar(x, y)]))
+        a_dobra = tuple(sorted(_dec(gx - x0, gy - y0) for x, y in linha for gx, gy in [girar(x, y)]))
+        chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[i:] + contorno[:i]), os_furos, a_dobra)
+        if melhor is None or chave < melhor[0]:
+            melhor = chave, a, b
+    (_area, _deitada, contorno, os_furos, (p, q)), a, b = melhor
+    dobras = ((*p, *q, 90.0, 0.0),)
+    lados = sorted((1000 * max(x for x, _y in c.contorno), 1000 * c.aba), reverse=True)
+    secao = tuple(_dec(*p) for p in ((0.0, 0.0), (lados[0], 0.0), (lados[0], t), (t, t), (t, lados[1]), (0.0, lados[1])))
+    return px.ChapaExata("", round(a, 1), round(b, 1), float(t), c.aco, contorno, os_furos, dobra=secao, prefixo=PREFIXO_DA_CHAPA, dobras=dobras, linhas_de_dobra=dobras)
+
+
+def _abas(c: ps.ChapaMetalica) -> tuple:
+    return (c, c.outra_aba) if c.aba else (c,)
 
 
 def _de_esquadro(chave, menor: float) -> int:
@@ -358,7 +398,10 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     exata, n = chapa_exata(edificio, c), np.array(c.normal, float)
     meio = sum(c.faixa) / 2
     furos = [(1000 * np.array(c.ponto(x, y, meio)), np.array(c.normal_em(x, y)) if c.dobras else n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
-    if exata.dobras or exata.bordas or exata.oblongos or exata.escareados:                   # AS.7
+    if c.aba:
+        q = c.outra_aba
+        furos += [(1000 * np.array(q.ponto(x, y, sum(q.faixa) / 2)), np.array(q.normal, float), d) for x, y, d in pa.furos_da_chapa(edificio, q)]
+    elif exata.dobras or exata.bordas or exata.oblongos or exata.escareados:                   # AS.7
         # o furo da boca em cone fica aberto no corpo: de lado se vê o cone
         faces = cd.corpo(c, [*pa.contornos_dos_oblongos(c), *pa.aneis_dos_escareados(c, pa.escareados_da_chapa(edificio, c), 32)]).faces
         return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f, _v in faces], furos, exata, c.parede, c.id,
@@ -576,10 +619,10 @@ class Montagem:
         if na_trelica:
             f.avisos.append("parafusos ou furos em barras de treliça, sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
         chapas = [c for c in self.e.chapas_metalicas if not c.perfil]
-        na_borda = [c.nome for c in chapas if pa.furos_na_borda(self.e, c)]
+        na_borda = [c.nome for c in chapas if any(pa.furos_na_borda(self.e, x) for x in _abas(c))]
         if na_borda:
             f.avisos.append("chapas com furo cortando a borda ou outro furo: " + ", ".join(na_borda) + ".")
-        inclinados += [c.nome for c in chapas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
+        inclinados += [c.nome for c in chapas if len(self.furos.get(c.id, ())) > sum(len(pa.furos_dos_parafusos(self.e, x)) for x in _abas(c))]
         if soltos:
             f.avisos.append("parafusos ou furos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
         if inclinados:

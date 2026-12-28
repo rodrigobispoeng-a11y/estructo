@@ -464,7 +464,8 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d"},      # MET.9i: o transpasse é do apoio
     "CargaDePlano": {"pontos", "reparticao"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aba"},
+    "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},
@@ -2206,6 +2207,15 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     c3.girar_com_a_peca(obj, eixos, vetor, espelho=True)
 
 
+def _com_as_cantoneiras(comando):
+    """AS.9u4: por último, porque a macro das terças lança as barras de novo no fim do espelho."""
+    @functools.wraps(comando)
+    def feito(edificio, *args, **kwargs) -> Diferenca:
+        return lgm.refazer_no_espelho(edificio, comando(edificio, *args, **kwargs))
+    return feito
+
+
+@_com_as_cantoneiras
 @_com_as_paredes
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
              nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:

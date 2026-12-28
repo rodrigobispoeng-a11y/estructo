@@ -24,7 +24,7 @@ from tests.test_prancha_telhamento_as9b import _docs, _textos
 ALTO = 5.6                   # m, da longarina do alto; a terça do beiral está em 6,00
 
 
-def _com_parede(alto=ALTO, apoio=cj.NA_PAREDE, encosto=cj.NO_EIXO, telha_na_parede=False, corrente=False, perfil=UE, **v):
+def _com_parede(alto=ALTO, apoio=cj.NA_TERCA_E_NA_PAREDE, encosto=cj.NO_EIXO, telha_na_parede=False, corrente=False, perfil=UE, **v):
     p, e, telha = _galpao(perfil=perfil)
     for x in (0.0, 12.0):
         f = _por(e, cj.FECHAMENTO, [(x, 0.0, 0.0), (x, 15.0, 0.0), (x, 15.0, alto), (x, 0.0, alto)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0),
@@ -125,7 +125,7 @@ def test_no_portico_o_par_faz_o_mesmo_momento_do_peso():
 def test_a_torcao_da_terca_quase_some_com_a_corrente():
     p, e, telha = _com_parede(corrente=True, apoio=cj.SO_NA_TERCA)
     so_na_terca = _maior(_verificador(p, e), e, tdc.NOME)
-    telha.parametros["apoio"] = cj.NA_PAREDE
+    telha.parametros["apoio"] = cj.NA_TERCA_E_NA_PAREDE
     na_parede = _maior(_verificador(p, e), e, tdc.NOME)
     assert so_na_terca > 1.0 > na_parede and na_parede < so_na_terca / 4
 
@@ -171,7 +171,7 @@ def test_somatorio_so_tem_o_peso():
 def test_o_apoio_e_a_longarina_mudam_a_assinatura():
     _p, e, telha = _com_parede(apoio=cj.SO_NA_TERCA)
     antes, do_edificio = cc.assinatura(e), assinaturas(e)
-    telha.parametros["apoio"] = cj.NA_PAREDE
+    telha.parametros["apoio"] = cj.NA_TERCA_E_NA_PAREDE
     depois = cc.assinatura(e)
     assert antes != depois and do_edificio != assinaturas(e)
     longarina = cc.nas_barras(e)[1][0].barra
@@ -259,3 +259,9 @@ def test_prancha_com_a_escora(tipo):
     assert any("ESCORA DO SUPORTE" in t for t in detalhes)
     planta = _textos(next(d for n, d in docs.items() if n.startswith("Planta de telhamento") and n.endswith(telha.nome)))
     assert any(t.startswith("Escora do suporte ") for t in planta) and any("oblongo" in t for t in planta)
+
+
+def test_a_escada_marinheiro_continua_na_parede():
+    """A opção da calha tem nome próprio: com o da escada, a fixação dela passava a «Na terça e na parede»."""
+    [fixacao] = [q for q in cj.PARAMETROS[cj.MARINHEIRO] if q.chave == "fixacao"]
+    assert fixacao.opcoes == ("Na parede", "No perfil") and fixacao.padrao == "Na parede"

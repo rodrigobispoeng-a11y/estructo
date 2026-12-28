@@ -113,7 +113,13 @@ class ChapaExata:
         from estructo.unidades import formatar_numero as fn
         if self.barra:
             return texto_da_barra_chata(self.barra, self.area, self.t)
-        return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))
+        return (self.rotulo or da_chapa) + " × ".join([*(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura)), self.espessura_escrita])
+
+    @property
+    def espessura_escrita(self) -> str:
+        """Em mm; na dobrada, sem arredondar (AS.9u4)."""
+        from estructo.unidades import formatar_numero as fn
+        return fn(self.t, 0 if abs(self.t - round(self.t)) <= 0.05 else 2 if self.dobras else 1)
 
     @property
     def area(self) -> float:

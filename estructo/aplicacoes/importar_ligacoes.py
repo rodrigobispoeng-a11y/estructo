@@ -526,6 +526,7 @@ class Importacao:
     lugares: int = 0
     fora: list[tuple[str, str]] = field(default_factory=list)    # (ligação ou lugar, por que não entrou)
     em_dia: list[str] = field(default_factory=list)
+    antigas: list[str] = field(default_factory=list)             # as que estão no 3D e o cálculo de agora não confirma
     de_que: str = ""                                 # dos suportes: " de terça", " de longarina"
 
 

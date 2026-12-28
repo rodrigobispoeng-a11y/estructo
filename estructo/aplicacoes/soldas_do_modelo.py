@@ -537,9 +537,8 @@ class Verificador:
                 conta[n] = conta.get(n, -1) + 1
                 tabela[n, conta[n]] = k
             tabelas.append((tabela, F, M, o))
-        chaves = list(dict.fromkeys(c for t, *_ in tabelas for c in t))
-        ks = [[lp.na_combinacao(t, *c) for c in chaves] for t, *_ in tabelas]
-        return [n for n, _v in chaves], [(F[k], M[k], o) for k, (_t, F, M, o) in zip(ks, tabelas)]
+        juntas = lp._emparelhadas([t for t, *_ in tabelas])  # noqa: SLF001
+        return [n for n, _ks in juntas], [(F[list(ks)], M[list(ks)], o) for ks, (_t, F, M, o) in zip(zip(*(ks for _n, ks in juntas)), tabelas)]
 
     def _recuo(self, lado: set) -> float:
         """m, quanto as barras deste lado passam da união delas: a que passa menos é a que termina no nó."""

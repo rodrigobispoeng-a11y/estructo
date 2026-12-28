@@ -5,11 +5,11 @@ por água, 1,50 m em planta e 1,50·√1,01 m na inclinação."""
 import copy
 import math
 from collections import defaultdict
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from estructo.aco import terca_continua as tc
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.secoes import secao
@@ -105,7 +105,7 @@ def test_terca_continua_vira_dois_pedacos_com_as_pontas_articuladas():
     _p, e, t, _c = _com_vao(tercas={"apoio": cj.CONTINUAS})
     pedacos = sorted((b for b in _das(e, t).values() if abs(b.inicio[0] - 3.0) < 0.01), key=lambda b: min(b.inicio[1], b.fim[1]))
     assert _linha(e, t, 3.0) == [(0, 6.5), (8.5, 15)]
-    assert all(b.articulada_inicio and b.articulada_fim for b in pedacos)          # no vão e, como em toda terça contínua, nas pontas da linha
+    assert all(b.articulada_inicio and b.articulada_fim for b in pedacos)
 
 
 def test_terca_com_transpasse_guarda_os_dos_dois_lados():
@@ -217,8 +217,7 @@ def test_alternancia_de_vaos_tira_tambem_a_carga_do_trecho():
     Tirada a carga, o apoio ganha isso de volta."""
     c = te.Continua(10.0, (0.0, 5.0, 10.0), (), (), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), 0.0, ((1.5, 3.5, 1.0),))
     x = np.array([0.0, 5.0, 5.0, 10.0])
-    s = secao("Ue 200 × 75 × 25 × 2,65")
-    achados = te.acrescimos(c, tc._Terca(None, (s, s), None, c.linha(), ()), x)  # noqa: SLF001
+    achados = te.acrescimos(c, SimpleNamespace(linha=c.linha(), perfis=(secao("Ue 200 × 75 × 20 × 2,00"),) * 2), x)
     assert achados["Q(pares)"].mx[1] == pytest.approx(0.8875, rel=1e-3) and achados["Q(ímpares)"].mx[1] == pytest.approx(0.0, abs=1e-9)
     # no balanço de 2 m com 1 kN/m na metade de fora: 1 × 1,5 = q·2²/2
     assert te.Continua(12.0, (0.0, 5.0, 10.0), (), (), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), 0.0, ((11.0, 12.0, 1.0),)).dos_trechos() == pytest.approx({2: 0.75})
@@ -516,3 +515,18 @@ def test_pela_vista_de_trabalho(qtbot):
     assert x.largura == pytest.approx(3.0)
     w.apagar_macro()
     assert not ac.do_edificio(e) and len([b for b in e.barras_metalicas if b.funcao == bm.BARROTE]) == 0
+
+
+@pytest.mark.parametrize("onde", ["B1", "T1"])
+def test_guarda_corpo_na_peca_do_contorno_nao_derruba_a_verificacao(onde):
+    """A força no corrimão triplica as combinações das peças que a recebem; as torções do contorno do vão acompanham."""
+    from tests.test_ligacao_requadro_as9u import _verificador
+    p, e, _t, c = _com_vao()
+    sem = _verificador(p, e)
+    peca = _das(e, c)[onde].id
+    _por(e, cj.GUARDA_CORPO, base=[peca])
+    v = _verificador(p, e)
+    assert v._da_escada and v.resultado().perfis and len(v.resultado().perfis) >= len(sem.resultado().perfis)
+    k = next(k for k, q in enumerate(v.pecas) if q.elemento.id == peca)
+    assert [v.nomes_com_succao[q] for q in v.quais_da_succao(k)] == v._nomes_da(k) and len(v.esforcos_com_succao(k)) == len(v.nomes_com_succao)
+    assert v.esforcos_com_succao(k)[v.quais_da_succao(k)] == pytest.approx(v._esforcos(k))

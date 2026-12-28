@@ -113,13 +113,6 @@ class DoPortico:
         t = float(np.abs(self._v._do_portico(k)[..., 3]).max())
         return t if t * max(s.tw, s.tf) / s.j / 1e3 > tb.MINIMA * 0.60 * aco.fy / GAMA_A1 else 0.0
 
-    def nos_apoios(self, k: int, perfil: str = "") -> float:
-        """kN·m: a maior torção que a peça leva a um ponto que segura o giro da viga."""
-        partes, ks = self.da_peca(k, perfil), self._do_elemento[self._chave(self._v.pecas[k])]
-        x, _t, onde = self._diagramas(ks)
-        neles = np.isclose(x[onde[ks.index(k)]][:, None], self._nos(ks)[0], rtol=0.0, atol=1e-6).any(axis=1)
-        return float(partes[3][:, neles].max(initial=0.0))
-
 
 def proporcoes(s: SecaoAco, fy: float, bimomento, livre, empenada) -> tuple[float, float]:
     """(normal, cisalhamento) da torção sobre fy/γa1 e 0,60·fy/γa1, na seção aberta."""

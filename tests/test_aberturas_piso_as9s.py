@@ -16,7 +16,7 @@ from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
 from estructo.modelo.perfis_metalicos import perfil
-from tests.test_laje_steel_deck_as9f import G, Q, _deck, _fz, _por_apoio, _portico_carregado, _viga
+from tests.test_laje_steel_deck_as9f import Q, _deck, _fz, _por_apoio, _portico_carregado, _viga
 from tests.test_macros_metalicas_met20d import H, _das, _galpao, _por
 
 

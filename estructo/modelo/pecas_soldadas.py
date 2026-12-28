@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.vistas_trabalho import Ponto3, escalar, vetorial
@@ -114,6 +114,7 @@ class ChapaMetalica:
     barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
     concreto: float = 0.0                            # AS.11g: mm de enchimento em cima do piso da bandeja, que fica deitada; não é aço nem peça de fábrica
+    aba: float = 0.0                                 # m, por fora: a chapa se dobra a 90° em x = 0, para o lado da espessura (AS.9u4); 0, plana
 
     @property
     def normal(self) -> Ponto3:
@@ -179,14 +180,36 @@ class ChapaMetalica:
         return escalar(d, self.u), escalar(d, self.v), escalar(d, self.normal)
 
     @property
+    def lado(self) -> int:
+        """Para que lado da normal a dobrada se dobra."""
+        return -1 if self.posicao == ATRAS else 1
+
+    @property
+    def outra_aba(self) -> ChapaMetalica | None:
+        """A segunda aba da chapa dobrada, da face de dentro da primeira até a ponta, como chapa plana: x dela é a distância à dobra, por fora."""
+        if not self.aba:
+            return None
+        ys, k = [y for _x, y in self.contorno], self.lado
+        t = self.espessura / 1000.0
+        return replace(self, u=tuple(k * c + 0.0 for c in self.normal), contorno=_caixa(t, self.aba, min(ys), max(ys)), posicao=ATRAS if k > 0 else FRENTE, furos=[], aba=0.0)
+
+    @property
+    def aberta(self) -> list[Ponto2]:
+        """O contorno da chapa antes de dobrar, no plano da primeira aba; a segunda fica em x negativo."""
+        if not self.aba:
+            return list(self.contorno)
+        xs, ys = zip(*self.contorno)
+        return _caixa(self.espessura / 1000.0 - self.aba, max(xs), min(ys), max(ys))
+
+    @property
     def nas_faces(self) -> tuple[list[Ponto2], list[Ponto2]]:
         """Os contornos nas faces de trás e da frente. O `contorno` é o do meio da espessura; com o lado em bisel, ele anda t/2·tan φ para cada lado."""
         return tuple(deslocado(self.contorno, {k: s * self.espessura / 2000.0 * math.tan(math.radians(g)) for k, g in self.biseis}) for s in (-1.0, 1.0))
 
     @property
     def area(self) -> float:
-        """m², sem descontar os furos."""
-        return abs(_area(self.contorno))
+        """m², da chapa aberta, sem descontar os furos."""
+        return abs(_area(self.aberta))
 
     @property
     def cheio(self) -> float:
@@ -234,6 +257,12 @@ class ChapaMetalica:
         from estructo.unidades import formatar_numero
         if self.perfil:
             return f"{self.perfil}, {formatar_numero(self.espessura, 0)} mm"
+        if self.aba:
+            xs, ys = zip(*self.contorno)
+            t = self.espessura
+            casas = next((n for n in (0, 1) if abs(t - round(t, n)) < 0.005), 2)
+            return "L " + " × ".join([*(formatar_numero(1000 * x, 1 if abs(1000 * x - round(1000 * x)) > 0.05 else 0) for x in (max(xs), self.aba, max(ys) - min(ys))),
+                                      formatar_numero(t, casas)])
         a, b = self.medidas
         if self.calandrada:
             return "Calandrada " + " × ".join(formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (1000 * self.desenvolvida, self.espessura, self.calandrada))
@@ -445,6 +474,11 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "furos", "furo inválido."
     elif any(not Polygon(c.contorno).contains(_disco(f)) for f in c.furos):
         yield "furos", "furo fora da chapa ou cortando a borda."
+    elif not isinstance(c.aba, (int, float)) or c.aba and not _dobra_certa(c):
+        yield "aba", "a chapa dobrada é um retângulo que começa na dobra, com a espessura de um lado do plano e as duas abas maiores que ela."
+    elif c.aba:
+        if c.biseis or trabalhada(c) or c.calandrada or c.grade or c.barra or c.perfil:
+            yield "aba", "a cantoneira dobrada não aceita bisel, chanfro, furo oblongo nem outra dobra."
     elif c.biseis:
         if c.dobras or c.bordas or c.oblongos:
             yield "biseis", "a chapa com a borda em bisel não aceita dobra, chanfro de solda nem furo oblongo."
@@ -532,6 +566,16 @@ def trabalhada(c: ChapaMetalica) -> bool:
 def fundo_do_escareado(furo: float, boca: float, angulo: float) -> float:
     """mm, da face da chapa ao ponto em que o cone chega ao furo."""
     return (boca - furo) / 2.0 / math.tan(math.radians(angulo / 2.0))
+
+
+def _dobra_certa(c) -> bool:
+    xs, ys = (sorted({round(p[k], 6) for p in c.contorno}) for k in (0, 1))
+    t = c.espessura / 1000.0
+    return len(c.contorno) == 4 and len(xs) == len(ys) == 2 and xs[0] == 0.0 and xs[1] > t and t < c.aba < 100.0 and c.posicao != CENTRADA
+
+
+def _caixa(x0: float, x1: float, y0: float, y1: float) -> list[Ponto2]:
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
 def _disco(f):

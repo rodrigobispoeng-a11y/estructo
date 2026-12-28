@@ -15,7 +15,7 @@ def na_parede(ed, telha) -> None:
     fechamento = copy.deepcopy(next(c for c in ed.conjuntos_metalicos if c.nome == "FE1"))
     fechamento.parametros["topo"] = True
     cm.aplicar(ed, cj.lancar(ed, fechamento))
-    telha.parametros["apoio"] = cj.NA_PAREDE
+    telha.parametros["apoio"] = cj.NA_TERCA_E_NA_PAREDE
 
 
 if __name__ == "__main__":

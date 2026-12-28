@@ -33,7 +33,7 @@ def _distancia(projeto, valor):
 def _alveolar(projeto, e, pav):
     secao = al.secao_por_medidas("LA20", 1.20, 0.20, 6, 0.15, 0.15)
     cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [x.id for x in pav.lajes], secao, 0.05, 90.0, al.CriteriosPaineis()))
-    _sem_capa(pav)                                       # o lançamento pede 3 cm; sem capa, só pelo arquivo
+    _sem_capa(pav)                                       # como o arquivo que chega assim; o lançamento sem capa está em test_painel_sem_capa_pre23n
 
 
 # --- sem capa ------------------------------------------------------------------------------------------------------------
@@ -113,12 +113,13 @@ def test_laje_alveolar_sem_capa():
     assert d.junta > 16.5 and dg.situacao(d) == "não atende: o graute das juntas não leva a força; preveja a capa"
 
 
-def test_sem_capa_nao_vai_a_prancha():
+def test_piso_que_mistura_com_e_sem_capa_nao_vai_a_prancha():
     projeto, e, pav = galpao()
     _alveolar(projeto, e, pav)
     lista = dg.verificar(projeto, e)
+    pav.lajes[0].nervura.capa = 0.05
     docs, avisos = dgd.documentos(projeto, e, lista)
-    assert docs == [] and len(avisos) == 1 and "sem capa" in avisos[0]
+    assert docs == [] and len(avisos) == 1 and "com capa e sem capa" in avisos[0]
     pagina = rp.pagina(SimpleNamespace(edificio=e, projeto=projeto, resultado=SimpleNamespace(lajes={}, diafragmas=lista)))
     assert "Atende, pelo graute das juntas" in pagina and "Sem capa, o graute" in pagina
 

@@ -546,3 +546,31 @@ def test_contraventamento_de_perfil_duplo_sai_no_aviso_num_motivo_so():
     f = fb.fabricacao(e, p.criterios)
     assert len(tubos) == 8 and not f.chapas_de_no
     assert [a for a in f.avisos if nt.DE_DOIS in a and "e mais 2" in a and tubos[0].nome in a]
+
+
+def test_chapas_da_tesoura_em_multiplos_de_5_mm(monkeypatch):
+    """MET.37: com chapa em todos os nós, cada canto fica a um múltiplo de 5 mm do outro na chapa cortada, e a redonda cobre a exata do mesmo nó
+    (a menos do chanfro de 1,5 mm na margem de 15), crescendo no máximo dois passos."""
+    from shapely.geometry import Polygon
+
+    from estructo.aco import conjuntos_soldados as cs
+
+    p, e, *_ = _completo()
+    tesouras = {b.id for b in e.barras_metalicas if b.funcao.startswith("Banzo")}
+
+    def chapas():
+        t = fb.nos_da_fabricacao(e, _com(p, e, "no_trelica", nt.EM_TODOS))
+        assert not t.sem_no
+        dos_nos = {i for x in t.edificio.soldas_metalicas if x.principal in tesouras for i in x.secundarias}
+        return t.edificio, sorted((c for c in t.edificio.chapas_metalicas if c.id in t.ids & dos_nos and abs(c.normal[2]) < 0.01), key=lambda c: c.origem)
+    ed, redondas = chapas()
+    assert len(redondas) >= 4 * 9                            # quatro tesouras, nove nós ou mais em cada
+    for c in redondas:
+        x = cs.chapa_exata(ed, c)
+        assert all(abs(w - 5 * round(w / 5)) < 0.11 for q in x.contorno for w in q), x.contorno
+    monkeypatch.setattr(nt, "MEDIDAS", None)
+    _ed, exatas = chapas()
+    assert len(exatas) == len(redondas)
+    for a, b in zip(redondas, exatas):
+        q, r = Polygon([(1000 * x, 1000 * y) for x, y in a.contorno]), Polygon([(1000 * x, 1000 * y) for x, y in b.contorno])
+        assert np.allclose(a.origem, b.origem) and q.buffer(1.6).contains(r) and q.hausdorff_distance(r) < 10.0

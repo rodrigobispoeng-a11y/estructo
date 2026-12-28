@@ -12,8 +12,10 @@ from test_ligacoes_do_projeto_met29 import importar, leitura
 from test_no_de_trelica_no_3d_met29h import L2, NO_PLANO, PERPENDICULAR, aprovada, com_pilar, conferir_no_3d, nos, trocar
 
 from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import parede_do_tubo as pt
+from estructo.aco import secoes as se
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
@@ -106,11 +108,11 @@ def test_a_compressao_entra_na_ligacao_do_projeto(monkeypatch):
 
 
 def _na_parede(v, angulos, h0: float, h1: float, z: float) -> np.ndarray:
-    """O que a flexão e a punção pedem, a menos da resistência: N + 2M/h1 e √((N + 6M/h1)² + V²), com o momento de V na meia altura do tubo e o de N a `z` do centro da solda."""
+    """O que a flexão e a punção pedem, a menos da resistência: N + 2M/h1 no retangular, (N + √(N² + 4·(M/0,8h1)²))/2 no redondo e √((N + 6M/h1)² + V²), com o momento de V na meia altura do tubo e o de N a `z` do centro da solda."""
     a = np.radians(angulos)
     n, w = v @ np.cos(a), v @ np.sin(a)
     m = np.abs(w * h0 / 2 + n * z)
-    return np.stack([np.abs(n) + 2 * m / h1, np.hypot(np.abs(n) + 6 * m / h1, w)])
+    return np.stack([np.abs(n) + 2 * m / h1, (np.abs(n) + np.hypot(n, 2 * m / (0.8 * h1))) / 2, np.hypot(np.abs(n) + 6 * m / h1, w)])
 
 
 def test_a_combinacao_que_mais_carrega_a_parede_nao_se_perde():
@@ -123,7 +125,7 @@ def test_a_combinacao_que_mais_carrega_a_parede_nao_se_perde():
 
 def test_no_de_montante_com_uma_diagonal():
     """Segundo achado da revisão: a 0° e −45° os eixos se encontram longe do centro da solda, e B, que não é a maior em nada, governa a parede calculada."""
-    combinacoes = {"A": (28.0, -57.0), "B": (22.0, 8.0), "C": (9.0, 33.0)}
+    combinacoes = {"A": (35.0, -71.25), "B": (27.5, 10.0), "C": (11.25, 41.25)}
     p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", TQ, A36), diagonais=[lt.Diagonal(gd.barra(f"D{k + 1}", D48, A36), a, pecas=1) for k, a in enumerate((0.0, -45.0))])
     p.casos = combinacoes
     g = lt.montar(p)
@@ -184,11 +186,31 @@ def _no(pilar: str = TQ, forcas=(30.0, -30.0), **campos) -> lt.Parametros:
 
 
 def test_ajuste_alonga_a_chapa():
-    """TQ 100 × 4,75 com 60 kN·cos 45° ao longo dele: M = 42,4 × 0,05 = 2,12 kN·m. Com 120 mm, 2·2120/120 = 35,4 kN contra 250·4,75²·(2,4 + 4·√0,92)/1,1/1000 = 32,0: falta chapa."""
-    antes = _no(altura_chapa=120.0)
+    """TQ 100 × 4,75 com 60 kN·cos 45° ao longo dele: M = 42,4 × 0,05 = 2,12 kN·m. Com 100 mm, 2·2120/100 = 42,4 kN contra 250·4,75²/0,92·(2 + 4·√0,92)/1000 = 35,8: falta chapa."""
+    antes = _no(altura_chapa=100.0)
     r = aj.ajustar(antes, 5.0, 5.0)
     assert r.ok, r.motivo
-    assert r.parametros.altura_chapa > 120 and "Comprimento soldado da chapa de nó" in [m.o_que for m in r.mudancas]
+    assert r.parametros.altura_chapa > 100 and "Comprimento soldado da chapa de nó" in [m.o_que for m in r.mudancas]
+
+
+def test_ajuste_diz_quando_e_o_tubo_da_barra():
+    p = _no("W 200 × 46,1", no_x=101.5)
+    fino = lt.Barra("D1", se.secao_tubo_circular(0.1016, 0.002), p.pilar.aco)
+    p.diagonais = [lt.Diagonal(fino, 0.0, pecas=1)]
+    p.casos = {"ELU 1": (20.0,)}
+    r = aj.ajustar(p, 5.0, 5.0)
+    assert not r.ok and "Troque o tubo da barra" in r.motivo
+
+
+def test_perna_na_parede_do_tubo_vai_ate_a_da_chapa():
+    """Um cordão resiste a 0,6·485·0,7071·w/1,35 por mm, sem o ganho com o ângulo; o escoamento da chapa de 8 mm, 8·250/1,1 = 1818 N/mm, pede w = 11,9 mm. No perfil I, com
+    o ganho de 1,5, bastam 7,95 mm."""
+    for pilar, face, perna in ((TQ, 50.0, 12.0), ("W 200 × 46,1", 101.5, 8.0)):
+        a = aj._Ajustador(_no(pilar, no_x=face, t_chapa=8.0, solda_alma=5.0 / math.sqrt(2), aco_chapa=lm.Aco("ASTM A36", 250.0, 400.0)))  # noqa: SLF001
+        g = lt.montar(a.p)
+        s = next(q for q in g.soldas if q.de == lt.CHAPA_DE_NO)
+        assert s.fw == 485.0 and a._perna("solda_alma", 30.0, s, g.peca(s.de), "teste")  # noqa: SLF001
+        assert a.p.solda_alma * math.sqrt(2) == pytest.approx(perna)
 
 
 def test_ajuste_diz_quando_e_do_tubo():
@@ -228,6 +250,14 @@ def test_escolher_tubo_na_calculadora(calc):
     assert (calc.dados().apoio, calc.dados().no_x) == (lt.ALMA, 50.0)
 
 
+def test_barras_em_tubo_no_pilar_de_perfil_i(calc):
+    """Sem tubo no apoio, o resumo não tem a linha da parede dele."""
+    calc.abrir_dados(_no("W 200 × 46,1", no_x=101.5), 5.0, 5.0)
+    calc.calcular()
+    linhas = [calc.resumo.item(i, 0).text() for i in range(calc.resumo.rowCount())]
+    assert "Chapas" in linhas and "Parede do banzo ou pilar em tubo" not in linhas
+
+
 def test_abrir_calcular_e_ver_a_parede(calc):
     p = _no(TR, apoio=lt.ALMA, no_x=50.0, uso_do_apoio=40.0)
     p.solda_mesa = p.solda_alma
@@ -235,8 +265,8 @@ def test_abrir_calcular_e_ver_a_parede(calc):
     assert gd.guardar(calc.dados()) == gd.guardar(p)
     calc.calcular()
     linhas = {calc.resumo.item(i, 0).text(): (calc.resumo.item(i, 1).text(), calc.resumo.item(i, 3).text()) for i in range(calc.resumo.rowCount())}
-    # face de 150: 2·30·sen 45° × 0,05 × 2/h1, com km = 1,3·0,6 = 0,78
+    # face de 150: 2·30·sen 45° × 0,05 × 2/h1, com n = 0,4/1,1 da tensão de escoamento e km = 1,3·(1 − 0,3636) = 0,8273
     h = p.altura_chapa
-    sd, rd = 2 * 60 * math.sin(math.pi / 4) * 50 / h * 1.0, 0.78 * p.pilar.aco.fy * 6.3 ** 2 / 1100 * (2 * h / 150 + 4 * math.sqrt(1 - p.t_chapa / 150))
+    sd, rd = 2 * 60 * math.sin(math.pi / 4) * 50 / h * 1.0, 0.8273 * p.pilar.aco.fy * 6.3 ** 2 / 1000 / (1 - p.t_chapa / 150) * (2 * h / 150 + 4 * math.sqrt(1 - p.t_chapa / 150))
     assert linhas["Parede do banzo ou pilar em tubo"] == (f"{100 * sd / rd:.1f} %".replace(".", ","), "✓")
     assert "40 % de compressão" in calc.nota.text()

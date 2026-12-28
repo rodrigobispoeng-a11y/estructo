@@ -31,8 +31,8 @@ def laterais(ao_longo: bool, a: float, b: float, h: float) -> tuple[tuple[float,
     """((distância da aresta de barlavento até onde vale, Ce), …) das duas paredes paralelas ao vento."""
     v = _linha(a, b, h)
     if not ao_longo:
-        return (b / 2, v[6]), (float("inf"), v[7])
-    primeira = max(b / 3, a / 4)
+        return (min(b / 2, 2 * h), v[6]), (float("inf"), v[7])
+    primeira = min(max(b / 3, a / 4), 2 * h)
     k = min(max(a / b - 1.0, 0.0), 1.0)                             # nota 3: partes A3 e B3
     return (primeira, v[0]), (max(a / 2, primeira), v[1]), (float("inf"), v[1] + k * (NAS_PONTAS_LONGAS - v[1]))
 

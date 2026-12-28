@@ -54,6 +54,11 @@ def conferir(p: lt.Parametros) -> None:
         raise LigacaoInvalida("escolha o arranjo da chapa de topo na alma da outra viga")
     if p.tipo != lt.TOPO or p.apoio != lt.VIGA:
         raise LigacaoInvalida("as chapas de compensação e a chapa frontal são da chapa de topo ligada à alma de outra viga")
+    for q in filter(None, (p, p.outra)):
+        if q.viga.secao.forma != "I" or q.viga.sobe:
+            raise LigacaoInvalida(f"as chapas de compensação e a chapa frontal são para perfil I na horizontal: troque a viga «{q.viga.nome}» ou ligue-a direto na alma")
+        if q.reforco > 0:
+            raise LigacaoInvalida("as chapas de reforço da alma ocupam o lugar das de compensação: use umas ou outras")
     if p.outra is not None and any(q.na_viga is not None and q.na_viga.atras for q in (p, p.outra)):
         raise LigacaoInvalida("a viga do outro lado ocupa o lugar da nervura de trás: tire uma das duas")
 

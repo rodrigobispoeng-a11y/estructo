@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
@@ -12,8 +11,8 @@ from estructo_ui.vista_trabalho.figura_da_ligacao import exemplo
 from test_ligar_por_cliques_met36 import enter, vista  # noqa: F401 — fixture
 from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 
-COM_MACRO = [m for m in ct.MODELOS if m.tipo and not m.por_pontos]                    # as escadas: test_escadas_na_biblioteca_as11b.py
-FORA = {lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA, lgm.ENCONTRO}                          # têm comando próprio e ainda não têm figura
+COM_MACRO = [m for m in ct.MODELOS if not m.da_estrutura]                 # as escadas e o guarda-corpo: test_escadas_na_biblioteca_as11b.py
+FORA = {lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA, lgm.ENCONTRO, lgm.REFORCO, lgm.MONTADA}                          # têm comando próprio e ainda não têm figura
 
 
 # --- sem tela ---------------------------------------------------------------------------------------------------------
@@ -21,10 +20,7 @@ def test_a_biblioteca_cobre_todas_as_ligacoes():
     assert len(ct.POR_ID) == len(ct.MODELOS) and {m.categoria for m in ct.MODELOS} == set(ct.CATEGORIAS)
     assert {m.tipo for m in COM_MACRO} == set(lgm.TIPOS) - FORA                         # nenhuma macro fica sem modelo
     for m in ct.MODELOS:
-        if m.tipo:
-            assert m.passos and set(m.valores) <= set(ct.fonte(m.tipo).padroes(m.tipo))
-        else:
-            assert m.calculadora in lt.TIPOS
+        assert m.passos and set(m.valores) <= set(ct.fonte(m.tipo).padroes(m.tipo))
 
 
 def test_cada_modelo_tem_a_figura_e_nenhuma_sobra():
@@ -33,7 +29,7 @@ def test_cada_modelo_tem_a_figura_e_nenhuma_sobra():
 
 
 def test_procura_sem_acento_e_em_ingles():
-    assert [m.id for m in ct.procurar("misula")] == ["joelho-misula", "cumeeira-misula"]
+    assert {m.id for m in ct.procurar("misula")} == {m.id for m in ct.MODELOS if "misula" in m.id}
     assert {m.categoria for m in ct.procurar("gusset")} == {ct.NOS}
     assert not ct.procurar("parafuso de madeira")
 
@@ -113,7 +109,7 @@ def test_categorias_procura_e_cartao(vista):  # noqa: F811
     b = v.categorias
     assert b.mostrados() == [m.id for m in ct.MODELOS if m.categoria == ct.BASES]
     b.abrir_categoria(ct.CANTONEIRAS)
-    assert len(b.mostrados()) == 5
+    assert b.mostrados() == [m.id for m in ct.MODELOS if m.categoria == ct.CANTONEIRAS]
     b.procura.setText("cumeeira")
     assert b.mostrados()[:3] == ["cumeeira", "cumeeira-misula", "cumeeira-soldada"]
     assert not b.categorias.selectedItems()
@@ -132,14 +128,6 @@ def test_trocar_de_vista_nao_larga_o_modelo(vista):  # noqa: F811
     assert v.em_3d and v.modelo.id == "enrijecedores"
     v.abrir_vista(v.vista)
     assert not v.em_3d and v.modelo is None
-
-
-def test_o_que_nao_tem_macro_abre_a_calculadora(tela):  # noqa: F811
-    j, _e, v = tela
-    v.usar("cruzamento")
-    assert j._calculadora_ligacao_metalica.tipo.currentData() == "cruzamento"
-    assert not v.tipo_da_ligacao
-    j._calculadora_ligacao_metalica.close()
 
 
 def test_o_comando_da_ribbon_abre_a_biblioteca_no_3d(tela):  # noqa: F811

@@ -103,6 +103,9 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                                     "formado a frio", "NBR 14762", "cartola", "linha de corrente")),
                                        _g("calculadora.ligacao_metalica", "Ligação metálica", "ligacao_metalica",
                                           palavras=("aço", "chapa de topo", "chapa simples", "emenda", "tala", "parafuso", "solda", "NBR 8800")),
+                                       _p("calculadora.vento", "Vento", "vento",            # VN.1: só no edifício metálico
+                                          palavras=("NBR 6123", "Notus", "galpão", "cobertura isolada", "shed", "telhado múltiplo", "muro",
+                                                    "pressão", "sucção", "isopletas")),
                                        _g("calculadora.unidades", "Conversor", "unidades",
                                           palavras=("converter unidades", "tf", "kN", "kgf", "MPa", "pressão", "força")))),
     )),

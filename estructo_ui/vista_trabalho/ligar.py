@@ -94,7 +94,7 @@ class ModoLigar:
         """Em «Ligar peças», a cada clique: o tipo mais usual para as peças, ou o último que se usou em peças assim."""
         if not self.ligando:
             return
-        guardados = {**self.painel_ligacao.guardados, self.tipo_da_ligacao: self.painel_ligacao.valores()}
+        guardados = {**self.painel_ligacao.guardados, self.tipo_da_ligacao: self._valores_proprios()}
         self.opcoes_de_ligar = opcoes = lp.servem(self.edificio, self.ordem, guardados)
         if opcoes:
             tipo = self.preferidas.get(frozenset(opcoes), opcoes[0])
@@ -103,9 +103,10 @@ class ModoLigar:
         self.painel_ligacao.mostrar_tipos(opcoes, self.tipo_da_ligacao, TEXTO)
 
     def _por_o_tipo(self, tipo: str) -> None:
-        self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+        self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_proprios()
         self.tipo_da_ligacao = tipo
         self.painel_ligacao.abrir(tipo)
+        self._comecar_na_biblioteca()
 
     def _trocar_tipo(self, tipo: str) -> None:
         """Escolhido na lista do painel: fica para as próximas peças assim."""
@@ -143,7 +144,7 @@ class ModoLigar:
         if self._no_ponto and not self.ordem:                 # MET.36b
             texto = PEDE if self.modelo is None else f"{falta}.{PEDE.partition('.')[2]}"
         elif falta:
-            ja = f"{nome(self.ordem[0])} é a 1ª. " if self.ordem else ""
+            ja = f"{nome(self.ordem[0])} é a 1ª. " if len(self.ordem) == 1 else ""
             depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
             texto = f"{self.recusado + ' ' if self.recusado else ja}{falta}.{depois} Esc sai."
             if len(passos) > 1:
@@ -151,7 +152,7 @@ class ModoLigar:
         elif not novas:
             texto = "Clique de novo numa peça para tirá-la, ou noutra para somar. Esc sai."
         else:
-            x, que = novas[0], self.tipo_da_ligacao.lower()
+            x, que = novas[0], self.tipo_da_ligacao[:1].lower() + self.tipo_da_ligacao[1:]
             if len(novas) > 1:
                 quem = f"{len(novas)} ligações do tipo {que}"
             elif x.tipo in lgm.DE_PONTA:
@@ -181,11 +182,19 @@ class ModoLigar:
         super().keyPressEvent(ev)
 
     def _enter(self) -> bool:
+        if self.soldando:                                     # MET.41
+            return self._enter_da_solda()
         if self.tipo_da_ligacao:
             if self.painel_ligacao.botao_aplicar.isEnabled() and not (self.copia is None and self._falta()):
                 self.aplicar_ligacao()
             else:
                 self.avisar(f"{self._falta()}." if self.copia is None and self._falta() else self.painel_ligacao.resumo.text() or "Escolha as peças antes.")
+            return True
+        if self.modelo is not None and self.modelo.da_estrutura and not self.modelo.por_pontos:                    # AS.11b3: o guarda-corpo
+            if self.painel.botao_aplicar.isEnabled():
+                self.aplicar_macro()
+            else:
+                self.avisar(self.painel.resumo.text() or f"{self.modelo.passos[0].texto}.")
             return True
         if self.quadro.ferramenta != qd.SELECIONAR:
             return False

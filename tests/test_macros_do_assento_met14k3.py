@@ -108,7 +108,7 @@ def test_cantoneiras_soldadas_e_trava_soldada_na_obra():
 def test_console_com_nervura_nas_medidas_pedidas():
     g = cena()
     x, = fazer(g, lgm.ASSENTO, g.V1, g.C1, como=lgm.NO_CONSOLE, espessura=16.0, projecao=150.0, largura=190.0, altura=220.0, t_nervura=9.5, ponta=40.0,
-               trava=lgm.SEM_TRAVA, enrijecer=True, t_enrijecedor=12.5, chanfro_enrijecedor=0.0)
+               trava=lgm.SEM_TRAVA, enrijecer=True, t_enrijecedor=12.5, chanfro_enrijecedor=25.0)
     assert caixa(chapa(g, x, "CH")) == pytest.approx([FACE, Y - 0.095, 3.845 - 0.016, FACE + 0.150, Y + 0.095, 3.845], abs=1e-4)
     nervura = cantos(chapa(g, x, "NV1"))
     topo = 3.845 - 0.016

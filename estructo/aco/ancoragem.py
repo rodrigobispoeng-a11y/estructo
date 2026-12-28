@@ -327,7 +327,8 @@ def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: fl
             pior = Conferencia("Ruptura da borda do concreto", "EN 1992-4, 7.2.2.5", fv, rd, passos=_passos(
                 ("c1", c1, "mm"), ("lf", lf, "mm"), ("V0Rk,c", v0, "kN"), *([("Bases na mesma ruptura", n)] if n > 1 else []),
                 ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", ps), ("ψh", ph), ("ψα", pa), ("ψec", pe), ("γM", GAMA_CONCRETO)))
-    return pior
+    # o cortante foge da única borda próxima: valem as de longe
+    return borda(a, g, fck, h, v, direcao, e) if pior is None and longe < math.inf else pior
 
 
 def _da_borda(a: Ancoragem, fck: float, h: float, trans: float, c1: float, filas) -> tuple[float, ...] | None:

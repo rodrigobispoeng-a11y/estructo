@@ -399,12 +399,20 @@ def _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes: dict, sen
     furos, ly = [(y - meio, x) for y, x in furos], ly - 2 * abs(meio)
     pontas = min(math.dist(centro[:2], y[:2]) for y in (x.pontos[0], x.pontos[-1]))
     bloco = (2000 * float(min(viga.topo - centro[2], centro[2] - viga.fundo)), 2000 * pontas, 2000 * (viga.eixo - viga.face))
-    entre = (max(y for _x, y in furos) - min(y for _x, y in furos)) / 1000
-    corte = (1000 * r.h * r.inclina, 1000 * r.b)
+    # em torno da vertical, uma coluna de chumbadores puxa e a chapa aperta o concreto na linha da outra: a aba dela, do tubo até lá, tem de aguentar a flexão
+    lado, corte, da_face = max(y for _x, y in furos), (1000 * r.h * r.inclina, 1000 * r.b), viga.eixo - viga.face
+    braco, aba = 2 * lado / 1000, lado - 500 * r.b
+    # as forças estão no nó do pórtico, no eixo da viga e do tubo: vão com os momentos ao meio dos chumbadores e, na solda, ao do tubo na face (D-4447)
+    no_tubo_, acima = r.eixo(viga.face - t / 1000), s.nos[-1][1] - (float(centro[2]) - float(s.O[2]))
+    encosta = tuple(1000 * (no_tubo_ - float(centro[2]) + float(s.O[2])) + i * corte[0] / 2 for i in (-1, 1))
     for nome, (fx, fy, fz), torcao, de_pe, livre in forcas:
         # em torno da vertical, a torção puxa uma coluna de chumbadores: a mesma tração em todos
-        puxa = 2 * de_pe / entre
-        saida += [(nome, y) for y in pt.topo_no_concreto((fx - puxa, fy, fz), furos, (ly, lx), chapa.espessura, 1000 * r.b, corte[0], 1000 * (viga.eixo - viga.face), *solda, d,
-                                                         grupo.embutimento, bloco, fck, aco, torcao=torcao) if y.titulo != "Solda da chapa do topo"]
-        saida.append((nome, pt.solda_do_tubo("Solda da chapa do topo", math.hypot(fx, fy, fz), abs(fz) * (viga.eixo - viga.face) + de_pe, torcao, corte, *solda)))
+        gira = de_pe + abs(fy) * da_face
+        puxa = 2 * gira / braco
+        saida += [(nome, y) for y in pt.topo_no_concreto((fx - puxa, fy, fz), furos, (ly, lx), chapa.espessura, 1000 * r.b, corte[0], 1000 * da_face, *solda, d, grupo.embutimento, bloco, fck, aco,
+                                                         torcao=torcao + abs(fy * acima), momento=fx * acima - fz * da_face, tubo=encosta) if y.titulo != "Solda da chapa do topo"]
+        saida.append((nome, Conferencia("Flexão da chapa do topo apertada no concreto", "5.4.2", gira / braco * aba / 1000, _lados(chapa)[1] * chapa.espessura ** 2 / 6 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
+            Passo("C", gira / braco, "kN"), Passo("aba", aba, "mm"), Passo("altura", _lados(chapa)[1], "mm"), Passo("t", chapa.espessura, "mm")))))
+        saida.append((nome, pt.solda_do_tubo("Solda da chapa do topo", math.hypot(fx, fy, fz), abs(fx * (s.nos[-1][1] - no_tubo_) - fz * da_face) + gira,
+                                                      torcao + abs(fy * (s.nos[-1][1] - no_tubo_)), corte, *solda)))
     return saida

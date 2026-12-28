@@ -8,3 +8,6 @@
 - A escada em L ou U e a de longarina central, que entraram na main depois, também se refazem no reflexo.
 
 Conferir: edifício metálico com ligação em viga U espelhada antes desta correção, ao refazer a ligação.
+
+Segunda junção (28/12): com as terças na cumeeira e na calha (AS.9n e AS.9o), o contraventamento lançado antes delas continua guardando o lugar das
+escoras e lê a terça de cima depois que elas se refazem.

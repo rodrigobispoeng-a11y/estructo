@@ -120,7 +120,7 @@ def test_comprimentos_a_mao(obra):
 
 def test_quando_fica_uma_so():
     """De pé, no X e no K, com banzos de larguras diferentes ou com cantoneiras que não cabem, vale o perfil escolhido."""
-    for mudar in ({"alma": "De pé"}, {"cantoneiras": cj.UMA}, {"contorno": cj.PARALELOS, "trelicado": "X"}, {"contorno": cj.PARALELOS, "trelicado": "K"}, {"banzo_inferior": "U 200 × 75 × 3,00"},
+    for mudar in ({"alma": "De pé"}, {"cantoneiras": cj.UMA_CANTONEIRA}, {"contorno": cj.PARALELOS, "trelicado": "X"}, {"contorno": cj.PARALELOS, "trelicado": "K"}, {"banzo_inferior": "U 200 × 75 × 3,00"},
                   {"banzo_superior": "U 100 × 50 × 3,00", "banzo_inferior": "U 100 × 50 × 3,00"}):
         _p, e = _galpao()
         _tesoura(e, **{"alma": cj.AUTOMATICA, **mudar})
@@ -130,7 +130,7 @@ def test_quando_fica_uma_so():
 def test_a_que_fica_sozinha_vai_ate_a_alma_do_banzo():
     """Uma cantoneira só, no meio dos 144 mm entre as mesas, não encosta nelas: vai até junto da alma do U, 24 mm além do nó, como o par."""
     p, e = _galpao()
-    _tesoura(e, alma=cj.AUTOMATICA, cantoneiras=cj.UMA)
+    _tesoura(e, alma=cj.AUTOMATICA, cantoneiras=cj.UMA_CANTONEIRA)
     (m,) = fb.fabricacao(e, p.criterios).trelicas
     assert dict(m.peca.perfis)["M2"].comprimento == pytest.approx(650 + 24 + 24 * math.sqrt(1.01) + 2.54, abs=1.5) and not m.peca.chapas
 

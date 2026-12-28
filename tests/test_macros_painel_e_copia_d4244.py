@@ -238,3 +238,15 @@ def test_a_quantidade_que_entra_e_sai_da_copia_refaz_as_tercas_e_o_contraventame
         _refazer(e, _a_macro(e, "TS1"), quantidade=quantidade)
         assert _posicoes(e, "TR1") == [PASSO * k for k in range(quantidade)]
         assert _posicoes(e, "CC1") == [0.0, 5.0, fim - PASSO, fim]
+
+
+@pytest.mark.parametrize("antes", [False, True], ids=["terças antes", "contraventamento antes"])
+@pytest.mark.parametrize("de, para", [({"painel": 1.5}, {"painel": 1.0}), ({"painel": 1.0}, {"painel": 2.0})])
+def test_uma_barra_so_em_cada_lugar_e_o_x_na_terca_de_cima(de, para, antes):
+    """AS.9n com a D-4244: o contraventamento lançado antes das terças guarda o lugar das escoras e, depois delas, lê a terça de cima."""
+    _p, e, t = _completo(antes, **de)
+    _refazer(e, t, **para)
+    lugares = [frozenset(tuple(round(x, 3) for x in p) for p in (b.inicio, b.fim)) for b in e.barras_metalicas]
+    assert len(set(lugares)) == len(lugares)
+    _p, lancado, _t = _completo(antes, **para)
+    _iguais(_todos(lancado)["CC1"], _todos(e)["CC1"])

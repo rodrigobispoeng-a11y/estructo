@@ -184,3 +184,18 @@ def test_porticos_ao_longo_de_y_em_angulo_qualquer(tipo, valores, espelho, angul
     for lugar, cantos in alvo.items():                       # o lugar pode mudar no último centímetro do arredondamento
         outro = min(feito, key=lambda x: np.linalg.norm(np.sum(sorted(x), axis=0) - np.sum(sorted(lugar), axis=0)))
         assert all(np.min(np.linalg.norm(feito[outro] - q, axis=1)) < 1e-4 for q in cantos), sorted(lugar)
+
+
+@pytest.mark.parametrize("como, comando", [ESPELHO_X, ESPELHO_Y, MEIA_VOLTA, QUARTO], ids=["espelho em X", "espelho em Y", "180°", "-90°"])
+def test_duas_naves_com_calha_se_refazem_no_reflexo(como, comando):
+    """AS.9n e AS.9o: as terças abertas para a cumeeira, as da calha com a escora embaixo, as correntes e o contraventamento que lê a terça de cima."""
+    from tests.test_calha_entre_aguas_as9o import naves
+    e = naves(travada=True)[1]
+    macros = [c for c in e.conjuntos_metalicos if c.tipo in (cj.TERCAS, cj.COBERTURA, cj.CORRENTES)]
+    alvo = {c.id: _contornos(e, c, como) for c in macros}
+    cm.aplicar(e, comando(e, _tudo(e)))
+    for c in macros:
+        _refazer(e, c)
+    for c in e.conjuntos_metalicos:
+        if c.id in alvo:
+            _iguais(alvo[c.id], _contornos(e, c))

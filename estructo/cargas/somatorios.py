@@ -35,6 +35,8 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.aco.materiais import PESO_ESPECIFICO as PESO_DO_ACO
 from estructo.geometria import poligonos as pg
+from estructo.modelo import cargas_da_calha
+from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
@@ -182,6 +184,8 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                 _guarda_corpo(barra, dos_guarda_corpos, s)
         for viga in pav.vigas:
             _guarda_corpo(viga, dos_guarda_corpos, s)
+        _steel_deck((c for c in csd.nas_barras(edificio, gama) if pavimento_da_barra(edificio, _da_barra(edificio, c)) == pavimento_id), s)
+        _calhas(edificio, pavimento_id, s)
         for no in edificio.nos_metalicos:                                                # MET.20g
             if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
                 for c in no.cargas:
@@ -292,6 +296,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                 s.parcelas.append(Parcela(_caso(edificio, c), viga.id, r.nome,
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
+    _steel_deck(csd.nas_vigas(edificio, pavimento_id, ocorrencia, gama), s)
     _pisos_metalicos(edificio, pav, ocorrencia, s)
     _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio, escada_na_area_inclinada(projeto, edificio))
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
@@ -310,6 +315,29 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _helicoidais(edificio, pavimento_id, ocorrencia, s)
     _marcar_casos(edificio, s)
     return s
+
+
+def _da_barra(edificio, carga):
+    return next(b for b in edificio.barras_metalicas if b.id == carga.apoio.id)
+
+
+def _steel_deck(cargas, s: Somatorio) -> None:
+    """AS.9f (D-3675): a laje de steel deck nos apoios; vai às barras pela posição, que fica em `parte`: a grelha de um
+    andar só serve a outro com a carga no mesmo lugar (`grelha_repetida`)."""
+    for k, c in enumerate(cargas):
+        comp = c.x1 - c.x0
+        for caso, texto, q in (("Permanente", "peso da laje e do revestimento", c.permanente), ("Variável", "sobrecarga", c.variavel)):
+            if q:
+                s.parcelas.append(Parcela(caso, c.apoio.id, c.apoio.nome, f"{c.macro}: {texto} (trecho {c.x0:.2f}–{c.x1:.2f} m)".replace(".", ","), q, comp,
+                                          q * comp, f"steel_deck:{k}:{c.x0:.4f}:{c.x1:.4f}"))
+
+
+def _calhas(edificio, pavimento_id: str, s: Somatorio) -> None:
+    """AS.9p (D-3900): o aço e a água da calha cheia, de cada suporte à terça do beiral."""
+    for k, c in enumerate(cargas_da_calha.do_edificio(edificio)[0]):
+        if pavimento_da_barra(edificio, c.barra) == pavimento_id:
+            for caso, texto, f in (("Permanente", "calha e suporte", c.permanente), ("Variável", "água da calha cheia", c.variavel)):
+                s.parcelas.append(Parcela(caso, c.barra.id, c.barra.nome, f"{c.macro}: {texto}", f, 1.0, f, f"calha:{k}"))
 
 
 def _nas_pecas(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> None:

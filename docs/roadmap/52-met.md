@@ -325,6 +325,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25t [validação] Ponta da viga I, H, U ou Ue recortada na curva do pilar de tubo redondo: 3D, prancha com o raio e o fundo, arquivo de CNC e cordões da solda (D-4008)
 - [x] MET.25u [validação] Chapas de ligação nas mesas da viga, parafusadas ou soldadas, recortadas na curva do pilar de tubo redondo: 3D, prancha com o raio, CNC e aba «Soldas» pela NBR 16239, Tabela 21 (D-4390 e D-4391)
 - [x] MET.25v Parede do tubo, redondo ou retangular, com a chapa em pé soldada sozinha (chapa simples ou de nó): aba «Soldas» pela NBR 16239, Tabelas 21 e 22, e a perna da macro que não rompe antes da chapa (D-4392)
+- [ ] MET.25w [validação] Chapas nas mesas da viga no pilar de tubo retangular ou quadrado, parafusadas ou soldadas: 3D e aba «Soldas» pela NBR 16239, Tabela 22 (D-4393)
 - [x] MET.41 [validação] Símbolo + da solda no centro de gravidade do conjunto, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças. Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel

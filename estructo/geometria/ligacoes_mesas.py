@@ -2,7 +2,7 @@
 
 A ligação é a da calculadora: `aco.ligacao_mesas` sugere as medidas e monta as peças num sistema próprio, com o eixo da viga em Z = 0 e o do pilar em X = 0.
 Aqui se lê o encontro no modelo, monta-se a ligação com os perfis dele e leva-se o resultado ao lugar, como na macro do assento.
-No pilar de tubo redondo (MET.25u), que a calculadora não tem, as medidas saem com um H que o circunscreve, e a borda das chapas se recorta na curva dele.
+No pilar de tubo (MET.25u e MET.25w), que a calculadora não tem, as medidas saem com um H que o circunscreve. No redondo, a borda das chapas se recorta na curva dele.
 """
 from __future__ import annotations
 
@@ -29,22 +29,64 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 
 VIGA, PILAR = la.VIGA, la.PILAR
 COMO = {lm.PARAFUSADA: ms.PARAFUSADAS, lm.SOLDADA: ms.SOLDADAS}
+DE_TUBO = "TR", "TC"
 DE_CIMA, DE_BAIXO, DA_ALMA = "CM1", "CM2", "CA"
 MESMO_LUGAR = 0.040                                         # m: o enrijecedor que a ligação do outro lado do pilar já pôs
 
 
-def _pilar(nome: str) -> lt.Barra:
-    """O pilar da calculadora: o do modelo ou, no tubo redondo, o H de altura e largura iguais ao diâmetro, com a parede dele nas mesas e na alma."""
+def _pilar(nome: str, face: _Face | None = None) -> lt.Barra:
+    """O pilar da calculadora: o do modelo ou, no tubo, o H de altura e largura iguais às dele, com a parede dele nas mesas e na alma."""
     barra, p = la._barra(PILAR, nome), pf.perfil(nome)  # noqa: SLF001
-    return replace(barra, secao=secao_i(p.h / 1000, p.h / 1000, p.tw / 1000, p.tw / 1000)) if p.forma == "TC" else barra
+    h, b = (face.fundo, face.y1 - face.y0) if face else (p.h, p.h)
+    return replace(barra, secao=secao_i(h / 1000, b / 1000, p.tw / 1000, p.tw / 1000)) if p.forma in DE_TUBO else barra
 
 
-def medidas(v: dict, viga: str, pilar: str, auto: dict | None = None) -> lt.Parametros:
+@dataclass(frozen=True)
+class _Face:
+    """A face do tubo retangular em que a viga chega, mm: de `y0` a `y1` na largura, a contar do eixo da viga, e `fundo` até a face de trás. `canto`: o raio de fora, que a chapa não cobre: a
+    solda fica na parte plana, como na chapa de topo soldada."""
+    y0: float
+    y1: float
+    fundo: float
+    canto: float
+
+    @classmethod
+    def de(cls, e) -> _Face | None:
+        if pf.perfil(e.w.nome).forma != "TR":
+            return None
+        (y0, y1), (x0, x1) = (gl._extensao(e.w, e, eixo) for eixo in (e.Y, e.X))  # noqa: SLF001
+        return cls(y0, y1, x1 - x0, gl._raio_de_fora(pf.perfil(e.w.nome)))  # noqa: SLF001
+
+    @property
+    def cabe(self) -> float:
+        """mm, a chapa mais larga, centrada na viga, na parte plana da face."""
+        return 2 * (min(-self.y0, self.y1) - self.canto)
+
+    def larguras(self, p: lt.Parametros) -> None:
+        """A NBR 16239 pede a chapa de metade da face até a face inteira: a soldada estreita demais passa a mais larga que a mesa da viga, e a que sobra do tubo, a mais estreita."""
+        m, cabe = p.mesas, 5.0 * math.floor(self.cabe / 5 + 1e-9)
+        sup, inf = m.largura_sup, m.largura_inf
+        meia = 5.0 * math.ceil((self.y1 - self.y0) / 10 - 1e-9)
+        if m.como == ms.PARAFUSADAS:
+            m.largura_sup, m.largura_inf = min(max(sup, meia), cabe), min(max(inf, meia), cabe)
+        else:
+            m.largura_sup, m.largura_inf = inf if sup < meia and inf <= cabe else sup, sup if inf > cabe else inf
+
+    def conferir(self, p: lt.Parametros, pilar: str) -> None:
+        for largura in (p.mesas.largura_sup, p.mesas.largura_inf):
+            if largura > self.cabe + 0.5:
+                raise LigacaoInvalida(f"a chapa de {largura:.0f} mm de largura não cabe na parte plana da face de {self.y1 - self.y0:.0f} mm de {pilar}: há {max(self.cabe, 0.0):.0f} mm onde a viga chega. "
+                                      "Estreite a chapa, centre a viga ou use um tubo maior")
+
+
+def medidas(v: dict, viga: str, pilar: str, auto: dict | None = None, face: _Face | None = None) -> lt.Parametros:
     """Os `Parametros` da calculadora com o que o usuário pediu; em `auto`, o que ele deixou em aberto."""
     auto = {} if auto is None else auto
     parafusada = v["prender"] == lm.PARAFUSADA
     d = PARAFUSOS[v["diametro"]][0] if v["diametro"] != lm.AUTOMATICO else 22.2
-    p = ms.sugerir(la._barra(VIGA, viga), _pilar(pilar), d, COMO[v["prender"]])  # noqa: SLF001
+    p = ms.sugerir(la._barra(VIGA, viga), _pilar(pilar, face), d, COMO[v["prender"]])  # noqa: SLF001
+    if face:
+        face.larguras(p)
     p.casos = {"Geometria": (0.0,) * 6}
 
     def pedido(chave: str, sugerido: float) -> float:
@@ -79,7 +121,7 @@ def medidas(v: dict, viga: str, pilar: str, auto: dict | None = None) -> lt.Para
     x = pedido("borda", x)
     p.altura_chapa, p.largura_chapa, p.t_chapa = pedido("altura", sum(vaos) + na_altura), pedido("largura", x + na_ponta), pedido("espessura", p.t_chapa)
     p.furos = replace(p.furos, posicoes=[(x, sum(vaos[:k]) - sum(vaos) / 2) for k in range(len(vaos) + 1)], **comum)
-    if v["enrijecer"] and pf.perfil(pilar).forma != "TC":   # dentro do tubo não se solda
+    if v["enrijecer"] and pf.perfil(pilar).forma not in DE_TUBO:   # dentro do tubo não se solda
         p.enrijecedores = pedido("t_enrijecedor", p.enrijecedores)
     else:
         p.enrijecedores = 0.0
@@ -87,9 +129,9 @@ def medidas(v: dict, viga: str, pilar: str, auto: dict | None = None) -> lt.Para
     return p
 
 
-def montar(v: dict, viga: str, pilar: str, auto: dict | None = None) -> tuple[lt.Parametros, mef.Ligacao]:
+def montar(v: dict, viga: str, pilar: str, auto: dict | None = None, face: _Face | None = None) -> tuple[lt.Parametros, mef.Ligacao]:
     try:
-        p = medidas(v, viga, pilar, auto)
+        p = medidas(v, viga, pilar, auto, face)
         return p, lt.montar(p)
     except mef.LigacaoInvalida as erro:
         raise LigacaoInvalida(str(erro)) from None
@@ -98,14 +140,14 @@ def montar(v: dict, viga: str, pilar: str, auto: dict | None = None) -> tuple[lt
 def _conferir(obra: _Obra, e, viga: str, pilar: str) -> None:
     if pf.perfil(obra.de[viga][0].nome).forma != "I":
         raise LigacaoInvalida(f"{obra.nome(viga)} não é um perfil I ou H: as chapas nas mesas são ligação deles")
-    if (forma := pf.perfil(obra.de[pilar][0].nome).forma) not in ("I", "TC"):
-        raise LigacaoInvalida(f"{obra.nome(pilar)} não é um perfil I, H ou tubo redondo: as chapas nas mesas da viga são ligação com eles")
+    if (forma := pf.perfil(obra.de[pilar][0].nome).forma) not in ("I", *DE_TUBO):
+        raise LigacaoInvalida(f"{obra.nome(pilar)} não é um perfil I, H ou tubo: as chapas nas mesas da viga são ligação com eles")
     if not e.em_pe:
         raise LigacaoInvalida("as chapas nas mesas da viga vão num pilar: entre duas vigas, use a chapa simples ou as cantoneiras")
     if forma == "TC":
         if abs(float(e.w.R[:, 0] @ e.Z)) < 0.9999:
             raise LigacaoInvalida(f"{obra.nome(pilar)} está inclinado: a borda das chapas das mesas só se recorta na curva do tubo a prumo")
-    elif gl._extensao(e.w, e, e.X)[1] > 1.0:  # noqa: SLF001
+    elif forma == "I" and gl._extensao(e.w, e, e.X)[1] > 1.0:  # noqa: SLF001
         raise LigacaoInvalida(f"{obra.nome(viga)} chega à alma de {obra.nome(pilar)}: as chapas das mesas se soldam na mesa do pilar. Gire o pilar ou use outra ligação")
     if abs(la._graus(e.tan)) > 0:  # noqa: SLF001
         raise LigacaoInvalida(f"{obra.nome(viga)} chega inclinada: as chapas das mesas pedem viga de nível. Use a chapa de topo ou a viga soldada")
@@ -171,7 +213,10 @@ def fazer(obra: _Obra, v: dict, f: Feito) -> None:
     for k, e in enumerate(gl._encontros(obra, viga, pilar)):  # noqa: SLF001
         s, e = gl._numero(k), la._para_cima(e)  # noqa: SLF001
         _conferir(obra, e, viga, pilar)
-        p, g = montar(v, e.q.nome, e.w.nome, f.auto)
+        face = _Face.de(e)
+        p, g = montar(v, e.q.nome, e.w.nome, f.auto, face)
+        if face:
+            face.conferir(p, obra.nome(pilar))
         _caber_no_pilar(obra, e, p, pilar)
         # D-4245: a chapa da alma fica de um lado só dela, e na viga espelhada a montagem é o reflexo
         refletida = sum(viga in getattr(obra.x, c) for c in lm.DO_ESPELHO) % 2 == 1
@@ -191,7 +236,7 @@ def fazer(obra: _Obra, v: dict, f: Feito) -> None:
         _soldar(f, v, p, viga, pilar, enrijecedores, s)
         f.cortar(viga, *e.corte(p.folga), -e.X)
         if f.vista is None:
-            _vista(f, p, e, v, curva)
+            _vista(f, p, e, v, curva, face)
 
 
 def _soldar(f: Feito, v: dict, p: lt.Parametros, viga: str, pilar: str, enrijecedores: list[str], s: str) -> None:
@@ -206,7 +251,7 @@ def _soldar(f: Feito, v: dict, p: lt.Parametros, viga: str, pilar: str, enrijece
             f.soldar(f"S{j}{s}", viga, [chave + s], filete(p.mesas.solda), ps.OBRA, ps.CONTORNO if largura < b else ps.DOIS_LADOS)
 
 
-def _vista(f: Feito, p: lt.Parametros, e, v: dict, curva: _Curva | None) -> None:
+def _vista(f: Feito, p: lt.Parametros, e, v: dict, curva: _Curva | None, face: _Face | None) -> None:
     """A chapa de cima, vista de cima, com a viga e o pilar."""
     larg, b, bp = p.mesas.largura_sup / 2, pf.perfil(e.q.nome).b / 2, pf.perfil(e.w.nome).b / 2
     comprimento = 1000 * ms._alem_dos_furos(p.furos_mesa) if v["prender"] == lm.PARAFUSADA else p.mesas.comprimento  # noqa: SLF001
@@ -219,5 +264,5 @@ def _vista(f: Feito, p: lt.Parametros, e, v: dict, curva: _Curva | None) -> None
         _conferir_furos(f, contorno, furos, p.furos_mesa.d)
     larga = max(larg, bp) + 20
     y0, raio = (1000 * curva.centro[1], 1000 * curva.raio) if curva else (0.0, 0.0)
-    pilar = no_tubo((y0 - raio) / 1000, (y0 + raio) / 1000) if curva else _retangulo(-larga, larga, -30.0, 0.0)
+    pilar = no_tubo((y0 - raio) / 1000, (y0 + raio) / 1000) if curva else _retangulo(face.y0, face.y1, -30.0, 0.0) if face else _retangulo(-larga, larga, -30.0, 0.0)
     f.vista = Vista(contorno, furos, [_retangulo(-b, b, p.folga, comprimento + 80), pilar], "Chapa da mesa de cima, vista de cima")

@@ -1,7 +1,7 @@
-"""MET.25u: as soldas das chapas das mesas da viga recortadas na curva do pilar de tubo redondo (D-4390). Sem Qt. `v`: o `soldas_do_modelo.Verificador`.
+"""MET.25u e MET.25w: as soldas das chapas das mesas da viga no pilar de tubo redondo, recortadas na curva dele (D-4390), ou retangular (D-4393). Sem Qt. `v`: o `soldas_do_modelo.Verificador`.
 
-O momento e a força normal da viga, na face do tubo, vão pelas duas chapas das mesas, e a cortante pela da alma. Cada chapa de mesa se confere na parede do tubo pela NBR 16239, Tabela 21, na
-solda dela com ele e, se é soldada na viga, na de obra. As vigas em volta, a ponta do pilar e a compressão dele entram como na viga soldada direto (D-4008)."""
+O momento e a força normal da viga, na face do tubo, vão pelas duas chapas das mesas, e a cortante pela da alma. Cada chapa de mesa se confere na parede do tubo pela NBR 16239, Tabela 21 ou 22, na
+solda dela com ele e, se é soldada na viga, na de obra. As vigas em volta, a ponta do pilar e a compressão dele entram como na viga soldada direto (D-4006 e D-4008)."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -19,6 +19,7 @@ from estructo.modelo import perfis_metalicos as pf
 
 NA_PONTA = 0.002                 # m
 TABELA_21 = "NBR 16239, Tabela 21"
+JUNTO_DA_FACE = 0.003            # m, da borda da chapa à face do tubo retangular
 SO_A_CALCULADORA = "os parafusos, a seção líquida e a compressão da chapa se conferem na calculadora de ligações, e não aqui"
 SO_A_CORTANTE = "a chapa da alma leva só a cortante: o momento e a força normal vão pelas chapas das mesas"
 SO_UMA = "a viga só tem uma chapa de mesa soldada neste tubo, e a força dela não se separa da que vai pela alma"
@@ -37,9 +38,23 @@ class _No:
     alma: object | None
 
 
+def _na_face(pilar, chapa) -> np.ndarray | None:
+    """m, os cantos da borda da chapa de través na parede, ao longo dela; None se não é uma chapa assim."""
+    if pilar.redondo:
+        return pilar.local(cc.quinas(chapa, pilar.real))[:, 2] if cc.sai(chapa, pilar.real) is not None else None
+    if chapa.nome or abs(float(chapa.R[:, 0] @ pilar.R[:, 0])) < 0.9999:
+        return None
+    uv = np.array(chapa.secao, float)
+    q = pilar.local(chapa.origem + np.column_stack([np.full(len(uv), (chapa.s0 + chapa.s1) / 2), uv]) @ chapa.R.T)
+    y = np.abs(q[:, 1])
+    face = max(na.faces_da_alma(pilar))
+    z = q[y < face + JUNTO_DA_FACE, 2]
+    return z if y.min() > face - JUNTO_DA_FACE and np.ptp(q[:, 1]) < y.max() and len(z) > 1 and np.ptp(z) > cc.MENOR_BORDA else None
+
+
 def _de(v, chapa) -> _No | str | None:
     """O nó da chapa; o motivo, se falta uma das de mesa; None se ela não é de uma ligação destas."""
-    for tubo in (q for i in sorted(v.juntas[chapa.id]) for q in v.prismas.get(i, ()) if q.nome and pf.perfil(q.nome).forma == "TC"):
+    for tubo in (q for i in sorted(v.juntas[chapa.id]) for q in v.prismas.get(i, ()) if q.nome and pf.perfil(q.nome).forma in na.DE_TUBO):
         nos = {n for x in v.de if x[0] == chapa.id for u in v.de[x] for n in (u.a, u.b) if len(n) == 3 and n[2] != sm.MEIO and n[0] != tubo.id}
         for no in sorted(nos, key=str):
             viga = v.prismas[no[0]][no[1]]
@@ -50,7 +65,7 @@ def _de(v, chapa) -> _No | str | None:
             mesas, alma = {}, None
             for q in (q for i in sorted({n[0] for u in v.de[no] for n in (u.a, u.b) if len(n) == 2}) if tubo.id in v.juntas[i] for q in v.prismas[i]):
                 alto = float(viga.local(q.faces[0].mean(axis=0) / 2 + q.faces[1].mean(axis=0) / 2)[2])
-                if cc.sai(q, tubo) is not None and not v0 < alto < v1:
+                if _na_face(pilar, q) is not None and not v0 < alto < v1:
                     mesas[1 if alto > v1 else -1] = q
                 elif abs(float(q.R[:, 0] @ tubo.R[:, 0])) < 0.02:
                     alma = q
@@ -92,26 +107,28 @@ def _na_parede(v, x: _No, qual: int, f: _Forcas) -> tuple[list[tuple], list[str]
     p, faixas, medidas = x.pilar, [], {}
     for k in (1, -1):
         c = x.mesas[k]
-        na_face = p.local(cc.quinas(c, p.real))[:, 2]
+        na_face = _na_face(p, c)
         b, t = float(np.ptp(na_face)), c.s1 - c.s0
         medidas[k] = b, t
         P = f.F[k] @ p.R[:, 1]
-        # Tabela 21: Mop,Rd = 0,5·b·N,Rd; somado por igual à força, e não ao quadrado, a favor da segurança
-        faixas.append(na._Faixa(float(sm.meio_da_chapa(p, c)[0]), b, t, np.where(P < 0, -1.0, 1.0) * (np.abs(P) + 2 * np.abs(f.de_lado) / b),  # noqa: SLF001
+        # Tabela 21: Mop,Rd = 0,5·b·N,Rd; somado por igual à força, e não ao quadrado, a favor da segurança. A 22 não dá Mop: a tensão na borda, N/A + M/W, na largura toda
+        faixas.append(na._Faixa(float(sm.meio_da_chapa(p, c)[0]), b, t, np.where(P < 0, -1.0, 1.0) * (np.abs(P) + (2 if p.redondo else 6) * np.abs(f.de_lado) / b),  # noqa: SLF001
                                 abs(float(na_face.min() + na_face.max())) / 2))
     b, t = medidas[qual]
-    aco, tubo, perfil = v.aco(x.mesas[qual]), v.aco(p.real), pf.perfil(p.nome)
+    aco, tubo, perfil = v.aco(x.mesas[qual]), v.aco(p.real), na._perfil(p)  # noqa: SLF001
     i = 0 if qual > 0 else 1
     _nomes, _faixas, feitas, avisos, _e = na._no_pilar(v, p, x.viga, (f.nomes, faixas), (na.DE_CIMA, na.DE_BAIXO), (), False, so=i)  # noqa: SLF001
-    feitas = [(replace(c, titulo=NA_CHAPA.get(c.titulo, c.titulo), item=TABELA_21 if c.item == af.TABELA_3 else c.item), caso) for c, caso in feitas if c.titulo != af.PUNCAO_DA_MESA]
+    feitas = [(replace(c, titulo=NA_CHAPA.get(c.titulo, c.titulo), item=TABELA_21 if c.item == af.TABELA_3 else c.item), caso) for c, caso in feitas
+              if not p.redondo or c.titulo != af.PUNCAO_DA_MESA]
     gn, normal = max(af.gama_n(a.fy) for a in (aco, tubo)), np.abs(f.F[qual] @ p.R[:, 1])
     com_momento = normal + 6 * np.abs(f.de_lado) / b                         # b·(N/A + M/W)·t
     j, k = int(com_momento.argmax()), int(np.abs(faixas[i].forca).argmax())
     t0 = perfil.tw / 1000
     conta = af.largura_efetiva(perfil.h / 1000 - 2 * t0, t0, b, tubo.fy, t, aco.fy)          # a favor da segurança, como na D-4008
-    feitas.append((lig.Conferencia(af.PUNCAO_DA_MESA, TABELA_21, float(com_momento[j]), 2.2 * t0 * 0.6 * tubo.fy / GAMA_A1 / af.gama_n(tubo.fy) * b * af.KN, "kN", passos=(
-        lig.Passo("Força da chapa na parede", float(normal[j]), "kN"), lig.Passo("Momento no plano da chapa", abs(float(f.de_lado[j])), "kN·m"), lig.Passo("t", 1000 * t0, "mm"),
-        lig.Passo("Largura da chapa", 1000 * b, "mm"), lig.Passo("fy", tubo.fy, "MPa"))), f.nomes[j]))
+    if p.redondo:
+        feitas.append((lig.Conferencia(af.PUNCAO_DA_MESA, TABELA_21, float(com_momento[j]), 2.2 * t0 * 0.6 * tubo.fy / GAMA_A1 / af.gama_n(tubo.fy) * b * af.KN, "kN", passos=(
+            lig.Passo("Força da chapa na parede", float(normal[j]), "kN"), lig.Passo("Momento no plano da chapa", abs(float(f.de_lado[j])), "kN·m"), lig.Passo("t", 1000 * t0, "mm"),
+            lig.Passo("Largura da chapa", 1000 * b, "mm"), lig.Passo("fy", tubo.fy, "MPa"))), f.nomes[j]))
     feitas.append((lig.Conferencia("Chapa da mesa, na largura efetiva", "5.2.2", abs(float(faixas[i].forca[k])), conta * t * aco.fy * af.KN / GAMA_A1 / gn, "kN", passos=(
         lig.Passo("Largura da chapa", 1000 * b, "mm"), lig.Passo("Largura efetiva", 1000 * conta, "mm"), lig.Passo("t", 1000 * t, "mm"), lig.Passo("fy", aco.fy, "MPa"),
         lig.Passo("γn", gn, ""))), f.nomes[k]))
@@ -123,13 +140,13 @@ def da_solda(v, s, a, b, grupos: list[cd.Grupo], perna: float):
     for chapa, outra in ((a, b), (b, a)):
         if chapa.nome or not outra.nome or (x := _de(v, chapa)) is None:
             continue
-        no_tubo = pf.perfil(outra.nome).forma == "TC"
+        no_tubo = pf.perfil(outra.nome).forma in na.DE_TUBO
         if isinstance(x, str):
             return (sm.SEM_CONTA, x) if no_tubo else None
         if not no_tubo and (outra is not x.viga or chapa is x.alma):
             return None
         meio = x.viga.origem + (x.viga.s0 if x.no[2] == 0 else x.viga.s1) * x.viga.R[:, 0]
-        if abs(float(x.pilar.local(meio)[2])) > na.CENTRADA * pf.perfil(x.pilar.nome).h / 1000:
+        if x.pilar.redondo and abs(float(x.pilar.local(meio)[2])) > na.CENTRADA * pf.perfil(x.pilar.nome).h / 1000:
             return sm.SEM_CONTA, na.FORA_DO_EIXO
         if x.alma is None:
             return sm.SEM_CONTA, SEM_A_DA_ALMA

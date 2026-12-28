@@ -224,7 +224,7 @@ def test_nervuras_nas_mesas_nao_sao_chapas_da_alma(y):
     outras = [(_soldar(g, de, n.id, perna=6.0, lados=ps.DOIS_LADOS), n.id) for n in nervuras for de in (b.id, topo.id)]
     v = sm.Verificador(g.projeto, g.e, None)
     v.esforcos = object()
-    v._da_ponta = lambda no: (["ELU"], np.array([[0.0, 0.0, -60.0]]), np.zeros((1, 3)), np.array([50.0, 0.0, 3.0]))
+    v._da_ponta = lambda no, _casos=(): (["ELU"], np.array([[0.0, 0.0, -60.0]]), np.zeros((1, 3)), np.array([50.0, 0.0, 3.0]))
     r = v.uma(s, topo.id)
     assert r.situacao == sm.ATENDE and sm.FORCA_INTEIRA in r.avisos
     assert {v.uma(q, i).situacao for q, i in outras} == {sm.SEM_ESFORCO}

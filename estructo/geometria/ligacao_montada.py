@@ -247,6 +247,7 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
                                  "espessura": float(c.espessura), "aco": c.aco, "posicao": c.posicao, **{k: copy.deepcopy(q) for k in _TRABALHO if (q := getattr(c, k))}} for c in r.chapas},
         "parafusos": {f"PF{k}": {"lugares": [ponto(p) for p in g.lugares], "direcao": vetor(g.direcao),
                                  **{c: getattr(g, c) for c in ("diametro", "comprimento", "classe", "tipo", "embutimento", "graute")},
+                                 **({"atravessa": True} if g.atravessa else {}),
                                  **_dos_furos(g, nomes)}
                       for k, g in enumerate(r.parafusos, 1)},
         "soldas": soldas}
@@ -569,7 +570,8 @@ def _pecas(m: dict, c: Lugar, sufixo: str = "") -> tuple[dict, dict]:
         grupos[nome] = ps.ParafusosMetalicos(nome + sufixo, lugares=[gl._t(c.p(p)) for p in x["lugares"]], direcao=gl._t(c.v(x["direcao"])),  # noqa: SLF001
                                              classe=_texto(x["classe"]), **{k: x[k] for k in ("diametro", "tipo")},
                                              comprimento=x["comprimento"] and _texto(x["comprimento"]),
-                                             **{k: _medida(x[k]) for k in ("embutimento", "graute")}, furo=_medida(x.get("furo", 0.0)))
+                                             **{k: _medida(x[k]) for k in ("embutimento", "graute")}, furo=_medida(x.get("furo", 0.0)),
+                                             atravessa=x.get("atravessa") is True)
     return chapas, grupos
 
 

@@ -46,6 +46,11 @@ def _detalhe(x) -> str:
     return nome.replace("na mesa do pilar", "na alma do pilar") if x.no == lgp.ALMA else nome
 
 
+def _perfil(b: dict) -> str:
+    """O da barra da entrada, com a inclinação da viga que a tem: as ligações dos dois extremos dela só diferem nisso (D-4373)."""
+    return b["perfil"] + (f" a {lp.em_cem(b['sobe'])}" if b.get("sobe") else "")
+
+
 class JanelaLigacoesDoProjeto(QWidget):
     def __init__(self, controle, pai: QWidget | None = None) -> None:
         super().__init__(pai, Qt.WindowType.Window)
@@ -144,11 +149,11 @@ class JanelaLigacoesDoProjeto(QWidget):
             s = il.situacao(e, x, chave, self.controle.j.projeto, por_pecas)
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
-            perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
+            perfis = " em ".join(dict.fromkeys(_perfil(x.entrada[c]) for c in ("viga", "pilar") if x.entrada.get(c)))
             if x.no == lgp.TRELICA:
                 perfis = f"{' e '.join(dict.fromkeys(d['perfil'] for d in x.entrada['diagonais']))} em {perfis}"
             if x.dois_detalhes:
-                perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
+                perfis = f"{_perfil(x.entrada['viga'])} e {_perfil(x.entrada['outra']['viga'])} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
             item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, _detalhe(x), self._dos_casos(x),
                                     f"{100 * r['aproveitamento']:.0f} %" if r else "", texto_da_situacao(s, n)])
@@ -209,7 +214,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         motivo = lugar.motivo if lugar is not None else "o nó não existe mais"
         if ligacao is not None:
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
-        perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
+        perfis = " em ".join(dict.fromkeys(_perfil({"perfil": q, "sobe": lugar.medida(k).sobe}) for k, q in enumerate(lugar.perfis) if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
                                 _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
         item.setData(0, PAPEL, pecas)
@@ -333,14 +338,26 @@ class JanelaLigacoesDoProjeto(QWidget):
 
     def separar(self) -> bool:
         x, nos = self.controle.ligacao(self.escolhidas_ids()[0]), [pecas for _p, pecas in self._nos_escolhidos()]
-        return self._com(lambda lida: lj.separar(lida, x, nos), f"Separar nós de {x.nome}")
+        feitas = []
+
+        def comando(lida):
+            feitas[:] = lj.separar(lida, x, nos)
+            return feitas
+        feito = self._com(comando, f"Separar nós de {x.nome}")
+        sem = [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]
+        outras = [y.nome for y in feitas if y.nome not in sem and lj.mudou_de_direcao(x, y)]
+        if feito and sem:
+            self.controle.avisar(f"{' e '.join(sem)}: sem o contraventamento de antes no pé, a força digitada nele saiu. Confira os esforços.")
+        elif feito and outras:
+            self.controle.avisar(lj.OUTRA_DIRECAO.format(" e ".join(outras)))
+        return feito
 
     def atualizar_esforcos(self) -> bool:
         """Sem escolha, todas; as de esforços digitados só voltam aos do pórtico quando escolhidas."""
         ids, lida = self.escolhidas_ids(), self.controle.leitura(pai=self)
         if lida.esforcos is None:
             return False
-        novas, falhas, mudaram = [], [], 0
+        novas, falhas, viradas, mudaram = [], [], [], 0
         for x in self.controle.edificio.ligacoes_projeto:
             if ids and x.id not in ids:
                 continue
@@ -351,11 +368,12 @@ class JanelaLigacoesDoProjeto(QWidget):
                 continue
             if y != x:
                 novas.append(y)
-                mudaram += y.entrada != x.entrada
+                mudaram += lgp.assinatura(y.entrada) != lgp.assinatura(x.entrada)
+                viradas += [y.nome] if lj.mudou_de_direcao(x, y) else []
         feito = bool(novas) and self.controle.guardar(novas, "Atualizar esforços das ligações")
         texto = (f"Esforços atualizados: {mudaram} {'ligação mudou' if mudaram == 1 else 'ligações mudaram'} e pede{'' if mudaram == 1 else 'm'} cálculo novo."
-                 if mudaram else "Os esforços não mudaram: os resultados continuam valendo.")
-        self.controle.avisar(" ".join([texto, *(f"{f}." for f in falhas)]))
+                 if mudaram else "" if falhas else "Os esforços não mudaram: os resultados continuam valendo.")
+        self.controle.avisar(" ".join([*([texto] if texto else []), *(f"{f}." for f in falhas), *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
         return feito
 
     def apagar(self) -> bool:

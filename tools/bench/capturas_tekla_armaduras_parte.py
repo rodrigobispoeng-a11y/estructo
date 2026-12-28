@@ -1,4 +1,5 @@
-"""Capturas da TK.4e sem o Tekla: a lista do «Atualizar pelo Tekla» e os detalhes antes e depois (só parte das barras, limites das faixas e laje).
+"""Capturas da TK.4e e da TK.4f sem o Tekla: a lista do «Atualizar pelo Tekla» e os detalhes antes e depois (só parte das barras, limites das faixas,
+barras novas na laje; na TK.4f, as do cálculo mudadas na planta da laje e as inclinadas).
 
     QT_QPA_PLATFORM=xcb xvfb-run -s "-screen 0 1920x1080x24" python tools/bench/capturas_tekla_armaduras_parte.py PASTA [caso …]
 """
@@ -74,7 +75,31 @@ def _laje(qual):
     return e, lido, f"Térreo - Armadura {qual}"
 
 
-CASOS = {"laje": lambda: _laje("positiva"), "laje-negativa": lambda: _laje("negativa"), "sapata": sapata, "pilar": pilar, "viga": viga, "limite": limite}
+def _da_laje(qual):
+    """TK.4f: na positiva, parte das barras com outra bitola, a outra direção com outro espaçamento e um reforço a 45°; na negativa, uma borda com outra
+    bitola, outra com barras mais longas e um reforço de canto."""
+    from test_tekla_armaduras_parte import _na_laje, laje_enviada
+    from test_tekla_faixas_da_laje import _borda, _inclinadas, _positiva, _tirar
+    e, lido = laje_enviada()
+    if qual == "positiva":
+        _tirar(lido, _positiva(lido), range(38, 53), bitola="10")
+        r = _positiva(lido, "N2 positiva")
+        a, b = r["barras"][0], r["barras"][-1]
+        r["barras"] = [[[p[0], p[1] + (b[0][1] - a[0][1]) * k / 18, p[2]] for p in a] for k in range(19)]
+        _na_laje(lido, _inclinadas(45, comprimento=1600.0, centro=(3300.0, 1100.0)))
+    else:
+        _borda(lido, "y1")["bitola"] = "8"
+        for b in _borda(lido, "x0")["barras"]:
+            dentro = max(p[0] for p in b)
+            for p in b:
+                p[0] += 300 * (abs(p[0] - dentro) < 1)
+        _na_laje(lido, _inclinadas(-45, z=2965.0, dobra=-50.0, n=7, comprimento=1200.0, centro=(5400.0, 1500.0)), "CANTO")
+    return e, lido, f"Térreo - Armadura {qual}"
+
+
+CASOS = {"laje": lambda: _laje("positiva"), "laje-negativa": lambda: _laje("negativa"), "sapata": sapata, "pilar": pilar, "viga": viga, "limite": limite,
+         "laje-calculo": lambda: _da_laje("positiva"), "laje-calculo-negativa": lambda: _da_laje("negativa")}
+DA_TK_4F = ("laje-calculo", "laje-calculo-negativa")
 
 
 def main(pasta, casos):
@@ -92,7 +117,7 @@ def main(pasta, casos):
         w.show()
         for _ in range(60):
             app.processEvents()
-        w.grab().save(str(pasta / f"tk-4e-{nome}.png"))
+        w.grab().save(str(pasta / f"tk-4{'f' if nome.startswith(DA_TK_4F) else 'e'}-{nome}.png"))
 
     def detalhe(documentos, nome, arq):
         v = VistaDocumento(next(x for x in documentos if x.nome.split(" Lance")[0] == nome))

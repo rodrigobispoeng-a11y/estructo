@@ -59,9 +59,18 @@ def _pronta(c: ps.ChapaMetalica) -> ps.ChapaMetalica:
     return c
 
 
+def _sem_o_concreto(c: ps.ChapaMetalica, antes: ps.ChapaMetalica) -> bool:
+    """AS.11g: com outras dobras, a chapa já não é a bandeja que segura o concreto."""
+    if len(c.dobras) != len(antes.dobras):
+        c.concreto = 0.0
+    return not c.concreto
+
+
 def _mudar(edificio, antes: ps.ChapaMetalica, depois: ps.ChapaMetalica, texto: str) -> cm.Diferenca:
     campos = {k: getattr(depois, k) for k in ("origem", "u", "v", "contorno", "furos", "posicao", "dobras", "bordas", "oblongos", "escareados")
               if getattr(depois, k) != getattr(antes, k)}
+    if antes.concreto and _sem_o_concreto(depois, antes):
+        campos["concreto"] = 0.0
     if not campos:
         raise cm.ComandoRecusado(f"{antes.nome} já está assim")
     return replace(cm.alterar(edificio, antes.id, **campos), descricao=f"{texto} {antes.nome}")
@@ -220,6 +229,7 @@ def _partes(c: ps.ChapaMetalica, linha, folga: float) -> list[ps.ChapaMetalica]:
                     p.dobras.append((*map(float, p0), *map(float, p1), *dobra[4:]))
         if c.dobras:
             _assentar(c, p)
+        _sem_o_concreto(p, c)
         saida.append(_pronta(p))
     return saida
 
@@ -369,6 +379,7 @@ def _somar(a, dela, contorno) -> ps.ChapaMetalica:
     c.furos, c.oblongos = [*a.furos, *dela.furos], [*a.oblongos, *dela.oblongos]
     c.escareados = [*a.escareados, *dela.escareados]
     c.dobras = [*a.dobras, *dela.dobras]
+    _sem_o_concreto(c, a)
     c.bordas = list({k: (k, *r) for k, *r in (*_bordas_no(dela.contorno, contorno, dela.bordas), *_bordas_no(a.contorno, contorno, a.bordas))}.values())
     return _pronta(c)
 

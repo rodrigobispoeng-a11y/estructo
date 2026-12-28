@@ -23,6 +23,7 @@ from estructo.modelo.perfis_metalicos import catalogo, perfil
 
 JUNTO = 0.05                             # m entre as pontas de dois apoios seguidos
 ATE_O_CANTO = 0.10                       # m, no máximo, da ponta do apoio ao cruzamento do eixo dele com o do seguinte
+CHUMBADOR_RENTE = "chumbador_rente"      # nas medidas, só durante o lançamento: ver `_ao_chumbador`
 ENTRE_AS_PLACAS = 0.005                  # m, das placas dos dois lados de um canto
 MESMA_RETA = math.cos(math.radians(1.0))
 BALAUSTRE = (0.025, 6.35)                # m e mm: a barra chata em pé
@@ -294,7 +295,8 @@ class _Pano:
         for das_pontas in ([max(v["ponta"], x + LONGE_DA_PONTA if x else 0.0) for x in faltam], [x + LONGE_DA_PONTA for x in faltam], [self.L / 2] * 2):
             ponta, fim = das_pontas
             ponta, fim = max(ponta, self.de + LONGE_DA_PONTA if self.de > 0 else 0.0), max(fim, LONGE_DA_PONTA - self.ate if self.ate < 0 else 0.0)
-            ponta, fim = max(ponta, self.do_canto[0]), max(fim, self.do_canto[1])
+            if das_pontas != [self.L / 2] * 2:               # no pano que não tem lugar para as placas dos dois cantos, o do meio fica
+                ponta, fim = max(ponta, self.do_canto[0]), max(fim, self.do_canto[1])
             livres = self._livres(ponta, self.L - fim, proibidas)
             if livres:
                 break
@@ -395,6 +397,8 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
             raise ConjuntoInvalido("esta escada já tem guarda-corpo: mude o dela em «Na longarina central», para um lado ou os dois")
         linhas = _linhas(_apoios(c, barras, edificio, conjuntos))
         np_.subir_ao_piso(linhas, edificio, conjuntos)
+    if any(not x.perfil and medidas_da_placa(v, "")[2] / 1000 + 2 * abs(v["desvio"]) > x.largura + 1e-6 for linha in linhas for x in linha):
+        v = {**v, CHUMBADOR_RENTE: True}
     total, das_pontas = 0.0, []
     try:
         for i, linha in enumerate(linhas):
@@ -732,7 +736,7 @@ def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:
 
 def _longe_do_canto(a: _Pano, b: _Pano, v: dict) -> float:
     """m, do canto ao montante, para que a placa de um lado não encontre a do outro nem o rodapé dele: cada uma fica do seu lado da bissetriz (AS.11p).
-    Zero sem placa em cima do apoio. O piso metálico e a longarina central têm a regra deles."""
+    Sem placa em cima do apoio, valem só os suportes do corrimão mais baixo. O piso metálico e a longarina central têm a regra deles."""
     if v["fixacao"] == cj.NA_ALMA:
         return 0.0
     cos = float(a.d @ b.d)
@@ -743,6 +747,10 @@ def _longe_do_canto(a: _Pano, b: _Pano, v: dict) -> float:
         if x.serve is None and x.na_ponta is None and (not x.perfil or v["fixacao"] == cj.COM_PLACA):
             ao_longo, _borda, larg = medidas_da_placa(v, x.perfil)
             saida = max(saida, (ao_longo + larg / 2 * tangente) / 1000 + abs(q.y) * tangente + ENTRE_AS_PLACAS / 2)
+        if v["corrimao_baixo"] == cj.NA_ESCADA and x.lado and q.lado * float(a.d[0] * b.d[1] - a.d[1] * b.d[0]) > 0.0:
+            # do lado de dentro do canto, os suportes do corrimão mais baixo
+            y = perfil(v["montante"]).h / 2 + 1000 * LIVRE_DO_CORRIMAO + (perfil(v["corrimao"]).h + HASTE_DO_SUPORTE) / 2
+            saida = max(saida, (y * tangente + CHAPA_DO_SUPORTE / 2) / 1000 + abs(q.y) * tangente + ENTRE_AS_PLACAS / 2)
     return saida
 
 
@@ -805,11 +813,12 @@ def medidas_da_placa(v: dict, do_apoio: str) -> tuple[float, float, float]:
 
 
 def _ao_chumbador(v: dict) -> float:
-    """mm, do meio do montante ao chumbador, para o lado: com o rodapé rente ao montante, a chave tem de girar entre os dois (AS.11p)."""
+    """mm, do meio do montante ao chumbador, para o lado: com o rodapé rente ao montante, a chave tem de girar entre os dois (AS.11p).
+    `CHUMBADOR_RENTE` em `v`: a viga é estreita para isso, e ele fica no lugar mínimo."""
     from estructo.aco.conferencia_modelo import raio_da_chave
     from estructo.aco.fabricacao import PARAFUSOS
     d, meio = PARAFUSOS[v["diametro"]][0], perfil(v["montante"]).h / 2
-    return max(_acima(meio + d + 10.0), math.ceil(meio + v["t_rodape"] + raio_da_chave(d)) if v["rodape"] else 0.0)
+    return max(_acima(meio + d + 10.0), math.ceil(meio + v["t_rodape"] + raio_da_chave(d)) if v["rodape"] and not v.get(CHUMBADOR_RENTE) else 0.0)
 
 
 def parafusos_da_placa(v: dict, do_apoio: str) -> tuple[float, float]:

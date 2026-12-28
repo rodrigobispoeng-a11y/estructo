@@ -38,6 +38,17 @@ def no_concreto(quantas=4, **parametros):
     return e, _por(e, cj.GUARDA_CORPO, base=[x.id for x in e.pavimentos[-1].vigas[:quantas]], **parametros)
 
 
+def em_z(meio, graus=90.0, **parametros):
+    from estructo.modelo import barras_metalicas as bm
+    a = math.radians(graus)
+    fim = (3.0 + meio * math.cos(a), meio * math.sin(a), 3.0)
+    pontos = [(0.0, 0.0, 3.0), (3.0, 0.0, 3.0), fim, (fim[0] + 3.0, fim[1], 3.0)]
+    p, e = reta._com_viga()
+    vigas = [bm.BarraMetalica(f"Z{k}", inicio=x, fim=y, perfil="W 250 × 73,0", funcao="Viga") for k, (x, y) in enumerate(zip(pontos, pontos[1:]))]
+    e.barras_metalicas += vigas
+    return p, e, _por(e, cj.GUARDA_CORPO, base=[b.id for b in vigas], **parametros)
+
+
 def barra(e, nome):
     return next(b for b in e.barras_metalicas if b.nome == nome)
 
@@ -84,3 +95,38 @@ def test_no_joelho_o_rodape_comeca_acima_da_longarina_do_patamar():
     c = next(x for x in e.chapas_metalicas if x.nome == "GC1.RD3")
     embaixo = min(z for _x, _y, z in (np.array(c.origem) + a * np.array(c.u) + b * np.array(c.v) for a, b in c.contorno))
     assert 1000 * embaixo == pytest.approx(3124.9, abs=0.2)
+
+
+def test_com_montante_soldado_os_suportes_do_corrimao_nao_se_encontram_no_canto():
+    e, _c = em_u(fixacao=cj.EM_CIMA, ponta=0.05)
+    assert [n for t, n in casos(e) if t == cf.CHOQUE or any(".CS" in x or ".CU" in x for x in n)] == []
+
+
+@pytest.mark.parametrize("meio, leva", [(0.45, [0.45]), (2.0, [0.7975] * 3)])
+def test_o_montante_leva_o_corrimao_ate_o_canto(meio, leva):
+    """Três vigas em Z, a 90°, com W 250 × 73,0 (mesa de 254, placa de 250 × 150): o montante fica a 75 + 125 + 2,5 = 202,5 mm do canto. No pano de 45 cm só cabe o do meio, que
+    leva os 45 cm inteiros. No de 2 m ficam três, a cada (2 − 2 × 0,2025) / 2 = 0,7975 m; o da ponta leva meio vão para cada lado, que passa dos 0,2025."""
+    from estructo.cargas.forca_no_corrimao import montantes
+    from estructo.modelo.ligacoes_modelo import dos_perfis
+    _p, e, c = em_z(meio)
+    achados = [m.leva for m in montantes(e, c, {b.id: b for b in e.barras_metalicas}, dos_perfis(e)).lista if m.chave.startswith("2.")]
+    assert achados == pytest.approx(leva, abs=1e-4)
+
+
+def test_virada_fechada_o_da_ponta_leva_mais_que_meio_vao():
+    """Z com virada de 120° e placa de 250 × 150: o montante a 75 + 125·tan 60° + 2,5 = 294 mm do canto. Com um a cada 50 cm no máximo, em 2 m os vãos têm (2 − 0,588) / 3 = 0,4707 m:
+    o da ponta leva 0,2353 para dentro e 0,2940 até o canto."""
+    from estructo.cargas.forca_no_corrimao import montantes
+    from estructo.modelo.ligacoes_modelo import dos_perfis
+    _p, e, c = em_z(2.0, graus=120.0, vao_poste=0.5)
+    achados = [m.leva for m in montantes(e, c, {b.id: b for b in e.barras_metalicas}, dos_perfis(e)).lista if m.chave.startswith("2.")]
+    assert achados == pytest.approx([0.5293, 0.4707, 0.4707, 0.5293], abs=2e-4)
+
+
+def test_viga_estreita_guarda_o_chumbador_no_lugar_minimo():
+    """Montante de 50, rodapé de 6,35 e 1/2": 25 + 6,35 + 22 = 53,4, ou seja 54 mm. Na viga de 15 cm a placa de 160 não cabe, e ele fica nos 50 de antes, com a placa de 150."""
+    from estructo.modelo.macros_guarda_corpo import CHUMBADOR_RENTE, _ao_chumbador, medidas_da_placa
+    v = {**cj.conferir(cj.GUARDA_CORPO, {}), "t_rodape": 6.35, "diametro": '1/2"', "montante": "TQ 50 × 3,00"}
+    assert (_ao_chumbador(v), medidas_da_placa(v, "")[2]) == (54.0, 160.0)
+    v[CHUMBADOR_RENTE] = True
+    assert (_ao_chumbador(v), medidas_da_placa(v, "")[2]) == (50.0, 150.0)

@@ -55,6 +55,16 @@ def _balanco(tubos_do_pano: list[list], poste, vizinho) -> float:
     return max(totais)
 
 
+def _ate_a_ponta(tubos: list, poste, para_fora) -> float:
+    """m do corrimão de cima que passam do montante `poste` no sentido `para_fora`, em planta: até a ponta dele ou o canto."""
+    d, total = np.asarray(para_fora, float) / max(float(np.linalg.norm(para_fora)), 1e-9), 0.0
+    for b in tubos:
+        a, z = sorted(float((np.array(q[:2]) - poste.fim[:2]) @ d) for q in (b.inicio, b.fim))
+        if z - a > 1e-6:
+            total += b.comprimento * max(0.0, z - max(0.0, a)) / (z - a)
+    return total
+
+
 def _apoio_de(apoios, pe) -> object | None:
     """O mais perto do pé do montante."""
     def longe(x):
@@ -68,7 +78,7 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
     """Os montantes do guarda-corpo `c`, com o que cada um leva. `barras`: as metálicas por id; `cortes`: `ligacoes_modelo.dos_perfis`."""
     from estructo.geometria.solidos_metalicos import trechos_da_barra
     from estructo.modelo import conjuntos_metalicos as cj
-    from estructo.modelo.macros_guarda_corpo import _apoios, e_montante
+    from estructo.modelo.macros_guarda_corpo import _apoios, e_corrimao, e_montante
     v, saida = cj.conferir(cj.GUARDA_CORPO, c.parametros), Montantes()
     minhas = {k: barras[i] for k, i in c.barras.items() if i in barras}
     postes: dict[str, list] = {}
@@ -81,10 +91,21 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
     except cj.ConjuntoInvalido:                              # todos os apoios apagados: `cargas.guarda_corpos.soltos` avisa
         apoios = []
     baixos = corrimaos_baixos(minhas)
+    de_cima: dict[str, list] = {}
+    for k, b in minhas.items():
+        if e_corrimao(k):
+            de_cima.setdefault(k.rpartition("CM")[0], []).append(b)
     for pano, lista in postes.items():
         lista = sorted(lista, key=lambda x: x[0])
         # a força é por metro de corrimão: o vão é o inclinado, entre os topos dos montantes
         vaos = [math.dist(a.fim, b.fim) for (*_a, a), (*_b, b) in zip(lista, lista[1:])]
+        # do montante da ponta ao fim do corrimão ou ao canto, que pode ser mais que o pedido (AS.11p)
+        tubos = de_cima.get(pano, [])
+        if vaos:
+            rumo = np.array(lista[-1][2].fim[:2]) - np.array(lista[0][2].fim[:2])
+        else:
+            rumo = np.subtract(tubos[0].fim[:2], tubos[0].inicio[:2]) if tubos else np.array([1.0, 0.0])
+        pontas = [max(v["ponta"], _ate_a_ponta(tubos, lista[i][2], sinal * rumo)) for i, sinal in ((0, -1.0), (-1, 1.0))]
         for k, (_n, chave, b) in enumerate(lista):
             trechos = trechos_da_barra(b, cortes.get(b.id))
             braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
@@ -92,9 +113,9 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
             if apoio is not None and apoio.costas:           # na alma do U: até o meio da placa, que fica no eixo da viga
                 braco = b.fim[2] - float(apoio.a[2] + apoio.b[2]) / 2
             # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
-            meios = [max(vaos[0] / 2, v["ponta"]), *(x / 2 for x in vaos), max(vaos[-1] / 2, v["ponta"])] if vaos else [v["ponta"]] * 2
+            meios = [max(vaos[0] / 2, pontas[0]), *(x / 2 for x in vaos), max(vaos[-1] / 2, pontas[1])] if vaos else list(pontas)
             if not vaos and (inteiro := max((sum(t.comprimento for t in tubos) for tubos in baixos.get(pano, [])), default=0.0)):
-                meios, saida.no_suporte = [max(v["ponta"], inteiro / 2)] * 2, max(saida.no_suporte, inteiro)
+                meios, saida.no_suporte = [max(x, inteiro / 2) for x in pontas], max(saida.no_suporte, inteiro)
                 saida.presos_num_so.append(pano)
             if vaos and k in (0, len(lista) - 1) and (alem := _balanco(baixos.get(pano, []), b, lista[1 if k == 0 else -2][2])):
                 # o corrimão mais baixo passa em balanço do último montante: c + c²/(2·vão), com o braço dele

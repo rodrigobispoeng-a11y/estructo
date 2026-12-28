@@ -193,7 +193,11 @@ def copia_do_campo(nome: str, valor):
     tipo = type(valor)
     if tipo in _ATOMOS_SET:
         return valor
-    return tipo() if tipo in _VAZIOS and not valor else copy.deepcopy(valor)          # MT.2h: a maior parte das listas do elemento está vazia
+    if tipo in _VAZIOS and not valor:                  # MT.2h: a maior parte das listas do elemento está vazia
+        return tipo()
+    if tipo is list and (_ATOMOS_SET.issuperset(map(type, valor)) or _so_pontos(valor)):          # MT.2i: ids, números e contornos
+        return valor[:]
+    return copy.deepcopy(valor)
 
 
 def _copia_dos_vazios(vazios, memo):
@@ -262,11 +266,23 @@ def _copia_de_pontos(valor, memo):
     ja = memo.get(id(valor))
     if ja is not None:
         return ja
-    if _SO_TUPLA.issuperset(map(type, valor)) and _ATOMOS_SET.issuperset(map(type, chain.from_iterable(valor))):       # um contorno
+    if _so_pontos(valor):                                    # um contorno
         nova = memo[id(valor)] = list(valor)
         return nova
     nova = memo[id(valor)] = []
+    criar = object.__new__
     for x in valor:
+        if type(x) is PainelLaje and id(x) not in memo:      # MT.2i: o painel sem abertura, com o contorno só dele, numa passada
+            d = x.__dict__
+            c = d.get("contorno")
+            if len(d) == 4 and type(c) is list and d.get("furos") == [] and id(c) not in memo and id(d["furos"]) not in memo and _so_pontos(c) \
+                    and type(d.get("corte_0")) is float and type(d.get("corte_1")) is float:
+                novo = memo[id(x)] = criar(PainelLaje)
+                memo[id(c)], memo[id(d["furos"])] = outro = list(c), []
+                novo.__dict__.update(d)
+                novo.contorno, novo.furos = outro
+                nova.append(novo)
+                continue
         if type(x) is tuple and _ATOMOS_SET.issuperset(map(type, x)):
             nova.append(x)
         elif type(x) is PainelLaje:                          # MT.2h: sem a volta pelo `deepcopy`
@@ -275,6 +291,17 @@ def _copia_de_pontos(valor, memo):
             nova.append(_copia_de_pontos(x, memo))
     copy._keep_alive(valor, memo)
     return nova
+
+
+def _so_pontos(lista) -> bool:
+    return _SO_TUPLA.issuperset(map(type, lista)) and _ATOMOS_SET.issuperset(map(type, chain.from_iterable(lista)))
+
+
+def _copia_rasa(self):
+    """MT.2i: o `copy.copy` de um objeto comum, sem o `__reduce_ex__` genérico."""
+    novo = object.__new__(type(self))
+    novo.__dict__.update(self.__dict__)
+    return novo
 
 
 def _copia_dos_paineis(self, memo):
@@ -299,6 +326,8 @@ def _copia_da_nervura(self, memo):
             estado[chave] = memo.setdefault(id(valor), tipo())
         elif chave == "vazios":
             estado[chave] = _copia_dos_vazios(valor, memo)
+        elif tipo is FormaNervura and id(valor) not in memo and _ATOMOS_SET.issuperset(map(type, valor.__dict__.values())):      # MT.2i
+            estado[chave] = memo[id(valor)] = _copia_rasa(valor)
         elif chave in ("paineis", "faixas_moldadas"):
             estado[chave] = _copia_de_pontos(valor, memo)
         else:
@@ -1068,6 +1097,7 @@ class NervuraLaje:
     ajustes: list[AjustePainel] = field(default_factory=list)          # PRE.8d
 
     __deepcopy__ = _copia_da_nervura
+    __copy__ = _copia_rasa
 
 
 @dataclass
@@ -1156,6 +1186,8 @@ class Laje:
     revisao: int = 0
     regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
+
+    __copy__ = _copia_rasa
 
     @property
     def sem_contorno(self) -> bool:
@@ -2211,6 +2243,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for c in getattr(edificio, "conjuntos_metalicos", ()):
         c.base = [i for i in c.base if i in pecas]
         trocar_na_macro(c, pecas)
+        c.copias = [[pecas[i] for i in g if i in pecas] for g in c.copias]
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
@@ -2235,6 +2268,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
         d.assinaturas = {novos[i]: a for i, a in d.assinaturas.items() if i in novos}
+        d.peso_do_usuario = [novos[i] for i in d.peso_do_usuario if i in novos]
+        d.sentido_das_barras = {novos[i]: a for i, a in d.sentido_das_barras.items() if i in novos}
+        if d.peso_das_chapas:
+            d.peso_das_chapas = {novos[i]: a for i, a in d.peso_das_chapas.items() if i in novos}
         for lugar in (x for p in d.pecas for x in p.lugares):
             lugar.elemento_id, *lugar.outros = [novos[i] for i in lugar.elementos if i in novos] or [""]
             lugar.outros = tuple(lugar.outros)
@@ -3216,6 +3253,8 @@ def problemas_das_cargas_lineares(laje: Any, base: str, nome: str) -> list:
     lista = getattr(laje, "cargas_lineares", []) or []
     if not isinstance(lista, list):
         return [Problema(ERRO, f"{base}.cargas_lineares", f"{nome}: cargas lineares inválidas.")]
+    if not lista:
+        return p
     contorno = laje.contorno if _pontos_validos(laje.contorno) and len(laje.contorno) >= 3 else None
     furos = caixas = None                 # I4: os furos válidos e as caixas deles, uma vez por laje
     for i, c in enumerate(lista):
@@ -3287,9 +3326,13 @@ def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None
 _LINHAS_SOBRE_A_LAJE: dict = {}
 
 
+def _so_reais(contorno) -> bool:
+    return type(contorno) is list and _SO_TUPLA.issuperset(map(type, contorno)) and _SO_REAL.issuperset(map(type, chain.from_iterable(contorno)))
+
+
 def _contorno_valido(contorno) -> bool:
     """MT.2g: guardado pelo valor dos pontos. Um pavimento tem centenas de painéis, e o comando confere os de antes e os de depois."""
-    if type(contorno) is list and _SO_TUPLA.issuperset(map(type, contorno)) and _SO_REAL.issuperset(map(type, chain.from_iterable(contorno))):
+    if _so_reais(contorno):
         return _sem_problemas(tuple(contorno))
     return _pontos_validos(contorno) and not pg.problemas_poligono(contorno)
 
@@ -3472,10 +3515,13 @@ def validar_laje(laje: Laje, base: str) -> list:
         p.append(Problema(AVISO, f"{base}.contorno", f"{nome}: sem contorno fechado; crie uma viga ou um "
                                                       "fechamento de bordo para fechar o painel."))
         return p
-    if not _pontos_validos(laje.contorno):
+    if _so_reais(laje.contorno) and _sem_problemas(tuple(laje.contorno)):                  # MT.2i: o contorno já conferido
+        erros = []
+    elif not _pontos_validos(laje.contorno):
         p.append(Problema(ERRO, f"{base}.contorno", f"{nome}: contorno com coordenadas inválidas."))
         return p
-    erros = pg.problemas_poligono(laje.contorno)
+    else:
+        erros = pg.problemas_poligono(laje.contorno)
     p.extend(Problema(ERRO, f"{base}.contorno", f"{nome}: {m}.") for m in erros)
     if not isinstance(laje.furos, list):
         p.append(Problema(ERRO, f"{base}.furos", f"{nome}: furos inválidos."))

@@ -271,7 +271,7 @@ class RedesenhoAdiadoMixin:
         self._atualizar_marcador()
         return True
 
-    def _desenhar_sozinhas(self, figuras, so_titulo: bool = False) -> list:
+    def _desenhar_sozinhas(self, figuras) -> list:
         """Os itens novos das figuras, fora do redesenho. As cores do esquema saem uma vez para todas, como em `_redesenhar_cena` (MT.2g)."""
         cena, cores_antes = self.cena, self._cores_fixas
         gravados_antes, cena.gravados = cena.gravados, []
@@ -280,7 +280,7 @@ class RedesenhoAdiadoMixin:
                 self._cores_fixas = self._cores_do_esquema()
             fonte = self._fonte_base()
             for f in figuras:
-                (self._rotular if so_titulo else self._desenhar_figura)(f, fonte)
+                self._desenhar_figura(f, fonte)
             return cena.gravados
         finally:
             cena.gravados, self._cores_fixas = gravados_antes, cores_antes
@@ -362,27 +362,20 @@ class RedesenhoAdiadoMixin:
         return True
 
     def _so_os_titulos(self, diferenca, pav, lajes) -> bool:
-        """MT.2h: a 1ª etapa das lajes de painéis em que o comando só mudou o que o título diz (capa, painel, armação): troca o título de cada
-        uma e deixa contorno, símbolo da direção e marcas de nível como estão, que são os mesmos. False: as lajes inteiras."""
+        """MT.2h: a 1ª etapa das lajes de painéis em que o comando só mudou o que o título diz (capa, painel, armação): troca o texto da
+        espessura de cada uma e deixa o resto do título (nada nele depende desse texto, MT.2i), contorno, símbolo da direção e marcas de
+        nível como estão, que são os mesmos. False: as lajes inteiras."""
         if not all(self._so_o_titulo(e) for e in diferenca.alterados):
             return False
-        ids = {x.id for x in lajes}
-        titulos = [self.rotulos.get(i) for i in ids]
-        if any(t is None or t.scene() is not self.cena for t in titulos):
+        espessuras = [self.rotulos_dim.get(x.id) for x in lajes]
+        if any(d is None or d[1] is not None or d[0].scene() is not self.cena for d in espessuras):
             return False
         from estructo import planta as pl
         from estructo.modelo import pavimento_tipo as pt
-        desenhadas = {f.elemento_id: f for f in self.figuras if f.elemento_id in ids and f.camada == "ativo"}
-        if len(desenhadas) != len(ids):
-            return False
-        for titulo in titulos:
-            titulo.setVisible(False)
-        figuras = [dataclasses.replace(desenhadas[x.id], dimensao=pl.dimensao_da_laje(pt.ler(x, pav.id, 1))) for x in lajes]
-        novos = self._desenhar_sozinhas(figuras, so_titulo=True)
-        if getattr(self, "_fantasmas", None) is None:
-            self._fantasmas = []
-        self._fantasmas.extend(novos)
-        self._partes["sujos"].update(ids)
+        for x, (texto, _superior) in zip(lajes, espessuras):
+            texto.prepareGeometryChange()
+            texto.setText(pl.dimensao_da_laje(pt.ler(x, pav.id, 1)))
+        self._partes["sujos"].update(x.id for x in lajes)                 # o redesenho da 2ª etapa refaz os itens
         self._marcar_etapa2()
         return True
 

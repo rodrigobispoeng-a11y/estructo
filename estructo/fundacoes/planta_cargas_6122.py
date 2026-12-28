@@ -110,7 +110,7 @@ def processar(edificio, portico, opcoes: pc.OpcoesPlantaCargas, casos, combs, ga
     pontos = pc.pontos_de_carga(edificio, snap)
     agrupar, primeiros = pc.agrupador(edificio, [p.id for p in pontos], cm.posicoes_das_bases(snap), pontos)
     reacoes, membros = pc.reacoes_e_grupos(snap, resultados, combinacoes, vtn, getattr(portico, "enrijecido", None),
-                                           agrupar)
+                                           agrupar, edificio)
     tipos, etapas = pc.tipos_dos_casos(snap), ec.na_planta_de_cargas(portico)
     reacoes, membros = pc.com_as_etapas(reacoes, membros, etapas)
     for x in etapas:                                  # PRE.10b: o valor de cálculo leva o γf da planta, maior que o da etapa (D-3616)

@@ -1737,13 +1737,14 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
                 continue
             if outro.tipo == ABERTURA:
                 mudou = any(p.id in trocados for p in _paredes_com(edificio, outro))
+            elif outro.tipo == GUARDA_CORPO and any(x.tipo == ESCADA_CENTRAL and set(outro.base).intersection(x.barras.values()) for x in trocados.values()):
+                mudou = True                                 # AS.11f: os degraus mudam sem mexer na longarina
             elif outro.tipo in (*ENCOSTAM, PISO):            # do piso, o requadro que chega ao de outro (D-3742)
                 minhas = {i for i in outro.barras.values() if outro.tipo != PISO or i in antigas and antigas[i].funcao == bm.REQUADRO}
                 sairam = [b for i, b in antigas.items() if i not in minhas and (i not in agora or _lugar(agora[i]) != _lugar(b))]
                 mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam)
             else:
-                mudou = any(antigas.get(i) != agora.get(i) for i in outro.base) or \
-                    outro.tipo == GUARDA_CORPO and any(x.tipo == ESCADA_CENTRAL and set(outro.base).intersection(x.barras.values()) for x in trocados.values())          # AS.11f
+                mudou = any(antigas.get(i) != agora.get(i) for i in outro.base)
             if mudou:
                 try:
                     refazer(copy.deepcopy(outro), outro.tipo in (FECHAMENTO, ABERTURA))

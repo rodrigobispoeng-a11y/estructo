@@ -173,14 +173,14 @@ class _Paineis:
         return grupos
 
     # -- os esforços
-    def _da_viga(self, m):
+    def _da_viga(self, m, casos=()):
         """(combinações, F, M, ponto) da ação da viga na face do pilar; None se ela não está no pórtico, e vazio se é rotulada."""
         p = m.prisma
         X = p.R[:, 0] * (1 if m.no[2] == 0 else -1)
         Y, Z = p.R[:, 1], np.cross(X, p.R[:, 1])
         # o ponto fica na reta que o pórtico usa, a do eixo lançado
         o = p.origem + float((m.centro - p.origem) @ p.R[:, 0]) * p.R[:, 0]
-        lido = self.esforcos._na_ponta(lp.Ponta(m.no[0], tuple(o), tuple(X), tuple(Y), tuple(Z)))  # noqa: SLF001
+        lido = self.esforcos._na_ponta(lp.Ponta(m.no[0], tuple(o), tuple(X), tuple(Y), tuple(Z)), casos=casos)  # noqa: SLF001
         if lido is None:
             return None
         nomes, v, rotulada = lido
@@ -205,7 +205,7 @@ class _Paineis:
             todos += [no] if abs(no - s) <= NO_MESMO_NO else []
         return max(todos), min(todos)
 
-    def _do_pilar(self, pilar, barras, s: float, sentido: int):
+    def _do_pilar(self, pilar, barras, s: float, sentido: int, casos=()):
         """(combinações, F, M, ponto) da ação do trecho do pilar para cima (1) ou para baixo (−1) de `s`; None se ele acaba ali."""
         eixo, ali = pilar.R[:, 0], s + 0.005 * sentido
         for i, a, b in barras:
@@ -213,7 +213,7 @@ class _Paineis:
             if u <= ali <= w:
                 X, Y = sentido * eixo, pilar.R[:, 1]
                 o = a + (s - float(pilar.local(a)[0])) * eixo
-                lido = self.esforcos._na_ponta(lp.Ponta(i, tuple(o), tuple(X), tuple(Y), tuple(np.cross(X, Y))))  # noqa: SLF001
+                lido = self.esforcos._na_ponta(lp.Ponta(i, tuple(o), tuple(X), tuple(Y), tuple(np.cross(X, Y))), casos=casos)  # noqa: SLF001
                 if lido is None:
                     return None
                 eixos = np.array([X, Y, np.cross(X, Y)])
@@ -238,7 +238,11 @@ class _Paineis:
             return Painel(*quem, sm.SEM_CONTA, FORA_DO_PORTICO)
         dela = [m for m in mesas if m.no in rigidas]
         cima, baixo = self._niveis(pilar, barras, mesas)
-        trechos = [x for x in (self._do_pilar(pilar, barras, cima, 1), self._do_pilar(pilar, barras, baixo, -1))]
+        casos = self.esforcos.posicoes([*((no[0], uma[no].centro) for no in rigidas),
+                                        *((i, pilar.origem + s * pilar.R[:, 0]) for i in {i for i, _a, _b in barras} for s in (cima, baixo))])
+        if casos:                                    # o nó se equilibra com a carga concentrada na mesma posição em todas as peças
+            lidas |= {no: self._da_viga(uma[no], casos) for no in rigidas}
+        trechos = [self._do_pilar(pilar, barras, cima, 1, casos), self._do_pilar(pilar, barras, baixo, -1, casos)]
         nomes, valores = self.v.alinhar([*(lidas[no] for no in rigidas), *(x for x in trechos if x is not None)])
         z, eixo, nada = pilar.R[:, 2], pilar.R[:, 0], np.zeros(len(nomes))
         das_vigas = dict(zip(rigidas, valores))

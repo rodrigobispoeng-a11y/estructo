@@ -22,7 +22,8 @@ MESMO_LUGAR, MESMO_PASSO = 0.005, 0.010                      # m
 MESMO_PESO = 0.02                                            # entre chapas iguais
 MIUDAS = 0.05                                                # do peso na barra: as menores, até esta parte dele, somam nas outras
 LARGA = 0.60                                                 # m ao longo da barra: a chapa maior, como o piso do patamar, não é carga num ponto
-DE_UM_PERFIL = 1                                             # `leitura_do_peso` do detalhamento: a leitura olha também a peça de um perfil só (AS.2t)
+# `leitura_do_peso` do detalhamento: a leitura que passou a olhar também a peça de um perfil só (AS.2t) e a que divide a chapa solta entre dois (AS.2u)
+DE_UM_PERFIL, SOLTA_DIVIDIDA = 1, 2
 NA_MESMA_RETA = 0.005                                        # m: entre os trechos do perfil que uma barra que chega no meio dele partiu
 EMPATE = 10.0                                                # mm: entre as distâncias da chapa solta a dois perfis
 NA_SERIE = 3                                                 # chapas, no mínimo, para virar faixa
@@ -35,6 +36,7 @@ class ChapaLida:
     centro: tuple
     apoios: list = field(default_factory=list)               # o ponto de cada perfil, no eixo dele, em que ela se apoia
     cobre: list = field(default_factory=list)                # e quanto do perfil ela cobre
+    solta: bool = False                                      # não encosta em nada no arquivo
 
 
 def abscissa(a: np.ndarray, b: np.ndarray, q: np.ndarray) -> np.ndarray:
@@ -63,7 +65,7 @@ def lancar(chapas: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]], barra
         r = partes(centro, apoios)
         fora = (centro - r @ apoios) * (1.0, 1.0, 0.0)       # o espelho na borda do degrau: ao longo da barra, o peso fica onde a chapa está
         for parte, q, n in zip(r, apoios, cobre):
-            if parte > 0.0:
+            if parte > 1e-9:
                 for k, meio, cobre_dela, dela in _nos_trechos([x[1] for x in barras], q, float(n)):
                     na_barra.setdefault(k, []).append((meio + fora, float(parte * kn) * dela, cobre_dela))
     for k, cargas in na_barra.items():
@@ -275,8 +277,8 @@ def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> li
                 ao_lado = centro - sum(q * n for q, n in na_curva[k]) / cobre
             saida += [ChapaLida(kn * n / cobre, q + ao_lado, [q], [n]) for q, n in na_curva[k]]
             continue
-        x = x or _mais_perto([np.array(eixo) for _p, eixo in perfis], centro)
-        saida.append(ChapaLida(kn, centro, *map(list, zip(*x))))
+        solta, x = not x, x or _mais_perto([np.array(eixo) for _p, eixo in perfis], centro)
+        saida.append(ChapaLida(kn, centro, *map(list, zip(*x)), solta))
     return saida
 
 

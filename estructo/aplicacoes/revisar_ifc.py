@@ -561,7 +561,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
                   and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
-    _registrar_o_peso(r, aqui)
+    _registrar_o_peso(r, aqui, [x.lugar.elementos for x in lida.barras if any(c.solta and len(c.apoios) > 1 for c in x.chapas)])
     _avisar_do_peso(r, aqui)
     curtas = [q for k, q in pares.items() if np.linalg.norm(novas.b[k] - novas.a[k]) < np.linalg.norm(velhas.b[q] - velhas.a[q]) - MESMA_PONTA
               and any(i in r.refazem and _carregado(r, aqui[i][1]) for i in velhas.lugares[q].elementos)]
@@ -690,8 +690,9 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
 
 
-def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
-    """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário."""
+def _registrar_o_peso(r: Revisao, aqui: dict, com_solta: list[tuple]) -> None:
+    """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário. `com_solta`: as barras das
+    peças em que uma chapa solta se divide entre perfis."""
     antes, depois = r.antes.peso_das_chapas, r.depois
     novas = {b.id: b for b in r.lida.barras_metalicas}
     # AS.2t: a leitura de antes não olhava a peça de um perfil só, e o usuário pode já ter lançado o peso dela
@@ -705,6 +706,12 @@ def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
         dele = set(depois.peso_do_usuario)
         for x in (x for p in r.antes.pecas for x in p.lugares if len(x.elementos) > 1 and dele & set(x.elementos)):
             dele |= _no_mesmo_perfil(r.antes, x.elementos, dele) & r.continuam & set(aqui) & set(novas)
+        depois.peso_do_usuario = sorted(dele)
+    if r.antes.leitura_do_peso < pc.SOLTA_DIVIDIDA:      # AS.2u: ela punha a chapa solta inteira numa das longarinas; idem para a outra
+        dele = set(depois.peso_do_usuario)
+        for ids in (set(x) for x in com_solta):
+            if dele & ids:
+                dele |= ids & r.continuam & set(aqui) & set(novas)
         depois.peso_do_usuario = sorted(dele)
 
 

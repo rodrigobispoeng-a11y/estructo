@@ -219,7 +219,7 @@ def test_o_edificio_lido_antes_nao_ganha_a_carga_e_avisa(tmp_path, lancou):
         e = h.projeto.edificios[0]
         assert e.barras_metalicas[0].cargas_3d == antes
         assert any("não foi lançado" in x and f"Q1 ({kg} kg)" in x for x in r.avisos)
-    assert e.detalhamentos_metalicos[0].leitura_do_peso == 1
+    assert e.detalhamentos_metalicos[0].leitura_do_peso == 2
 
 
 def test_a_peca_nova_no_edificio_lido_antes_entra_com_o_peso(tmp_path):
@@ -277,3 +277,22 @@ def test_a_chapa_solta_no_meio_vai_metade_para_cada_longarina_com_qualquer_giro(
         assert sum(c3.total(c, barras[i].comprimento, ()) for c in barras[i].cargas_3d) == pytest.approx(parte * peso, rel=0.02)
         if parte:
             assert math.hypot(*_peso_e_centro(barras[i])[1][:2]) == pytest.approx(math.hypot(1.5, 0.0 if i == ids[0] else 1.2), abs=5e-3)
+
+
+@pytest.mark.parametrize("leitura", [0, 1])
+@pytest.mark.parametrize("a, b", [(1.0, 0.0), (0.9, 0.0), (0.5, 0.5)])
+def test_a_chapa_solta_lida_antes_nao_dobra_quando_o_usuario_mexeu_nela(tmp_path, leitura, a, b):
+    """As leituras anteriores punham a chapa inteira numa longarina. Intacta, ela se divide; mudada ou repartida à mão, as duas ficam como o usuário deixou."""
+    e, _avisos = _ler(_solta(), tmp_path)
+    d, = e.detalhamentos_metalicos
+    par = [next(x for x in e.barras_metalicas if x.comprimento > 5.0 and abs(x.inicio[1] - lado) < 0.01) for lado in (0.0, 1.2)]
+    assert all(x.cargas_3d for x in par) and not any(c.nula or c.valor < 1e-3 for x in e.barras_metalicas for c in x.cargas_3d)
+    peso = 1500.0 * 400.0 * 12.0 * KN_MM3
+    for x, parte in zip(par, (a, b)):
+        x.cargas_3d = [c3.CargaNaBarra(c3.CONCENTRADA, parte * peso, inicio=1.5)] if parte else []
+    d.peso_das_chapas, d.leitura_do_peso = {par[0].id: [(c3.CONCENTRADA, peso, 1.5, None)]}, leitura
+    r, h = _atualizar(e, tmp_path, _solta())
+    novas = {x.id: x for x in h.projeto.edificios[0].barras_metalicas}
+    kn = [sum(c3.total(c, 6.0, ()) for c in novas[x.id].cargas_3d) / peso for x in par]
+    assert kn == pytest.approx([0.5, 0.5] if a == 1.0 else [a, b], abs=2e-3)
+    assert any("entrou como carga" in x for x in r.avisos) == (a == 1.0)

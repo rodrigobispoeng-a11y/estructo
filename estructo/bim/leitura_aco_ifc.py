@@ -943,7 +943,7 @@ def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, prop
     chapas = [c for c in g if not _e_perfil(c)]
     if sum(_peso(c)[0] for c in chapas) > bi.SO_LIGACAO * sum(_peso(c)[0] for c in perfis):
         usados = {id(c) for c, _eixo in com_eixo}
-        saida[0].chapas = [pc.ChapaLida(x.kn, tuple(((x.centro - origem) @ P).tolist()), [tuple(((q - origem) @ P).tolist()) for q in x.apoios], x.cobre)
+        saida[0].chapas = [pc.ChapaLida(x.kn, tuple(((x.centro - origem) @ P).tolist()), [tuple(((q - origem) @ P).tolist()) for q in x.apoios], x.cobre, x.solta)
                            for x in pc.ler(chapas, com_eixo, [c for c in perfis if id(c) not in usados], _encostam, _peso)]
     return saida
 
@@ -1125,7 +1125,7 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     no_ar = _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     bb.acrescentar(lida.perfis)
     avisos = [*lida.avisos, *([no_ar] if no_ar else []), *bi.criar(e, lida.barras)]
-    d.peso_das_chapas, d.leitura_do_peso = pc.registro(e.barras_metalicas), pc.DE_UM_PERFIL
+    d.peso_das_chapas, d.leitura_do_peso = pc.registro(e.barras_metalicas), pc.SOLTA_DIVIDIDA
     if peso := pc.aviso(d, d.peso_das_chapas):
         avisos.append(peso)
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}

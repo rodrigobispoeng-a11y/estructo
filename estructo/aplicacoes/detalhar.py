@@ -20,6 +20,7 @@ então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e
 from __future__ import annotations
 
 import copy
+import pickle
 import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Callable
@@ -538,12 +539,13 @@ def _arredondado(v):
 
 def assinatura_sapata(d) -> tuple:
     """O que precisa coincidir para duas sapatas saírem no mesmo detalhe: os dados da aplicação sem o nome, com os
-    pilares pela ordem (sem os ids) e as faixas na ordem dos pilares."""
+    pilares pela ordem (sem os ids) e as faixas, os perfis e as placas de base na ordem dos pilares."""
     ids = [p[0] for p in d.pilares]
     pilares = tuple(_arredondado(p[1:]) for p in d.pilares)
     faixas = tuple(_arredondado(d.faixas.get(i)) for i in ids)
-    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas")}
-    return _arredondado(resto), pilares, faixas
+    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas", "perfis", "placas")}
+    metalicos = tuple(_arredondado((d.perfis.get(i), d.placas.get(i))) for i in ids)
+    return _arredondado(resto), pilares, faixas, metalicos
 
 
 def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
@@ -982,7 +984,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
                                                "vistas", "pecas_no_desenho", "soldas_dos_cortes",                        # MET.30: só para as cotas e marcas do editor
-                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
+                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas", "ampliadas", "textos_das_vistas", "passos_devidos",  # MET.30b
                                                "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
@@ -1065,6 +1067,11 @@ def ids_unicos(doc) -> int:
     return trocados
 
 
+def _copia(x):
+    """O mesmo que `copy.deepcopy`, em um terço do tempo (MT.1): um galpão tem perto de cem desenhos com milhares de objetos."""
+    return pickle.loads(pickle.dumps(x, pickle.HIGHEST_PROTOCOL))
+
+
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
              blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False,
              radiers=None) -> Resultado:
@@ -1104,7 +1111,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 res.pendentes_tqs.append(novo)
                 res.forma_tqs_alterada[novo.id] = novo.nome
                 continue
-            obj = copy.deepcopy(novo)
+            obj = _copia(novo)
             obj.verificacao, obj.desatualizado = vf.GERADA, False
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
@@ -1119,13 +1126,13 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
-            depois = copy.deepcopy(atual)
+            depois = _copia(atual)
             depois.desatualizado = True
             res.forma_tqs_alterada[atual.id] = atual.nome
         elif refazer:
-            depois = copy.deepcopy(atual)
+            depois = _copia(atual)
             for c in CAMPOS_DO_DESENHO:
-                setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+                setattr(depois, c, _copia(getattr(novo, c)))
             depois.nome = novo.nome
             depois.desatualizado = False
             if forcar:
@@ -1140,10 +1147,10 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # IU.F20 (06/12/2026): o detalhe fica como está (a mesma marca ⚠); a cópia inteira do documento
                 # sairia igual ao atual e não entraria na diferença
                 continue
-            depois = copy.deepcopy(atual)
+            depois = _copia(atual)
             depois.desatualizado = desatualizado
         if depois != atual:
-            alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
+            alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=_copia(atual), depois=depois))
     _avisar_estribos_nas_duas_plantas(existentes, docs, alterados, res)
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
     criaveis = [d for d in docs if id(d) not in pendentes]      # T.9: o grupo antigo fica enquanto o novo está pendente
@@ -1156,9 +1163,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if k in travados and k not in vistos:      # T.9: o grupo antigo de um pendente fica, marcado ⚠
             res.forma_tqs_alterada[d.id] = d.nome
             if not d.desatualizado:
-                depois = copy.deepcopy(d)
+                depois = _copia(d)
                 depois.desatualizado = True
-                alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+                alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
             continue
         if k not in vistos and (k[0], k[1]) in pedidos:
             # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
@@ -1180,9 +1187,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                     res.avisos.append(f"{d.nome}: editado ou verificado; os elementos dele agora estão nos outros detalhes, apague-o para não contar o "
                                       "aço duas vezes")
                     if not d.desatualizado:
-                        depois = copy.deepcopy(d)
+                        depois = _copia(d)
                         depois.desatualizado = True
-                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
                 res.avisos.append(f"{d.nome}: {'nenhuma barra complementar é mais necessária' if d.aplicacao['face'] == 'complementar' else 'nenhum estribo é mais necessário'}; "
                                   "a planta saiu do projeto")
@@ -1191,9 +1198,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 res.sem_elemento.append(d.nome)
                 if d.id in esperando and not d.desatualizado:
                     # SF.7: a fôrma mudou e o cálculo não deu o detalhe novo: o da folha é da fôrma antiga, marcado ⚠
-                    depois = copy.deepcopy(d)
+                    depois = _copia(d)
                     depois.desatualizado = True
-                    alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+                    alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
     _avisar_lajes_nas_duas_plantas(existentes, docs, alterados, apagados, res)
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))

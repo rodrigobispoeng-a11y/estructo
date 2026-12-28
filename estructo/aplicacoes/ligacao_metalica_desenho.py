@@ -316,9 +316,10 @@ def solidos(g: lm.Ligacao) -> list[Solido]:
 
 def _da_base(b) -> list[Solido]:
     en, h = b.argamassa / 1000, b.altura / 1000
-    gx, gy = min(b.bx, b.lx + b.argamassa) / 2000, min(b.by, b.ly + b.argamassa) / 2000
-    s = [Solido("Bloco", CONCRETO, [_caixa((-b.bx / 2000, -b.by / 2000, -en - h), (b.bx / 2000, b.by / 2000, -en))]),
-         Solido("Argamassa", CONCRETO, [_caixa((-gx, -gy, -en), (gx, gy, 0.0))])]
+    x0, x1, y0, y1 = (v / 1000 for v in b.faces(bp.ALEM_DA_PLACA))
+    g0, g1, g2, g3 = (v / 1000 for v in b.faces(b.argamassa / 2))
+    s = [Solido("Bloco", CONCRETO, [_caixa((x0, y0, -en - h), (x1, y1, -en))]),
+         Solido("Argamassa", CONCRETO, [_caixa((g0, g2, -en), (g1, g3, 0.0))])]
     if b.chave is not None:
         c = b.chave
         s.append(Solido(PLACA_DE_CISALHAMENTO, lm.CHAPA, [_caixa((-c.t / 2000, -c.largura / 2000, -c.altura / 1000), (c.t / 2000, c.largura / 2000, 0.0))]))
@@ -1004,9 +1005,10 @@ class _Prancha(pd._Det):
         self.cheia([em, (em[0] + 0.2 * u[0] - 0.045 * u[1], em[1] + 0.2 * u[1] + 0.045 * u[0]),
                     (em[0] + 0.2 * u[0] + 0.045 * u[1], em[1] + 0.2 * u[1] - 0.045 * u[0])])
 
-    def cadeia(self, valores, fixo: float, lado, afastamento: float, k: float, sai: bool = True) -> None:
+    def cadeia(self, valores, fixo: float, lado, afastamento: float, k: float, sai: bool = True) -> int:
         """Cotas seguidas entre `valores` (cm de papel, no eixo da cadeia), com o objeto em `fixo`; `k` leva cm de papel a mm. O número que não cabe entre
-        as chamadas sai pela ponta da cadeia ou, no meio dela, quando não `sai` e onde já há outro número, sobe uma linha."""
+        as chamadas sai pela ponta da cadeia ou, no meio dela, quando não `sai` e onde já há outro número, sobe uma linha.
+        Devolve quantas linhas subiu."""
         v = sorted({round(x, 6) for x in valores})
         v = [a for a, b in pairwise(v) if b - a > 0.01] + v[-1:]
         deitada, filas = lado[0] == 0, {}                   # nível de texto → trechos ocupados
@@ -1027,6 +1029,7 @@ class _Prancha(pd._Det):
                 onde = (m - meia, fixo + lado[1] * fora - (c.altura if lado[1] < 0 else 0.0)) if deitada else (
                     fixo + lado[0] * fora + (c.altura if lado[0] > 0 else 0.0), m - meia)
             self.texto(ec.NIVEL_COTAS, texto, onde, c.altura, c.angulo)
+        return max(filas, default=0)
 
     def livre(self, x0: float, y0: float, x1: float, y1: float) -> bool:
         """Não há texto do desenho no retângulo (cm de papel)?"""
@@ -1905,7 +1908,7 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
     k, borda = 10.0 * ESCALA, q.limites()[0]
     if g.base is not None:
         b = g.base
-        en, x = b.argamassa / 1000, q.em(((b.bx if _de_lado(g) @ X else b.by) / 2000, 0))[0]
+        en, x = b.argamassa / 1000, q.em((b.faces(bp.ALEM_DA_PLACA)[1 if _de_lado(g) @ X else 3] / 1000, 0))[0]
         ys = [q.em((0, z))[1] for z in (-en - b.altura / 1000, -en - b.chumbadores[0].embutimento / 1000 if b.chumbadores else -en, -en, 0.0)]
         f.cadeia(ys, x, (1, 0), 0.45, k)
         f.cadeia([ys[0], ys[2]], x, (1, 0), 0.95, k)
@@ -2059,14 +2062,17 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro, outro: bool = False)
     if g.base is not None:
         b = g.base
         perfil = max(v.cortadas, key=lambda a: a.area).bounds
-        for i, (lado, fixo) in enumerate((((-1, 0), -b.bx / 2000), ((0, -1), -b.by / 2000))):
+        inteiro, visto, ocupam = b.faces(), b.faces(bp.ALEM_DA_PLACA), []
+        for i, (lado, fixo) in enumerate((((-1, 0), visto[0] / 1000), ((0, -1), visto[2] / 1000))):
             j = 1 - i
-            bloco, placa = (b.bx, b.by)[j] / 2000, (b.lx, b.ly)[j] / 2000
+            placa = (b.lx, b.ly)[j] / 2000
+            faces = [k / 1000 for k, m in zip(inteiro[2 * j:2 * j + 2], visto[2 * j:2 * j + 2]) if abs(k - m) < 0.5]          # a face que o desenho corta fica sem cota
             em = lambda c: q.em((0, c))[1] if i == 0 else q.em((c, 0))[0]  # noqa: B023
             onde = q.em((fixo, 0))[0] if i == 0 else q.em((0, fixo))[1]
-            f.cadeia([em(c) for c in (-placa, perfil[j], perfil[j + 2], placa)], onde, lado, 0.45, k)
-            f.cadeia([em(c) for c in (-bloco, -placa, placa, bloco)], onde, lado, 0.95, k)
-        return 1.4
+            subiu = f.cadeia([em(c) for c in (-placa, perfil[j], perfil[j + 2], placa)], onde, lado, 0.45, k)
+            f.cadeia([em(c) for c in sorted((-placa, placa, *faces))], onde, lado, 0.95 + 0.28 * subiu, k)
+            ocupam.append(1.4 + 0.28 * subiu)
+        return max(ocupam)
     if g.encontro is not None:                              # a barra e as mísulas onde se soldam na chapa, e a chapa
         peca, _, w = _encontro(g, outro)
         em_pe, mesas = abs(v.cima @ w) > 0.5, _mesas_no_encontro(g, w, outro)
@@ -2224,11 +2230,19 @@ def _notas(r: lm.Resultado) -> list[str]:
     return n
 
 
+def _como_se_fabrica(g: lm.Ligacao) -> lm.Ligacao:
+    """Com as chapas que a análise corta onde a força entra, como a de nó no pé do pilar, inteiras."""
+    if not g.inteiras:
+        return g
+    pontas = {p.barra for p in g.pecas if p.barra and p.nome.startswith(tuple(f"{n}," for n in g.inteiras))}
+    return replace(g, pecas=[g.inteiras.get(p.nome, p) for p in g.pecas if p.barra not in pontas], extremos=[e for e in g.extremos if e.barra not in pontas])
+
+
 def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) -> dd.DocumentoDesenho:
     """O detalhe da ligação calculada: elevação, corte A-A, peças soltas, lista de materiais e notas. `perfis`: barra → designação."""
     if r.ligacao.deitada:
         r = replace(r, ligacao=cv.em_pe(r.ligacao))
-    g, nome = r.ligacao, nome or "Ligação metálica"
+    g, nome = _como_se_fabrica(r.ligacao), nome or "Ligação metálica"
     f = _Prancha(ESCALA, ESCALA_CHAPA, pd.ESTILOS[pd.MODELO_LANCE])
     corpos, lista = solidos(g), posicoes(g)
     q = _elevacao(f, g, corpos)

@@ -220,6 +220,58 @@ def nos_apoios(c: Chapa, forcas, pontos) -> list[tuple[lg.Conferencia, int]]:
     return [(solda, k), (chapa, int(onde[0]))]
 
 
+def no_recorte(c: Chapa, forcas, pontos) -> tuple[lg.Conferencia, int] | None:
+    """A seção da chapa que sai do canto de um recorte (o que passa por cima do chumbador, D-3559), com a normal, o cortante e o momento das barras no meio dela, e a
+    combinação que governa; None na chapa sem recorte. Vale a pior de todas as direções que separam as barras da solda. Tensões elásticas, com os limites da 5.5.2.3.
+    `forcas` e `pontos`: como em `nos_apoios`."""
+    from shapely.geometry import LineString, Point, Polygon
+    cs = np.array(c.contorno, float)
+    if not Polygon(cs).exterior.is_ccw:
+        cs = cs[::-1]
+    antes, depois = cs - np.roll(cs, 1, 0), np.roll(cs, -1, 0) - cs
+    reentra = antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0] < -1.0
+    f, r = np.asarray(forcas, float) * 1e3, np.asarray(pontos, float)
+    casco, pior = Polygon(cs), None
+    for o, vem, vai in zip(cs[reentra], antes[reentra], depois[reentra]):
+        de = math.degrees(math.atan2(vai[1], vai[0]))        # do lado de dentro da chapa, sem as duas bordas do canto
+        abre = (math.degrees(math.atan2(-vem[1], -vem[0])) - de) % 360.0
+        for ang in np.radians(np.arange(5.0 * math.floor(de / 5.0) + 5.0, de + abre, 5.0)):
+            s = np.array([math.cos(ang), math.sin(ang)])
+            if min(ang - math.radians(de), math.radians(de + abre) - ang) < math.radians(1.0):
+                continue
+            corte = casco.intersection(LineString([o, o + 1e4 * s]))
+            partes = [g for g in getattr(corte, "geoms", [corte]) if g.length > 1.0 and g.distance(Point(o)) < 1e-6]
+            if not partes:
+                continue
+            h, n = partes[0].length, np.array([-s[1], s[0]])
+            meio = o + h / 2 * s
+            presos = [float((np.array(q) - o) @ n) for apoio in c.apoios for q in apoio]
+            if min(presos) < -1e-6 < 1e-6 < max(presos):
+                continue                                     # a solda fica dos dois lados: a força não passa toda por aqui
+            soma = f.sum(1)
+            m = ((r[None, :, 0] - meio[0]) * f[..., 1] - (r[None, :, 1] - meio[1]) * f[..., 0]).sum(1)
+            sigma, tau = np.abs(soma @ n) / (h * c.t) + 6 * np.abs(m) / (c.t * h * h), np.abs(soma @ s) / (h * c.t)
+            uso = np.maximum(sigma, tau / 0.6)
+            k = int(uso.argmax())
+            if pior is None or uso[k] > pior[0]:
+                pior = float(uso[k]), k, h, float(sigma[k]), float(tau[k]), abs(float(soma[k] @ n)) / 1e3, abs(float(m[k])) / 1e6
+    if pior is None:
+        return None
+    _uso, k, h, sigma, tau, n, m = pior
+    normal, rd = sigma >= tau / 0.6, c.aco.fy / GAMA_A1
+    return lg.Conferencia("Chapa no recorte do chumbador", "5.5.2.3", sigma if normal else tau, rd if normal else 0.6 * rd, "MPa", passos=(
+        Passo("Altura da chapa no recorte", h, "mm"), Passo("t", c.t, "mm"), Passo("Normal", n, "kN"), Passo("Momento", m, "kN·m"), Passo("σ", sigma, "MPa"),
+        Passo("τ", tau, "MPa"), Passo("fy", c.aco.fy, "MPa"))), k
+
+
+def uso_da_minima(c: Chapa, pontas, eixos) -> float:
+    """O maior aproveitamento da solda e do recorte com a força mínima da 6.1.5.2, ou com a que a ligação das barras na chapa aguenta, a menor, em todos os sentidos das barras."""
+    forca = np.minimum([resistencia_da_barra(c, p) for p in pontas], FORCA_MINIMA)
+    sinais = np.array([(1.0, *q) for q in itertools.product((1.0, -1.0), repeat=len(pontas) - 1)])
+    f = sinais[:, :, None] * (forca[:, None] * np.array([p.direcao for p in pontas], float))[None]
+    return max(x.aproveitamento for x, _k in filter(None, (*nos_apoios(c, f, eixos), no_recorte(c, f, eixos))))
+
+
 def resistencia_da_barra(c: Chapa, p: Ponta) -> float:
     """kN: o que a ligação da barra na chapa, e a chapa junto dela, aguentam no sentido mais fraco."""
     return 1.0 / max(x.aproveitamento for x in da_barra(c, p, 1.0, 1.0))

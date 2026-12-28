@@ -167,6 +167,8 @@ def _vigas(edificio, r, nomes) -> tuple[list, list]:
                     a.piorar(NAO_ATENDE, "furos")
                 for trecho in getattr(vp, "sem_barra", ()):            # D-2707
                     a.piorar(NAO_ATENDE, trecho)
+                for lado in getattr(vp, "falta_no_apoio", ()):        # D-4451
+                    a.piorar(NAO_ATENDE, f"armadura de cima no apoio: {lado}")
                 for f in vp.flechas:
                     if not f.ok:
                         a.piorar(NAO_ATENDE, f"flecha do vão {f.indice}")

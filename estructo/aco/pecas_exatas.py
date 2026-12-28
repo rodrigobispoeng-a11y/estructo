@@ -440,6 +440,11 @@ class Exata:
         return self.lugar.elemento_id
 
     @property
+    def elementos(self) -> tuple[str, ...]:
+        """Os de todas as barras da peça: a curva tem uma por trecho e a de vários perfis soldados, uma por perfil."""
+        return self.lugar.elementos
+
+    @property
     def origem(self) -> tuple:
         """Ponto (mm) e direções de s, u e v no edifício, como no `fabricacao.Conjunto`."""
         return self.lugar.origem, self.lugar.es, self.lugar.eu, self.lugar.ev

@@ -19,6 +19,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes.bases_vizinhas import _eixos
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 
 MESMA = 5.0                      # mm: a chapa que muda menos que isso continua valendo na conta
@@ -130,12 +131,18 @@ def do_lugar(projeto, edificio, x, p: lt.Parametros) -> tuple[tuple[lt.NoNaBase,
     aco = lambda perfil: fb._aco_do_perfil(edificio, criterios, perfil)  # noqa: E731, SLF001
     t = nt.completar(perto, fb.regras(edificio, criterios), frozenset(px.exatas(edificio)[0]), [], aco, {x.pecas[0]: base})
     feitas = [(f, no) for f in t.contraventamentos for no in f.nos if no.apoios[0][0] == x.pecas[0] and any(a[0] == gl.NA_BASE for a in no.apoios)]
+    if bn.lancada(edificio, x.pecas[0]) is not None:          # MET.20v: as postas pelo projetista, soldadas na placa deste detalhe
+        feitas += [(f, no) for m in perto.ligacoes_metalicas if m.tipo == lgm.NO and m.pecas[0] == x.pecas[0] and (f := bn.na_placa_do_detalhe(perto, m, base)) for no in f.nos
+                   if any(a[0] == gl.NA_BASE for a in no.apoios)]
     nomes, perfis = {b.id: b.nome for b in edificio.barras_metalicas}, None
-    saida = []
+    saida, contadas = [], set()
     for f, no in feitas:
         perfis = perfis or _perfis(t.edificio)
         if (q := _uma(t.edificio, f, no, x, perfis, nomes, (o[:2], topo, ex, ey), lambda n: buscar_aco(aco(n)))) is not None:
-            saida.append(q)
+            # a barra presa por duas chapas entra uma vez só na conta: a força dela é uma
+            if novas := [(b, i) for b, i in zip(q[0].barras, q[1]) if i not in contadas]:
+                contadas.update(i for _b, i in novas)
+                saida.append((replace(q[0], barras=tuple(b for b, _i in novas)), tuple(i for _b, i in novas)))
     saida.sort(key=lambda q: [_ordem(b) for b in q[0].barras])
     um_so = len(saida) == 1
     return tuple(replace(n, nome=lt.NO_DO_PE if um_so else f"{lt.NO_DO_PE} {k}") for k, (n, _i) in enumerate(saida, 1)), tuple(i for _n, ids in saida for i in ids)

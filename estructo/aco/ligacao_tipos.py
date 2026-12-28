@@ -848,15 +848,16 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     if tipo in DE_PORTICO:
         from estructo.aco import ligacao_portico
         return ligacao_portico.sugerir(tipo, viga, pilar, mesa_de_baixo=mesa_de_baixo)
+    if tipo == BASE:
+        return _sugerir_base(pilar)
+    _recusar_o_t(tipo, viga)
+    if mesa_de_baixo and pilar is not None and apoio == MESA:
+        p = sugerir(tipo, viga, _virado(pilar), d_max, diagonais, apoio, desnivel, dentro, mesas=mesas, assento=assento)
+        return replace(p, pilar=pilar, mesa_de_baixo=True) if p.pilar is not None else p
     if tipo == CHAPAS_DE_MESA:
         return ligacao_mesas().sugerir(viga, pilar, d_max, *((mesas.como, mesas.tampa > 0) if mesas is not None else ()))
     if tipo in (ASSENTO, SOBRE):
         return ligacao_assento().sugerir(tipo, viga, pilar, assento, apoio if apoio in APOIOS_DO_TIPO[tipo] else APOIOS_DO_TIPO[tipo][0], d_max)
-    if tipo == BASE:
-        return _sugerir_base(pilar)
-    if mesa_de_baixo and pilar is not None and apoio == MESA:
-        p = sugerir(tipo, viga, _virado(pilar), d_max, diagonais, apoio, desnivel, dentro)
-        return replace(p, pilar=pilar, mesa_de_baixo=True) if p.pilar is not None else p
     if tipo == TRELICA:
         return _sugerir_trelica(pilar, diagonais or [], apoio)
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):
@@ -1289,6 +1290,13 @@ def _media_da_solda(b: Barra) -> float:
     return min(0.060, max(0.050, b.secao.h / 5))
 
 
+def _recusar_o_t(tipo: str, viga: Barra | None, contra=None) -> None:
+    """O T não tem a mesa de baixo, em que o assento, a chapa de mesa e a chapa de nó se apoiam."""
+    vigas = [viga, contra.segunda if contra is not None else None]
+    if (tipo in (CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO) or contra is not None and tipo != CRUZAMENTO) and any(b is not None and b.secao.forma == "T" for b in vigas):
+        raise LigacaoInvalida("a viga em perfil T não tem mesa de baixo, e esta ligação precisa dela: escolha um perfil I ou outro tipo de ligação")
+
+
 def montar(p: Parametros) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
     from estructo.aco import ligacao_viga_inclinada as vi
@@ -1299,6 +1307,7 @@ def montar(p: Parametros) -> Ligacao:
         raise LigacaoInvalida(f"tipo de ligação desconhecido: {p.tipo}")
     if (p.viga is None and p.tipo not in SEM_VIGA) or (p.pilar is None and p.tipo in COM_PILAR):
         raise LigacaoInvalida("escolha os perfis da ligação")
+    _recusar_o_t(p.tipo, p.viga, p.contra)
     _conferir_a_altura(p)
     if p.pilar is not None and p.tipo in APOIOS_DO_TIPO and p.apoio not in APOIOS_DO_TIPO[p.tipo]:
         raise LigacaoInvalida(f"«{TIPOS[p.tipo]}» não se faz com o apoio «{APOIOS.get(p.apoio, p.apoio)}»")
@@ -1671,10 +1680,11 @@ def _cantoneiras(p: Parametros, g: Ligacao) -> None:
         na_viga = (p.folga / 1000 if p.solda_na_viga else min((x for x, _ in p.furos.posicoes), default=1000 * aba) / 1000 - aperto) - t / 2
         no_pilar = aba - t / 2 - FAIXA if p.solda_no_apoio else \
             min((k * y for y, _ in p.furos_mesa.posicoes if k * y > 0), default=1000 * aba) / 1000 - (sv.tw + t) / 2 - aperto
-        for nome, v, outra, livre in (("na viga", X, alma, na_viga), (no, k * Y, mesa, no_pilar)):
+        for nome, v, outra, livre, soldada in (("na viga", X, alma, na_viga, p.solda_na_viga), (no, k * Y, mesa, no_pilar, p.solda_no_apoio)):
             peca = f"Aba {nome}, {lado}"
             g.pecas.append(Peca(peca, _faixas(canto, v, h * Z, livre, aba - t / 2), t, p.aco_chapa, barra=f"Cantoneira {lado}"))
-            g.contatos.append((outra, peca))
+            if not soldada:                                     # como na referência, a aba soldada não conta o encosto na alma: ele aliviava o cordão de cima (D-3422)
+                g.contatos.append((outra, peca))
         ponta, de = canto + (aba - t / 2) * X, (p.folga / 1000 - t / 2) * X                 # na viga, o cordão começa na ponta dela
         cordoes = [("na viga", alma, "ponta", ponta, ponta + h * Z, X), ("na viga", alma, "em cima", canto + de + h * Z, ponta + h * Z, Z),
                    ("na viga", alma, "embaixo", canto + de, ponta, -Z)] if p.solda_na_viga else []
@@ -2127,7 +2137,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     placa = "Placa de base"
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
-        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy, vizinhas)
+        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), 1000 * max(t for _b, t in s.mesas or ((s.b, s.tf),)), p.bloco_dx, p.bloco_dy, vizinhas)
     do_no = max((z for no in p.nos for _x, _y, z in no.contorno), default=0.0) / 1000
     H = t + max(1.1 * s.h, 0.25, do_no + s.h / 2 if p.nos else 0.0)
     if p.contra is not None:

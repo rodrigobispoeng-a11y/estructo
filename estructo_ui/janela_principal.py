@@ -6554,7 +6554,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         janela.ligar_propriedades(self.inspector)                              # MET.27
-        janela.propriedades.aplicado.connect(self._aplicar_propriedades)
+        janela.propriedades.aplicado.connect(lambda alteracoes, j=janela: self._aplicar_da_vista_de_trabalho(j, alteracoes))
         janela.propriedades.acaoCampo.connect(lambda c, a, j=janela: self._acao_campo(c, a, j.propriedades))
         janela.propriedades.cartao.abrirRelatorio.connect(self.mostrar_relatorios)
         janela.propriedades.lotes.definido.connect(self.definir_lote_das_pecas)                     # AS.8b
@@ -6563,6 +6563,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela
+
+    def _aplicar_da_vista_de_trabalho(self, janela, alteracoes: dict) -> None:
+        """As propriedades mudadas na vista de trabalho; a recusa aparece também nela (AS.7e)."""
+        self.statusBar().clearMessage()
+        self._aplicar_propriedades(alteracoes)
+        if (motivo := self.statusBar().currentMessage()).startswith("Não"):
+            janela.avisar(motivo)
 
     def menu_da_vista_de_trabalho(self, janela, ident: str) -> QMenu:
         """MET.30: o botão direito numa peça da vista de trabalho ou do 3D dela: o desenho da peça e o conjunto."""
@@ -6612,7 +6619,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self, self._selecao_3d, marcas)
+        janela = JanelaPecasEConjuntos(self.projeto, e, self._executar_dominio, self, self._selecao_3d, marcas, JanelaPecasEConjuntos.LISTA_DEPOIS_DO_QUADRO)
         janela.acompanhar(self._marca_do_modelo)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         janela.pecasEscolhidas.connect(self._selecionar_do_3d)

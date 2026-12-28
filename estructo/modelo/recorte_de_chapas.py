@@ -250,7 +250,7 @@ def _levado(c, k: int, ponto, normal, folga: float, bisel: bool = True) -> ps.Ch
     no_plano = float(np.linalg.norm(n[:2]))
     if no_plano < RASANTE or float(n[:2] @ fora) / no_plano < RASANTE:
         raise cm.ComandoRecusado(f"esse lado de {c.nome} corre ao longo da peça e não chega a ela")
-    if no_plano < math.cos(math.radians(ps.BISEL_MAXIMO)):
+    if no_plano < math.cos(math.radians(ps.BISEL_MAXIMO)) - 1e-9:
         raise cm.ComandoRecusado(f"{c.nome} chega inclinada demais: o bisel passaria de {ps.BISEL_MAXIMO:.0f}°")
     zm, reta = sum(c.faixa) / 2, n[:2] / no_plano
     onde = (float((np.array(ponto) - np.array(c.origem)) @ normal) - folga - zm * n[2]) / no_plano
@@ -259,7 +259,7 @@ def _levado(c, k: int, ponto, normal, folga: float, bisel: bool = True) -> ps.Ch
     c.biseis = [b for b in c.biseis if b[0] != k]
     if abs(graus) > SEM_BISEL:
         if bisel:
-            c.biseis = sorted([*c.biseis, (k, round(graus, 6))])
+            c.biseis = sorted([*c.biseis, (k, max(-ps.BISEL_MAXIMO, min(ps.BISEL_MAXIMO, round(graus, 6))))])
         else:
             onde -= c.espessura / 2000.0 * math.tan(math.radians(abs(graus)))
     c.contorno = _lado_ate(c.contorno, k, fora, reta, onde)

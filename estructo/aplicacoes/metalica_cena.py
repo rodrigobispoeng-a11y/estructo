@@ -6,8 +6,11 @@ que `aco.fabricacao` detalha pelos critérios. Tudo em mm, nos eixos do edifíci
 from __future__ import annotations
 
 import math
+import pickle
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from itertools import product
 
 import numpy as np
 
@@ -16,6 +19,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.geometria import chapa_dobrada as cd
 from estructo.modelo import pecas_soldadas as ps
@@ -71,6 +75,11 @@ class Peca:
         return float(self.corpos[0].caixa[0][2])
 
 
+@lru_cache(maxsize=1 << 12)
+def _mm(comprimento: str) -> float:
+    return float(comprimento[:-3]) if comprimento.endswith(" mm") else polegadas(comprimento)       # o chumbador vem em mm
+
+
 @dataclass(eq=False)
 class Parafuso:
     p: np.ndarray                             # a face de baixo da cabeça
@@ -90,7 +99,7 @@ class Parafuso:
 
     @property
     def mm(self) -> float:
-        return float(self.comprimento[:-3]) if self.comprimento.endswith(" mm") else polegadas(self.comprimento)       # o chumbador vem em mm
+        return _mm(self.comprimento)
 
     @property
     def meio(self) -> np.ndarray:
@@ -274,6 +283,20 @@ def corpo_da_parte(q: fb.Parte) -> vs.Corpo:
     return vs.corpo(cs.faces_da_parte(q), pd.CHAPA, None, q)
 
 
+_CORPOS = Guardados(1 << 12)                    # MT.2h
+
+
+def _corpos_no_lugar(c: fb.Conjunto) -> list[vs.Corpo]:
+    """MT.2h: o perfil e as chapas da peça, no edifício. Só a peça que mudou de um comando para o outro se faz de novo."""
+    def fazer() -> list:
+        o, es, eu, ev = c.origem
+        R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
+        return [x.movido(R, T) for x in (corpo_do_perfil(c), *map(corpo_da_parte, c.partes))]
+    # pelo `pickle`, e não pelo `repr`: o do furo oblongo e o do numpy arredondam
+    prontos = _CORPOS(pickle.dumps((pf.perfil(c.perfil), c), pickle.HIGHEST_PROTOCOL), fazer)
+    return [x.copia(dados=y) for x, y in zip(prontos, (c, *c.partes))]
+
+
 def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: set) -> list:
     """Devolve os furos, à espera dos parafusos: a outra peça da ligação pode ser um conjunto do modelo."""
     furos: list[tuple] = []                                  # (ponto, direção, espessura, peça, da base)
@@ -284,9 +307,8 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
                 continue
             o, es, eu, ev = c.origem
             R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
-            corpos = [replace(corpo_do_perfil(c), dados=c), *(corpo_da_parte(q) for q in c.partes)]
             p = pf.perfil(c.perfil)
-            q = Peca(m.marca, elementos.get(c.elemento, c.elemento), c.perfil, R, T, [x.movido(R, T) for x in corpos], *c.acabado,
+            q = Peca(m.marca, elementos.get(c.elemento, c.elemento), c.perfil, R, T, _corpos_no_lugar(c), *c.acabado,
                      elemento_id=c.elemento_id, forma=(m.marca, c.s0, c.s1, c.partes, c.furos))
             for x in q.corpos:
                 x.dono = q
@@ -420,8 +442,25 @@ def _grout(cena: Cena, borda, concreto: float, alto: float) -> None:
 ENCOSTADAS, CHAPA_GROSSA = 3.0, 110.0          # mm: a folga entre as que o parafuso aperta e a mais grossa delas
 
 
+def moldes(pecas) -> tuple | None:
+    """MT.2h: os moldes dos corpos das peças, que são os mesmos de um comando para o outro. None: algum corpo se fez de novo, sem molde, e o que se
+    conta com ele não se guarda."""
+    vivos = tuple(c.molde for q in pecas for c in q.corpos)
+    return None if None in vivos else vivos
+
+
+_APERTOS = Guardados(1 << 14)                   # MT.2h
+
+
 def aperto(p, d, pecas) -> tuple[float, float] | None:
     """Onde começa e acaba, ao longo de d a partir de p, o que o parafuso aperta: as chapas, almas e mesas encostadas que o eixo atravessa."""
+    vivos = moldes(pecas)
+    if vivos is None:
+        return _aperto(p, d, pecas)
+    return _APERTOS((p.tobytes(), d.tobytes(), *map(id, vivos)), lambda: _aperto(p, d, pecas), vivos)
+
+
+def _aperto(p, d, pecas) -> tuple[float, float] | None:
     R, trechos = eixos(np.asarray(d, float)), []
     for c in (c for q in pecas for c in q.corpos):
         m = (c.caixa[0] + c.caixa[1]) / 2 - p
@@ -464,11 +503,15 @@ class _Juntas:
         return np.bincount(self.face[cortes], minlength=len(self.inicio)) % 2 == 1
 
 
+def alturas(c: vs.Corpo, p, d) -> tuple[np.ndarray, np.ndarray]:
+    """De cada face, onde ela começa e acaba ao longo de d a partir de p."""
+    juntas = _juntas(c)
+    h = (juntas.pontos - p) @ d
+    return np.minimum.reduceat(h, juntas.inicio), np.maximum.reduceat(h, juntas.inicio)
+
+
 def _juntas(c: vs.Corpo) -> _Juntas:
-    guardadas = c.__dict__.get("_juntas")
-    if guardadas is None:
-        guardadas = c.__dict__["_juntas"] = _Juntas(c.faces)
-    return guardadas
+    return c.da_geometria("_juntas", lambda c: _Juntas(c.faces))
 
 
 INCLINADO = np.array([0.36, 0.48, 0.8])
@@ -480,7 +523,15 @@ def _no_corpo(c: vs.Corpo, p) -> bool:
     ao_longo = juntas.normais @ INCLINADO
     corta = np.abs(ao_longo) >= 1e-9
     t = np.einsum("fk,fk->f", juntas.origens - p, juntas.normais) / np.where(corta, ao_longo, 1.0)
-    return int(np.count_nonzero(corta & (t > 0) & juntas.com(p + t[:, None] * INCLINADO, eixos(INCLINADO)))) % 2 == 1
+    return int(np.count_nonzero(corta & (t > 0) & juntas.com(p + t[:, None] * INCLINADO, _no_inclinado()))) % 2 == 1
+
+
+@lru_cache(maxsize=1)
+def _no_inclinado() -> np.ndarray:
+    return eixos(INCLINADO)
+
+
+EM_VOLTA_DA_CASA = tuple(product((-1, 0, 1), repeat=3))
 
 
 def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:
@@ -490,6 +541,8 @@ def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:
                                                                                  ([b.mm for b in cena.parafusos], ())))
 
     def ja_tem(p) -> bool:
+        if not len(P):
+            return False
         w = p - P
         ao = (w * D).sum(1)
         return bool(((np.linalg.norm(w - ao[:, None] * D, axis=1) < NO_FURO) & (-10.0 < ao) & (ao < mm)).any())
@@ -503,16 +556,17 @@ def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:
         if not ja_tem(p):                                    # o parafuso do cruzamento do X prende duas barras dos critérios
             itens.append((p, d, t, q))
     grade = defaultdict(list)
-    for k, (p, d, _t, _q) in enumerate(itens):
-        grade[tuple(np.round(p / 150.0).astype(int))].append(k)
+    casas = np.round(np.array([x[0] for x in itens], float).reshape(-1, 3) / 150.0).astype(int).tolist()
+    for k, casa in enumerate(casas):
+        grade[tuple(casa)].append(k)
     vistos = set()
     for k, (p, d, t, q) in enumerate(itens):
         if k in vistos:
             continue
         juntos = []
-        c = np.round(p / 150.0).astype(int)
-        for i in np.ndindex(3, 3, 3):
-            for j in grade.get(tuple(c + np.array(i) - 1), ()):
+        x0, y0, z0 = casas[k]
+        for x, y, z in EM_VOLTA_DA_CASA:
+            for j in grade.get((x0 + x, y0 + y, z0 + z), ()):
                 w = itens[j][0] - p
                 ao = float(w @ d)
                 if j not in vistos and abs(abs(float(itens[j][1] @ d)) - 1) < 1e-3 and abs(ao) < 120 and np.linalg.norm(w - ao * d) < NO_FURO:
@@ -733,7 +787,7 @@ class No:
         if soldadas := {id(b.chapa): b.chapa for b in self.parafusos if isinstance(b, SoldaDaBarra)}:
             return list(soldadas.values())
         return list({id(c): c for c, p, _d, *_r in self.apoio.furados if c.tipo == pd.CHAPA
-                     and any(float(np.linalg.norm(np.cross(p - b.p, b.d))) < NO_FURO and abs(float((p - b.meio) @ b.d)) < b.mm for b in self.parafusos)}.values())
+                     and any(float(np.linalg.norm(vs.cruz(p - b.p, b.d))) < NO_FURO and abs(float((p - b.meio) @ b.d)) < b.mm for b in self.parafusos)}.values())
 
     @property
     def nervuras(self) -> list[vs.Corpo]:
@@ -773,11 +827,19 @@ def _nos_de_barra(cena: Cena) -> list[No]:
     def terca(v: Peca) -> str:
         funcao = cena.funcoes.get(v.elemento_id, "")
         return funcao if funcao in TERCAS else ""
+    furos_da_chapa: dict[int, np.ndarray] = {}
+
+    def na_chapa(p: Peca, b) -> bool:
+        """Algum furo das chapas de `p` está no eixo do parafuso."""
+        furos = furos_da_chapa.get(id(p))
+        if furos is None:
+            furos = furos_da_chapa[id(p)] = np.array([q for c, q, *_r in p.furados if c.tipo == pd.CHAPA], float).reshape(-1, 3)
+        return bool((np.linalg.norm(vs.cruz(furos - b.p, b.d), axis=1) < NO_FURO).any()) if len(furos) else False
     soltos: dict[int, list] = defaultdict(list)
     for b in (*cena.parafusos, *cena.soldas):
         barras = [p for p in b.pecas if p.elemento == fb.BARRA]
         # quem recebe é a peça que tem a chapa
-        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if any(c.tipo == pd.CHAPA and float(np.linalg.norm(np.cross(q - b.p, b.d))) < NO_FURO for c, q, *_r in p.furados)), None)
+        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if na_chapa(p, b)), None)
         if apoio is not None and not terca(apoio) and any(map(terca, barras)):          # a viga de cobertura também é barra, e é quem recebe
             barras = [p for p in barras if terca(p)]
         for v in barras:
@@ -981,11 +1043,13 @@ def aneis_dos_furos(p: Peca) -> list:
     for furos in por_corpo.values():
         c = furos[0][0]
         planos = [(vs.normal(f), f) for f in c.faces]
+        normais = np.array([n for n, _f in planos]).reshape(-1, 3)
         segs = []
         for _c, ponto, d, ø, *onde in furos:
             onde = onde[0] if onde else ()
             R = eixos(d)
-            for n, f in planos:
+            for k in np.flatnonzero(np.abs(normais @ d) > 0.989):               # MT.2h: a folga é a do arredondamento; a conta de cada face decide
+                n, f = planos[k]
                 h = float((f[0] - ponto) @ d)
                 if abs(float(n @ d)) > 0.99 and (any(abs(h - x) < 0.5 for x in onde) if onde else abs(h) < 80.0) and _na_face(f, ponto, R):
                     anel = ponto + h * d + (ø * roda @ R[:, :2].T if not isinstance(ø, ps.FuroAlongado) else _anel_do_oblongo(ø, d, ao_longo))

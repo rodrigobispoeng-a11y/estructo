@@ -260,10 +260,13 @@ class ParafusosMetalicos:
     tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
     embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
     graute: float = 0.0                              # mm, entre a chapa e o concreto
+    atravessa: bool = False                          # MET.9x: aperta as duas paredes do tubo por onde passa, com o vazio no meio
     # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
     oblongos: list = field(default_factory=list)
     furo: float = 0.0                                # AS.7d: mm, o diâmetro do furo; 0 = o padrão do parafuso
     pecas: list[str] = field(default_factory=list)   # AS.7d: só estas; vazia = todas as que estão encostadas umas nas outras ali
+    # AS.7e: de onde os lugares vieram (`aplicacoes.distribuicao_de_furos`): o arranjo e as medidas dele, com os eixos `u` e `v` no espaço
+    distribuicao: dict = field(default_factory=dict)
     revisao: int = 0
 
     def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
@@ -288,6 +291,12 @@ class ParafusosMetalicos:
         """Nas cópias: as peças de que o grupo fala passam a ser as copiadas."""
         self.oblongos = [(mapa.get(i, i), *resto) for i, *resto in self.oblongos]
         self.pecas = [mapa.get(i, i) for i in self.pecas]
+
+    def girar_direcoes(self, vetor) -> None:
+        """`vetor`: direção → direção, giro ou espelho. Os lugares são de quem chama."""
+        self.direcao = vetor(self.direcao)
+        if self.distribuicao:
+            self.distribuicao = {k: vetor(x) if k in ("u", "v") else x for k, x in self.distribuicao.items()}
 
 
 @dataclass
@@ -386,6 +395,8 @@ def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
         dados["lugares"] = [tuple(p) if isinstance(p, list) else p for p in dados["lugares"]]
     if isinstance(dados.get("oblongos"), list):
         dados["oblongos"] = [tuple(p) if isinstance(p, list) else p for p in dados["oblongos"]]
+    if isinstance(dados.get("distribuicao"), dict):
+        dados["distribuicao"] = {k: tuple(x) if isinstance(x, list) else x for k, x in dados["distribuicao"].items()}
     return construir(ParafusosMetalicos, dados, "parafusos")
 
 
@@ -564,6 +575,8 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "furo", "diâmetro do furo inválido."
     if not all(isinstance(i, str) for i in p.pecas):
         yield "pecas", "peça inválida."
+    if not isinstance(p.distribuicao, dict):
+        yield "distribuicao", "distribuição inválida."
     largura = p.largura_do_furo if p.diametro in PARAFUSOS else 0.0
     if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
                for o in p.oblongos):
@@ -850,7 +863,8 @@ def transformar_em_planta(x, ponto) -> None:
         if escalar(frente, x.normal) < 0:
             virar(x)
     elif isinstance(x, ParafusosMetalicos):
-        x.lugares, x.direcao = [(*ponto(p[:2]), p[2]) for p in x.lugares], vetor(x.direcao)
+        x.lugares = [(*ponto(p[:2]), p[2]) for p in x.lugares]
+        x.girar_direcoes(vetor)
 
 
 def virar(c: ChapaMetalica) -> None:

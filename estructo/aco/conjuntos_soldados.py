@@ -149,7 +149,7 @@ def no_lugar(c, secao, pontos):
     p, eixos = np.array(c.afunilado(retos), float), c.eixos_dos_cortes(secao)
     for _ in range(6 if c.variacao else 1):                  # o corte inclinado muda a abscissa, e com ela a altura
         s = [no_corte(c, eixos, r[0], q[1], q[2]) for r, q in zip(retos, p)]
-        p = np.array(c.afunilado(np.column_stack([s, retos[:, 1:]])), float)
+        p = np.array(c.afunilado(np.column_stack([s, retos[:, 1:]]), retos), float)
     return p
 
 

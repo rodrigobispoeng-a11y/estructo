@@ -848,15 +848,16 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     if tipo in DE_PORTICO:
         from estructo.aco import ligacao_portico
         return ligacao_portico.sugerir(tipo, viga, pilar, mesa_de_baixo=mesa_de_baixo)
+    if tipo == BASE:
+        return _sugerir_base(pilar)
+    _recusar_o_t(tipo, viga)
+    if mesa_de_baixo and pilar is not None and apoio == MESA:
+        p = sugerir(tipo, viga, _virado(pilar), d_max, diagonais, apoio, desnivel, dentro, mesas=mesas, assento=assento)
+        return replace(p, pilar=pilar, mesa_de_baixo=True) if p.pilar is not None else p
     if tipo == CHAPAS_DE_MESA:
         return ligacao_mesas().sugerir(viga, pilar, d_max, *((mesas.como, mesas.tampa > 0) if mesas is not None else ()))
     if tipo in (ASSENTO, SOBRE):
         return ligacao_assento().sugerir(tipo, viga, pilar, assento, apoio if apoio in APOIOS_DO_TIPO[tipo] else APOIOS_DO_TIPO[tipo][0], d_max)
-    if tipo == BASE:
-        return _sugerir_base(pilar)
-    if mesa_de_baixo and pilar is not None and apoio == MESA:
-        p = sugerir(tipo, viga, _virado(pilar), d_max, diagonais, apoio, desnivel, dentro)
-        return replace(p, pilar=pilar, mesa_de_baixo=True) if p.pilar is not None else p
     if tipo == TRELICA:
         return _sugerir_trelica(pilar, diagonais or [], apoio)
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):
@@ -1289,6 +1290,13 @@ def _media_da_solda(b: Barra) -> float:
     return min(0.060, max(0.050, b.secao.h / 5))
 
 
+def _recusar_o_t(tipo: str, viga: Barra | None, contra=None) -> None:
+    """O T não tem a mesa de baixo, em que o assento, a chapa de mesa e a chapa de nó se apoiam."""
+    vigas = [viga, contra.segunda if contra is not None else None]
+    if (tipo in (CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO) or contra is not None and tipo != CRUZAMENTO) and any(b is not None and b.secao.forma == "T" for b in vigas):
+        raise LigacaoInvalida("a viga em perfil T não tem mesa de baixo, e esta ligação precisa dela: escolha um perfil I ou outro tipo de ligação")
+
+
 def montar(p: Parametros) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
     from estructo.aco import ligacao_viga_inclinada as vi
@@ -1299,6 +1307,7 @@ def montar(p: Parametros) -> Ligacao:
         raise LigacaoInvalida(f"tipo de ligação desconhecido: {p.tipo}")
     if (p.viga is None and p.tipo not in SEM_VIGA) or (p.pilar is None and p.tipo in COM_PILAR):
         raise LigacaoInvalida("escolha os perfis da ligação")
+    _recusar_o_t(p.tipo, p.viga, p.contra)
     _conferir_a_altura(p)
     if p.pilar is not None and p.tipo in APOIOS_DO_TIPO and p.apoio not in APOIOS_DO_TIPO[p.tipo]:
         raise LigacaoInvalida(f"«{TIPOS[p.tipo]}» não se faz com o apoio «{APOIOS.get(p.apoio, p.apoio)}»")

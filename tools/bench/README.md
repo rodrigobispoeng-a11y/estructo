@@ -93,6 +93,10 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 | `igual_diagramas.py` | hash dos atores e das cenas do visualizador de esforços em 360 casos, para comparar dois ramos (VE.1–VE.3) | `python igual_diagramas.py <raiz> <obra.estr> <modelos.pk> <saida.json>` |
 | `pe_barra_1cm_tqs.py` | P·e das RPUs nas barras de 1 cm da face do pilar: «ENGAST» do TQS × regra da D-2596 | `python tools/bench/pe_barra_1cm_tqs.py <pasta do edifício TQS>` |
 | `puncao_arranjo_tqs.py` | barras de punção desenhadas pelo TQS por pilar do EST-OP-LAJES-PUN: posição, direção e passo (D-3022) | `python -m tools.bench.puncao_arranjo_tqs <ARC####.DWG> [pilar ...]` |
+| `p1_dos_superelementos_tqs.py` | compara a inércia da ligação P1 viga-pilar dos superelementos do TQS (FOR*MSE.GRE; no Modelo IV, do FOR0001.POR) com a do pórtico do Estructo e lista as que diferem e as sem par (VI.11j7 e VI.11j8) | `p1_dos_superelementos_tqs.py <pasta> <pórtico.pkl>` (o pickle é o de `residuo_com_deslocamentos_tqs.py montar`) |
+| `trechos_rigidos_das_vigas_tqs.py` | compara o ponto em que cada viga começa a deformar no pilar com os nós dos superelementos do TQS e lista as pontas que diferem (VI.11j8) | `trechos_rigidos_das_vigas_tqs.py <pasta> <pórtico.pkl>` (o mesmo pickle) |
+| `residuo_com_deslocamentos_tqs.py` | impõe nos nós dos pilares do pórtico do Estructo os deslocamentos do FOR0001.RSX e lista o resíduo de cada nó: aponta a peça que difere do TQS sem o efeito das vizinhas (VI.11j6) | `residuo_com_deslocamentos_tqs.py montar <pasta> <pórtico.pkl> [critério=valor]` e `... comparar <pasta> <pórtico.pkl> [mínimo]` |
+| `sortear_pilar_e_viga_na_grelha.py` | sorteia um pilar e uma viga junto dele na laje e confere a grelha com e sem as regras da VI.11j6 (resolve, mesma soma das reações, flecha): acha as quedas que as obras não mostram | `sortear_pilar_e_viga_na_grelha.py [semente] [segundos]` |
 
 ## Cuidados que já custaram medidas erradas
 
@@ -133,7 +137,13 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `portico_se_tqs.py`: resolve o pórtico do Modelo VI do TQS a partir dos arquivos dele (malha .GRE dos superelementos e casos de carga) e guarda os esforços de cada barra por caso, quando a obra só traz as envoltórias das vigas (VI.11f3).
 - `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).
 - `rigidez_portico_tqs.py`: rigidez efetiva das vigas e dos pilares no pórtico do TQS, caso a caso, tirada dos deslocamentos e esforços do .RSX: mostra onde o MULAXI, o MULETR e o pilar de compatibilização entraram (VI.11f4i).
+- `medir_metalica.py`: comandos da metálica num galpão com todas as macros, no modelador, nas vistas de trabalho e na Estrutura 3D, do comando ao quadro na tela (MT.1).
+- `medir_folhas_metalicas.py`: gerar os desenhos da metálica, montar as folhas e exportar em PDF e DXF (MT.1).
+- `medir_layers.py`: ligar e desligar layers no modelador e na Estrutura 3D (MT.2).
 - `medir_3d_apos_comando.py`: do comando de mover um pilar até o 3D do modelador em dia, num galpão metálico; o Render do VTK fica de fora (MT.2a).
 - `medir_pre_moldado.py`: comandos na laje alveolar e na laje π, com muitas lajes por pavimento (MT.2b).
 - `apoio_pilares_trabalho_gre.py`: pilares de compatibilização, tirantes e de tração no TQS, com o apoio e a força de cada um na grelha e o papel no LDF (VI.11j2).
 - `barras_perto_do_ponto_por.py`: barras do pórtico do TQS (com os esforços de um caso) e do Estructo perto de um ponto da planta (VI.11j2).
+- `memoria_janelas_3d.py`: abre, calcula e fecha a calculadora de ligação metálica várias vezes no programa e diz a memória que fica e o que continuou vivo; `vistas` confere cada vista 3D (27/12/2026).
+- `memoria_por_teste.py`: plugin do pytest com a memória do processo antes e depois de cada teste, para achar o que acumula (27/12/2026).
+- `armacao_antes_depois.py`: rearma as vigas de uma obra processada com o código de duas árvores e lista as barras que mudam, a massa, as faltas nos apoios e os avisos (VI.11j15).

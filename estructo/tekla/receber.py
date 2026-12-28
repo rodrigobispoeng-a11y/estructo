@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
@@ -20,8 +20,9 @@ from estructo.geometria.solidos_calice import ENCHIMENTO
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo.elementos import Eixo, Escada, Laje, LancePilar, Pilar, Viga
+from estructo.modelo.perfis_metalicos import flexivel
 from estructo.tekla import perfis as tp
-from estructo.tekla import helicoidal, receber_componentes, receber_fundacoes, receber_ligacoes
+from estructo.tekla import curvas, helicoidal, receber_componentes, receber_fundacoes, receber_ligacoes
 from estructo.tekla.vinculo import chave_da_peca, guardar, identificar, ligada
 
 TOL_NIVEL = 0.30          # m: a peça a até isto do nível é dele (viga e laje rebaixadas)
@@ -38,6 +39,7 @@ NOME = re.compile(r"^[A-Z]{1,3}\d+[A-Z]?$")
 NAO_E_FURO = "recorte(s) que não é furo reto ficaram fora."
 ONDE = {"fck": "nas vigas e lajes", "fck_pilares": "nos pilares", "fck_fundacoes": "nas fundações"}
 FORA_DA_VOLTA = ("Muro", "Parede", "Cortina", "Escada", "Consolo", helicoidal.TIPO)
+SECAO_NO_ARCO = 25.0      # mm: a caixa e o centro do perfil curvo lido até isto dos calculados
 A_PRUMO = 0.002           # m: o pilar daqui que anda mais que isto de uma ponta à outra é inclinado; no feito no Tekla, 2 % do comprimento
 FUNDACAO = re.compile(r"SAPATA|BLOCO|ESTACA|FOOTING|PILE|RADIER|TUBUL|CAISSON|ALAVANCA|STRAP", re.I)
 
@@ -120,6 +122,7 @@ class _Leitura:
         self.grupos: dict[str, list[dict]] = {}                    # os grupos de parafusos e as soldas do Tekla de cada um montado
         self.componentes: dict[str, receber_componentes.Lido] = {}   # os do Tekla que não estavam aqui como peças soltas (TK.5c)
         self.hastes: dict[str, list] = {}                                    # as pontas de cada chumbador (TK.5)
+        self.recusadas: dict[str, str] = {}                        # AS.4m: elemento → por que a barra dele não vem
         self.quebradas: set[str] = set()                           # escadas helicoidais a que faltam placas, ou com alguma fora do lugar
         self.grossas: list[Peca] = []                              # placas grossas demais para laje: fundação, se houver pilar ou estaca
         for d in dados.get("pecas", ()):
@@ -275,12 +278,15 @@ class _Leitura:
                 self.chapas.append(p)
                 return
             perfil, igual = tp.perfil_do_estructo(p.dados, self.itens.get(nome))
-            if not perfil:
+            if not perfil or flexivel(perfil) and not p.tipo.startswith("Barra"):          # MET.39: a redonda solta do Tekla pode ser chumbador ou pino
                 self.fora["peças de aço com perfil que o Estructo não tem"] += 1
                 return
             if not igual:
                 self.trocados[nome] = perfil
             p.secao = ("Aço", perfil)
+            if p.dados.get("arco"):
+                self.barras.append(p)
+                return
         if prumo and not p.tipo.startswith("Barra"):
             if a[2] > b[2]:
                 p.linha.reverse()
@@ -302,10 +308,16 @@ class _Leitura:
                 self.fora["barras redondas de concreto deitadas"] += 1
             else:
                 self.vigas.append(p)
-        elif p.tipo == "Viga" or (not p.tipo and abs(a[2] - b[2]) < 0.01 and abs(self._altura_do_aco(p, a, b)[2]) > 0.999):
+        elif not self._de_cabeca_para_baixo(p, a, b) and (
+                p.tipo == "Viga" or (not p.tipo and abs(a[2] - b[2]) < 0.01 and abs(self._altura_do_aco(p, a, b)[2]) > 0.999)):
             self.vigas.append(p)
         else:
             self.barras.append(p)
+
+    def _de_cabeca_para_baixo(self, p: Peca, a, b) -> bool:
+        """O T ou o I de mesas diferentes com a mesa de cima para baixo: a viga do Estructo não gira, a barra sim."""
+        from estructo.modelo.perfis_metalicos import perfil
+        return p.secao[0] == "Aço" and ((q := perfil(p.secao[1])).forma == "T" or bool(q.mesas)) and self._altura_do_aco(p, a, b)[2] < 0
 
     def _abas_trocadas(self, p: Peca) -> None:
         """O pilar do Estructo sempre sobe. Lançado de cima para baixo no Tekla, a cantoneira de abas desiguais fica espelhada, o que giro nenhum
@@ -833,6 +845,12 @@ class _Leitura:
     def montar_barras(self) -> None:
         for p in self.barras:
             funcao = p.tipo.partition(":")[2]
+            if p.dados.get("arco"):
+                self._barra_curva(p, funcao)
+                continue
+            if len(p.linha) > 2 and (p.elemento or p.dados.get("vinculo")):
+                self._recusar(p, "no Tekla ela tem vários trechos")
+                continue
             for a, b in zip(p.linha, p.linha[1:]):
                 if math.dist(a, b) < bm.COMPRIMENTO_MINIMO:
                     continue
@@ -840,10 +858,35 @@ class _Leitura:
                 giro = bm.giro_para(a, b, self._altura_do_aco(p, a, b))
                 barra = bm.BarraMetalica(p.nome or "Barra", inicio=a, fim=b, perfil=p.secao[1], angulo=round(giro, 9) + 0.0,
                                          funcao=funcao if funcao in bm.FUNCOES else bm.FUNCOES[0])
+                if extremos := bm.do_tirante(barra.perfil):                        # MET.39
+                    barra = replace(barra, **extremos, funcao=barra.funcao if barra.funcao in bm.FLEXIVEIS else bm.PASSAM[0])
                 self.origem[barra.id] = [p]
                 self.e.barras_metalicas.append(barra)
         self._numerar(self.e.barras_metalicas, bm.PREFIXO, [(b.id, tuple((q + r) / 2 for q, r in zip(b.inicio, b.fim))[:2])
                                                             for b in self.e.barras_metalicas])
+
+    def _barra_curva(self, p: Peca, funcao: str) -> None:
+        """AS.4m: o perfil curvo, com a linha no eixo dele. O que aqui não se curva fica fora, com o motivo."""
+        arco = curvas.por_tres_pontos(*map(_m, p.dados["arco"]))
+        if arco.abertura > curvas.VOLTA:
+            self._recusar(p, "o arco tem mais de meia volta; divida-o em duas barras")
+            return
+        barra = bm.BarraMetalica(p.nome or "Barra", perfil=p.secao[1], funcao=funcao if funcao in bm.FUNCOES else bm.FUNCOES[0])
+        curvas.por_no_arco(barra, arco, p.dados["quarto"])
+        if erro := bm.erro_da_curva(barra):
+            self._recusar(p, f"{p.secao[1]}: {erro.rstrip('.')}")
+            return
+        if p.dados.get("afasta", 0.0) > SECAO_NO_ARCO:
+            self.avisos.append(f"{barra.nome}: a seção do perfil curvo não ficou onde se esperava; confira o giro e a posição dela.")
+        self.origem[barra.id] = [p]
+        self.e.barras_metalicas.append(barra)
+
+    def _recusar(self, p: Peca, motivo: str) -> None:
+        """A barra que não vem, com o motivo; `recusadas` diz ao «Atualizar» de quem ela é."""
+        self.fora["perfis curvos que aqui não se curvam"] += 1
+        self.avisos.append(f"{p.nome or 'Barra'}: {motivo}.")
+        for i in {p.elemento, *(chave_da_peca(v)[0] for v in p.dados.get("vinculo") or ())} - {""}:
+            self.recusadas[i] = motivo
 
     # --- eixos, materiais e nomes -----------------------------------------------------------------------------------
     def eixos(self) -> None:

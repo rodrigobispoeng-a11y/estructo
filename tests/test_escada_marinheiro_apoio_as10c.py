@@ -26,9 +26,10 @@ def _no_pilar(e, lado=cj.ATRAS, **v):
     return _por(e, cj.MARINHEIRO, [(0.0, 0.0, 0.0), (0.0, 0.0, 6.0)], lado=lado, fixacao=cj.NO_PERFIL, **v)
 
 
-def _nas_longarinas(e, y=2.0, linhas=1, **v):
+def _nas_longarinas(e, y=2.0, linhas=1, encosto=cj.NO_EIXO, **v):
+    """No eixo dos pilares a escada alcança também a viga do alto."""
     if not any(c.tipo == cj.FECHAMENTO for c in e.conjuntos_metalicos):
-        _por(e, cj.FECHAMENTO, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], linhas=linhas, **LADO)
+        _por(e, cj.FECHAMENTO, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], linhas=linhas, encosto=encosto, **LADO)
     return _por(e, cj.MARINHEIRO, [(0.0, y, 0.0), (0.0, y, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL, **LADO, **v)
 
 
@@ -387,8 +388,7 @@ def test_linhas_do_apoio_e_avisos():
     avisos = [a for a in r.avisos if "EM1" in a]
     assert not any("torção que ela causa" in a for a in avisos) and any("pontas dos perfis com a torção" in a for a in avisos)
     assert any("giro da escada impõe ao W 200" in a for a in avisos)
-    assert any("flecha dos perfis com quem sobe" in a for a in avisos)
-    assert not any("flexão de" in a or "solda da travessa" in a for a in avisos)
+    assert not any("flecha dos perfis" in a or "flexão de" in a or "solda da travessa" in a for a in avisos)
 
 
 @pytest.mark.parametrize("lado", [cj.ATRAS, cj.A_DIREITA])
@@ -433,3 +433,78 @@ def test_pilar_partido_no_piso_e_continuo():
     f = SimpleNamespace(id="P", face=0.0, z=4.0)
     q = ap.prisma_da_fixacao(s, f, [lance(0.0, 3.0, "A"), lance(3.0, 6.0, "A"), lance(6.0, 9.0, "B")])
     assert (q.s0, q.s1, q.nome) == (0.0, 6.0, "A")
+
+
+def test_no_suporte_da_longarina_entra_quem_sobe():
+    """A longarina por fora do pilar apoia-se no suporte (AS.9e e MET.9): a força nele é a da ponta dela, com a escada, em cada uma das três vezes. A do outro
+    alinhamento, sem escada, repete as mesmas."""
+    from estructo.aco import suportes_do_edificio as sde
+    p, e = _galpao(2)
+    _nas_longarinas(e, encosto=cj.POR_FORA_DO_PILAR)
+    v = _verificador(p, e)
+    leitor = sde._Leitor(v)
+    n = len(leitor.nomes) // 3
+    assert leitor.nomes[n] == leitor.nomes[0] + ap.SOMA
+    k = next(k for k, q in enumerate(v.pecas) if q.tipo == "Longarina" and k in v._da_escada)
+    outra = next(k for k, q in enumerate(v.pecas) if k not in v._da_escada and q.barras[0].id in leitor.onde)
+    assert len(leitor.esforcos(k)) == len(leitor.esforcos(outra)) == 3 * n
+    assert leitor.esforcos(outra)[n:2 * n] == pytest.approx(leitor.esforcos(outra)[:n])
+    # o cortante de cada combinação cresce, no sinal que tem, pelo que a escada soma na ponta
+    menos, mais = v._da_escada[k]
+    assert np.abs(leitor.esforcos(k)[n:2 * n, 0, 2]) == pytest.approx(np.abs(leitor.esforcos(k)[:n, 0, 2]) + max(-menos[0, 2], mais[0, 2]))
+    r = v.resultado()
+    assert any(x.tipo == ve.SUPORTE_DA_LONGARINA for x in r.suportes)
+
+
+def test_na_chapa_de_no_entra_quem_sobe():
+    """O contraventamento ao lado da escada leva parte da força: a chapa de nó dele tem as combinações com ela e nenhuma força menor que sem ela."""
+    from estructo.aco import verificacao_chapas_de_no as vc
+    maiores = []
+    for com in (False, True):
+        p, e = _galpao(3)
+        _por(e, cj.VERTICAL, [(0.0, 5.0, 0.0), (0.0, 10.0, 0.0), (0.0, 10.0, 6.0), (0.0, 5.0, 6.0)], **LADO)
+        if com:
+            _nas_longarinas(e)
+        v = _verificador(p, e)
+        ks = [k for k, q in enumerate(v.pecas) if q.tipo == "Contraventamento"]
+        assert any(k in v._da_escada for k in ks) is com
+        juntas = v.alinhados(ks)
+        assert len({len(esf) for _n, esf in juntas}) == 1 and all(len(n) == len(esf) for n, esf in juntas)
+        chapas, _faltam = vc.verificar(v, p, e)
+        assert chapas and any(q.combinacao.endswith(ap.SOMA) for x in chapas for q in x.verificacoes) is com
+        maiores.append(max(float(np.abs(esf[..., 0]).max()) for _n, esf in juntas))
+    assert maiores[1] > maiores[0]
+
+
+def test_misturar_comprime_uma_e_traciona_a_outra():
+    # duas peças com N = 1 e 2; a escada soma ∓0,5 na primeira e ∓0,3 na segunda
+    f = np.array([[1.0, 2.0], [0.5, 1.7], [1.5, 2.3]])
+    g, nomes = ap.misturar(f, ["C", "C+", "C+"])
+    assert g[3:].tolist() == [[0.5, 2.3], [1.5, 1.7]] and nomes == ["C", "C+", "C+", "C+", "C+"]
+    um, nomes = ap.misturar(f[:, :1], ["C", "C+", "C+"])
+    assert um.tolist() == f[:, :1].tolist() and len(nomes) == 3
+
+
+def test_no_travamento_a_escada_comprime():
+    """A força que a peça pede de quem a trava (NBR 8800:2024, 4.12) sai da normal dela: com a escada, é a combinação mais a compressão de quem sobe."""
+    p, e = _galpao(2)
+    _no_pilar(e)
+    v = _verificador(p, e)
+    k = max((k for k, q in enumerate(v.pecas) if k in v._da_escada and len(q.barras) and k not in v._do_conjunto), key=lambda k: float(-v._da_escada[k][0][:, 0].min()))
+    menos, b, n = v._da_escada[k][0][:, 0], v.pecas[k].barras[0], len(v._nomes)
+    assert menos.min() < -0.1
+    aqui = np.array([x.barra == b.id for x in v._estacoes[k][0]])
+    assert v._travamento._esforcos(b)[:n, :, 0] == pytest.approx(v._do_portico(k)[:n, aqui, 0] + menos[aqui])
+
+
+def test_combinacoes_do_no_com_escada_numa_peca_so():
+    """Na ligação e na base, a peça sem a escada entra com a combinação de sempre, e a que tem a força do corrimão, com a dela."""
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    com, sem = ["C1", "C2", *("C1" + ap.SOMA, "C2" + ap.SOMA) * 2], ["C1", "C2"]
+    nomes, a, b = lp._mesmas_combinacoes(com, sem)
+    assert nomes == com and a == [0, 1, 2, 3, 4, 5] and b == [0, 1, 0, 1, 0, 1]
+    assert lp._mesmas_combinacoes(sem, com)[1:] == ([0, 1, 0, 1, 0, 1], [0, 1, 2, 3, 4, 5])          # a escada só na outra barra também conta
+    corrimao = ["C1", "C1" + ap.NO_CORRIMAO, "C1" + ap.NO_CORRIMAO]
+    nomes, a, b = lp._mesmas_combinacoes(["C1", *["C1" + ap.SOMA] * 2], corrimao)
+    assert nomes[:3] == ["C1", *["C1" + ap.SOMA] * 2] and b[:3] == [0, 1, 2] and a[3:] == [1, 2]
+    assert lp._mesmas_combinacoes(["C1"], ["C3"]) is None

@@ -110,6 +110,36 @@ def test_nenhuma_barra_atravessa_outra(caso):
     assert all(i.distancia >= i.limite - 0.008 for i in itens if i.classe == "C3")
 
 
+@pytest.mark.parametrize("vao,b,h", [(6.0, 0.30, 0.60), (8.0, 0.40, 0.70), (8.0, 0.40, 0.80), (10.0, 0.40, 0.80), (8.0, 0.50, 0.90), (10.0, 0.50, 0.90)])
+def test_viga_i_de_alma_fina_sem_macico_abre(vao, b, h):
+    """PRE.23h: alma de 12 cm até a ponta. A diagonal do estribo da mesa desce de (3,5; 15) para (−17,5; 8,24) cm, medidos do eixo da alma, na de
+    40 × 80, e cruza a do outro lado a 15 − 3,5 × 6,76 / 21 = 13,87 cm do fundo. Na perna do laço, a 2,75 cm do eixo, elas passam a 15 − 0,75 × 0,322 = 14,76
+    e a 15 − 6,25 × 0,322 = 12,99. O laço de costura da prancha, a 14,25, fica a (14,76 − 14,25) × cos 17,8° = 4,8 mm de uma, menos que os 5 da
+    soma dos raios: desce até 5 mm, para passar entre as duas, com a perna a no máximo 5 mm do lugar dela (6 cm por fora). A alça passa
+    entre a barra do meio e a do canto."""
+    from test_viga_peca_armadura_pre16c import DENTES, _edificio, _sem_forma
+
+    from estructo.aplicacoes import detalhar
+    p, e = _edificio((0.0, vao), b, h, secao_peca="I", **{k: 0.0 for k in DENTES})
+    _sem_forma(p)
+    doc, = detalhar.gerar(p, e, ("vigas",))[0]
+    d, c = doc.aplicacao["modelo_3d"], co.do_documento(doc)
+    lacos = [x for x in c.barras if x.papel == "laco"]
+    assert len(lacos) == sum(len(x["alturas"]) for ponta in d["pontas"] for x in ponta["lacos"])
+    for x in lacos:
+        ys = [q[1] for q in x.pontos]
+        assert 0.060 - 0.010 - 1e-9 <= max(ys) - min(ys) + x.bitola / 1000 <= 0.060 + 1e-9
+    if (b, h) == (0.40, 0.80):
+        assert next(m for m in d["mesas"] if m["linha"][0][1] < 0.4)["linha"][1:3] == [pytest.approx([0.235, 0.15]), pytest.approx([0.025, 0.0824], abs=1e-4)]
+        costura = next(x for x in d["pontas"][0]["lacos"] if x["peca"] == "costura")
+        assert costura["alturas"][0] == pytest.approx(0.1425)
+        z = min(x.pontos[0][2] for x in lacos if x.marca == costura["marca"])
+        cos = math.cos(math.atan(0.0676 / 0.21))
+        assert 0.1375 - 1e-9 <= z < 0.1425 and min(0.1476 - z, z - 0.1299) * cos >= 0.005
+    itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos)).itens]
+    assert not [i.mensagem for i in itens if i.severidade == "grave"]
+
+
 def test_o_concreto_tem_o_volume_da_peca():
     """T invertido 60 × 60 com aba de 20 cm e alma de 12: 0,60 × 0,20 + 0,12 × 0,40 = 0,168 m², em prismas convexos que não se sobrepõem."""
     s = _secao("T invertido", 0.60, 0.60, hi=0.20)
@@ -144,7 +174,7 @@ def _barras_do_edificio(e):
 def test_janela_abre_e_o_documento_antigo_pede_para_refazer(vigas):
     doc = copy.deepcopy(vigas.documentos[0])
     c = co.do_documento(doc)
-    assert c.origem == "viga_peca" and all(c.grupos[b.id] for b in c.barras)
+    assert c.origem == "viga_peca" and all(c.grupos[b.id] for b in c.barras if b.marca)      # as alças não têm número
     del doc.aplicacao["modelo_3d"]
     with pytest.raises(ValueError, match="refaça o detalhe"):
         co.do_documento(doc)

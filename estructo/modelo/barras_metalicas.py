@@ -4,6 +4,8 @@ montante, viga inclinada de cobertura. Sem Qt.
 O pilar e a viga continuam sendo do pavimento; esta barra é do edifício e guarda as duas pontas em coordenadas do
 edifício (x, y e cota). O eixo passa pelo centro da caixa do perfil, salvo o que a posição da MET.32 desloca: a linha lançada não muda, e
 `eixo_montado` diz onde o perfil fica.
+
+No perfil curvo (AS.4c) a linha lançada é a corda e as abscissas `s` correm pelo arco, de 0 a `desenvolvimento`.
 """
 from __future__ import annotations
 
@@ -11,20 +13,23 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from estructo.modelo import arcos, flambagem
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
-           "Escada marinheiro", "Escada helicoidal")
-CORRENTE, LONGARINA, MONTANTE, MAO, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL = FUNCOES[-9:]
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
+           "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO = FUNCOES[-12:]
 DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)          # AS.5 e AS.10
-FORA_DO_PORTICO = (GUARDA_CORPO, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3712) ou no piso (D-3717)
-FECHAMENTO = (LONGARINA, MONTANTE)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
-PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
-NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA)          # as que só se ligam pelas pontas
+FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3665, D-3712) ou no piso (D-3717)
+FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
+FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA, REQUADRO)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
+APOIAM_A_TERCA = ("Viga de cobertura", "Banzo", "Montante", "Barra", MONTANTE, PILAR)
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m
 # MET.32: onde o perfil fica em relação à linha lançada, para quem olha do início para o fim; na barra de prumo, em planta, com X à direita e
@@ -33,6 +38,11 @@ MEIO, ESQUERDA, DIREITA, ACIMA, ABAIXO = "Meio", "Esquerda", "Direita", "Acima",
 NO_PLANO, NA_ALTURA = (MEIO, ESQUERDA, DIREITA), (MEIO, ACIMA, ABAIXO)
 POSICAO = {"pos_plano": MEIO, "pos_altura": MEIO, "desloc_lateral": 0.0, "desloc_altura": 0.0, "ponta_inicio": 0.0, "ponta_fim": 0.0}
 DESLOCAMENTO_MAXIMO = 5.0        # m
+CURVA = {"flecha": 0.0, "curva_para": ACIMA}                  # AS.4c: para onde o meio da barra sai da corda, no quadro da posição
+LADOS_DA_CURVA = (ACIMA, ABAIXO, DIREITA, ESQUERDA)
+CURVAM = (FUNCOES[0], "Viga de cobertura")                    # as funções que aceitam perfil curvo (D-3507)
+FLECHA_MINIMA = 0.001            # m
+TRECHO_CURVO = math.radians(5.0)          # ângulo de cada trecho reto do arco no pórtico e nos desenhos
 _MESMO_PONTO = 0.02
 COTA_MAXIMA = 1.0e4              # m: acima disto é valor digitado errado
 
@@ -51,8 +61,14 @@ class BarraMetalica:
     carga_permanente: float = 0.0    # kN por metro de barra, para baixo, além do peso próprio
     carga_variavel: float = 0.0
     revisao: int = 0
-    so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
+    so_tracao: bool = False          # MET.21c: a barra que não conta à compressão, no par em X (`pares_em_x`) ou sozinha (MET.39)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    # MET.9g, terça contínua: (abscissa do apoio, quanto o perfil passa dele para trás, para a frente), em m. Ali há dois perfis encaixados
+    transpasses: tuple[tuple[float, float, float], ...] = ()
+    chapa_extremo: float = 0.0       # MET.9k, mm: a do primeiro e do último perfil da linha com transpasse, se for mais grossa; zero: a do perfil
+    cargas_3d: list = field(default_factory=list)            # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o início
+    sem_peso_proprio: bool = False   # D-3592: o peso do perfil não entra nas cargas
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
@@ -61,15 +77,41 @@ class BarraMetalica:
     ponta_inicio: float = 0.0        # m que o perfil passa da ponta da linha; negativo, para antes dela
     ponta_fim: float = 0.0
 
+    flecha: float = 0.0              # AS.4c: m do meio da corda ao meio do arco; zero no perfil reto
+    curva_para: str = ACIMA
+
     @property
     def comprimento(self) -> float:
-        """Da linha lançada; o do perfil é `comprimento_montado`."""
+        """Da linha lançada, que no perfil curvo é a corda; o do perfil é `comprimento_montado`."""
         return math.dist(self.inicio, self.fim)
+
+
+def do_tirante(perfil: str) -> dict:
+    """O que o perfil escolhido impõe à barra: a barra redonda é rotulada nas pontas e só trabalha à tração. Vazio nos outros."""
+    from estructo.modelo.perfis_metalicos import flexivel
+    return {"so_tracao": True, "articulada_inicio": True, "articulada_fim": True} if flexivel(perfil) else {}
+
+
+def erro_do_tirante(b: BarraMetalica) -> str:
+    """Por que a barra redonda não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    exige = do_tirante(b.perfil)
+    if not exige:
+        return ""
+    if b.funcao not in FLEXIVEIS:
+        return f"a barra redonda só trabalha esticada: a função dela é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
+    if any(getattr(b, c) != v for c, v in exige.items()):
+        return "a barra redonda só trabalha à tração, rotulada nas duas pontas."
+    if b.carga_permanente or b.carga_variavel or b.cargas_3d:
+        return "a barra redonda não recebe carga no vão: ela não resiste à flexão."
+    return ""
 
 
 def construir_barra(dados: dict, construir) -> BarraMetalica:
     dados = {**dados, **{c: tuple(dados[c]) for c in ("inicio", "fim") if isinstance(dados.get(c), list)}}
-    return construir(BarraMetalica, dados, "barra")
+    if isinstance(dados.get("transpasses"), list):
+        dados["transpasses"] = tuple(tuple(t) if isinstance(t, list) else t for t in dados["transpasses"])
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(BarraMetalica, com_cargas(dados, construir), "barra")
 
 
 def validar_barra(b: BarraMetalica, base: str) -> list:
@@ -93,10 +135,14 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
     p = catalogo().get(b.perfil)
     if p is None or p.familia not in FAMILIAS_DE_ACO:
         erro("perfil", f"perfil fora do catálogo ({b.perfil or 'vazio'}).")
+    elif texto := erro_do_tirante(b):
+        erro("tirante", texto)
     if b.funcao not in FUNCOES:
         erro("funcao", f"função desconhecida ({b.funcao}).")
     if not isinstance(b.so_tracao, bool):
         erro("so_tracao", "«só à tração» deve ser verdadeiro ou falso.")
+    if not isinstance(b.sem_peso_proprio, bool):
+        erro("sem_peso_proprio", "«sem peso próprio» deve ser verdadeiro ou falso.")
     if not isinstance(b.angulo, (int, float)) or not math.isfinite(b.angulo):
         erro("angulo", "giro da seção inválido.")
     if b.pos_plano not in NO_PLANO or b.pos_altura not in NA_ALTURA:
@@ -104,11 +150,125 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
     medidas = (b.desloc_lateral, b.desloc_altura, b.ponta_inicio, b.ponta_fim)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) and abs(q) <= DESLOCAMENTO_MAXIMO for q in medidas):
         erro("posicao", "deslocamento do perfil inválido ou maior que 5 m.")
-    elif validos and b.comprimento >= COMPRIMENTO_MINIMO > comprimento_montado(b):
+    elif validos and b.comprimento >= COMPRIMENTO_MINIMO and not (texto := erro_da_curva(b)) and comprimento_montado(b) < COMPRIMENTO_MINIMO:
         erro("posicao", "as pontas recuadas deixam o perfil com menos de 5 cm.")
+    if validos and b.comprimento >= COMPRIMENTO_MINIMO and (texto := erro_da_curva(b)):
+        erro("curva", texto)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
+        erro("flambagem", defeito)
+    if b.cargas_3d:
+        from estructo.modelo.cargas_3d import problemas_da_peca
+        saida += problemas_da_peca(b, base, "barra", desenvolvimento(b) if validos and b.comprimento >= COMPRIMENTO_MINIMO and not erro_da_curva(b) else None)
+    if not isinstance(b.transpasses, tuple) or not all(
+            isinstance(t, tuple) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t) and min(t[1:]) >= 0.0
+            for t in b.transpasses):
+        erro("transpasses", "transpasse inválido.")
+    if not isinstance(b.chapa_extremo, (int, float)) or isinstance(b.chapa_extremo, bool) or not math.isfinite(b.chapa_extremo) or b.chapa_extremo < 0.0:
+        erro("chapa_extremo", "chapa dos vãos extremos inválida.")
     return saida
+
+
+def trechos_duplos(b: BarraMetalica) -> list[tuple[float, float]]:
+    """De onde a onde (m, a partir do início) a terça tem dois perfis encaixados."""
+    L = b.comprimento
+    trechos = ((max(0.0, x - antes), min(L, x + depois)) for x, antes, depois in b.transpasses)
+    return sorted((i, j) for i, j in trechos if j - i > 1e-6)
+
+
+def perfis_da_linha(b: BarraMetalica) -> list[tuple[float, float]]:
+    """De onde a onde (m, a partir do início) vai cada perfil da terça com transpasse, um por vão; sem transpasse, a barra inteira, no arco pelo
+    desenvolvimento dele."""
+    L = desenvolvimento(b)
+    apoios = sorted(t for t in b.transpasses if 0.0 < t[0] < L)
+    inicios = [0.0, *(max(0.0, x - antes) for x, antes, _depois in apoios)]
+    return list(zip(inicios, [*(min(L, x + depois) for x, _antes, depois in apoios), L]))
+
+
+def perfil_extremo(nome: str, chapa: float) -> str:
+    """D-3323: o perfil dobrado das mesmas medidas de fora com a `chapa` (mm) pedida ou, sem ela no catálogo, a seguinte mais grossa; na falta das
+    duas, a mais grossa que houver. Nunca mais fina que a do próprio perfil."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(nome)
+    if p is None or chapa <= p.tw + 1e-9:
+        return nome
+    serie = chapas_mais_grossas(nome)
+    return next((n for t, n in serie if t >= chapa - 1e-9), serie[-1][1] if serie else nome)
+
+
+def chapas_mais_grossas(nome: str) -> list[tuple[float, str]]:
+    """(chapa em mm, perfil) do catálogo com a forma, a altura e a mesa do perfil dobrado e a chapa mais grossa; vazio nos outros."""
+    from estructo.modelo.perfis_metalicos import U_DOBRADO, UE_DOBRADO, catalogo
+    p = catalogo().get(nome)
+    if p is None or p.familia not in (U_DOBRADO, UE_DOBRADO):
+        return []
+    return sorted((q.tw, q.nome) for q in catalogo().values() if (q.familia, q.h, q.b) == (p.familia, p.h, p.b) and q.tw > p.tw + 1e-9)
+
+
+def pecas_da_linha(b: BarraMetalica, perfil: str = "") -> list[tuple[float, float, str]]:
+    """(de onde, até onde, perfil) de cada peça de fábrica da barra. Com três ou mais, a primeira e a última podem ter a chapa mais grossa.
+    `perfil`: no lugar do da barra."""
+    trechos, nome = perfis_da_linha(b), perfil or b.perfil
+    extremo = perfil_extremo(nome, b.chapa_extremo) if len(trechos) > 2 else nome
+    return [(i, j, extremo if k in (0, len(trechos) - 1) else nome) for k, (i, j) in enumerate(trechos)]
+
+
+def rotulo_do_perfil(b: BarraMetalica) -> str:
+    """O perfil da barra e, na terça com a chapa mais grossa nas pontas, a espessura dela."""
+    extremo = pecas_da_linha(b)[0][2]
+    return b.perfil if extremo == b.perfil else f"{b.perfil} (extremos: {extremo.rsplit(' × ', 1)[1]})"
+
+
+def transpasses_na_nova_posicao(b: BarraMetalica, inicio, fim) -> tuple[tuple[float, float, float], ...]:
+    """Os transpasses de `b` com as pontas em `inicio` e `fim`. Encurtada ou esticada, cada um fica no lugar dele no espaço e sai o que caiu
+    fora; a que só mudou de lugar os leva junto. Se ela muda de direção, a ponta que andou de lado continua no plano do apoio dela, e os outros
+    apoios guardam a proporção: é exato com as tesouras em planos paralelos, e levar uma ponta de cada vez volta às abscissas de partida."""
+    L, novo = b.comprimento, math.dist(inicio, fim)
+    if not b.transpasses or min(L, novo) < COMPRIMENTO_MINIMO:
+        return b.transpasses
+    if math.dist(inicio, b.fim) + math.dist(fim, b.inicio) < math.dist(inicio, b.inicio) + math.dist(fim, b.fim) - _MESMO_PONTO:
+        return tuple(sorted((round(novo - s, 6), depois, antes) for s, antes, depois in transpasses_na_nova_posicao(b, fim, inicio)))    # invertida
+    if abs(novo - L) < 1e-6:
+        return b.transpasses
+    x = [(q - p) / L for p, q in zip(b.inicio, b.fim)]
+    s0, s1 = (sum((c - o) * u for c, o, u in zip(p, b.inicio, x)) for p in (inicio, fim))
+    lado0, lado1 = (math.dist(p, [o + s * u for o, u in zip(b.inicio, x)]) for p, s in ((inicio, s0), (fim, s1)))
+    if novo - (s1 - s0) > 1e-6:                         # mudou de direção
+        s0 = 0.0 if abs(s0) <= lado0 else s0
+        s1 = L if abs(s1 - L) <= lado1 else s1
+        if s1 - s0 < COMPRIMENTO_MINIMO:
+            s0, s1 = 0.0, L
+    escala = novo / (s1 - s0)
+    postos = [((s - s0) * escala, antes, depois) for s, antes, depois in b.transpasses]
+    return tuple(sorted((round(s, 6), min(antes, s), min(depois, novo - s)) for s, antes, depois in postos
+                        if _MESMO_PONTO < s < novo - _MESMO_PONTO))
+
+
+def erro_da_curva(b: BarraMetalica) -> str:
+    """Por que o arco da barra não pode ser montado; vazio quando pode ou quando a barra é reta."""
+    from estructo.modelo.perfis_metalicos import DOBRADOS, catalogo
+    if not isinstance(b.flecha, (int, float)) or isinstance(b.flecha, bool) or not math.isfinite(b.flecha) or b.flecha < 0.0:
+        return "flecha da curva inválida."
+    if b.curva_para not in LADOS_DA_CURVA:
+        return f"lado da curva desconhecido ({b.curva_para})."
+    if not b.flecha:
+        return ""
+    if b.flecha < FLECHA_MINIMA:
+        return "a flecha da curva é menor que 1 mm; use zero no perfil reto."
+    if b.flecha > b.comprimento / 2 + 1e-9:
+        return "a flecha passa da metade da distância entre as pontas; divida o arco em duas barras."
+    if b.funcao not in CURVAM:
+        return f"só barra e viga de cobertura podem ser curvas; esta é {b.funcao.lower()}."
+    if b.so_tracao:
+        return "o perfil curvo não trabalha só à tração."
+    p = catalogo().get(b.perfil)
+    if p is not None and (p.alturas or p.familia in DOBRADOS or p.forma in ("2L", "2LU")):
+        return "perfil dobrado, dupla cantoneira e perfil de altura variável não são curvados (D-3507)."
+    arco = arco_montado(b)
+    if arco.raio <= 2.0 * max(meias_medidas(b.perfil, 0)):
+        return "o raio da curva é menor que a medida do perfil."
+    return ""
 
 
 # --- geometria ------------------------------------------------------------------------------------------------------
@@ -167,8 +327,7 @@ def deslocamento_na_secao(b: BarraMetalica, t: float = 0.5) -> tuple[float, floa
             b.desloc_altura + {MEIO: 0.0, ACIMA: v, ABAIXO: -v}[b.pos_altura])
 
 
-def deslocamento(b: BarraMetalica, t: float = 0.5) -> Ponto3:
-    """O vetor da linha lançada ao eixo do perfil na fração `t` da barra, nos eixos do edifício."""
+def _deslocamento_no_meio(b: BarraMetalica, t: float = 0.5) -> Ponto3:
     d, c = deslocamento_na_secao(b, t)
     if not d and not c:
         return (0.0, 0.0, 0.0)
@@ -176,23 +335,101 @@ def deslocamento(b: BarraMetalica, t: float = 0.5) -> Ponto3:
     return tuple(d * p + c * q for p, q in zip(direita, cima))
 
 
+def deslocamento(b: BarraMetalica, t: float = 0.5) -> Ponto3:
+    """O vetor da linha lançada ao eixo do perfil na fração `t` da barra, nos eixos do edifício. No perfil curvo ele gira com a tangente."""
+    d = _deslocamento_no_meio(b, t)
+    if not b.flecha or not any(d):
+        return d
+    arco = arco_montado(b)
+    return arco.girar(d, arco.a0 + t * arco.abertura)
+
+
 def fracao(b: BarraMetalica, s: float) -> float:
     """A fração do perfil, de 0 a 1, na abscissa `s` (m) da linha lançada."""
-    return min(1.0, max(0.0, (s + b.ponta_inicio) / max(comprimento_montado(b), 1e-9)))
+    return min(1.0, max(0.0, (s + b.ponta_inicio) / max(desenvolvimento(b) + b.ponta_inicio + b.ponta_fim, 1e-9)))
+
+
+# --- a curva (AS.4c) ------------------------------------------------------------------------------------------------
+def arco(b: BarraMetalica) -> arcos.Arco | None:
+    """O da linha de cálculo: as pontas lançadas na corda, com a flecha para o lado escolhido no quadro da posição. None na barra reta."""
+    if not b.flecha:
+        return None
+    direita, cima, _q = quadro_da_posicao(b.inicio, b.fim, b.angulo)
+    lado, sinal = (cima, 1.0 if b.curva_para == ACIMA else -1.0) if b.curva_para in (ACIMA, ABAIXO) else (direita, 1.0 if b.curva_para == DIREITA else -1.0)
+    return arcos.pela_flecha(b.inicio, b.fim, tuple(sinal * c for c in lado), b.flecha)
+
+
+def arco_montado(b: BarraMetalica) -> arcos.Arco | None:
+    """O do eixo do perfil, concêntrico ao da linha."""
+    a = arco(b)
+    return None if a is None else a.deslocado(_deslocamento_no_meio(b), b.ponta_inicio, b.ponta_fim)
+
+
+def na_altura_da_secao(b: BarraMetalica) -> bool:
+    """Se a curva é no plano da altura do perfil (o da alma); a outra é no plano das mesas."""
+    return (b.curva_para in (ACIMA, ABAIXO)) == (round(b.angulo / (math.pi / 2)) % 2 == 0)
+
+
+def desenvolvimento(b: BarraMetalica) -> float:
+    """m, da linha de cálculo: o comprimento do arco ou, na barra reta, o dela."""
+    a = arco(b)
+    return b.comprimento if a is None else a.comprimento
+
+
+def ponto_em(b: BarraMetalica, s: float) -> Ponto3:
+    """O ponto da linha de cálculo na abscissa `s` (m), medida ao longo dela."""
+    if (a := arco(b)) is not None:
+        return a.em(s)
+    n = b.comprimento
+    return tuple(p + (q - p) * s / n for p, q in zip(b.inicio, b.fim))
+
+
+def abscissa_de(b: BarraMetalica, p) -> float:
+    """Do ponto da linha de cálculo mais perto de `p`."""
+    if (a := arco(b)) is not None:
+        return a.abscissa(p)
+    n = b.comprimento
+    return min(n, max(0.0, sum((u - v) * (w - v) for u, v, w in zip(p, b.inicio, b.fim)) / n))
+
+
+def eixos_em(b: BarraMetalica, s: float) -> tuple[Ponto3, Ponto3, Ponto3]:
+    """Os eixos locais (`eixos_locais`) na abscissa `s` da linha."""
+    eixos = eixos_locais(b.inicio, b.fim, b.angulo)
+    a = arco(b)
+    return eixos if a is None else tuple(a.girar(e, a.angulo(s)) for e in eixos)
+
+
+def pedacos(abertura: float, minimo: int = 1) -> int:
+    """Em quantos trechos retos se parte um arco de `abertura` (rad)."""
+    return max(minimo, math.ceil(abs(abertura) / TRECHO_CURVO - 1e-6))
+
+
+def linha(b: BarraMetalica) -> tuple[Ponto3, ...]:
+    """Os vértices da linha de cálculo para desenhar: as duas pontas ou, no arco, um número par de trechos que se afastam dele até 1 mm."""
+    a = arco(b)
+    if a is None:
+        return tuple(b.inicio), tuple(b.fim)
+    n = math.ceil(a.abertura / (4 * math.acos(max(0.0, 1.0 - 0.001 / a.raio))))
+    return tuple(a.pontos(2 * min(48, max(4, n))))
 
 
 def comprimento_montado(b: BarraMetalica) -> float:
-    return b.comprimento + b.ponta_inicio + b.ponta_fim
+    a = arco_montado(b)
+    return b.comprimento + b.ponta_inicio + b.ponta_fim if a is None else a.comprimento
 
 
 def eixo_montado(b: BarraMetalica) -> tuple[Ponto3, Ponto3]:
     """As duas pontas do perfil: a linha lançada com o deslocamento da posição e o que as pontas avançam ou recuam."""
+    if (a := arco_montado(b)) is not None:
+        return a.ponto(a.a0), a.ponto(a.a1)
     return _levar(b, b.inicio, b.fim, 1.0)
 
 
 def linha_de(b: BarraMetalica, inicio, fim) -> tuple[Ponto3, Ponto3]:
     """O contrário de `eixo_montado`: a linha da barra `b` quando o perfil dela está de `inicio` a `fim`."""
     from dataclasses import replace
+    if b.flecha:
+        raise ValueError(f"{b.nome}: a linha do perfil curvo não sai das pontas dele")
     return _levar(replace(b, inicio=tuple(inicio), fim=tuple(fim)), inicio, fim, -1.0)
 
 
@@ -207,9 +444,10 @@ def _levar(b: BarraMetalica, inicio, fim, sinal: float) -> tuple[Ponto3, Ponto3]
 
 
 def posicao_de(b: BarraMetalica) -> tuple:
-    """Os campos da posição, vazio na barra com o perfil no meio da linha: a assinatura dela fica a de antes da MET.32."""
+    """Os campos da posição e da curva, vazio na barra reta com o perfil no meio da linha: a assinatura dela fica a de antes da MET.32."""
     valores = tuple(getattr(b, c) for c in POSICAO)
-    return () if valores == tuple(POSICAO.values()) else valores
+    curva = (b.flecha, b.curva_para) if b.flecha else ()
+    return curva if valores == tuple(POSICAO.values()) else valores + curva
 
 
 def ao_contrario(b: BarraMetalica, outra: BarraMetalica) -> bool | None:
@@ -287,10 +525,11 @@ def proximo_nome(edificio) -> str:
     return f"{PREFIXO}{k}"
 
 
-def massa(barra) -> float:
-    """kg, pela massa por metro do catálogo e pelo comprimento do perfil, com o que as pontas avançam ou recuam."""
+def massa(barra, nome: str = "") -> float:
+    """kg, pela massa por metro do catálogo, com os transpasses e o que as pontas avançam ou recuam. `nome`: outro perfil no lugar do da barra."""
     from estructo.modelo.perfis_metalicos import perfil
-    return perfil(barra.perfil).massa * comprimento_montado(barra)
+    pecas = pecas_da_linha(barra, nome)
+    return sum(perfil(n).massa * (j - i) for i, j, n in pecas) + perfil(pecas[0][2]).massa * barra.ponta_inicio + perfil(pecas[-1][2]).massa * barra.ponta_fim
 
 
 def pares_em_x(edificio) -> dict[str, str]:
@@ -317,49 +556,56 @@ def _cruzam(p, q) -> bool:
 
 
 # --- comandos: mover, girar, espelhar -------------------------------------------------------------------------------
+def giro_do_espelho(perfil: str) -> float:
+    """MET.34: o giro a mais que põe a seção no lugar da refletida. O U refletido é o próprio U de cabeça para baixo, e a cantoneira de abas
+    iguais, ela girada de 90°. A de abas desiguais não tem par: fica com a posição das abas trocada, e a tela avisa."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(perfil)
+    if p is None or p.forma not in ("U", "Ue", "L"):
+        return 0.0
+    return math.pi if p.forma != "L" else math.pi / 2 if abs(p.b - p.h) < 0.1 else 0.0
+
+
+def tem_espelho(perfil: str) -> bool:
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(perfil)
+    return p is None or p.forma != "L" or abs(p.b - p.h) < 0.1
+
+
 def transladar(b: BarraMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
     b.inicio, b.fim = (tuple(c + d for c, d in zip(p, (dx, dy, dz))) for p in (b.inicio, b.fim))
 
 
 def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> None:
-    """`ponto`: (x, y) → (x, y). A cota fica; no espelho a seção também se reflete, e o U e a cantoneira viram para o outro lado (D-4241)."""
+    """`ponto`: (x, y) → (x, y). A cota fica; no espelho a seção também se reflete, e o U e a cantoneira viram para o outro lado (MET.34)."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
-    antes, d = eixos_locais(b.inicio, b.fim, b.angulo)[1], deslocamento(b)
-    p0 = ponto((0.0, 0.0))
-    q = ponto(d[:2])
-    d = (q[0] - p0[0], q[1] - p0[1], d[2])
+    antes, d, a = eixos_locais(b.inicio, b.fim, b.angulo)[1], _deslocamento_no_meio(b), arco(b)
+    p0, locais = ponto((0.0, 0.0)), eixos_locais(b.inicio, b.fim, b.angulo)
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
-        giro = _giro_do_espelho(b, vertical)
-        if giro is None:
-            b.inicio, b.fim = b.fim, b.inicio
-            b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
-            b.ponta_inicio, b.ponta_fim = b.ponta_fim, b.ponta_inicio
-        else:
-            b.angulo = giro - b.angulo
+        b.angulo = math.remainder(-b.angulo + giro_do_espelho(b.perfil), 2 * math.pi) + 0.0
         b.pos_plano = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.pos_plano, b.pos_plano)
         b.desloc_lateral = -b.desloc_lateral + 0.0
+        b.curva_para = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.curva_para, b.curva_para)
     if vertical:                                        # a referência da vertical é fixa: o giro leva a seção junto
         q = ponto(antes[:2])
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
-        b.angulo += giro if espelho else 0.0
-    b.angulo = math.remainder(b.angulo, 2 * math.pi)
-    if math.dist(deslocamento(b), d) > 1e-9:
-        _manter_lugar(b, d)
+        if espelho:                                     # a largura refletida é a contrária da que o quadro da seção pede
+            b.angulo = math.remainder(b.angulo + giro_do_espelho(b.perfil) + math.pi, 2 * math.pi) + 0.0
+        if any(d):
+            q = ponto(d[:2])
+            _manter_lugar(b, (q[0] - p0[0], q[1] - p0[1], 0.0))
+        if a is not None:
+            q = ponto(a.n[:2])
+            direita, cima, _q = quadro_da_posicao(b.inicio, b.fim, b.angulo)
+            u, v = (sum(p * w for p, w in zip((q[0] - p0[0], q[1] - p0[1], 0.0), e)) for e in (direita, cima))
+            b.curva_para = (DIREITA if u > 0.0 else ESQUERDA) if abs(u) > abs(v) else ACIMA if v > 0.0 else ABAIXO
+    if b.cargas_3d:                                     # MET.35
+        from estructo.modelo.cargas_3d import transformar
 
-
-def _giro_do_espelho(b: BarraMetalica, vertical: bool) -> float | None:
-    """O giro (rad) a somar para a barra espelhada ter a seção refletida; zero na simétrica e None quando é a troca das pontas que a reflete.
-
-    O reflexo troca os lados da seção e deixa em cima o que estava em cima: na barra vista da outra ponta é o que acontece, e as medidas das
-    ligações, contadas de cima, continuam valendo. A vertical não troca o pé pelo topo, nem a longarina da escada, que a macro lê do pé."""
-    from estructo.modelo.perfis_metalicos import catalogo
-    p = catalogo().get(b.perfil)
-    forma = p.forma if p is not None else ""
-    if vertical:
-        return {"2L": math.pi, "L": -math.pi / 2}.get(forma, 0.0)
-    if forma in ("U", "Ue", "L"):
-        return {"L": math.pi / 2}.get(forma, math.pi) if b.funcao == "Longarina de escada" else None
-    return 0.0
+        def levar(v):
+            q = ponto(v)
+            return q[0] - p0[0], q[1] - p0[1]
+        transformar(b.cargas_3d, locais, eixos_locais(b.inicio, b.fim, b.angulo), levar, espelho)

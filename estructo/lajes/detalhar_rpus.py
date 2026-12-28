@@ -150,6 +150,7 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict, especiais
                           perdas=(float(c.get("mu", el.MU_ENGRAXADA)), float(c.get("k", el.K_ENGRAXADA)),
                                   float(c.get("acomodacao", el.ACOMODACAO_MM)), float(c.get("ep", el.EP_MPA))))
     ev.apoios = el.apoios_na_rpu(edificio, pavimento, rpu)
+    _gama_n_do_balanco(ev, env, edificio, pavimento, rpu, central)
     if getattr(rpu, "edicoes_diagrama", None):
         ev.avisos.append(f"Diagramas editados ({len(rpu.edicoes_diagrama)} edição(ões)); «Restaurar diagramas» "
                          "volta aos da grelha")
@@ -161,6 +162,33 @@ def elevacao_completa(grelha, edificio, pavimento, rpu, central: dict, especiais
         ev.avisos.append("Critérios de projeto da RPU gravados no «Detalhar todas» de " + str(rpu.detalhe.get(
             "data", "")) + " (a opção «TODAS, algumas opções + critérios» adota os atuais)")
     return env, ev, c
+
+
+def _gama_n_do_balanco(ev, env, edificio, pavimento, rpu, central: dict) -> None:
+    """D-4173: o γn das estações sobre a laje em balanço com menos de 19 cm (NBR 6118:2023, 13.2.4.1), na passiva de ELU e no cortante. O
+    critério (`balanco.CRITERIO`) vale sempre o da Central, também na RPU já detalhada: é regra da norma, não do projeto dela."""
+    from estructo.criterios import POR_CHAVE
+    from estructo.geometria import poligonos as pg
+    from estructo.lajes import balanco as bl
+    fracao = float(central.get(bl.CRITERIO, POR_CHAVE[bl.CRITERIO].padrao))
+    regioes = [g[0] for g in er.regioes_da_rpu(pavimento, rpu)]
+    perto = [q for q in pavimento.lajes if len(q.contorno) >= 3 and bl.e_macica(q) and any(pg.se_sobrepoem(g, q.contorno) for g in regioes)]
+    gamas = bl.gamas_do_pavimento(edificio, pavimento, fracao, perto)
+    por_estacao = bl.gamas_da_rpu(pavimento, rpu, env, gamas)
+    if max(por_estacao, default=1.0) <= 1.0:
+        return
+    ev.gama_n = por_estacao
+    trechos: list[list[float]] = []                              # [início, fim, γn]
+    for i, (s, g) in enumerate(zip(env.s, por_estacao)):
+        if g <= 1.0:
+            continue
+        if i and trechos and por_estacao[i - 1] == g:
+            trechos[-1][1] = s - env.s[0]
+        else:
+            trechos.append([s - env.s[0]] * 2 + [g])
+    onde = "; ".join(f"{_fmt(a)} a {_fmt(b)} m, γn = {_fmt(g)}" for a, b, g in trechos)
+    ev.avisos.append(f"Laje em balanço com menos de 19 cm ({onde}): esforços de cálculo × γn na passiva e na força cortante "
+                     "(NBR 6118, 13.2.4.1)")
 
 
 def finalidades_da_elevacao(grelha, env, central: dict | None = None) -> list[str]:
@@ -390,7 +418,8 @@ def relatorio(res: ResultadoDetalhar, edificio_nome: str, pavimento_nome: str, d
                     com_cortante += 1
                 linhas.append(f"  Cortante (19.4.1, por metro): VSd = {_fmt(g.vsd)} kN/m "
                               f"{'≤' if g.ok else '>'} VRd1 = {_fmt(g.vrd1)} kN/m em x = {_fmt(g.s)} ({g.combinacao}; "
-                              f"σcp = {_fmt(g.sigma_cp)} MPa, Vp = {_fmt(g.vp)} kN/m)"
+                              f"σcp = {_fmt(g.sigma_cp)} MPa, Vp = {_fmt(g.vp)} kN/m"
+                              + (f", γn = {_fmt(g.gama_n)}" if g.gama_n > 1.0 else "") + ")"
                               + ("" if ct.ok else "  NÃO ATENDE: armadura transversal ou mais altura"))
             for a in ct.avisos if ct.ok else []:
                 linhas.append(f"  *** {a}")

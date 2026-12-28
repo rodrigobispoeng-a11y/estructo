@@ -24,9 +24,10 @@ DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cober
              "Tirante": "tirante", "Corrente": "corrente", "Longarina": "longarina", "Montante de fechamento": "montante",
              "Mão-francesa": "mao_francesa", "Tesoura": "tesoura", "Pilar treliçado": "pilar_trelicado", "Conjunto de chapas": "conjunto",
              "Longarina de escada": "longarina_escada", "Travessa de escada": "travessa_escada", "Guarda-corpo": "guarda_corpo",
-             "Escada marinheiro": "marinheiro", "Escada helicoidal": "helicoidal", "Cantoneira de ligação": "cantoneira"}
+             "Escada marinheiro": "marinheiro", "Escada helicoidal": "helicoidal", "Cantoneira de ligação": "cantoneira",
+             "Nervura de piso": "nervura_piso", "Requadro de piso": "requadro_piso"}
 DA_CHAPA = {"CH": "chapa", "B": "chapa_base", "TP": "chapa_topo", "LT": "chapa_ligacao", "ER": "enrijecedor", "AR": "arruela", "GR": "grade",
-            "BC": "barra_chata"}
+            "BC": "barra_chata", "MD": "madeira"}
 
 
 def assinatura(forma) -> str:
@@ -36,8 +37,12 @@ def assinatura(forma) -> str:
 
 def da_chapa(c) -> tuple:
     """A forma da `fabricacao.Chapa` ou da `pecas_exatas.ChapaExata` em campos escolhidos: campo novo na classe não muda as assinaturas."""
+    trabalho = tuple(getattr(c, x, ()) for x in ("dobras", "bordas", "oblongos"))          # AS.7: só na chapa trabalhada; a simples guarda a marca que tem
     return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()),
-            *((c.grade,) if getattr(c, "grade", "") else ()), *((c.barra,) if getattr(c, "barra", "") else ()))
+            *((c.grade,) if getattr(c, "grade", "") else ()), *((c.barra,) if getattr(c, "barra", "") else ()),
+            *(("xadrez",) if getattr(c, "xadrez", False) else ()), *(trabalho if any(trabalho) else ()),
+            *(("escareados", c.escareados) if getattr(c, "escareados", ()) else ()),
+            *((("biseis", b),) if (b := getattr(c, "biseis", ())) else ()))               # a chapa sem bisel fica com a assinatura de antes
 
 
 @dataclass
@@ -184,6 +189,6 @@ def numerador(edificio, criterios=(), do_zero: bool = False) -> Numerador:
     if invalidos:
         n.avisos.append("prefixo de marca fora do padrão, trocado pelo do programa (até 8 letras, sem espaço e sem número no fim): " + ", ".join(invalidos) + ".")
     for d in edificio.detalhamentos_metalicos:        # a peça do arquivo que voltou aos critérios não deixa o número dela livre
-        n.reservar(PECA, (p.marca for p in d.pecas if p.marca))
+        n.reservar(PECA, (*(p.marca for p in d.pecas if p.marca), *d.aposentadas))
         n.reservar(CHAPA, (x.marca for p in d.pecas for x in p.partes if x.marca))
     return n

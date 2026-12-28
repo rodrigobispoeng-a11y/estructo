@@ -18,7 +18,7 @@ TIPOS = (ELEVACAO, CORTE, PLANTA, PERSPECTIVA, LIGACAO)
 SUPERIOR, FRONTAL, LATERAL, TRES_D = "Superior em corte", "Frontal", "Lateral", "Perspectiva"
 DA_LIGACAO = (SUPERIOR, FRONTAL, LATERAL, TRES_D)
 BASE = "base"                                # tipo de nó, ao lado dos de `metalica_cena`
-PADRAO_DA_LIGACAO = {BASE: (SUPERIOR, LATERAL, TRES_D)}         # na base, a lateral é a que tem as cotas dos chumbadores
+PADRAO_DA_LIGACAO = {BASE: (SUPERIOR, LATERAL, TRES_D), "terça": (FRONTAL, LATERAL, TRES_D)}         # na base, a lateral é a que tem as cotas dos chumbadores
 PADRAO = (SUPERIOR, FRONTAL, TRES_D)
 ISOMETRICAS = {"Isométrica SO": (-135.0, 35.264), "Isométrica SE": (-45.0, 35.264), "Isométrica NE": (45.0, 35.264),
                "Isométrica NO": (135.0, 35.264)}             # o canto da planta de onde se olha
@@ -128,11 +128,12 @@ def da_regiao(edificio, a, b, tipo: str = ELEVACAO, u: Ponto3 = (1.0, 0.0, 0.0))
 
 def _extensao(edificio) -> list[Ponto3]:
     """Pontos que cobrem a estrutura: pilares, vigas e barras."""
+    from estructo.modelo.barras_metalicas import linha
     cotas = {p.id: p.cota for p in edificio.pavimentos}
     zs = list(cotas.values()) or [0.0]
     pontos = [(p.x, p.y, z) for p in edificio.pilares for z in (min(zs), max(zs))]
     pontos += [(x, y, pav.cota) for pav in edificio.pavimentos for viga in pav.vigas for x, y in viga.pontos]
-    pontos += [tuple(q) for b in edificio.barras_metalicas for q in (b.inicio, b.fim)]
+    pontos += [tuple(q) for b in edificio.barras_metalicas for q in linha(b)]
     return pontos
 
 

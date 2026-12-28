@@ -42,20 +42,20 @@ def cordao(titulo: str, f: float, perna: float, fw: float, *passos: Passo) -> Co
 
 # ------------------------------------------------------------------------------------------------ degrau
 def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, furos: list[float] | None, borda: float, web: tuple[float, float],
-              aco: Aco) -> list[Conferencia]:
+              aco: Aco, antes: float = 0.0) -> list[Conferencia]:
     """Uma ponta do degrau. `forca`: a concentrada de cálculo, junto da longarina e na borda da frente; `resto`: a reação das outras cargas, no meio.
     `furos`: distâncias da borda da frente aos dois parafusos, ou nada no degrau soldado; `borda`: do centro do furo à borda mais próxima da chapa
-    lateral; `web`: (espessura, fu) da alma da longarina."""
+    lateral; `web`: (espessura, fu) da alma da longarina; `antes`: da borda da frente ao começo da ligação."""
     from estructo.aco.fabricacao import PARAFUSOS
     fw, saida = eletrodo("E70XX"), []
     outra = v["t_lateral"] if furos else web[0]
-    perna = lg.perna_minima(min(piso if v["degrau"] == cj.DE_CHAPA else v["espessura"], outra))
-    if v["degrau"] == cj.DE_CHAPA:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
-        q, comp = 1000 * (4 * forca + resto) / largura, largura
+    perna = lg.perna_minima(min(piso if v["degrau"] != cj.DE_GRADE else v["espessura"], outra))
+    if v["degrau"] != cj.DE_GRADE:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
+        q, comp = 1000 * ((4 + 6 * antes / largura) * forca + resto) / largura, largura
     else:                                                    # na grade a chapa da frente leva a força pela altura dela, com um filete só
         from estructo.modelo.macros_escada import _frente
         comp = _frente(v)
-        q = 1000 * (forca + resto / 2) / comp
+        q = 1000 * (forca * (1 + antes / largura) + resto / 2) / comp
     saida.append(cordao("Solda do degrau", q, perna, fw, Passo("V", forca + resto, "kN"), Passo("lw", comp, "mm")))
     if furos:
         d, furo, _porca = PARAFUSOS[v["diametro"]]
@@ -170,6 +170,32 @@ def placa_no_aco(m: float, vq: float, furos: list[tuple[float, float]], meia: tu
     return saida
 
 
+def montante_na_alma(m: float, h: float, col: float, fila: float, meia: float, t: float, diametro: str, poste, perna: float, fw: float, aco: Aco, apoio,
+                     aco_do_apoio: Aco) -> list[Conferencia]:
+    """D-3728: o montante soldado numa placa em pé, com quatro parafusos nas costas do U a ±`col` e ±`fila` do centro; `meia` altura da placa. `m` em kN·m e `h` em
+    kN, no centro dela: o momento é um binário entre as duas filas, e `h` puxa os quatro por igual."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    d, _furo, _porca = PARAFUSOS[diametro]
+    ft = h / 4 + 1000 * m / (2 * fila) / 2
+    w = (2 * meia) ** 2 / 3                                                      # dois filetes em pé, um de cada lado do tubo
+    b = col - 500 * poste.b
+    saida = [cordao("Solda do montante", 1e6 * m / w + 1000 * h / (4 * meia), perna, fw, Passo("M", m, "kN·m"), Passo("H", h, "kN"), Passo("W da linha", w, "mm²"))]
+    c = lg.tracao(ft, d, lg.classe("ASTM A325"))
+    saida.append(Conferencia("Parafusos do montante", c.item, ft, c.rd, passos=(Passo("M", m, "kN·m"), Passo("H", h, "kN"), Passo("entre filas", 2 * fila, "mm"), *c.passos)))
+    saida.append(placa_rigida("Flexão da placa do montante", t, b, min(1.75 * b, meia - fila) + min(1.75 * b, fila), d, ft, aco.fu))
+    # a alma, de mesa a mesa: o binário e a força de lado nas duas filas, numa faixa espalhada a 45° dos parafusos até a mesa
+    tw, vao, fy = 1000 * apoio.tw, 1000 * (apoio.h - apoio.tf), aco_do_apoio.fy
+    da_mesa = max(vao / 2 - fila, 0.0)
+    larg = 2 * col + 2 * da_mesa
+    msd = (1000 * m / vao + h / 2) * da_mesa / 1e3
+    saida.append(Conferencia("Flexão da alma do apoio", "5.4.2", msd, larg * tw * tw / 4 * fy / GAMA_A1 / 1e6, "kN·m", passos=(
+        Passo("da fila à mesa", da_mesa, "mm"), Passo("largura", larg, "mm"), Passo("tw", tw, "mm"), Passo("fy", fy, "MPa"))))
+    # a porca contra a alma fina: 0,6·π·dm·t·fu/γa2, EN 1993-1-8, Tabela 3.4, com dm = 1,5·db, menor que o da porca
+    saida.append(Conferencia("Alma do apoio atravessada pela porca", "EN 1993-1-8, Tabela 3.4", ft, 0.6 * math.pi * 1.5 * d * tw * aco_do_apoio.fu / lg.GAMA_A2 / 1e3, passos=(
+        Passo("dm", 1.5 * d, "mm"), Passo("tw", tw, "mm"), Passo("fu", aco_do_apoio.fu, "MPa"))))
+    return saida
+
+
 def placa_no_concreto(m: float, vq: float, furos: list[tuple[float, float]], meia: tuple[float, float], t: float, diametro: str, poste, aco: Aco,
                       bloco: tuple[float, float, float], fck: float, embutimento: float) -> list[Conferencia]:
     """Quatro parabolts; os dois do lado de quem usa puxam. `bloco`: mm, da viga: largura e comprimento centrados na placa e altura."""
@@ -245,13 +271,22 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
         perna = solda.perna or perna_minima(edificio, solda.principal, solda.secundarias)
         saida.append(solda_do_montante(m, vq, poste, perna, eletrodo(solda.eletrodo)))
     do_aco = secao(apoio.perfil) if apoio.perfil else None
+    if apoio.costas:
+        if placa is None or grupo is None or solda is None or len(grupo.lugares) != 4:
+            return [], ["a placa, os quatro parafusos ou a solda do montante não estão no modelo"]
+        furos = [(abs(x), abs(y)) for x, y in _lugares_na_placa(grupo, placa)[0]]
+        meia = _lugares_na_placa(grupo, placa)[1][1]
+        return montante_na_alma(m, vq, min(x for x, _y in furos), min(y for _x, y in furos), meia, placa.espessura, grupo.diametro, poste, perna, eletrodo(solda.eletrodo), aco,
+                                do_aco, aco_do_perfil(apoio.perfil)), []
     pe = np.asarray(montante.inicio, float)
     fora = para_fora(apoio, np.mean(grupo.lugares, axis=0) * (1.0, 1.0, 0.0) - pe * (1.0, 1.0, 0.0) if grupo is not None else None)
     # do meio da mesa ao montante, para fora; sem saber o lado, valem os dois
     lados = [fora] if fora is not None else [s * np.array([-apoio.rumo[1], apoio.rumo[0], 0.0]) for s in (1.0, -1.0)]
     centros = [1000 * float((pe - apoio.a) @ w) for w in lados]
     ponta = True if apoio.lado else None                     # a longarina U da escada tem as costas para os degraus
-    if placa is not None and grupo is not None:
+    if do_aco is not None and (do_aco.mesas or do_aco.forma == "T"):
+        falta.append(f"mesa do {apoio.perfil} em que o montante se prende")
+    elif placa is not None and grupo is not None:
         t = placa.espessura
         furos, meia = _lugares_na_placa(grupo, placa)
         if do_aco is not None:

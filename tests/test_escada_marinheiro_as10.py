@@ -10,6 +10,7 @@ import pytest
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import marinheiro as am
+from estructo.aco import no_de_tubos as nt
 from estructo.aco.conjuntos_soldados import sem_contato
 from estructo.aco.materiais import aco
 from estructo.aco.secoes import secao
@@ -133,14 +134,15 @@ def test_no_pilar_com_travessa(lado, parafusada):
     assert set(c.base) == {e.pilares[0].id} and len(c.base) == len(s.fixacoes)
 
 
-def test_nas_longarinas_e_na_viga():
+@pytest.mark.parametrize("encosto, face", [(cj.NO_EIXO, 0.100), (cj.POR_FORA_DO_PILAR, 0.328)])      # AS.9e: metade da aba do pilar, 128, e os 200 mm
+def test_nas_longarinas_e_na_viga(encosto, face):
     p, e = _galpao(2)
-    _por(e, cj.FECHAMENTO, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], **LADO)
+    _por(e, cj.FECHAMENTO, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], encosto=encosto, **LADO)
     c = _por(e, cj.MARINHEIRO, [(0.0, 2.0, 0.0), (0.0, 2.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL, **LADO)
     _encosta_e_aperta(p, e)
     s = _s(e, c)
     # longarinas de 200 mm deitadas em 1,20, 2,80 e 4,40 e a W 200 com o topo na cota 6: 6 − 0,10
-    assert [f.z for f in s.fixacoes] == pytest.approx([1.2, 2.8, 4.4, 5.9]) and [f.face for f in s.fixacoes[:3]] == pytest.approx([0.1] * 3)
+    assert [f.z for f in s.fixacoes] == pytest.approx([1.2, 2.8, 4.4, 5.9]) and [f.face for f in s.fixacoes[:3]] == pytest.approx([face] * 3)
     assert all(f.parafusos and not f.travessa for f in s.fixacoes)
     # mudar as longarinas de altura leva as fixações com elas
     f = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.tipo == cj.FECHAMENTO))
@@ -265,9 +267,9 @@ def test_tudo_verificado_e_o_pior_caso_no_resultado():
     tubo = (33.7 ** 3 - 27.7 ** 3) / 6 * 290 / 1.10 / 1e6                         # Z · fy/γa1, kN·m
     assert 0.3 < q.aproveitamento < 1.5 * 2.5 * 0.51 / 4 / tubo * 1.05
     assert [k for k in faltas if "parede em que ela se prende" in k[1]]
-    # a parede do montante nunca diz que atende: sai como aviso, com o número
-    assert not any("arede do montante" in q.nome for x in r.values() for q in x.verificacoes)
-    assert len([k for k in faltas if k[1].startswith("parede do montante nas soldas")]) == 1
+    # a parede do montante está nos limites da NBR 16239 e diz que atende
+    assert {"Parede do montante no degrau", "Parede do montante no braço"} <= {q.nome for x in r.values() for q in x.verificacoes}
+    assert not [k for k in faltas if k[1].startswith("parede do montante nas soldas")]
 
 
 def test_chumbadores_a_mao():
@@ -315,30 +317,30 @@ def test_solda_do_braco_no_montante_a_mao():
 
 
 def test_parede_do_montante_a_mao():
-    """Tubo de 33,7 na face de 60 com 3 mm: β = η = 0,5617; 1/(2η) + 2/√(1 − β) + η/(1 − β) = 0,890 + 3,021 + 1,281 = 5,192;
-    M = π/4 · 290 · 9 · 33,7 · 5,192/1,10 = 0,326 kN·m; N = π/4 · 290 · 9 · (2η + 4·√(1 − β))/(1 − β)/1,10 = 16,04 kN."""
-    f = np.array([[0.0, 0.0, 0.0, 0.0, 0.326, 0.0], [16.04, 0.0, 0.0, 0.0, 0.0, 0.0]])
-    um, dois = (am.parede_do_montante("", x[None], secao("TC 33,70 × 3,00"), 0.060, 0.003, 290.0, 0.0).sd for x in f)
+    """Tubo de 33,7 na face de 60 com 3 mm: β = η = 0,5617; 1/(2η) + 2/√(1 − β) + η/(1 − β) = 0,890 + 3,021 + 1,281 = 5,192; o 1,1 da NBR 16239 cancela o γa1:
+    M = π/4 · 290 · 9 · 33,7 · 5,192 = 0,3587 kN·m; N = π/4 · 290 · 9 · (2η + 4·√(1 − β))/(1 − β) = 17,64 kN."""
+    f = np.array([[0.0, 0.0, 0.0, 0.0, 0.3587, 0.0], [17.64, 0.0, 0.0, 0.0, 0.0, 0.0]])
+    a500, tubo, poste = aco("ASTM A500 Gr. B"), secao("TC 33,70 × 3,00"), secao("TQ 60 × 3,00")
+    um, dois = (am.parede_do_montante("", x[None], am.no_no_montante(tubo, a500, poste, a500, False)).sd for x in f)
     assert (um, dois) == (pytest.approx(1.0, rel=2e-3), pytest.approx(1.0, rel=2e-3))
     # com 60 % da tensão no montante, kn = 1,3 − 0,4 · 0,6/0,5617 = 0,873
-    c = am.parede_do_montante("", f[:1], secao("TC 33,70 × 3,00"), 0.060, 0.003, 290.0, 0.6)
+    c = am.parede_do_montante("", f[:1], am.no_no_montante(tubo, a500, poste, a500, False, 0.6))
     assert c.sd == pytest.approx(1 / 0.8727, rel=3e-3)
     # montante fino reprova
     _p, e = _galpao(2)
     faltas: dict = {}
     r = {x.nome: x for x in am.verificar(e, _escada(e, montante="TR 60 × 40 × 2,00"), P5000, GAMAS, faltas)}
     assert next(q for q in r["EM1-degrau"].verificacoes if q.nome == "Parede do montante no degrau").aproveitamento > 1.0
-    # a do braço passa: sai do resultado, e o aviso diz que não é ela que reprova
+    # a do braço passa, mas a norma pede parede de 2,5 mm: sai do resultado, e o aviso diz que não é ela que reprova
     assert not any(q.nome == "Parede do montante no braço" for q in r["EM1-fixação"].verificacoes)
-    assert any("fora a conta que já reprova" in k[1] and "parede do montante no braço" in k[1] for k in faltas)
+    assert any("fora a conta que já reprova" in k[1] and "parede do montante no braço" in k[1] and "2,5 mm" in k[1] for k in faltas)
 
 
 def test_parede_do_montante_com_exemplo_publicado():
-    """Só a força axial: D. J. R. Pereira, dissertação, UFOP, 2018, Tabelas 4.2 e 6.2. Tubo redondo de 38 mm na face de 120 × 3,0 mm, fy 363 MPa: 14,79 kN
-    pela NBR 16239, cujos coeficientes já trazem o 1,10 que divide a resistência (2,2 e 4,4 no lugar de 2 e 4). Aqui, sem eles, 14,79/1,10."""
-    tubo = replace(secao("TC 33,70 × 3,00"), b=0.038, h=0.038)
-    f = np.array([[14.79 / 1.10, 0.0, 0.0, 0.0, 0.0, 0.0]])
-    assert am.parede_do_montante("", f, tubo, 0.120, 0.003, 363.0, 0.0).sd == pytest.approx(1.0, rel=1e-3)
+    """Só a força axial: D. J. R. Pereira, dissertação, UFOP, 2018, Tabelas 4.2 e 6.2. Tubo redondo de 38 mm na face de 120 × 3,0 mm, fy 363 MPa: 14,79 kN pela NBR 16239,
+    sem o γn = 1,1 que ela manda dividir acima de 350 MPa (6.1.2 g) e que aqui entra."""
+    no = nt.NoT(120.0, 120.0, 3.0, 363.0, 38.0, 38.0, 3.0, 363.0, True)
+    assert nt.resistencias(no)[0] == pytest.approx(14.79 / 1.10, rel=1e-3)
 
 
 def test_parafusos_da_travessa_pela_estatica():
@@ -381,11 +383,12 @@ def test_a_copia_e_a_movida_pesam_onde_estao():
 
 
 def test_degrau_quadrado_mais_largo_que_a_face_perde_solda():
-    """TQ 80 num montante de 60 × 4,75: sobram 60 − 19 = 41 mm planos, com filete em cima e embaixo; 5,5 kN num degrau não passam."""
+    """TQ 80 num montante de 60 × 4,75: sobram 60 − 19 = 41 mm planos, com filete em cima e embaixo. Com 5,5 kN num degrau, a perna mínima, de
+    3 mm (457,3 N/mm), não passaria; a de 6 mm, que conta inteira (MET.29r), resiste a 914,5."""
     _p, e = _galpao(2)
     c = _escada(e, degrau="TQ 80 × 3,00", montante="TQ 60 × 4,75", pessoa=5.5)
     q = next(q for x in am.verificar(e, c, P5000, GAMAS, {}) if x.nome == "EM1-degrau" for q in x.verificacoes if q.nome == "Solda do degrau")
-    assert q.aproveitamento > 1.0
+    assert q.solicitante > 457.3 and q.resistente == pytest.approx(914.5, abs=0.1)
     assert next(p.valor for p in q.passos if p.simbolo == "comprimento") == pytest.approx(82.0)
 
 

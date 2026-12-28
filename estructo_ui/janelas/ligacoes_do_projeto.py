@@ -7,8 +7,8 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSpinBox, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.aco import ligacao_guardada as gd
@@ -29,6 +29,13 @@ NO = il.NOME_DO_NO
 VAZIA = ("Ainda não há ligações. «Sugerir grupos» lê os esforços do pórtico em cada nó e junta os de mesmos perfis e esforços parecidos num detalhe só. "
          "Para uma ligação de cada vez, escolha o nó na vista «Nós e barras 3D» e use «Criar ligação».")
 CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
+
+
+def texto_da_situacao(s, n: int) -> str:
+    """O que a lista diz da situação da ligação de `n` nós."""
+    if s.diferentes:
+        return f"No 3D, diferente do calculado em {s.diferentes} de {n}"
+    return s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "") + (f": {s.motivo}" if s.motivo else "")
 
 
 def _detalhe(x) -> str:
@@ -89,6 +96,12 @@ class JanelaLigacoesDoProjeto(QWidget):
             b.setToolTip(dica)
             b.clicked.connect(lambda *_, f=funcao: f())
             linha.addWidget(b)
+        self.menu_biblioteca = QMenu(self)              # AS.3
+        self.menu_biblioteca.aboutToShow.connect(self._montar_menu_da_biblioteca)
+        b = self.botoes["biblioteca"] = QPushButton("Biblioteca")
+        b.setToolTip("Os detalhes do escritório: guardar o da ligação escolhida ou usar um já guardado nela")
+        b.setMenu(self.menu_biblioteca)
+        linha.addWidget(b)
         linha.addStretch(1)
         self.aviso = QLabel(wordWrap=True)
         pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
@@ -132,17 +145,18 @@ class JanelaLigacoesDoProjeto(QWidget):
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
+            if x.no == lgp.TRELICA:
+                perfis = f"{' e '.join(dict.fromkeys(d['perfil'] for d in x.entrada['diagonais']))} em {perfis}"
             if x.dois_detalhes:
                 perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
-            nome = s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "")
             item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, _detalhe(x), self._dos_casos(x),
-                                    f"{100 * r['aproveitamento']:.0f} %" if r else "", nome + (f": {s.motivo}" if s.motivo else "")])
+                                    f"{100 * r['aproveitamento']:.0f} %" if r else "", texto_da_situacao(s, n)])
             item.setData(0, PAPEL, x.id)
             fonte = item.font(0)
             fonte.setBold(True)
             item.setFont(0, fonte)
-            item.setForeground(5, QBrush(QColor(getattr(CORES, CORES_DA_SITUACAO[s.nome]))))
+            item.setForeground(5, QBrush(QColor(getattr(CORES, "ambar" if s.diferentes else CORES_DA_SITUACAO[s.nome]))))
             t.addTopLevelItem(item)
             for q, texto in zip(x.lugares, lj.nomes_dos_lugares(e, [q.pecas for q in x.lugares])):
                 chave_do_lugar = tuple(q.pecas)
@@ -197,7 +211,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
+                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
         item.setData(0, PAPEL, pecas)
         return item
 
@@ -206,7 +220,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         casos = [v for c in (x.entrada.get("casos", {}), gd.casos_da_outra(x.entrada)) for v in c.values()]
         if x.origem == lgp.DE_EXEMPLO or not casos:
             return "faltam os do projeto"
-        return _maiores(np.array(casos)) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")
+        return _maiores(np.array(casos), x.no == lgp.TRELICA) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")
 
     # --- a escolha --------------------------------------------------------------------------------------------------------
     def escolhidas_ids(self) -> list[str]:
@@ -271,6 +285,27 @@ class JanelaLigacoesDoProjeto(QWidget):
         livres = self._lugares_livres()
         return self.controle.criar(livres, self) if livres and not ids else None
 
+    def _montar_menu_da_biblioteca(self) -> None:
+        from estructo.aplicacoes import ligacoes_da_biblioteca as lb
+        m, bib, ids = self.menu_biblioteca, self.controle.biblioteca, self.escolhidas_ids()
+        m.clear()
+        x = self.controle.ligacao(ids[0]) if len(ids) == 1 else None
+        if x is not None:
+            servem = bib.ler().calculados(lb.encontro_da_ligacao(x))
+            for d in servem:
+                a = m.addAction(f"Usar «{d.nome}» em {x.nome}")
+                a.setCheckable(True)
+                a.setChecked(lb.ja_tem(x, d))
+                a.triggered.connect(lambda _=False, i=x.id, d=d.id: bib.usar_na_ligacao(i, d))
+            if not servem:
+                m.addAction(f"Sem detalhe calculado para os perfis de {x.nome}").setEnabled(False)
+            m.addSeparator()
+            m.addAction(f"Guardar o detalhe de {x.nome}…").triggered.connect(lambda _=False: bib.guardar_ligacao(x, self))
+        else:
+            m.addAction("Escolha uma ligação para guardar ou usar um detalhe").setEnabled(False)
+        m.addSeparator()
+        m.addAction("Abrir a biblioteca").triggered.connect(lambda _=False: bib.abrir())
+
     def _com(self, comando, descricao: str) -> bool:
         try:
             feitas = comando(self.controle.leitura(pai=self))
@@ -298,14 +333,26 @@ class JanelaLigacoesDoProjeto(QWidget):
 
     def separar(self) -> bool:
         x, nos = self.controle.ligacao(self.escolhidas_ids()[0]), [pecas for _p, pecas in self._nos_escolhidos()]
-        return self._com(lambda lida: lj.separar(lida, x, nos), f"Separar nós de {x.nome}")
+        feitas = []
+
+        def comando(lida):
+            feitas[:] = lj.separar(lida, x, nos)
+            return feitas
+        feito = self._com(comando, f"Separar nós de {x.nome}")
+        sem = [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]
+        outras = [y.nome for y in feitas if y.nome not in sem and lj.mudou_de_direcao(x, y)]
+        if feito and sem:
+            self.controle.avisar(f"{' e '.join(sem)}: sem o contraventamento de antes no pé, a força digitada nele saiu. Confira os esforços.")
+        elif feito and outras:
+            self.controle.avisar(lj.OUTRA_DIRECAO.format(" e ".join(outras)))
+        return feito
 
     def atualizar_esforcos(self) -> bool:
         """Sem escolha, todas; as de esforços digitados só voltam aos do pórtico quando escolhidas."""
         ids, lida = self.escolhidas_ids(), self.controle.leitura(pai=self)
         if lida.esforcos is None:
             return False
-        novas, falhas, mudaram = [], [], 0
+        novas, falhas, viradas, mudaram = [], [], [], 0
         for x in self.controle.edificio.ligacoes_projeto:
             if ids and x.id not in ids:
                 continue
@@ -316,22 +363,24 @@ class JanelaLigacoesDoProjeto(QWidget):
                 continue
             if y != x:
                 novas.append(y)
-                mudaram += y.entrada != x.entrada
+                mudaram += lgp.assinatura(y.entrada) != lgp.assinatura(x.entrada)
+                viradas += [y.nome] if lj.mudou_de_direcao(x, y) else []
         feito = bool(novas) and self.controle.guardar(novas, "Atualizar esforços das ligações")
         texto = (f"Esforços atualizados: {mudaram} {'ligação mudou' if mudaram == 1 else 'ligações mudaram'} e pede{'' if mudaram == 1 else 'm'} cálculo novo."
-                 if mudaram else "Os esforços não mudaram: os resultados continuam valendo.")
-        self.controle.avisar(" ".join([texto, *(f"{f}." for f in falhas)]))
+                 if mudaram else "" if falhas else "Os esforços não mudaram: os resultados continuam valendo.")
+        self.controle.avisar(" ".join([*([texto] if texto else []), *(f"{f}." for f in falhas), *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
         return feito
 
     def apagar(self) -> bool:
         return self.controle.guardar([], apagar=self.escolhidas_ids())
 
 
-def _maiores(v: np.ndarray) -> str:
+def _maiores(v: np.ndarray, so_normal: bool = False) -> str:
     """Os maiores esforços, só os que contam: tração e compressão, cortante e momento."""
     uf, um = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
-    n, vz, my = v[:, 0], v[:, 2], v[:, 4]
-    pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca"), ("V ", float(np.hypot(v[:, 1], vz).max()), "forca"),
-             ("M ", float(np.abs(my).max()), "momento")]
+    n = v if so_normal else v[:, 0]
+    pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca")]
+    if not so_normal:
+        pares += [("V ", float(np.hypot(v[:, 1], v[:, 2]).max()), "forca"), ("M ", float(np.abs(v[:, 4]).max()), "momento")]
     textos = [f"{nome}{un.formatar_numero(un.de_interna(float(x), g, uf if g == 'forca' else um), 2)}" for nome, x, g in pares if x >= 0.05]
-    return f"{'  '.join(textos)}  ({uf}, {um})" if textos else "nenhum"
+    return f"{'  '.join(textos)}  ({uf if so_normal else f'{uf}, {um}'})" if textos else "nenhum"

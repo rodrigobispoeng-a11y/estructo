@@ -18,6 +18,7 @@ from estructo.desenho import relacao_ferros as rf                        # noqa:
 from estructo.modelo import arquivo, comandos                            # noqa: E402
 from estructo.tekla import armaduras as arm                              # noqa: E402
 from estructo.tekla import ponte_windows as ponte                        # noqa: E402
+from estructo.tekla.armaduras_novas import do_envio                       # noqa: E402
 from estructo.tekla.atualizar import planejar                            # noqa: E402
 from estructo.tekla.casar import casar                                   # noqa: E402
 from estructo.tekla.enviar import edificio_para_tekla                    # noqa: E402
@@ -32,7 +33,11 @@ def enviar(e, catalogo, substituir=False, apagar=False):
     conhecidas = pecas_do_modelo(e.ponte_tekla, lido)
     dados = casar(edificio_para_tekla(e, catalogo), sem_catalogo, lido, substituir, conhecidas)
     dados["secoes"] = []                                           # a rodada não toca no que foi feito no Tekla
-    armaduras, avisos = arm.armaduras_para_tekla(arm.armaduras_do_edificio(e)[0], sem_catalogo, catalogo)
+    donos: list = []
+    barras, _ = arm.armaduras_do_edificio(e, donos)
+    barras, de_la = do_envio(e, barras, donos, lido, conhecidas, substituir)
+    armaduras, avisos = arm.armaduras_para_tekla(barras, sem_catalogo, catalogo)
+    avisos += de_la
     armaduras, ficam = sem_as_mudadas(armaduras, lido, conhecidas, substituir)
     feito = ponte.gravar({**dados, "armaduras": armaduras, "apagar_sobras": apagar, "envio": envio})
     e.ponte_tekla = depois_do_envio(e.ponte_tekla, lido, dados, feito, envio)

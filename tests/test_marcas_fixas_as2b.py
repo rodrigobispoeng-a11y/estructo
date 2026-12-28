@@ -34,6 +34,10 @@ def _nos(p, e):
     return {t.nome: t.quantidade for t in md.montar(e, p.criterios).ligacoes}
 
 
+# os nós de viga e pilar, as chapas de nó dos contraventamentos (MET.22b: 4 + 4 × 2 pontas) e os cruzamentos dos X (2 + 2)
+TODOS = {"DET. 01": 4, "DET. 02": 4, "DET. 03": 4, "DET. 04": 4, **{f"DET. {k:02d}": 2 for k in range(5, 11)}}
+
+
 def _mudar_uma(e):
     return cm.alterar(e, e.pavimentos[-1].vigas[0].id, perfil="W 310 × 52,0")
 
@@ -41,22 +45,60 @@ def _mudar_uma(e):
 # --- os nós -------------------------------------------------------------------------------------------------------------
 def test_mudar_uma_viga_nao_troca_o_nome_dos_outros_nos(numerado):
     p, e, h = numerado
-    assert _nos(p, e) == {"DET. 01": 4, "DET. 02": 4, "DET. 03": 4}
+    assert _nos(p, e) == TODOS
     h.executar(_mudar_uma(e))
     solta = copy.deepcopy(e)
     solta.numeracao_metalica.clear()
     assert _nos(p, solta)["DET. 03"] == 1                                        # como era: o nó 03 passava a ser outro
-    assert _nos(p, e) == {"DET. 01": 3, "DET. 02": 3, "DET. 03": 3, "DET. 04": 1, "DET. 05": 1, "DET. 06": 1}
+    assert _nos(p, e) == {"DET. 01": 3, "DET. 02": 3, "DET. 03": 3, "DET. 04": 4, "DET. 05": 1, "DET. 06": 1, **{f"DET. {k:02d}": 2 for k in range(7, 11)},
+                          **{f"DET. {k}": 1 for k in range(11, 16)}}         # os três da viga e as duas chapas de nó que ela recebe
     obra = md.montar(e, p.criterios)
-    assert "DET. 04, DET. 05, DET. 06" in " ".join(obra.nomes.avisos())
-    assert any("DET. 04" in a for a in md.documentos(e, p.criterios, md.Escolha())[1])
+    assert "DET. 11, DET. 12, DET. 13, DET. 14, DET. 15" in " ".join(obra.nomes.avisos())
+    assert any("DET. 11" in a for a in md.documentos(e, p.criterios, md.Escolha())[1])
     h.executar(np_.numerar(e, p.criterios))
     assert not md.montar(e, p.criterios).nomes.avisos()
     h.executar(cm.alterar(e, e.pavimentos[-1].vigas[0].id, perfil="W 310 × 38,7"))
-    assert _nos(p, e) == {"DET. 01": 4, "DET. 02": 4, "DET. 03": 4}              # voltou ao que era
+    assert _nos(p, e) == TODOS              # voltou ao que era
     h.executar(np_.numerar(e, p.criterios))
     h.executar(cm.alterar(e, e.pavimentos[-1].vigas[1].id, perfil="W 360 × 44,6"))
-    assert min(int(n[5:]) for n, q in _nos(p, e).items() if q == 1) == 7          # 04 a 06 já foram usados
+    assert min(int(n[5:]) for n in _nos(p, e).keys() - TODOS.keys()) == 16       # 11 a 15 já foram usados
+
+
+def test_chapa_de_no_tipica_fica_com_a_marca_quando_muda(numerado):
+    """A chapa de nó dos contraventamentos não está no modelo e nasce em cada montagem: o lugar dela é que segura a marca. Mais grossa, ela muda de forma e
+    continua CH1, CH2…"""
+    from estructo.aco import fabricacao as fb
+    from estructo.modelo import Criterio
+    p, e, h = numerado
+    antes = fb.fabricacao(e, p.criterios)
+    das_tipicas = {m: c.t for c, m in antes.chapas.items() if m in antes.chapas_de_no}
+    assert len(das_tipicas) >= 4 and set(das_tipicas.values()) == {9.5}
+    p.criterios = [*p.criterios, Criterio("metalicas_detalhe_chapa_simples", 12.5)]
+    depois = fb.fabricacao(e, p.criterios)
+    assert {m: c.t for c, m in depois.chapas.items() if m in depois.chapas_de_no} == {m: 12.5 for m in das_tipicas}
+
+
+def test_chapa_de_no_tipica_fica_com_a_marca_na_copia_do_edificio():
+    """Os ids de dentro do lugar da chapa trocam todos com os do edifício copiado."""
+    from estructo.aco import fabricacao as fb
+    p, e = galpao()
+    lugares = set(fb.nos_da_fabricacao(e, p.criterios).onde.values())
+    ids = sorted({i for x in lugares for i in x.split("/") if len(i) == 36})
+    n = mf.NumeracaoMetalica([mf.MarcaFixa("CH1", mf.CHAPA, "", sorted(lugares))])
+    mf.trocar_ids(n, {i: f"novo{k}" for k, i in enumerate(ids)})
+    assert ids and lugares and not any(i in x for x in n.marcas[0].pecas for i in ids)
+
+
+def test_calco_do_x_fica_com_o_nome_depois_de_numerar():
+    """O calço das cantoneiras em X não está no modelo e nasce em cada montagem: numerada a obra, os nomes ficam e não há o que numerar de novo."""
+    from test_macros_metalicas_met20d import _completo
+    p, e, *_x = _completo()
+    h = cm.Historico(p)
+    antes = _nos(p, e)
+    h.executar(np_.numerar(e, p.criterios))
+    assert _nos(p, e) == antes and not md.montar(e, p.criterios).nomes.avisos()
+    with pytest.raises(cm.ComandoRecusado):
+        np_.numerar(e, p.criterios)
 
 
 def test_desenho_do_no_e_nome_na_planta_sao_o_mesmo(numerado):
@@ -94,14 +136,14 @@ def _peca(i):
 
 
 def test_torre_nova_nao_toma_o_numero_de_um_no(numerado):
-    """A torre vem antes dos nós na sequência; lançada depois da numeração, leva o próximo número livre, o 04."""
+    """A torre vem antes dos nós na sequência; lançada depois da numeração, leva o próximo número livre, o 11."""
     p, e, _h = numerado
     obra = md.montar(e, p.criterios)
     torre = _Coisa(pilares=[_peca("t1"), _peca("t2")], vigas=[], numero=1)
     ligacoes = md.ml.detalhes(md.mc.nos(obra.cena), 2)
-    assert [t.numero for t in ligacoes] == [2, 3, 4]                            # sem numeração guardada, seriam estes
+    assert [t.numero for t in ligacoes] == list(range(2, 12))                            # sem numeração guardada, seriam estes
     nm.fixar(e, [torre], ligacoes, [])
-    assert torre.numero == 4 and [t.numero for t in ligacoes] == [1, 2, 3]
+    assert torre.numero == 11 and [t.numero for t in ligacoes] == list(range(1, 11))
 
 
 def test_torre_que_ganha_um_pilar_fica_com_o_numero():

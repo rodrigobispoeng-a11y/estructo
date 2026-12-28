@@ -159,3 +159,41 @@ def test_na_marinheiro_cada_peca_troca_de_chave_com_o_lado(eixo):
     assert {"ME", "MD", "BE1", "BD1"} <= set(c.barras)
     c = _refazer(e, c)
     assert lugares() == antes
+
+
+def _em_l_ou_u(forma, giro, **v):
+    from tests.test_escada_com_giro_as11 import _escada as escada
+    from tests.test_escada_com_giro_as11 import _mezanino
+    _p, e = _mezanino()
+    return e, escada(e, forma, giro, **v)
+
+
+def _de_longarina_central():
+    from tests.test_escada_central_as11d import _central
+    _p, e, c = _central(linha=cj.NA_ESQUERDA)
+    return e, c
+
+
+@pytest.mark.parametrize("copiar", [False, True])
+@pytest.mark.parametrize("eixo", EIXOS)
+@pytest.mark.parametrize("qual", [lambda: _em_l_ou_u(cj.EM_U, cj.VIRA_A_ESQUERDA, linha=cj.NA_ESQUERDA), lambda: _em_l_ou_u(cj.EM_L, cj.VIRA_A_DIREITA),
+                                  lambda: _em_l_ou_u(cj.EM_L, cj.VIRA_A_ESQUERDA, linha=cj.NA_DIREITA), _de_longarina_central],
+                         ids=["em U", "em L à direita", "em L à esquerda", "central"])
+def test_escada_com_giro_e_central_espelhadas_se_refazem_no_reflexo(qual, eixo, copiar):
+    """As escadas da AS.11, que entraram na main depois da D-4243."""
+    e, c = qual()
+    alvo = _cantos(e, c, _reflexo(eixo))
+    d, = _espelhar(e, eixo, copiar, c)
+    d = _refazer(e, d)
+    _iguais(alvo, _cantos(e, d))
+
+
+@pytest.mark.parametrize("copiar", [False, True])
+@pytest.mark.parametrize("eixo", EIXOS)
+@pytest.mark.parametrize("apoios", [("V2",), ("1.LD1", "VD", "V2", "VE", "2.LD1")], ids=["só a de trás", "em volta"])
+def test_guarda_corpo_no_patamar_se_refaz_do_lado_de_dentro(apoios, eixo, copiar):
+    e, c = _em_l_ou_u(cj.EM_U, cj.VIRA_A_ESQUERDA)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras[k] for k in apoios])
+    alvo = _cantos(e, g, _reflexo(eixo))
+    _c, h = _espelhar(e, eixo, copiar, c, g)
+    _iguais(alvo, _cantos(e, _refazer(e, h)))

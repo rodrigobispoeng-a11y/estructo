@@ -83,8 +83,10 @@ class VaoDaCobertura:
 def vaos_da_macro(aberturas, tercas, v: dict, g, filas: list[dict]) -> list[VaoDaCobertura]:
     """Os vãos que caem nas terças da macro `tercas`; `g` e `filas`: os pórticos e as terças inteiras dela."""
     saida: list[VaoDaCobertura] = []
+    x, y = tercas.eixos or cj.EIXOS
+    lado = 1.0 if x[0] * y[1] - x[1] * y[0] > 0.0 else -1.0                  # no plano, sem o alto da água, a macro espelhada conta do mesmo lado de antes
     for c in aberturas:
-        saida += _vaos(c, tercas, v, g, filas, (-g.n[1], g.n[0], 0.0))
+        saida += _vaos(c, tercas, v, g, filas, (-lado * g.n[1] + 0.0, lado * g.n[0] + 0.0, 0.0))
     for k, x in enumerate(saida):
         for y in saida[:k]:
             if x.d == y.d and min(x.acima["s"], y.acima["s"]) - max(x.abaixo["s"], y.abaixo["s"]) > NA_LINHA and min(x.t1, y.t1) - max(x.t0, y.t0) > -ENTRE_VAOS:
@@ -125,14 +127,14 @@ def _vaos(c, tercas, da_macro: dict, g, filas, d) -> list[VaoDaCobertura]:
     acima = min((i for i in ordem if ss[i] >= s1 - junto), key=lambda i: ss[i], default=None)
     ponta0, ponta1 = g.posicoes[0] - da_macro["balanco"], g.posicoes[-1] + da_macro["balanco"]
     saida = []
-    for r in range(v["quantidade"]):
+    meios = [(ta + tb) / 2 + v["andar"] + r * v["afastamento"] for r in range(v["quantidade"])]
+    if all(m + largura / 2 <= ponta0 or m - largura / 2 >= ponta1 for m in meios):          # é de outra macro, na mesma linha desta (D-4244)
+        return []
+    for r, meio in enumerate(meios):
         nome = f"{c.nome}.{r + 1}" if v["quantidade"] > 1 else c.nome
-        meio = (ta + tb) / 2 + v["andar"] + r * v["afastamento"]
         t0, t1 = meio - largura / 2, meio + largura / 2
         if t1 <= ponta0 or t0 >= ponta1:
-            if v["quantidade"] > 1:
-                raise ConjuntoInvalido(f"{nome} fica fora da cobertura")
-            continue
+            raise ConjuntoInvalido(f"{nome} fica fora da cobertura")
         if abaixo is None or acima is None or t0 < ponta0 - 1e-6 or t1 > ponta1 + 1e-6:
             raise ConjuntoInvalido(f"{nome} passa da borda da cobertura; o vão fica entre duas terças e antes das pontas delas")
         entre = [i for i in ordem if ss[abaixo] - 1e-6 <= ss[i] <= ss[acima] + 1e-6]
@@ -150,11 +152,11 @@ def _vaos(c, tercas, da_macro: dict, g, filas, d) -> list[VaoDaCobertura]:
     return saida
 
 
-def das_tercas(aberturas, tercas, barras, pilares=()) -> list[VaoDaCobertura]:
+def das_tercas(aberturas, tercas, barras, pilares=(), conjuntos=()) -> list[VaoDaCobertura]:
     """Os vãos que caem na macro de terças dada."""
     v = cj.conferir(cj.TERCAS, tercas.parametros)
     minhas = set(tercas.barras.values())
-    g = cj.porticos([b for b in barras if b.id not in minhas], tercas.base, pilares)
+    g = cj.porticos([b for b in barras if b.id not in minhas], tercas.base, pilares, tercas.eixos, conjuntos)
     return vaos_da_macro(aberturas, tercas, v, g, cj._filas_das_tercas(v, g)[0])  # noqa: SLF001
 
 
@@ -168,7 +170,7 @@ def do_edificio(edificio, falhas: dict | None = None) -> list[VaoDaCobertura]:
         if t.tipo == cj.TERCAS:
             for c in aberturas:
                 try:
-                    saida += das_tercas([c], t, edificio.barras_metalicas, pilares)
+                    saida += das_tercas([c], t, edificio.barras_metalicas, pilares, edificio.conjuntos_metalicos)
                 except ConjuntoInvalido as erro:
                     if falhas is not None:
                         falhas[c.id] = str(erro)
@@ -248,13 +250,13 @@ def _na_altura_da_telha(terca, perfil: str, outro: str) -> dict:
     return {"pos_altura": onde, "desloc_altura": round(desce, 6) + 0.0}
 
 
-def abertura(c, v: dict, barras, macros, pilares=()) -> _Barras:
+def abertura(c, v: dict, barras, macros, pilares=(), conjuntos=()) -> _Barras:
     """As travessas e os barrotes. Cada travessa leva a telha até o meio do caminho da terça vizinha e metade do que fecha o vão; as terças vizinhas ficam com a carga que
     tinham, a favor da segurança."""
     saida, achou = _Barras(), False
     exemplo = {m.id: next((b for b in barras if b.funcao == "Terça" and b.id in dela), None) for m in macros for dela in (set(m.barras.values()),)}
     for macro in macros:
-        vaos = das_tercas([c], macro, barras, pilares)
+        vaos = das_tercas([c], macro, barras, pilares, conjuntos)
         da_terca = cj.conferir(cj.TERCAS, macro.parametros)
         for r, x in enumerate(vaos, 1):
             if bv.tem(x.v):

@@ -1380,6 +1380,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.botao_editar.setEnabled(bool(self.selecao))
         self.quadro.update()
+        self._mostrar_caixas()
         self._painel_pela_selecao()
         self._direta_pela_selecao()
         if self.quadro.no_clique:            # MT.1: o painel Propriedades entra junto com o do modelador, depois do quadro

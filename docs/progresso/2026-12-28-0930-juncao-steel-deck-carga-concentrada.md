@@ -9,3 +9,5 @@
 - Testes: `tests/test_carga_concentrada_na_etapa_as9.py` e os últimos de `test_carga_concentrada_radier_as9i5.py` e `test_barras_viga_mista_as9l5.py`.
 
 Pendências: carga concentrada na armadura em volta dos vãos (D-3908); vibração com vãos (D-3906).
+- Junção com o #2783 (macros espelhadas, D-4241 a D-4244): o vão da cobertura e o do piso ficam no lugar depois de espelhar, girar ou copiar a planta, com as cargas postas à mão. O vão repetido não é mais recusado quando há uma cópia do galpão na mesma linha. Testes em `tests/test_vaos_depois_do_espelho.py`.
+- Pendências vistas na revisão, que já existiam: com o vão num painel contraventado, a terça que servia de escora é cortada sem aviso, e a escora refeita passa pelo vão; quando o pórtico muda de altura, as peças em volta do vão nascem de novo e perdem a carga posta à mão.

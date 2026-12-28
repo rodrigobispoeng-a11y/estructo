@@ -310,6 +310,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
             self.mousePressEvent(ev)
 
     def leaveEvent(self, _ev) -> None:  # noqa: N802
+        self.editor.apontar_caixa(None)
         self.apontado = None
         self.passou.emit(None)
         self.update()

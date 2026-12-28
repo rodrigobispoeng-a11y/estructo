@@ -17,6 +17,8 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
+from estructo.aco.materiais import ELETRODOS as DOS_ELETRODOS
+from estructo.aco.materiais import NomesDosMeios
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.vistas_trabalho import Ponto3, escalar, vetorial
 
@@ -30,7 +32,7 @@ FILETE, TOTAL, PARCIAL = "Filete", "Penetração total", "Penetração parcial"
 TIPOS_DE_SOLDA = (FILETE, TOTAL, PARCIAL)
 CONTORNO, DOIS_LADOS, UM_LADO = "Todo o contorno", "Dois lados", "Um lado"
 LADOS = (CONTORNO, DOIS_LADOS, UM_LADO)
-ELETRODOS = ("E70XX", "E60XX", "E80XX")
+ELETRODOS = NomesDosMeios(DOS_ELETRODOS, ("E70XX", "E60XX", "E80XX"))
 SIMPLES = "Simples"                                  # a classe da peça; a outra é «Composta»
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
@@ -115,6 +117,7 @@ class ChapaMetalica:
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
     concreto: float = 0.0                            # AS.11g: mm de enchimento em cima do piso da bandeja, que fica deitada; não é aço nem peça de fábrica
     aba: float = 0.0                                 # m, por fora: a chapa se dobra a 90° em x = 0, para o lado da espessura (AS.9u4); 0, plana
+    esticador: str = ""                              # MET.39b: o diâmetro do esticador que este quadro representa (`esticadores.ESTICADORES`), que se compra pronto
 
     @property
     def normal(self) -> Ponto3:
@@ -216,6 +219,9 @@ class ChapaMetalica:
         """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso. Na madeira, o peso dela sobre o do aço."""
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
+        if self.esticador:
+            from estructo.modelo.esticadores import ESTICADORES
+            return ESTICADORES[self.esticador].cheio
         return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
 
     @property
@@ -263,6 +269,9 @@ class ChapaMetalica:
             casas = next((n for n in (0, 1) if abs(t - round(t, n)) < 0.005), 2)
             return "L " + " × ".join([*(formatar_numero(1000 * x, 1 if abs(1000 * x - round(1000 * x)) > 0.05 else 0) for x in (max(xs), self.aba, max(ys) - min(ys))),
                                       formatar_numero(t, casas)])
+        if self.esticador:
+            from estructo.modelo.esticadores import texto
+            return texto(self.esticador)
         a, b = self.medidas
         if self.calandrada:
             return "Calandrada " + " × ".join(formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (1000 * self.desenvolvida, self.espessura, self.calandrada))

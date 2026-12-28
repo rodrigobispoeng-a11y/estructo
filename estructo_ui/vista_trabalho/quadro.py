@@ -339,6 +339,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
             self.mousePressEvent(ev)
 
     def leaveEvent(self, _ev) -> None:  # noqa: N802
+        self.editor.apontar_caixa(None)
         self._cursor = self.captura = None
         self.update()
 

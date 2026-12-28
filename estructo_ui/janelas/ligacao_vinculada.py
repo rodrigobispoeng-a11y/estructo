@@ -142,7 +142,7 @@ class LigacaoVinculada(QObject):
     def _nomear(self) -> None:
         """As colunas das forças com o nome que cada contraventamento tem agora no modelo."""
         c = self.calc
-        if not c.nos or self.x.no != lgp.BASE or (pe := self.controle.leitura(com_esforcos=False).por_pecas().get(tuple(self.x.lugares[0].pecas))) is None:
+        if not c.nos or self.x.no != lgp.BASE or (pe := lp.na_ligacao(self.controle.leitura(com_esforcos=False).por_pecas(), self.x.lugares[0])) is None:
             return
         nos = nb.com_os_nomes(c.nos, self.controle.edificio, pe)
         if nos != c.nos:

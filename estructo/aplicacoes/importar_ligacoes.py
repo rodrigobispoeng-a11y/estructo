@@ -20,7 +20,7 @@ from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora, na_ligacao
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_assento as la
 from estructo.geometria import ligacoes_portico as gp
@@ -364,7 +364,8 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar"
     if agora.no != x.no:
         return agora.motivo or f"o nó mudou de tipo: agora é {NOME_DO_NO[agora.no]}"
-    lado = next((q.lado for q in x.lugares if tuple(q.pecas) == agora.pecas), 0)
+    dela = next((q for q in x.lugares if tuple(q.pecas) == agora.pecas), None)
+    lado, agora = dela.lado if dela is not None else 0, na_ligacao({agora.pecas: agora}, dela) if dela is not None else agora
     e = x.entrada["outra"] if lado else x.entrada
     if x.no == lgp.VIGA and abs(e.get("desnivel", 0.0) - agora.desnivel) > 1000 * MESMO_NIVEL:
         return f"o topo da viga de apoio está a {agora.desnivel:.0f} mm do desta, e o cálculo usou {e.get('desnivel', 0.0):.0f} mm"

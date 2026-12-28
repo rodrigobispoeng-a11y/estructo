@@ -161,7 +161,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             for q, texto in zip(x.lugares, lj.nomes_dos_lugares(e, [q.pecas for q in x.lugares])):
                 chave_do_lugar = tuple(q.pecas)
                 ocupados.add(chave_do_lugar)
-                item.addChild(self._no(texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x))
+                item.addChild(self._no(f"{texto} (girada 180°)" if q.girada else texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x))
             item.setExpanded(abertos.get(x.id, len(e.ligacoes_projeto) <= 4))
         soltos, sem_calculo = [x for x in lida.lugares if x.pecas not in ocupados], lgi.sem_calculo(e)
         for titulo, deles in (("Nós sem ligação", [x for x in soltos if x.calculavel]),

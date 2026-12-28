@@ -24,6 +24,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 MESMA = 5.0                      # mm: a chapa que muda menos que isso continua valendo na conta
 MESMA_DIRECAO = 0.01             # rad
 PERTO_DA_DIRECAO = 0.06          # rad, entre o eixo da barra no modelo e o que a fabricação leva à placa de base
+PASSO = 0.01                     # do arredondamento da arrumação, em m na altura e em cada direção
 ACIMA_DO_PE = 1.0                # m, até onde a chapa de nó desce à placa de base (`nos_tipicos`)
 NO_EIXO = 0.10                   # m, da ponta da barra ao eixo do pilar
 EM_VOLTA = 1.0                   # m, das pontas das barras: o que pode receber ou apertar a chapa de nó
@@ -60,6 +61,11 @@ def arrumacao(edificio, x) -> tuple:
         d = (q - p) / np.linalg.norm(q - p)
         saida.append((b.perfil, round(p[2] - x.ponto[2], 2) + 0.0, *(round(float(c), 2) + 0.0 for c in (d[:2] @ ex, d[:2] @ ey, d[2]))))
     return tuple(sorted(saida))
+
+
+def parecidas(a: tuple, b: tuple) -> bool:
+    """As duas arrumações são a mesma, a menos do arredondamento: 5 mm no vão não podem separar os pés por caírem de lados diferentes dele."""
+    return len(a) == len(b) and all(p[0] == q[0] and max(abs(c - d) for c, d in zip(p[1:], q[1:])) < 1.5 * PASSO for p, q in zip(a, b))
 
 
 def _recorte(edificio, x, barras):
@@ -190,6 +196,29 @@ def do_detalhe(projeto, edificio, dele, p: lt.Parametros) -> NosDoDetalhe:
     if not lidos or any(not iguais(lidos[0][1], nos) for _x, nos, _ids in lidos[1:]):
         return NosDoDetalhe(diferentes=bool(lidos))
     return NosDoDetalhe(lidos[0][1], {x.pecas: ids for x, _nos, ids in lidos})
+
+
+def separados(projeto, edificio, dele, p: lt.Parametros) -> list[list]:
+    """`dele` em grupos de chapas de nó iguais: a arrumação parecida ainda deixa a chapa mudar mais que `MESMA`, com vãos de poucos centímetros de diferença."""
+    grupos: list[tuple[tuple, list]] = []
+    for x in dele:
+        nos = do_lugar(projeto, edificio, x, p)[0]
+        meu = next((xs for outros, xs in grupos if iguais(outros, nos)), None)
+        if meu is None:
+            grupos.append((nos, [x]))
+        else:
+            meu.append(x)
+    return [xs for _nos, xs in grupos]
+
+
+def girar(entrada: dict) -> None:
+    """A entrada da base nos eixos girados 180°: os esforços e as chapas de nó, com as forças delas (D-3759)."""
+    vira = lambda v: (0.0 - v[0], 0.0 - v[1], v[2])  # noqa: E731
+    nos = [replace(n, contorno=tuple(map(vira, n.contorno)), barras=tuple(sorted(
+        (replace(b, eixo=vira(b.eixo), direcao=vira(b.direcao), inicio=vira(b.inicio), vista=b.vista and replace(b.vista, origem=vira(b.vista.origem), u=vira(b.vista.u), v=vira(b.vista.v)))
+         for b in n.barras), key=_ordem))) for n in gd.ler(entrada).nos]
+    guardar(entrada, sorted(nos, key=lambda n: [_ordem(b) for b in n.barras]))
+    entrada["casos"] = {k: [v[0], 0.0 - v[1], 0.0 - v[2], v[3], 0.0 - v[4], 0.0 - v[5]] for k, v in entrada["casos"].items()}
 
 
 def iguais(umas, outras) -> bool:
@@ -340,7 +369,8 @@ def mudou(projeto, edificio, x: lgp.LigacaoDeProjeto, lugares: dict) -> str:
     """A chapa de nó que não estava na conta ou mudou depois dela; vazio quando o resultado ainda serve."""
     if x.no != lgp.BASE:
         return ""
-    dele = [lugares[tuple(q.pecas)] for q in x.lugares]
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    dele = [lp.na_ligacao(lugares, q) for q in x.lugares]
     if "nos" not in x.entrada and not any(_no_pe(edificio, q) for q in dele):
         return ""
     p = gd.ler(x.entrada)

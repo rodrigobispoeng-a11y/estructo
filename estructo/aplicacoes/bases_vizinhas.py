@@ -64,6 +64,8 @@ def _nome(edificio, ident: str) -> str:
 def do_detalhe(edificio, dele, lugares, ligacoes) -> tuple[tuple[lt.Vizinha, ...], ...]:
     """As de cada nó de `dele`, os lugares da ligação, sem repetir as arrumações iguais."""
     mesmas, saida = {x.pecas for x in dele}, []
+    nos_eixos_dela = {x.pecas: x for x in dele}                  # a girada, com o giro dela no detalhe (D-3759)
+    lugares = [nos_eixos_dela.get(y.pecas, y) for y in lugares]
     for x in dele:
         no = ao_lado(edificio, x, lugares, ligacoes, mesmas)
         if no and not any(_todas_em(no, q) and _todas_em(q, no) for q in saida):
@@ -103,7 +105,8 @@ def mudou(edificio, x: lgp.LigacaoDeProjeto, lugares: dict) -> str:
     """A base ao lado que não estava na conta ou mudou depois dela; vazio quando o resultado ainda serve. `lugares`: os de agora, pelas peças."""
     if x.no != lgp.BASE:
         return ""
-    dele = [lugares[tuple(q.pecas)] for q in x.lugares]
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    dele = [lp.na_ligacao(lugares, q) for q in x.lugares]
     agora = do_detalhe(edificio, dele, lugares.values(), edificio.ligacoes_projeto)
     if not agora:
         return ""

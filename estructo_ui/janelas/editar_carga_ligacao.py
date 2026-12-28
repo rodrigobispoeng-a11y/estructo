@@ -125,6 +125,8 @@ class EditorDeCargas(QObject):
         if c.tipo.currentData() == lt.TRELICA:
             barras = [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())]  # noqa: SLF001
             return barras[(barras.index(self.barra) + passo) % len(barras)], self.esforco
+        if c.tipo.currentData() == lt.EMENDA_L:              # só há a força no eixo
+            return self.barra, self.esforco
         return self.barra, cg.ESFORCOS[(cg.ESFORCOS.index(self.esforco) + passo) % len(cg.ESFORCOS)]
 
     # --- gestos -------------------------------------------------------------------------------------------------------

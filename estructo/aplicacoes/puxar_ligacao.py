@@ -30,11 +30,13 @@ _DO_PORTICO = ("sobra_cima", "sobra_baixo", "sobra_lado")
 PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLES: ("largura", "altura"), lm.CANTONEIRAS: ("altura",), lm.BASE: ("largura", "comprimento"),
             lm.TALAS: ("largura", "altura", "na_mesa", "colunas", "posicao"), lm.NO: ("largura", "altura", "quantidade", "cobre"),
             lm.ENRIJECEDORES: ("largura", "altura", "posicao"), lm.JOELHO: _DO_PORTICO, lm.CUMEEIRA: _DO_PORTICO,
+            lm.MESAS: ("largura_cima", "largura_baixo", "comprimento", "largura", "altura"), lm.EM_VOLTA: ("solda_primeira", "solda_segunda"),
             lm.REFORCO: ("alem_cima", "alem_baixo")}              # a largura vai de mesa a mesa do pilar
 NA_ALMA = (lm.SIMPLES, lm.CANTONEIRAS)                         # as linhas se contam na altura da chapa, livre na alma
 NA_ALTURA = {"sobra_cima", "sobra_baixo", "altura"}           # mudam a altura em que cabem as linhas de parafusos
 CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
-             lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",)}
+             lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",), lm.MESAS: ("na_mesa", "linhas"),
+             lm.CRUZAMENTO: ("na_primeira", "na_segunda"), lm.EM_VOLTA: ("quantidade",)}
 ROTULOS = {"linhas": "Linhas", "colunas": "Colunas", "na_mesa": "Na mesa", "na_largura": "Na largura", "no_comprimento": "No comprimento",
            "quantidade": "Por barra"}
 
@@ -113,7 +115,7 @@ def abrir(edificio, x: lm.LigacaoMetalica, parametros: dict, peca: str) -> Edica
 def completar(edificio, x: lm.LigacaoMetalica, ed: Edicao) -> Edicao:
     """As alças, as cotas e as contagens da peça de `ed`."""
     peca, feito = ed.peca, ed.feito
-    if peca in feito.chapas and peca.startswith("M") and x.tipo in lm.DE_PORTICO:
+    if peca in feito.chapas and peca.startswith("M") and x.tipo in (*lm.DE_PORTICO, lm.VIGA_SOLDADA):
         ed.peca = da_alma = peca.replace("MM", "MA", 1)      # a mesa da mísula se mede pela alma dela
         if da_alma in feito.chapas:
             _da_misula(edificio, x, ed)
@@ -233,6 +235,8 @@ def _alcas(edificio, x, ed: Edicao, quadro: _Quadro) -> list[Alca]:
         novo = _Quadro(face(outro), (quadro.o, *quadro.eixos), _inclinada(ed))
         if chave == "posicao":
             anda = (novo.centro - quadro.centro) * 1000 / prova
+            if ed.feito.corre:                               # na altura variável o meio da chapa sai do eixo, e a posição se mede nele
+                anda = float(anda @ ed.feito.corre[0][2]) * ed.feito.corre[0][2]
             if np.linalg.norm(anda) > 0.09:
                 saida.append(Alca(_t(quadro.centro), _t(anda / np.linalg.norm(anda)), chave, v0, 1 / float(np.linalg.norm(anda)), p.rotulo))
             continue
@@ -311,7 +315,7 @@ def _da_posicao(x, ed: Edicao, quadro: _Quadro) -> list[Medida]:
         return []
     trechos, inicio, eixo, comprimento = min(ed.feito.corre, key=lambda r: float(np.linalg.norm(np.cross(quadro.centro - r[1], r[2]))))
     q, s = trechos[0], atual(x.tipo, ed.parametros, ed.feito, "posicao")
-    borda = q.origem + float((inicio - q.origem) @ eixo) * eixo + min(c[1] for c in q.secao) * q.R[:, 2]
+    borda = q.origem + float((inicio - q.origem) @ eixo) * eixo + min(c[1] for c in (*q.secao, *q.secao1)) * q.R[:, 2]
     fora, outra, fim = _t(-q.R[:, 2]), _t(-q.R[:, 1]), 1000 * comprimento
 
     def cota(a, b, rotulo, chave, vaos=()):

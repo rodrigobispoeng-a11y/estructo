@@ -19,6 +19,7 @@ from estructo.geometria import chapa_dobrada as cd
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.guardados import Guardados
+from estructo.modelo import esticadores
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -58,7 +59,7 @@ def faces_dos_componentes(c) -> list[tuple[str, list[np.ndarray], float]]:
 
 def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
     p = pf.perfil(c.perfil)
-    secao, vazio = ([(u * 1000, v * 1000) for u, v in (bl.adensada(q) if c.bocas and q else q)] for q in (contorno_m, vazio_m))
+    secao, vazio = ([(u * 1000, v * 1000) for u, v in (bl.adensada(q, p.forma) if c.bocas and q else q)] for q in (contorno_m, vazio_m))
     if c.curva is not None:                                  # AS.4c
         return c.curva.faces(secao, vazio)
     inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]          # a ponta inclinada passa por ela, também no perfil solto do composto
@@ -72,7 +73,12 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
         novas, aneis = [], []
         for contorno, furos in _entre(secao, vazio, baixo, alto):
             k = len(novas)
-            retas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+            fundo, topo, *lados = vs.prisma(contorno, a, b).faces
+            if p.forma not in bl.DE_TUBO:                    # MET.25s: a ponta na curva não é plana
+                fundo, topo = (_em_faixas(f) if any(c.bocas) and c.bocas[q] and x == s else [f] for q, (f, x, s) in enumerate(((fundo, a, c.s0), (topo, b, c.s1))))
+            else:
+                fundo, topo = [fundo], [topo]
+            retas = [np.array([(z, x, y) for x, y, z in f]) for f in (*fundo, *topo, *lados)]
             if c.aberturas and not furos:                    # MET.42d
                 retas, dentro = _com_as_aberturas(c, retas)
                 aneis += [(k + i, anel) for i, anel in dentro]
@@ -119,6 +125,22 @@ def _com_as_aberturas(c, faces) -> tuple[list, list]:
             vazios += [(len(saida), no_plano(anel)) for anel in q.interiors]
             saida.append(no_plano(q.exterior))
     return saida, vazios
+
+
+def _em_faixas(face) -> list[np.ndarray]:
+    """A ponta do perfil aberto, ainda plana, dividida nas larguras em que o contorno tem pontos: na curva do tubo, cada faixa fica plana."""
+    from shapely.geometry import Polygon, box
+    face = np.asarray(face, float)
+    x, y, z = face[:, 0], face[:, 1], face[0][2]
+    inteira, us = Polygon(face[:, :2]), bl.larguras(face[:, :2].tolist())
+    direto, saida = float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) > 0, []
+    for a, b in zip(us, us[1:]):
+        g = inteira.intersection(box(a, y.min() - 1.0, b, y.max() + 1.0))
+        for q in getattr(g, "geoms", [g]):
+            if q.geom_type == "Polygon" and q.area > 1e-6:
+                p = np.array(q.exterior.coords)[:-1]
+                saida.append(np.column_stack([p if q.exterior.is_ccw == direto else p[::-1], np.full(len(p), z)]))
+    return saida
 
 
 def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
@@ -250,6 +272,7 @@ def _exata(c: ps.ChapaMetalica, pontos: list, furos: list, em_bisel: list, escar
     exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, biseis=os_biseis,
                            **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
                               {"prefixo": PREFIXO_DA_BARRA_CHATA, "barra": c.barra} if c.barra else
+                              {"prefixo": esticadores.prefixo(c.esticador), "cheio": c.cheio, "esticador": c.esticador} if c.esticador else
                                {"prefixo": PREFIXO_DA_MADEIRA, "cheio": c.cheio} if c.madeira else
                                {"prefixo": PREFIXO_DA_CHAPA, "xadrez": c.xadrez, "cheio": c.cheio}))
     if not resto:
@@ -393,6 +416,7 @@ class _Parte:
     rasgos: list = field(default_factory=list)       # [(A, B, normal da chapa, largura)] do tubo
     marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
     solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
+    na_curva: list = field(default_factory=list)     # MET.25s: os `Conjunto.recortes_na_curva`
     tubo: object = None                              # MET.34d: o `fabricacao.Conjunto` do tubo com ponta fora do esquadro
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
     recortes: tuple = ()                             # os do `fabricacao.Conjunto` de onde o perfil veio, nos eixos dele
@@ -431,6 +455,7 @@ def _do_conjunto(c) -> list[_Parte]:
                     vazios=[(k, a @ R.T + T) for k, a in vazios],
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
                     solta=c if c.funcao == CANTONEIRA else None, tubo=c if gt.do_conjunto(c) else None,
+                    na_curva=[(R @ np.array(q) + T, R @ np.array(d), *n) for q, d, *n in c.recortes_na_curva()],
                     curva=None if c.curva is None else (c.curva, T, R), recortes=c.recortes)]
     for q in c.partes:
         chapa = q.chapa
@@ -477,6 +502,7 @@ class Soldado:
     eixo_a_eixo: bool = False
     soldas: tuple[SoldaNoDetalhe, ...] = ()
     onde: str = ""                                   # AS.2: o da peça principal
+    rosca: str = ""                                  # MET.39b: a da ponta que entra no esticador; a esquerda e a direita não se trocam
 
     def __post_init__(self) -> None:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
@@ -515,7 +541,7 @@ class Soldado:
             rasgos = tuple(sorted((*sorted((r(a), r(b))), w) for a, b, _n, w in x.rasgos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos, *((rasgos,) if rasgos else ())))
         soldas = tuple(sorted((repr(s.peca) + getattr(s.peca, "a_mais", ""), s.perna, s.tipo, s.lados, s.eletrodo, *((s.trecho, s.passo) if s.passo else ())) for s in self.soldas))      # solda diferente, marca diferente
-        return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
+        return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas, *((self.rosca,) if self.rosca else ())), o, R
 
     def lugar(self) -> pd.LugarDaPeca:
         return pd.LugarDaPeca(tuple(self.origem.tolist()), tuple(self.R[:, 0].tolist()), tuple(self.R[:, 1].tolist()), self.elemento_id)
@@ -540,6 +566,7 @@ class Soldado:
             curva, T, R = self.partes[0].curva
             g.curva = curva.noutros_eixos(T, R, self.origem, self.R)
         for q, x in zip(partes, self.partes):
+            g.na_curva += [(tuple(((p - self.origem) @ self.R).tolist()), tuple((d @ self.R).tolist()), *n) for p, d, *n in x.na_curva]
             if x.curva is not None:
                 curva, T, R = x.curva
                 g.curvas[id(q)] = (curva, R.T @ self.R, R.T @ (self.origem - T))
@@ -705,8 +732,15 @@ class Montagem:
             o, R = _quadro(x)
             self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
                                          tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas,
-                                         getattr(x, "onde", "") or i))
+                                         getattr(x, "onde", "") or i, self._rosca(i, corpos[0])))
         return usadas
+
+    def _rosca(self, ident: str, parte: _Parte) -> str:
+        esticada = self.m.tipicos.esticadas.get(ident) if self.m.tipicos is not None else None
+        if esticada is None:
+            return ""
+        pontos = np.vstack(parte.faces)
+        return esticadores.rosca((pontos.min(0) + pontos.max(0)) / 2, *esticada[:2])
 
     def _soldas_de(self, ids) -> list:
         """As de fábrica em que uma destas peças é a principal, na ordem do modelo."""

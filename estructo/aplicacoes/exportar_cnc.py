@@ -122,7 +122,7 @@ def _do_conjunto(m: fb.Marca, numero: int = 0) -> NoConjunto:
     else:
         cantos = [[np.asarray(f, float) for p in x.geometria.peca.partes for f in p.faces]]
     medidas = np.ptp(np.concatenate([f for fs in cantos for f in fs]), axis=0)
-    texto = x.funcao if x.elemento == fb.BARRA else "Escada" if x.elemento == pd.AVULSA and len(x.geometria.perfis) > 1 else x.elemento
+    texto = fb.nome_na_lista(x)
     return NoConjunto(m.marca, m.quantidade, texto=texto, medidas=tuple(round(float(v), 1) for v in medidas), numero=numero)
 
 

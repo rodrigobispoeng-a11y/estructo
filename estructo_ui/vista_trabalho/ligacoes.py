@@ -30,20 +30,23 @@ from estructo_ui.vista_trabalho.biblioteca import FaixaBiblioteca, UsoDaBibliote
 from estructo_ui.vista_trabalho.fita import acao_da_fita
 
 # na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
-CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.CANTONEIRAS: "Cantoneiras", lgm.VIGA_SOLDADA: "Soldada", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio", lgm.JOELHO: "Joelho", lgm.TALAS: "Talas",
-          lgm.EMENDA_TOPO: "Emenda de topo", lgm.REFORCO: "Reforço da alma"}
+CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.CANTONEIRAS: "Cantoneiras", lgm.VIGA_SOLDADA: "Soldada", lgm.MESAS: "Chapas nas mesas", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio",
+          lgm.JOELHO: "Joelho", lgm.TALAS: "Talas", lgm.EMENDA_TOPO: "Emenda de topo", lgm.EM_VOLTA: "Em volta do pilar", lgm.REFORCO: "Reforço da alma"}
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.ASSENTO: "ligacao_assento", lgm.SOBRE: "ligacao_sobre",
-            lgm.CANTONEIRAS: "ligacao_cantoneiras",
+            lgm.CANTONEIRAS: "ligacao_cantoneiras", lgm.MESAS: "ligacao_mesas", lgm.CRUZAMENTO: "ligacao_cruzamento", lgm.EM_VOLTA: "ligacao_em_volta",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
             lgm.SUPORTE: "ligacao_suporte_terca", lgm.SUPORTE_DA_LONGARINA: "ligacao_suporte_longarina",
             lgm.ENCONTRO: "recorte_encontro", lgm.NA_PONTA: "recorte_ponta", lgm.ABERTURA: "abertura_alma", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
-        lgm.CANTONEIRAS: _JUNTAS,
+        lgm.CANTONEIRAS: _JUNTAS, lgm.MESAS: _JUNTAS,
+        lgm.CRUZAMENTO: "Escolha as duas barras que se cruzam. A primeira passa inteira, e a outra é interrompida na chapa.",
+        lgm.EM_VOLTA: "Escolha o pilar, as duas vigas em esquadro que chegam nele e a barra horizontal entre elas.",
         lgm.ASSENTO: "Escolha a viga e o pilar. A viga pode chegar de nível ou, no console e na chapa grossa, inclinada.",
-        lgm.SOBRE: "Escolha a viga e o que está embaixo dela: o pilar, que passa a acabar numa tampa, ou outra viga. Duas vigas que se encontram no apoio entram juntas.",
+        lgm.SOBRE: "Escolha a viga e o que está embaixo dela: o pilar, que passa a acabar numa tampa, ou outra viga. Duas vigas que se encontram no apoio entram juntas. "
+                   "Na terça de perfil I, basta escolher as terças: a macro acha as vigas.",
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
@@ -52,7 +55,7 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez.",
         lgm.NA_PONTA: "Clique no perfil, perto da ponta. Encurta, inclina o corte e tira o dente das mesas, sem depender de outra peça.",
         lgm.ABERTURA: "Clique na viga ou na barra, no ponto da abertura. Redonda ou retangular, uma ou várias num espaçamento; o clique numa que já existe a abre para mudar.",
-        lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher.",
+        lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher. A terça de perfil I vai em «Sobre o apoio».",
         lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher.",
         lgm.MONTADA: "Repete uma ligação guardada na biblioteca com «Guardar ligação». Escolha os perfis: o detalhe cabe onde eles se encontram do mesmo jeito."}
 SEM_CHANFRO = {"chanfro_x": None, "chanfro_y": None, "canto": 0.0}
@@ -107,12 +110,15 @@ class DesenhoDaChapa(QWidget):
 
     def _desenhar(self, p) -> None:
         v, fm = self.vista, self.fontMetrics()
-        xs, ys = zip(*v.contorno)
-        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        def caixa_de(pontos) -> tuple:
+            xs, ys = zip(*pontos)
+            return min(xs), max(xs), min(ys), max(ys)
+        x0, x1, y0, y1 = caixa_de(v.contorno)
+        X0, X1, Y0, Y1 = caixa_de([q for c in (v.contorno, *v.perfis) for q in c]) if v.inteira else (x0, x1, y0, y1)
         embaixo, margem = fm.height() + 14, fm.horizontalAdvance("0000") + 14
         area = QRectF(8, fm.height() + 8, self.width() - margem - 12, self.height() - embaixo - fm.height() - 12)
-        k = min(area.width() / max(x1 - x0, 1.0), area.height() / max(y1 - y0, 1.0), 2.0)
-        cx, cy, mx, my = area.center().x(), area.center().y(), (x0 + x1) / 2, (y0 + y1) / 2
+        k = min(area.width() / max(X1 - X0, 1.0), area.height() / max(Y1 - Y0, 1.0), 2.0)
+        cx, cy, mx, my = area.center().x(), area.center().y(), (X0 + X1) / 2, (Y0 + Y1) / 2
 
         def t(x, y) -> QPointF:
             return QPointF(cx + (x - mx) * k, cy - (y - my) * k)
@@ -134,7 +140,7 @@ class DesenhoDaChapa(QWidget):
             p.drawEllipse(t(x, y), max(d * k / 2, 1.5), max(d * k / 2, 1.5))
         p.restore()
         # as duas medidas da chapa, com o fundo limpo
-        a, b, folga = t(x0, y0), t(x1, y1), 2
+        a, b, folga = t(x0, Y0), t(x1, y1), 2
         ao_lado = [y for x, y in v.contorno if x > x1 - 0.5] if v.altura else (y0, y1)
         no_meio = t(x1, (min(ao_lado) + max(ao_lado)) / 2).y()
         for texto, x, y in ((formatar_numero(x1 - x0, 0), (a.x() + b.x()) / 2, a.y() + 5 + fm.height() / 2),
@@ -714,6 +720,7 @@ class ModoLigacoes(UsoDaBiblioteca):
 
     def _reler_ligacao(self) -> None:
         """Desfeita, refeita ou mudada noutra tela."""
+        self._esquecer_caixas()
         if self.copia is not None and self._modelo_da_copia() is None:
             self.usar(qd.SELECIONAR)
             self.avisar("A ligação que estava sendo copiada não existe mais.")

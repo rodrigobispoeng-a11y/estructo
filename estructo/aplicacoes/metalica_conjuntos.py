@@ -21,6 +21,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_apoios as ma
 from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_esticador as met
 from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
@@ -667,6 +668,21 @@ def _das_aberturas(v: Vista) -> None:
         mv.chamada_livre(v.f, v.oc, [(f"{len(qs)} × " if len(qs) > 1 else "") + titulo, *resto], v.p(*max(q, key=lambda p: p[0] - p[1])), preferir=(1.0, -1.0))
 
 
+def _na_curva(peca) -> list[tuple]:
+    return peca.geometria.na_curva if isinstance(peca, px.Exata) else peca.recortes_na_curva()
+
+
+def _da_boca(v: Vista, peca) -> None:
+    """MET.25s: na mesa da viga recortada na curva do tubo redondo, o raio e o fundo do recorte, uma vez os iguais."""
+    ditos = set()
+    for q, fora, raio, fundo in _na_curva(peca):
+        texto = f"R{_mm(raio)}, {_mm(round(fundo))} DE FUNDO"
+        if texto not in ditos and abs(fora[0]) > 0.99:
+            ditos.add(texto)
+            mv.chamada_livre(v.f, v.oc, ["RECORTE NA CURVA DO TUBO", texto], v.p(float(q[0]), float(np.array(q) @ v.outro)),
+                             preferir=(0.0, fora[0]) if v.em_pe else (fora[0], 0.0))
+
+
 def _dos_perfis(v: Vista) -> None:
     """Na viga em ângulo vista de cima, o comprimento de cada perfil ao longo dele."""
     for c in v.d.perfis:
@@ -715,7 +731,7 @@ def _da_curva(v: Vista, peca) -> None:
     mv.chamada_livre(f, v.oc, [f"R {_mm(c.raio)} NO EIXO"], pts[k], distancias=(5.0, 8.0, 12.0, 16.0, 20.0, 25.0), preferir=(-1.0, 1.0))
 
 
-def _nota_da_curva(peca) -> str:
+def nota_da_curva(peca) -> str:
     """O que a calandra precisa: os raios, a flecha e o comprimento da barra reta."""
     c = peca.curva
     w = c.no_raio([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(peca.perfil))])
@@ -1174,7 +1190,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.simples and d.curva is not None:
         olhares = [x for x in olhares[:2] if _ve_a_curva(d, x[0])][:1] or olhares[1:2]
     elif d.simples or d.escada:
-        olhares = [x for x in olhares[:2] if d.escada or x[1] == "alma"
+        olhares = [x for x in olhares[:2] if d.escada or x[1] == "alma" or _na_curva(peca)
                    or any(abs(float(q[1] @ x[0])) < 0.1 and d.corpos[q[3]].tipo == pd.PERFIL for q in d.furos)]          # AS.7d: os furos das mesas
     onde, vistas, faixas = 0.0, [], []
     folga = None if d.vertical or d.simples or d.escada or simples else ma.folgas_da_marca(o.f, marca)
@@ -1235,6 +1251,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         if qual == "alma":
             _dos_recortes(v, peca)
             _das_aberturas(v)
+        elif v is vistas[0][0]:
+            _da_boca(v, peca)
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []
@@ -1288,9 +1306,13 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.simples:
         notas.append("Uma ponta cortada pela ligação; a outra no eixo, a definir com a ligação dela." if d.uma_ponta else
                      "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
+    if rosca := met.nota_da_rosca(o, marca):
+        notas.append(rosca)
+    if corte := met.nota_do_cabo(peca.perfil, peca.comprimento):
+        notas.append(corte)
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
     if d.curva is not None:
-        notas.append(_nota_da_curva(peca))
+        notas.append(nota_da_curva(peca))
     if simples:
         notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca, com_simbolo)):
@@ -1469,6 +1491,8 @@ def nome_da_chapa(marca: str) -> str:
 
 def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
     """A chapa na maior escala em que ela cabe em `CHAPA_MM` e num dos espaços `livre` (mm)."""
+    if c.esticador:                                          # MET.39b: compra-se pronto
+        return met.esticador(o, c, marca, ordem, nome_da_chapa(marca), cabecalho)
     if escolhida := o.escala(nome_da_chapa(marca), 0):
         return _chapa_na_escala(o, c, marca, ordem, cabecalho, escolhida)
     esc = next(e for e in ESCALAS if max(c.largura, c.altura) / e <= CHAPA_MM or e == ESCALAS[-1])

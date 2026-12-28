@@ -162,7 +162,7 @@ def test_uma_agua_no_portico():
 # --- o que não se calcula -------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("z, texto", [
     (lambda y: H + abs(y - B / 2) * 0.2, "calha"),
-    (lambda y: H + 2.0 * math.sin(math.pi * y / B), "arco"),
+    (lambda y: H + 3.0 * math.sin(math.pi * y / B), "arco acima de 1/5"),
     (lambda y: H + 6 * min(y, B - y), "acima dos 60°")])
 def test_telhado_fora_das_tabelas_sai_sem_vento_e_com_aviso(z, texto):
     p, e = galpao(cotas_z=z)

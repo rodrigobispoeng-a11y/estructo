@@ -147,10 +147,12 @@ def _reto(obra, v: dict, f) -> None:
         if e.mesas:
             p = gl._com_altura(e.q.nome, 2000 * _meia(e, e.o))                    # noqa: SLF001
         folga = v["folga"] + _da_curva(obra, outra, e, _secao_em(e, e.o), fora)
-        if v["boca"] and peca in obra.arcos and w.forma == "TC" and p.forma in ("TC", "TR"):
-            f.avisar("A ponta do tubo curvo sai plana: a boca de lobo é só do tubo reto (D-3466).")
-        elif v["boca"] and v["angulo"] != lm.NO_ESQUADRO and w.forma == "TC" and p.forma in ("TC", "TR"):
-            _boca(obra, peca, outra, e, p, w, folga, f)
+        na_curva = v["boca"] and w.forma == "TC" and p.forma in bl.QUE_CHEGAM
+        if na_curva and peca in obra.arcos:
+            f.avisar("A ponta do perfil curvo sai plana: a boca de lobo é só do perfil reto (D-3466).")
+        elif na_curva and e.mesas:
+            f.avisar(f"A ponta de {obra.nome(peca)} sai plana, sem o recorte na curva do tubo: a altura dela varia.")
+        elif na_curva and v["angulo"] != lm.NO_ESQUADRO and _boca(obra, peca, outra, e, p, w, folga, f):
             continue
         aba = gl._extensao(e.w, e, e.X)[1]  # noqa: SLF001
         aba = aba if aba > 1.0 else 0.0
@@ -246,23 +248,18 @@ def _fim(e, ate: float, tan: float, tira: float, para: float) -> float:
     return fim
 
 
-def _boca(obra, peca: str, outra: str, e, p, w, folga: float, f) -> None:
-    """MET.34b: o tubo até o tubo redondo, com a ponta na curva dele. O corte reto da ligação fica na geratriz mais comprida."""
-    fora, Y, Z = -_eixo(e), e.q.R[:, 1], e.q.R[:, 2]
-    secao = bl.adensada(pf.contorno(p))
-    boca = (e.w.origem, e.w.R[:, 0], (w.b / 2 + folga) / 1000)
+def _boca(obra, peca: str, outra: str, e, p, w, folga: float, f) -> bool:
+    """MET.34b: o perfil até o tubo redondo, com a ponta na curva dele. O corte reto da ligação fica na geratriz mais comprida."""
     try:
-        andam = bl.recuos(p, secao, e.o, Y, Z, fora, boca)
+        gl.na_curva(e, p, w, folga, peca, f)
     except bl.ForaDoTubo as erro:
+        if p.forma not in bl.DE_TUBO:                        # a mesa mais larga que o tubo: o perfil aberto segue com a ponta plana
+            f.avisar(f"A ponta de {obra.nome(peca)} sai plana, sem o recorte na curva do tubo: {erro}.")
+            return False
         raise LigacaoInvalida(f"{obra.nome(peca)} não cabe inteiro em {obra.nome(outra)}: {erro}. Desligue «Boca de lobo no tubo» para a ponta plana") from None
-    ponto = e.o + float(andam.max()) * fora
     _alcanca(obra, peca, e.o)                                # daí à curva, a viga cresce com a ligação
     f.auto.update(recorte_cima=0.0, recorte_baixo=0.0, recorte_comprimento=0.0)
-    f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora)
-    eixo = boca[1]
-    f.bocas.append((peca, gl._t(ponto), gl._t(boca[0] + float((ponto - boca[0]) @ eixo) * eixo), gl._t(eixo), round(boca[2], 9)))  # noqa: SLF001
-    curva = [gl._t(e.o + a * Y + b * Z + s * fora) for (a, b), s in zip(secao, andam)]  # noqa: SLF001
-    f.linhas += list(zip(curva, [*curva[1:], curva[0]]))
+    return True
 
 
 def _eixo(e) -> np.ndarray:

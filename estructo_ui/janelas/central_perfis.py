@@ -1,4 +1,4 @@
-"""BP.1: central de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026): a biblioteca padrão por categorias, os perfis e os aços do
+"""BP.1: central de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026): a biblioteca padrão por categorias, os perfis e os materiais do
 escritório e as propriedades com que o cálculo trabalha. As regras são de `estructo.aco.biblioteca`; aqui só a tela.
 
 Cada mudança grava na hora no arquivo da biblioteca, lido de novo antes: outra máquina pode ter gravado nele.
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from estructo.aco import biblioteca as bb
 from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import formatar_numero
+from estructo_ui.janelas.central_fechamentos import PainelFechamentos
 from estructo_ui.janelas.central_materiais import PainelMateriais
 from estructo_ui.janelas.croqui_perfil_metalico import CroquiPerfil
 from estructo_ui.tema import CORES
@@ -103,7 +104,7 @@ class ModeloPerfis(QAbstractTableModel):
         return None
 
     def flags(self, i):
-        marca = i.column() == _USO and pode_tirar_de_uso(self.perfis[i.row()])
+        marca = i.column() == _USO and bb.pode_tirar_de_uso(self.perfis[i.row()])
         return super().flags(i) | (Qt.ItemFlag.ItemIsUserCheckable if marca else Qt.ItemFlag.NoItemFlags)
 
     def setData(self, i, valor, papel=Qt.ItemDataRole.EditRole):  # noqa: N802
@@ -126,10 +127,6 @@ class ModeloPerfis(QAbstractTableModel):
     def repintar(self) -> None:
         if self.perfis:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.perfis) - 1, len(self.colunas) - 1))
-
-
-def pode_tirar_de_uso(p: pf.Perfil) -> bool:
-    return not p.categoria and p.nome == pf.nome_do_componente(p)
 
 
 class TabelaPropriedades(QTableWidget):
@@ -322,10 +319,12 @@ class CentralDePerfis(QDialog):
         self.abas.addTab(self._aba_perfis(), "Perfis")
         self.materiais = PainelMateriais(self, abrir_materiais)
         self.abas.addTab(self.materiais, "Materiais")
+        self.fechamentos = PainelFechamentos(self)
+        self.abas.addTab(self.fechamentos, "Telhas e painéis")
         coluna.addWidget(self.abas, 1)
         rodape = QHBoxLayout()
         self.importar = QPushButton("Importar…")
-        self.importar.setToolTip("Traz os perfis e os aços de um arquivo de biblioteca; os de nome já existente ficam como estão")
+        self.importar.setToolTip("Traz os perfis, os materiais, as telhas e os painéis de um arquivo de biblioteca; os de nome já existente ficam como estão")
         self.importar.clicked.connect(lambda: self.importar_arquivo())
         self.exportar = QPushButton("Exportar…")
         self.exportar.setToolTip("Grava uma cópia da biblioteca do escritório para levar a outra máquina")
@@ -448,14 +447,10 @@ class CentralDePerfis(QDialog):
     def mudar(self, fazer) -> bool:
         """`fazer(biblioteca)` sobre a versão atual do arquivo, que é gravada e passa a valer."""
         try:
-            b = bb.abrir(self.caminho)
-            fazer(b)
-            bb.gravar(b, self.caminho)
+            bb.mudar(self.caminho, fazer)
         except (ValueError, OSError) as erro:
             QMessageBox.warning(self, "Perfis e materiais", f"Não foi possível gravar a biblioteca do escritório:\n{erro}")
             return False
-        bb.fixar()
-        bb.usar(b)
         self.mudou = True
         self.aviso.setText("")
         return True
@@ -499,6 +494,7 @@ class CentralDePerfis(QDialog):
         if perfil:
             self.selecionar(perfil)
         self.materiais.recarregar()
+        self.fechamentos.recarregar()
 
     def onde(self) -> tuple[str, str]:
         item = self.arvore.currentItem()
@@ -552,8 +548,8 @@ class CentralDePerfis(QDialog):
         self.origem.setText("" if p is None else f"{p.familia}, tabela publicada" if not p.categoria and p.nome == pf.nome_do_componente(p)
                             else p.familia if not p.categoria else f"{PROJETO}, {p.familia}" if p.nome in so_projeto
                             else f"{ESCRITORIO}, {p.categoria}")
-        fabrica = [x for x in sel if pode_tirar_de_uso(x)]
-        self.copiar.setEnabled(len(sel) == 1 and (bool(p.categoria) or bool(fabrica)))
+        fabrica = [x for x in sel if bb.pode_tirar_de_uso(x)]
+        self.copiar.setEnabled(len(sel) == 1 and p.familia != pf.CABO and (bool(p.categoria) or bool(fabrica)))
         self.editar.setEnabled(len(sel) == 1 and p.nome in no_escritorio)
         self.apagar.setEnabled(bool(sel) and all(x.nome in no_escritorio for x in sel))
         self.trazer.setVisible(bool(so_projeto))
@@ -566,7 +562,7 @@ class CentralDePerfis(QDialog):
     # --- uso ------------------------------------------------------------------------------------------------------
     def marcar_uso(self, nomes: list[str], em_uso: bool) -> bool:
         def fazer(b: bb.Biblioteca) -> None:
-            b.fora_de_uso = sorted(set(b.fora_de_uso) - set(nomes) if em_uso else {*b.fora_de_uso, *nomes})
+            b.fora_de_uso = bb.com_uso(b.fora_de_uso, nomes, em_uso)
         feito = self.mudar(fazer)
         if feito:
             self.modelo.repintar()
@@ -576,7 +572,7 @@ class CentralDePerfis(QDialog):
         return feito
 
     def alternar_uso(self) -> None:
-        sel = [p for p in self.selecionados() if pode_tirar_de_uso(p)]
+        sel = [p for p in self.selecionados() if bb.pode_tirar_de_uso(p)]
         self.marcar_uso([p.nome for p in sel], all(map(pf.fora_de_uso, sel)))
 
     # --- categorias -----------------------------------------------------------------------------------------------

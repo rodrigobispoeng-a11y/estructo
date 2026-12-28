@@ -247,7 +247,7 @@ class _Conta:
         return lm.proximo_nome(self.antes, tipo, [x.nome for x in self.ligacoes.values()])
 
     def trocar(self, x, de: str, para: str | None) -> None:
-        x.pecas = list(dict.fromkeys(para if i == de else i for i in x.pecas))
+        x.pecas, x.viradas = (list(dict.fromkeys(para if i == de else i for i in ids)) for ids in (x.pecas, x.viradas))
         for campo in lm.CAMPOS_DO_PERFIL:
             setattr(x, campo, [(para if i == de else i, *resto) for i, *resto in getattr(x, campo)])
         self.a_refazer.add(x.id)

@@ -503,3 +503,19 @@ def test_o_grupo_so_das_pecas_dele_acompanha_a_divisao(g, viga):
     assert next(q for q in g.e.parafusos_metalicos if q.nome == "PF2").oblongos == [(nova.id, 30.0, False)]
     _executar(g, ee.unir(g.e, [v.id, nova.id]))
     assert pecas() == {"PF1": [v.id, p1.id], "PF2": [v.id, p1.id], "PF3": [v.id], "PF4": []}
+
+
+def test_a_viga_u_espelhada_e_dividida_se_refaz_do_mesmo_lado(g):
+    """D-4241: o U que o espelho pôs de cabeça para baixo continua marcado no pedaço que fica com a ligação, e os furos fora do meio não trocam de altura."""
+    v = _barra(g, "V0", (4.0, 5.0, 3.9), (4.0, 0.0, 3.9), "U 200 × 75 × 4,75")
+    x, = fazer(g, lgm.SIMPLES, v, g.v1)
+    tudo = [*(b.id for b in g.e.barras_metalicas), *(q.id for q in g.e.pilares), *(q.id for q in g.mez.vigas), x.id]
+    g.h.executar(cm.espelhar(g.e, tudo, (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    y, = g.e.ligacoes_metalicas
+    assert y.viradas == [v.id] and not y.problema
+    lugares, recortes, havia = _lugares(g), [r[3:5] for r in y.recortes], {b.id for b in g.e.barras_metalicas}
+    _executar(g, ee.dividir(g.e, [v.id], partes=2))
+    nova, = _novas(g, havia)
+    y, = g.e.ligacoes_metalicas
+    assert y.pecas[0] == nova.id and y.viradas == [nova.id] and not y.problema
+    assert _lugares(g) == lugares and recortes and [r[3:5] for r in y.recortes] == recortes

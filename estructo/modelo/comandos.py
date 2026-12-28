@@ -293,8 +293,14 @@ def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
 
 def _copiar_campos(destino: Any, origem: Any) -> None:
     copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
-    for f in fields(origem):
-        setattr(destino, f.name, copia(f.name, getattr(origem, f.name)))
+    for nome in _nomes_dos_campos(type(origem)):
+        setattr(destino, nome, copia(nome, getattr(origem, nome)))
+
+
+@functools.cache
+def _nomes_dos_campos(classe: type) -> tuple[str, ...]:
+    """MT.2i: os nomes de `fields`, que monta a lista a cada pedido."""
+    return tuple(f.name for f in fields(classe))
 
 
 def aplicar(edificio, dif: Diferenca) -> None:
@@ -464,7 +470,7 @@ FORA_DA_COPIA = {
     "CargaDePlano": {"pontos", "reparticao"},
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "vazios"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "vazios", "viradas"},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -1399,6 +1405,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             lgp.trocar_ids(novo, mapa)
         elif isinstance(novo, ConjuntoMetalico):                     # MET.20d
             cjm.trocar_ids(novo, mapa)
+            cjm.marcar_copia(edificio, obj, novo, mapa)
         elif isinstance(novo, c3.CargaDePlano):                      # MET.35c
             c3.trocar_ids(novo, mapa)
         elif isinstance(novo, el.Abertura):
@@ -2057,7 +2064,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, c3.CargaDePlano):              # MET.35
         c3.transformar_em_planta(obj, ponto)
     elif isinstance(obj, ConjuntoMetalico):             # MET.20d
-        cjm.transformar_em_planta(obj, ponto)
+        cjm.transformar_em_planta(obj, ponto, espelho=True)
     elif isinstance(obj, lgm.LigacaoMetalica):          # MET.28
         lgm.transformar_em_planta(obj, ponto)
     elif isinstance(obj, ps.NOVOS):                     # MET.25
@@ -2232,6 +2239,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
         lgm.virar_recortes([e.objeto for e in dif.criados])                      # MET.34
+        cjm.virar_guarda_corpos([e.objeto for e in dif.criados])
         vigas = {e.id: e.objeto for e in dif.criados if e.tipo == "Viga"}
         for e in dif.criados:
             if e.tipo == "FuroViga" and e.objeto.viga_id in vigas:         # como `_furos_espelhados`
@@ -2258,7 +2266,8 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
             _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     lgm.virar_recortes([e.depois for e in alterados])                            # MET.34
-    alterados = _furos_espelhados(edificio, alterados)
+    cjm.virar_guarda_corpos([e.depois for e in alterados])
+    alterados = _guarda_corpos_da_central(edificio, _furos_espelhados(edificio, alterados))
     donos = {e.id: e for e in alterados}
     for pav_id, c in cs.hospedados(edificio, donos):     # P.12e1c: o consolo segue o lado do pilar ou da viga
         depois = copy.deepcopy(c)
@@ -2268,6 +2277,18 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     alterados += [e for e in das_cubetas if e.id not in {x.id for x in alterados}]
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), refletir)
+
+
+def _guarda_corpos_da_central(edificio, alterados: list) -> list:
+    """AS.11i: o lado do guarda-corpo segue a escada de longarina central. Fora da seleção, as peças dele ficam onde estão, e o lado já é o da escada espelhada."""
+    centrais, ja = cjm.das_centrais([e.depois for e in alterados]), {e.id for e in alterados}
+    for c in edificio.conjuntos_metalicos if centrais else ():
+        if c.tipo == cjm.GUARDA_CORPO and c.id not in ja and centrais.intersection(c.base):
+            tipo, pav_id, _, obj = localizar(edificio, c.id)
+            depois = copy.deepcopy(obj)
+            cjm.trocar_lado_na_central(depois)
+            alterados.append(Entrada(c.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return alterados
 
 
 def _furos_espelhados(edificio, alterados: list) -> list:
@@ -2600,9 +2621,13 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
         _transladar(e.depois, dx, dy)
         _transformar_excecoes(e.antes, e.depois, centro, angulo, dx, dy)
     novos = {e.id: e.depois for e in entradas}
+
+    def levar(obj) -> None:
+        _girar_objeto(obj, centro, angulo)
+        _transladar(obj, dx, dy)
     for e in entradas:
         if isinstance(e.depois, pcd.DetalhamentoMetalico):
-            pcd.reassinar(edificio, e.antes, e.depois, novos)
+            pcd.reassinar(edificio, e.antes, e.depois, novos, levar)
     return Diferenca(f"Transformar o edifício ({len(entradas)} elemento(s))", edificio.id, alterados=tuple(entradas))
 
 
@@ -2994,10 +3019,10 @@ def _estado_de_agora(edificio, entrada: "Entrada"):
     if type(obj) is not type(depois):
         return _estado(edificio, entrada.id)
     copia, estado = el.copia_do_campo, {}
-    for f in fields(obj):
-        if f.name != "revisao":
-            valor, guardado = getattr(obj, f.name), getattr(depois, f.name)
-            estado[f.name] = guardado if valor is not guardado and valor == guardado else copia(f.name, valor)
+    for nome in _nomes_dos_campos(type(obj)):
+        if nome != "revisao":
+            valor, guardado = getattr(obj, nome), getattr(depois, nome)
+            estado[nome] = guardado if valor is not guardado and valor == guardado else copia(nome, valor)
     return estado
 
 
@@ -3010,7 +3035,7 @@ def _estado_sem_copia(edificio, ident: str):
         obj = localizar(edificio, ident)[3]
     except ComandoRecusado:
         return None
-    return {f.name: getattr(obj, f.name) for f in fields(obj) if f.name != "revisao"}
+    return {nome: getattr(obj, nome) for nome in _nomes_dos_campos(type(obj)) if nome != "revisao"}
 
 
 def _ids_da(dif: Diferenca) -> list[str]:

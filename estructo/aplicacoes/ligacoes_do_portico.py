@@ -635,7 +635,11 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
             j, w = apoios[k]
             if j == i or _dupla(w.nome) and not s0[k] + SEGUE < s[k] < s1[k] - SEGUE:
                 continue
-            X = dentro - (dentro @ a[k]) * a[k]
+            eixo = a[k]
+            if getattr(todas[j][1], "flecha", 0.0):          # AS.4q: o perfil curvo entra pela tangente em frente ao nó
+                w = gl.em_frente(todas[j][1], w, p)
+                eixo = w.R[:, 0]
+            X = dentro - (dentro @ eixo) * eixo
             if np.linalg.norm(X) < math.cos(math.radians(85)):
                 continue                             # segue ao longo dele: é emenda ou peça dobrada
             X = X / np.linalg.norm(X)
@@ -701,6 +705,8 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos
         for k, i in enumerate(quem):
             motivo = motivo.replace(f"«{k}»", f"«{todas[i][1].nome}»")
         z = [1000 * float((p - no) @ Z) for q in lidas[j] if abs(float(q.R[:, 0] @ Z)) > 0.9999 for p, _n in gl._pontas(q)]  # noqa: SLF001
+        if getattr(todas[j][1], "flecha", 0.0):              # as pontas do arco, medidas nele
+            z = [1000 * s * (1 if Z @ w.R[:, 0] > 0 else -1) for s in (w.s0, w.s1)]
         if not motivo and (pe[0] < min(z) - 1.0 or pe[1] > max(z) + 1.0):
             motivo = f"a chapa de nó passaria da ponta de {todas[j][1].nome}"
     perfis = " e ".join(dict.fromkeys(b.perfil for b in vistas)), w.nome
@@ -732,7 +738,8 @@ def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
         u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
         encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma not in ("L", "TR") else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
         tubo, como = forma in lt.TUBOS, {"U": "a alma encostar", "L": "a aba encostar", "TR": "duas faces do tubo ficarem paralelas"}
-        erro = f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
+        erro = f"{q.nome}: o cabo de aço se prende pelos terminais dele na chapa de nó do modelo, sem calculadora" if pf.do_cabo(q.nome) else \
+            f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
             "" if abs(encosta @ Y) > math.cos(TORTA) or forma == "TC" else \
             f"{q.nome}: gire o perfil para {como.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem'} {'à' if tubo else 'na'} chapa de nó"
         # a quina da cantoneira está em −v; as da dupla, em +v

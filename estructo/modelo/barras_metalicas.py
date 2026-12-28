@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import arcos, flambagem
 from estructo.modelo.elementos import _novo_id
@@ -40,7 +40,7 @@ POSICAO = {"pos_plano": MEIO, "pos_altura": MEIO, "desloc_lateral": 0.0, "desloc
 DESLOCAMENTO_MAXIMO = 5.0        # m
 CURVA = {"flecha": 0.0, "curva_para": ACIMA}                  # AS.4c: para onde o meio da barra sai da corda, no quadro da posição
 LADOS_DA_CURVA = (ACIMA, ABAIXO, DIREITA, ESQUERDA)
-CURVAM = (FUNCOES[0], "Viga de cobertura")                    # as funções que aceitam perfil curvo (D-3507)
+CURVAM = (FUNCOES[0], "Viga de cobertura", "Banzo", "Banzo inferior")            # as funções que aceitam perfil curvo (D-3507, D-3736)
 FLECHA_MINIMA = 0.001            # m
 TRECHO_CURVO = math.radians(5.0)          # ângulo de cada trecho reto do arco no pórtico e nos desenhos
 _MESMO_PONTO = 0.02
@@ -87,22 +87,24 @@ class BarraMetalica:
 
 
 def do_tirante(perfil: str) -> dict:
-    """O que o perfil escolhido impõe à barra: a barra redonda é rotulada nas pontas e só trabalha à tração. Vazio nos outros."""
+    """O que o perfil escolhido impõe à barra: a redonda e o cabo de aço são rotulados nas pontas e só trabalham à tração. Vazio nos outros."""
     from estructo.modelo.perfis_metalicos import flexivel
     return {"so_tracao": True, "articulada_inicio": True, "articulada_fim": True} if flexivel(perfil) else {}
 
 
 def erro_do_tirante(b: BarraMetalica) -> str:
-    """Por que a barra redonda não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    """Por que o tirante flexível não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    from estructo.modelo.perfis_metalicos import do_cabo, o_flexivel, so_esticado
     exige = do_tirante(b.perfil)
     if not exige:
         return ""
+    quem = o_flexivel(b.perfil)
     if b.funcao not in FLEXIVEIS:
-        return f"a barra redonda só trabalha esticada: a função dela é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
+        return f"{so_esticado(b.perfil)}: a função {'dele' if do_cabo(b.perfil) else 'dela'} é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
     if any(getattr(b, c) != v for c, v in exige.items()):
-        return "a barra redonda só trabalha à tração, rotulada nas duas pontas."
+        return f"{quem} só trabalha à tração, {'rotulado' if do_cabo(b.perfil) else 'rotulada'} nas duas pontas."
     if b.carga_permanente or b.carga_variavel or b.cargas_3d:
-        return "a barra redonda não recebe carga no vão: ela não resiste à flexão."
+        return f"{quem} não recebe carga no vão, porque não resiste à flexão."
     return ""
 
 
@@ -259,7 +261,7 @@ def erro_da_curva(b: BarraMetalica) -> str:
     if b.flecha > b.comprimento / 2 + 1e-9:
         return "a flecha passa da metade da distância entre as pontas; divida o arco em duas barras."
     if b.funcao not in CURVAM:
-        return f"só barra e viga de cobertura podem ser curvas; esta é {b.funcao.lower()}."
+        return f"só barra, viga de cobertura e banzo podem ser curvos; esta é {b.funcao.lower()}."
     if b.so_tracao:
         return "o perfil curvo não trabalha só à tração."
     p = catalogo().get(b.perfil)
@@ -427,7 +429,6 @@ def eixo_montado(b: BarraMetalica) -> tuple[Ponto3, Ponto3]:
 
 def linha_de(b: BarraMetalica, inicio, fim) -> tuple[Ponto3, Ponto3]:
     """O contrário de `eixo_montado`: a linha da barra `b` quando o perfil dela está de `inicio` a `fim`."""
-    from dataclasses import replace
     if b.flecha:
         raise ValueError(f"{b.nome}: a linha do perfil curvo não sai das pontas dele")
     return _levar(replace(b, inicio=tuple(inicio), fim=tuple(fim)), inicio, fim, -1.0)
@@ -448,6 +449,40 @@ def posicao_de(b: BarraMetalica) -> tuple:
     valores = tuple(getattr(b, c) for c in POSICAO)
     curva = (b.flecha, b.curva_para) if b.flecha else ()
     return curva if valores == tuple(POSICAO.values()) else valores + curva
+
+
+def ao_contrario(b: BarraMetalica, outra: BarraMetalica) -> bool | None:
+    """Se em planta, onde se lê o lado da seção, as duas vão em sentidos contrários; None quando não são paralelas (mais de uns 25° entre elas)."""
+    p, q = ([f - i for i, f in zip(x.inicio[:2], x.fim[:2])] for x in (b, outra))
+    n = math.hypot(*p) * math.hypot(*q)
+    cos = (p[0] * q[0] + p[1] * q[1]) / n if n > 1e-9 else 0.0
+    return None if abs(cos) < 0.9 else cos < 0
+
+
+def inverter(b: BarraMetalica) -> None:
+    """Troca as pontas da linha e deixa em cima o que estava em cima: a seção se reflete, e a abertura do U passa para o outro lado. Vale para a
+    barra com o perfil no meio da linha, como a que a macro gera."""
+    b.inicio, b.fim, b.angulo = b.fim, b.inicio, -b.angulo + 0.0
+    b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+
+
+def da_outra_ponta(b: BarraMetalica) -> BarraMetalica:
+    """AS.2q: a mesma barra, com o perfil no mesmo lugar, lançada a partir da outra ponta. Só não existe na seção sem espelho (`tem_espelho`)."""
+    from estructo.modelo.cargas_3d import nos_eixos_novos
+    from estructo.modelo.perfis_metalicos import invertido
+    n, giro = b.comprimento, giro_do_espelho(b.perfil)
+    lados = {} if de_prumo(b) else {ESQUERDA: DIREITA, DIREITA: ESQUERDA}            # na de prumo o quadro da posição não muda com o sentido
+    outra = replace(b, inicio=b.fim, fim=b.inicio, perfil=invertido(b.perfil), angulo=math.remainder(giro - b.angulo, 2 * math.pi) + 0.0,
+                    articulada_inicio=b.articulada_fim, articulada_fim=b.articulada_inicio,
+                    transpasses=tuple(sorted((round(n - s, 6), depois, antes) for s, antes, depois in b.transpasses)),
+                    pos_plano=lados.get(b.pos_plano, b.pos_plano), desloc_lateral=(-b.desloc_lateral if lados else b.desloc_lateral) + 0.0,
+                    ponta_inicio=b.ponta_fim, ponta_fim=b.ponta_inicio, curva_para=lados.get(b.curva_para, b.curva_para))
+    outra.cargas_3d = nos_eixos_novos(b.cargas_3d, *(eixos_locais(x.inicio, x.fim, x.angulo) for x in (b, outra)), n)
+    return outra
+
+
+def de_prumo(b: BarraMetalica) -> bool:
+    return math.dist(b.inicio[:2], b.fim[:2]) < 1e-9 * b.comprimento
 
 
 def _manter_lugar(b: BarraMetalica, d) -> None:
@@ -558,7 +593,7 @@ def transladar(b: BarraMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
 
 
 def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> None:
-    """`ponto`: (x, y) → (x, y). A cota fica; no espelho o giro da seção troca de sentido."""
+    """`ponto`: (x, y) → (x, y). A cota fica; no espelho a seção também se reflete, e o U e a cantoneira viram para o outro lado (MET.34)."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
     antes, d, a = eixos_locais(b.inicio, b.fim, b.angulo)[1], _deslocamento_no_meio(b), arco(b)
     p0, locais = ponto((0.0, 0.0)), eixos_locais(b.inicio, b.fim, b.angulo)

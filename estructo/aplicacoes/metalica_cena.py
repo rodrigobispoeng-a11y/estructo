@@ -23,6 +23,7 @@ from estructo.geometria.guardados import Guardados
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.geometria import chapa_dobrada as cd
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import cabos
 from estructo.modelo import perfis_metalicos as pf
 
 polegadas = fb.polegadas
@@ -49,6 +50,7 @@ class Peca:
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
     elementos: tuple = ()                     # os ids das barras da tesoura ou do pilar treliçado
     outros: tuple = ()                        # da peça curva do IFC, as barras dos outros trechos dela
+    terminais: list = field(default_factory=list)        # MET.39c: do cabo de aço, os corpos da chapa de olhal e das peças compradas, que saem soltas da fábrica
     donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
 
     def __post_init__(self) -> None:
@@ -248,7 +250,7 @@ def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
     vazios: dict[int, list] = {}
     for k, a in aneis:
         vazios.setdefault(k, []).append(a)
-    if pf.perfil(c.perfil).forma == "TC" and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
+    if pf.perfil(c.perfil).forma in ("TC", "R") and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
         return vs.corpo(faces, pd.PERFIL, vazios=vazios)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)
     return vs.Corpo(faces, ar, pd.PERFIL, vazios=vazios)
@@ -730,6 +732,35 @@ def _ligar(cena: Cena) -> None:
             if abs(float(d @ b.d)) > 0.99 and np.linalg.norm(w - ao * b.d) < NO_FURO and not any(q is x for x in vistos):
                 vistos.append(q)
         b.pecas = vistos
+    _ligar_cabos(cena)
+
+
+JUNTO_DO_CABO = 80.0             # mm, do eixo dele: a meia largura da maior peça do terminal
+RENTE = 1.0                      # mm
+
+
+def _ligar_cabos(cena: Cena) -> None:
+    """MET.39c: o parafuso da chapa de olhal prende o cabo, que não tem conjunto soldado: as peças do terminal ficam no eixo dele, soltas. As de cada
+    ponta começam antes do pino da chapa de olhal; as do cabo do vão vizinho, na mesma linha, só depois dela."""
+    os_cabos = [p for p in cena.pecas if flexivel(p) and pf.do_cabo(p.perfil)]
+    soltas = [(q, np.vstack([f for c in q.corpos for f in c.faces])) for q in cena.pecas if q.elemento == ps.CHAPA and q.corpos] if os_cabos else []
+    do_cabo = {}
+    for v in os_cabos:
+        for ponta, para in ((v.ponto(v.s0), -v.R[:, 0]), (v.ponto(v.s1), v.R[:, 0])):          # `para`: do cabo ao nó
+            nesta = []                                       # (onde começa, a peça)
+            for q, pontos in soltas:
+                s = (pontos - ponta) @ para
+                if s.max() > RENTE and float(np.linalg.norm(pontos - ponta - np.outer(s, para), axis=1).max()) < JUNTO_DO_CABO:
+                    nesta.append((float(s.min()), q))
+            nesta.sort(key=lambda x: x[0])
+            aco = next((x for _s, q in nesta if (x := getattr(q.corpos[0].dados, "aco", "")) in (cabos.FORJADO, cabos.DA_MANILHA)), "")
+            pino = cabos.na_ponta(pf.do_cabo(v.perfil), aco == cabos.FORJADO).fim if aco else 0.0
+            for s, q in nesta:
+                if s < pino:
+                    do_cabo[id(q)] = v
+                    v.terminais += q.corpos
+    for b in cena.parafusos if do_cabo else ():
+        b.pecas = [do_cabo.get(id(q), q) for q in b.pecas]
 
 
 FORA_DO_EIXO = 1000.0                     # mm: mais que a meia altura de qualquer perfil com a chapa de topo
@@ -822,6 +853,18 @@ def _banzos(p: Peca, normal) -> list:
     return [c for c in banzos if abs(float(np.array(c.dados.origem[1], float) @ normal)) < 0.02] or banzos
 
 
+def flexivel(p: Peca) -> bool:
+    """MET.39b: a barra redonda, que leva a chapa de ponta no conjunto dela."""
+    return p.elemento == fb.BARRA and p.perfil in pf.catalogo() and pf.flexivel(p.perfil)
+
+
+def terminal_no_no(v: Peca, ponto) -> list[vs.Corpo]:
+    """As chapas de ponta da barra redonda, ou o terminal do cabo, do lado do nó em `ponto`."""
+    corpos = [*(c for c in v.corpos if c.tipo == pd.CHAPA), *v.terminais]
+    outra = max(v.pontas, key=lambda p: float(np.linalg.norm(p - ponto)))
+    return [c for c in corpos if np.linalg.norm((c.caixa[0] + c.caixa[1]) / 2 - ponto) < np.linalg.norm((c.caixa[0] + c.caixa[1]) / 2 - outra)]
+
+
 def _nos_de_barra(cena: Cena) -> list[No]:
     """MET.22b: as barras parafusadas na chapa de nó soldada num pilar, numa viga ou num banzo."""
     def terca(v: Peca) -> str:
@@ -839,10 +882,12 @@ def _nos_de_barra(cena: Cena) -> list[No]:
     for b in (*cena.parafusos, *cena.soldas):
         barras = [p for p in b.pecas if p.elemento == fb.BARRA]
         # quem recebe é a peça que tem a chapa
-        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if na_chapa(p, b)), None)
+        apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if not flexivel(p) and na_chapa(p, b)), None)
         if apoio is not None and not terca(apoio) and any(map(terca, barras)):          # a viga de cobertura também é barra, e é quem recebe
             barras = [p for p in barras if terca(p)]
         for v in barras:
+            if apoio is not None and apoio.elemento == fb.BARRA and abs(float(b.d @ apoio.R[:, 0])) > 0.3 and apoio.elemento_id not in cena.requadros and not terca(v):
+                continue                                     # a chapa de topo da viga lançada como barra, não uma chapa de nó nem um suporte de terça (MET.25s)
             if apoio is not None and v is not apoio and apoio.elemento_id not in cena.do_piso:
                 soltos[id(apoio)].append((b, apoio, v))
     saida = []

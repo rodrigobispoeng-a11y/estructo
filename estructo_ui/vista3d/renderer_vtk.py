@@ -101,6 +101,7 @@ LARGURA_BRILHO_CORTE_TRIMBLE = 5.0
 RECUO_BRILHO_CORTE_TRIMBLE = 200.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
+LARGURA_CAIXA = 1.6                   # px: a caixa da ligação (MET.40)
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
 # pré-seleção (Eng. Rodrigo, 27/11/2026: «ao aproximar o mouse de uma barra no 3D, gere o brilho de pré-seleção»): o
 # elemento sob o cursor fica com a cor dele clareada em direção ao branco, contorno claro e mais grosso, na frente
@@ -176,6 +177,7 @@ class Lote:
     opacidades: tuple = (1.0, 1.0)           # (face, aresta) antes do estilo de exibição
     sem_faces: bool = False                  # wireframe
     linhas_coloridas: bool = False           # há cor por linha: a do wireframe e a de quando há faces
+    localizador: object = None               # vtkStaticCellLocator das faces (`ponto_na_superficie` sem a folga)
     plano: object = None                     # o plano do corte, no lote da seção cortada
     longe: bool = False                      # os parafusos menores que um ponto da tela não se desenham (`_parafusos_de_longe`)
 
@@ -306,6 +308,7 @@ class RendererVTK:
         self.ren_sobre = None                    # G.2: camada por cima da cena (silhueta da seleção)
         self._contorno_selecao = None
         self._brilho_selecao = None
+        self._caixas = None                      # MET.40: ator das caixas das ligações escolhidas
         self.detalhe_bim = False                 # estilo «Detalhe BIM» (30/11/2026): cores vivas e sombra no chão
         self.fundo_bim = ((1.0, 1.0, 1.0), None)  # 01/12/2026: branco liso por padrão; o painel Detalhe BIM troca
         self._atores_sombra: list = []
@@ -556,6 +559,25 @@ class RendererVTK:
         self.selecao = frozenset(ids)
         self._selecao_suja = True
 
+    def definir_caixas(self, linhas, cor: tuple) -> None:
+        """MET.40: as arestas, [(a, b)], das caixas das ligações escolhidas, na camada de cima: não tapam o clique nas peças."""
+        if self._caixas is not None:
+            self.ren_sobre.RemoveActor(self._caixas)
+            self._caixas = None
+        if not linhas or self.camada_de_cima() is None:
+            return
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        m = vtkPolyDataMapper()
+        m.SetInputData(_poly(np.array(linhas, float).reshape(-1, 3), np.arange(2 * len(linhas)).reshape(-1, 2), "linhas"))
+        self._caixas = vtkActor()
+        self._caixas.SetMapper(m)
+        self._caixas.PickableOff()
+        pr = self._caixas.GetProperty()
+        pr.LightingOff()
+        pr.SetColor(*cor)
+        pr.SetLineWidth(LARGURA_CAIXA)
+        self.ren_sobre.AddActor(self._caixas)
+
     def definir_cor_do_conjunto(self, cor: tuple | None) -> None:
         """MET.26: a cor da seleção enquanto ela é um conjunto de fábrica inteiro; None volta à de sempre."""
         if cor != self.cor_conjunto:
@@ -799,21 +821,29 @@ class RendererVTK:
         largura, altura = self.ren.GetSize() if self.janela is not None else (0, 0)
         return largura / altura if largura > 1 and altura > 1 else None
 
-    def ponto_na_superficie(self, x: int, y: int):
+    def ponto_na_superficie(self, x: int, y: int, com_folga: bool = True):
         """Medição 3D (10/11/2026): (ponto, normal da face, vértices do triângulo) sob o pixel, nas faces dos
-        elementos e das seções cortadas; None no vazio."""
+        elementos e das seções cortadas; None no vazio. Sem `com_folga` (MET.40b), só a face bem debaixo do pixel, pelo índice das faces: 0,4 ms
+        em vez de 40 a 90 em 600 mil faces; com ela, vale também a que passa a alguns pontos da tela."""
+        from vtkmodules.vtkCommonDataModel import vtkStaticCellLocator
         from vtkmodules.vtkRenderingCore import vtkCellPicker
         if self.janela is None:
             return None
         self.atualizar()
         picker = vtkCellPicker()
-        picker.SetTolerance(0.0005)
+        picker.SetTolerance(0.0005 if com_folga else 1e-6)
         picker.PickFromListOn()
         with self._com_as_faces():
             for lote in (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
                          *self.lotes_corte):
                 if lote.solido is not None and lote.solido.GetVisibility():
                     picker.AddPickList(lote.solido)
+                    if not com_folga:
+                        if lote.localizador is None:
+                            lote.localizador = vtkStaticCellLocator()
+                        lote.localizador.SetDataSet(lote.solido.GetMapper().GetInput())
+                        lote.localizador.BuildLocator()          # só refaz se as faces mudaram
+                        picker.AddLocator(lote.localizador)
             soltas = self._soltas_a_medir()                      # AS.2g: fora do clique, mas a medida vale nelas
             for ator in soltas:
                 ator.PickableOn()
@@ -856,6 +886,14 @@ class RendererVTK:
         self.ren.WorldToDisplay()
         x, y, _ = self.ren.GetDisplayPoint()
         return x, y
+
+    def pontos_na_tela(self, pontos) -> np.ndarray:
+        """`ponto_na_tela` de muitos pontos (n × 3) de uma vez; atrás do olho, NaN."""
+        m = self.ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(self.ren.GetTiledAspectRatio(), -1.0, 1.0)
+        m = np.array([[m.GetElement(i, k) for k in range(4)] for i in range(4)])
+        q = np.asarray(pontos, float).reshape(-1, 3) @ m[:, :3].T + m[:, 3]
+        w = np.where(q[:, 3:] > 1e-9, q[:, 3:], np.nan)
+        return (q[:, :2] / w + 1.0) / 2.0 * self.ren.GetSize() + self.ren.GetOrigin()
 
     def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA, peca: bool = False) -> str | None:
         """Elemento sob o pixel (x, y) da janela (origem embaixo à esquerda, como no VTK), pelo buffer de IDs

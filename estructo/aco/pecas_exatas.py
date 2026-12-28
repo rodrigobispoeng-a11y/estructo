@@ -16,6 +16,7 @@ from itertools import pairwise
 import numpy as np
 
 from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import cabos
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
@@ -71,6 +72,7 @@ class ChapaExata:
     xadrez: bool = field(default=False, repr=False)                     # AS.6: piso com relevo
     calandrada: float = field(default=0.0, repr=False)                  # AS.6e: mm, o raio de fora da tira curvada em arco, cuja seção está em `dobra`
     barra: str = field(default="", repr=False)                          # AS.10: a barra chata, no lugar da chapa cortada
+    esticador: str = field(default="", repr=False)                      # MET.39b: o diâmetro do esticador, que se compra pronto
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
     # MET.25m: os lados em bisel, (x1, y1, x2, y2, graus); positivo: é a face de quem olha que vai até a borda.
@@ -100,7 +102,7 @@ class ChapaExata:
     @property
     def comprada(self) -> bool:
         """Não sai do corte de chapa."""
-        return bool(self.grade or self.barra or self.madeira)
+        return bool(self.grade or self.barra or self.madeira or self.esticador)
 
     @property
     def madeira(self) -> str:
@@ -112,6 +114,9 @@ class ChapaExata:
         """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
         from estructo.modelo.pecas_soldadas import texto_da_barra_chata
         from estructo.unidades import formatar_numero as fn
+        if self.esticador:
+            from estructo.modelo import esticadores
+            return esticadores.texto(self.esticador)
         if self.barra:
             return texto_da_barra_chata(self.barra, self.area, self.t)
         return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))
@@ -140,7 +145,7 @@ class ChapaExata:
 
     @property
     def pintura(self) -> float:
-        return 0.0 if self.madeira else 2 * self.area * 1e-6
+        return 0.0 if self.madeira or self.esticador.startswith(cabos.PREFIXOS) else 2 * self.area * 1e-6
 
 
 def chapa(parte: pd.ParteDetalhada) -> ChapaExata:
@@ -401,6 +406,7 @@ class Geometria:
     curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
     curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
     gabaritos: dict = field(default_factory=dict)         # MET.34d: id() da parte → os `gabarito_tubo.Gabarito` das pontas do tubo
+    na_curva: list = field(default_factory=list)          # MET.25s: `fabricacao.Conjunto.recortes_na_curva` das peças, nos eixos desta
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:
@@ -413,6 +419,12 @@ class Geometria:
     def acabado(self) -> tuple[float, float]:
         s = np.concatenate([np.asarray(f, float)[:, 0] for p in self.peca.partes for f in p.faces])
         return float(s.min()), float(s.max())
+
+    @cached_property
+    def nome(self) -> str:
+        """O que a peça é nas listas (AS.2o)."""
+        from estructo.aco.tipo_da_peca import nome
+        return nome(self.peca)
 
     @cached_property
     def do_perfil(self) -> tuple[float, float]:
@@ -665,6 +677,7 @@ def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | 
     """Dá marca ao que o arquivo trouxe sem ela e distingue as peças diferentes de mesma marca («VG1», «VG1-A»). Devolve (quantas peças
     ganharam marca, marcas repetidas). Com `antes`, a peça que já tinha marca do programa fica com ela. `reservadas`: as de «Numerar peças», que são de
     outras peças do edifício."""
+    from estructo.aco.tipo_da_peca import nome
     do_arquivo = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
     velhas = _DeAntes(antes, do_arquivo)
     usadas = do_arquivo | velhas.usadas | set(reservadas)
@@ -700,7 +713,7 @@ def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | 
                 chave = _do_perfil(perfil(x))
                 x.marca = perfis[chave] = perfis.get(chave) or dos_perfis.get(chave) or nova("PF")
         if not p.marca and p.partes and p.partes[0].tipo in (pd.PERFIL, pd.CHAPA):
-            p.marca = (das_pecas.get(id(p)) or nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC"))) \
+            p.marca = (das_pecas.get(id(p)) or nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(nome(p), "PC"))) \
                 if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
             sem += len(p.lugares)
     grupos: dict[str, list] = {}                                 # {marca do arquivo: [(geometria, [peças])]}

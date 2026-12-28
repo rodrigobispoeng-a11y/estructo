@@ -144,7 +144,7 @@ class ModoLigar:
         if self._no_ponto and not self.ordem:                 # MET.36b
             texto = PEDE[self.tipo_da_ligacao] if self.modelo is None else f"{falta}.{PEDE[self.tipo_da_ligacao].partition('.')[2]}"
         elif falta:
-            ja = f"{nome(self.ordem[0])} é a 1ª. " if self.ordem else ""
+            ja = f"{nome(self.ordem[0])} é a 1ª. " if len(self.ordem) == 1 else ""
             depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
             texto = f"{self.recusado + ' ' if self.recusado else ja}{falta}.{depois} Esc sai."
             if len(passos) > 1:
@@ -152,7 +152,7 @@ class ModoLigar:
         elif not novas:
             texto = "Clique de novo numa peça para tirá-la, ou noutra para somar. Esc sai."
         else:
-            x, que = novas[0], self.tipo_da_ligacao.lower()
+            x, que = novas[0], self.tipo_da_ligacao[:1].lower() + self.tipo_da_ligacao[1:]
             if len(novas) > 1:
                 quem = f"{len(novas)} ligações do tipo {que}"
             elif x.tipo in lgm.DE_PONTA:
@@ -189,6 +189,12 @@ class ModoLigar:
                 self.aplicar_ligacao()
             else:
                 self.avisar(f"{self._falta()}." if self.copia is None and self._falta() else self.painel_ligacao.resumo.text() or "Escolha as peças antes.")
+            return True
+        if self.modelo is not None and self.modelo.da_estrutura and not self.modelo.por_pontos:                    # AS.11b3: o guarda-corpo
+            if self.painel.botao_aplicar.isEnabled():
+                self.aplicar_macro()
+            else:
+                self.avisar(self.painel.resumo.text() or f"{self.modelo.passos[0].texto}.")
             return True
         if self.quadro.ferramenta != qd.SELECIONAR:
             return False

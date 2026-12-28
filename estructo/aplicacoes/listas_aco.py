@@ -184,7 +184,7 @@ class _Leitor:
                                        ids=tuple(b.id for b in barras) + tuple(q.dono for q in x.chapas if q.dono), perfis=perfis,
                                        chapas=tuple(q.chapa for q in x.chapas), de_eixo=any(b.id not in x.cortadas for b in barras)))
                 continue
-            funcao = (x.funcao or "Barra") if x.elemento == fb.BARRA else x.elemento
+            funcao = fb.nome_na_lista(x)
             a, b = x.acabado
             if isinstance(x, px.Exata):
                 c, alto, caixa = self.exata(x)
@@ -197,6 +197,8 @@ class _Leitor:
                 perfis = (Perfil(um, x.aco, x.comprimento, x.peso_do_perfil / n, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000 / n),) * n
                 chapas, onde = tuple(p.chapa.forma for p in x.partes), x.onde
             ids = do_modelo[k] if k < len(do_modelo) else (x.elemento_id,)
+            if isinstance(x, px.Exata):
+                ids = dict.fromkeys((*ids, *x.lugar.outros))         # todas as barras da peça que o arquivo traz inteira
             saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=escrito(x.perfil), aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
                                    peso=x.peso, centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo, caixa=caixa))
         return saida

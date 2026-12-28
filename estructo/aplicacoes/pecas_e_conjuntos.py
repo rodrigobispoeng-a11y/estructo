@@ -86,7 +86,7 @@ def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
         # o conjunto só de soldas «Peça composta» é uma peça só, composta
         uma_so = bool(do_modelo) and all(i in compostas for js in do_modelo for i in js) and not getattr(m.peca, "partes", ())
         varias = sum(p.quantidade for p in partes) > 1
-        tipo = TRELICA if m.peca.elemento == fb.TRELICA else (m.peca.funcao if m.peca.elemento == fb.BARRA else m.peca.elemento) or "Barra"
+        tipo = TRELICA if m.peca.elemento == fb.TRELICA else fb.nome_na_lista(m.peca)
         principal = partes[0]
         composta = uma_so or principal.classe == ps.CLASSE_COMPOSTA
         item = Item(m.marca, tipo, principal.descricao if m.peca.elemento != fb.TRELICA else m.peca.tipo, ps.CLASSE_COMPOSTA if composta else ps.SIMPLES,

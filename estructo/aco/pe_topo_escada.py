@@ -113,24 +113,29 @@ def pe_com_cantoneiras(f, furos, entre: float, comprimento: float, q, g: float, 
 def pe_da_central(f, torcao: float, de_pe: float, furos, lados: tuple[float, float], t: float, corte: tuple[float, float], parede: float, perna: float, fw: float, d: float,
                   embutimento: float, graute: float, fck: float, aco: Aco, na_frente: bool = False) -> list[Conferencia]:
     """D-4347: a placa do pé da longarina central. `torcao` e `de_pe`: kN·m em torno do eixo da escada em planta e da vertical, nos dois sentidos; `furos`: (ao longo, de través) do
-    meio dos quatro chumbadores; `corte`: (comprimento, largura) do tubo cortado na horizontal e `parede`, a espessura dele. A torção puxa os chumbadores de um lado e aperta o concreto
+    meio dos chumbadores, em duas ou três filas ao longo; `corte`: (comprimento, largura) do tubo cortado na horizontal e `parede`, a espessura dele. A torção puxa os chumbadores de um lado e aperta o concreto
     embaixo da parede do outro, sem contar com a carga que alivia a tração. `na_frente`: a torção entra pelo primeiro degrau, e o chumbador da frente leva a tração sozinho."""
     fx, fy, fz = (float(x) for x in f)
     baixo, puxa, v = max(-fz, 0.0), max(fz, 0.0), math.hypot(fx, fy)
-    n, xs, ys = len(furos), [abs(p[0]) for p in furos], [abs(p[1]) for p in furos]
+    n, ys = len(furos), [abs(p[1]) for p in furos]
     polar, y = sum(a * a + b * b for a, b in furos), min(ys)
+    frente = min(a for a, _b in furos) + 1.0                                     # a fila do meio fica em zero só a menos do arredondamento
     par = 1000 * torcao / (y + corte[1] / 2)                                      # kN, o binário
     base, nomes = _base(furos, lados, t, (lados[0] + 2 * SEM_BORDA, lados[1] + 2 * SEM_BORDA, 2.0 * anc.PARABOLTS[d].hef), fck, graute, d, embutimento)
     saida = []
     for lado in (1.0, -1.0):
         for sinal in (1.0, -1.0):
             vs = {k: (fx / n - sinal * 1000 * de_pe * b / polar, fy / n + sinal * 1000 * de_pe * a / polar) for k, (a, b) in nomes.items()}
-            fila = [k for k, (a, b) in nomes.items() if b * lado > 0 and (a < 0 or not na_frente)]
+            fila = [k for k, (a, b) in nomes.items() if b * lado > 0 and (a < frente or not na_frente)]
             ns = {k: puxa / n + (par / len(fila) if k in fila else 0.0) for k in nomes}
             e = bp.EsforcoBase(baixo + par, (0.0, 0.0), 0.0, 0.0, np.zeros(0), {k: (ns[k], math.hypot(*vs[k])) for k in nomes}, v, vs)
             saida += _do_grupo("Chumbadores do pé", base, e)
     b = y - corte[1] / 2
-    saida.append(placa_rigida("Flexão da placa do pé", t, b, min(1.75 * b, lados[0] / 2 - max(xs)) + min(1.75 * b, min(xs)), d, max(ns.values()), aco.fu))
+    ao_longo = sorted({round(p[0], 3) for p in furos})
+    # o que cabe a cada furo: até a borda da placa ou até o meio do vão para o vizinho
+    divisas = [-lados[0] / 2, *((x + z) / 2 for x, z in zip(ao_longo, ao_longo[1:])), lados[0] / 2]
+    leva = min(min(1.75 * b, x - de) + min(1.75 * b, ate - x) for x, de, ate in zip(ao_longo, divisas, divisas[1:]))
+    saida.append(placa_rigida("Flexão da placa do pé", t, b, leva, d, max(ns.values()), aco.fu))
     sigma = bp.pressao_resistente(fck, 1.0)
     c = min(t * math.sqrt(aco.fy / GAMA_A1 / (3 * sigma)), (lados[1] - corte[1]) / 2, (corte[1] - 2 * parede) / 2)               # EN 1993-1-8:2005, 6.2.5(4)
     area = (parede + 2 * c) * corte[0]

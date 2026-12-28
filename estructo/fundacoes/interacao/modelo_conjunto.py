@@ -122,6 +122,7 @@ class ModeloConjunto:
         self.avisos: tuple[str, ...] = tuple(avisos)                # do pórtico: carga que não chegou, vento, combinações
         self.sapatas = sapatas                                      # as que ficam com a base dos critérios
         self._fundacoes = fundacoes                                 # {modelo: {bloco: (fundação, {caso: deslocamentos do nó})}}
+        self._com_tirantes: dict = {}                               # {modelo: {combinação: parcelas}}, com os tirantes frouxos (MET.39d)
         self._guardados: dict = {}
         self._gaiolas: dict = {}                                    # {bloco: os dados do dimensionamento}, de `calcular`
         self.tubuloes: tuple[tubuloes_do_conjunto.ElementoTubulao, ...] = ()                                # de `calcular`
@@ -189,7 +190,10 @@ class ModeloConjunto:
             return m.deslocamentos(bloco, nome, modelo)
         casos = self._fundacoes[modelo][bloco][1]
         c = self._combinacao(combinacao)
-        return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos.get(PESO_DO_BLOCO, 0.0)
+        return sum(g * casos[k] for k, g in self._parcelas(c, modelo)) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos.get(PESO_DO_BLOCO, 0.0)
+
+    def _parcelas(self, c, modelo: str) -> tuple:
+        return self._com_tirantes.get(modelo, {}).get(c.nome, c.parcelas)
 
     def _combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -233,7 +237,7 @@ class ModeloConjunto:
         if m is not self:
             return m.deslocamentos_da_sapata(sapata, nome, modelo)
         casos, c = self._sapatas[modelo][sapata][1], self._combinacao(combinacao)
-        return sum(g * casos[k] for k, g in c.parcelas) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
+        return sum(g * casos[k] for k, g in self._parcelas(c, modelo)) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos[PESO_DO_BLOCO]
 
     def elemento(self, ident: str):
         """O `Elemento` do bloco, o `ElementoTubulao` ou o `ElementoSapata`."""
@@ -442,7 +446,7 @@ def _topo_do_tubulao(edificio, pav, tubulao, acoes: dict, fuste: float, fcd: flo
 
 def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_escritorio) -> None:
     from estructo.criterios import valor_efetivo
-    from estructo.analitico.combinacoes import acoes_na_fundacao
+    from estructo.aco.tirantes_na_fundacao import acoes as acoes_com_tirantes
     from estructo.fundacoes import tubuloes as tb
     snap, resultados = portico[:2]
     lista = [(pav, t) for _i, pav, t in mbl.tubuloes_discretizados(edificio, snap)]
@@ -461,7 +465,7 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
     else:
         modelo.rasas.fora += [(t.id, t.nome, "o edifício não tem combinações características") for _pav, t in lista]
     modelo.tubuloes = etapas_do_conjunto.nos_tubuloes(modelo)
-    modelo.acoes_elu = acoes_na_fundacao(snap, resultados, [c for c in modelo.combinacoes if c.finalidade == cb.ELU])
+    modelo.acoes_elu = acoes_com_tirantes(edificio, snap, resultados, [c for c in modelo.combinacoes if c.finalidade == cb.ELU])
     acoes = {**modelo.acoes_elu, **etapas_do_conjunto.acoes_no_topo(modelo)}
     do_modelo = {t.id: (pav, t) for pav, t in lista}
     for e in modelo.tubuloes:
@@ -535,6 +539,7 @@ def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = Fals
     n_sapatas = sum(len(getattr(pav, "sapatas", ()) or ()) for pav in edificio.pavimentos)
     avisos = [re.sub(r"^[A-Z0-9-]+: ", "", a) for a in portico[3] if not a.startswith(INFORMATIVOS)]
     modelo = ModeloConjunto((), fora, completas, fundacoes, n_sapatas, avisos)
+    modelo._com_tirantes = {m: par[2] for m, par in nos_modelos.items()}
     if etapas:
         modelo.etapas, das_etapas = etapas_do_conjunto.calcular(projeto, edificio, checar, sapatas)
         modelo.avisos += tuple(das_etapas)

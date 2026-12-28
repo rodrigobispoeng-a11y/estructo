@@ -340,7 +340,7 @@ def grupos(a, b, lados: str) -> list[Grupo]:
         da_chapa |= de_chapa
         estreita = ponta_de_perfil or de_chapa
         curtos = _curtos(retas, finas)
-        fechado = any(p.vazio for p in (a, b)) or _redondo(retas)
+        fechado = any(p.vazio and na_ponta for p, na_ponta in zip((a, b), r.na_ponta)) or _redondo(retas)      # a ponta do tubo; na parede dele, a chapa tem dois lados
 
         def cordao(k: int, parede: float, desvio=0.0, r=r, retas=retas, estreita=estreita, menor=menor):
             nonlocal sem_canto

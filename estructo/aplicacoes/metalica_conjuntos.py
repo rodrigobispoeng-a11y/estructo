@@ -1489,6 +1489,17 @@ def _arcos(contorno) -> tuple[list[tuple], list[tuple]]:
     return arcos, [p for i, p in enumerate(contorno) if i not in fora]
 
 
+def _do_raio(contorno, meio, raio: float) -> str:
+    """O raio do arco. O que entra na chapa e é o de um tubo redondo do catálogo sai com o dele: os décimos de milímetro dos cantos dão meio milímetro para mais ou para menos (MET.25u)."""
+    from shapely.geometry import Point, Polygon
+    if Polygon(contorno).convex_hull.exterior.distance(Point(meio)) > 1.0:
+        do_tubo = min((p.h / 2 for p in pf.catalogo().values() if p.forma == "TC"), key=lambda r: abs(r - raio), default=0.0)
+        if abs(do_tubo - raio) <= RAIO_DO_TUBO:
+            return f"R{_mm(round(do_tubo, 1))}"
+    return f"R{raio:.0f}"
+
+
+RAIO_DO_TUBO = 0.5                             # mm
 CURVA_MM = 60.0                                # mm de papel do arco da chapa calandrada
 
 
@@ -1557,7 +1568,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
     for meio, raio in arcos:
-        mv.chamada_livre(f, oc, [f"R{raio:.0f}"], f.p(meio))
+        mv.chamada_livre(f, oc, [_do_raio(c.contorno, meio, raio)], f.p(meio))
     for r in rodas:
         _roda(f, oc, r, sozinha=redonda is not None and len(centros) == 0)
     if redonda is not None:

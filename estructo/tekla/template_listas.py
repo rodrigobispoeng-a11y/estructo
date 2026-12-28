@@ -1,0 +1,120 @@
+"""Listas do template de desenho do Tekla (TK.7): os quadros das pranchas metálicas no formato `.tpl` do editor de
+modelos do Tekla. Mesmas colunas e larguras de `aplicacoes/metalica_desenho.py`. Sem Qt.
+
+Os campos são os do manual «Template attributes» do Tekla 2025. `PROFILE_TYPE` dá "B" nas chapas.
+"""
+from __future__ import annotations
+
+from itertools import accumulate, count
+
+LISTAS, CHAPA = "ESTRUCTO_Listas", "ESTRUCTO_Titulo_da_chapa"
+FONTE, PRETO, TITULO = "Romans", 153, 162
+TEXTO_MM, TITULO_MM, LINHA_MM = 2.0, 4.0, 5.0
+LARGURA_MM, LARGURA_NA_A4_MM = 188.0, 175.0        # a A4 do ambiente Brasil reserva 175 mm
+LETRA = 0.9                              # largura média da letra Romans em relação à altura
+
+# coluna: título, largura, fórmula, tipo ("texto", "inteiro", "mm", "kg") e se soma ao juntar linhas iguais
+_TOTAL = 'GetValue("NUMBER")*GetValue("ASSEMBLY.MODEL_TOTAL")'
+PECAS = (("MARCA", 16, 'GetValue("PART_POS")', "texto", False), ("QUANT.", 16, _TOTAL, "inteiro", False),
+         ("PEÇA", 32, 'GetValue("NAME")', "texto", False), ("PERFIL", 48, 'GetValue("PROFILE")', "texto", False),
+         ("COMPRIMENTO (mm)", 34, 'GetValue("LENGTH")', "mm", False), ("kg/un.", 20, 'GetValue("WEIGHT_NET")', "kg", False),
+         ("kg", 22, f'{_TOTAL}*GetValue("WEIGHT_NET")', "kg", False))
+CHAPAS = (*PECAS[:2], ("CHAPA", 52, 'GetValue("PROFILE")', "texto", False), ("AÇO", 34, 'GetValue("MATERIAL")', "texto", False),
+          *PECAS[5:])
+PARAFUSOS = (("ITEM", 48, 'GetValue("BOLT_SHORT_NAME")', "texto", False), ("DIÂMETRO", 20, 'GetValue("DIAMETER")', "mm", False),
+             ("COMPRIMENTO", 26, 'GetValue("LENGTH")', "mm", False), ("AÇO", 30, 'GetValue("MATERIAL")', "texto", False),
+             ("QUANT.", 16, 'GetValue("NUMBER")', "inteiro", True))
+
+
+class _Modelo:
+    def __init__(self):
+        self.n = count(1)
+
+    def bloco(self, tipo: str, corpo: list[str], nome: str = "", **campos) -> str:
+        i = next(self.n)
+        linhas = [f'name = "{nome or f"{tipo}_{i}"}";'] + [f"{k} = {v};" for k, v in campos.items()]
+        dentro = "\n".join(linhas + [""] + corpo) if corpo else "\n".join(linhas)
+        return f"{tipo} _tmp_{i}\n{{\n" + "\n".join("    " + x if x else "" for x in dentro.split("\n")) + "\n};\n"
+
+    def linha(self, x1, y1, x2, y2, cor=PRETO, curva=0.0) -> str:
+        return self.bloco("lineorarc", [], x1=x1, y1=y1, x2=x2, y2=y2, pen=-1, color=cor, linetype=1, linewidth=1, bulge=curva)
+
+    def texto(self, x, y, texto, altura=TEXTO_MM, cor=PRETO, alinhar="LEFT") -> str:
+        return self.bloco("text", [], x1=x, y1=y, x2=x, y2=y, string=f'"{texto}"', fontname=f'"{FONTE}"', fontcolor=cor, fonttype=2,
+                          fontsize=altura, fontratio=1, fontslant=0, fontstyle=0, angle=0, justify=alinhar, pen=-1)
+
+    def campo(self, nome, x, y, formula, tipo="texto", largura=20.0, altura=TEXTO_MM, cor=PRETO, soma=False, alinhar="CENTERED") -> str:
+        dado, classe, casas, unidade = {"texto": ("STRING", "", 0, ""), "inteiro": ("INTEGER", "", 0, ""),
+                                        "mm": ("DOUBLE", "Length", 0, "mm"), "kg": ("DOUBLE", "Weight", 2, "kg")}[tipo]
+        extra = {"unit": f'"{unidade}"'} if unidade else {}
+        formula = formula.replace('"', '\\"')
+        return self.bloco("valuefield", [], nome, location=f"({x:g}, {y:g})", formula=f'"{formula}"', datatype=dado,
+                          **{"class": f'"{classe}"'}, cacheable="TRUE", justify=alinhar, visibility="TRUE", angle=0,
+                          length=max(3, int(largura / (altura * LETRA))), decimals=casas, sortdirection="ASCENDING",
+                          fontname=f'"{FONTE}"', fontcolor=cor, fonttype=2, fontsize=altura, fontratio=1, fontstyle=0, fontslant=0, pen=-1,
+                          oncombine="SUM" if soma else "NONE", **extra)
+
+    def fila(self, nome, corpo, altura=LINHA_MM, conteudo="", regra="", junta=False) -> str:
+        return self.bloco("row", corpo, nome, height=altura, visibility="TRUE", usecolumns="FALSE", rule=f'"{regra}"',
+                          contenttype=f'"{conteudo}"', sorttype="COMBINE" if junta else "NONE")
+
+    def grade(self, colunas) -> list[str]:
+        xs = [0.0, *accumulate(float(c[1]) for c in colunas)]
+        return [self.linha(x, LINHA_MM, x, 0) for x in xs] + [self.linha(0, 0, xs[-1], 0)]
+
+    def quadro(self, titulo, sigla, colunas, conteudo, regra, total="") -> list[str]:
+        """Título, cabeçalho, uma linha por item e o total."""
+        meios = [a - c[1] / 2 for a, c in zip(accumulate(float(c[1]) for c in colunas), colunas)]
+        y = (LINHA_MM - TEXTO_MM) / 2
+        largura = sum(c[1] for c in colunas)
+        corpo = [self.campo(f"{sigla}_{i}", x, y, c[2], c[3], c[1] - 2.0, soma=c[4]) for i, (x, c) in enumerate(zip(meios, colunas))]
+        saida = [self.fila(f"{sigla}_TITULO", [self.texto(0, 1.5, titulo, 2.8)], 9.0),
+                 self.fila(f"{sigla}_CABECALHO", [self.linha(0, LINHA_MM, largura, LINHA_MM), *self.grade(colunas),
+                                                  *(self.texto(x, y, c[0], alinhar="CENTERED") for x, c in zip(meios, colunas))]),
+                 self.fila(f"{sigla}_LINHA", [*corpo, *self.grade(colunas)], conteudo=conteudo, regra=regra, junta=True)]
+        if total:
+            saida.append(self.fila(f"{sigla}_TOTAL", [
+                self.texto(1.5, y, total), self.campo(f"{sigla}_SOMA", 48, y, f'Total("{sigla}_{len(colunas) - 1}")', "kg", 18.0, alinhar="RIGHT"),
+                self.texto(49.5, y, "kg"), self.linha(0, LINHA_MM, 0, 0), self.linha(largura, LINHA_MM, largura, 0), self.linha(0, 0, largura, 0)]))
+        return saida
+
+    def titulo(self, conteudo: str, marca: str, principal: str) -> str:
+        """«6X [VG1] W 200 × 15,0» e, embaixo, o aço, a escala e o peso, como nas pranchas."""
+        x1, x2, y1, y2, r = 14.0, 34.0, 5.5, 12.5, 1.5
+        b = 0.41421356                                                 # um quarto de volta, no sentido anti-horário
+        moldura = [self.linha(x1 + r, y1, x2 - r, y1, TITULO), self.linha(x2 - r, y1, x2, y1 + r, TITULO, b),
+                   self.linha(x2, y1 + r, x2, y2 - r, TITULO), self.linha(x2, y2 - r, x2 - r, y2, TITULO, b),
+                   self.linha(x2 - r, y2, x1 + r, y2, TITULO), self.linha(x1 + r, y2, x1, y2 - r, TITULO, b),
+                   self.linha(x1, y2 - r, x1, y1 + r, TITULO), self.linha(x1, y1 + r, x1 + r, y1, TITULO, b)]
+        return self.fila("TITULO", [
+            self.campo("T_QUANT", 8.5, 7, 'GetValue("MODEL_TOTAL")', "inteiro", 9, TITULO_MM, TITULO, alinhar="RIGHT"),
+            self.texto(9, 7, "X", TITULO_MM, TITULO), *moldura,
+            self.campo("T_MARCA", (x1 + x2) / 2, 7, f'GetValue("{marca}")', largura=20, altura=TITULO_MM, cor=TITULO),
+            self.campo("T_PERFIL", x2 + 2, 7, f'GetValue("{principal}PROFILE")', largura=90, altura=2.8, alinhar="LEFT"),
+            self.texto(0, 1.5, "Aço"), self.campo("T_ACO", 7, 1.5, f'GetValue("{principal}MATERIAL")', largura=40, alinhar="LEFT"),
+            self.texto(50, 1.5, "Esc.:"), self.campo("T_ESCALA", 59, 1.5, 'GetValue("SCALE1")', largura=14, alinhar="LEFT"),
+            self.campo("T_PESO", 90, 1.5, 'GetValue("WEIGHT_NET")', "kg", 18, alinhar="RIGHT"),
+            self.texto(91.5, 1.5, "kg/conj" if principal else "kg/pç")], 14.0, conteudo, junta=True)
+
+    def arquivo(self, nome: str, filas: list[str], largura: float = LARGURA_MM) -> str:
+        cabeca = {"type": "GRAPHICAL", "width": f"{largura:g}", "maxheight": 800, "columns": "(1, 1)", "gap": 5, "fillpolicy": "EVEN",
+                  "filldirection": "HORIZONTAL", "fillstartfrom": "TOPLEFT", "margins": "(0, 0, 0, 0)", "gridxspacing": 0.5,
+                  "gridyspacing": 0.5, "version": 4, "created": '"28.12.2026 08:00"', "modified": '"28.12.2026 08:00"', "notes": '""'}
+        return self.bloco("template", filas, nome, **cabeca)
+
+
+def _so_se(condicao: str) -> str:
+    return f'if ({condicao}) then\\n  Output()\\nelse\\n  StepOut()\\nendif'.replace('"', '\\"')
+
+
+def listas() -> dict[str, str]:
+    """Os dois quadros: o da folha de conjunto (título, peças, chapas e parafusos) e o da folha de chapa (título)."""
+    m, c = _Modelo(), _Modelo()
+    return {
+        LISTAS: m.arquivo(LISTAS, [
+            m.titulo("ASSEMBLY", "ASSEMBLY_POS", "MAINPART."),
+            *m.quadro("LISTA DE PEÇAS", "PC", PECAS, "PART", _so_se('GetValue("PROFILE_TYPE") != "B"'), "PESO DAS PEÇAS"),
+            *m.quadro("LISTA DE CHAPAS", "CH", CHAPAS, "PART", _so_se('GetValue("PROFILE_TYPE") == "B"'), "PESO DAS CHAPAS"),
+            *m.quadro("PARAFUSOS", "PF", PARAFUSOS, "BOLT", "")]),
+        CHAPA: c.arquivo(CHAPA, [c.titulo("PART", "PART_POS", "")], LARGURA_NA_A4_MM),
+    }

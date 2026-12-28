@@ -46,7 +46,7 @@ MEIO_TIQUE_DO_TEKLA = 0.6
 
 DIFERENCAS = (                           # vistas no Tekla em 28/12/2026, no modelo de teste
     "o carimbo é o do ambiente do Tekla",
-    "todo furo sai com o mesmo símbolo, círculo e cruz, e não com o do quadro do escritório",
+    "o furo de 21 mm, o único testado, sai com círculo e cruz, e não com o símbolo do quadro do escritório",
     "as listas usam ponto na casa decimal; as cotas usam vírgula",
     "a linha de chamada passa 1,7 mm da linha de cota (na prancha, 1,8 mm)",
     "na folha A4 a peça tem só o quadro do ambiente, sem o título do Estructo",

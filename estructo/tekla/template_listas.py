@@ -14,7 +14,7 @@ LISTAS, CHAPA = "ESTRUCTO_Listas", "ESTRUCTO_Titulo_da_chapa"
 FONTE, PRETO, TITULO = "RomanD", 153, 162
 TEXTO_MM, TITULO_MM, LINHA_MM = 2.0, 4.0, 5.0
 LARGURA_MM, LARGURA_NA_A4_MM = 188.0, 175.0        # a A4 do ambiente Brasil reserva 175 mm
-LETRA = 0.8167                           # largura do campo por letra e por mm de altura, medida no PDF do Tekla 2025 (28/12/2026)
+LETRA = 0.848                           # largura do campo por letra e por mm de altura, medida no PDF do Tekla 2025 (28/12/2026)
 AVANCO_DA_ROMAND = {"D": 0.988, "I": 0.428, "Â": 0.9415}   # largura da letra por mm de altura, lida no PDF (a da Romans é outra)
 
 # coluna: título, largura, fórmula, tipo ("texto", "inteiro", "mm", "kg") e como soma ao juntar linhas iguais.

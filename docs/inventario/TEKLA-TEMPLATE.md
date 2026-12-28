@@ -31,7 +31,7 @@ O ambiente é só lido. A pasta gerada deriva dos arquivos instalados e **não v
 
 ## Comportamento medido no Tekla 2025 (28/12/2026)
 
-- `.tpl`: o `x` do texto e do campo é sempre a esquerda, seja qual for o `justify`; o campo ocupa letras × 0,8167 × altura.
+- `.tpl`: o `x` do texto e do campo é sempre a esquerda, seja qual for o `justify`; o campo ocupa letras × 0,848 × altura.
 - `bulge` do arco é a flecha sobre a corda (0,2071 no quarto de volta), metade do valor do DXF.
 - `oncombine = SUM` soma as linhas iguais; `CLOSESUM` não soma.
 - `SCALE1` sai vazio numa linha `ASSEMBLY`; `DRAWING.SCALE1` funciona.

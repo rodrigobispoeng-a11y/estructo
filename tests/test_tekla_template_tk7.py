@@ -185,17 +185,18 @@ def test_quantidades_vezes_o_numero_de_conjuntos():
 
 
 def test_textos_no_lugar_que_o_tekla_desenha():
-    """O Tekla conta o `x` sempre da esquerda, e cada letra do campo ocupa 0,8167 da altura (medido no PDF).
+    """O Tekla conta o `x` sempre da esquerda. Largura da letra, das posições impressas: campo de 8 letras de 2 mm posto em 1,47 saiu
+    com o meio em 8,255: 2 x 6,785 / 16 = 0,848. Conferem o de 30 letras (33,50 e 58,94) e o de 9 letras de 4 mm (12,30 e 27,57).
 
-    À mão, na coluna MARCA (0 a 16 mm, centro em 8), texto de 2 mm: a letra ocupa 1,6334 mm; em 14 mm cabem 8 letras, 13,07 mm,
-    e a esquerda fica em 8 - 6,53 = 1,47. «kg» do total vem depois da soma, cuja direita é 48: 11 letras, 17,97 mm, em 30,03."""
+    À mão, na coluna MARCA (0 a 16 mm, centro em 8), texto de 2 mm: a letra ocupa 1,696 mm; em 14 mm cabem 8 letras, 13,57 mm,
+    e a esquerda fica em 8 - 6,78 = 1,22. A soma, cuja direita é 48, tem 10 letras em 18 mm: 16,96 mm, em 31,04."""
     texto = tl.listas()[tl.LISTAS]
 
     def campo(nome):
         bloco = texto[texto.index(f'name = "{nome}";'):]
         return float(re.search(r"location = \(([\d.]+),", bloco)[1]), int(re.search(r"length = (\d+);", bloco)[1])
-    assert campo("PC_0") == (pytest.approx(1.47, abs=0.01), 8)
-    assert campo("PC_SOMA") == (pytest.approx(30.03, abs=0.01), 11)
+    assert campo("PC_0") == (pytest.approx(1.22, abs=0.01), 8)
+    assert campo("PC_SOMA") == (pytest.approx(31.04, abs=0.01), 10)
 
 
 def test_canto_do_titulo_e_acento():

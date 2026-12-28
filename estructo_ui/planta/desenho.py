@@ -811,11 +811,15 @@ class DesenhoPlantaMixin:
             if eixos and eixos[2] and eixos[2][0].scene() is cena:
                 fim = eixos[2][0]
         self._primeira_cota_mantida = fim
-        # MT.2i: os painéis do redesenho anterior vêm antes das cotas (`_desenhar_paineis`)
+        # MT.2i: os painéis do redesenho anterior vêm antes das cotas (`_desenhar_paineis`). As cargas levam os textos deles para
+        # outro ponto da pilha, longe das linhas: o primeiro item é posto de novo antes do primeiro texto, e as figuras vão antes dele
         paineis = partes.get("paineis") if partes is not None else None
-        self._primeiro_painel_mantido = None
-        if paineis and paineis[1] and paineis[1][0][1][0].scene() is cena:
-            fim = self._primeiro_painel_mantido = paineis[1][0][1][0]
+        primeiros = self._primeiros_dos_paineis([itens for _valor, itens in paineis[1]] if paineis else ())
+        for item in primeiros.values():
+            if self._primeiro_painel_mantido is None:
+                fim = self._primeiro_painel_mantido = item
+            else:
+                fim.stackBefore(item)
         # IU.F91: os X dos vazios do redesenho anterior ficam entre as figuras e as cotas (`_desenhar_vazios`)
         vazios = partes.get("vazios") if partes is not None else None
         if vazios and vazios[1] and vazios[1][0].scene() is cena:
@@ -1693,32 +1697,45 @@ class DesenhoPlantaMixin:
             plano.append((valor, itens))
         for _k, _valor_antes, itens in velhos.values():
             self._tirar_itens(itens)
-        alvo = getattr(self, "_primeira_cota_mantida", None) if gravados is not None else None
-        if alvo is not None and alvo.scene() is not cena:
-            alvo = None
-        proximo = [None] * len(plano)
-        for i in range(len(plano) - 1, -1, -1):
-            proximo[i] = alvo
-            if plano[i][1] is not None:
-                alvo = plano[i][1][0]
-        if alvo is not None:                                # os capitéis, refeitos agora, vêm antes dos painéis
-            for item in self.itens_capitel:
+        fim = getattr(self, "_primeira_cota_mantida", None) if gravados is not None else None
+        if fim is not None and fim.scene() is not cena:
+            fim = None
+        # o item novo vai antes do próximo de mesmo Z que ficou; os capitéis, refeitos agora, antes dos painéis
+        primeiros = self._primeiros_dos_paineis([itens for _valor, itens in plano if itens is not None])
+        for item in self.itens_capitel:
+            if (alvo := primeiros.get(item.zValue()) or fim) is not None:
                 item.stackBefore(alvo)
+        proximos, primeiros = [None] * len(plano), {}
+        for i in range(len(plano) - 1, -1, -1):
+            proximos[i] = primeiros
+            if plano[i][1] is not None:
+                primeiros = {**primeiros, **self._primeiros_dos_paineis([plano[i][1]])}
         feitos, novos = [], []
-        for (valor, itens), antes_de in zip(plano, proximo):
+        for (valor, itens), depois_dele in zip(plano, proximos):
             if itens is None:
                 itens = self._itens_dos_paineis(valor, caneta, fonte, com_textos)
                 novos += itens
                 for item in itens:
                     cena.addItem(item)
-                    if antes_de is not None:
-                        item.stackBefore(antes_de)
+                    if (alvo := depois_dele.get(item.zValue()) or fim) is not None:
+                        item.stackBefore(alvo)
             feitos.append((valor, itens))
         self.itens_paineis: list = [item for _valor_da_laje, itens in feitos for item in itens]
         if gravados is not None:                            # fora do `resto`, que sai a cada redesenho
             del gravados[n:]
         self._paineis_da_cena = (caneta, feitos) if gravados is not None else None
         return novos
+
+    def _primeiros_dos_paineis(self, grupos) -> dict:
+        """Z → o primeiro item dele em `grupos`, os itens de cada laje (as linhas e depois os textos), na ordem, que estão na cena."""
+        primeiros: dict = {}
+        for itens in grupos:
+            for item in itens[:2]:
+                if item.scene() is self.cena:
+                    primeiros.setdefault(item.zValue(), item)
+            if len(primeiros) == 2:
+                break
+        return primeiros
 
     def _itens_dos_paineis(self, valor: tuple, caneta: QPen, fonte: QFont, com_textos: bool) -> list:
         """As linhas dos painéis de uma laje e a posição de cada um, ainda fora da cena."""

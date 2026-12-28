@@ -171,3 +171,36 @@ def test_planta_mantem_os_paineis_das_lajes_que_nao_mudaram(qtbot, obra):  # noq
     assert comando(h.executar(cm.apagar(e, [ids[3]]))) == set(ids[:3])
     assert ids[3] not in paineis()
     assert comando(h.desfazer()) == set(ids[:3])
+
+
+@pytest.mark.parametrize("com_capiteis", [False, True])
+def test_pilha_dos_paineis_com_cargas(qtbot, obra, com_capiteis):  # noqa: F811
+    """As cargas levam os textos «LA» para antes da primeira carga mantida e as linhas dos painéis não vão junto: a laje refeita e os capitéis
+    entram pelo item de mesmo Z (revisão de 28/12/2026)."""
+    from test_duas_etapas_iu_f105 import _igual_a_inteira
+
+    from estructo_ui.planta import VistaPlanta
+    e, pav, h = obra
+    xs = (0.0, 5.1, 11.3, 18.6, 27.0)                                              # vãos diferentes: a viga de um lado não renumera os outros
+    pav.vigas = [el.Viga(f"V{k + 1}", pontos=[(x, 0), (x, 5)], b=0.30, h=0.50) for k, x in enumerate(xs)] \
+        + [el.Viga(f"V{6 + 2 * k + j}", pontos=[(a, 5.0 * j), (b, 5.0 * j)], b=0.30, h=0.50) for k, (a, b) in enumerate(zip(xs, xs[1:])) for j in (0, 1)]
+    pav.lajes = [el.Laje(f"L{k + 1}", contorno=[(a, 0), (b, 0), (b, 5), (a, 5)], espessura=0.12) for k, (a, b) in enumerate(zip(xs, xs[1:]))]
+    ids = [x.id for x in pav.lajes]
+    h.executar(al.distribuir_nas_lajes(e, ids, SECAO, 0.05, 0.0))
+    for a, b in zip(xs, xs[1:]):
+        h.executar(cm.criar(e, el.CargaPontual(f"C{a}", pontos=[((a + b) / 2, 1.0)], permanente=[0.0, 0.0, 10.0, 0.0, 0.0]), pav.id))
+    if com_capiteis:
+        for x, a in zip(pav.lajes[:2], xs):
+            x.nervura.capiteis = [[(a + 1, 1), (a + 2, 1), (a + 2, 2), (a + 1, 2)]]
+    vista = VistaPlanta(None)
+    qtbot.addWidget(vista)
+    vista.resize(900, 600)
+    vista.carregar(e, pav.id)
+    mantidas = 0
+    for k, dx in ((3, -0.21), (1, -0.21), (1, -0.07), (2, -0.07), (3, -0.07), (1, -0.07), (4, -0.07)):
+        antes = {i.data(2): i for i in vista.itens_paineis if i.zValue() < vista.itens_paineis[1].zValue()}
+        vista.aplicar(h.executar(cm.mover(e, [pav.vigas[k].id], dx, 0.0)))
+        vista._completar_etapa2()
+        _igual_a_inteira(vista)
+        mantidas += sum(i in vista.itens_paineis for i in antes.values())
+    assert 0 < mantidas < 28

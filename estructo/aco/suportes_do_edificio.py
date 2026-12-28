@@ -49,6 +49,7 @@ NERVURAS = {0.060: 0.0063, 0.080: 0.0063, 0.120: 0.008, 0.150: 0.0095}       # m
 TORCAO = "Torção da viga entre os apoios"
 DESPREZA = 0.01                                  # do que a viga aguenta: torção abaixo disto não aparece
 LONGE = 10.0                                     # m: suporte mais distante não divide a alma da viga com este
+PONTA_LONGE = 5.0                                # m: a mesa mais grossa sobre a alma mais fina descarrega a torção antes disto (D-4074)
 ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
 QUEM_APOIA = ("Viga de cobertura", "Banzo")      # antes das outras barras que chegam ao nó
 
@@ -353,11 +354,11 @@ class _Leitor:
         return False
 
     def _ate_a_ponta(self, vigas, no: str, lado) -> float:
-        """m do nó à ponta livre da viga para esse lado; infinito quando ela passa de um metro ou outra continua do nó em que ela acaba, a menos de 45°."""
+        """m do nó à ponta livre da viga para esse lado; infinito quando ela passa de `PONTA_LONGE` ou outra continua do nó em que ela acaba, a menos de 45°."""
         if abs(float(np.dot(self.j.direcao(vigas[0]), lado))) < 0.5:                       # apoiada no topo de um pilar
             return math.inf
         funcao, n, longe, de = self.j.funcao(vigas[0]), no, 0.0, ""
-        while longe < 1.0:
+        while longe < PONTA_LONGE:
             saem = [b for b in self.j.chegam[n] if b.id != de and self.j.funcao(b) == funcao and self._saida(b, n) @ lado > 0.5]
             if not saem:
                 return longe

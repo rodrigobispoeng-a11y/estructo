@@ -116,10 +116,13 @@ def alma_da_viga_ao_dobrar(s: SecaoAco, aco: Aco, largura: float, ate_a_ponta: f
     b, t = (1000 * x for x in lt._mesas(s)[0])  # noqa: SLF001
     ponta, h = max(0.0, ate_a_ponta - largura / 2), 1000 * s.h
     da_mesa = aco.fy / math.sqrt(3) * b * t * t / 2 / GAMA_A1 / 1e3
-    # não se sabe de que lado está a ponta: vale a pior das duas arrumações
+    embaixo, alma = alma_ao_tombar(s, aco, largura, ())[0], alma_ao_tombar(s, aco, 1.0, ())[0]
     v, w = (max(0.0, x - largura / 2) for x in vizinhas)
-    a_45 = min(alma_ao_tombar(s, aco, largura, lados)[0] for lados in ((min(h, v), min(ponta, w)), (min(h, w), min(ponta, v))))
-    return min(a_45, alma_ao_tombar(s, aco, largura, ())[0] + da_mesa * (2 if ponta >= h else 1))
+
+    def soma(um: float, outro: float) -> float:                     # `um`: até a vizinha do lado sem ponta; `outro`: do lado dela
+        lados = min(h, um), min(ponta, outro)
+        return min(alma_ao_tombar(s, aco, largura, lados)[0], embaixo + min(da_mesa, alma * lados[0]) + (min(da_mesa, alma * lados[1]) if ponta >= h else 0.0))
+    return min(soma(v, w), soma(w, v))                              # não se sabe de que lado está a ponta: vale a pior das duas arrumações
 
 
 def alma_apertada(s: SecaoAco, aco: Aco, ln, na_ponta: bool):
@@ -249,9 +252,11 @@ def verificar(s: Apoiada, p, t, a, nomes: Sequence[str], no: NoApoio) -> dict[st
         anotar(ALMA_DA_VIGA, aperta, rd, "kN", "8800, 5.7.3 e 5.7.4", "Escoamento ou enrugamento da alma", lambda k: (
             Passo("Força perpendicular à viga", float(p[k].sum()), "kN"), Passo("Largura do contato", ln, "mm")))
         mrd = alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta, no.vizinhas)
+        governa = mrd < alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta) - 1e-6
+        perto = (Passo("Da terça ao meio do caminho até a vizinha mais próxima", min(no.vizinhas), "mm"),) if governa else ()
         anotar(TOMBA_A_VIGA, np.where(na_viga > 1.0, na_viga / mrd + aperta / rd, 0.0), 1.0, "", "D-4073", "Flexão da alma para fora do plano", lambda k: (
             Passo("M que a terça põe na mesa da viga", float(na_viga[k]) / 1e3, "kN·m"),
-            Passo("Mrd da alma com a torção da mesa", mrd / 1e3, "kN·m"), Passo("Força na alma", float(aperta[k]), "kN"), Passo("Frd da alma apertada", rd, "kN")))
+            Passo("Mrd da alma com a torção da mesa", mrd / 1e3, "kN·m"), Passo("Força na alma", float(aperta[k]), "kN"), Passo("Frd da alma apertada", rd, "kN"), *perto))
     else:
         t_en, larg = q.enrijecedores, 500 * (viga.b - viga.tw)
         rd = _coluna(viga, q.pilar.aco, t_en, larg, q.aco_chapa, 12 if no.na_ponta else 25)

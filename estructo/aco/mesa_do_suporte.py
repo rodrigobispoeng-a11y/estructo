@@ -96,11 +96,10 @@ def no_plano(a: Apoio, largura: float, frente: float, atras: float = math.inf, a
     if len(a.almas) == 1:                                           # a mesa gira com a chapa, torce dos dois lados dela e dobra a alma que a segura
         dela = [max(0.0, min(x, meio)) for x, meio in zip((atras, adiante), vizinhas, strict=True)]    # a viga que segura só esta chapa
         torcao, alma = 0.6 * fy * a.espessura ** 2 / 2 * (largura - a.espessura / 3), min(a.alma, a.espessura) ** 2 / 4 * fy
-        # de cada lado, a torção só vai até onde a alma que há até a ponta, ou até a metade da vizinha, a descarrega
-        m = sum(min(torcao, alma * x) for x in dela)
-        if diretas:
-            m += alma * (frente + sum(min(ESPRAIA / 2 * a.espessura, x) for x in dela))
-        return min(m, alma * (frente + sum(dela))) / GAMA_A1            # entre duas vizinhas, a alma do trecho conta uma vez só
+        # de cada lado, a torção só vai até onde a alma que há até a ponta, ou até a metade da vizinha, a descarrega; a do lado da vizinha conta uma vez só
+        embaixo = ESPRAIA / 2 * a.espessura if diretas else 0.0
+        m = sum(min(min(torcao, alma * x) + alma * min(embaixo, x), alma * meio) for x, meio in zip(dela, vizinhas, strict=True))
+        return (m + (alma * frente if diretas else 0.0)) / GAMA_A1
     # um binário: uma parede comprimida e a outra tracionada
     na_parede = a.alma * fy * (frente + ESPRAIA * a.espessura)
     m = sum(na_parede * abs(y) if y in diretas else _na_dobra(a, largura, frente, y) * largura / 2 for y in a.almas)

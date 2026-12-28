@@ -430,13 +430,14 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
 
 def _da_face(face: ms.Apoio, s: Suporte, atras: float, adiante: float, vizinhas: tuple[float, float], tubo: float = 0.0) -> tuple[float, float, float, int]:
     """Mrd fora do plano da chapa e no plano dela (kN·m), Nrd (kN) da mesa ou parede e quantas chapas as dividem. `tubo`: m, a largura do que fica entre
-    duas chapas; longe uma da outra, cada uma tem o seu pedaço da mesa, que entre elas só torce até o meio do caminho (D-4072)."""
+    duas chapas; longe uma da outra, cada uma tem o seu pedaço da mesa, que entre elas só torce até o meio do caminho (D-4072).
+    `vizinhas` vem do eixo da terça, e a chapa de fora está mais perto delas."""
     n, frente = s.nervura, s.espessura + 2 * s.perna
     comprimento = min(n.comprimento, max(atras, 0.0)) if n else 0.0                        # só o que tem viga embaixo
     na_borda = min(atras - comprimento, adiante) < face.largura
     mrd, nrd = ms.resistencias(face, s.largura, frente, n.lugares if n else (), comprimento, na_borda)
     if tubo and ms.separadas(face, s.largura, frente, tubo + s.espessura):
-        return mrd, ms.no_plano(face, s.largura, frente, min(atras, adiante), tubo / 2, (min(vizinhas), math.inf)), nrd, 1
+        return mrd, ms.no_plano(face, s.largura, frente, min(atras, adiante), tubo / 2, (max(0.0, min(vizinhas) - (tubo + s.espessura) / 2), math.inf)), nrd, 1
     return mrd, ms.no_plano(face, s.largura, frente, atras, adiante, vizinhas), nrd, 2 if tubo else 1
 
 

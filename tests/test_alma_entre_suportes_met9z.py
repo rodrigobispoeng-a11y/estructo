@@ -27,11 +27,12 @@ def _face(nome):
 def test_a_alma_entre_as_vizinhas_a_mao():
     """VS 300 × 46 (alma 4,8 e mesa 180 × 12,5, 345 MPa), chapa de 150 com 16,3 mm no sentido da viga. A alma aguenta 345·4,8²/4 = 1.987,2 N·mm/mm.
     Sozinha: torção 2·0,6·345·12,5²/2·(150 − 4,167) = 4.716.797 N·mm e alma 1.987,2·(16,3 + 62,5) = 156.591; soma/1,1 = 4,43035 kN·m. Com as vizinhas a 1,5 m, a torção para em
-    750 mm de alma de cada lado, e a alma toda do trecho é 1.987,2·(1500 + 16,3)/1,1 = 2,73923. Só de um lado: (2.358.398 + 1.490.400 + 156.591)/1,1 = 3,64126."""
+    750 mm de alma de cada lado, e a alma toda do trecho é 1.987,2·(1500 + 16,3)/1,1 = 2,73923. Só de um lado: (2.358.398 + 1.490.400 + 1.987,2·(16,3 + 31,25))/1,1 = 3,58481: a do lado
+    da vizinha conta uma vez."""
     a = _face(VS300)
     assert ms.no_plano(a, 0.150, 0.0163) == pytest.approx(4.43035, rel=1e-4)
     assert ms.no_plano(a, 0.150, 0.0163, vizinhas=(0.75, 0.75)) == pytest.approx(2.73923, rel=1e-4)
-    assert ms.no_plano(a, 0.150, 0.0163, vizinhas=(0.75, math.inf)) == pytest.approx(3.64126, rel=1e-4)
+    assert ms.no_plano(a, 0.150, 0.0163, vizinhas=(0.75, math.inf)) == pytest.approx(3.58481, rel=1e-4)
     # a ponta livre mais perto que o meio do caminho continua valendo
     assert ms.no_plano(a, 0.150, 0.0163, atras=0.2, vizinhas=(0.75, math.inf)) == ms.no_plano(a, 0.150, 0.0163, atras=0.2)
 
@@ -88,9 +89,34 @@ def test_terca_de_perfil_i_perto_das_vizinhas():
     s, gr50 = secao("VS 600 × 152"), aco("ASTM A572 Gr. 50")
     longe, perto = (tv.alma_da_viga_ao_dobrar(s, gr50, 100.0, math.inf, v) for v in (st.LONGE_DAS_VIZINHAS, (500.0, 500.0)))
     assert longe == pytest.approx(5.52 * 1300 / 1.1, rel=1e-3) and perto == pytest.approx(5.52 * 1000 / 1.1, rel=1e-3)
-    # a ponta da viga a 200 mm e a vizinha a 1 m do outro lado: 100 + 450 + 150, seja qual for a ordem
+    # W 250 × 17,9 (alma 4,8 e mesa 101 × 5,3) com o meio do caminho a 100 mm do eixo da terça, só de um lado: 50 mm de alma ali e a torção inteira do outro
+    fina = secao("W 250 × 17,9")
+    torce, alma = 345 / math.sqrt(3) * 101 * 5.3 ** 2 / 2 / 1.1, 345 * 4.8 ** 2 / 4 / 1.1
+    assert tv.alma_da_viga_ao_dobrar(fina, gr50, 100.0, math.inf, (100.0, math.inf)) == pytest.approx((alma * (100 + 50) + torce) / 1e3, rel=1e-3)
+    # a ponta da viga a 200 mm e a vizinha a 1 m do outro lado: 100 + 450, seja qual for a ordem; para a ponta a mesa não leva nada (D-4073)
     for v in ((500.0, math.inf), (math.inf, 500.0)):
-        assert tv.alma_da_viga_ao_dobrar(s, gr50, 100.0, 200.0, v) == pytest.approx(5.52 * 700 / 1.1, rel=1e-3)
+        assert tv.alma_da_viga_ao_dobrar(s, gr50, 100.0, 200.0, v) == pytest.approx(5.52 * 550 / 1.1, rel=1e-3)
+
+
+@pytest.mark.parametrize(("nome", "passo", "ponta"), [(VS450, 1.0, 1.0), pytest.param(VS300, 1.0, 1.0, marks=L), pytest.param("VS 600 × 152", 1.5, 1.05, marks=L)])
+def test_a_primeira_terca_com_a_ponta_da_viga_do_outro_lado(nome, passo, ponta):
+    """A vizinha de um lado e a ponta livre do outro, longe mas não o bastante para a torção da mesa. Contada como infinita, a alma dela passava do colapso."""
+    a, h = _face(nome), secao(nome).h
+    real, infinita = (1.1 * ms.no_plano(a, 0.200 if nome != VS300 else 0.180, 0.0, adiante=x, vizinhas=(passo / 2, math.inf)) for x in (ponta, math.inf))
+    larg = min(a.largura, 0.200)
+    fator = _colapso(a, h - a.espessura, larg, (), 0.0, 0.0, 0.0, malha=0.025, no_plano=real, passo=passo, ponta=ponta)
+    assert 1.0 < fator < 1.5 and fator * real < infinita
+
+
+@pytest.mark.parametrize(("tubo", "passo"), [(0.200, 0.8), pytest.param(0.100, 0.6, marks=L)])
+def test_duas_chapas_do_tubo_e_as_vizinhas(tubo, passo):
+    """Duas chapas a `tubo` metros uma da outra, repetidas a cada `passo`: a de fora só tem (passo − tubo)/2 de alma até o meio do caminho."""
+    a = _face(VS300)
+    m = 1.1 * ms.no_plano(a, 0.180, 0.0, adiante=tubo / 2, vizinhas=((passo - tubo) / 2, math.inf))
+    assert 1.0 < _colapso(a, 0.2875, 0.180, (), 0.0, 0.0, 0.0, malha=0.025, no_plano=m, passo=passo, outra=tubo) < 1.5
+    s = st.Suporte(aco("ASTM A36"), 0.0063, 0.150, 0.18)
+    r = st._da_face(a, s, math.inf, math.inf, (passo / 2, passo / 2), tubo)
+    assert r[3] == 1 and r[1] == pytest.approx(ms.no_plano(a, 0.150, 0.0163, adiante=tubo / 2, vizinhas=((passo - tubo - 0.0063) / 2, math.inf)))
 
 
 # --- no edifício ------------------------------------------------------------------------------------------------------
@@ -113,6 +139,7 @@ def test_o_meio_do_caminho_ate_a_vizinha():
     assert len(nos) == 6
     for n in nos:
         assert sorted(n.vizinhas) == [pytest.approx(x) for x in meios[n.tercas[0].nome]]
+        assert sorted(n.ate_a_ponta) == [pytest.approx(x) for x in {"T1": [1.0, math.inf], "T2": [2.0, 4.0], "T3": [2.0, 4.0]}[n.tercas[0].nome]]
         # nos sentidos de `ate_a_ponta`: `n.eixos[1]` é a largura da terça, das costas da alma para o outro lado
         if n.tercas[0].nome == "T1":
             assert (n.vizinhas[1] < math.inf) == (n.eixos[1][0] > 0)

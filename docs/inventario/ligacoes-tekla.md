@@ -72,7 +72,7 @@ Pilar: talas nas mesas (por fora, por dentro ou dos dois lados) e na alma, com c
 Cantoneira: cobrejunta de cantoneira por fora ou por dentro, chapas nas duas abas, ou traspasse (53, 175, 176). O Spacer plate (48) é calço de montagem e não tem conta própria.
 Viga caixão e tubo retangular (MET.14l2a, só o cálculo): chapas nas quatro faces, soldadas embaixo e parafusadas em cima (45), e solda de topo na obra com orelhas de montagem (137). Os diafragmas internos ficam de fora.
 Com chapa no meio (MET.14l2b, só o cálculo): chapa divisória entre os dois pilares, com cantoneiras nas almas (132), e duas cantoneiras com chapa entre as abas e, se preciso, outra nas abas livres (152).
-Faltam no MET.14l2: as travessas (S85, 1046).
+Travessas (MET.14l2c, só o cálculo): chapas soldadas ou parafusadas nas mesas de dois perfis afastados (S85) e a chapa entre dois perfis encostados, em cantoneiras ou U (1046).
 
 ## MET.14m Variantes da chapa simples
 

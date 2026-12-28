@@ -1,0 +1,74 @@
+// TK.7c: cria no Tekla as folhas das peças de `tekla_pecas_de_concreto` com as propriedades do template do concreto, e abre uma folha para a
+// impressão. O modelo tem de estar numerado. Não salva o modelo.
+//
+//   tekla_folhas_de_concreto criar     (as folhas da viga e do pilar)
+//   tekla_folhas_de_concreto lista     (as folhas do modelo)
+//   tekla_folhas_de_concreto abrir=V1  (abre a folha cuja marca tem o texto; `fechar`, `apagar`: só as de `criar`)
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using AssemblyName = System.Reflection.AssemblyName;
+using Tekla.Structures;
+using Tekla.Structures.Geometry3d;
+using Tekla.Structures.Drawing;
+using Tekla.Structures.Model;
+
+static class Programa
+{
+    static int Main(string[] args)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        string bin = Environment.GetEnvironmentVariable("ESTRUCTO_TEKLA_BIN") ?? "";
+        AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
+        {
+            string arquivo = Path.Combine(bin, new AssemblyName(e.Name).Name + ".dll");
+            return File.Exists(arquivo) ? System.Reflection.Assembly.LoadFrom(arquivo) : null;
+        };
+        string primeira = Path.Combine(bin, "System.Runtime.CompilerServices.Unsafe.dll");      // sem ela o canal com o Tekla trava
+        if (File.Exists(primeira)) System.Reflection.Assembly.LoadFrom(primeira);
+        try { return Folhas.Fazer(args); }
+        catch (Exception erro) { Console.Error.WriteLine(erro.ToString()); return 1; }
+    }
+}
+
+static class Folhas
+{
+    const string PAI = "EST-TK7C";
+
+    public static int Fazer(string[] a)
+    {
+        var m = new Model();
+        var h = new DrawingHandler();
+        if (!m.GetConnectionStatus() || !m.GetInfo().ModelName.StartsWith("EST-") || !h.GetConnectionStatus()) { Console.Error.WriteLine("abra um modelo de teste (EST-...)"); return 2; }
+        string[] pedido = (a.Length > 0 ? a[0] : "lista").Split('=');
+        if (pedido[0] == "criar") Criar(m);
+        if (pedido[0] == "fechar") Console.WriteLine("fechada " + h.CloseActiveDrawing(false));
+        DrawingEnumerator en = h.GetDrawings();
+        while (en.MoveNext())
+        {
+            Drawing d = en.Current;
+            Console.WriteLine(d.GetType().Name + " | " + d.Mark + " | " + d.Name + " | " + d.Title1 + " | " + d.UpToDateStatus);
+            if (pedido[0] == "abrir" && d.Mark.Contains(pedido[1])) { Console.WriteLine("aberta " + h.SetActiveDrawing(d, true)); return 0; }
+            if (pedido[0] == "apagar" && d.Title3 == PAI) Console.WriteLine("apagada " + d.Delete());
+        }
+        return 0;
+    }
+
+    static void Criar(Model m)
+    {
+        ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(Beam) });
+        while (en.MoveNext())
+        {
+            var p = en.Current as Beam;
+            string marca = "", numero = "";
+            if (p == null || !p.GetUserProperty("comment", ref marca) || marca != PAI) continue;
+            p.GetReportProperty("ASSEMBLY_POS", ref numero);
+            var d = new CastUnitDrawing(p.GetAssembly().Identifier, p.Name == "V1" ? "ESTRUCTO_VIGA" : "ESTRUCTO_PILAR") { Title3 = PAI };
+            Console.WriteLine(p.Name + " " + numero + " numerada " + Tekla.Structures.Model.Operations.Operation.IsNumberingUpToDate(p) + " folha " + d.Insert());
+        }
+    }
+}

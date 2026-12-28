@@ -163,6 +163,7 @@ def comparar(projeto, principal, variante) -> list[str]:
     _comparar_lista("Ligação", principal.ligacoes_metalicas, variante.ligacoes_metalicas, saida)
     _comparar_lista("Ligação dimensionada", principal.ligacoes_projeto, variante.ligacoes_projeto, saida)
     _comparar_lista("Nó", principal.nos_metalicos, variante.nos_metalicos, saida)
+    _comparar_lista("Carga em plano", principal.cargas_de_plano, variante.cargas_de_plano, saida)
     saida += _comparar_criterios(projeto, principal, variante)
     return saida
 

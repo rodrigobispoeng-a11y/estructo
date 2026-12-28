@@ -305,7 +305,7 @@ def test_so_se_lanca_como_barra():
 
 
 def test_a_ligacao_recusa_a_altura_variavel():
-    """Desde a AS.4j a chapa de topo aceita; os enrijecedores avulsos continuam a recusar (D-3696)."""
+    """Desde a AS.4j a chapa de topo aceita e, desde a MET.36d, os enrijecedores avulsos; a chapa de nó continua a recusar (D-3696)."""
     from estructo.geometria import ligacoes_metalicas as gl
     from estructo.modelo import ligacoes_modelo as lgm
     _p, e = _galpao()
@@ -315,9 +315,9 @@ def test_a_ligacao_recusa_a_altura_variavel():
     solto = lgm.LigacaoMetalica(tipo=lgm.ENRIJECEDORES, pecas=[chega.id], parametros=lgm.padroes(lgm.ENRIJECEDORES))
     gl.gerar(e, solto)
     chega.perfil = IV
-    assert gl.gerar(e, nova).chapas
+    assert gl.gerar(e, nova).chapas and gl.gerar(e, solto).chapas
     with pytest.raises(gl.LigacaoInvalida, match="altura variável"):
-        gl.gerar(e, solto)
+        gl.gerar(e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[apoio.id, chega.id]))
 
 
 def test_salva_e_abre_com_o_mesmo_nome(tmp_path):

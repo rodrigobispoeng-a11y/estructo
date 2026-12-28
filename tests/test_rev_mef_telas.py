@@ -73,3 +73,61 @@ def test_coordenada_relativa_sem_ponto_anterior_fica_no_plano_de_trabalho(j):
     assert j.digitar_coordenada("@4; 0") and len(j.modelo.barras) == 1
     b = j.modelo.barras[0]
     assert (j.modelo.ponto(b.i).xyz, j.modelo.ponto(b.j).xyz) == ((0.0, 0.0, 3.0), (4.0, 0.0, 3.0))
+
+
+# --- o que a tela, o PDF e o arquivo escondiam -------------------------------------------------------------------------
+def test_tabelas_cortadas_dizem_quantas_linhas_ha(j, monkeypatch, tmp_path):
+    """A tela mostrava as primeiras 2.000 linhas, e o PDF da carga última as primeiras 400, sem dizer que havia mais."""
+    import re
+
+    from estructo.mef import exemplos_csfm as xc
+    from estructo_ui import exportar_calculadora as ec
+    from estructo_ui.mef import memorial
+    j.abrir_modelo(ex.EXEMPLOS[0][1]())
+    assert j.calcular()
+    n = max(len(linhas) for _t, _c, linhas in j._tabelas_a_vista()[1])
+    monkeypatch.setattr(jn, "LINHAS_TABELA", n - 1)
+    j._encher_tabelas()
+    abas = [j.abas_tabelas.tabText(k) for k in range(j.abas_tabelas.count())]
+    assert sum(a.endswith(f"({n - 1} de {n})") for a in abas) == sum(
+        len(linhas) == n for _t, _c, linhas in j._tabelas_a_vista()[1])
+    paginas = []
+    monkeypatch.setattr(ec, "gravar_pdf", lambda pags, *_a: paginas.extend(pags) or "x.pdf")
+    monkeypatch.setattr(memorial, "LINHAS_PDF", 2)
+    j.abrir_modelo(xc.consolo_duplo("S1"))
+    j.faixa.setCurrentIndex(jn.ULTIMA)
+    assert j.calcular() and j.exportar_pdf(str(tmp_path / "x.pdf"))
+    passos = len(j.armado.fatores)
+    assert passos > 2 and re.search(rf"Passos de carga</h3>.*Mostradas 2 de {passos} linhas", paginas[-1][1], re.S)
+
+
+def test_salvar_que_falha_nao_muda_o_nome_do_modelo(j, monkeypatch, tmp_path):
+    j.abrir_modelo(ex.EXEMPLOS[0][1]())
+    nome, avisos = j.modelo.nome, []
+    monkeypatch.setattr(jn.QMessageBox, "warning", lambda *a: avisos.append(a[-1]))
+    assert not j.salvar(str(tmp_path / "nao existe" / "outro.emef"))
+    assert j.modelo.nome == nome and avisos and not j.mudou_desde_salvo()
+    assert j.salvar(str(tmp_path / "outro.emef")) and j.modelo.nome == "outro"
+
+
+def test_escala_manual_invertida_avisa(j):
+    j.abrir_modelo(ex.EXEMPLOS[0][1]())
+    assert j.calcular()
+    pg = j.pg_resultados
+    pg.auto.setChecked(False)
+    pg.minimo.setValue(5.0)                                    # o máximo ainda é 1
+    assert "maior que o mínimo" in j.cursor_lb.text()
+    j.cursor_lb.clear()
+    pg.maximo.setValue(8.0)
+    assert j.cursor_lb.text() == "" and j.opcoes()["faixa"] == (5.0, 8.0)
+
+
+def test_mudar_o_numero_de_modos_marca_o_resultado(j):
+    from estructo_ui.ferramenta_isolada import DESATUALIZADO
+    j.abrir_modelo(ex.EXEMPLOS[0][1]())
+    j.faixa.setCurrentIndex(jn.VIBRACAO)
+    j.pg_vibracao.quantos.setValue(2)
+    assert j.calcular() and j.estado_modos.estado == ATUALIZADO
+    j.pg_vibracao.quantos.setValue(3)
+    assert j.estado_modos.estado == DESATUALIZADO
+    assert j.calcular() and j.estado_modos.estado == ATUALIZADO

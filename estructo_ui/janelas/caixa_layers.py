@@ -30,6 +30,7 @@ ACOES = (("ocultar", "Ocultar", "lampada_apagada", "Apaga os layers escolhidos n
          ("bloquear", "Bloquear", "cadeado_fechado", INTERRUPTORES[CADEADO][-1]),
          ("desbloquear", "Desbloquear", "cadeado_aberto", "Desbloqueia os layers escolhidos na lista"))
 PAPEL = Qt.ItemDataRole.UserRole
+PAPEL_ICONE = Qt.ItemDataRole.UserRole + 1       # o nome do ícone que já está na célula
 
 
 def _amostra(cor: str) -> QIcon:
@@ -169,10 +170,17 @@ class CaixaLayers(QDialog):
         estado = layers.estado
         for chave, item in self.itens.items():
             for c, (conjunto, posto, normal, *_r) in INTERRUPTORES.items():
-                item.setIcon(c, icone(posto if chave in getattr(estado, conjunto) else normal))
+                self._por_icone(item, c, posto if chave in getattr(estado, conjunto) else normal)
             item.setText(QUANTOS, "" if chave in lm.SEM_CONTAGEM else str(self._quantos.get(chave, 0)))
             item.setForeground(NOME, QColor(CORES.texto if layers.ligado(chave) else CORES.texto_desabilitado))
         self._filtrar()
+
+    @staticmethod
+    def _por_icone(item, coluna: int, nome: str) -> None:
+        """MT.2e: só o que mudou; os 165 ícones da lista trocados a cada clique custavam 14 ms."""
+        if item.data(coluna, PAPEL_ICONE) != nome:
+            item.setData(coluna, PAPEL_ICONE, nome)
+            item.setIcon(coluna, icone(nome))
 
     def _filtrar(self, *_args) -> None:
         procurado = normalizar(self.busca.text().strip())
@@ -188,7 +196,7 @@ class CaixaLayers(QDialog):
             visiveis = self._do_grupo(pai)
             pai.setHidden(not visiveis)
             for c, (conjunto, posto, normal, *_r) in INTERRUPTORES.items():
-                pai.setIcon(c, icone(posto if visiveis and set(visiveis) <= getattr(estado, conjunto) else normal))
+                self._por_icone(pai, c, posto if visiveis and set(visiveis) <= getattr(estado, conjunto) else normal)
         self._ligar_botoes()
 
     def _ligar_botoes(self) -> None:

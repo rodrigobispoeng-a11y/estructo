@@ -256,43 +256,6 @@ def test_tubo_parafusado(ident, chapas):
 
 
 # --- o bisel ------------------------------------------------------------------------------------------------------------
-def _placa(**k) -> ps.ChapaMetalica:
-    """100 × 60 × 10 mm; a borda 1 é a de x = 100."""
-    return ps.ChapaMetalica(contorno=[(0.0, 0.0), (0.1, 0.0), (0.1, 0.06), (0.0, 0.06)], espessura=10.0, **k)
-
-
-def test_contornos_das_faces():
-    atras, frente = _placa(biseis=[(1, 5.0)]).contornos_das_faces
-    assert np.allclose(frente, [(0, 0), (0.105, 0), (0.105, 0.06), (0, 0.06)]) and np.allclose(atras, [(0, 0), (0.095, 0), (0.095, 0.06), (0, 0.06)])
-    # no canto de 45°, a face corre na borda vizinha: 5 mm fora da inclinada são 5·√2 na horizontal
-    c = ps.ChapaMetalica(contorno=[(0.0, 0.0), (0.1, 0.0), (0.05, 0.05), (0.0, 0.05)], espessura=10.0, biseis=[(1, 5.0)])
-    assert c.contornos_das_faces[1][1] == pytest.approx((0.1 + 0.005 * math.sqrt(2), 0.0))
-    assert _placa().contornos_das_faces[0] == _placa().contorno
-
-
-def test_a_borda_em_bisel_no_corpo_no_arquivo_e_na_validacao():
-    projeto, e, _ids = fg.exemplo(ct.POR_ID["tampa"])
-    c = _placa(biseis=[(1, 5.0), (3, -2.0)])
-    e.chapas_metalicas.append(c)
-    s = pa.solidos_da_chapa(e, c)[0]
-    v, t = np.array(s.vertices), np.array(s.triangulos)
-    volume = abs(np.einsum("ij,ij->i", v[t[:, 0]], np.cross(v[t[:, 1]], v[t[:, 2]])).sum()) / 6
-    assert volume == pytest.approx(0.1 * 0.06 * 0.01) and s.volume_exato == pytest.approx(volume)       # o que uma face ganha a outra perde
-    assert np.ptp(v[:, 0]) == pytest.approx(0.107)                                   # 105 na frente; atrás, até x = −2
-    lida = de_dicionario(para_dicionario(projeto)).edificios[0].chapas_metalicas[0]
-    assert [tuple(b) for b in lida.biseis] == [(1, 5.0), (3, -2.0)] and lida.contornos_das_faces == c.contornos_das_faces
-    erros = lambda b: [campo for campo, _t in ps._erros_da_chapa(_placa(biseis=b))]  # noqa: E731, SLF001
-    assert erros([(1, 5.0)]) == [] and erros([(4, 5.0)]) == erros([(1, 16.0)]) == erros([(1, 2.0), (1, 3.0)]) == ["biseis"]
-
-
-def test_chapas_iguais_viradas_dao_a_mesma_marca_e_sem_bisel_a_assinatura_nao_muda():
-    _projeto, e, _ids = fg.exemplo(ct.POR_ID["tampa"])
-    a = cs.chapa_exata(e, _placa(biseis=[(1, 5.0)]))
-    assert a == cs.chapa_exata(e, _placa(biseis=[(3, 5.0)])) == cs.chapa_exata(e, _placa(biseis=[(1, -5.0)]))
-    reta = cs.chapa_exata(e, _placa())
-    assert nu.da_chapa(a) != nu.da_chapa(reta) and len(nu.da_chapa(reta)) == 10       # a chapa sem bisel fica com a chave de antes
-
-
 @pytest.fixture(scope="module")
 def joelho():
     return ligar("joelho-reforco-diagonal")
@@ -304,13 +267,13 @@ def test_a_diagonal_do_joelho_encosta_sem_entrar(joelho):
     diagonais = [c for c in e.chapas_metalicas if c.biseis]
     assert len(diagonais) == 2
     for c in diagonais:
-        pontos = 1000 * np.array([c.ponto(*q, z) for f, z in zip(c.contornos_das_faces, c.faixa) for q in f])
+        pontos = 1000 * np.array([c.ponto(*q, z) for f, z in zip(c.nas_faces, c.faixa) for q in f])
         assert np.isclose(pontos[:, 0], -145.3, atol=0.02).sum() == 4                # os dois cantos de cada face
         assert np.isclose(pontos[:, 2], pontos[:, 2].min(), atol=0.02).sum() == 4    # a outra ponta, deitada no enrijecedor de baixo
-        # o bisel sai do ângulo da diagonal com a mesa: meia espessura × tangente dele
+        # o bisel sai do ângulo da diagonal com a mesa
         subindo = max((abs(float(np.array(k)[2])) for k in (c.u, c.v)))
         a = math.asin(subindo)                                                       # da horizontal
-        assert sorted(b for _k, b in c.biseis) == pytest.approx(sorted(c.espessura / 2 * math.tan(k) for k in (a, math.pi / 2 - a)), abs=0.01)
+        assert sorted(b for _k, b in c.biseis) == pytest.approx(sorted(math.degrees(k) for k in (a, math.pi / 2 - a)), abs=0.01)
 
 
 def test_o_bisel_sai_no_desenho_e_no_arquivo_da_maquina(joelho):
@@ -320,21 +283,24 @@ def test_o_bisel_sai_no_desenho_e_no_arquivo_da_maquina(joelho):
     docs, _avisos = md.documentos(e)
     exata = cs.chapa_exata(e, c)
     textos = [o.anotacao.texto for d in docs for o in d.objetos if o.anotacao is not None]
-    assert textos.count("SEÇÃO DOS BISÉIS (1:1)") == 1 and sum("DO ESQUADRO" in t for t in textos) == 2      # as duas diagonais são a mesma chapa
+    assert sum("Bisel" in t for t in textos) == 4                                    # uma por ponta: com os cantos chanfrados, a direita e a esquerda
     peca, _av = cnc_pecas.da_chapa("CH3", exata, cs._da_chapa(e, c))                  # noqa: SLF001
     angulos = sorted({round(abs(p.chanfro[0])) for k in peca.contornos for p in k.pontos if any(p.chanfro)})
-    assert angulos == sorted(round(math.degrees(math.atan(2 * b / c.espessura))) for _k, b in c.biseis)
+    assert angulos == sorted(round(abs(b)) for _k, b in c.biseis)
 
 
-def test_a_chapa_em_bisel_solta_nao_se_trabalha(joelho):
-    from estructo.modelo import trabalho_em_chapas as tc
-    e = copy.deepcopy(joelho[0])
-    e.ligacoes_metalicas = []
-    c = next(c for c in e.chapas_metalicas if c.biseis)
-    with pytest.raises(cm.ComandoRecusado, match="bisel"):
-        tc._chapa(e, c.id)                                                           # noqa: SLF001
-    c.bordas = [(0, 30.0, 0.0, ps.CHANFRO_NA_FRENTE)]
-    assert [campo for campo, _erro in ps._erros_da_chapa(c)] == ["biseis"]            # noqa: SLF001
+def test_a_diagonal_livra_a_concordancia_e_guarda_o_bisel_com_o_reforco_da_alma():
+    from estructo.aco import conferencia_modelo as cf
+    e, _x, ids, h = ligar("joelho-reforco-diagonal")
+    antes = next(c for c in e.chapas_metalicas if c.biseis)
+    assert len(antes.contorno) == 6 and not list(cf.conferir(e))                     # os dois cantos da alma, chanfrados
+    h.executar(lm.ajustar_ligacoes(e, lm.lancar(e, lp.candidatas(e, lm.REFORCO, ids[:1]))))
+    assert not list(cf.conferir(e))
+    for c in (c for c in e.chapas_metalicas if c.biseis):                            # encurtada na face do reforço, com cada bisel ainda na ponta dele
+        assert sorted(abs(g) for _k, g in c.biseis) == pytest.approx(sorted(abs(g) for _k, g in antes.biseis))
+        for k, _g in c.biseis:
+            a, b = c.contorno[k], c.contorno[(k + 1) % len(c.contorno)]
+            assert a[1] == pytest.approx(b[1]) and abs(a[1]) == pytest.approx(0.178, abs=1e-4)
 
 
 def test_o_joelho_espelhado_continua_encostado(joelho):
@@ -344,7 +310,7 @@ def test_o_joelho_espelhado_continua_encostado(joelho):
     diagonais = [c for c in e.chapas_metalicas if c.biseis]
     assert len(diagonais) >= 2
     for c in diagonais:
-        pontos = 1000 * np.array([c.ponto(*q, z) for f, z in zip(c.contornos_das_faces, c.faixa) for q in f])
+        pontos = 1000 * np.array([c.ponto(*q, z) for f, z in zip(c.nas_faces, c.faixa) for q in f])
         assert np.isclose(pontos[:, 0], -145.3, atol=0.02).sum() == 4
     h.desfazer()
 

@@ -351,10 +351,10 @@ def texto_do_conector(armado: pp.PainelArmado) -> str:
 def linhas_da_memoria(peca: PecaPi) -> list[str]:
     a = peca.armado
     d, reacao = a.dados, pp.reacao_em_servico(a.dados)
-    linhas = [f"painel de {_n(d.comprimento)} m × {_n(d.secao.largura * 100, 0)} cm, altura de {_n(d.secao.altura * 100, 1)} cm mais capa de "
-              f"{_n(d.capa * 100, 1)} cm; vão entre os meios dos apoios = {_n(d.vao)} m; apoio de {_n(d.apoio * 100, 1)} cm",
-              f"concreto: C{_n(d.fck, 0)} no painel ({_n(d.fck_saque, 1)} MPa no saque e {_n(d.fck_levantamento, 1)} MPa no içamento) e "
-              f"C{_n(d.fck_capa, 0)} na capa; cobrimento de {_n(d.cobrimento * 1000, 0)} mm",
+    linhas = [f"painel de {_n(d.comprimento)} m × {_n(d.secao.largura * 100, 0)} cm, altura de {_n(d.secao.altura * 100, 1)} cm, "
+              + (f"mais capa de {_n(d.capa * 100, 1)} cm" if d.capa > 0.0 else "sem capa") + f"; vão entre os meios dos apoios = {_n(d.vao)} m; apoio de {_n(d.apoio * 100, 1)} cm",
+              f"concreto: C{_n(d.fck, 0)} no painel ({_n(d.fck_saque, 1)} MPa no saque e {_n(d.fck_levantamento, 1)} MPa no içamento)"
+              + (f" e C{_n(d.fck_capa, 0)} na capa" if d.capa > 0.0 else "") + f"; cobrimento de {_n(d.cobrimento * 1000, 0)} mm",
               "; ".join(f"{onde[0].lower()}{onde[1:]}: {o_que}" for onde, o_que in armadura(a))]
     linhas += [f"{c.nome}: {_n(c.solicitante)} ≤ {_n(c.resistente)} {c.unidade}{f' ({c.obs})' if c.obs else ''}, {100 * c.razao:.0f} %"
                if c.ok else f"{c.nome}: {_n(c.solicitante)} > {_n(c.resistente)} {c.unidade} NÃO ATENDE" for c in a.conferencias]

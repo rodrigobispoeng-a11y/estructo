@@ -68,6 +68,11 @@ def test_momento_concentrado_na_barra_muda_a_torcao_da_outra_ponta(monkeypatch):
         g = SimpleNamespace(parcelas=(("G", 1.0),))
         assert t.nas_pontas("XN", g)[1] == pytest.approx(3.0)
         assert t.nas_pontas("XC", g)[1] == pytest.approx(2.0)
+        ests = [SimpleNamespace(x=0.0), SimpleNamespace(x=1.0)]
+        monkeypatch.setattr(wa.cm, "esforco_nas_combinacoes", lambda _s, _r, combs, grupos, _c, m=(inicio, fim): [
+            [m[0] if (e.x, e.lado) < (0.5, "") else m[1] for _b, es in grupos for e in es] for _k in combs])
+        assert t.nas_combinacoes("XN", [g, g], ests)[:, 1] == pytest.approx([3.0, 3.0])       # a leitura em bloco, os mesmos números
+        assert t.nas_combinacoes("XC", [g, g], ests)[:, 1] == pytest.approx([2.0, 2.0])
 
 
 def test_trecho_do_eixo_a_face_da_viga_soma_como_a_barra_do_tqs(monkeypatch):
@@ -89,6 +94,23 @@ def test_trecho_do_eixo_a_face_da_viga_soma_como_a_barra_do_tqs(monkeypatch):
     assert 0.3970 + t.nas_pontas("TOCO", g)[0] == pytest.approx(0.4350, abs=1e-4)
     assert t.nas_pontas("Y", g) == pytest.approx((0.0380, 0.0380))
     assert t.nas_pontas("PONTA", g) == (0.0, 0.0)
+
+
+def test_divisa_sem_viga_nao_traz_a_torcao_da_laje_vizinha(monkeypatch):
+    """D-3946: divisa sem viga entre uma maciça de 10 cm e outra de 30 cm, lida no TQS V26 (tf·m, soma característica). No nó da divisa não chega barra
+    perpendicular. A barra da laje fina tem M = −0,116 na divisa e, na outra ponta, perpendiculares com 0,058 e 0,050: |mxy| = 0,054 (regra 2), e em
+    cima (0,116 + 0,054)/0,35 = 0,49 tf·m/m. A faixa do TQS nessa ponta tem Mk = 0,36. Com as perpendiculares da laje grossa (0,550 e 1,218)
+    seriam (0,116 + 0,884)/0,35 = 2,86."""
+    barras = [_barra("FINA", "D", "N", "malha_y"), _barra("F1", "A", "N", "malha_x"), _barra("F2", "N", "B", "malha_x"),
+              _barra("GROSSA", "G", "D", "malha_y", "S30"), _barra("G1", "E", "G", "malha_x", "S30"), _barra("G2", "G", "F", "malha_x", "S30")]
+    for b in barras[3:]:
+        b.origem[0].elemento_id = "L30"
+    mx = {"FINA": 0.0, "GROSSA": 0.0, "F1": 0.058, "F2": 0.050, "G1": 0.550, "G2": 1.218}
+    monkeypatch.setattr(wa.cm, "esforcos_nas_estacoes", lambda _s, _r, barra, ests: [(0, 0, 0, mx[barra], 0, 0) for _e in ests])
+    t = wa.TorcaoDaGrelha(SimpleNamespace(snapshot=SimpleNamespace(barras=barras, cargas_concentradas=()), resultados={"G": 1.0}))
+    g = SimpleNamespace(parcelas=(("G", 1.0),))
+    assert t.nas_pontas("FINA", g) == pytest.approx((0.054, 0.054))
+    assert t.nas_pontas("GROSSA", g) == pytest.approx((0.884, 0.884))
 
 
 def test_reta_entre_pontas_diferentes(cruz, monkeypatch):

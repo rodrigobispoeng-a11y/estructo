@@ -18,7 +18,7 @@ TIPOS = (ELEVACAO, CORTE, PLANTA, PERSPECTIVA, LIGACAO)
 SUPERIOR, FRONTAL, LATERAL, TRES_D = "Superior em corte", "Frontal", "Lateral", "Perspectiva"
 DA_LIGACAO = (SUPERIOR, FRONTAL, LATERAL, TRES_D)
 BASE = "base"                                # tipo de nó, ao lado dos de `metalica_cena`
-PADRAO_DA_LIGACAO = {BASE: (SUPERIOR, LATERAL, TRES_D)}         # na base, a lateral é a que tem as cotas dos chumbadores
+PADRAO_DA_LIGACAO = {BASE: (SUPERIOR, LATERAL, TRES_D), "terça": (FRONTAL, LATERAL, TRES_D)}         # na base, a lateral é a que tem as cotas dos chumbadores
 PADRAO = (SUPERIOR, FRONTAL, TRES_D)
 ISOMETRICAS = {"Isométrica SO": (-135.0, 35.264), "Isométrica SE": (-45.0, 35.264), "Isométrica NE": (45.0, 35.264),
                "Isométrica NO": (135.0, 35.264)}             # o canto da planta de onde se olha

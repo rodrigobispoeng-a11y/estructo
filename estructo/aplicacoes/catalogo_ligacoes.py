@@ -81,6 +81,7 @@ _NA_PONTA, _NAS_PONTAS = (Passo("Clique no perfil, perto da ponta que recebe a t
 _DUAS_NO_PILAR = (_P, Passo("Clique na viga de um lado do pilar", VIGA), Passo("Clique na viga do outro lado", VIGA))
 _DUAS_NA_VIGA = (Passo("Clique na viga de apoio", VIGA), Passo("Clique na viga de um lado dela", VIGA), Passo("Clique na viga do outro lado", VIGA))
 _DA_ESCADA = (Passo("Clique no pé da escada", PONTO), Passo("Clique no topo, na face de cima da viga em que ela chega", PONTO, "Clique no ponto em que ela chega em cima"))
+_COM_GIRO = (Passo("Clique no pé da escada", PONTO), Passo("Clique no rumo do primeiro lance, na cota do piso de cima", PONTO, "Clique no rumo do primeiro lance"))
 _DO_MARINHEIRO = (Passo("Clique no pé, na face da parede ou do perfil", PONTO, "Clique na face da parede ou do perfil"),
                   Passo("Clique no topo, na mesma face", PONTO, "Clique do lado de quem sobe"))
 _DA_HELICOIDAL = (Passo("Clique no pé do poste", PONTO, "Clique no centro do poste"), Passo("Clique no topo do poste", PONTO, "Clique no ponto em que ela começa"))
@@ -226,11 +227,12 @@ MODELOS = (
     Modelo("tampa-respiro", "907", REFORCOS, "Tampa de tubo com furo de respiro", lm.TAMPA, _NA_PONTA, {"respiro": "1"}, palavras="cap plate vent hole galvanização tubular"),
     Modelo("tampa-duas", "908", REFORCOS, "Tampas nas duas pontas do perfil", lm.TAMPA, _NAS_PONTAS, {"ponta": lm.NAS_DUAS_PONTAS}, palavras="cap plate end cap tubo fechamento"),
 
-    # 1005 e 1006 estão guardados para a escada em L e a em U (AS.11a)
     Modelo("escada-reta", "1001", ESCADAS, "Escada reta com degraus de chapa", cj.ESCADA, _DA_ESCADA, {"degrau": cj.DE_CHAPA, "prender": cj.PARAFUSADO}, palavras="straight stair lance"),
     Modelo("escada-reta-grade", "1002", ESCADAS, "Escada reta com degraus de grade", cj.ESCADA, _DA_ESCADA, {"degrau": cj.DE_GRADE}, palavras="straight stair grating lance"),
     Modelo("escada-reta-soldada", "1003", ESCADAS, "Escada reta com degraus soldados", cj.ESCADA, _DA_ESCADA, {"prender": cj.SOLDADO}, palavras="straight stair welded lance"),
     Modelo("escada-reta-patamar", "1004", ESCADAS, "Escada reta com patamar no meio", cj.ESCADA, _DA_ESCADA, {"patamares": "1"}, palavras="straight stair landing descanso"),
+    Modelo("escada-em-l", "1005", ESCADAS, "Escada em L com patamar", cj.ESCADA_LU, _COM_GIRO, {"forma": cj.EM_L, "lances": cj.DOIS_LANCES}, palavras="quarter landing stair patamar lance vira"),
+    Modelo("escada-em-u", "1006", ESCADAS, "Escada em U com patamar", cj.ESCADA_LU, _COM_GIRO, {"forma": cj.EM_U, "lances": cj.DOIS_LANCES}, palavras="half landing stair patamar lance volta"),
     Modelo("marinheiro-parede", "1007", ESCADAS, "Escada marinheiro na parede, com gaiola", cj.MARINHEIRO, _DO_MARINHEIRO, {"fixacao": cj.NA_PAREDE, "gaiola": cj.COM_GAIOLA},
            palavras="cage ladder vertical"),
     Modelo("marinheiro-parede-aberta", "1008", ESCADAS, "Escada marinheiro na parede, sem gaiola", cj.MARINHEIRO, _DO_MARINHEIRO, {"fixacao": cj.NA_PAREDE, "gaiola": cj.SEM_GAIOLA},

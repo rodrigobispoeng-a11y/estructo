@@ -12,5 +12,7 @@ Pedido do Eng. Rodrigo de 28/12/2026: posicionar o trecho horizontal livremente,
 
 Oráculo: posições por conta à mão em `tests/test_trecho_da_solda_met30h.py`. Capturas por `tools/bench/capturar_met30h.py`.
 
-**Pendências:** ok visual. Os desenhos já gerados ganham o símbolo inteiro da base e do pino quando forem gerados de novo. O detalhe da calculadora
+Tela aprovada pelo Eng. Rodrigo em 28/12/2026, às 22h05 UTC.
+
+**Pendências:** os desenhos já gerados ganham o símbolo inteiro da base e do pino quando forem gerados de novo. O detalhe da calculadora
 «Ligação metálica» sai direto em DXF, sem editor, e não mudou.

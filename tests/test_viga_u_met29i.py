@@ -149,7 +149,7 @@ def test_o_momento_troca_de_sentido_no_espelho():
     F, M = np.array([0.0, 0.0, -10.0]), np.cross([0.0, 0.1, 0.0], [0.0, 0.0, -10.0])
     for y, mx in ((1.0, -1.0), (-1.0, 1.0)):
         quem = SimpleNamespace(v=SimpleNamespace(pecas=[SimpleNamespace(barras=[SimpleNamespace(id="B", no_i=0, no_j=1)])], _estacoes=[([SimpleNamespace(barra="B", x=0.0), SimpleNamespace(barra="B", x=2.0)],)],
-                                                 _nomes_da=lambda k: ["C"]), xyz={0: np.zeros(3), 1: np.array([2.0, 0.0, 0.0])}, eixos={"B": np.eye(3)}, da_peca={"p": [0]}, _prontos={0: np.array([[[*F, *M]] * 2])})
+                                                 _nomes_da=lambda k: ["C"]), xyz={0: np.zeros(3), 1: np.array([2.0, 0.0, 0.0])}, eixos={"B": np.eye(3)}, da_peca={"p": [0]}, _prontos={0: (np.array([[[*F, *M]] * 2]), ["C"])})
         _n, v, _r = lp.Esforcos._na_ponta(quem, lp.Ponta("p", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, y, 0.0), (0.0, 0.0, 1.0)))  # noqa: SLF001
         assert v[0] == pytest.approx([0.0, 0.0, -10.0, mx, 0.0, 0.0])
 

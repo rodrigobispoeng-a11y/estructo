@@ -335,7 +335,7 @@ def _conferir_casos(p: lt.Parametros, antes: int) -> None:
 
 def _barra(p: lt.Parametros, g: Ligacao, b: lt._NaChapa, chapa: str) -> None:
     if b.diagonal.redonda is None:
-        lt._barras_da_trelica(p, g, [b], chapa)
+        lt._barras_da_trelica(p, g, [b], chapa=chapa)
         return
     d, q, u, n = b.diagonal, b.diagonal.redonda, b.u, b.n
     nome, s, forcas = d.barra.nome, d.barra.secao, {k: v[0] for k, v in p.casos.items()}

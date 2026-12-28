@@ -82,7 +82,7 @@ def test_so_conta_a_que_foi_para_o_3d(g):
 
 def test_viga_dos_dois_lados_nao_conta_como_verificada(g):
     """D-3262: o painel da alma do pilar com as duas vigas ainda não foi conferido."""
-    dimensionada(g, entrada(lt.TOPO), na_mesa(g))
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), na_mesa(g))
     importar(g)
     dets = [v for k, v in verificadas(g).items() if k.startswith("DET")]
     assert sum(v.nos for v in dets) == 12 and all(v.feitos == v.nos for v in dets)
@@ -94,10 +94,10 @@ def test_o_no_do_meio_pede_as_duas_vigas(g):
     """Só as pontas dimensionadas: o nó do meio fica a conferir, e as pontas contam."""
     um_lado = [q for q in na_mesa(g) if _um_lado(g, q[1])]
     assert len(um_lado) == 8
-    dimensionada(g, entrada(lt.TOPO), um_lado)
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), um_lado)
     importar(g)
     dets = [v for k, v in verificadas(g).items() if k.startswith("DET")]
-    # D-3265: na Cobertura a chapa passa do topo do pilar, e a fila de cima não tem mesa atrás
+    # D-3265: na Cobertura a chapa passa do topo do pilar, e a fila de cima não tem mesa atrás. A calculadora recusa este detalhe; a prancha o acusa se já está no 3D
     assert sorted((v.no_quadro, v.nos) for v in dets) == [("A CONFERIR", 4), ("LG1, 80 %", 4), ("LG1, 80 %, parafuso solto", 4)]
     assert [v.ok for v in dets if v.no_quadro == "LG1, 80 %"] == [True]
 
@@ -234,7 +234,7 @@ def test_viga_soldada_no_mesmo_no_e_nos_sem_detalhe(g):
 
 
 def test_viga_soldada_que_chega_ao_no_verificado(g):
-    dimensionada(g, entrada(lt.TOPO), [q for q in na_mesa(g) if _um_lado(g, q[1])])
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), [q for q in na_mesa(g) if _um_lado(g, q[1])])
     importar(g)
     pav = g.e.pavimentos[1]
     nova = copy.deepcopy(pav.vigas[0])
@@ -251,9 +251,9 @@ def test_viga_soldada_que_chega_ao_no_verificado(g):
 
 def test_soldas_diferentes_no_mesmo_detalhe(g):
     pontas = [q for q in na_mesa(g) if _um_lado(g, q[1])]
-    p = entrada(lt.TOPO)
+    p = entrada(lt.TOPO, fim_do_pilar=0.0)
     dimensionada(g, p, pontas[::2])
-    dimensionada(g, entrada(lt.TOPO, solda_mesa=p.solda_mesa + 3.0, solda_alma=p.solda_mesa + 3.0), pontas[1::2])
+    dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0, solda_mesa=p.solda_mesa + 3.0, solda_alma=p.solda_mesa + 3.0), pontas[1::2])
     importar(g)
     dets = [v for k, v in verificadas(g).items() if len(v.ligacoes) == 2]
     assert dets and all(not v.ok and "detalhes diferentes" in v.no_quadro for v in dets)

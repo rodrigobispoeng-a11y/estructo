@@ -13,10 +13,12 @@ from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.blocos.contrato import Estaca
 from estructo.fundacoes.interacao import bacia
 from estructo.fundacoes.interacao import modelo_conjunto as mc
-from estructo.modelo import Criterio
+from estructo.modelo import Criterio, Vento
 from estructo.modelo import elementos as el
 from estructo.vigas import processamento as vp
+from tests.test_barras_no_portico_met20c2 import _barra
 from tests.test_portico_blocos_vizinhos_se3d import furo
+from tests.test_tirantes_flexiveis_met39 import REDONDA
 from tests.test_viga_mista_as9g import _piso
 
 P, GAMA, KV = 40.0, 1.4, 20000.0
@@ -268,3 +270,23 @@ def test_sapata_em_malha_e_bloco(tipo):
 def test_o_aviso_nao_cita_mais_a_fundacao():
     for p, e in (_com_radier(P), _com_fundacao(P, "tubulão")):
         assert ccp.quem_nao_recebe(p, e) == []
+
+
+def test_fuste_do_tubulao_com_tirante_frouxo_e_a_carga_do_piso():
+    """A cortante no topo do fuste é a ação da base do pilar em todas as combinações, também nas que repetem outra com a força, em que afrouxam os mesmos tirantes."""
+    p, e = _com_fundacao(P, "tubulão")
+    e.vento = Vento(v0=45.0)
+    a, b = e.pilares[:2]
+    alto = e.pavimentos[-1].cota
+    _barra(e, (a.x, a.y, 0.0), (b.x, b.y, alto), perfil=REDONDA, funcao="Tirante", articulada_inicio=True, articulada_fim=True, so_tracao=True)
+    p.criterios.append(Criterio("portico_molas_dos_blocos", 3.0, "edifício", e.id))
+    modelo = mc.calcular(p, e)
+    frouxas = set().union(*modelo._com_tirantes.values())  # noqa: SLF001
+    com = [n for n in modelo.acoes_elu if COM in n and ccp.sem_a_posicao(n) in frouxas]
+    assert com
+    for nome, por in modelo.acoes_elu.items():
+        for q, t in zip(e.pilares, modelo.tubuloes):
+            if COM in nome and nome not in {c.nome for c in modelo.combinacoes_de(t.id)}:
+                continue
+            [fuste] = modelo.esforcos(t.id, nome)
+            assert abs(fuste.vx[0]) == pytest.approx(abs(por[q.id].Vx), abs=0.05)

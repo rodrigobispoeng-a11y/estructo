@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria import terca_no_apoio as tn
 from estructo.modelo.barras_metalicas import PILAR
 from estructo.modelo.perfis_metalicos import perfil
 from estructo.modelo import ligacoes_modelo as lm
@@ -108,6 +109,8 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
     """Por que as peças clicadas não formam a ligação."""
     todas = ps.pecas(edificio)
     nomes = [todas[i][1].nome for i in ordem]
+    if tipo == lm.SUPORTE and (em_i := [todas[i][1].nome for i in ordem if tn.e_terca_em_i(*todas[i])]):
+        return f"{_e(em_i[:3])}{f' e mais {len(em_i) - 3}' if len(em_i) > 3 else ''}: a terça de perfil I não leva chapa, ela se apoia pela mesa de baixo. Use «{lm.SOBRE}»"
     ja = [x for x in edificio.ligacoes_metalicas if set(x.pecas) == set(ordem)]
     if ja and not (tipo == lm.ENRIJECEDORES or tipo in lm.DE_EMENDA):
         return f"{_e(nomes)} já {'tem' if len(nomes) == 1 else 'estão ligadas por'} {_e([x.nome for x in ja])}; clique na chapa para mudar"

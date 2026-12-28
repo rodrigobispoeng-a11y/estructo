@@ -170,7 +170,7 @@ def test_chapa_mais_grossa_que_nao_cabe_fica_na_ultima_que_coube(monkeypatch):
 
 
 def test_sem_verificar():
-    """Pelo critério da chapa ou pelo do parafuso; e só nas terças de perfil dobrado U ou Ue."""
+    """Pelo critério da chapa ou pelo do parafuso; e as terças de perfil I não têm chapa de suporte."""
     p, e = _nas_vigas(continua=True)
     assert _verificador(p, e).resultado().suportes
     _criterio(p, "metalicas_suporte_chapa", "Não verificar")
@@ -182,8 +182,9 @@ def test_sem_verificar():
     p, e = _nas_vigas()
     for b in e.barras_metalicas:
         if b.funcao == "Terça":
-            b.perfil = "W 150 × 13,0"
-    assert not _verificador(p, e).resultado().suportes
+            b.perfil = "W 150 × 13,0"                                                     # a de perfil I apoia pela mesa, sem chapa (MET.9y)
+    s = _verificador(p, e).resultado().suportes
+    assert s and all("parafuso" in x.perfil and x.verificado for x in s)
 
 
 def test_um_resultado_por_macro():
@@ -213,7 +214,8 @@ def test_terca_que_nao_pode_ser_verificada_nao_para_as_outras_pecas():
     # terça dobrada e laminada no mesmo suporte
     p, e = _nas_vigas()
     next(b for b in e.barras_metalicas if b.nome == "T2").perfil = "W 150 × 13,0"
-    assert sorted((x.quantos, x.verificado) for x in _verificador(p, e).resultado().suportes) == [(1, False), (1, True)]
+    s = _verificador(p, e).resultado().suportes                      # o do meio não; o da ponta de cada uma, sim (o da I desde a MET.9y)
+    assert sorted((x.quantos, x.verificado) for x in s) == [(1, False), (1, True), (1, True)]
 
 
 def test_tres_tercas_no_mesmo_no_saem_com_o_motivo():

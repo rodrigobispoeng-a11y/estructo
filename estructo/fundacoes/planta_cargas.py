@@ -293,7 +293,9 @@ def reacoes_e_grupos(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=N
     """As reações dos casos simples e das combinações (`reacoes_por_caso`, sem as envoltórias) e as combinações de cada
     grupo: ({curto: {pilar: vetor}}, {grupo: [curtos]}). O ELU2 sem a sobrecarga reduzida é o ELU1; no pórtico das
     fundações (`elu2`) o curto dele leva o sufixo `SUFIXO_ELU2`. Com o `edificio`, cada grupo ganha as combinações com a
-    carga concentrada do steel deck nas piores posições de cada fundação (D-4227): entram nas envoltórias."""
+    carga concentrada do steel deck nas piores posições de cada fundação (D-4227): entram nas envoltórias.
+    Os tirantes só à tração afrouxam nas combinações (MET.39d); os casos simples são os do pórtico elástico."""
+    from estructo.aco import tirantes_na_fundacao as tn
     from estructo.analitico import carga_concentrada_piso as ccp
     from estructo.analitico import combinacoes as cm
     feitas: dict[str, tuple] = {}
@@ -301,10 +303,11 @@ def reacoes_e_grupos(snap, resultados, casos: list[CasoPlanta], vtn=None, elu2=N
     pedidos = [c for c in casos if c.tipo != "envoltória"]
 
     def calcular(lista, s, r):
-        combs = [cm.CombinacaoAnalise(c.curto, "característica", c.parcelas) for c in lista
-                 if all(k in r for k, _f in c.parcelas)]
-        for nome, por in cm.acoes_na_fundacao(s, r, combs).items():
-            feitas[nome] = next(c for c in combs if c.nome == nome), por
+        simples, juntos = ([cm.CombinacaoAnalise(c.curto, "característica", c.parcelas) for c in lista
+                            if (c.tipo == "caso") == so and all(k in r for k, _f in c.parcelas)] for so in (True, False))
+        achadas = {**(cm.acoes_na_fundacao(s, r, simples) if simples else {}), **(tn.acoes(edificio, s, r, juntos) if juntos else {})}
+        for nome, por in achadas.items():
+            feitas[nome] = next(c for c in (*simples, *juntos) if c.nome == nome), por
             v = {p: _vetor(e) for p, e in por.items()}
             por_pilar[nome] = agrupar(v) if agrupar is not None else v
 

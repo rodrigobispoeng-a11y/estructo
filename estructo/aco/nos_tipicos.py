@@ -16,11 +16,14 @@ import numpy as np
 
 from estructo.aco import base_do_no as bn
 from estructo.aco import chapa_de_no as cn
+from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lg
+from estructo.aco.ligacao_contravento import ponta_usual
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import esticadores as es
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -50,6 +53,11 @@ CHANFROS = (30.0, 20.0, 10.0, 0.0)           # mm, no canto do recorte em volta 
 PE_DO_PILAR = 0.20               # m, do nó no pé ao topo da chapa de base
 SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
+COM_ESTICADOR = "Com esticador"
+DO_PE_AO_ESTICADOR = 1.0         # m, da ponta de baixo da barra ao meio do esticador; na barra curta, um quarto dela
+ENCOSTO_DAS_REDONDAS = 1.0       # mm: menos que isso é encostar, e não atravessar
+LONGE_DO_X = 0.40                # m, do meio do esticador ao cruzamento das duas barras
+MENOR_PEDACO = 0.30              # m, da ponta da barra ao meio do esticador: a solda, a rosca e a chave
 DO_NO = "tipica:no:"              # começo do id das ligações daqui, que não estão no modelo
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
@@ -68,6 +76,10 @@ class Tipicos:
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
     sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
     excentricos: dict = field(default_factory=dict)          # (barra, ponta) → (pilar, vetor em m do cruzamento dos eixos ao ponto de trabalho) (D-3751)
+    esticadores: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] do esticador de cada tirante de barra redonda (MET.39b)
+    esticadas: dict = field(default_factory=dict)            # barra → (centro do esticador em mm, direção para cima, diâmetro)
+    sem_esticador: list = field(default_factory=list)        # os tirantes curtos demais para ele, ou todos, com «Sem esticador» nos critérios
+    redondas_juntas: list = field(default_factory=list)      # os tirantes do X que ocupam o mesmo lugar, por causa das chapas de nó do projetista
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
 
@@ -87,6 +99,7 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil, bases=None) -> Tip
     m = _Montagem(novo, edificio, r, cobertos, saida, bases or {})
     m.contraventar(soltas)
     m.calcar(soltas)
+    m.esticar(soltas)
     for bs in trelicas:
         m.da_trelica([b for b in bs if b.perfil in cat])
     m.aumentar_os_pes(aco_do_perfil)
@@ -172,6 +185,8 @@ class _Montagem:
             if len(livres) == 2:                             # a barra já presa pelo projetista fica como ele a pôs
                 outra = outra_do_x.get(b.id, b)
                 lado = -1 if (_pe(outra), outra.id) < (_pe(b), b.id) else 1             # as duas do X, uma de cada lado da chapa
+                if pf.flexivel(b.perfil) and any(i == outra.id for i, _k in self.do_modelo):       # MET.39b: a outra está onde o projetista a pôs
+                    lado = -1 if float(self.lado[outra.id] @ n) > 0 else 1
                 self.lado[b.id] = lado * n
                 giradas[b.id] = replace(b, angulo=_giro_na_chapa(b, n, lado))
             for k, x in zip(livres, c):
@@ -259,6 +274,10 @@ class _Montagem:
         for a, b in self.pares_em_x:
             if {a.nome, b.nome} & set(self.saida.sem_no):
                 continue                                     # a ponta sem chapa já tem o seu aviso
+            if all(pf.flexivel(x.perfil) for x in (a, b)):
+                if self._se_atravessam(a, b):                # MET.39b: nas chapas daqui uma passa na frente da outra (`_espessura`); nas lançadas, nem sempre
+                    self.saida.redondas_juntas += [a.nome, b.nome]
+                continue
             if any((x.id, k) not in prontas for x in (a, b) for k in (0, 1)) or not {a.id, b.id} <= set(self.lado):
                 self.saida.sem_cruzamento += [a.nome, b.nome]                # presa pelo projetista, a barra fica onde ele a pôs
                 continue
@@ -323,6 +342,66 @@ class _Montagem:
         self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[a.id, b.id]), f))
         self.saida.cruzamentos.append(f)
         return True
+
+    def _feitos(self) -> list:
+        """O que as ligações daqui e as do projetista criam."""
+        return [*(f for _x, f in self.pares), *self.e.ligacoes_metalicas]
+
+    def _eixo_montado(self, b) -> tuple[np.ndarray, np.ndarray]:
+        """m, as pontas do eixo da barra afastada pelas chapas de nó. A ponta sem desvio acompanha a outra."""
+        desvios = {k: np.array(v, float) for f in self._feitos() for i, k, v in f.desvios if i == b.id}
+        zero = next(iter(desvios.values()), np.zeros(3))
+        a, z = (np.array(p, float) + desvios.get(k, zero) for k, p in enumerate((b.inicio, b.fim)))
+        return a, z
+
+    def _se_atravessam(self, a, b) -> bool:
+        """As duas barras redondas do X, com os eixos mais perto do que a soma dos raios."""
+        atuais = {x.id: x for x in self.e.barras_metalicas}
+        (pa_, qa), (pb, qb) = (self._eixo_montado(atuais[x.id]) for x in (a, b))
+        n = _uni(np.cross(qa - pa_, qb - pb))
+        return 1000 * abs(float((pb - pa_) @ n)) < (pf.perfil(a.perfil).b + pf.perfil(b.perfil).b) / 2 - ENCOSTO_DAS_REDONDAS
+
+    def esticar(self, barras) -> None:
+        """MET.39b: o esticador de cada tirante de barra redonda, perto da ponta de baixo, ao alcance da mão, e longe do cruzamento do X (D-4303). A barra
+        sai em dois pedaços, com rosca direita e esquerda nas pontas que entram nele."""
+        cruza = {x.id: _onde_cruza(x, y) for p, q in self.pares_em_x for x, y in ((p, q), (q, p))}
+        for b in (b for b in self.e.barras_metalicas if b.id in {x.id for x in barras if es.do_perfil(x.perfil)}):
+            cortes = [(c, n) for f in self._feitos() for i, c, _z, n in f.cortes if i == b.id]
+            if b.nome in self.saida.sem_no or len(cortes) < 2:             # a barra que ainda vai até o nó não tem detalhe de ponta
+                continue
+            if self.r.esticador != COM_ESTICADOR:
+                self.saida.sem_esticador.append(b.nome)
+                continue
+            a, z = self._eixo_montado(b)
+            if _pe(b) == _pe(replace(b, inicio=b.fim, fim=b.fim)):          # da ponta de baixo para a de cima
+                a, z = z, a
+            d = _uni(z - a)
+            s = sorted(float((np.array(c, float) - a) @ d) for c, _n in cortes)
+            livre, tem = s[-1] - s[0], es.ESTICADORES[es.do_perfil(b.perfil)]
+            onde = s[0] + min(DO_PE_AO_ESTICADOR, livre / 4)
+            if b.id in cruza and abs((meio := float((cruza[b.id] - a) @ d)) - onde) < LONGE_DO_X:
+                onde = meio + LONGE_DO_X
+            vao = es.VAO / 1000.0
+            if min(onde - s[0], s[-1] - onde) < MENOR_PEDACO:
+                self.saida.sem_esticador.append(b.nome)
+                continue
+            centro, n = a + onde * d, self.lado.get(b.id)
+            n = _uni(np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))) if n is None else _uni(n - float(n @ d) * d)
+            c, larg, w = tem.comprimento / 2, tem.largura / 2, tem.largura / 6
+            f = gl.Feito()
+            f.chapa("ES1", centro, d, np.cross(n, d), [(-c, w - larg), (w - c, -larg), (c - w, -larg), (c, w - larg), (c, larg - w), (c - w, larg), (w - c, larg), (-c, larg - w)],
+                    tem.grossura, es.ACO)
+            f.chapas["ES1"].oblongos = [(0.0, 0.0, tem.janela, es.ABERTURA, 0.0)]
+            f.chapas["ES1"].esticador = es.do_perfil(b.perfil)
+            f.cortar(b.id, centro - vao / 2 * d, centro + vao / 2 * d, d)
+            self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[b.id]), f))
+            self.saida.esticadores.append(f)
+            self.saida.esticadas[b.id] = (1000 * centro, d, es.do_perfil(b.perfil))
+
+    def _espessura(self, barras) -> float:
+        """mm, da chapa de nó. Com barra redonda, a usual da calculadora, com que os dois tirantes do X passam um pelo outro sem se tocar."""
+        pontas = [ponta_usual(pf.perfil(b.perfil).b).t for b in barras if pf.flexivel(b.perfil)]
+        return max(self.r.t_simples, lt._chapa(1.25 * max(pontas))) if pontas else self.r.t_simples
 
     def _calco(self, a, b, n, x: float, y: float) -> gl.Feito:
         """A chapa entre as duas barras, no esquadro com a primeira, com 2x por 2y (m) em volta de onde se cruzam os meios das faces de contato."""
@@ -431,7 +510,7 @@ class _Montagem:
         if not tubo:
             v["passo"] = 5.0 * math.ceil(3 * _diametro(v["diametro"]) / 5.0 - 1e-9)
         x = lm.LigacaoMetalica(tipo=lm.NO, pecas=[apoio, *(b.id for b in barras), *vigas],
-                               parametros={**v, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "medidas": MEDIDAS})
+                               parametros={**v, "espessura": self._espessura(barras), "aco": self.r.aco_chapas, "medidas": MEDIDAS})
         if tubo:
             v["cobre"] = cobre_do_tubo(2000 * max(_meia_largura(b.perfil) for b in barras))
             x.parametros["cobre"] = v["cobre"]
@@ -561,7 +640,7 @@ class _Montagem:
         """Os perfis da fabricação, com as barras cortadas pelas ligações típicas. Fora os que o modelo põe no eixo do apoio e a obra põe por cima ou
         por fora dele, num suporte (D-3162): atravessariam a chapa só no desenho."""
         mudam = defaultdict(list)
-        for f in (f for _x, f in self.pares if not any(f is q for q in self.saida.cruzamentos)):               # a emenda no meio não muda as pontas
+        for f in (f for _x, f in self.pares if not any(f is q for q in (*self.saida.cruzamentos, *self.saida.esticadores))):               # a emenda no meio não muda as pontas
             for i, a, _z, n in f.cortes:
                 mudam[i].append((np.array(a, float), np.array(n, float)))
         desvios = {i: np.array(d, float) for _x, f in self.pares for i, _k, d in f.desvios}
@@ -581,7 +660,10 @@ class _Montagem:
         for i, a, _z, _n in feito.cortes:
             if lado * float((np.array(a) - p) @ eixo) - self._meia(i, eixo) < FOLGA:
                 return False
-        for c in feito.chapas.values():
+        de_ponta = _chapas_de_ponta(feito)
+        if any(lado * float((np.array(c.ponto(x, y)) - p) @ eixo) < FOLGA for c in de_ponta for x, y in c.contorno):
+            return False
+        for c in (c for c in feito.chapas.values() if not any(c is q for q in de_ponta)):
             c.contorno = _aparar(c.contorno, [lado * float((np.array(c.ponto(x, y)) - p) @ eixo) - FOLGA for x, y in c.contorno])
         return True
 
@@ -604,7 +686,8 @@ class _Montagem:
         d = max((_diametro(g.diametro) for g in feito.parafusos.values()), default=0.0)
         folga = 0.0 if feito.parafusos else bn.FOLGAS[0] / 1000.0 - 1e-6                # o tubo soldado na obra pede espaço embaixo
         if any(q[2] < limite + lg.borda_minima(d) / 1000.0 for g in feito.parafusos.values() for q in g.lugares) or \
-                any(a[2] - self._meia(i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes):
+                any(a[2] - self._meia(i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes) or \
+                any(c.ponto(x, y)[2] < limite for c in _chapas_de_ponta(feito) for x, y in c.contorno):
             return DESCE
         for c in feito.chapas.values():
             altura = [c.ponto(x, y)[2] - limite for x, y in c.contorno]
@@ -782,7 +865,7 @@ class _Montagem:
     # -- o edifício da fabricação
     def _parafuso(self, barras) -> str:
         """O dos critérios ou, na aba estreita, o maior que respeita a borda mínima."""
-        aba = min(_maior_face(b, b.angulo)[0] for b in barras)
+        aba = min(ponta_usual(pf.perfil(b.perfil).b).largura if pf.flexivel(b.perfil) else _maior_face(b, b.angulo)[0] for b in barras)
         menores = [k for k in lm.DIAMETROS if _diametro(k) <= _diametro(self.r.parafuso) + 0.01 and lg.borda_minima(_diametro(k)) <= aba / 2 + 0.5]
         return menores[-1] if menores else self.r.parafuso
 
@@ -963,6 +1046,19 @@ def _convexos_se_atravessam(a, b) -> bool:
 
 def _uni(v) -> np.ndarray:
     return np.asarray(v, float) / float(np.linalg.norm(v))
+
+
+def _chapas_de_ponta(feito) -> list:
+    """As das barras redondas: não se aparam."""
+    return [feito.chapas[b.chapa] for no in feito.nos for b in no.barras if b.chapa]
+
+
+def _onde_cruza(b, outra) -> np.ndarray:
+    """m, o ponto do eixo de `b` mais perto do da outra."""
+    a, d = np.array(b.inicio, float), np.array(b.fim, float) - np.array(b.inicio, float)
+    e, r = np.array(outra.fim, float) - np.array(outra.inicio, float), np.array(outra.inicio, float) - a
+    n = np.cross(d, e)
+    return a + float(np.cross(r, e) @ n) / float(n @ n) * d
 
 
 def _para_um_lado(n) -> np.ndarray:

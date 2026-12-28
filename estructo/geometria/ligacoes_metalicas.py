@@ -30,6 +30,7 @@ ACERTO = 10.0                    # mm: o desencontro das duas pontas da viga inc
 QUEBRA_NA_TALA = 0.005           # m/m: a mesma da calculadora (D-3695)
 TOCO = 0.10                      # m: a sobra da viga além do apoio não é ponta que se ligue
 ABERTURA_MINIMA = math.radians(12.0)
+FOLGA_DA_REDONDA = 2.0           # mm: quanto o rasgo da chapa de ponta passa do diâmetro da barra
 RASGO = 3.0                      # mm: quanto o rasgo do tubo passa da espessura da chapa
 CONTATO_MINIMO = 15.0            # mm, da face plana da barra que encosta na chapa
 BAIXA_PRIMEIRO = "Com alturas diferentes e as filas no automático, lance primeiro a viga mais baixa: a outra se acerta por ela."
@@ -79,6 +80,7 @@ class PontaNaChapa:
     largura: float               # da face encostada na chapa, ou do tubo
     furos: int = 0
     borda: float = 0.0           # do último furo à ponta da barra e à borda da chapa
+    chapa: str = ""              # MET.39b: em `Feito.chapas`, a de ponta em que a barra redonda se solda
 
 
 @dataclass(frozen=True)
@@ -1620,6 +1622,7 @@ class _Barra:
     desce: float = 0.0           # mm, na direção W: leva o centro de gravidade à linha lançada
     quina: int = 0               # da cantoneira, no sentido de W ou contra ele
     t: float = 0.0
+    redonda: object = None       # MET.39b: `ligacao_contravento.PontaDaRedonda`, a chapa de ponta que encosta no lugar da barra
 
 
 def _face_do_apoio(q, O, G, N, w0: float) -> float:
@@ -1810,6 +1813,27 @@ def _filas_de_furos(b: _Barra, gabarito: float | None) -> list[float]:
     return filas
 
 
+def _para_que_lado_cai(N, d) -> int:
+    """1 ou -1, conforme a barra se inclina no plano da chapa: o mesmo nas duas pontas dela, e contrário nas duas de um X, que assim não se atravessam."""
+    n = N if tuple(np.round(N, 6)) > (0.0, 0.0, 0.0) else -N
+    e = np.cross(n, (0.0, 0.0, 1.0)) if abs(n[2]) < 0.9 else np.cross((0.0, 1.0, 0.0), n)
+    return -1 if float(d @ e) * float(d @ np.cross(n, e)) < -1e-9 else 1
+
+
+def _comeco_da_redonda(cobre: float) -> float:
+    """mm, do começo da chapa de ponta ao rasgo em que a barra redonda entra: passa da chapa de nó."""
+    from estructo.aco.ligacao_contravento import ENTRE
+    return cobre + 1000 * ENTRE
+
+
+def _chapa_de_ponta(f: Feito, chave: str, b: _Barra, origem, ao_longo, atraves, cobre: float, aco: str) -> None:
+    """`origem`: onde ela começa, no eixo da barra. O rasgo fica aberto na ponta de lá, com a barra soldada nas duas bordas dele, na frente e atrás."""
+    m, w = b.redonda.largura / 2, (pf.perfil(b.q.nome).b + FOLGA_DA_REDONDA) / 2
+    rasgo = _comeco_da_redonda(cobre)
+    fim = rasgo + b.redonda.solda_comprimento
+    f.chapa(chave, origem, ao_longo, atraves, [(0.0, -m), (fim, -m), (fim, -w), (rasgo, -w), (rasgo, w), (fim, w), (fim, m), (0.0, m)], b.redonda.t, aco)
+
+
 def _das_minhas(obra, v, chave: str, rotulo: str, minimo: float, barras) -> list:
     """O valor de cada uma das `barras` desta chapa, dado na ordem das peças da ligação."""
     todas = [i for i in obra.x.pecas[1:] if obra.tipo(i) == ps.BARRA]
@@ -1875,6 +1899,8 @@ def _multiplo(v: float, passo: float) -> float:
 def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> None:
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
+
+    from estructo.aco.ligacao_contravento import ponta_usual
     X, desvio = _uni(np.cross(Y, N)), v["desvio"]
     if X @ a < 0:                                            # a do outro lado do perfil: o deslocamento é para o mesmo lado das duas
         X, N, desvio = -X, -N, -desvio
@@ -1887,6 +1913,9 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
 
     def dirs(g) -> np.ndarray:
         return np.array([g @ X, g @ Y])
+    # faces iguais: o lado sai da direção no edifício, que é a mesma nas duas pontas da barra; o de `N` troca de um nó para o outro e a barra cruzaria a chapa
+    # nas típicas (`nos_tipicos`) quem cuida das duas pontas é quem chama
+    igual = 1 if obra.tipica or tuple(np.round(N, 6)) > (0.0, 0.0, 0.0) else -1
     barras = []
     for i, q, k, p, dentro, _w in pontas:
         forma = pf.perfil(q.nome).forma
@@ -1895,8 +1924,15 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
         ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
         centro = 1000 * float((p - O) @ N)
-        if forma == "R":                                     # MET.39: o detalhe com chapa de ponta e esticador é o da calculadora (MET.14j)
-            raise LigacaoInvalida("a barra redonda não encosta na chapa de nó: prende-se por chapa de ponta e esticador, no contraventamento da calculadora «Ligação metálica»")
+        if forma == "R":
+            if soldada:
+                raise LigacaoInvalida(f"{obra.nome(i)} é barra redonda: parafuse a chapa de ponta dela na chapa de nó")
+            # MET.39b (D-4303): quem encosta na chapa de nó é a chapa de ponta dela, com o eixo da barra no meio da espessura
+            ponta = ponta_usual(pf.perfil(q.nome).b)
+            meia = ponta.largura / 2
+            lado = int(math.copysign(1.0, float(obra.lados[i] @ N))) if i in obra.lados else {lm.FRENTE: 1, lm.ATRAS: -1}.get(v["lado"], igual if obra.tipica else igual * _para_que_lado_cai(N, dentro))
+            barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (-meia, meia), (-meia, meia), lado, desvio + lado * (t + ponta.t) / 2 - centro, ponta.largura, redonda=ponta))
+            continue
         if forma in pf.FECHADAS:
             if not soldada:
                 raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")
@@ -1915,9 +1951,6 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                        if abs(ns[j] - extremo) < 0.05 and abs(ns[(j + 1) % len(ns)] - extremo) < 0.05]
             faces[lado] = max(trechos, key=lambda c: c[1] - c[0]) if trechos else (0.0, 0.0)
         larg = {x: faces[x][1] - faces[x][0] for x in (1, -1)}
-        # faces iguais: o lado sai da direção no edifício, que é a mesma nas duas pontas da barra; o de `N` troca de um nó para o outro e a barra cruzaria a chapa
-        # nas típicas (`nos_tipicos`) quem cuida das duas pontas é quem chama
-        igual = 1 if obra.tipica or tuple(np.round(N, 6)) > (0.0, 0.0, 0.0) else -1
         if i in obra.lados:
             lado = int(math.copysign(1.0, float(obra.lados[i] @ N)))
         else:
@@ -1972,7 +2005,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         if soldada:
             f.auto["cobre"] = max(f.auto.get("cobre", 0.0), _acima(max(60.0, 1.5 * b.largura)))
             cobre = v["cobre"] or _acima(max(60.0, 1.5 * b.largura))
-        if 1000 * (b.q.s1 - b.q.s0) < b.t + cobre + 20.0:
+        na_ponta = _comeco_da_redonda(cobre) + b.redonda.solda_comprimento if b.redonda else cobre
+        if 1000 * (b.q.s1 - b.q.s0) < b.t + na_ponta + 20.0:
             raise LigacaoInvalida(f"{obra.nome(b.ident)} é curta demais para esta chapa")
         rente = lg.borda_do_tubo(v["perna"] or 0.0) if pf.perfil(b.q.nome).forma in pf.FECHADAS else 0.0
         lo, hi = (b.ws[0] - rente, b.ws[1] + rente) if v["forma"] == lm.ENVOLVE else (b.contato[0] - v["margem"], b.contato[1] + v["margem"])
@@ -2008,9 +2042,16 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             cabeca = desvio + face * t / 2
             f.parafusar(f"PF{barras.index(b) + 1}{s}", [O + (x * X + y * Y + cabeca * N) / 1000.0 for x, y in meus], -face * N, v)
         nas_pontas.append(_na_chapa(b, n, v["passo"], cobre, filas, borda))
+        comeca = b.t                                         # onde a barra é cortada
         dentro3 = b.D[0] * X + b.D[1] * Y
         ponta3 = b.q.origem + (b.q.s1 if b.ponta else b.q.s0) * b.q.R[:, 0]
-        f.cortar(b.ident, ponta3 + b.t / 1000 * dentro3, ponta3 - PARA_FORA * dentro3, -dentro3)
+        if b.redonda:
+            comeca += _comeco_da_redonda(cobre)
+            chave = f"CP{barras.index(b) + 1}{s}"
+            nas_pontas[-1] = replace(nas_pontas[-1], chapa=chave)
+            _chapa_de_ponta(f, chave, b, ponta3 + (b.t * dentro3 + b.desvio * N) / 1000.0, dentro3, np.cross(N, dentro3), cobre, v["aco"])
+            f.soldar(f"SR{barras.index(b) + 1}{s}", b.ident, [chave], {"perna": round(b.redonda.solda * math.sqrt(2), 2)}, lados=ps.DOIS_LADOS)
+        f.cortar(b.ident, ponta3 + comeca / 1000 * dentro3, ponta3 - PARA_FORA * dentro3, -dentro3)
         f.desvios.append((b.ident, b.ponta, _t((b.desvio * N + b.desce * (b.W[0] * X + b.W[1] * Y)) / 1000.0)))
         if soldada and pf.perfil(b.q.nome).forma in ("TR", "TC"):          # o tubo abraça a chapa: as duas paredes se abrem até onde ela entra
             for w in b.ws:

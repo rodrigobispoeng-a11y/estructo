@@ -27,7 +27,7 @@ DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cober
              "Escada marinheiro": "marinheiro", "Escada helicoidal": "helicoidal", "Cantoneira de ligação": "cantoneira",
              "Nervura de piso": "nervura_piso", "Requadro de piso": "requadro_piso"}
 DA_CHAPA = {"CH": "chapa", "B": "chapa_base", "TP": "chapa_topo", "LT": "chapa_ligacao", "ER": "enrijecedor", "AR": "arruela", "GR": "grade",
-            "BC": "barra_chata", "MD": "madeira"}
+            "BC": "barra_chata", "MD": "madeira", "ES": "esticador"}
 
 
 def assinatura(forma) -> str:
@@ -40,6 +40,7 @@ def da_chapa(c) -> tuple:
     trabalho = tuple(getattr(c, x, ()) for x in ("dobras", "bordas", "oblongos"))          # AS.7: só na chapa trabalhada; a simples guarda a marca que tem
     return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()),
             *((c.grade,) if getattr(c, "grade", "") else ()), *((c.barra,) if getattr(c, "barra", "") else ()),
+            *(("esticador", c.esticador) if getattr(c, "esticador", "") else ()),
             *(("xadrez",) if getattr(c, "xadrez", False) else ()), *(trabalho if any(trabalho) else ()),
             *(("escareados", c.escareados) if getattr(c, "escareados", ()) else ()),
             *((("biseis", b),) if (b := getattr(c, "biseis", ())) else ()))               # a chapa sem bisel fica com a assinatura de antes

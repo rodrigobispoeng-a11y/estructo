@@ -70,7 +70,7 @@ def test_resistencia_da_barra_redonda_a_mao():
     v = _verificador(p, e)
     for x in (a, b):
         q = next(y for y in r.perfis if y.elemento_id == x.id)
-        t, = (y for y in q.verificacoes if y.item != "4.12")     # nem compressão, nem flexão, nem esbeltez; o resto é do travamento do pilar
+        t, = (y for y in q.verificacoes if y.item != "4.12" and y.nome != "Esticador")     # nem compressão, nem flexão, nem esbeltez; o resto é do travamento do pilar
         assert t.nome == "Tração" and t.resistente == pytest.approx(RD, abs=0.01) and t.resistente == pytest.approx(63.34, abs=0.01)
         assert t.solicitante == pytest.approx(max(_normais(v, x).values()), abs=0.1) and t.ok
 
@@ -339,8 +339,8 @@ def test_barra_que_vira_redonda_no_tekla():
 def test_lista_e_cnc():
     from estructo.aplicacoes import exportar_cnc as xc
     _p, e = _com_x_redondo()
-    da_redonda, = [x for x in xc.linhas(e) if REDONDA in x.descricao]
-    assert da_redonda.quantidade == 2 and da_redonda.peca is None
+    da_redonda = [x for x in xc.linhas(e) if REDONDA in x.descricao]          # MET.39b: em dois pedaços, com o esticador no meio
+    assert [(x.quantidade, x.peca) for x in da_redonda] == [(2, None)] * 2
     assert bm.massa(e.barras_metalicas[0]) == pytest.approx(2.24 * math.hypot(6.0, 4.0), rel=0.01)
 
 

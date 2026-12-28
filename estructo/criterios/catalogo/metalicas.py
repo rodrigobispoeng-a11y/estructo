@@ -51,7 +51,8 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "travessa_escada": ("travessas de escada", "TE"), "guarda_corpo": ("peças de guarda-corpo", "GC"), "grade": ("grades de piso", "GR"),
     "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
     "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
-    "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD")}
+    "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD"),
+    "esticador": ("esticadores dos tirantes", "ES")}
 
 
 def _prefixo(chave: str, quais: str, padrao: str) -> DefinicaoCriterio:
@@ -122,6 +123,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _escolha("ponto_de_trabalho", "ponto de trabalho do contraventamento sob a viga", "Junto da viga, com a chapa menor",
              ("Junto da viga, com a chapa menor", "No eixo da viga")),                       # MET.22b11 (D-3751)
     _escolha("parafusos_contraventamento", "parafusos em cada ponta do contraventamento", "2", ("2", "3", "4", "5", "6")),
+    _escolha("esticador", "tirantes de barra redonda", "Com esticador", ("Com esticador", "Sem esticador")),                     # MET.39b (D-4303)
 )
 
 ELEMENTOS = {c.chave: ("Metálicas",) for c in CRITERIOS}

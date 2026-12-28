@@ -21,6 +21,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_apoios as ma
 from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_esticador as met
 from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
@@ -1237,6 +1238,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.simples:
         notas.append("Uma ponta cortada pela ligação; a outra no eixo, a definir com a ligação dela." if d.uma_ponta else
                      "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
+    if rosca := met.nota_da_rosca(o, marca):
+        notas.append(rosca)
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
     if d.curva is not None:
         notas.append(_nota_da_curva(peca))
@@ -1418,6 +1421,8 @@ def nome_da_chapa(marca: str) -> str:
 
 def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
     """A chapa na maior escala em que ela cabe em `CHAPA_MM` e num dos espaços `livre` (mm)."""
+    if c.esticador:                                          # MET.39b: compra-se pronto
+        return met.esticador(o, c, marca, ordem, nome_da_chapa(marca), cabecalho)
     if escolhida := o.escala(nome_da_chapa(marca), 0):
         return _chapa_na_escala(o, c, marca, ordem, cabecalho, escolhida)
     esc = next(e for e in ESCALAS if max(c.largura, c.altura) / e <= CHAPA_MM or e == ESCALAS[-1])

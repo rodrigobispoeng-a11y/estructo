@@ -75,6 +75,7 @@ class Chapa:
     grade: ClassVar[str] = ""       # AS.5: a chapa das ligações nunca é grade de piso; ver `pecas_exatas.ChapaExata`
     barra: ClassVar[str] = ""       # AS.10: nem barra chata
     madeira: ClassVar[str] = ""     # AS.11c: nem prancha
+    esticador: ClassVar[str] = ""   # MET.39b: nem esticador
     comprada: ClassVar[bool] = False
     rotulo: ClassVar[str] = ""
     texto = px.ChapaExata.texto
@@ -523,6 +524,7 @@ class Fabricacao:
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
     pontos: dict = field(default_factory=dict)        # MET.37: id da barra solta → (início, fim), mm: os pontos de trabalho com que ela foi cortada
+    esticadas: dict = field(default_factory=dict)     # MET.39b: id da barra redonda → (centro do esticador, mm; direção de baixo para cima; diâmetro)
     edificio: object = None                           # MET.28d: o edifício com as ligações típicas que as macros montam (`ligacoes_tipicas`)
     numeracao: nu.Numerador | None = None             # AS.2: de onde veio cada marca
 
@@ -565,6 +567,7 @@ class Regras:
     no_trelica: str = "Barras soldadas nos banzos"          # MET.22b, de `nos_tipicos`
     parafusos_contraventamento: int = 2
     ponto_de_trabalho: str = "Junto da viga, com a chapa menor"        # MET.22b11, de `nos_tipicos`
+    esticador: str = "Com esticador"                         # MET.39b, de `nos_tipicos`
 
     @property
     def d(self) -> float:
@@ -608,7 +611,7 @@ def regras(edificio, criterios=()) -> Regras:
         return valor_efetivo("metalicas_detalhe_" + chave, criterios, edificio.norma, edificio=edificio.id).valor
     return Regras(v("ligacao"), v("aco_chapas"), v("classe_parafuso"), v("parafuso"), v("chapa_simples"), v("chapa_topo"), v("folga"),
                   v("passo"), v("chapa_base"), v("chumbador"), int(v("chumbadores")), v("embutimento"), v("grout"), v("barra_maxima"),
-                  v("emenda"), v("no_trelica"), int(v("parafusos_contraventamento")), v("ponto_de_trabalho"))
+                  v("emenda"), v("no_trelica"), int(v("parafusos_contraventamento")), v("ponto_de_trabalho"), v("esticador"))
 
 
 def emendas_do_pilar(lances, z: float, r: Regras, macro=None) -> tuple[list, list, float | None, float]:
@@ -1403,6 +1406,13 @@ class _Montador:
             self.f.fora_das_mesas = set(fora)
             self.f.avisos.append("duas cantoneiras em U que não encostam nas mesas do banzo, cortadas na face dele: " + ", ".join(fora[:6])
                                  + (f" e mais {len(fora) - 6}" if len(fora) > 6 else "") + ". Use o par com a altura entre as mesas do banzo.")
+        if curtos := sorted(set(self.tipicos.sem_esticador)) if self.tipicos is not None else []:
+            self.f.avisos.append("tirantes de barra redonda sem esticador (curtos demais para ele, ou por critério), sem o modo de apertar no desenho: "
+                                 + ", ".join(curtos[:6]) + (f" e mais {len(curtos) - 6}" if len(curtos) > 6 else "")
+                                 + ". A verificação conta com a barra esticada: detalhe à parte como ela se aperta.")
+        if juntas := sorted(set(self.tipicos.redondas_juntas)) if self.tipicos is not None else []:
+            self.f.avisos.append("tirantes de barra redonda que se atravessam no cruzamento: " + ", ".join(juntas[:6])
+                                 + (f" e mais {len(juntas) - 6}" if len(juntas) > 6 else "") + ". Ponha um de cada lado das chapas de nó, com espessura para isso, ou detalhe o cruzamento à parte.")
         outras = dict.fromkeys(m.peca.funcao for m in self.f.barras if m.peca.eixo_a_eixo and not {p.nome for p in m.pecas} <= set(sem_no))
         if outras:
             self.f.avisos.append("saem com o comprimento de eixo a eixo, sem a ligação das pontas: " + ", ".join(sorted(x or "Barra" for x in outras)) + ".")
@@ -1451,6 +1461,7 @@ class _Montador:
                     parte.marca = f.chapas[c]
             f.do_modelo = self.soldadas.detalhamento(do_modelo, f.chapas)
             tipicas = self.tipicos.ids if self.tipicos is not None else ()
+            f.esticadas = dict(self.tipicos.esticadas) if self.tipicos is not None else {}
             f.chapas_de_no = {f.chapas[c] for i, c in self.soldadas.formas.items() if i in tipicas and c in f.chapas}
 
     def _juntar_as_do_modelo(self) -> list:

@@ -18,6 +18,7 @@ from estructo.geometria import chapa_dobrada as cd
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.guardados import Guardados
+from estructo.modelo import esticadores
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -25,6 +26,7 @@ from estructo.modelo import perfis_metalicos as pf
 PREFIXO_DA_CHAPA = "CH"          # a chapa do modelo
 PREFIXO_DA_BARRA_CHATA = "BC"                               # AS.10: a barra chata da gaiola, que se compra em barra e se curva
 PREFIXO_DA_MADEIRA = "MD"                                   # AS.11c: a prancha do degrau de madeira
+PREFIXO_DO_ESTICADOR = "ES"                                 # MET.39b
 PREFIXO_DA_GRADE = "GR"                                     # AS.5: o painel de grade de piso, que se compra pronto
 MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medidas terminadas em meio milímetro
 MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
@@ -213,6 +215,7 @@ def _exata(c: ps.ChapaMetalica, pontos: list, furos: list, em_bisel: list, escar
     exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, biseis=os_biseis,
                            **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
                               {"prefixo": PREFIXO_DA_BARRA_CHATA, "barra": c.barra} if c.barra else
+                              {"prefixo": PREFIXO_DO_ESTICADOR, "cheio": c.cheio, "esticador": c.esticador} if c.esticador else
                                {"prefixo": PREFIXO_DA_MADEIRA, "cheio": c.cheio} if c.madeira else
                                {"prefixo": PREFIXO_DA_CHAPA, "xadrez": c.xadrez, "cheio": c.cheio}))
     if not resto:
@@ -431,6 +434,7 @@ class Soldado:
     eixo_a_eixo: bool = False
     soldas: tuple[SoldaNoDetalhe, ...] = ()
     onde: str = ""                                   # AS.2: o da peça principal
+    rosca: str = ""                                  # MET.39b: a da ponta que entra no esticador; a esquerda e a direita não se trocam
 
     def __post_init__(self) -> None:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
@@ -469,7 +473,7 @@ class Soldado:
             rasgos = tuple(sorted((*sorted((r(a), r(b))), w) for a, b, _n, w in x.rasgos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos, *((rasgos,) if rasgos else ())))
         soldas = tuple(sorted((repr(s.peca) + getattr(s.peca, "a_mais", ""), s.perna, s.tipo, s.lados, s.eletrodo, *((s.trecho, s.passo) if s.passo else ())) for s in self.soldas))      # solda diferente, marca diferente
-        return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
+        return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas, *((self.rosca,) if self.rosca else ())), o, R
 
     def lugar(self) -> pd.LugarDaPeca:
         return pd.LugarDaPeca(tuple(self.origem.tolist()), tuple(self.R[:, 0].tolist()), tuple(self.R[:, 1].tolist()), self.elemento_id)
@@ -659,8 +663,15 @@ class Montagem:
             o, R = _quadro(x)
             self.soldados.append(Soldado(getattr(x, "elemento", ps.CHAPA), i, x.nome, getattr(x, "funcao", ""), corpos, o, R,
                                          tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas,
-                                         getattr(x, "onde", "") or i))
+                                         getattr(x, "onde", "") or i, self._rosca(i, corpos[0])))
         return usadas
+
+    def _rosca(self, ident: str, parte: _Parte) -> str:
+        esticada = self.m.tipicos.esticadas.get(ident) if self.m.tipicos is not None else None
+        if esticada is None:
+            return ""
+        pontos = np.vstack(parte.faces)
+        return esticadores.rosca((pontos.min(0) + pontos.max(0)) / 2, *esticada[:2])
 
     def _soldas_de(self, ids) -> list:
         """As de fábrica em que uma destas peças é a principal, na ordem do modelo."""

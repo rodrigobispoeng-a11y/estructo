@@ -25,6 +25,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
+DA_REDONDA = 70.0                # mm de barra redonda mostrados depois da chapa de ponta
 ALEM_DOS_PARAFUSOS = 260.0       # mm de viga mostrados depois da ligação
 
 
@@ -351,6 +352,10 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         dela = mc.no_eixo_do_apoio(n.apoio, v, np.mean([b.meio for b in bs], 0), bs[0].d) if len(n.vigas) > 1 else n.ponto
         longe = max(float((b.p - dela) @ d) for b in bs) + BARRA_ALEM
         perfil = [c for c in v.corpos if c.tipo == pd.PERFIL]
+        if mc.flexivel(v):                                   # MET.39b: a chapa de ponta inteira e o começo da barra
+            de_ponta = [c for c in v.corpos if c.tipo == pd.CHAPA]
+            longe = max([longe, *(float((q - dela) @ d) + DA_REDONDA for c in de_ponta for fa in c.faces for q in fa)])
+            corpos += de_ponta
         corpos += cortado(perfil, [(dela + longe * d, -d)])
         barras.append((v, d, bs, longe, perfil, dela))
     # a chapa que passa por trás da aba da barra fica tracejada
@@ -375,7 +380,8 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         g = np.array([-e[1], e[0]])
         q = np.vstack([fa for c in perfil for fa in c.faces]) - dela
         w = [float(p @ x * g[0] + p @ y * g[1]) for p in q]
-        inicio = min(float(p @ d) for p in q)
+        encosta = [c for c in v.corpos if c.tipo == pd.CHAPA] if mc.flexivel(v) else perfil
+        inicio = min(float((p - dela) @ d) for c in encosta for fa in c.faces for p in fa)
         _quebra(f, oc, c0 + e * longe + g * min(w), c0 + e * longe + g * max(w))
         mv.reta_tracejada(f, mv.N_EIXO, tuple(c0), tuple(c0 + e * (longe + 40)), mv.EIXO_LONGO)
         lado = _lado_livre(e, barras, x, y)
@@ -392,6 +398,10 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
             continue
         alvo = c0 + e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
         chamadas.append((["REQUADRO" if n.requadro else "CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
+        for c in v.corpos if mc.flexivel(v) else ():
+            if c.tipo == pd.CHAPA:                           # a borda de fora, junto do rasgo
+                largo = max(float((q - dela) @ x * g[0] + (q - dela) @ y * g[1]) * -lado for fa in c.faces for q in fa)
+                chamadas.append((_texto_da_chapa(o, n, c), c0 + e * (longe - DA_REDONDA - 15.0) - g * lado * largo, -g * lado + e * 0.2))
         b = max(bs, key=lambda b: float((b.p - dela) @ d))
         q = b.p - n.ponto
         chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.7 * b.ø, -g * lado - e * 0.4))

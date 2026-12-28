@@ -71,6 +71,7 @@ class ChapaExata:
     xadrez: bool = field(default=False, repr=False)                     # AS.6: piso com relevo
     calandrada: float = field(default=0.0, repr=False)                  # AS.6e: mm, o raio de fora da tira curvada em arco, cuja seção está em `dobra`
     barra: str = field(default="", repr=False)                          # AS.10: a barra chata, no lugar da chapa cortada
+    esticador: str = field(default="", repr=False)                      # MET.39b: o diâmetro do esticador, que se compra pronto
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
     # MET.25m: os lados em bisel, (x1, y1, x2, y2, graus); positivo: é a face de quem olha que vai até a borda.
@@ -99,7 +100,7 @@ class ChapaExata:
     @property
     def comprada(self) -> bool:
         """Não sai do corte de chapa."""
-        return bool(self.grade or self.barra or self.madeira)
+        return bool(self.grade or self.barra or self.madeira or self.esticador)
 
     @property
     def madeira(self) -> str:
@@ -111,6 +112,9 @@ class ChapaExata:
         """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
         from estructo.modelo.pecas_soldadas import texto_da_barra_chata
         from estructo.unidades import formatar_numero as fn
+        if self.esticador:
+            from estructo.modelo import esticadores
+            return esticadores.texto(self.esticador)
         if self.barra:
             return texto_da_barra_chata(self.barra, self.area, self.t)
         return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))

@@ -20,7 +20,8 @@ ESPALHA = math.tan(math.radians(30.0))
 K_CANTO, K_UMA_BORDA = 1.0, 1.2          # a favor da segurança: a chapa presa em duas bordas e a presa numa só, que pode sair do plano
 ALEM_DO_FURO = 2.0                       # mm, 5.2.4.1
 SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Seção rasgada do tubo", "Rasgamento da aba",
-              "Seção líquida da barra")
+              "Seção líquida da barra", "Chapa de ponta, no furo e no rasgo", "Rasgamento da chapa de ponta", "Solda da barra na chapa de ponta, um dos quatro cordões",
+              "Chapa de ponta junto da solda da barra")
 ELETRODO = lg.ELETRODOS["E70"]
 PASSO_DO_PE = 5.0                        # mm
 FORCA_MINIMA = 45.0                      # kN, NBR 8800, 6.1.5.2
@@ -53,6 +54,18 @@ class Parafusada:
 
 
 @dataclass(frozen=True)
+class Redonda:
+    """A chapa de ponta da barra redonda (D-4303): parafusada na chapa de nó e, do outro lado, com a barra soldada num rasgo, em quatro cordões."""
+    largura: float                       # mm, da chapa de ponta
+    t: float
+    rasgo: float                         # a largura dele
+    cordao: float                        # o comprimento de cada um dos quatro
+    garganta: float
+    aco: Aco                             # da chapa de ponta
+    barra: float                         # kN, o que a barra e a rosca resistem: a ligação não precisa de mais
+
+
+@dataclass(frozen=True)
 class Chapa:
     contorno: tuple                      # [(x, y)] mm
     t: float
@@ -71,6 +84,7 @@ class Ponta:
     furos: int = 0
     tubo: Tubo | None = None
     parafusada: Parafusada | None = None
+    redonda: Redonda | None = None
 
 
 def _corte(c: Chapa, p: Ponta) -> tuple[float, float]:
@@ -170,11 +184,28 @@ def da_barra(c: Chapa, p: Ponta, traciona: float, comprime: float) -> list[lg.Co
         livre = min(q.ponta - q.furo / 2, q.passo - q.furo) if p.furos > 1 else q.ponta - q.furo / 2
         corre = q.ponta + p.comprimento
         fino = min(((c.t, c.aco), (q.aba, q.aco)), key=lambda x: x[0] * x[1].fu)
+        if p.redonda:
+            return [*saida, lg.corte(cada, q.d, q.classe), lg.contato(cada, livre, q.d, fino[0], fino[1].fu),
+                    _com_nome(lg.rasgamento_em_bloco(traciona, corre * q.aba, (corre - (p.furos - 0.5) * fura) * q.aba, max(0.0, q.lateral - fura / 2) * q.aba,
+                                                     q.aco.fy, q.aco.fu), "Rasgamento da chapa de ponta"), *_da_redonda(p.redonda, fura, traciona)]
         saida += [lg.corte(cada, q.d, q.classe), lg.contato(cada, livre, q.d, fino[0], fino[1].fu),
                   _com_nome(lg.rasgamento_em_bloco(traciona, corre * q.aba, (corre - (p.furos - 0.5) * fura) * q.aba, max(0.0, q.lateral - fura / 2) * q.aba,
                                                    q.aco.fy, q.aco.fu), "Rasgamento da aba"),
                   _secao_furada(q, p.comprimento, traciona)]
     return saida
+
+
+def _da_redonda(q: Redonda, furo: float, n: float) -> list[lg.Conferencia]:
+    """A chapa de ponta à tração (6.5.3), na seção bruta e na do furo ou do rasgo, a menor, e a barra soldada nela. Quatro cordões iguais e simétricos: cada um leva
+    um quarto da força (D-3356), e a chapa, em duas linhas de corte ao longo do rasgo."""
+    bruta = q.largura * q.t
+    liquida = min((q.largura - max(furo, q.rasgo)) * q.t, 0.85 * bruta)
+    chapa = lg.Conferencia("Chapa de ponta, no furo e no rasgo", "6.5.3", n, min(bruta * q.aco.fy / GAMA_A1, liquida * q.aco.fu / GAMA_A2) / 1e3, passos=(
+        Passo("Ag", bruta, "mm²"), Passo("Ae", liquida, "mm²"), Passo("fy", q.aco.fy, "MPa"), Passo("fu", q.aco.fu, "MPa")))
+    solda = lg.filete(n / 4, q.cordao, q.garganta, 0.0, ELETRODO)
+    corte = 2 * q.cordao * q.t
+    return [chapa, _com_nome(solda, "Solda da barra na chapa de ponta, um dos quatro cordões"),
+            cisalhamento("Chapa de ponta junto da solda da barra", n, corte, corte, q.aco)]
 
 
 def _secao_furada(q: Parafusada, comprimento: float, n: float) -> lg.Conferencia:
@@ -274,6 +305,8 @@ def uso_da_minima(c: Chapa, pontas, eixos) -> float:
 
 def resistencia_da_barra(c: Chapa, p: Ponta) -> float:
     """kN: o que a ligação da barra na chapa, e a chapa junto dela, aguentam no sentido mais fraco."""
+    if p.redonda:                                            # só puxa, e não mais do que ela mesma aguenta
+        return min(p.redonda.barra, 1.0 / max(x.aproveitamento for x in da_barra(c, p, 1.0, 0.0)))
     return 1.0 / max(x.aproveitamento for x in da_barra(c, p, 1.0, 1.0))
 
 

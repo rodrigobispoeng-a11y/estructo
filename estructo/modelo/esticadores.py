@@ -7,6 +7,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.modelo import cabos
+
 ACO = "ASTM F1145"
 ABERTURA = 152.4                 # mm, entre as cabeças
 VAO = ABERTURA / 2               # mm, entre as pontas das duas barras na montagem: elas ainda se aproximam ou se afastam metade disso cada uma
@@ -70,10 +72,22 @@ def do_perfil(perfil: str) -> str:
     return nome if perfil != nome and nome in ESTICADORES else ""
 
 
+def prefixo(nome: str) -> str:
+    do_cabo = cabos.pecas().get(nome)
+    return do_cabo.prefixo if do_cabo else "ES"
+
+
+def cheio(nome: str) -> float:
+    return (cabos.pecas().get(nome) or ESTICADORES[nome]).cheio
+
+
 def rosca(meio, centro, sobe) -> str:
     """A do pedaço de barra com este meio: direita no de baixo do esticador e esquerda no de cima. `sobe`: a direção da barra, de baixo para cima."""
     return ESQUERDA if sum((a - b) * c for a, b, c in zip(meio, centro, sobe)) > 0 else DIREITA
 
 
 def texto(nome: str) -> str:
+    """Da peça comprada pronta que uma chapa do modelo representa: o esticador da barra redonda ou, pelo nome em `cabos.pecas`, a peça do cabo."""
+    if do_cabo := cabos.pecas().get(nome):
+        return do_cabo.nome
     return f"Esticador Ø {nome}, abertura 6\""

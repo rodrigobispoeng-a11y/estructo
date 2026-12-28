@@ -76,6 +76,14 @@ def test_tirar_de_uso_vale_na_hora_e_fica_no_arquivo(arquivo):
     assert bb.abrir(arquivo).fora_de_uso == []
 
 
+def test_cabo_de_aco_nao_se_copia(arquivo):
+    c = cp.CentralDePerfis(arquivo)
+    c.recarregar((cp.FABRICA, "Tirantes flexíveis"))
+    for familia, copia in ((pf.CABO, False), (pf.REDONDA, True)):
+        c.tabela.selectRow(next(i for i, p in enumerate(c.modelo.perfis) if p.familia == familia))
+        assert c.copiar.isEnabled() is copia and (copia or not c.editar_ou_copiar())
+
+
 def test_copiar_um_de_fabrica_para_editar(arquivo, monkeypatch):
     c = cp.CentralDePerfis(arquivo)
     c.selecionar("W 310 × 38,7")

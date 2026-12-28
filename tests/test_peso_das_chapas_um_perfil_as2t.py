@@ -1,0 +1,162 @@
+"""AS.2t: o peso das chapas soldadas na peça do IFC de um perfil só (o U com chapas de piso, a peça curva com a chapa que a acompanha) vira carga permanente
+na barra dela, como na de vários perfis (D-4470). Os arquivos são sintéticos; pesos, centros e reações são contas feitas aqui, a partir de onde as chapas foram postas."""
+from __future__ import annotations
+
+import copy
+import math
+
+import numpy as np
+import pytest
+from test_barras_do_ifc_as2i import U150, U200, X, Y, _brep, _ler, _meio, _peca, _pilares, _resolver, _revisar, _u
+from test_ifc_advance_as2e import _Advance, _gravar
+from test_ifc_pecas_soldadas_as2m import _chapa, _soldar
+from test_peso_dos_degraus_as2p import CHAPAS, KN_MM3, _atualizar, _do_arquivo, _peso_e_centro
+
+from estructo.aplicacoes import revisar_ifc as ri
+from estructo.bim import leitura_aco_ifc as la
+from estructo.modelo import Obra, Projeto, arquivo
+from estructo.modelo import cargas_3d as c3
+from estructo.modelo import comandos as cm
+
+PISO = (300.0, 600.0)                                                    # mm: ao longo do perfil e atravessada nele
+
+
+def _com_pisos(t=12.0, onde=(1000.0,), base=0.0):
+    """Um U de 150 em nível entre dois pilares a 6 m, com chapas de `t` mm soldadas em cima, nas abscissas `onde`."""
+    a = _Advance()
+    _pilares(a, (0.0, base), (6000.0, base))
+    _soldar(a, "Q1", [_peca(a, U150, _u(), (110.0, base, 3000.0), (5890.0, base, 3000.0), Y), *(_chapa(a, (*PISO, t), (x, base, 3075.0)) for x in onde)])
+    return a
+
+
+def _kn(t, n=1) -> float:
+    return n * PISO[0] * PISO[1] * t * KN_MM3
+
+
+def test_a_chapa_pesada_vira_carga_onde_ela_esta(tmp_path):
+    """12,7 kg em 1 m e em 4 m: a reação do pilar de x = 6 m sobe P·(1 + 4)/6."""
+    e, avisos = _ler(_com_pisos(12.0, (1000.0, 4000.0)), tmp_path)
+    b, = e.barras_metalicas
+    assert sorted(c.inicio for c in _do_arquivo(b)) == pytest.approx([1.0, 4.0], abs=2e-3) and all(c.tipo == c3.CONCENTRADA for c in b.cargas_3d)
+    kn, centro = _peso_e_centro(b)
+    assert kn == pytest.approx(_kn(12.0, 2), rel=1e-3) and centro == pytest.approx((2.5, 0.0, 3.0), abs=2e-3)
+    aviso, = (x for x in avisos if CHAPAS in x)
+    assert "Q1 (34 kg)" in aviso                                         # 2 × 300 × 600 × 12 mm³ × 7850 kg/m³
+    _s, r = _resolver(e, "Permanente")
+    assert sum(q[2] for q in r.reacoes.values()) == pytest.approx(_kn(12.0, 2), rel=2e-3)
+
+
+def test_cinco_pisos_no_mesmo_passo_sao_uma_faixa(tmp_path):
+    e, _avisos = _ler(_com_pisos(12.0, [1000.0 + 500.0 * k for k in range(5)]), tmp_path)
+    c, = _do_arquivo(e.barras_metalicas[0])
+    assert c.tipo == c3.FAIXA and (c.inicio, c.fim) == pytest.approx((0.75, 3.25), abs=2e-3) and c.valor == pytest.approx(_kn(12.0, 5) / 2.5, rel=1e-3)
+
+
+def test_a_chapa_de_ligacao_continua_desprezada(tmp_path):
+    e, avisos = _ler(_com_pisos(3.0), tmp_path)                          # 4 kg num perfil de 34 kg
+    assert not e.barras_metalicas[0].cargas_3d and not any(CHAPAS in x for x in avisos)
+
+
+def test_a_chapa_corrida_se_reparte_entre_as_barras_que_o_no_partiu(tmp_path):
+    """A peça leve de 5,78 m passa pela ponta do balanço e se parte em duas barras: cada uma leva metade da chapa soldada na peça toda."""
+    a = _Advance()
+    _pilares(a, (0.0, 0.0), (3000.0, -3000.0), (3000.0, 3000.0))
+    _peca(a, U200, _u(200.0, 100.0, 6.35), (110.0, 0.0, 3000.0), (2960.0, 0.0, 3000.0), Y)
+    lados = (100.0, 5780.0, 10.0)
+    _soldar(a, "Q1", [_peca(a, U150, _u(), (3000.0, -2890.0, 3000.0), (3000.0, 2890.0, 3000.0), X), _chapa(a, lados, (3000.0, 0.0, 3075.0))])
+    e, _avisos = _ler(a, tmp_path)
+    leves = [b for b in e.barras_metalicas if b.perfil.startswith("U 150")]
+    assert len(leves) == 2 and not any(b.cargas_3d for b in e.barras_metalicas if b not in leves)
+    for b in leves:
+        c, = _do_arquivo(b)
+        kn, centro = _peso_e_centro(b)
+        assert c.tipo == c3.FAIXA and c.fim - c.inicio == pytest.approx(2.89, abs=5e-3)
+        assert kn == pytest.approx(math.prod(lados) * KN_MM3 / 2, rel=2e-3) and abs(centro[1]) == pytest.approx(1.445, abs=5e-3)
+
+
+def test_a_chapa_que_acompanha_a_peca_curva_vai_a_todos_os_trechos(tmp_path):
+    """Raio de 10 m, chapa de 100 × 12 mm de 10° a 50°: o centro do arco fica a R·sen(20°)/20° do centro do círculo, na direção de 30°."""
+    raio, giro, de, ate = 10000.0, math.radians(60), math.radians(10), math.radians(50)
+    a = _Advance()
+    _pilares(a, *((raio * math.cos(t), raio * math.sin(t)) for t in (0.0, giro)))
+
+    def aneis(contorno, z0, p, q):
+        rs = [(np.array([math.cos(t), math.sin(t), 0.0])) for t in np.linspace(p, q, 41)]
+        return [[r * (raio + x) + np.array([0, 0, z0 + z]) for x, z in contorno] for r in rs]
+    u = _brep(a, U150, aneis(_meio(_u()), 3000.0, math.radians(0.7), giro - math.radians(0.7)))
+    chapa = _brep(a, "", aneis([(-50.0, 0.0), (50.0, 0.0), (50.0, 12.0), (-50.0, 12.0)], 3075.0, de, ate), "PLATE", "IfcPlate")
+    _soldar(a, "Q1", [u, chapa])
+    e, _avisos = _ler(a, tmp_path)
+    com = [(b, *_peso_e_centro(b)) for b in e.barras_metalicas if b.cargas_3d]
+    total = sum(x[1] for x in com)
+    arco = 2 * 40 * raio * math.sin((ate - de) / 80)                     # as 40 cordas do arquivo
+    assert len(e.barras_metalicas) == 17 and len(com) in (12, 13)        # 40° em trechos de 3,53°
+    assert total == pytest.approx(arco * 100.0 * 12.0 * KN_MM3, rel=5e-3)
+    centro = sum(np.array(x[2]) * x[1] for x in com) / total
+    longe = raio / 1000 * math.sin((ate - de) / 2) / ((ate - de) / 2)
+    assert centro[:2] == pytest.approx((longe * math.cos(giro / 2), longe * math.sin(giro / 2)), abs=0.02)
+    inteiras = [x[1] for x in com if all(de < math.atan2(p[1], p[0]) < ate for p in (x[0].inicio, x[0].fim))]
+    assert len(inteiras) >= 10 and max(inteiras) == pytest.approx(min(inteiras), rel=0.03)
+
+
+# --- a revisão do arquivo ---------------------------------------------------------------------------------------------------------------
+def test_a_chapa_que_engrossa_muda_a_carga_e_a_do_usuario_fica(tmp_path):
+    e, _avisos = _ler(_com_pisos(12.0), tmp_path)
+    b, = e.barras_metalicas
+    dele = c3.CargaNaBarra(valor=1.5, natureza="Variável")
+    b.cargas_3d = [copy.copy(dele), *b.cargas_3d]
+    r, h = _atualizar(e, tmp_path, _com_pisos(20.0))
+    nova, = h.projeto.edificios[0].barras_metalicas
+    assert nova.id == b.id and dele in nova.cargas_3d and _peso_e_centro(nova)[0] == pytest.approx(_kn(20.0), rel=1e-3)
+    assert any(CHAPAS in x and "Q1 (28 kg)" in x for x in r.avisos)
+
+
+def test_o_mesmo_arquivo_nao_muda_nada(tmp_path):
+    e, _avisos = _ler(_com_pisos(), tmp_path)
+    r = _revisar(e, str(tmp_path / "advance.ifc"))
+    assert not r.muda and not any(CHAPAS in x for x in r.avisos)
+
+
+@pytest.mark.parametrize("lancou", [False, True])
+def test_o_edificio_lido_antes_nao_ganha_a_carga_e_avisa(tmp_path, lancou):
+    """A leitura que só olhava a peça de vários perfis: o usuário pode já ter lançado o peso à mão, e ele não pode entrar em dobro."""
+    e, _avisos = _ler(_com_pisos(12.0), tmp_path)
+    d, = e.detalhamentos_metalicos
+    d.peso_das_chapas, d.leitura_do_peso = {}, 0
+    b, = e.barras_metalicas
+    b.cargas_3d = [c3.CargaNaBarra(c3.CONCENTRADA, 0.2, inicio=1.0)] if lancou else []
+    caminho = tmp_path / "p.estr"
+    arquivo.salvar(Projeto(obra=Obra("T"), edificios=[e]), caminho)
+    e = arquivo.abrir(caminho).edificios[0]
+    antes = copy.deepcopy(e.barras_metalicas[0].cargas_3d)
+    for t, kg in ((12.0, 17), (20.0, 28)):                               # e a revisão seguinte também não põe
+        r, h = _atualizar(e, tmp_path, _com_pisos(t))
+        e = h.projeto.edificios[0]
+        assert e.barras_metalicas[0].cargas_3d == antes
+        assert any("não foi lançado" in x and f"Q1 ({kg} kg)" in x for x in r.avisos)
+    assert e.detalhamentos_metalicos[0].leitura_do_peso == 1
+
+
+def test_a_peca_nova_no_edificio_lido_antes_entra_com_o_peso(tmp_path):
+    a = _Advance()
+    _pilares(a, *((x, y) for x in (0.0, 6000.0) for y in (0.0, 5000.0)))
+    _peca(a, U150, _u(), (110.0, 0.0, 3000.0), (5890.0, 0.0, 3000.0), Y)
+    e, _avisos = _ler(a, tmp_path)
+    d, = e.detalhamentos_metalicos
+    d.peso_das_chapas, d.leitura_do_peso = {}, 0
+    _soldar(a, "Q1", [_peca(a, U150, _u(), (110.0, 5000.0, 3000.0), (5890.0, 5000.0, 3000.0), Y), _chapa(a, (*PISO, 12.0), (1000.0, 5000.0, 3075.0))])
+    _r, h = _atualizar(e, tmp_path, a)
+    velha, nova = sorted(h.projeto.edificios[0].barras_metalicas, key=lambda b: b.inicio[1])
+    assert not velha.cargas_3d and _peso_e_centro(nova)[0] == pytest.approx(_kn(12.0), rel=1e-3)
+
+
+def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path):
+    e, _avisos = _ler(_com_pisos(12.0), tmp_path)
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    h.executar(cm.transformar_edificio(e, 0.0, 0.0, math.pi / 2))
+    e = h.projeto.edificios[0]
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_com_pisos(20.0), tmp_path, "r1.ifc")), ri.Encaixe(1.0, math.pi / 2))
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    h.executar(r.diferenca())
+    kn, centro = _peso_e_centro(h.projeto.edificios[0].barras_metalicas[0])
+    assert kn == pytest.approx(_kn(20.0), rel=1e-3) and centro == pytest.approx((0.0, 1.0, 3.0), abs=5e-3)

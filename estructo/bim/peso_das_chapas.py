@@ -1,4 +1,4 @@
-"""AS.2p: o peso dos degraus e das outras chapas soldadas na peça de vários perfis do IFC, como carga nas barras dela (D-4470). Sem Qt.
+"""AS.2p e AS.2t: o peso dos degraus e das outras chapas soldadas na peça do IFC, como carga nas barras dela (D-4470). Sem Qt.
 
 Cada chapa desce pelos perfis em que se apoia, como placa rígida sobre apoios iguais: em dois perfis é a alavanca. Na barra, as chapas iguais e no mesmo
 passo, como os degraus, viram uma faixa com o peso e o centro delas; o piso do patamar é uma faixa do tamanho dele, e as outras, cargas concentradas.
@@ -22,6 +22,8 @@ MESMO_LUGAR, MESMO_PASSO = 0.005, 0.010                      # m
 MESMO_PESO = 0.02                                            # entre chapas iguais
 MIUDAS = 0.05                                                # do peso na barra: as menores, até esta parte dele, somam nas outras
 LARGA = 0.60                                                 # m ao longo da barra: a chapa maior, como o piso do patamar, não é carga num ponto
+DE_UM_PERFIL = 1                                             # `leitura_do_peso` do detalhamento: a leitura olha também a peça de um perfil só (AS.2t)
+NA_MESMA_RETA = 0.005                                        # m: entre os trechos do perfil que uma barra que chega no meio dele partiu
 NA_SERIE = 3                                                 # chapas, no mínimo, para virar faixa
 
 
@@ -60,9 +62,9 @@ def lancar(chapas: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]], barra
         r = partes(centro, apoios)
         fora = (centro - r @ apoios) * (1.0, 1.0, 0.0)       # o espelho na borda do degrau: ao longo da barra, o peso fica onde a chapa está
         for parte, q, n in zip(r, apoios, cobre):
-            k = min(range(len(barras)), key=lambda k: _longe(barras[k][1], q))
             if parte > 0.0:
-                na_barra.setdefault(k, []).append((q + fora, float(parte * kn), float(n)))
+                for k, meio, cobre_dela, dela in _nos_trechos([x[1] for x in barras], q, float(n)):
+                    na_barra.setdefault(k, []).append((meio + fora, float(parte * kn) * dela, cobre_dela))
     for k, cargas in na_barra.items():
         b = barras[k][0]
         if b is None:
@@ -70,8 +72,25 @@ def lancar(chapas: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]], barra
         else:
             a, c = np.array(b.inicio), np.array(b.fim)
             dela = [(min(max(float(abscissa(a, c, q)), 0.0), b.comprimento), kn, n) for q, kn, n in cargas]
-            b.cargas_3d += em_faixas([x[:2] for x in dela if x[2] <= LARGA], b.comprimento, [x for x in dela if x[2] > LARGA])
+            larga = min(LARGA, b.comprimento / 2)            # no trecho curto da peça curva, a que cobre mais da metade dele
+            b.cargas_3d += em_faixas([x[:2] for x in dela if x[2] <= larga], b.comprimento, [x for x in dela if x[2] > larga])
     return fora_das_barras
+
+
+def _nos_trechos(trechos: list[np.ndarray], q: np.ndarray, n: float) -> list[tuple[int, np.ndarray, float, float]]:
+    """[(trecho, o meio, quanto cobre dele, a parte do peso)] da chapa que cobre `n` em volta de `q`: o perfil que um nó no meio partiu em várias barras leva
+    em cada uma o pedaço que está nela."""
+    perto = min(range(len(trechos)), key=lambda k: _longe(trechos[k], q))
+    a, b = trechos[perto]
+    u, saida = (b - a) / np.linalg.norm(b - a), []
+    for k, t in enumerate(trechos if n > 0.0 else ()):
+        s = (t - q) @ u
+        if np.linalg.norm(t - q - s[:, None] * u, axis=1).max() < NA_MESMA_RETA:
+            de, ate = max(float(s.min()), -n / 2), min(float(s.max()), n / 2)
+            if ate - de > NA_MESMA_RETA:
+                saida.append((k, q + u * (de + ate) / 2, ate - de))
+    total = sum(x[2] for x in saida)
+    return [(*x, x[2] / total) for x in saida] or [(perto, q, n, 1.0)]
 
 
 def _longe(pontas: np.ndarray, q: np.ndarray) -> float:
@@ -224,9 +243,12 @@ def _por_peca(detalhamento, ids, com_zero: bool = False) -> str:
 def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> list[ChapaLida]:
     """As chapas em mm no edifício. `perfis`: [(corpo, pontos do eixo)] dos que podem ser barra; `outros`: os perfis curtos ou desconhecidos,
     que passam adiante a chapa que se apoia neles; `encostam` e `solido`: as contas da leitura do arquivo."""
-    apoios = []
-    for c in (*chapas, *outros):
-        apoios.append([_no_eixo(np.array(eixo), c.pontos) for p, eixo in perfis if encostam(c, p)])
+    apoios, na_curva = [], {}
+    for k, c in enumerate((*chapas, *outros)):
+        dela = [np.array(eixo) for p, eixo in perfis if encostam(c, p)]
+        apoios.append([_no_eixo(eixo, c.pontos) for eixo in dela])
+        if len(dela) == 1 and len(dela[0]) > 2:
+            na_curva[k] = _na_curva(dela[0], c.pontos)
     vizinhas = {}
     faltam = [k for k, x in enumerate(apoios) if not x]
     while faltam:                                            # a chapa presa só noutra desce pelos apoios dela
@@ -243,8 +265,12 @@ def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> li
             apoios[k] = x
         faltam = [k for k in faltam if k not in achados]
     saida = []
-    for c, x in zip(chapas, apoios):
+    for k, (c, x) in enumerate(zip(chapas, apoios)):
         kn, centro = solido(c)
+        cobre = sum(n for _q, n in na_curva.get(k, ()))
+        if cobre > 1000.0 * LARGA:                           # a que acompanha a peça curva: em cada trecho dela, o pedaço que está nele
+            saida += [ChapaLida(kn * n / cobre, q, [q], [n]) for q, n in na_curva[k]]
+            continue
         x = x or [(centro, 0.0)]
         saida.append(ChapaLida(kn, centro, *map(list, zip(*x))))            # solta das outras no arquivo: vai ao perfil mais perto
     return saida
@@ -257,3 +283,19 @@ def _no_eixo(eixo: np.ndarray, pontos: np.ndarray) -> tuple[np.ndarray, float]:
     n = float(np.linalg.norm(b - a))
     s = np.clip(abscissa(a, b, pontos), 0.0, n)
     return a + (b - a) * float(s.min() + s.max()) / 2 / n, float(s.max() - s.min())
+
+
+def _na_curva(eixo: np.ndarray, pontos: np.ndarray) -> list[tuple[np.ndarray, float]]:
+    """[(o meio, o comprimento)] do que a chapa cobre de cada trecho do perfil curvo, do primeiro ao último ponto dela no desenvolvimento dele."""
+    a, d = eixo[:-1], np.diff(eixo, axis=0)
+    n = np.linalg.norm(d, axis=1)
+    de = np.concatenate(([0.0], np.cumsum(n)))
+    t = np.clip(((pontos[:, None] - a) * d).sum(2) / n ** 2, 0.0, 1.0)
+    k = np.linalg.norm(a + t[..., None] * d - pontos[:, None], axis=2).argmin(1)
+    s = de[k] + t[np.arange(len(pontos)), k] * n[k]
+    saida = []
+    for j in range(len(d)):
+        x, y = max(float(s.min()), de[j]), min(float(s.max()), de[j + 1])
+        if y > x:
+            saida.append((a[j] + d[j] * ((x + y) / 2 - de[j]) / n[j], float(y - x)))
+    return saida

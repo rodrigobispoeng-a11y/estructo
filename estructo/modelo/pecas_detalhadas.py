@@ -99,6 +99,7 @@ class DetalhamentoMetalico:
     # AS.2p: id da barra → [(tipo, valor, início, fim)] do peso das chapas que a leitura do arquivo pôs nela; None: lido antes de ela pôr
     peso_das_chapas: dict[str, list] | None = None
     peso_do_usuario: list[str] = field(default_factory=list)              # as barras em que ele foi mudado no programa: a revisão do arquivo não mexe
+    leitura_do_peso: int = 0                           # AS.2t: `peso_das_chapas.DE_UM_PERFIL` quando a leitura já olhava também a peça de um perfil só
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
 

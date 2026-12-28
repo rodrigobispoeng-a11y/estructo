@@ -693,9 +693,12 @@ def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
     """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário."""
     antes, depois = r.antes.peso_das_chapas, r.depois
     novas = {b.id: b for b in r.lida.barras_metalicas}
+    # AS.2t: a leitura de antes não olhava a peça de um perfil só, e o usuário pode já ter lançado o peso dela
+    sem_leitura = {i for p in r.antes.pecas if sum(x.tipo == pd.PERFIL for x in p.partes) == 1 for x in p.lugares for i in x.elementos} \
+        if r.antes.leitura_do_peso < pc.DE_UM_PERFIL else set()
     for i in sorted(r.continuam & set(aqui) & set(novas)):
         era, dela = aqui[i][1], depois.peso_das_chapas.get(i, [])
-        if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
+        if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None or i in sem_leitura else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
             depois.peso_do_usuario.append(i)
 
 

@@ -32,6 +32,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("plano", "elevação", "contraventamento", "terça", "barra inclinada", "perfil")),
                             _g("metalica.nos_e_barras", "Nós e barras 3D", "nos_e_barras",                    # MET.20g
                                palavras=("nó", "3D", "pórtico", "vínculo", "apoio", "carga no nó", "copiar pórtico", "perfil")),
+                            _p("metalica.tirante", "Tirante flexível", "tirante_flexivel",                  # MET.39
+                               palavras=("barra redonda", "contraventamento", "corrente", "pendural", "esticador", "só à tração", "cabo", "vergalhão")),
                             _p("metalica.tesoura", "Tesoura", "macro_tesoura",                              # MET.20d
                                palavras=("treliça", "cobertura", "telhado", "macro", "Pratt", "Howe", "Warren", "Fink")),
                             _p("metalica.tercas", "Terças", "macro_tercas", palavras=("cobertura", "telhado", "macro")),
@@ -56,6 +58,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
                             _p("metalica.escada_lu", "Escada em L ou U", "macro_escada_lu",                 # AS.11
                                palavras=("patamar", "lance", "pilarete", "degrau", "macro")),
+                            _p("metalica.escada_central", "Longarina central", "macro_escada_central",      # AS.11d
+                               palavras=("escada", "espinha de peixe", "tubo", "degrau", "balanço", "macro")),
                             _p("metalica.escada_marinheiro", "Escada marinheiro", "macro_escada_marinheiro",       # AS.10
                                palavras=("vertical", "gaiola", "degrau", "NR-12", "acesso", "macro")),
                             _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b
@@ -66,6 +70,9 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
                                          "parafuso", "graute", "chapa de reforço da alma", "doubler", "macro", "Advance Steel")),
+                            _g("metalica.ligacoes_categoria", "Ligações por categoria", "ligacoes_categoria",  # MET.38
+                               palavras=("biblioteca", "catálogo", "macro", "placa de base", "chapa de topo", "cantoneira", "joelho", "emenda", "assento",
+                                         "Advance Steel", "connection vault")),
                             _g("metalica.ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto",         # MET.29
                                palavras=("dimensionar", "grupo", "esforços", "calculadora", "conexão", "nó", "elementos finitos", "CYPE Connect")),
                             _p("metalica.importar_ligacoes", "Importar ligações", "importar_ligacoes",
@@ -103,6 +110,14 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
+        # MET.35 (26/12/2026): as cargas sobre a estrutura metálica, como no CYPE 3D
+        GrupoRibbon("Cargas na estrutura", (_g("metalica.carga_no", "Carga em nó", "carga_no", palavras=("força", "momento", "pontual", "CYPE 3D")),
+                                            _g("metalica.carga_barra", "Carga em barra", "carga_barra",
+                                               palavras=("uniforme", "faixa", "triangular", "trapezoidal", "concentrada", "momento", "perfil", "CYPE 3D")),
+                                            _g("metalica.carga_plano", "Carga em plano", "carga_plano",
+                                               palavras=("superfície", "painel", "área", "telhado", "kN/m²", "faixas", "CYPE 3D")),
+                                            _p("metalica.editar_carga", "Editar carga", "carga_editar", palavras=("mudar", "apagar carga")),
+                                            _p("metalica.tabela_cargas", "Tabela de cargas", "carga_tabela", palavras=("lista", "soma", "casos")))),
         GrupoRibbon("Pré-moldado", (_g("premoldado.etapas", "Etapas de montagem", "etapas_montagem", funcionalidade="pre_moldados",     # PRE.9b
                                        palavras=("região", "solidarizar", "sequência", "fases", "construtivas", "içamento")),)),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele

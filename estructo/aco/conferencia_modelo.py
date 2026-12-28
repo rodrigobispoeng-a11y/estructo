@@ -18,6 +18,7 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.pecas_detalhadas import CHUMBADOR
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
@@ -802,10 +803,15 @@ class _Conferencia:
         return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
+        if all(self._redonda(i) for i in (a, b)):            # MET.39: as redondas do X se desviam uma da outra na montagem
+            return
         lo, hi = _caixa(x)
         self.em_choque[a].add(b)
         self.em_choque[b].add(a)
         self._anotar(CHOQUE, (a, b), f"parte em comum de {' × '.join(_mm(1000 * c) for c in hi - lo)}", (lo + hi) / 2, t, _arestas(x))
+
+    def _redonda(self, i: str) -> bool:
+        return self.todas.get(i, ("",))[0] == ps.BARRA and pf.flexivel(self.todas[i][1].perfil)
 
     def _descricao(self, i: str) -> str:
         return f"{self.nomes[i]} ({ps.descricao(*self.todas[i])})" if i in self.todas else self.nomes[i]
@@ -816,7 +822,8 @@ class _Conferencia:
             return False
         livres = [i for i in (a, b) if i not in self.detalhadas]
         lo, hi = _caixa(x)
-        alcance = max((float(np.ptp(np.array(y.secao), axis=0).max()) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
+        # a cantoneira do par em U fica fora do eixo da barra: conta a distância a ele, e não só o tamanho dela
+        alcance = max((float(max(np.ptp(y.secao, axis=0).max(), np.abs(y.secao).max())) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
         return any(np.all(p >= lo - alcance) and np.all(p <= hi + alcance) for i in livres for p, _h in self._pontas(i))
 
     def _pontas(self, i: str) -> list[tuple[np.ndarray, float]]:
@@ -1181,4 +1188,8 @@ def _na_peca(x: pa.PrismaDeAco, p) -> bool:
 def _no_vazio(x: pa.PrismaDeAco, p) -> bool:
     from shapely.geometry import Point, Polygon
     q = x.local(p)
-    return x.s0 <= q[0] <= x.s1 and Polygon(x.vazio).contains(Point(q[1], q[2]))
+
+    def alem(n, s: float) -> float:                          # m para lá do corte, que passa pelo eixo
+        n = (1.0, 0.0, 0.0) if n is None else n
+        return (q[0] - s) + (q[1] * n[1] + q[2] * n[2]) / n[0]
+    return alem(x.n0, x.s0) >= 0.0 >= alem(x.n1, x.s1) and Polygon(x.vazio).contains(Point(q[1], q[2]))

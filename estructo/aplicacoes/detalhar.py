@@ -20,6 +20,7 @@ então elementos que passam a ser iguais ou deixam de ser viram detalhes novos e
 from __future__ import annotations
 
 import copy
+import pickle
 import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Callable
@@ -538,12 +539,13 @@ def _arredondado(v):
 
 def assinatura_sapata(d) -> tuple:
     """O que precisa coincidir para duas sapatas saírem no mesmo detalhe: os dados da aplicação sem o nome, com os
-    pilares pela ordem (sem os ids) e as faixas na ordem dos pilares."""
+    pilares pela ordem (sem os ids) e as faixas, os perfis e as placas de base na ordem dos pilares."""
     ids = [p[0] for p in d.pilares]
     pilares = tuple(_arredondado(p[1:]) for p in d.pilares)
     faixas = tuple(_arredondado(d.faixas.get(i)) for i in ids)
-    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas")}
-    return _arredondado(resto), pilares, faixas
+    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas", "perfis", "placas")}
+    metalicos = tuple(_arredondado((d.perfis.get(i), d.placas.get(i))) for i in ids)
+    return _arredondado(resto), pilares, faixas, metalicos
 
 
 def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:
@@ -763,7 +765,8 @@ def _metalicas(projeto, edificio, escolha=None):
         return [], []
     from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
     modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo,
+                         getattr(projeto, "norte", 0.0))
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -980,8 +983,8 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
-                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
-                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
+                                               "vistas", "pecas_no_desenho", "soldas_dos_cortes",                        # MET.30: só para as cotas e marcas do editor
+                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas", "ampliadas", "textos_das_vistas", "passos_devidos",  # MET.30b
                                                "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
@@ -1064,6 +1067,11 @@ def ids_unicos(doc) -> int:
     return trocados
 
 
+def _copia(x):
+    """O mesmo que `copy.deepcopy`, em um terço do tempo (MT.1): um galpão tem perto de cem desenhos com milhares de objetos."""
+    return pickle.loads(pickle.dumps(x, pickle.HIGHEST_PROTOCOL))
+
+
 def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=None, sapatas=None,
              blocos=None, grelhas=None, muros=None, cortinas=None, pavimentos=None, forcar: bool = False,
              radiers=None) -> Resultado:
@@ -1103,7 +1111,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 res.pendentes_tqs.append(novo)
                 res.forma_tqs_alterada[novo.id] = novo.nome
                 continue
-            obj = copy.deepcopy(novo)
+            obj = _copia(novo)
             obj.verificacao, obj.desatualizado = vf.GERADA, False
             criados.append(cm.Entrada(obj.id, "DocumentoDesenho", "", n + len(criados), obj))
             res.novos.append(obj.nome)
@@ -1118,13 +1126,13 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
-            depois = copy.deepcopy(atual)
+            depois = _copia(atual)
             depois.desatualizado = True
             res.forma_tqs_alterada[atual.id] = atual.nome
         elif refazer:
-            depois = copy.deepcopy(atual)
+            depois = _copia(atual)
             for c in CAMPOS_DO_DESENHO:
-                setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+                setattr(depois, c, _copia(getattr(novo, c)))
             depois.nome = novo.nome
             depois.desatualizado = False
             if forcar:
@@ -1139,10 +1147,10 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # IU.F20 (06/12/2026): o detalhe fica como está (a mesma marca ⚠); a cópia inteira do documento
                 # sairia igual ao atual e não entraria na diferença
                 continue
-            depois = copy.deepcopy(atual)
+            depois = _copia(atual)
             depois.desatualizado = desatualizado
         if depois != atual:
-            alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=copy.deepcopy(atual), depois=depois))
+            alterados.append(cm.Entrada(atual.id, "DocumentoDesenho", "", antes=_copia(atual), depois=depois))
     _avisar_estribos_nas_duas_plantas(existentes, docs, alterados, res)
     pedidos = set().union(*(DETALHES_DO_TIPO[t] for t in tipos))
     criaveis = [d for d in docs if id(d) not in pendentes]      # T.9: o grupo antigo fica enquanto o novo está pendente
@@ -1155,9 +1163,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if k in travados and k not in vistos:      # T.9: o grupo antigo de um pendente fica, marcado ⚠
             res.forma_tqs_alterada[d.id] = d.nome
             if not d.desatualizado:
-                depois = copy.deepcopy(d)
+                depois = _copia(d)
                 depois.desatualizado = True
-                alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+                alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
             continue
         if k not in vistos and (k[0], k[1]) in pedidos:
             # T.7: o detalhe do TQS levado ao editor não sai pelo cálculo (trava de cálculo); fica sem elemento
@@ -1169,7 +1177,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 # impossível («P1»), ou o contrário: os detalhes gerados antes do elemento saem
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
-            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)) or _lances_em_outro(d, criaveis):
+            elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)) or _lances_em_outro(d, criaveis) \
+                    or _planta_ampliada_refeita(d, criaveis):
                 if d.verificacao == vf.GERADA:
                     res.divididos.append(d.nome)
                     apagados += _entradas_apagar(edificio, d)
@@ -1178,19 +1187,21 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                     res.avisos.append(f"{d.nome}: editado ou verificado; os elementos dele agora estão nos outros detalhes, apague-o para não contar o "
                                       "aço duas vezes")
                     if not d.desatualizado:
-                        depois = copy.deepcopy(d)
+                        depois = _copia(d)
                         depois.desatualizado = True
-                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
-                res.avisos.append(f"{d.nome}: nenhum estribo é mais necessário; a planta saiu do projeto")
+                res.avisos.append(f"{d.nome}: {'nenhuma barra complementar é mais necessária' if d.aplicacao['face'] == 'complementar' else 'nenhum estribo é mais necessário'}; "
+                                  "a planta saiu do projeto")
                 apagados += _entradas_apagar(edificio, d)
             else:
                 res.sem_elemento.append(d.nome)
                 if d.id in esperando and not d.desatualizado:
                     # SF.7: a fôrma mudou e o cálculo não deu o detalhe novo: o da folha é da fôrma antiga, marcado ⚠
-                    depois = copy.deepcopy(d)
+                    depois = _copia(d)
                     depois.desatualizado = True
-                    alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
+                    alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
+    _avisar_lajes_nas_duas_plantas(existentes, docs, alterados, apagados, res)
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
     from estructo.aplicacoes import metalica_escala as ms
@@ -1238,12 +1249,23 @@ def _lances_em_outro(doc, docs) -> bool:
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:
-    """D-2615: a planta de cisalhamento gerada (não editada nem verificada) de um pavimento cujas plantas de lajes saíram
-    agora sem ela: o cálculo não pede mais estribos."""
+    """D-2615 e D-3102: a planta de cisalhamento ou a positiva complementar gerada (não editada nem verificada) de um pavimento cujas
+    plantas de lajes saíram agora sem ela: o cálculo não pede mais essas barras."""
     from estructo.aplicacoes import laje_desenho as ld
-    if (doc.aplicacao or {}).get("face") != ld.CISALHAMENTO or doc.verificacao != vf.GERADA:
+    if (doc.aplicacao or {}).get("face") not in (ld.CISALHAMENTO, ld.COMPLEMENTAR) or doc.verificacao != vf.GERADA:
         return False
     return any(d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == ld.TIPO for d in docs)
+
+
+def _planta_ampliada_refeita(doc, docs) -> bool:
+    """D-3101: a planta à parte cujas lajes saíram agora em outra planta do pavimento: ficar com as
+    duas contaria o aço delas duas vezes."""
+    from estructo.aplicacoes import laje_desenho as ld
+    a = doc.aplicacao or {}
+    if ld.AMPLIADA not in a:
+        return False
+    return any(d.pavimento_id == doc.pavimento_id and set(a["lajes"]) & set((d.aplicacao or {}).get("lajes") or ()) for d in docs
+               if (d.aplicacao or {}).get("tipo") == ld.TIPO)
 
 
 def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) -> None:
@@ -1257,6 +1279,23 @@ def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) ->
         if d.pavimento_id in com and ld.leva_estribos(d):
             res.avisos.append(f"{d.nome}: ainda traz os estribos, que agora estão também na planta de cisalhamento; refaça "
                               "esta planta pelo cálculo para não contar os estribos duas vezes")
+
+
+def _avisar_lajes_nas_duas_plantas(existentes: dict, docs, alterados, apagados, res) -> None:
+    """D-3101: a planta do pavimento editada ou verificada fica como está, com as lajes que agora saem também na planta à parte."""
+    from estructo.aplicacoes import laje_desenho as ld
+    depois = {e.id: e.depois for e in alterados}
+    fora = {e.id for e in apagados}
+    partes = [d for d in docs if ld.AMPLIADA in (d.aplicacao or {})]
+    for d in existentes.values():
+        d = depois.get(d.id, d)
+        a = d.aplicacao if isinstance(d.aplicacao, dict) else {}
+        if d.id in fora or a.get("tipo") != ld.TIPO or ld.AMPLIADA in a:
+            continue
+        for p in partes:
+            if p.pavimento_id == d.pavimento_id and p.aplicacao["face"] == a.get("face") and set(p.aplicacao["lajes"]) & set(a.get("lajes") or ()):
+                res.avisos.append(f"{d.nome}: ainda traz as lajes {p.aplicacao[ld.AMPLIADA]}, que agora estão também na planta à parte; refaça "
+                                  "esta planta pelo cálculo para não contar o aço delas duas vezes")
 
 
 def _nomes(k) -> set:

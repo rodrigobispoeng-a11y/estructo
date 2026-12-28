@@ -15,6 +15,7 @@ CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 SIM, NAO = "Sim", "Não"
 EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
+TUBO_A_FRIO, TUBO_ALIVIADO = "Formados a frio", "Laminados a quente ou aliviados de tensões"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
 
 
@@ -50,7 +51,7 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "travessa_escada": ("travessas de escada", "TE"), "guarda_corpo": ("peças de guarda-corpo", "GC"), "grade": ("grades de piso", "GR"),
     "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
     "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
-    "helicoidal": ("peças de escada helicoidal", "EH")}
+    "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD")}
 
 
 def _prefixo(chave: str, quais: str, padrao: str) -> DefinicaoCriterio:
@@ -63,7 +64,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_u_l", "perfis U e cantoneiras laminados", "ASTM A36"),
     _aco("metalicas_perfil_soldado", "perfis soldados", "ASTM A572 Gr. 50"),
     _aco("metalicas_perfil_tubo", "tubos", "ASTM A500 Gr. B"),
+    _aco("metalicas_perfil_redondo", "barras redondas dos tirantes", "ASTM A36"),
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
+    DefinicaoCriterio("metalicas_tubo_fabricacao", "Metálicas: fabricação dos tubos, para a flambagem", _G, TUBO_A_FRIO, 0.0, 0.0, "adimensional",
+                      "D-4420 (NBR 16239:2013, 5.2)", _ESC, _DIM, tipo="escolha", opcoes=(TUBO_A_FRIO, TUBO_ALIVIADO)),
     DefinicaoCriterio("metalicas_travamento_lateral", "Metálicas: travamento lateral das barras", _G, VAO_INTEIRO, 0.0, 0.0, "adimensional",
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),
     DefinicaoCriterio("metalicas_telha_nas_tercas", "Metálicas: telha como travamento das terças", _G, SEM_TELHA, 0.0, 0.0, "adimensional",

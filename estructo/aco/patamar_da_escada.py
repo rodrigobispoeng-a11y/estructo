@@ -5,6 +5,7 @@ Medidas em mm e forças em kN e kN·m, salvo nota."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -13,9 +14,11 @@ from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes_escada as le
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.barras import Passo
+from estructo.aco.escadas import CONCENTRADA
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import E, GAMA_A1, Aco
 from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.pisos import QUADRADO, largura_que_ajuda
 from estructo.aco.secoes import secao
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import macros_escada_giro as eg
@@ -23,6 +26,26 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.macros_escada import peso
 
 PATAMAR = "Patamar de escada"
+
+
+def momento_na_chapa(vao: float, lado: float = QUADRADO, poisson: float = 0.3) -> float:
+    """O momento por metro de largura, dividido pela força, embaixo de um quadrado de `lado` m no meio de uma chapa longa apoiada nas duas travessas, a `vao` m: ela espalha a força
+    nos dois sentidos. Solução de Lévy em série, regime elástico (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, cap. 5)."""
+    soma, c = 0.0, lado / 2
+    for m in range(1, 400, 2):
+        alfa = m * math.pi / vao
+        q = 4 / (m * math.pi) * math.sin(m * math.pi / 2) * math.sin(alfa * c) / lado ** 2
+        some = math.exp(-alfa * c)
+        soma += q / alfa ** 2 * math.sin(m * math.pi / 2) * (1 - (1 + alfa * c / 2) * some + poisson * alfa * c / 2 * some)
+    return soma
+
+
+def do_piso_com_concentrada(vao: float, w: float, fixa: float, por_kn: float, aco: Aco, gamas: dict) -> Verificacao:
+    """D-4446: a força concentrada do degrau no meio do vão, sem a variável distribuída. `fixa`, de cálculo, kN/m²; `por_kn`: momento por metro de largura e por kN."""
+    pd = gamas["gama_variavel"] * CONCENTRADA
+    md, rd = fixa * vao ** 2 / 8 + pd * por_kn, w * aco.fy * 1000 / GAMA_A1
+    return Verificacao("Flexão do piso", md, rd, "kN·m/m", md / rd, "Concentrada de 2,5 kN", "", vao / 2, "5.4.2", (
+        Passo("vão", vao, "m"), Passo("Q", pd, "kN"), Passo("M por metro e por kN", por_kn, "m/m"), Passo("W", w * 1e6, "cm³/m"), Passo("fy", aco.fy, "MPa")))
 
 
 def do_piso(vao: float, vaos: int, w: float, i: float, fixa: float, variavel: float, aco: Aco, gamas: dict) -> list[Verificacao]:
@@ -145,11 +168,6 @@ def no_canto(n: float, m: float, tubo, viga, ponta: float, da_viga: Aco, do_tubo
 
 def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas: dict, portico=None) -> list:
     """`PerfilVerificado` do piso, das soldas do quadro e dos pilaretes da macro `c`. `faltas` como em `aco.escadas`."""
-    from estructo.aco.escadas import _conferidas, _piores, _solda
-    from estructo.aco.pe_topo_escada import CHUMBADORES
-    from estructo.aco.verificacao_edificio import PerfilVerificado
-    from estructo.modelo.macros_escada import _piso_do_degrau
-
     def falta(texto):
         faltas.setdefault(("Escada em L ou U", texto), []).append(c.nome)
     v = cj.conferir(cj.ESCADA_LU, c.parametros)
@@ -158,46 +176,69 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
     except cj.ConjuntoInvalido:
         falta("escada; aplique a macro de novo")
         return []
+    return [x for virada in g.viradas for x in _do_patamar(edificio, c, v, virada, pecas, barras, aco_do_perfil, gamas, falta, portico)]
+
+
+def _do_patamar(edificio, c, v: dict, g, pecas: dict, barras: dict, aco_do_perfil, gamas: dict, falta, portico) -> list:
+    """O patamar da `Virada` `g`; as chaves das peças dele levam o prefixo dela."""
+    from estructo.aco.escadas import _conferidas, _piores, _solda
+    from estructo.aco.pe_topo_escada import CHUMBADORES
+    from estructo.aco.verificacao_edificio import PerfilVerificado
+    from estructo.modelo.macros_escada import _piso_do_patamar
     aco, saida = buscar_aco(v["aco"]), []
 
+    def peca(chave):
+        return pecas.get(c.criadas.get(g.prefixo + chave))
+
+    def da_solda(chave):
+        return _solda(edificio, pecas, c.criadas.get(g.prefixo + chave))
+
+    def barra_de(chave):
+        return barras.get(c.barras.get(g.prefixo + chave))
+    travessas = sorted(k for k in c.barras if k.startswith(g.prefixo + "T"))
+    travessas = [k.removeprefix(g.prefixo) for k in travessas]
+
     def pronta(ident, nome, perfil, aco_dela, casos):
-        saida.append(PerfilVerificado(ident, f"{c.nome}-{nome}", PATAMAR, perfil, aco_dela, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
+        saida.append(PerfilVerificado(ident, f"{c.nome}-{g.prefixo}{nome}", PATAMAR, perfil, aco_dela, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
     # --- o piso
-    chapa = pecas.get(c.criadas.get("PT"))
+    chapa = peca("PT")
     if chapa is None:
         falta("flexão do piso do patamar, que não está no modelo")
     else:
-        n = 1 + sum(k[0] == "T" for k in c.barras)
-        vao = (g.yb - g.ya - secao(v["viga"]).b) / n
+        n = 1 + len(travessas)
+        vao = (g.yb - g.recuo(1) - g.ya - g.recuo(-1) - secao(v["viga"]).b) / n
         if chapa.grade:
             h, tb, passo, _ligacao = ps.medidas_da_grade(chapa.grade)
             w, i = tb * h ** 2 / 6 * 1000 / passo * 1e-9, tb * h ** 3 / 12 * 1000 / passo * 1e-12
+            por_kn = vao / 4 / largura_que_ajuda({"piso": cj.DE_GRADE, "grade": chapa.grade})        # só as barras embaixo do quadrado (D-3664)
         else:
-            t = _piso_do_degrau(v) / 1000
+            t = _piso_do_patamar(v) / 1000
             w, i = t ** 2 / 6, t ** 3 / 12
+            por_kn = momento_na_chapa(vao, min(QUADRADO, vao))
         proprio = peso([chapa]) / (g.comprimento * (g.yb - g.ya))
         fixa = (gamas["gama_peso_proprio"] * proprio + gamas["gama_permanente"] * v["permanente"], proprio + v["permanente"])
-        pronta(chapa.id, "PT", chapa.descricao if chapa.grade else f"Chapa {chapa.descricao}", aco.nome, do_piso(vao, n, w, i, fixa, v["variavel"], aco, gamas))
-        falta("flexão do piso do patamar com força concentrada")
+        pronta(chapa.id, "PT", chapa.descricao if chapa.grade else f"Chapa {chapa.descricao}", aco.nome,
+               [*do_piso(vao, n, w, i, fixa, v["variavel"], aco, gamas), do_piso_com_concentrada(vao, w, fixa[0], por_kn, aco, gamas)])
     if portico is None:
         return saida
     # --- as soldas do quadro
     casos, d, w = [], g.primeiro.d, g.primeiro.w
-    for chave in ("VE", "VD", *sorted(k for k in c.barras if k[0] == "T")):
-        barra = barras.get(c.barras.get(chave))
+    for chave in ("VE", "VD", *travessas):
+        barra = barra_de(chave)
         for fim in (False, True):
-            solda = _solda(edificio, pecas, c.criadas.get("SV2" if fim != (chave == "VD") else "SV1"))
+            solda = da_solda("SV2" if fim != (chave == "VD") else "SV1")
             forcas = portico.na_ponta(barra.id, fim) if barra is not None else None
             if solda is None or forcas is None:
                 falta("solda das travessas do patamar; uma peça não está no modelo ou no pórtico")
                 break
             s = secao(barra.perfil)
-            if chave[0] == "T":
-                dona = barras.get(c.barras.get("V2" if fim else "V1"))
+            presa = {"VE": 1, "VD": -1}.get(chave) in g.presos                    # sem pilarete, a solda leva também os momentos do canto
+            if chave[0] == "T" or presa:
+                dona = barra_de("V2" if fim else "V1")
                 for nome, f in _piores_combinacoes(*forcas):
                     q, m = f[:3], f[3:]
                     casos += _conferidas([da_travessa((q @ d, q[2], q @ w), (m @ d, m @ w, m[2]), s, *solda)], nome)
-                    if dona is not None:
+                    if dona is not None and not presa:                            # a viga do lado tem a altura da outra: as mesas ficam em frente uma da outra
                         casos += _conferidas([alma_da_viga(float(q @ d), float(m @ w), s, secao(dona.perfil), aco_do_perfil(dona.perfil))], nome)
                 continue
             linha = 2000 * (s.h - 2 * s.tf)                                       # os dois lados da alma; no tubo há outra, a favor da segurança
@@ -206,22 +247,27 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
             casos += _conferidas([le.cordao("Solda das vigas dos lados", 1000 * float(total[k]) / linha, *solda, Passo("F", float(total[k]), "kN"),
                                             Passo("comprimento", linha, "mm"))], forcas[0][k])
     if casos:
-        dona = barras.get(c.barras.get("V1"))
+        dona = barra_de("V1")
         pronta(dona.id if dona is not None else c.id, "quadro", v["viga"], aco.nome, casos)
     # --- os pilaretes
     lado, a = eg.pe_do_pilarete(v)
-    pav = min(edificio.pavimentos, key=lambda q: abs(q.cota - float(g.primeiro.O[2])))
+    pav = min(edificio.pavimentos, key=lambda q: abs(q.cota - float(g.primeiro.O[2]) - g.chao))
     for (do_lado, fim), chave in eg.CANTOS.items():
         k = int(chave[1])
-        barra, viga, lateral = (barras.get(c.barras.get(x)) for x in (chave, "V1" if k < 3 else "V2", do_lado))
+        barra, viga, lateral = (barra_de(x) for x in (chave, "V1" if k < 3 else "V2", do_lado))
+        if (lado_dele := 1 if do_lado == "VE" else -1) in g.presos:
+            casos = _no_edificio(edificio, v, g, k, lado_dele, viga, peca, da_solda, aco_do_perfil, falta, portico)
+            if casos:
+                pronta(c.criadas[f"{g.prefixo}CE{k}"], f"CE{k}", v["viga"], aco.nome, casos)
+            continue
         no_pe, no_topo = (portico.na_ponta(barra.id, fim) if barra is not None else None for fim in (False, True))
         if no_pe is None or no_topo is None or viga is None or lateral is None or (do_canto := portico.na_ponta(lateral.id, bool(fim))) is None:
             falta("ligação dos pilaretes do patamar; um deles não está no modelo ou no pórtico")
             continue
         s, casos = secao(barra.perfil), []
         # --- o alto: a tampa e a viga sobre ela
-        na_tampa, na_viga, na_lateral = (_solda(edificio, pecas, c.criadas.get(f"{x}{k}")) for x in ("ST", "SA", "SL"))
-        chapa = pecas.get(c.criadas.get(f"TP{k}"))
+        na_tampa, na_viga, na_lateral = (da_solda(f"{x}{k}") for x in ("ST", "SA", "SL"))
+        chapa = peca(f"TP{k}")
         if na_tampa is None or na_viga is None or na_lateral is None or chapa is None:
             falta("tampa dos pilaretes; a chapa ou uma solda não está no modelo: aplique a macro de novo")
         else:
@@ -239,7 +285,7 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
             for nome, f in _piores_combinacoes(*do_canto):
                 casos += _conferidas([da_viga_do_lado(float(f[2]), float(f[3:] @ w), 1000 * (ate + s.h / 2 - sv.b) + eg.FILETE, *na_lateral)], nome)
         # --- o pé
-        chapa, grupo, solda = pecas.get(c.criadas.get(f"PB{k}")), pecas.get(c.criadas.get(f"CB{k}")), _solda(edificio, pecas, c.criadas.get(f"SB{k}"))
+        chapa, grupo, solda = peca(f"PB{k}"), peca(f"CB{k}"), da_solda(f"SB{k}")
         if v["pe"] == cj.SEM_CHAPA:
             falta("ligação do pé dos pilaretes, que está sem chapa")
         elif chapa is None or grupo is None or solda is None:
@@ -253,6 +299,69 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
         if casos:
             pronta(barra.id, f"P{k}", barra.perfil, aco_do_perfil(barra.perfil).nome, casos)
     return saida
+
+
+NO_EDIFICIO = (("da longarina no topo", "da viga do patamar"), ("Flexão da alma da viga do topo", "Flexão da parede do apoio"), ("do topo", "do apoio no edifício"))
+
+
+def _com_outro_nome(casos: list) -> list:
+    """As contas do topo da longarina, com os nomes da ligação do patamar."""
+    saida = []
+    for x in casos:
+        titulo = x.titulo
+        for de, para in NO_EDIFICIO:
+            titulo = titulo.replace(de, para)
+        saida.append(replace(x, titulo=titulo))
+    return saida
+
+
+def _no_edificio(edificio, v: dict, g, k: int, lado: int, viga, peca, da_solda, aco_do_perfil, falta, portico) -> list:
+    """D-4348: a ponta da V1 ou da V2 presa no edifício, articulada no pórtico: a chapa soldada no perfil ou a chapa de topo chumbada no concreto."""
+    from estructo.aco import pe_topo_escada as pt
+    from estructo.aco.escadas import _conferidas, _lados, _na_chapa
+    preso = g.presos[lado][0 if k in (1, 2) else 1]
+    q, aco, eixos = preso.q, buscar_aco(v["aco"]), np.array([lado * g.primeiro.w, g.primeiro.d, (0.0, 0.0, 1.0)])
+    chapa, grupo, solda = peca(f"CE{k}"), peca(f"{'PE' if q.aco else 'CC'}{k}"), da_solda(f"SE{k}")
+    fim = (lado > 0) == (k in (1, 2))                                              # a V1 vai da direita à esquerda, e a V2 volta
+    forcas = portico.na_ponta(viga.id, fim) if viga is not None else None
+    if chapa is None or grupo is None or solda is None or forcas is None:
+        falta("ligação do patamar no edifício; uma peça não está no modelo ou no pórtico: aplique a macro de novo")
+        return []
+    s, (lx, ly), casos = secao(viga.perfil), _lados(chapa), []
+    forcas = forcas[0], np.hstack([forcas[1][:, :3] @ eixos.T, forcas[1][:, 3:]])          # nos eixos da ligação, onde se procuram as piores
+    if q.aco:
+        furos = _na_chapa(chapa, grupo.lugares)
+        do_furo = lx / 2 - furos[0][0]
+        for nome, f in _piores_combinacoes(*forcas):
+            casos += _conferidas(_com_outro_nome(pt.topo_no_aco(f[:3], [y + ly / 2 for _x, y in furos], ly, lx - do_furo, do_furo, do_furo + 1000 * abs(q.eixo - q.alma), chapa.espessura,
+                                                grupo.diametro, *solda, (1000 * s.tw, aco_do_perfil(viga.perfil).fu), (preso.parede, aco_do_perfil(preso.perfil).fy), aco)), nome)
+        return casos
+    d = pt.CHUMBADORES[v["chumbador"]]
+    if d is None:
+        falta(f"ligação do patamar no edifício; não há dado de catálogo para chumbadores de {v['chumbador']}")
+        return []
+    # do meio dos chumbadores, que na viga de concreto descem do alto dela: a placa e o bloco valem pelo lado mais curto, a favor da segurança
+    furos, centro = [(y, x) for x, y in _na_chapa(chapa, grupo.lugares)], np.mean(np.asarray(grupo.lugares, float), axis=0)
+    meio = sum(y for y, _x in furos) / len(furos)
+    furos, ly = [(y - meio, x) for y, x in furos], ly - 2 * abs(meio)
+    fck, borda = _do_concreto(edificio, preso, centro)
+    bloco = (2000 * float(min(q.topo - centro[2], centro[2] - q.fundo)), 2000 * borda, 1000 * preso.espessura)
+    for nome, f in _piores_combinacoes(*forcas):
+        casos += _conferidas(_com_outro_nome(pt.topo_no_concreto(f[:3], furos, (ly, lx), chapa.espessura, 1000 * s.b, 1000 * (s.h - 2 * s.tf), 1000 * (q.eixo - q.face), *solda, d,
+                                                 grupo.embutimento, bloco, fck, aco)), nome)
+    return casos
+
+
+def _do_concreto(edificio, preso, centro) -> tuple[float, float]:
+    """(fck, MPa; m, na horizontal, do meio da chapa à borda do concreto) da peça em que o patamar se prende."""
+    from estructo.modelo.pre_moldado import fck_do_pilar
+    pav, x = next(((y, x) for y in edificio.pavimentos for x in y.vigas if x.id == preso.q.id), (None, None))
+    if x is not None:
+        return edificio.fck_protendido(pav) if x.protensao != "Não" else edificio.fck_do_pavimento(pav), min(math.dist(centro[:2], p[:2]) for p in (x.pontos[0], x.pontos[-1]))
+    pilar = next(x for x in edificio.pilares if x.id == preso.q.id)
+    acima = [y for y in edificio.pavimentos if y.cota >= centro[2] - 1e-6]
+    pav = min(acima or edificio.pavimentos, key=lambda y: abs(y.cota - centro[2]))
+    return fck_do_pilar(edificio, pilar, pav), preso.borda
 
 
 def _piores_combinacoes(nomes, f: np.ndarray):

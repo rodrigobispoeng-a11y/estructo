@@ -66,6 +66,21 @@ def cheio_da_grade(grade: str) -> float:
     return t / passo + (1.0 - t / passo) * LIGACAO_DA_GRADE ** 2 / ligacao / h
 
 
+# AS.11c: a madeira folhosa pela classe, NBR 7190-1:2022: a densidade aparente a 12 % de umidade, kg/m³
+MADEIRAS = {"D20": 500.0, "D30": 625.0, "D40": 750.0, "D50": 850.0, "D60": 1000.0}
+_MADEIRA = "Madeira "
+
+
+def nome_da_madeira(classe: str) -> str:
+    """O que a prancha tem no lugar do aço."""
+    return _MADEIRA + classe
+
+
+def classe_da_madeira(material: str) -> str:
+    classe = material.removeprefix(_MADEIRA)
+    return classe if classe != material and classe in MADEIRAS else ""
+
+
 def nome_da_barra_chata(altura: float, t: float) -> str:
     from estructo.unidades import formatar_numero as fn
     return " × ".join(fn(x, 0 if abs(x - round(x)) < 0.005 else 2) for x in (altura, t))
@@ -98,6 +113,7 @@ class ChapaMetalica:
     calandrada: float = 0.0
     barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
+    concreto: float = 0.0                            # AS.11g: mm de enchimento em cima do piso da bandeja, que fica deitada; não é aço nem peça de fábrica
 
     @property
     def normal(self) -> Ponto3:
@@ -174,10 +190,38 @@ class ChapaMetalica:
 
     @property
     def cheio(self) -> float:
-        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso."""
+        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso. Na madeira, o peso dela sobre o do aço."""
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
-        return cheio_da_grade(self.grade) if self.grade else 1.0
+        return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
+
+    @property
+    def enchimento(self) -> list[Ponto2]:
+        """AS.11g: o contorno do concreto da bandeja, em m no plano dela, entre as faces de dentro das duas abas. As abas são paralelas a `u`.
+        Vazio na chapa que saiu da macro e deixou de ser bandeja: inclinada ou com outras dobras."""
+        if not self.concreto or abs(self.normal[2]) < 0.999 or len(self.dobras) not in (0, 2):
+            return []
+        t, xs = self.espessura / 1000.0, [p[0] for p in self.contorno]
+        if self.dobras:                              # do piso reto às faces de dentro: o raio de cada dobra
+            (a, ra), (b, rb) = sorted((d[1], (d[5] + self.espessura / 2) * math.radians(abs(d[4])) / 2000.0) for d in self.dobras)
+            a, b = a + ra - self.dobras[0][5] / 1000.0, b - rb + self.dobras[-1][5] / 1000.0
+            return [(min(xs), a), (max(xs), a), (max(xs), b), (min(xs), b)]
+        from shapely.affinity import translate
+        from shapely.geometry import Polygon
+        area = Polygon(self.contorno)
+        dentro = translate(area, 0.0, t).intersection(translate(area, 0.0, -t))
+        return [tuple(p) for p in dentro.exterior.coords][:-1] if dentro.geom_type == "Polygon" and not dentro.is_empty else []
+
+    @property
+    def volume_de_concreto(self) -> float:
+        """m³."""
+        dentro = self.enchimento
+        return abs(_area(dentro)) * self.concreto / 1000.0 if dentro else 0.0
+
+    @property
+    def madeira(self) -> str:
+        """AS.11c: a classe da prancha de madeira, que o material diz; vazio no aço."""
+        return classe_da_madeira(self.aco)
 
     @property
     def medidas(self) -> tuple[float, float]:
@@ -197,6 +241,8 @@ class ChapaMetalica:
             return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
         if self.barra:
             return texto_da_barra_chata(self.barra, 1e6 * self.area, self.espessura)
+        if self.madeira:
+            return f"{self.aco}, " + " × ".join(formatar_numero(x, 0) for x in (1000 * a, 1000 * b, self.espessura))
         return ("Xadrez " if self.xadrez else "") + " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 
@@ -631,9 +677,12 @@ def conjuntos(edificio) -> list[ConjuntoSoldado]:
     grupos: dict[str, list[str]] = {}
     for i in dict.fromkeys(i for _s, ids in soldas for i in ids):
         grupos.setdefault(achar(i), []).append(i)
+    das_raizes: dict[str, list] = {}
+    for s, ids in soldas:
+        das_raizes.setdefault(achar(ids[0]), []).append((s, ids))
     saida = []
     for ids in grupos.values():
-        minhas = [(s, js) for s, js in soldas if js[0] in ids]
+        minhas = das_raizes[achar(ids[0])]
         secundarias = {j for s, _js in minhas for j in s.secundarias}
         cabecas = [i for i in ids if any(s.principal == i for s, _js in minhas) and i not in secundarias] or ids
         cabecas = [s.manda for s, js in minhas if s.manda in js][:1] or cabecas               # AS.2

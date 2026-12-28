@@ -221,6 +221,9 @@ def test_tubo_largo_fura_as_duas_chapas(perfil, b, t):
     _por(p, e)
     for g in e.parafusos_metalicos:
         assert all(q.espessura == pytest.approx(b / 1000 + 0.0126, abs=1e-4) and len(q.trechos) == 4 for q in pa.pegas(e, g))
+    fora = [pa.pegas(e, g) for g in e.parafusos_metalicos], [pa.furos_dos_parafusos(e, c) for c in e.chapas_metalicas]
+    with pa.lendo(e):                                           # as buscas de todo o edifício de uma vez dão o mesmo
+        assert ([pa.pegas(e, g) for g in e.parafusos_metalicos], [pa.furos_dos_parafusos(e, c) for c in e.chapas_metalicas]) == fora
     F = fb.fabricacao(e)
     assert sorted((len(x.furos), F.quantas[x]) for x in F.chapas) == [(2, 4), (4, 2)]
     ids = {x.id for x in (*e.chapas_metalicas, *e.parafusos_metalicos)}

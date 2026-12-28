@@ -298,6 +298,21 @@ def test_o_piso_ao_lado_que_se_refaz_tambem_avisa():
     assert cj.lancar(e, um).avisos == (f"{q.nome}: a espessura mudada à mão se perdeu ao refazer o piso.",)
 
 
+def test_o_chanfro_fica_na_peca_igual_e_avisa_na_que_mudou():
+    """O guarda-corpo só da abertura recorta as peças em volta dela; a última, longe dela, não muda."""
+    _p, e, c = _piso(_ret(1.8, 1.1, 2.5, 1.8))
+    pecas = list(_pecas(e, c).values())
+    chanfro = (0, 45.0, 3.0, ps.CHANFRO_NA_FRENTE)
+    for q in pecas:
+        q.bordas = [chanfro]
+    dif = cj.lancar(e, cj.ConjuntoMetalico("GC1", cj.GUARDA_CORPO, [], base=[c.id], parametros={"onde": cj.SO_ABERTURAS}))
+    cm.aplicar(e, dif)
+    por_id = {x.id: x for x in e.chapas_metalicas}
+    perderam = [q.nome for q in pecas if not por_id[q.id].bordas]
+    assert por_id[pecas[-1].id].bordas == [chanfro] and perderam
+    assert dif.avisos == (f"{', '.join(perderam)}: os chanfros mudados à mão se perderam ao refazer o piso.",)
+
+
 def test_o_piso_refeito_pelo_painel_volta_ao_que_a_macro_da():
     _p, e, c = _piso(_ret(0.3, 1.1, 1.1, 2.0))
     q = list(_pecas(e, c).values())[-1]

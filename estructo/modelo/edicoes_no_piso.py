@@ -145,7 +145,7 @@ def _formas_perdidas(ident: str, novas: dict, recado: Recado) -> list[str]:
 
 def guardar_chapas(ident: str, velhas: dict, novas: dict, recado: Recado | None) -> None:
     """As chapas `novas` do piso refeito com o aço, os furos e as bordas que as `velhas` tinham à mão (chave → chapa)."""
-    sobe, voltaram = subida(velhas, novas), {"os furos": [], "a espessura": [], "a forma": _formas_perdidas(ident, novas, recado) if recado is not None else []}
+    sobe, voltaram = subida(velhas, novas), {"os furos": [], "os chanfros": [], "a espessura": [], "a forma": _formas_perdidas(ident, novas, recado) if recado is not None else []}
     por_grupo: dict[str, tuple[dict, dict]] = {}
     for k, q in velhas.items():
         por_grupo.setdefault(grupo(k), ({}, {}))[0][k] = q
@@ -170,6 +170,8 @@ def guardar_chapas(ident: str, velhas: dict, novas: dict, recado: Recado | None)
                     voltaram["a espessura"].append(era.nome)
                 if na_borda and _mesma_forma(era, nova, sobe):
                     nova.bordas, nova.biseis = nova.bordas or list(era.bordas), nova.biseis or list(era.biseis)
+                elif era.bordas or era.biseis:
+                    voltaram["os chanfros"].append(era.nome)
     if recado is not None:
         for o_que, nomes in voltaram.items():
             if nomes := list(dict.fromkeys(nomes)):
@@ -177,7 +179,7 @@ def guardar_chapas(ident: str, velhas: dict, novas: dict, recado: Recado | None)
                 if o_que == "a forma":
                     recado.dizer(f"{quais}: a forma mudou ao refazer o piso. Se ela tinha sido alterada à mão, confira.")
                     continue
-                recado.dizer(f"{quais}: {o_que} mudad{'os' if o_que == 'os furos' else 'a'} à mão se perde{'ram' if o_que == 'os furos' else 'u'} ao refazer o piso.")
+                recado.dizer(f"{quais}: {o_que} mudad{'os' if o_que.startswith('os ') else 'a'} à mão se perde{'ram' if o_que.startswith('os ') else 'u'} ao refazer o piso.")
 
 
 # --- o grampo sem lugar ------------------------------------------------------------------------------------------------------------

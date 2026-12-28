@@ -464,7 +464,7 @@ FORA_DA_COPIA = {
     "CargaDePlano": {"pontos", "reparticao"},
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "viradas"},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -1399,6 +1399,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             lgp.trocar_ids(novo, mapa)
         elif isinstance(novo, ConjuntoMetalico):                     # MET.20d
             cjm.trocar_ids(novo, mapa)
+            cjm.marcar_copia(edificio, obj, novo, mapa)
         elif isinstance(novo, c3.CargaDePlano):                      # MET.35c
             c3.trocar_ids(novo, mapa)
         elif isinstance(novo, el.Abertura):
@@ -2055,7 +2056,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     elif isinstance(obj, c3.CargaDePlano):              # MET.35
         c3.transformar_em_planta(obj, ponto)
     elif isinstance(obj, ConjuntoMetalico):             # MET.20d
-        cjm.transformar_em_planta(obj, ponto)
+        cjm.transformar_em_planta(obj, ponto, espelho=True)
     elif isinstance(obj, lgm.LigacaoMetalica):          # MET.28
         lgm.transformar_em_planta(obj, ponto)
     elif isinstance(obj, ps.NOVOS):                     # MET.25
@@ -2230,6 +2231,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
         lgm.virar_recortes([e.objeto for e in dif.criados])                      # MET.34
+        cjm.virar_guarda_corpos([e.objeto for e in dif.criados])
         vigas = {e.id: e.objeto for e in dif.criados if e.tipo == "Viga"}
         for e in dif.criados:
             if e.tipo == "FuroViga" and e.objeto.viga_id in vigas:         # como `_furos_espelhados`
@@ -2256,6 +2258,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
             _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     lgm.virar_recortes([e.depois for e in alterados])                            # MET.34
+    cjm.virar_guarda_corpos([e.depois for e in alterados])
     alterados = _furos_espelhados(edificio, alterados)
     donos = {e.id: e for e in alterados}
     for pav_id, c in cs.hospedados(edificio, donos):     # P.12e1c: o consolo segue o lado do pilar ou da viga

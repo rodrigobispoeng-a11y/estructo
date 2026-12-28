@@ -2197,6 +2197,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for c in getattr(edificio, "conjuntos_metalicos", ()):
         c.base = [i for i in c.base if i in pecas]
         trocar_na_macro(c, pecas)
+        c.copias = [[pecas[i] for i in g if i in pecas] for g in c.copias]
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()

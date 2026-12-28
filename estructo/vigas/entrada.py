@@ -361,6 +361,35 @@ class VigaEntrada:
         (b0, h0), (b1, h1) = self.secao(ap.s0 - 1e-6), self.secao(ap.s1 + 1e-6)
         return min(b0, b1), min(h0, h1)
 
+    @property
+    def menor_altura(self) -> float:
+        """m, a menor altura entre as seções da viga."""
+        return min((h for _s, _b, h in self.secoes), default=self.h)
+
+    def faces_efetivas(self, s: float) -> tuple[float, float, float]:
+        """D-4453: (b, topo, fundo) em m do concreto que resiste na abscissa s, o topo e o fundo medidos para baixo do topo
+        mais alto da viga. Junto de uma mudança brusca fora dos apoios só resiste o concreto comum aos dois lados, que abre
+        1:2 em cada face a partir do degrau (14.6.2.3, Figura 14.4): com o topo e o fundo descendo juntos, o comum é menor
+        que qualquer das duas alturas. Na mudança dentro de um apoio, o pilar ou a viga de apoio completam o concreto
+        (HIPÓTESE, D-4453). Largura: 1:2 na soma das duas faces (HIPÓTESE CONSERVADORA)."""
+        def faces(x: float) -> tuple[float, float, float]:
+            b_, h_ = self.secao(x)
+            return b_, self.desnivel(x), self.desnivel(x) + h_
+
+        b, topo, fundo = faces(s)
+        for c in sorted({x for x, *_r in self.secoes[1:]} | {x for x, _d in self.desniveis[1:]}):
+            if any(ap.s0 - 1e-3 <= c <= ap.s1 + 1e-3 for ap in self.apoios):
+                continue
+            (b0, t0, f0), (b1, t1, f1) = faces(c - 1e-6), faces(c + 1e-6)
+            abre = 0.5 * abs(s - c)
+            b, topo, fundo = min(b, min(b0, b1) + abre), max(topo, max(t0, t1) - abre), min(fundo, min(f0, f1) + abre)
+        return b, topo, fundo
+
+    def secao_efetiva(self, s: float) -> tuple[float, float]:
+        """D-4453: (b, h) em m que resistem na abscissa s, das `faces_efetivas`."""
+        b, topo, fundo = self.faces_efetivas(s)
+        return b, max(0.0, fundo - topo)
+
     def subtrechos(self, v) -> list[tuple[float, float, float, float]]:
         """(s0, s1, b, h) dos trechos do vão `v` entre as mudanças de seção que caem dentro dele (fora de apoio); sem
         mudança, um trecho só com a seção do vão (exemplo V40 do escritório, 18/11/2026: a largura muda no meio do vão

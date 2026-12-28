@@ -58,6 +58,7 @@ from estructo_ui.grupos_tela import ControleGrupos
 from estructo_ui.pecas_exatas_tela import ControlePecasExatas
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
+from estructo_ui.padroes_ligacao_tela import PadroesDeLigacao
 from estructo_ui.layers_tela import ControleLayers
 from estructo_ui import lotes_tela
 from estructo_ui.navegador import (
@@ -414,6 +415,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             botao_par.setCheckable(True)
             botao_par.setChecked(self.cota_parametrica)
         self.preferencias = pref.ler(self.configuracoes)
+        self.padroes_ligacao = PadroesDeLigacao(                               # MET.38c
+            self.configuracoes, lambda: self.preferencias.pasta_bibliotecas or self.preferencias.pasta_recuperacao_efetiva(), self)
         self.caminho_detalhes_tipicos()        # P.6h3b: a biblioteca do escritório fica conhecida do detalhamento
         from estructo_ui.tema.qt import registrar_fontes
         # pedido de 11/11/2026 21h22: as GOST que vão com o programa e as TrueType da pasta de fontes do usuário
@@ -3042,6 +3045,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if objetos and all(isinstance(o, BarraMetalica) for o in objetos):      # MET.20c
             e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
+            self._com_os_verificados(adaptadores, objetos)
             return (jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
         from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
         for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
@@ -3180,6 +3184,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.inspector.limpar(f"{len(pares)} pilares", "Pilares de edifícios diferentes: selecione um edifício.")
                 return
             objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
+            self._com_os_verificados(objetos, [p for _, p in pares])
             pav = next((x for x in edificio.pavimentos if x.id == self.pavimento_atual), None)
             if pav is not None and not all(p.lance(pav.id) is not None for _, p in pares):
                 pav = None                               # J.9: só se todos passam pela planta de trabalho
@@ -3194,10 +3199,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 return
             objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
+            self._com_os_verificados(objetos, [o.viga for o in objetos])
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
             self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0], objetos), objetos, pav), objetos,
                                    pares[0][1].nome)
+
+    def _com_os_verificados(self, adaptadores, elementos) -> None:
+        """MET.35d: o painel mostra os comprimentos de flambagem que o último processamento global achou."""
+        guardado = getattr(self, "resultado_global", None)
+        perfis = getattr(getattr(guardado[1], "metalicas", None), "perfis", ()) if guardado else ()
+        for a, x in zip(adaptadores, elementos, strict=True):
+            a.verificados = tuple(p for p in perfis if p.elemento_id == x.id)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
@@ -6536,6 +6549,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.marca_do_modelo = self._marca_do_modelo                         # AS.2
         janela.elementoClicado.connect(lambda _i, _s, j=janela: self._selecionar_do_3d(j.selecao))
         janela.conjuntoEscolhido.connect(self._selecionar_do_3d)               # MET.26
+        janela.categorias.usar_padroes(self.padroes_ligacao)                   # MET.38c
+        janela.calculadoraPedida.connect(self.abrir_calculadora_ligacao_metalica)                  # MET.38
         janela.menuPedido.connect(lambda ident, onde, j=janela: self.menu_da_vista_de_trabalho(j, ident).popup(onde))      # MET.30
         janela.fechada.connect(lambda j: self.vistas_de_trabalho.remove(j) if j in self.vistas_de_trabalho else None)
         janela.ligar_propriedades(self.inspector)                              # MET.27
@@ -6650,10 +6665,24 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.activateWindow()
         return janela
 
+    def abrir_cargas_na_estrutura(self, ferramenta: str):
+        """MET.35: a estrutura 3D com a ferramenta de carga na mão; vazia, a tabela das cargas."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.usar(ferramenta) if ferramenta else janela.abrir_tabela_de_cargas()
+        return janela
+
     def conferir_modelo_de_aco(self):
         """AS.1: choques, peças repetidas ou soltas e parafusos que não se montam, com cada caso no 3D da vista de trabalho."""
         janela = self.abrir_nos_e_barras()
         return janela.abrir_conferencia() if janela is not None else None
+
+    def abrir_ligacoes_por_categoria(self):
+        """MET.38: a estrutura em 3D com a biblioteca de ligações ao lado."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.abrir_categorias()
+        return janela
 
     def abrir_macro_metalica(self, tipo: str):
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""

@@ -11,6 +11,10 @@ ficam no 3D enquanto o ferro estiver no desenho. Na planta de lajes, "elemento" 
 TK.4e (D-3654): a posição que era parte de outra tem "de", o número dela: até o envio seguinte, as barras ainda têm no Tekla o nome daquela. A que o
 detalhe só mostra estendida tem também "ferro"; a que trocou o número de uma faixa ou de uma vista do desenho tem "ids", os ferros dela, e a que ficou
 com as outras barras também: assim o registro vale depois de «Renumerar ferros».
+
+TK.4f (D-3657): na planta de laje, a posição do cálculo mudada lá tem "barras" [[id do ferro, eixo], …] dos ferros dela, "era" {id do ferro: bitola de
+antes}, porque as outras camadas continuam onde estavam, e "lajes" {id do ferro: nome da laje dele}. As que o 3D poria noutro lugar por causa da mudança
+(a vizinha na viga comum) são guardadas do mesmo jeito.
 """
 from __future__ import annotations
 
@@ -19,14 +23,20 @@ from dataclasses import replace
 
 
 def assinatura(doc, marca: int) -> list:
-    from estructo.desenho import ferro_desenho as fdz
     from estructo.desenho import relacao_ferros as rf
-    return sorted([round(float(f.bitola), 2), fdz.quantidade_total(f), fdz.comprimento_cm(f)] for _i, f in rf._ferros(doc) if f.marca == marca)
+    return _assinatura(f for _i, f in rf._ferros(doc) if f.marca == marca)
+
+
+def _assinatura(ferros) -> list:
+    from estructo.desenho import ferro_desenho as fdz
+    return sorted([round(float(f.bitola), 2), fdz.quantidade_total(f), fdz.comprimento_cm(f)] for f in ferros)
 
 
 def como_veio(doc, marca: int, v: dict) -> bool:
     """A posição não foi editada depois de vir do Tekla."""
     dela = _dela(doc, marca, v) if v.get("ids") else ()
+    if _de_laje(doc) and v.get("ids"):                      # «Renumerar ferros» pode ter juntado a ela outra posição igual
+        return _assinatura(dela) == [list(q) for q in v["assinatura"]]
     return assinatura(doc, dela[0].marca if dela else marca) == [list(q) for q in v["assinatura"]]
 
 
@@ -37,7 +47,31 @@ def vindas_do_tekla(doc) -> dict[int, dict]:
 
 def _sem_ferro_proprio(doc) -> dict[int, dict]:
     """As posições que têm faixa ou vista no desenho. O número é o de quando vieram, que é o das barras do 3D, também se o detalhe foi renumerado."""
-    return {int(m): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro")}
+    registros = {int(m): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro")}
+    if not _de_laje(doc) or not registros:
+        return registros
+    # na planta de laje, o 3D sai dos ferros, com o número de agora
+    marcas = {o.id: o.ferro.marca for o in doc.objetos if o.ferro is not None}
+    return {marcas[i]: v for v in registros.values() for i in v["ids"][:1] if i in marcas}
+
+
+def _de_laje(doc) -> bool:
+    return (getattr(doc, "aplicacao", None) or {}).get("tipo") == "laje"
+
+
+def _como_vieram(doc) -> list[dict]:
+    """Os registros da planta de laje que ainda valem; dois deles podem ter hoje o mesmo número."""
+    return [v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro") and como_veio(doc, int(m), v)]
+
+
+def das_faixas(doc) -> dict:
+    """O que o 3D da planta de laje precisa saber do que veio do Tekla: "feitas", os ferros das feitas lá; "ferros", os das posições que vieram, também se
+    foram editadas depois; e, dos que estão como vieram, "era" {ferro: bitola do cálculo} e "lajes" {ferro: nome da laje dele}."""
+    if not getattr(doc, "armadura_tekla", None):
+        return {"feitas": (), "ferros": (), "era": {}, "lajes": {}}
+    vindas = _como_vieram(doc)
+    return {"feitas": {v["ferro"] for v in feitas_no_tekla(doc).values()}, "ferros": {i for v in doc.armadura_tekla.values() for i in v.get("ids") or ()},
+            **{k: {i: q for v in vindas for i, q in (v.get(k) or {}).items()} for k in ("era", "lajes")}}
 
 
 def partes(doc) -> dict[int, dict]:
@@ -70,6 +104,9 @@ def so_estendida(doc, marca: int) -> bool:
 def aplicar(doc, colocacao):
     """A colocação com as posições que vieram do Tekla."""
     colocacao = _com_as_feitas_la(doc, colocacao)
+    if _de_laje(doc):
+        _nas_faixas(colocacao, [q for v in _como_vieram(doc) for q in v.get("barras") or ()])
+        return colocacao
     vindas = vindas_do_tekla(doc)
     ferros: dict = {}
     for o in doc.objetos:
@@ -110,6 +147,21 @@ def aplicar(doc, colocacao):
                                  fechada=False))
     colocacao.barras = saida
     return colocacao
+
+
+def _nas_faixas(colocacao, eixos: list) -> None:
+    """As barras de cada ferro da planta de laje [[id do ferro, eixo]], no lugar em que estão no Tekla."""
+    dela, novas = {}, {}
+    for b in colocacao.barras:
+        dela.setdefault(colocacao.grupos.get(b.id), []).append(b)
+    for ferro, pontos in eixos:
+        livres = dela.get((ferro,))
+        if livres:
+            c = _meio(pontos)
+            b = min(livres, key=lambda q: math.dist(_meio(q.pontos), c))
+            livres.remove(b)
+            novas[b.id] = replace(b, pontos=tuple(tuple(q) for q in pontos))
+    colocacao.barras = [novas.get(b.id, b) for b in colocacao.barras]
 
 
 def _sem_repetir(doc, colocacao, vindas: dict) -> None:

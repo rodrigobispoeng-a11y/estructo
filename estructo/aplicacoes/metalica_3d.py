@@ -295,11 +295,15 @@ def montar(obra, prismas) -> Detalhe3D:
         # na tesoura, cada barra tem o corpo dela, e as chapas de nó típicas são do banzo
         donos = q.donos if q.elementos else [q.elemento_id if q.elemento_id in prismas else lancado.apoio.get(q.elemento_id)] * len(q.corpos)
         furos = aneis(q)
+        # AS.2m: na peça de vários perfis lida do IFC, cada perfil é o da barra que está nele
+        dela = {i: prismas[i] for i in (q.elemento_id, *q.outros) if i in prismas} if q.outros and sum(c.tipo == pd.PERFIL for c in q.corpos) > 1 else {}
         for k, (c, t, dono) in enumerate(zip(q.corpos, ts, donos)):
             if (k or c.tipo == pd.CHAPA) and lancado.chapa(c):
                 continue
             if c.tipo == pd.PERFIL and k and id(q) in mistas and not lancado.tipica(c):
                 dono = _dono_do_perfil(prismas, c)                                   # a viga soldada de fábrica na peça principal do conjunto
+            if dela and c.tipo == pd.PERFIL:
+                dono = _a_mais_perto(dela, c)
             if dono not in prismas:
                 continue
             lugar = _lugar(prismas[dono], (c.caixa[0] + c.caixa[1]) / 2000.0, vaos.get(dono, ()))
@@ -307,7 +311,7 @@ def montar(obra, prismas) -> Detalhe3D:
             perfil = c.tipo == pd.PERFIL and not (k and lancado.tipica(c))          # a cantoneira de ligação vai com as chapas
             if perfil:
                 cobertos[dono].update(p.id for p in prismas[dono] if _passa(p, c.caixa))
-                for i in (i for i in q.outros if i in prismas):          # a peça curva é o corpo de todas as barras dela
+                for i in (i for i in q.outros if i in prismas):          # a peça curva é o corpo de todas as barras dela; a soldada cobre todas
                     cobertos[i].update(p.id for p in prismas[i])
                 lo, hi = de_ponta_a_ponta.get(dono, c.caixa)
                 de_ponta_a_ponta[dono] = np.minimum(lo, c.caixa[0]), np.maximum(hi, c.caixa[1])
@@ -393,6 +397,12 @@ def _dono_do_perfil(prismas, c) -> str | None:
     perto = [(float(np.abs(np.array(p.caixa) - caixa).max()), i) for i, ps in prismas.items() for p in ps if p.tipo in DE_PERFIL and _passa(p, c.caixa)]
     longe, dono = min(perto, default=(1.0, None))
     return dono if longe < PONTA_CORTADA else None
+
+
+def _a_mais_perto(prismas, c) -> str:
+    """O elemento com a caixa mais parecida com a do corpo."""
+    caixa = np.concatenate(c.caixa) / 1000.0
+    return min((float(np.abs(np.array(p.caixa) - caixa).max()), i) for i, ps in prismas.items() for p in ps)[1]
 
 
 def _lugar(ps, centro, vaos=()) -> tuple[str, int, str]:

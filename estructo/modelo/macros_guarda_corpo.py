@@ -51,7 +51,8 @@ class Apoio:
     lado: int = 0                        # de quem usa: 1 à esquerda, −1 à direita, 0 o do painel
     dentro: int = 0                      # AS.6d: idem, no piso metálico
     sobre: float = 0.0                   # m de piso metálico em cima do apoio
-    serve: tuple[float, float] | None = None                     # no piso, o trecho em que cabe montante, em m a partir de `a`
+    serve: tuple[tuple[float, float], ...] | None = None         # no piso, os trechos em que cabe montante, em m a partir de `a`
+    do_canto: float = 0.0                # idem, m do canto em planta ao montante
     encosta: tuple[bool, bool] = (False, False)                  # no piso, a ponta que vai até o guarda-corpo que passa ali
     chega: float | None = None           # na longarina de cima da escada, a cota do piso em que ela chega
     costas: int = 0                      # as do U, com o montante na alma: 1 à esquerda, −1 à direita
@@ -89,6 +90,8 @@ def ids_dos_apoios(c, conjuntos, edificio=None) -> set[str]:
 
 def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     ids, saida = ids_dos_apoios(c, conjuntos, edificio), []
+    if any(x.tipo == cj.ESCADA_CENTRAL and ids.intersection(x.barras.values()) for x in conjuntos):
+        raise ConjuntoInvalido("na escada de longarina central o guarda-corpo fica nas pontas dos degraus, e este comando ainda não o prende neles")
     pisos, lados, faltas, chegam = {}, {}, {}, {}
     for x in escadas_retas(edificio, conjuntos):
         if ids.intersection(x.barras.values()):
@@ -648,18 +651,31 @@ def _na_alma(saida: _Barras, f, q: _Pano, v: dict, nome: str, k: int, s: float, 
     return ch
 
 
+def medidas_da_placa(v: dict, do_apoio: str) -> tuple[float, float, float]:
+    """mm: (meio comprimento ao longo do apoio, do furo à borda, largura) da placa do montante no perfil `do_apoio`; vazio é a viga de concreto."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    poste, d = perfil(v["montante"]), PARAFUSOS[v["diametro"]][0]
+    borda = max(25.0, _acima(1.75 * d))
+    larg = max(_acima(poste.h), 5.0 * math.floor(perfil(do_apoio).b / 5.0)) if do_apoio else 2 * (_acima(poste.h / 2 + d + 10.0) + borda)
+    return _acima(poste.b / 2 + d + 10.0) + borda, borda, larg
+
+
+def parafusos_da_placa(v: dict, do_apoio: str) -> tuple[float, float]:
+    """m: (do eixo do apoio aos dois parafusos, para o lado de quem usa; do montante a cada um)."""
+    p, (ao_longo, borda, _larg) = perfil(do_apoio), medidas_da_placa(v, do_apoio)
+    return p.b / 4000 if p.forma == "I" else 0.0, (ao_longo - borda) / 1000         # no I, ao lado da alma
+
+
 def _placa(f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, pe: float, normal, rumo, poste, ch: str) -> None:
     from estructo.aco.fabricacao import PARAFUSOS
     t, d = v["t_placa"], PARAFUSOS[v["diametro"]][0]
-    borda = max(25.0, _acima(1.75 * d))
     centro = q.ponto(s, 0.0, pe) - t / 2000 * normal
-    ao_longo = _acima(poste.b / 2 + d + 10.0) + borda
+    ao_longo, borda, larg = medidas_da_placa(v, x.perfil)
     if x.perfil:
         p = perfil(x.perfil)
         if p.forma not in ("I", "U", "Ue"):
             raise ConjuntoInvalido("no tubo o montante vai soldado: não há como apertar o parafuso por dentro")
-        larg = max(_acima(poste.h), 5.0 * math.floor(p.b / 5.0))
-        fora = p.b / 4 if p.forma == "I" else 0.0             # no I, ao lado da alma
+        fora = 1000 * parafusos_da_placa(v, x.perfil)[0]
         if (p.b / 2 - fora if fora else p.b / 2 - p.tw) < d:
             raise ConjuntoInvalido(f"a mesa do {x.perfil} é estreita para o parafuso")
         no_perfil = abs(1000 * v["desvio"] + q.lado * fora)                      # do meio da mesa
@@ -667,7 +683,6 @@ def _placa(f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, pe: floa
             raise ConjuntoInvalido("com esse afastamento do eixo o parafuso não cabe na mesa do apoio")
         furos = [(i * (ao_longo - borda), q.lado * fora) for i in (-1, 1)]
     else:
-        larg = 2 * (_acima(poste.h / 2 + d + 10.0) + borda)
         if larg / 1000 + 2 * abs(v["desvio"]) > x.largura + 1e-6:
             raise ConjuntoInvalido("a viga de concreto é estreita para a placa do montante")
         furos = [(i * (ao_longo - borda), j * (larg / 2 - borda)) for i in (-1, 1) for j in (-1, 1)]

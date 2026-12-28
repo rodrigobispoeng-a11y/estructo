@@ -31,7 +31,8 @@ def fatores(s: an.Montagem, casca, lotes, presos: np.ndarray, quantos: int = 5) 
     K = K + sp.diags(1e-9 * K.diagonal())                                    # giro no plano de nó sem outra chapa
     try:
         lu = splu(K.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
-        w, v = eigsh(G, k=min(quantos, len(il) - 1), M=K, Minv=LinearOperator(K.shape, lu.solve), which="LA", tol=1e-5, v0=np.ones(len(il)))
+        w, v = eigsh(G, k=min(quantos, len(il) - 1), M=K, Minv=LinearOperator(K.shape, lu.solve), which="LA", tol=1e-5, v0=np.ones(len(il)),
+                     maxiter=200)                                        # peça só puxada não flamba, e a busca não converge
     except ArpackNoConvergence as erro:
         w, v = erro.eigenvalues, erro.eigenvectors
     except RuntimeError:                                                     # sem os contatos, alguma peça fica solta: não há fator a dar

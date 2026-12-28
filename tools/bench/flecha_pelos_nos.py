@@ -64,7 +64,7 @@ def medir(caso, pontos) -> tuple[float, float]:
     x = np.array([q[0] for q in estacoes])
     desce = {}
     for c in {c for rara in v.raras for c, _f in rara.parcelas}:
-        d = [(cm.deslocamento_na_estacao(snap, resultados[c], t, com_momento=True), resultados[c].eixos[t.barra]) for _x, t in estacoes]
+        d = [(cm.deslocamento_na_estacao(snap, v.resultados[c], t, com_momento=True), v.resultados[c].eixos[t.barra]) for _x, t in estacoes]
         desce[c] = np.array([-sum(u[k] * eixos[k][2] for k in range(3)) for u, eixos in d])
     a, b, pior = pontos[0], pontos[-1], 0.0
     apoios = {q for q in (0.0, 6.0, 12.0, *caso["nos"]) if a <= q <= b}

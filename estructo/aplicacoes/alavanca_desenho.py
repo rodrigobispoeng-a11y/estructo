@@ -27,11 +27,13 @@ import math
 from functools import wraps
 
 from estructo.aplicacoes import alavanca as av
+from estructo.aplicacoes import pilar_de_aco_desenho as pda
 from estructo.aplicacoes import sapata as sp
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import (N_BARRA, N_BARRA_CORTE, N_BARRA_SUP, N_CORTE, N_COTA,
                                                 N_FERRO, N_FORMA, N_MAGRO, N_NOTAS, N_PILAR, N_SECAO, N_TABELA,
                                                 N_TITULO, NIVEIS, TEXTO_MM, TITULO_MM, VAO, quebrar)
+from estructo.colisao import chumbadores
 from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
 from estructo.desenho import tipos_ferro as tf
@@ -121,6 +123,31 @@ def _toco(f, u0, u1, base, altura, nome):
                                   (u0 + 0.53 * m, topo - 0.6 * t), (u0 + 0.6 * m, topo), (u1 + 0.15 * m, topo)])
     if nome:
         f.texto(N_PILAR, nome, (u1 + 0.4 * t, base + 0.55 * altura), alinhar="esquerda")
+
+
+def _altura_do_toco(d: av.AlavancaDados, minimo: float, t: float) -> float:
+    """m: com placa de base, a linha de interrupção passa acima dos chumbadores."""
+    return max(minimo, pda.ponta_dos_chumbadores([q for p in (d.p1, d.p2) for q in d.do_pilar(p)[1]], 0.0, t))
+
+
+def _pilar_no_corte(f, d: av.AlavancaDados, pilar: av.Pilar, eixo: str, altura: float) -> None:
+    """O pilar em cima da viga: o toco do de concreto, ou o perfil em vista e a placa de base do metálico (MET.20p)."""
+    contornos, placas = d.do_pilar(pilar)
+    if not contornos:
+        u, m = (d.x_p1 if pilar is d.p1 else d.x_p2, pilar.bx / 2) if eixo == "x" else (0.0, pilar.by / 2)
+        _toco(f, u - m, u + m, d.hv, altura, pilar.id)
+        return
+    pe = pda.pe_do_perfil(placas, d.hv)
+    faixas = pda.no_corte(f, sd.N_PILAR_CORTE, contornos, eixo, pe, d.hv + altura, 0.6 * f.t)
+    pda.placas_no_corte(f, sd.N_PILAR_CORTE, placas, eixo, d.hv)
+    f.texto(N_PILAR, pilar.id, (max(b for _a, b in faixas) + 0.4 * f.t, d.hv + altura - 1.2 * f.t), alinhar="esquerda")
+
+
+def _vaos_dos_pilares(d: av.AlavancaDados, eixo: str) -> list[tuple[float, float]]:
+    """Onde o topo da viga não tem linha, porque o pilar de concreto nasce ali. O metálico assenta em cima."""
+    if eixo == "y":
+        return [] if d.p1.id in d.perfis else [(-d.p1.by / 2, d.p1.by / 2)]
+    return [(x - p.bx / 2, x + p.bx / 2) for p, x in ((d.p1, d.x_p1), (d.p2, d.x_p2)) if p.id not in d.perfis]
 
 
 def _magro(f, u0, u1, e):
@@ -424,8 +451,13 @@ def _planta(f, d: av.AlavancaDados, d2: sp.SapataDados | None, por_tipo: dict, a
     for y in (-d.bw / 2, d.bw / 2):
         f.prim(N_FORMA, "Linha", [(0.0, y), (d.xend, y)])
     f.prim(N_FORMA, "Linha", [(d.xend, -d.bw / 2), (d.xend, d.bw / 2)])
-    _ret(f, N_PILAR, d.f, -d.p1.by / 2, d.f + d.p1.bx, d.p1.by / 2, hachura=True)
-    _ret(f, N_PILAR, d.x_p2 - d.p2.bx / 2, -d.p2.by / 2, d.x_p2 + d.p2.bx / 2, d.p2.by / 2, hachura=True)
+    for p, x in ((d.p1, d.x_p1), (d.p2, d.x_p2)):
+        contornos, placas = d.do_pilar(p)
+        if contornos:
+            pda.placas_na_planta(f, N_PILAR, placas)
+            pda.na_planta(f, N_PILAR, contornos)
+        else:
+            _ret(f, N_PILAR, x - p.bx / 2, -p.by / 2, x + p.bx / 2, p.by / 2, hachura=True)
     # divisa hachurada do lado de fora
     y0, y1, a = -ym - 3 * t, ym + 3 * t, 0.8 * t
     f.prim(N_FORMA, "Linha", [(0.0, y0), (0.0, y1)])
@@ -500,9 +532,9 @@ def _corte_b(f, d: av.AlavancaDados, por_tipo: dict, nv: dict, magro: float) -> 
             f.prim(N_SECAO, "Linha", [(-b2, h1), (b2, h1)])
     else:
         # peça monolítica (sapata, viga e pilar): sem linha entre a viga e a sapata nem sob o pilar
-        _contorno_sob_pilares(f, perfil[5:] + perfil[:5], [(-d.p1.by / 2, d.p1.by / 2)])
+        _contorno_sob_pilares(f, perfil[5:] + perfil[:5], _vaos_dos_pilares(d, "y"))
     _magro(f, -a2, a2, magro)
-    _toco(f, -d.p1.by / 2, d.p1.by / 2, hv, max(0.6 * hv, 6 * t), d.p1.id)
+    _pilar_no_corte(f, d, d.p1, "y", _altura_do_toco(d, max(0.6 * hv, 6 * t), t))
     pp, pdist = por_tipo.get("principal"), por_tipo.get("distribuicao")
     zd = c
     if pp:
@@ -556,8 +588,7 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
     if d.compativel_sapatacalc:
         f.prim(N_SECAO, "Polilinha", contorno, fechada=True)
     else:       # sem linha sob os pilares (peça monolítica): o contorno começa no topo da viga, em x = 0
-        _contorno_sob_pilares(f, contorno[-1:] + contorno[:-1],
-                              [(d.f, d.f + d.p1.bx), (d.x_p2 - d.p2.bx / 2, d.x_p2 + d.p2.bx / 2)])
+        _contorno_sob_pilares(f, contorno[-1:] + contorno[:-1], _vaos_dos_pilares(d, "x"))
     # faces das sapatas dentro da viga: no modo SapataCalc, ocultas; fora dele, sem linha (viga e sapatas são uma peça
     # só, e o corte de peça monolítica não tem linha de junta — regras de desenho técnico, Eng. Rodrigo, 20/11/2026)
     if d.compativel_sapatacalc:
@@ -565,9 +596,11 @@ def _corte_longitudinal(f, d, d2, por_tipo, nv, magro) -> dict:
         if x2a is not None:
             f.prim(N_BARRA_SUP, "Linha", [(x2a, 0.0), (x2a, min(h2, hv))])
     _magro(f, 0.0, max(x2b, xend), magro)
-    toco = max(0.5 * hv, 6 * t)
-    _toco(f, d.f, d.f + d.p1.bx, hv, toco, d.p1.id)
-    _toco(f, d.x_p2 - d.p2.bx / 2, d.x_p2 + d.p2.bx / 2, hv, toco, d.p2.id)
+    toco = _altura_do_toco(d, max(0.5 * hv, 6 * t), t)
+    for p in (d.p1, d.p2):
+        _pilar_no_corte(f, d, p, "x", toco)
+    placas = [q for p in (d.p1, d.p2) for q in d.do_pilar(p)[1]]
+    pda.chamar_placas(f, N_COTA, placas, "x", hv, t, chumbadores.na_viga_alavanca(d, d2))
     p = por_tipo.get("topo")
     if p and nv["topo"]:
         f.conjunto = p.nome                      # cada barra no corte com o conjunto dela (23/11/2026)
@@ -684,11 +717,14 @@ def _pilar_da_sapata2(d: av.AlavancaDados, d2: sp.SapataDados) -> str | None:
 
 
 def notas(d: av.AlavancaDados, avisos: list, magro: float) -> list[str]:
+    de_concreto = [p.id for p in (d.p1, d.p2) if p.id not in d.perfis]
     lin = [f"Cobrimento c = {sp.br_num(d.cobrimento * 100, 1)} cm. Medidas em cm.",
            f"Aço CA-{d.aco.rstrip('AB')}" + (f"; concreto fck = {sp.br_num(d.fck, 0)} MPa." if d.fck else "."),
            f"Viga com o fundo na base da sapata de divisa e altura constante hv = {sd.texto_cm(d.hv)} cm.",
-           "Estribos: ganchos a 135° com ponta reta 5φt ≥ 5 cm (NBR 6118:2023, 9.4.6.1).",
-           f"Arranques dos pilares {d.p1.id} e {d.p2.id} não detalhados."]
+           "Estribos: ganchos a 135° com ponta reta 5φt ≥ 5 cm (NBR 6118:2023, 9.4.6.1)."]
+    if de_concreto:
+        lin.append(f"Arranques dos pilares {de_concreto[0]} e {de_concreto[1]} não detalhados." if len(de_concreto) == 2 else
+                   f"Arranques do pilar {de_concreto[0]} não detalhados.")
     if magro > 1e-9:
         lin.append(f"Lastro de concreto magro com {sp.br_num(magro * 100, 1)} cm.")
     return lin + list(avisos)

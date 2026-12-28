@@ -553,6 +553,10 @@ class _Plano:
         elif campo == "perfil":
             x.perfil = valor
             sincronizar_perfil(x)
+            if isinstance(x, bm.BarraMetalica) and (extremos := bm.do_tirante(valor)):               # MET.39
+                for c, v in extremos.items():
+                    setattr(x, c, v)
+                x.funcao = x.funcao if x.funcao in bm.FLEXIVEIS else bm.PASSAM[0]
         elif campo == "poligono":
             x.b, x.h, x.poligono = valor
         elif campo == "dfs":

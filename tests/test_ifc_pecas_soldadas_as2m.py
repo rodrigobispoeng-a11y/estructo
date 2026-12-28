@@ -348,3 +348,15 @@ def test_no_3d_cada_perfil_e_o_da_barra_dele(tmp_path):
         v = np.array(p.vertices)
         meio, certo = (v.min(0) + v.max(0)) / 2, (np.array(b.inicio) + b.fim) / 2
         assert np.linalg.norm(meio - certo) < 0.06                       # a diagonal está 45 mm ao lado do eixo do banzo
+
+
+def test_a_lista_de_pecas_com_perfil_fora_do_catalogo(tmp_path):
+    """A longarina da escada vem no arquivo com um perfil que só ele tem: a peça sai na lista com esse nome e o peso dos perfis e dos degraus."""
+    from estructo.aplicacoes import listas_aco as li
+    a = _Advance()
+    escada(a)
+    e, _avisos = _ler(a, tmp_path)
+    p, = (p for p in li.pecas(e, ()) if p.marca == "ES1")
+    assert p.perfil == "U 200x100x6,35mm" and set(p.ids) <= {b.id for b in e.barras_metalicas}
+    longarinas = 2 * (2500.0 + 300.0) * _area(_u(200.0, 100.0, 6.35)) * ACO
+    assert p.peso == pytest.approx(longarinas + DEGRAUS * 280.0 * LARGURA * 6.0 * ACO, rel=0.01)

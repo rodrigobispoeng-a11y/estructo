@@ -61,7 +61,7 @@ def _barras_da_escada(m: ct.Modelo) -> list[tuple]:
     _pe, (x, _y, z) = pontos_da_escada(m)
     if m.tipo == cj.ESCADA_LU:
         from estructo.modelo import macros_escada_giro as eg
-        s = eg.resolver(_escada(m), m.parametros()).segundo
+        s = eg.resolver(_escada(m), m.parametros()).lances[-1]
         meio = s.O + (s.L + 0.0825) * s.d + (s.H - 0.155) * eg.Z                 # a face da mesa no topo do segundo lance
         return [(tuple(meio - 0.95 * s.w), tuple(meio + 0.95 * s.w), W, "Viga")]
     if m.tipo == cj.ESCADA:

@@ -53,8 +53,8 @@ def test_a_escada_com_giro_da_figura_chega_na_viga(ident, forma):
     e, [viga] = ligar(ct.POR_ID[ident])
     [c] = e.conjuntos_metalicos
     g = eg.resolver(c, c.parametros, e)
-    assert c.parametros["forma"] == forma and (g.primeiro.n, g.segundo.n) == (6, 6) and g.primeiro.e == pytest.approx(0.175)
-    assert not g.avisos and abs(g.andou) < 1e-6 and g.segundo.apoio.id == viga
+    assert c.parametros["forma"] == forma and [s.n for s in g.lances] == [6, 6] and g.lances[0].e == pytest.approx(0.175)
+    assert not g.avisos and abs(g.andou) < 1e-6 and g.lances[-1].apoio.id == viga
 
 
 def test_padrao_da_escada_nao_guarda_o_lugar():

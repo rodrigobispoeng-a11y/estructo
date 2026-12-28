@@ -43,14 +43,15 @@ _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
         lgm.CANTONEIRAS: _JUNTAS,
         lgm.ASSENTO: "Escolha a viga e o pilar. A viga pode chegar de nível ou, no console e na chapa grossa, inclinada.",
-        lgm.SOBRE: "Escolha a viga e o que está embaixo dela: o pilar, que passa a acabar numa tampa, ou outra viga. Duas vigas que se encontram no apoio entram juntas.",
+        lgm.SOBRE: "Escolha a viga e o que está embaixo dela: o pilar, que passa a acabar numa tampa, ou outra viga. Duas vigas que se encontram no apoio entram juntas. "
+                   "Na terça de perfil I, basta escolher as terças: a macro acha as vigas.",
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
         lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
         lgm.REFORCO: "Escolha os pilares: entram as vigas que chegam às mesas deles, com duas chapas em cada nó. Com vigas escolhidas, só elas.",
         lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez.",
-        lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher.",
+        lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher. A terça de perfil I vai em «Sobre o apoio».",
         lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher.",
         lgm.MONTADA: "Repete uma ligação guardada na biblioteca com «Guardar ligação». Escolha os perfis: o detalhe cabe onde eles se encontram do mesmo jeito."}
 SEM_CHANFRO = {"chanfro_x": None, "chanfro_y": None, "canto": 0.0}

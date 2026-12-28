@@ -987,6 +987,13 @@ def ajustar_ligacoes(edificio, dif):
     return acompanhar_ligacoes(edificio, _com_as_ligacoes(edificio, dif))
 
 
+def no_suporte(x) -> tuple[str, list[str]]:
+    """(quem recebe, a terça ou as duas) do suporte de chapa ou da viga sobre o apoio, que é a macro da terça de perfil I (MET.9y); vazio nas outras."""
+    if x.tipo in SUPORTES:
+        return x.pecas[0], x.pecas[1:]
+    return (x.pecas[1], [x.pecas[0], *x.pecas[2:]]) if x.tipo == SOBRE and len(x.pecas) > 1 else ("", [])
+
+
 def _com_as_ligacoes(edificio, dif):
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
@@ -1015,8 +1022,9 @@ def _com_as_ligacoes(edificio, dif):
     # a terça sobe inteira pelo suporte que mais pede: quando um deles nasce, sai ou muda, os outros dela se refazem (MET.9m)
     dela = [e.objeto or e.depois for e in (*dif.criados, *dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
     dela += [x for x in edificio.ligacoes_metalicas if mudaram.intersection(x.pecas)]
-    tercas = {i for x in dela if x.tipo in SUPORTES for i in x.pecas[1:]}
-    alvo = [x for x in podem if mudaram.intersection(x.pecas) or x.tipo in SUPORTES and tercas.intersection(x.pecas[1:])]
+    em_i = {b.id for b in edificio.barras_metalicas if b.funcao == "Terça"} if any(x.tipo == SOBRE for x in dela) else set()
+    tercas = {i for x in dela for i in no_suporte(x)[1] if x.tipo in SUPORTES or i in em_i}
+    alvo = [x for x in podem if mudaram.intersection(x.pecas) or tercas.intersection(no_suporte(x)[1])]
     # a chapa de reforço que já estava muda com o corte desta, que então nasce de novo na face dela
     do_reforco = [*novas, *(e.depois for e in dif.alterados if e.tipo == "LigacaoMetalica" and e.depois.parametros != e.antes.parametros)]
     alvo += [x for x in do_reforco if x.tipo in CORTAM_O_PILAR and com_reforco.intersection(x.pecas)]

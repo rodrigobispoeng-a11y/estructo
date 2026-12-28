@@ -11,6 +11,7 @@ SEM_PARAFUSO = "Não verificar"
 CHAPA_AUTOMATICA = "Automática"
 NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"
 NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE = "Central, quando a chapa sozinha não passa", "Central, em todos"
+ENRIJECER_QUANDO_PRECISA, ENRIJECER_SEMPRE, SEM_ENRIJECEDOR = "Quando a alma ou a mesa não passa", "Em todos", "Sem enrijecedor"
 CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 SIM, NAO = "Sim", "Não"
@@ -93,6 +94,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       opcoes=(CHAPA_AUTOMATICA, SEM_PARAFUSO, *(nome for nome, _t in CHAPAS_DO_SUPORTE))),
     DefinicaoCriterio("metalicas_suporte_nervura", "Metálicas: nervura na chapa do suporte das terças e longarinas", _G, NERVURA_QUANDO_PRECISA, 0.0, 0.0,
                       "adimensional", "D-3327", _ESC, _DIM, tipo="escolha", opcoes=(NERVURA_QUANDO_PRECISA, NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE, SEM_NERVURA)),
+    DefinicaoCriterio("metalicas_terca_i_enrijecedor", "Metálicas: enrijecedor da terça de perfil I em cima da viga", _G, ENRIJECER_QUANDO_PRECISA, 0.0, 0.0,
+                      "adimensional", "D-4073", _ESC, _DIM, tipo="escolha", opcoes=(ENRIJECER_QUANDO_PRECISA, ENRIJECER_SEMPRE, SEM_ENRIJECEDOR)),
     _numero("metalicas_suporte_folga", "da viga à terça ou do pilar à longarina, no suporte (mm)", 10.0, 0.0, 100.0, "D-3324"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),

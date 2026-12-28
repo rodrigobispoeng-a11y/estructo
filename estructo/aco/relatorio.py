@@ -292,7 +292,7 @@ def pagina(ctx) -> str:
                              ["left"] * (4 if com_local else 3) + ["center", "left", "left", "left"])]
     if r.suportes:
         corpo += [f"<h2>{_dos_suportes(r).capitalize()}</h2>", rr._tabela(
-            ["Suportes", "Chapa", "Aço", "Quantidade", "Verificação que governa", "Aproveitamento", "Situação"],
+            ["Suportes", "Chapa ou parafusos", "Aço", "Quantidade", "Verificação que governa", "Aproveitamento", "Situação"],
             [[f'<a href="estructo:perfil/{s.elemento_id}">{escape(s.nome)}</a>', escape(s.perfil), escape(s.aco), str(s.quantos),
               escape(s.verificacoes[0].nome if s.verificacoes else s.motivo or "Sem esforço"),
               _aproveitamento(s.verificacoes[0] if s.verificacoes else None), _situacao(s)] for s in sorted(r.suportes, key=_ordem)],
@@ -328,7 +328,7 @@ def pagina(ctx) -> str:
         *([NOTA_DA_ALMA] if r.paineis or any(p.tipo == "Pilar" for p in r.perfis) else []),
         "As chapas de nó típicas dos contraventamentos são verificadas; as outras ligações, chapas de base, parafusos, furos e força concentrada na alma fora dos nós com pilar, não, salvo as "
         "das escadas e do guarda-corpo, os parafusos da terça com transpasse" + (
-            f" e a chapa dos {_dos_suportes(r)}." if r.suportes else ". A chapa do suporte das terças e longarinas só entra com os critérios dela e do parafuso ligados.")))
+            f" e os {_dos_suportes(r)}." if r.suportes else ". A chapa do suporte das terças e longarinas só entra com os critérios dela e do parafuso ligados.")))
     return rr._pagina("".join(corpo))
 
 

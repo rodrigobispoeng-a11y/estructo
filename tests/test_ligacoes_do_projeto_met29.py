@@ -367,7 +367,6 @@ def test_o_que_a_macro_nao_repete_nao_vai(g):
         (entrada(lt.TOPO, furos=lt.Furacao(20.0, posicoes=[(-50, 0), (50, 0)])), "M20"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),
-        (entrada(lt.BASE, cortante="chave"), "placa de cisalhamento"),
         (entrada(lt.TOPO, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992"),
         # milímetro não vira polegada: 16 mm não é 5/8" (15,9) nem 22 mm é 7/8" (22,2)
         (entrada(lt.TOPO, furos=lt.Furacao(16.0, posicoes=[(-50, 0), (50, 0)])), "M16"),
@@ -375,6 +374,8 @@ def test_o_que_a_macro_nao_repete_nao_vai(g):
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0)], atrito=0.35)), "atrito"),
         (entrada(lt.TOPO, fw=550.0), "eletrodo"),
         (entrada(lt.SOLDADA, enrijecedores=2, aco_chapa=gd.barra("x", W, "ASTM A992").aco), "A992")]
+    com_chave = il.parametros(entrada(lt.BASE, cortante="chave", chave_altura=140.0, chave_largura=150.0, chave_t=19.0))         # MET.38e: a macro já põe a placa de cisalhamento
+    assert (com_chave["barra"], com_chave["h_barra"], com_chave["b_barra"], com_chave["t_barra"]) == (lgm.EM_CHAPA, 140.0, 150.0, 19.0)
     for p, motivo in casos:
         with pytest.raises(il.NaoVaiAo3D, match=motivo):
             il.parametros(p)

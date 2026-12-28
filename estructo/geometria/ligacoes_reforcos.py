@@ -6,6 +6,7 @@ Os contornos e as alturas de partida são os da calculadora «Ligação metálic
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -124,6 +125,164 @@ def na_base(ident: str, v: dict, f, q, pe, s: str, p, do_pe, largura: float, com
 def _soldar(f, v: dict, chave: str, principal: str, secundarias) -> None:
     """Filete dos dois lados de cada chapa, com a perna pedida ou, sem ela, a mínima."""
     f.soldar(chave, principal, secundarias, {**v, "solda": ps.FILETE, "perna": v["perna_reforco"]}, lados=ps.DOIS_LADOS)
+
+
+# --- a chapa de nó no mesmo pé (D-4500) -----------------------------------------------------------------------------------
+SOBRA_DA_TRAVESSA = 50.0         # mm, o menor pedaço dela em cima ou embaixo do rasgo
+
+
+def dar_lugar_ao_no(edificio, x, f) -> None:
+    """As nervuras e travessas da placa de base `x` que ficariam no lugar de uma chapa de nó do mesmo pilar: a nervura sai, porque a chapa de nó prende o pilar à placa
+    no plano dela, e a travessa ganha um rasgo e se solda na chapa de nó."""
+    from shapely.geometry import Polygon
+    if x.tipo != lm.BASE or not (reforcos := [k for k in f.chapas if k[:2] in ("NV", "TV")]):
+        return
+    nos = {i: y.nome for y in edificio.ligacoes_metalicas if y.tipo == lm.NO and x.pecas[0] in y.pecas for k, i in y.criadas.items() if k[:2] == "CH"}
+    antes, divididas = len(f.avisos), {}
+    for c in [c for c in edificio.chapas_metalicas if c.id in nos] if nos else ():
+        for chave in reforcos:
+            for k in [k for k in f.chapas if k == chave or k.startswith(f"{chave}/")]:                # as partes de uma travessa já dividida
+                r = f.chapas[k]
+                o, u, n, m = (np.array(q, float) for q in (r.origem, r.u, r.normal, c.normal))
+                sen = float(np.linalg.norm(np.cross(n, m)))
+                if sen < 0.01:                               # no mesmo plano
+                    if abs(float((np.array(c.origem) - o) @ n)) * 2000 > r.espessura + c.espessura - 0.1:
+                        continue
+                    dela = Polygon([((q := np.array(c.ponto(a, b)) - o) @ u, q @ np.array(r.v)) for a, b in c.contorno])
+                    if Polygon(r.contorno).intersection(dela).area < 1e-6:
+                        continue
+                    corte = None
+                else:
+                    corte = _onde_passa(r, c, sen)
+                    if corte is None or Polygon(r.contorno).intersection(corte).area < 1e-6:
+                        continue
+                if k[:2] == "NV":
+                    _tirar(f, k)
+                    f.avisar(f"A nervura no lugar da chapa de nó {nos[c.id]} não se cria: a chapa de nó prende o pilar à placa no plano dela.")
+                elif corte is None:
+                    f.avisar(f"A chapa de nó {nos[c.id]} corre em cima da travessa: diminua o deslocamento dela.")
+                else:
+                    dividiu, basta_subir = _rasgar_a_travessa(f, x, k, c, corte)
+                    if dividiu:
+                        divididas[chave] = divididas.get(chave, True) and basta_subir
+    for chave, basta_subir in divididas.items():
+        _so_as_que_encostam(edificio, f, chave)
+        partes = sum(k == chave or k.startswith(f"{chave}/") for k in f.chapas)
+        if partes > 1:
+            f.avisar(f"A travessa vai em {({2: 'duas', 3: 'três'}).get(partes, partes)} partes, soldadas {'nas chapas' if partes > 2 else 'na chapa'} de nó"
+                     + (": para ela passar inteira por cima, aumente a altura das nervuras." if basta_subir else "."))
+    if nos and any(k[:2] == "TV" for k in f.chapas):
+        _avisar_das_barras(edificio, f, {i for y in edificio.ligacoes_metalicas if y.tipo == lm.NO and x.pecas[0] in y.pecas for i, *_r in y.cortes})
+    f.do_no += f.avisos[antes:]
+
+
+def _onde_passa(r, c, sen: float):
+    """O retângulo da chapa de nó `c` no plano do reforço `r`, com a folga, em m; None quando ela não chega lá."""
+    from shapely.geometry import LineString, Polygon, box
+    n, m = np.array(r.normal, float), np.array(c.normal, float)
+    if abs(m[2]) > 1e-3 or not _se_cruzam(r, c):             # a chapa de nó do pé fica sempre a prumo
+        return None
+    meia = (c.espessura + r.espessura * abs(float(n @ m))) / 2000 / sen
+    ao_longo = np.cross(m, (0.0, 0.0, 1.0))
+    o, corre = np.array(r.origem, float), np.array(r.u, float)
+    # a reta a prumo em que os dois planos do meio se cruzam, em volta da qual a chapa de nó ocupa a espessura do reforço
+    u0 = float((np.array(c.origem) - o) @ m) / float(corre @ m)
+    q = o + u0 * corre
+    contorno = Polygon([((p := np.array(c.ponto(a, b)) - q) @ ao_longo, p[2]) for a, b in c.contorno])
+    largo = (r.espessura + c.espessura * abs(float(n @ m))) / 2000 / sen
+    dentro = contorno.intersection(box(-largo, -9.0, largo, 9.0))
+    if dentro.is_empty or isinstance(dentro, LineString):
+        return None
+    folga = gl.RASGO / 1000
+    return box(u0 - meia - folga / 2, dentro.bounds[1] - folga, u0 + meia + folga / 2, 0.005 * math.ceil((dentro.bounds[3] + folga) / 0.005 - 1e-6))
+
+
+def _se_cruzam(r, c) -> bool:
+    """Se as duas chapas a prumo ocupam o mesmo lugar: nas retas a prumo comuns às duas, tomadas em cinco planos da espessura de cada uma."""
+    from shapely.geometry import LineString, Polygon
+    minha, dela = Polygon(r.contorno), Polygon(c.contorno)
+
+    def trecho(q, contorno, p):
+        """(baixo, alto) das partes da reta a prumo que passa em `p` dentro da chapa."""
+        o, u, v = (np.array(k, float) for k in (q.ponto(0.0, 0.0), q.u, q.v))
+        a, z = (((p + (0.0, 0.0, h) - o) @ u, (p + (0.0, 0.0, h) - o) @ v) for h in (-9.0, 9.0))
+        dentro = contorno.intersection(LineString([a, z]))
+        cota = lambda k: float(o[2] + k[0] * u[2] + k[1] * v[2])  # noqa: E731
+        return [sorted(map(cota, (g.coords[0], g.coords[-1]))) for g in getattr(dentro, "geoms", [dentro]) if g.geom_type == "LineString" and not g.is_empty]
+    n, m, o, q = (np.array(k, float) for k in (r.normal, c.normal, r.origem, c.origem))
+    planos = np.linalg.inv(np.array([n[:2], m[:2]]))
+    for a in np.linspace(-0.49, 0.49, 5) * r.espessura / 1000:
+        for b in np.linspace(-0.49, 0.49, 5) * c.espessura / 1000:
+            p = np.array([*(planos @ (n[:2] @ o[:2] + a, m[:2] @ q[:2] + b)), 0.0])
+            if any(min(x[1], y[1]) - max(x[0], y[0]) > 1e-4 for x in trecho(r, minha, p) for y in trecho(c, dela, p)):
+                return True
+    return False
+
+
+def _avisar_das_barras(edificio, f, ids) -> None:
+    """A barra não se recorta na travessa: quem projeta sobe a barra ou baixa a travessa."""
+    from estructo.aco.nos_tipicos import _convexos_se_atravessam, _da_chapa, _do_perfil
+    from estructo.geometria.pecas_de_aco import prismas
+    barras = {b.id: b.nome for b in edificio.barras_metalicas}
+    for ident in sorted(barras.keys() & ids, key=barras.get):
+        if any(_convexos_se_atravessam(_da_chapa(f.chapas[k]), _do_perfil(q)) for q in prismas(edificio, {ident}) for k in f.chapas if k[:2] == "TV"):
+            f.avisar(f"{barras[ident]} bate na travessa da placa de base: aumente «Do nó a cada barra» na chapa de nó ou diminua a altura das travessas.")
+
+
+def _tirar(f, chave: str) -> None:
+    fora = {chave, f.chapas.pop(chave).id}                   # nas soldas a peça é a chave ou, na ligação já acumulada, o id
+    for k, s in list(f.soldas.items()):
+        s.secundarias = [i for i in s.secundarias if i not in fora]
+        if not s.secundarias:
+            del f.soldas[k]
+
+
+def _rasgar_a_travessa(f, x, chave: str, c, corte) -> tuple[bool, bool]:
+    """Aberto embaixo quando a chapa de nó desce até a placa, e em cima quando ela passa alto. Onde sobraria pouco, a travessa vai em partes. Devolve se ela se
+    dividiu e se, mais alta, ela passaria inteira."""
+    from shapely.geometry import Polygon, box
+    r = f.chapas[chave]
+    inteira = Polygon(r.contorno)
+    u0, v0, u1, v1 = corte.bounds
+    alta, minimo = inteira.intersection(box(u0, -9.0, u1, 9.0)).bounds[3], SOBRA_DA_TRAVESSA / 1000
+    em_cima, embaixo = alta - v1, v0
+    de, ate = (-9.0, v1) if em_cima >= max(minimo, embaixo) else (v0, 9.0) if embaixo >= minimo else (-9.0, 9.0)
+    partes = inteira.difference(box(u0, de, u1, ate))
+    partes = sorted((q for q in getattr(partes, "geoms", [partes]) if q.area > 1e-4), key=lambda q: q.bounds[0])
+    raiz, novas = chave.split("/")[0], []
+    for k, q in enumerate(partes):
+        pontos = [(round(a, 7), round(b, 7)) for a, b in q.exterior.coords[:-1]]
+        nova = chave if k == 0 else next(n for i in range(2, 99) if (n := f"{raiz}/{i}") not in f.chapas)
+        novas.append(nova)
+        f.chapas[nova] = replace(r, nome=nova, contorno=pontos if q.exterior.is_ccw else pontos[::-1], **({} if k == 0 else {"id": ps.ChapaMetalica().id}))
+    for s in f.soldas.values():
+        if chave in s.secundarias or r.id in s.secundarias:
+            s.secundarias = [*s.secundarias, *novas[1:]]
+    n = next(k for k in range(1, 99) if f"SG{raiz[2:]}{k}" not in f.soldas)
+    _soldar(f, lm.conferir(x.tipo, x.parametros), f"SG{raiz[2:]}{n}", c.id, novas)
+    # na rampa da ponta, a altura pouco muda com a da travessa
+    no_alto = [u for u, v in r.contorno if v > inteira.bounds[3] - 1e-6]
+    return len(partes) > 1, min(no_alto) <= u0 and u1 <= max(no_alto)
+
+
+def _so_as_que_encostam(edificio, f, raiz: str) -> None:
+    """Das partes da travessa `raiz`, cada solda fica com as que tocam a peça principal dela. A que só tocaria a placa de base não se cria."""
+    from estructo.geometria import pecas_de_aco as pa
+    das_partes = {n: k for k, c in f.chapas.items() if k == raiz or k.startswith(f"{raiz}/") for n in (k, c.id)}
+    chapas = {c.id: c for c in edificio.chapas_metalicas} | {n: c for k, c in f.chapas.items() for n in (k, c.id)}
+    presas = set()
+    for k, s in list(f.soldas.items()):
+        if das_partes.keys().isdisjoint(s.secundarias):
+            continue
+        principal = [pa.da_chapa(chapas[s.principal])] if s.principal in chapas else pa.prismas(edificio, {s.principal})
+        s.secundarias = [i for i in s.secundarias if i not in das_partes or pa.encostam(principal, [pa.da_chapa(chapas[i])])]
+        if k[:2] != "SP":
+            presas |= {das_partes[i] for i in s.secundarias if i in das_partes}
+        if not s.secundarias:
+            del f.soldas[k]
+    for k in {*das_partes.values()} - presas:
+        _tirar(f, k)
+        f.avisar("A ponta da travessa que não encosta no pilar nem na chapa de nó não se cria.")
 
 
 # --- a chapa simples ------------------------------------------------------------------------------------------------------

@@ -110,6 +110,7 @@ class Feito:
     vazios: list = field(default_factory=list)
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
+    do_no: list = field(default_factory=list)                # MET.20z: destes avisos, os da chapa de nó no pé do pilar
     vista: Vista | None = None
     corre: list = field(default_factory=list)                # MET.36c: (prismas, começo, eixo, comprimento em m) da peça em que «posicao» se mede
     nos: list = field(default_factory=list)                  # `ChapaDeNo`, para a verificação da resistência
@@ -2966,6 +2967,9 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     if lm.PROPRIAS in lm.valendo(x.tipo, v):
         _com_a_perna_propria(x, lm.pernas_proprias(v), f)
     _no_que_a_tampa_tirou(edificio, x, f)
+    if x.tipo == lm.BASE:                                    # MET.20z
+        from estructo.geometria.ligacoes_reforcos import dar_lugar_ao_no
+        dar_lugar_ao_no(edificio, x, f)
     from estructo.geometria.reforco_da_alma import apoiar_nas_chapas
     apoiar_nas_chapas(edificio, x, f)
     return f

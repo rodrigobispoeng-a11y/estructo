@@ -51,6 +51,7 @@ SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da 
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
 COM_ESTICADOR = "Com esticador"
 DO_PE_AO_ESTICADOR = 1.0         # m, da ponta de baixo da barra ao meio do esticador; na barra curta, um quarto dela
+NA_NERVURA = "o lugar da chapa de nó está ocupado pela nervura ou pela travessa da placa de base: lance a chapa de nó no modelo, e ela dá lugar"
 ENCOSTO_DAS_REDONDAS = 1.0       # mm: menos que isso é encostar, e não atravessar
 LONGE_DO_X = 0.40                # m, do meio do esticador ao cruzamento das duas barras
 LONGE_DO_LACO = 0.05             # m, do cruzamento ao laço do cabo
@@ -495,11 +496,16 @@ class _Montagem:
         if self.tipo[apoio] == ps.PILAR and (motivo := self._acima_da_base(self.de[apoio], feito, p, base)):
             return motivo
         if self._vizinhas(feito):
-            return "a chapa de nó bate noutra chapa"
+            na_base = [self._posta(c) for c in self.e.chapas_metalicas if c.id in self._reforcos_da_base(apoio)]
+            return NA_NERVURA if any(_convexos_se_atravessam(_da_chapa(a), b) for a in feito.chapas.values() for b in na_base) else "a chapa de nó bate noutra chapa"
         self.pares.append((x, feito))
         self.saida.contraventamentos.append(feito)
         self.dos_nos.append((apoio, p, dividido, feito))
         return ""
+
+    def _reforcos_da_base(self, pilar: str) -> set[str]:
+        """As nervuras e travessas da placa de base lançada."""
+        return {i for x in self.e.ligacoes_metalicas if x.tipo == lm.BASE and x.pecas[:1] == [pilar] for k, i in x.criadas.items() if k[:2] in ("NV", "TV")}
 
     def _vizinhas(self, feito) -> bool:
         """Uma das chapas ocuparia o lugar de outra já posta."""

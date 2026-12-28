@@ -17,4 +17,4 @@ repetidas a cada leitura, exceção com a tela da nervurada, 3D da inclinada edi
 rodada achou mais um: a faixa mudada aqui e lá ao mesmo tempo, que agora é conflito. Mais de 400 sequências sorteadas de mudanças dos dois lados, em sete modelos de laje.
 
 **Pendências**
-- Conferir no Tekla real, com o ok do Eng. Rodrigo: `tools/bench/tekla_faixas_da_laje.py`.
+- Nenhuma. A rodada no Tekla real foi feita em 28/12, sem salvar, e tudo veio certo (`docs/inventario/TEKLA-PONTE.md`).

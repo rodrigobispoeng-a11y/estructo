@@ -473,7 +473,7 @@ FORA_DA_COPIA = {
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aba"},
     "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "viradas"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", *lgm.DO_ESPELHO},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro

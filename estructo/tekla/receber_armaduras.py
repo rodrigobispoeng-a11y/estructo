@@ -44,6 +44,7 @@ class Volta:
     documentos: list = field(default_factory=list)          # cmd.Entrada
     linhas: list[tuple[str, str]] = field(default_factory=list)
     conflitos: int = 0
+    renumerados: set = field(default_factory=set)           # plantas de laje com outros números que os do Tekla
 
 
 @dataclass
@@ -201,6 +202,7 @@ class _Lugar:
 
 def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, conhecidas: dict) -> Volta:
     """O que mudou nas armaduras do modelo lido, como alterações dos detalhes de `edificio`."""
+    from estructo.tekla import barras_da_laje
     volta, da_peca = Volta(), defaultdict(lambda: ([], []))
     for r in lido.get("armaduras", ()):
         da_peca[r["peca"]][0 if r.get("id") else 1].append(r)
@@ -220,13 +222,19 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
     lidas = por_peca(armaduras, lido, conhecidas)
     vieram = {d.id: {armaduras_novas.posicao(d, m) for m in (*vindas_do_tekla(d), *(m for m, v in feitas_no_tekla(d).items() if como_veio(d, m, v)))} for d in edificio.documentos}
     das_partes = {d.id: _partes_de(d) for d in edificio.documentos}
+    daqui = {a["id"]: _minhas(a, origem[a["id"]]) for a in armaduras}
+    casadas = barras_da_laje.casar(edificio, barras, do_doc, daqui, lidas)
+    volta.linhas += dict.fromkeys(casadas.linhas)
+    volta.renumerados = casadas.renumerados
     for a in armaduras:
         rebars, peca = lidas.get(a["id"], ([], {}))
-        minhas = _minhas(a, origem[a["id"]])
+        minhas = daqui[a["id"]]
         la = _com_o_nome_da_parte(_lidas(rebars), minhas, {q for m in minhas for q in das_partes[do_doc[m.indice]].items()})
-        mudou = bool(rebars) and not _mesma_armadura(minhas, la)
-        lado = mudou_no_tekla(a, rebars) if mudou else False
-        aqui, intactas = (_mudadas_aqui(a, rebars), _intactas(rebars)) if mudou else (set(), set())
+        na_laje = chave_da_peca(a["id"])[0] in casadas.faces
+        la = casadas.da_peca(a["id"], la)
+        mudou = bool(rebars or la) and not _mesma_armadura(minhas, la)
+        lado = a["id"] in casadas.mudou or bool(rebars) and mudou_no_tekla(a, rebars) if mudou else False
+        aqui, intactas = (_mudadas_aqui(a, rebars), _intactas(rebars)) if mudou and rebars else (set(), set())
         aqui_e_la = defaultdict(lambda: ([], []))            # (posição do detalhe, lugar) → (as daqui, as do Tekla) nesta peça
         dona = {b.indice: ((do_doc[b.indice], b.nome), _onde(barras[b.indice])) for b in minhas}
         for b in minhas:
@@ -243,13 +251,13 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
             lugar = por[chave][onde]
             lugar.minhas += p
             lugar.nomes.add(a["nome"])
-            lugar.faltam |= not rebars
-            if not mudou or lado is False or chave[1] in intactas or _mesma_armadura(p, q):
+            lugar.faltam |= not rebars and not la
+            if not mudou or lado is False or chave[1] in intactas and not na_laje or _mesma_armadura(p, q):
                 lugar.la += p
                 continue
             lugar.la += q
             mudadas.add(chave)
-            lugar.conflito |= (chave[1] in aqui or chave[1] in das_partes[chave[0]]) and chave[1] not in vieram[chave[0]]
+            lugar.conflito |= (chave[1] in aqui or chave[1] in das_partes[chave[0]]) and chave[1] not in vieram[chave[0]] or chave in casadas.conflitos
             lugar.peca_mudou |= _peca_mudou(peca)
         if novas:
             volta.linhas.append(("Só no Tekla", f"{a['nome']}: armaduras {', '.join(sorted(novas))}, com o nome de nenhuma posição do detalhe daqui"))
@@ -275,7 +283,7 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
     for d in edificio.documentos:                           # a parte que virou posição e depois foi editada aqui
         for m, v in partes(d).items():
             chave = d.id, armaduras_novas.posicao(d, m)
-            if como_veio(d, m, v) or chave not in por:
+            if como_veio(d, m, v) or chave not in por or (d.aplicacao or {}).get("tipo") == "laje":      # na planta de laje, `casadas` já o disse
                 continue
             if all(q.faltam or _mesma_armadura([replace(b, bitola=round(v["bitola"], 1), aco=_classe(v["aco"])) for b in q.minhas], q.la) for q in por[chave].values()):
                 mudadas.discard(chave)
@@ -292,7 +300,7 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
 
 def _partes_de(doc) -> dict[str, str]:
     """{posição que veio de só parte das barras de outra: aquela}."""
-    return {f"N{m}": f"N{v['de']}" for m, v in partes(doc).items()}
+    return {armaduras_novas.posicao(doc, m): armaduras_novas.posicao(doc, v["de"]) for m, v in partes(doc).items()}
 
 
 def _com_o_nome_da_parte(la: list[_Barra], minhas: list[_Barra], partes: set[tuple[str, str]]) -> list[_Barra]:
@@ -337,6 +345,7 @@ def _donos(donos, n: int) -> list[str]:
 
 def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
     """{id: detalhe com o que veio}."""
+    from estructo.tekla import faixas_da_laje
     from estructo.tekla.partes import separar
     docs, novos = {d.id: d for d in edificio.documentos}, {}
     comuns: dict = {}                                       # posições de uma chamada só, que precisam mudar juntas
@@ -379,7 +388,15 @@ def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
             if any(q.peca_mudou for q in lugares):
                 raise cd.ComandoRecusado("a peça também mudou no Tekla; traga a peça, processe e refaça o detalhe")
             if (docs[ident].aplicacao or {}).get("tipo") == "laje" and not so_estendida(docs[ident], _numero_da(nome)):
-                raise cd.ComandoRecusado("na planta de armação da laje, mude no detalhe")
+                if not re.match(r"N\d+ ", nome):
+                    raise cd.ComandoRecusado("a tela e as vigotas saem do cálculo da laje; mude no detalhe")
+                if ident in volta.renumerados:
+                    raise cd.ComandoRecusado("o detalhe foi renumerado depois do envio; envie de novo ao Tekla ou mude no detalhe")
+                familia = copias(ident)
+                linhas = faixas_da_laje.mudar(familia[0], docs[ident], barras, _numero_da(nome), lugares)
+                novos[ident] = familia[0]
+                volta.linhas += [(q, f"Armadura de {onde}: {texto}") for q, texto in linhas]
+                continue
             if (docs[ident].aplicacao or {}).get("tipo") == "laje":
                 familia = copias(ident)
                 _na_laje(familia[0], barras, _numero_da(nome), lugares)
@@ -850,12 +867,25 @@ def _locais(doc) -> dict:
 
 def _para_o_detalhe(locais: dict, daqui: list):
     """A função que leva um ponto do edifício (m) ao sistema do detalhe: o giro e o passo que levam o detalhe ao lugar das barras `daqui`, desfeitos."""
+    return _giro_e_passo(_pares_do_detalhe(locais, daqui))
+
+
+def _para_o_edificio(locais: dict, daqui: list):
+    """A função contrária."""
+    return _giro_e_passo([(q, p) for p, q in _pares_do_detalhe(locais, daqui)])
+
+
+def _pares_do_detalhe(locais: dict, daqui: list) -> list[tuple]:
     pares = []
     for b in daqui:
         modelo = locais.get(_modelo(b, locais))
         if modelo is None or len(b.pontos) - len(modelo.pontos) not in (0, 1):
             raise cd.ComandoRecusado("a armadura deste detalhe segue uma peça quebrada em planta; mude no detalhe")
         pares += zip(modelo.pontos, b.pontos)
+    return pares
+
+
+def _giro_e_passo(pares: list[tuple]):
     n = len(pares)
     c, d = ([sum(p[k][i] for p in pares) / n for i in range(3)] for k in (0, 1))
     seno = sum((p[0] - c[0]) * (q[1] - d[1]) - (p[1] - c[1]) * (q[0] - d[0]) for p, q in pares)

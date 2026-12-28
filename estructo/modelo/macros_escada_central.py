@@ -193,6 +193,7 @@ def _degrau(r: Central, v: dict, f, g) -> None:
     # na grade as chapas em volta sobem até o piso
     dentro = tf if grade else 0.0
     _deitada(f, f"DG{k}", s, x0 + dentro, x1 - dentro, meia - dentro, g.z, t, v["aco"], v["grade"] if grade else "")
+    dg.com_relevo(f.chapas[f"DG{k}"], v)
     alto = s.alt if grade else s.alt - t / 1000
     for sufixo, x in (("F", x0 + tf / 2), ("T", x1 - tf / 2)):
         f.chapa(f"DG{k}{sufixo}", s.ponto(x, -meia, baixo), s.w, Z, me._ret(2 * meia, alto), v["espessura"], v["aco"])  # noqa: SLF001

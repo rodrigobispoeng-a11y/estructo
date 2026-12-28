@@ -1989,6 +1989,53 @@ def agrupar_nervuras(linhas: list, direcao: str, intereixo: float, pm1: float, p
     return saida
 
 
+LARGURA_NO_CAPITEL_JUNTAS = 0.60         # da distância entre nervuras: a maior linha maciça lida no TQS sem separar (36,57 de 60,95 cm; D-4411)
+M_NO_CAPITEL = 0.01                       # kN·m: abaixo disso não há momento positivo dentro do capitel
+
+
+def capitel_separa_nervuras(proc, painel, direcao: str, coords: list, caixas: list, intereixo: float) -> bool:
+    """D-4411: as nervuras em `coords`, que cruzam um capitel (`caixas`), ficam em faixa própria? No TQS só se separaram com momento positivo
+    dentro do capitel e barra maciça larga. Sem os dois sinais, todas as da direção são uma faixa só; com um deles, ou com alguma
+    passagem sem barra maciça na grelha, ficam à parte, a favor da segurança. O momento conta em todas as linhas da malha dentro do
+    capitel; a largura, só nas das nervuras (as outras têm a da célula sem fôrma)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos import cargas as cb
+    from estructo.lajes import esforcos as es
+    if proc is None or not coords:
+        return True
+    snap = proc.snapshot
+    secoes = {s.id: dict(s.dimensoes) for s in snap.secoes}
+    k = 0 if direcao == "x" else 1
+    passagens = {(c, q) for c in coords for q in trechos_macicos(caixas, direcao, c)}
+    pedidos, medidas = [], set()
+    for b in snap.barras:
+        if b.tipo != "grelha_laje" or b.origem[0].elemento_id != painel.laje_id or es._direcao(b) != direcao:
+            continue
+        t = es._alinhamento(snap, b, direcao, painel)
+        dentro = trechos_macicos(caixas, direcao, t)
+        if not dentro:
+            continue
+        ests = cm.estacoes(snap, b.id)
+        us = [p[k] for p in cm.pontos_da_barra(snap, b.id, ests)]
+        meio = 0.5 * (min(us) + max(us))
+        dentro = [q for q in dentro if q[0] <= meio <= q[1]]
+        if not dentro:
+            continue
+        largura = secoes[b.secao_id].get("b")
+        if largura is None:                                   # nervura em T dentro do capitel: fora dos casos lidos
+            return True
+        minhas = {(c, q) for c in coords for q in dentro if abs(t - c) <= 1e-3}
+        if minhas and largura > LARGURA_NO_CAPITEL_JUNTAS * intereixo + 1e-3:
+            return True
+        medidas |= minhas
+        pedidos.append((b.id, ests))
+    elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
+    if medidas != passagens or not elu:
+        return True
+    mys = cm.esforco_nas_combinacoes(snap, proc.resultados, elu, pedidos, 4)
+    return max(-float(m) for por_combinacao in mys for m in por_combinacao) > M_NO_CAPITEL
+
+
 def md_da_nervura(g: fxs.Agrupamento, coord: float) -> float:
     """kN·m: o Md da nervura em `coord` na faixa dela: M̄, ou Mmáx na zona do máximo."""
     return g.md_zona_max if g.unica or any(abs(f.coord - coord) < 1e-9 for f in g.zona_max) else g.md_demais
@@ -2193,14 +2240,18 @@ def dimensionar(painel, mom, nervura, par: dm.ParametrosLaje, proc=None, continu
         if agrupadas:
             meio = sec.intereixo / 2
             linhas = []
+            # as que cruzam o capitel ficam à parte só na direção do maior vão, e só quando o TQS as separa (D-4411)
+            cruzam = [c for c in (coord_de.get(id(f), f.coord) for f in faixas) if trechos_macicos(caixas[d], d, c)]
+            lido_no_tqs = furos is None and not aberturas and all(capitel_retangular(q) for q in nervura.capiteis)
+            a_parte = d != painel.direcao_principal and bool(cruzam) and not (
+                lido_no_tqs and not capitel_separa_nervuras(proc, painel, d, cruzam, caixas[d], sec.intereixo))
             for f in faixas:
                 c = coord_de.get(id(f), f.coord)
                 if bordas[id(f)] is not None or (eixos and not eixos[0] + meio < c < eixos[-1] - meio):
                     continue                                  # junto da viga: cada uma com o momento dela
                 t = do_trecho.get(id(f))
                 linhas.append((id(f), c, md_de(f), (None if t is None else (round(t.u0, 3), round(t.u1, 3)),
-                                                    # as que cruzam o capitel ficam à parte só na direção do maior vão, como no TQS
-                                                    d != painel.direcao_principal and bool(trechos_macicos(caixas[d], d, c)))))
+                                                    a_parte and bool(trechos_macicos(caixas[d], d, c)))))
             base = mom.agrupamentos[d]
             for ids, a in agrupar_nervuras(linhas, d, sec.intereixo, base.pm1, base.pm2, base.regra_demais,
                                            md_minimo(sec, par.fck_flexao, par.fyk_flexao)):

@@ -11,6 +11,7 @@ no ponto do cursor. Sem OpenGL (testes) a janela desenha fora da tela e os gesto
 from __future__ import annotations
 
 import math
+import weakref
 
 import numpy as np
 import vtkmodules.vtkRenderingFreeType  # noqa: F401
@@ -28,6 +29,7 @@ from estructo.unidades import formatar_numero
 from estructo_ui.blocos.campo_tensoes import _arco_iris
 from estructo_ui.blocos.vista3d_bloco import _tela_tem_opengl
 from estructo_ui.mef import cena
+from estructo_ui.observadores_vtk import soltar_na_destruicao
 
 PLANO, LIVRE = "plano", "livre"
 FAIXAS = 12
@@ -115,6 +117,7 @@ class VistaMEF(QWidget):
         self._cursor: np.ndarray | None = None
         self._escritos: dict[str, tuple[np.ndarray, list[str]]] = {}      # todos os textos de cada camada
         self._saem_de: dict[str, np.ndarray] = {}             # por camada de textos fixos, o ponto de que cada um se afasta
+        self._ficaram: dict[str, list[int]] = {}              # por camada, quais dos escritos estão na tela, na ordem do ator
         self._arrumado: np.ndarray | None = None              # câmera da última escolha dos textos que cabem
         self._descanso = QTimer(self)
         self._descanso.setSingleShot(True)
@@ -184,7 +187,8 @@ class VistaMEF(QWidget):
             p, t = self._escritos[nome]
             x = (self.na_janela(p) / q).astype(int)
             alto = math.ceil(a.GetMapper().GetLabelTextProperty().GetFontSize() / q)
-            fica, p = [], p.copy()
+            self._ficaram[nome] = fica = []
+            p = p.copy()
             for k in sorted(range(len(t)), key=lambda k: -_grandeza(t[k])):
                 i, j = x[k, 1], x[k, 0]
                 if i < 0 or j < 0 or i >= mapa.shape[0] or j >= mapa.shape[1]:
@@ -281,6 +285,7 @@ class VistaMEF(QWidget):
         a.GetMapper().SetInputData(pd)
         a.SetVisibility(pd.GetNumberOfPoints() > 0)
         self._escritos[nome] = (np.asarray(p, float).reshape(-1, 3), list(t))
+        self._ficaram[nome] = []                              # até a próxima arrumação
         self._arrumado = None
         return a
 
@@ -732,21 +737,22 @@ class VistaMEF(QWidget):
 
     # ------------------------------------------------------------------ gestos (pixels do VTK, origem embaixo)
     def _ligar(self) -> None:
-        def pos():
-            return self.interator.GetEventPosition()
+        eu = weakref.ref(self)                                # o VTK não prende a vista (`observadores_vtk`)
 
         def ouvir(evento, f):
-            self.interator.AddObserver(evento, f, 5.0)
-        ouvir("LeftButtonPressEvent", lambda *_: self.apertar("e", *pos(), bool(self.interator.GetShiftKey()),
-                                                              self.interator.GetRepeatCount() > 0))
-        ouvir("LeftButtonReleaseEvent", lambda *_: self.soltar(*pos(), bool(self.interator.GetControlKey()
-                                                                            or self.interator.GetShiftKey())))
+            def tratar(iren, _evento):
+                if (v := eu()) is not None:
+                    f(v, *iren.GetEventPosition())
+            self.interator.AddObserver(evento, tratar, 5.0)
+        ouvir("LeftButtonPressEvent", lambda v, x, y: v.apertar("e", x, y, bool(v.interator.GetShiftKey()), v.interator.GetRepeatCount() > 0))
+        ouvir("LeftButtonReleaseEvent", lambda v, x, y: v.soltar(x, y, bool(v.interator.GetControlKey() or v.interator.GetShiftKey())))
         for b in ("Middle", "Right"):
-            ouvir(f"{b}ButtonPressEvent", lambda *_, b=b: self.apertar(b[0].lower(), *pos()))
-            ouvir(f"{b}ButtonReleaseEvent", lambda *_: self.soltar(*pos()))
-        ouvir("MouseMoveEvent", lambda *_: self.mover(*pos(), bool(self.interator.GetShiftKey())))
-        ouvir("MouseWheelForwardEvent", lambda *_: self.rodar(1, *pos()))
-        ouvir("MouseWheelBackwardEvent", lambda *_: self.rodar(-1, *pos()))
+            ouvir(f"{b}ButtonPressEvent", lambda v, x, y, b=b: v.apertar(b[0].lower(), x, y))
+            ouvir(f"{b}ButtonReleaseEvent", lambda v, x, y: v.soltar(x, y))
+        ouvir("MouseMoveEvent", lambda v, x, y: v.mover(x, y, bool(v.interator.GetShiftKey())))
+        ouvir("MouseWheelForwardEvent", lambda v, x, y: v.rodar(1, x, y))
+        ouvir("MouseWheelBackwardEvent", lambda v, x, y: v.rodar(-1, x, y))
+        soltar_na_destruicao(self.interator)
 
     def definir_ferramenta(self, nome: str) -> None:
         self.ferramenta = nome

@@ -17,7 +17,7 @@ import math
 import numpy as np
 
 from estructo.aco import barras as ba
-from estructo.aco.materiais import GAMA_A1, NI, Aco, E, G
+from estructo.aco.materiais import GAMA_A1, NI, Aco, E, G, sem_alivio
 from estructo.aco.secoes import SecaoAco
 
 RAIO_MINIMO = 5.0                # R/h: abaixo disto a teoria da barra esbelta não vale
@@ -235,7 +235,7 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
     sn, sx, sy = np.abs(n) / s.area / ba.KN, mxa / s.wx / ba.KN, (mya + 2 * np.minimum(lateral, 1e6)) / s.wy / ba.KN
     paredes = reducao_das_paredes(s, aco, no_alma, raio, sn, sx, sy)
     axial = np.zeros_like(n)
-    for parte, nome, item, r in ((n, "Compressão", "5.3", lambda: ba.compressao(s, aco, lex, ley)), (-n, "Tração", "5.2", lambda: ba.tracao(s, aco))):
+    for parte, nome, item, r in ((n, "Compressão", "5.3", lambda: ba.compressao(s, sem_alivio(aco), lex, ley)), (-n, "Tração", "5.2", lambda: ba.tracao(s, aco))):
         if parte.max() > _TOL:
             rd, razao = r(), np.zeros_like(n)
             razao = np.maximum(parte, 0.0) / (rd.rd * paredes)

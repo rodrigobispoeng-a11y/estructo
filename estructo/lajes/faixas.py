@@ -291,8 +291,8 @@ def desenho_da_laje(lp, malha: float = 0.0, vizinhas: dict | None = None, empres
     `emprestar`: traz o negativo de continuidade feito pela vizinha (falso na chamada que vai buscá-lo, senão duas
     lajes vizinhas sem o negativo no lado comum se chamam sem fim; recursão na cobertura do edifício-modelo, 29/11)."""
     import dataclasses
-    if getattr(lp, "trelicada", None) is not None:      # treliçada: vigotas e negativos próprios (fatia 5)
-        return []
+    if getattr(lp, "trelicada", None) is not None or getattr(lp, "passiva_rpus", None) is not None:
+        return []                                       # treliçada (fatia 5) e protendida (VI.10e9): barras próprias
     regs = [dataclasses.replace(r, laje_id=r.laje_id or lp.laje_id) for r in _automaticas(lp, malha, vizinhas, emprestar)]
     edicoes = getattr(lp, "faixas_editadas", None) or []
     if not edicoes or lp.dimensionamento is None or getattr(lp, "partes", None):      # D-2914: a edição não vale na recortada
@@ -324,7 +324,7 @@ def _editada(lp, e: dict, vizinhas, automaticas) -> FaixaDesenho | None:
     t0, t1 = sorted((float(e["t0"]), float(e["t1"])))
     a0, a1 = sorted((float(e["a0"]), float(e["a1"])))
     fonte = list(mom.faixas.get(chave, [])) if negativo else list(mom.agrupamentos[chave].faixas)
-    if negativo and cam.papel == dm.NEGATIVA_CONTINUIDADE:
+    if negativo and cam.papel == dm.NEGATIVA_CONTINUIDADE and not cam.na_viga_de_desnivel:
         outra = (vizinhas or {}).get(pa.apoios[chave].vizinha_id)
         if outra is not None and outra.momentos is not None:
             fonte += outra.momentos.faixas.get(oposto(chave), [])
@@ -419,7 +419,7 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
             minimo = ap.b / 2 + (malha or 0.0)
             dentro = max(mom.alcance_negativo.get(cam.lado, 0.0), minimo)
             fora, lajes = ap.b / 2, (pa.nome,)
-            outra = (vizinhas or {}).get(ap.vizinha_id) if cam.papel == dm.NEGATIVA_CONTINUIDADE else None
+            outra = (vizinhas or {}).get(ap.vizinha_id) if cam.papel == dm.NEGATIVA_CONTINUIDADE and not cam.na_viga_de_desnivel else None
             if outra is not None and outra.momentos is not None:
                 fora = max(outra.momentos.alcance_negativo.get(oposto(cam.lado), 0.0), minimo)
                 lajes = (pa.nome, outra.nome) if para_dentro < 0 else (outra.nome, pa.nome)
@@ -439,14 +439,7 @@ def _automaticas(lp, malha: float = 0.0, vizinhas: dict | None = None, emprestar
                 continue
             agrupado = mom.apoios.get(cam.lado) if cam.papel == dm.NEGATIVA_CONTINUIDADE else None
             if agrupado is not None:                       # D-2468: a faixa central e os lados separados
-                trechos = agrupado.trechos()
-                face0, face1 = pa.faces("y" if d == "x" else "x")
-                for k, (lado, ls, t0, t1) in enumerate(trechos):
-                    if len(trechos) > 1:
-                        # as faixas das pontas vão até a face da viga: a grelha começa na face do pilar, e as linhas sem
-                        # tração em cima não vêm na lista (a barra vai de face a face, como sem os lados separados)
-                        t0 = face0 if k == 0 else t0
-                        t1 = face1 if k == len(trechos) - 1 else t1
+                for lado, ls, t0, t1 in agrupado.trechos_ate_as_faces(*pa.faces("y" if d == "x" else "x")):
                     c = agrupado.lados.get(lado, cam)
                     pk = max(ls, key=lambda f: f.m)
                     saida.append(FaixaDesenho(cam.lado, NEGATIVO_LADO if lado else "negativo", _ret(d, (a, b), (t0, t1)), d,

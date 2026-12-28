@@ -24,6 +24,7 @@ from estructo.aplicacoes import metalica_desenho as md
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
+from estructo.modelo import pecas_soldadas as ps
 
 
 @pytest.fixture
@@ -281,3 +282,28 @@ def test_a_troca_de_escala_mantem_o_que_a_prancha_diz(g):
     assert "VERIFICADA" in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25, "m1"))
     assert "VERIFICADA" not in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25, "m2"))
     assert "VERIFICADA" not in textos(ms.na_escala(g.e, g.projeto.criterios, doc, 25))
+
+
+def test_projeto_de_antes_dos_parametros_novos_continua_no_3d():
+    """TK.5h: a macro guardada sem o tipo da solda é de filete, e a ligação verificada continua na prancha."""
+    g = com_base_e_mezanino()
+    antes = {k: v.no_quadro for k, v in verificadas(g).items()}
+    for m in g.e.ligacoes_metalicas:
+        assert m.parametros.pop("solda") == ps.FILETE
+        m.parametros.pop("inclinada", None)
+    assert {k: v.no_quadro for k, v in verificadas(g).items()} == antes and any("%" in v for v in antes.values())
+    assert il.importar(g.e).diferenca is None
+    cm.aplicar(g.e, lgm.lancar(g.e, copy.deepcopy(g.e.ligacoes_metalicas[0])))      # uma refeita, com todos os parâmetros, entre as antigas
+    assert "solda" in g.e.ligacoes_metalicas[0].parametros and "solda" not in g.e.ligacoes_metalicas[1].parametros
+    assert {k: v.no_quadro for k, v in verificadas(g).items()} == antes
+
+
+@pytest.mark.parametrize("tipo", (ps.FILETE, ps.TOTAL))
+def test_solda_da_base_no_detalhe(tipo):
+    """TK.5h: a de penetração sai com o tipo na cauda, e sem a perna de um filete."""
+    g = com_base_e_mezanino()
+    for s in g.e.soldas_metalicas:
+        s.tipo, s.perna = tipo, 13.0 if tipo == ps.FILETE else 0.0
+    b = next(d for d in md.documentos(g.e, g.projeto.criterios)[0] if "CHUMBADOR" in textos(d) and "TÍP." in textos(d))
+    linhas = textos(b).split("\n")
+    assert ("PENETRAÇÃO" in linhas) == (tipo == ps.TOTAL) and ("13" in linhas) == (tipo == ps.FILETE)

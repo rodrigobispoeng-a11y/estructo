@@ -17,6 +17,20 @@ class Aco:
     fu: float
 
 
+@dataclass(frozen=True)
+class AcoAliviado(Aco):
+    """O do tubo laminado a quente, ou tratado para alívio de tensões: flamba menos (NBR 16239:2013, 5.2). Só o critério da obra o cria (D-4420)."""
+
+
+def aliviado(a: Aco) -> Aco:
+    return AcoAliviado(a.nome, a.fy, a.fu)
+
+
+def sem_alivio(a: Aco) -> Aco:
+    """O aço da barra dobrada a frio depois de pronta."""
+    return Aco(a.nome, a.fy, a.fu)
+
+
 # fu é o menor valor da faixa. Os limites de espessura de cada produto ficam por conta de quem escolhe o aço.
 ACOS = tuple(Aco(*a) for a in (
     ("ASTM A572 Gr. 50", 345, 450), ("ASTM A992", 345, 450), ("ASTM A36", 250, 400), ("ASTM A572 Gr. 42", 290, 415),
@@ -74,3 +88,9 @@ def aco(nome: str) -> Aco:
     if a is None:
         raise ValueError(f"aço fora da lista: {nome or 'vazio'}")
     return a
+
+
+# Parafusos das terças de perfil dobrado (`parafusos_transpasse`). NBR 14762, Tabela 16: diâmetros (m) e fub (MPa); o A307 abaixo de 1/2" tem outra resistência
+CLASSES = {"ASTM A307": (0.0063, 0.102, 415.0), "ASTM A325": (0.0126, 0.0255, 825.0), "ISO 4.6": (0.006, 0.036, 400.0),
+           "ISO 8.8": (0.006, 0.036, 800.0), "ISO 10.9": (0.006, 0.036, 1000.0)}
+DIAMETROS = (("M10", 0.010), ("M12", 0.012), ('1/2"', 0.0127), ("M16", 0.016), ('5/8"', 0.0159))

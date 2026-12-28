@@ -528,24 +528,39 @@ def _horizontais_do_snapshot(snap: ct.AnalysisSnapshot, casos: list) -> set[str]
     return saida
 
 
-def fator_global(g: GamaZ, limite_nos_fixos: float) -> float | None:
+def gama_z_inteiro_acima(snap: ct.AnalysisSnapshot) -> float:
+    """PRE.7 (D-3612; NBR 9062, 5.1.2.12): o γz acima do qual os horizontais levam o γz inteiro, sem o 0,95. Infinito sem o critério."""
+    return next((float(p.valor) for p in snap.parametros if p.chave == "gama_z_inteiro_acima"), math.inf)
+
+
+def multiplicador(valor: float, inteiro_acima: float = math.inf) -> float:
+    """O que multiplica os horizontais na 2ª ordem global: 0,95·γz (15.7.2) ou, acima de `inteiro_acima`, o γz."""
+    return valor if valor > inteiro_acima else max(1.0, 0.95 * valor)
+
+
+def nome_do_multiplicador(valor: float, inteiro_acima: float = math.inf) -> str:
+    return "γz" if valor > inteiro_acima else "0,95·γz"
+
+
+def fator_global(g: GamaZ, limite_nos_fixos: float, inteiro_acima: float = math.inf) -> float | None:
     """Fator dos horizontais da combinação para a 2ª ordem global: 1 com γz ≤ limite de nós fixos (15.5.3, 2ª ordem
     global desprezável; critério `gama_z_nos_fixos`), 0,95·γz até 1,3 (15.7.2), None quando não vale (γz não aplicável
     ou acima de 1,3)."""
     if g.valor is None or g.valor > GAMA_Z_LIMITE:
         return None
-    return 1.0 if g.valor <= limite_nos_fixos else max(1.0, 0.95 * g.valor)
+    return 1.0 if g.valor <= limite_nos_fixos else multiplicador(g.valor, inteiro_acima)
 
 
 def majorada(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ,
              limite_nos_fixos: float = 1.1) -> cm.CombinacaoAnalise | None:
     """A combinação com os casos horizontais multiplicados pelo `fator_global`, ou None quando não vale."""
-    k = fator_global(g, limite_nos_fixos)
+    inteiro = gama_z_inteiro_acima(snap)
+    k = fator_global(g, limite_nos_fixos, inteiro)
     if k is None:
         return None
     hor = horizontais(snap, [n for n, _f in c.parcelas])
     return replace(c, parcelas=tuple((n, f * k if n in hor else f) for n, f in c.parcelas),
-                   regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (15.7.2)")
+                   regra=f"{c.regra}; horizontais × {nome_do_multiplicador(g.valor, inteiro)} = {k:.4f} (15.7.2)")
 
 
 def majorada_acima_do_limite(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ) -> cm.CombinacaoAnalise:
@@ -553,10 +568,11 @@ def majorada_acima_do_limite(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
     processo simplificado da 15.7.2; quem chama avisa. γz não aplicável (ΔM ≥ M1): ValueError."""
     if g.valor is None:
         raise ValueError(f"S6-GAMA-Z-INSTAVEL: {c.nome}: 0,95·γz não se aplica com γz não aplicável")
-    k = max(1.0, 0.95 * g.valor)
+    inteiro = gama_z_inteiro_acima(snap)
+    k = multiplicador(g.valor, inteiro)
     hor = horizontais(snap, [n for n, _f in c.parcelas])
     return replace(c, parcelas=tuple((n, f * k if n in hor else f) for n, f in c.parcelas),
-                   regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (acima de 1,3, fora da 15.7.2, D-2537)")
+                   regra=f"{c.regra}; horizontais × {nome_do_multiplicador(g.valor, inteiro)} = {k:.4f} (acima de 1,3, fora da 15.7.2, D-2537)")
 
 
 def limite_do_projeto(projeto, edificio) -> float:

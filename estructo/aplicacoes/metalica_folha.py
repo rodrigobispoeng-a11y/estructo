@@ -13,10 +13,13 @@ from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.geometria import boca_de_lobo as bl
+from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
 QUADRO = "Quadro de nós"
+GABARITO = "gabarito"            # em `aplicacao`: o desenho em tamanho real da ponta do tubo (MET.34c)
 ITEM = "item"                    # em `aplicacao`: o item do inventário («Plantas de montagem») de que o desenho faz parte
 N_PERFIL, N_CHAPA, N_FURO, N_OCULTA, N_MARCA, N_CORTE, N_EIXO, N_QUADRO, N_CONCRETO, N_CHUMBADOR, N_SUBTITULO, N_SOLDA = (
     225, 232, 233, 240, 235, 241, 236, 242, 231, 234, 227, 237)
@@ -257,7 +260,7 @@ def _espalhar(xs, passo) -> list[float]:
 def _arestas(c: fb.Conjunto):
     """[(ponto, ponto, encoberta de lado, encoberta de cima)] do perfil, em (s, u, v), já com os recortes das mesas."""
     p = pf.perfil(c.perfil)
-    secoes = [[(u * 1000, v * 1000) for u, v in anel] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
+    secoes = [[(u * 1000, v * 1000) for u, v in (bl.adensada(anel) if c.bocas else anel)] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
     if p.forma == "TC":                           # do tubo circular só os quatro lados
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
@@ -269,7 +272,7 @@ def _arestas(c: fb.Conjunto):
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]
-        for a, b, v0, v1 in c.recortes:
+        for a, b, v0, v1, _raio in c.recortes:
             if v0 - 0.01 <= v <= v1 + 0.01:
                 livres = [x for i, j in livres for x in ((i, min(j, a)), (max(i, b), j)) if x[1] - x[0] > 0.1]
         de_cima = p.forma not in (*pf.FECHADAS, "L", "2L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
@@ -283,13 +286,14 @@ def _arestas(c: fb.Conjunto):
                 continue
             saida.append(((s, u0, a), (s, u1, b), False, False))
     alma = p.tw / 2
-    for a, b, v0, v1 in c.recortes:
-        dentro = b if a <= c.s0 + 0.1 else a
-        nivel = v0 if v1 >= p.h / 2 - 0.1 else v1
-        saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
-        saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
-        saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
-    if any(c.pontas) or c.variacao:                                                  # AS.4b e MET.28
+    for a, b, v0, v1, raio in c.recortes:
+        fora, dentro = (a, b) if a <= c.s0 + 0.1 else (b, a)
+        nivel, mesa = (v0, v1) if v1 >= p.h / 2 - 0.1 else (v1, v0)
+        canto = arco(dentro, nivel, 1 if dentro > fora else -1, 1 if mesa > nivel else -1, raio) if raio else [(dentro, nivel)]
+        borda = [(fora, nivel), *canto, (dentro, mesa)]
+        saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(borda, borda[1:]) for u in (-alma, alma)]
+        saida.append(((dentro, -p.b / 2, mesa), (dentro, p.b / 2, mesa), False, False))
+    if any(c.pontas) or c.bocas or c.variacao:                                       # AS.4b, MET.28 e MET.34b
         inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
         saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida
@@ -353,7 +357,7 @@ def _vista(f: _Folha, c: fb.Conjunto, projetar) -> None:
             s, w = projetar((x.s, x.u, x.v))                       # de perfil: a linha de centro atravessa a chapa furada
             p = pf.perfil(c.perfil)
             borda = p.h / 2 if normal == "u" else p.tw / 2
-            t = p.tf if normal == "u" else p.tw
+            t = pf.mesa_do_lado(p, x.v)[1] if normal == "u" else p.tw
             lados = [math.copysign(borda, w if normal == "u" else 1.0)] if normal == "u" else [0.0]
             for lado in lados:
                 f.reta(N_FURO, (s, lado - 1.6 * t), (s, lado + 1.6 * t))
@@ -370,6 +374,8 @@ class _Obra:
     criterios: tuple = ()
     cena: object = None           # metalica_cena.Cena
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
+
+    interrupcoes: dict = field(default_factory=dict)         # {nome do desenho: (vão, quanto da peça aparece)} (`metalica_propriedades`)
 
     def escala(self, nome: str, padrao: int) -> int:
         return self.escalas.get(nome) or padrao

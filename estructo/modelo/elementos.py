@@ -705,6 +705,7 @@ class Pilar:
     # título do pilar que nasce na sapata ou no bloco com o rótulo da fundação; o grip ajusta); None = o de cima
     deslocamento_titulo_nascimento: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -859,6 +860,7 @@ class Viga:
     # J.15h (pedido de 11/11/2026 02h01): sentido invertido: título e dimensão girados 180° (lidos do outro lado)
     titulo_invertido: bool = False
     revisao: int = 0
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     def __post_init__(self) -> None:
@@ -1128,7 +1130,12 @@ class Laje:
     # D-3170: lados com apoio articulado imposto («APO» no vértice da laje do LDF, «L1/L2 Vincular» no Modelador do TQS), cada
     # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
     bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
+    # D-4284: lados livres impostos («LIV» no vértice da laje do LDF), como os de cima. A barra da laje que acaba num deles não liga à
+    # viga que só encosta nele (a face da viga no lado, ou além)
+    bordas_livres: list[list[tuple[float, float]]] = field(default_factory=list)
+    patamar: bool = False              # D-4172: patamar de escada («PATAMAR» no LDF do TQS): não é laje em balanço, sem o γn
     revisao: int = 0
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     @property
@@ -2125,7 +2132,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     barras = {}
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
-        barras[antigo] = b.id
+        mapa[antigo] = barras[antigo] = b.id             # a fundação sob a barra «Pilar» aponta para ela (D-3430)
     for x in getattr(edificio, "nos_metalicos", ()):     # MET.20g
         x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
@@ -2138,8 +2145,6 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
         antigo, c.id = c.id, _novo_id()
         mapa[antigo] = c.id
-        c.base = [barras[i] for i in c.base if i in barras]
-        c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -2171,12 +2176,18 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for v in getattr(edificio, "vistas_desenho", ()):
         v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
         v.elementos = [pecas.get(i, i) for i in v.elementos]
+    for p in getattr(edificio, "parafusos_metalicos", ()):                # AS.7c
+        p.trocar_ids(pecas)
     for s in getattr(edificio, "soldas_metalicas", ()):
         antigo, s.id = s.id, _novo_id()
         pecas[antigo] = s.id
         s.principal = pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]
         s.manda = pecas.get(s.manda, s.manda)
+    from estructo.modelo.conjuntos_metalicos import trocar_ids as trocar_na_macro
+    for c in getattr(edificio, "conjuntos_metalicos", ()):
+        c.base = [i for i in c.base if i in pecas]
+        trocar_na_macro(c, pecas)
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
@@ -2193,11 +2204,17 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "numeracao_metalica", ()):
         x.id = _novo_id()
         trocar_pecas(x, pecas)
+    from estructo.modelo.lotes_aco import trocar_ids as trocar_nos_lotes                 # AS.8
+    for x in getattr(edificio, "organizacao_metalica", ()):
+        x.id = _novo_id()
+        trocar_nos_lotes(x, pecas)
+    novos = {**mapa, **barras}
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
-        d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
+        d.assinaturas = {novos[i]: a for i, a in d.assinaturas.items() if i in novos}
         for lugar in (x for p in d.pecas for x in p.lugares):
-            lugar.elemento_id = mapa.get(lugar.elemento_id, "")
+            lugar.elemento_id, *lugar.outros = [novos[i] for i in lugar.elementos if i in novos] or [""]
+            lugar.outros = tuple(lugar.outros)
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
@@ -3250,7 +3267,7 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
     if laje.tipo == "Maciça":
         p.append(Problema(ERRO, caminho, f"{nome}: laje maciça com fôrma de nervura."))
     p.extend(Problema(ERRO, f"{caminho}.forma", f"{nome}: {m}.") for m in validar_forma(n.forma))
-    if not _positivo(n.capa):
+    if not (_positivo(n.capa) or n.capa == 0 and laje.tipo in LAJES_DE_PAINEIS):          # a de painéis pode ser sem capa (D-4109)
         p.append(Problema(ERRO, f"{caminho}.capa", f"{nome}: a capa deve ter espessura maior que zero."))
     elif _finito(laje.espessura) and _positivo(n.forma.altura) and abs(n.capa + n.forma.altura - laje.espessura) > 1e-6:
         p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura ({laje.espessura * 100:g} cm) diferente de capa "

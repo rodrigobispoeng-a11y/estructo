@@ -65,8 +65,10 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2927
   - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
   - [x] PRE.6j Critério «viga solidarizada apoia no consolo», desligado como no TQS: nas cargas depois da solidarização, o vão vai até o pilar (D-2835 e D-2974). Feito em 25/12/2026: D-2975
-- [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
+  - [ ] PRE.6k Mola da ligação da calculadora com a rigidez da viga no ELU: a mola aplicada tem de ser o Rsec (D-3613)
+- [x] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
+  Feito em 26/12/2026: D-3610 a D-3612; tipo da edificação deduzido das lajes, limites da tabela 7 e critério para o γz inteiro
 - [x] PRE.8a Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios,
   planta, 3D, IFC, relatório e desenho de cada posição. Sai «NÃO VERIFICADO» (D-3080 a D-3082)
 - [x] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga), importada pelo usuário (D-3083)
@@ -77,10 +79,19 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 
 **C. Etapas construtivas**
 
-- [ ] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
+- [x] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
   (peso próprio, parte das permanentes, vento, desaprumo), 3D colorido por etapa com controle para avançar a montagem
+  - [x] PRE.9a Regiões e etapas no modelo e o edifício de cada etapa deduzido, com avisos e sugestão. Feito em 25/12/2026: D-3614
+  - [x] PRE.9b Tabela das etapas na tela, região nos elementos escolhidos e 3D colorido pela etapa. Feito em 25/12/2026; ok visual no PR
 - [ ] PRE.10 Processar as etapas: um modelo por etapa, γf próprio, estabilidade de cada uma e envoltória única para o
   dimensionamento. Pronto com as etapas do EST-PRE-01 comparadas e o tempo e a memória medidos
+  - [x] PRE.10a Cálculo de cada etapa e envoltória em vigas, pilares, sapatas e blocos; tempo e memória medidos. Feito em 26/12/2026: D-3615
+  - [x] PRE.10b1 Radier, brocas, tubulões, punção, planta de cargas e flecha das vigas pela envoltória das etapas. Feito em 26/12/2026: D-3616
+  - [x] PRE.10b2 γz e esforços de cada etapa na janela de estabilidade e no visualizador de esforços. Feito em 26/12/2026; ok visual no PR
+  - [x] PRE.10b3 Menos tempo e memória no processamento por etapas
+  - [x] PRE.10d Combinações das etapas na lista «Resultado» da interação solo-estrutura e lista «Modelo» do visualizador em dia com as etapas. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2679)
+  - [x] PRE.10e Aviso de resultado desatualizado no visualizador de esforços, em todos os modelos da lista. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2688)
+  - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)
 
 **D. Dimensionar a peça (concreto armado)**
 
@@ -130,6 +141,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.13o «Ferros em 3D» a partir do detalhe do consolo do edifício (D-3707)
 - [x] PRE.13p Ganchos dos estribos da viga pré-moldada desviando das barras da capa, no 3D e no IFC (D-3882)
 - [x] PRE.13q Aviso no IFC e no Viewer quando o consolo é de pilar moldado no local, sem as barras no modelo (D-3707)
+- [x] PRE.13r Ganchos dos estribos das pontas da viga pré-moldada passando entre as barras da capa com a rigidez da D-3610 (D-3882)
+- [x] PRE.13s Barra de canto da capa assentada na dobra do estribo pela bitola dela, com bitolas diferentes no apoio (D-3706)
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
 - [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
@@ -173,5 +186,19 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.23a3 Desenho da peça (fôrma, armadura e tabela de ferros) e planta de montagem (D-3346)
 - [x] PRE.23b Laje π: alça de içamento em barra lisa A36, na memória e na prancha (D-3880)
 - [x] PRE.23c Laje π: junta entre painéis conferida na capa e conector soldado das mesas, na prancha e na montagem (D-3881)
-- [ ] PRE.23d Laje π: alça e conector em «Ferros em 3D», no IFC e no Viewer
+- [x] PRE.23d Laje π: alça e conector em «Ferros em 3D», no IFC e no Viewer (D-3883)
+- [x] PRE.23e Laje π: alça ao espaçamento mínimo das barras de baixo e conectores fora de recorte e furo com a carga conferida, na prancha, na montagem e no 3D (D-3883)
+- [x] PRE.23f Laje π: cantoneira do conector no IFC e no Viewer; em «Ferros em 3D», a tela da mesa só encosta nos estribos da nervura 20/24 com mesa de 5 cm e da 16/20 com mesa de 4 cm, que voltam a ter gancho (D-3883)
+- [x] PRE.23k Laje π: em «Ferros em 3D», a tela da mesa na nervura 20/24 sai de dentro dos estribos: assenta neles com mesa de 4 cm e tem os fios de través entre eles e as barras com mesa de 6 cm e altura de 40 (D-3883)
+- [x] PRE.23p Laje π: em «Ferros em 3D», alça de içamento na nervura 12/18 com três barras de cima: passa entre a do meio e a do canto; vale também para a alça fina na alma de 12 cm da viga I (D-3883)
+- [x] PRE.23g Viga e pilar: alça de içamento em barra lisa A36, na memória, na prancha, em «Ferros em 3D», no IFC e no Viewer (D-4100)
+- [x] PRE.23h «Ferros em 3D» da viga I de alma de 12 cm sem trecho maciço na ponta abre: o laço desvia da diagonal do estribo da mesa na alma (D-3624)
+- [x] PRE.23q Vigas I, L e T invertidos: em «Ferros em 3D», a alça de içamento grossa passa ao lado da barra do meio e dos estribos na alma de 12 cm (D-4100), e os estribos da aba baixa e do dente largo ficam com o cobrimento (D-3624)
+- [ ] PRE.23r Viga I pré-moldada em «Ferros em 3D»: choques entre estribos e barras quando ela tem capa e entre a barra emendada e o estribo da mesa na de 50 × 90 acima de 12 m
+- [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
+- [x] PRE.23j Diafragma nas pranchas: barras de borda, tela a mais nas juntas e ligação com o pilar por bainhas (D-4102 a D-4104)
+- [x] PRE.23l Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados (D-4105 e D-4106)
+- [x] PRE.23m Diafragma: desaprumo somado ao vento, quando o pórtico o tem (D-4107)
+- [x] PRE.23n Laje alveolar e π sem capa no lançamento e na tabela do fabricante, com a cinta de contorno e as barras da ponta dos painéis na prancha (D-4109, D-4210)
+- [x] PRE.23o Diafragma: ligação do piso no topo do pilar que termina nele (cobertura), com barras do pilar dobradas na capa, na fôrma e na armação do pilar (D-4108)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

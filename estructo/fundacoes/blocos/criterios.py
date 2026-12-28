@@ -52,6 +52,7 @@ class ParametrosBlocos:
     coef_altura_util: float = 0.9       # D-2365: COEFRED do TQS, z = coef·(h − estaca no bloco − x/2); 0 = d − x/2
     mbt_varios: float = 1.0             # D-3786: o MBT também com vários pilares, pelo pilar envolvente do TQS
     mbt_triangular: float = 1.0         # D-3787: o MBT do TQS no bloco de três estacas em triângulo
+    mbt_cinco: float = 1.0              # D-3861: e no de cinco, em pentágono ou em quadrado com uma no centro
     mbt_excentrico: float = 1.0         # D-3122: o MBT também com o pilar fora do centro das estacas, como o TQS
     quadrado_tolerancia: float = 0.09   # m, D-2365: bloco «quadrado» (x e y igualados pela maior, com o MBT do TQS)
 
@@ -124,19 +125,22 @@ class ParametrosBlocos:
             return nec
         d = bloco.altura - self.d_linha(bloco)
         fx = mb.faixas(bloco, combinacoes, self.gama_n, self.coef_altura_util, d, self.largura_no, self.mbt_excentrico >= 0.5,
-                       self.mbt_varios >= 0.5)
+                       self.mbt_varios >= 0.5, self.mbt_cinco >= 0.5)
         if fx is None:
-            a_s = mb.tirante_triangular(bloco, combinacoes, self.gama_n, self.coef_altura_util, d, self.largura_no) \
-                if self.mbt_triangular >= 0.5 else None
-            return nec if a_s is None else mb.nos_tres_lados(bloco, nec, a_s)
-        if len(bloco.pilares) > 1:                                       # D-3786: a treliça com cada pilar no lugar fica como piso
+            casos = tuple(n for n, liga in ((3, self.mbt_triangular), (5, self.mbt_cinco)) if liga >= 0.5)
+            a_s = mb.tirante_poligonal(bloco, combinacoes, self.gama_n, self.coef_altura_util, d, self.largura_no, casos)
+            return nec if a_s is None else mb.nos_lados(bloco, nec, a_s)
+        centro = mb.quadrado_com_centro(bloco.estacas)
+        if len(bloco.pilares) > 1 or centro:                             # D-3786 e D-3861: a treliça, com as posições reais, fica como piso
             fx = mb.com_piso(fx, nec.faixas)
         # D-2446: a malha uniforme que substitui as faixas que não cabem (D-2077) não fica abaixo do MBT
-        soma = {d: sum(f.as_cm2 for f in fx if f.direcao == d) for d in ("x", "y")}
+        # D-3861: fora da grade a malha é a armação do bloco e leva o multiplicador da D-705, como no TQS
+        fator = self.mult_malha if centro else 1.0
+        soma = {d: fator * sum(f.as_cm2 for f in fx if f.direcao == d) for d in ("x", "y")}
         nec = replace(nec, faixas=fx, as_uniforme_x=max(nec.as_uniforme_x, soma["x"]),
                       as_uniforme_y=max(nec.as_uniforme_y, soma["y"]), avisos=tuple(nec.avisos) + (
             "tirantes principais pelo MBT do TQS: a mesma reação em todas as estacas (n·Rmáx com o peso próprio), "
-            "Rs = Rd·c/z com o nó a ap/4 (ap/3 com três colunas) do eixo do pilar (D-2365, D-2447)",))
+            "Rs = Rd·c/z com o nó a ap/4 (ap/3 na grade 3 × 2) do eixo do pilar (D-2365, D-2447, D-3860)",))
         return mb.igualar_quadrado(bloco, nec, self.quadrado_tolerancia)
 
     def ancoragem(self) -> dict:
@@ -163,7 +167,7 @@ _CAMPOS = {"espacamento_min_d": "blocos_espacamento_min_d", "folga_borda": "bloc
            "no_pilar": "blocos_no_pilar", "gama_n_no_estaca": "blocos_gama_n_no_estaca",
            "tirante_principal": "blocos_tirante_principal", "coef_altura_util": "blocos_coef_altura_util",
            "mbt_excentrico": "blocos_mbt_pilar_excentrico", "mbt_varios": "blocos_mbt_varios_pilares",
-           "mbt_triangular": "blocos_mbt_triangular",
+           "mbt_triangular": "blocos_mbt_triangular", "mbt_cinco": "blocos_mbt_cinco_estacas",
            "largura_no": "blocos_largura_no_superior",
            "quadrado_tolerancia": "blocos_quadrado_tolerancia",
            "tirante_7_24": "blocos_tirante_7_24", "ceb_mult": "blocos_ceb_mult",

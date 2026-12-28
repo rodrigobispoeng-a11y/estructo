@@ -48,7 +48,7 @@ from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_DA_LAJE, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
-from estructo.fundacoes.radier_estacas import inercias, tem_estaca
+from estructo.fundacoes.radier_estacas import tem_estaca
 from estructo.normas import materiais_6118 as m6118
 
 MOTIVO = "transferencia_grelha"
@@ -504,7 +504,8 @@ def _giros_da_laje(projeto, edificio, portico: ct.AnalysisSnapshot, grelhas: lis
         # igual) que reduzir a grelha com o mestre de cada pilar (o elo rígido não se reduz e a redução não muda nós
         # nem tipos), sem refazer a redução e o hash da grelha inteira por pilar
         if chave not in reduzidas:
-            reduzidas[chave] = ml.reduzida(g, *ml.reducoes(projeto, edificio), inercias(projeto, edificio, *chave))     # IP.2g (D-1375): rigidez da mola
+            reduzidas[chave] = ml.reduzida(g, *ml.reducoes(projeto, edificio),                   # IP.2g (D-1375): rigidez da mola
+                                           ml.redutores_proprios(projeto, edificio, *chave))
         # IP.2h (D-1376): o mesmo nó mestre da mola, com a mesa rígida na seção do pilar
         gm, no_g = ml.com_mestre(reduzidas[chave], (no_pt.x, no_pt.y), ml.raio_do_pilar(pilar))
         if no_g is None:

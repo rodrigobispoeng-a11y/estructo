@@ -73,17 +73,23 @@ def tracao(ft: float, d: float, c: ClasseParafuso) -> Conferencia:
         Passo("db", d, "mm"), Passo("Abe", abe, "mm²"), Passo("fub", c.fub, "MPa"), Passo("γa2", GAMA_A2)))
 
 
-def corte(fv: float, d: float, c: ClasseParafuso, planos: int = 1, rosca_no_plano: bool = True) -> Conferencia:
-    """6.3.3.2: Fv,Rd = α·Ab·fub/γa2 por plano de corte; α = 0,4 com a rosca no plano e 0,5 fora dele. `fv` é a força de um plano quando
-    `planos` é 1."""
-    alfa, ab = 0.4 if rosca_no_plano else 0.5, area_bruta(d)
-    return Conferencia("Cisalhamento no parafuso", "6.3.3.2", fv, planos * alfa * ab * c.fub / GAMA_A2 / 1e3, passos=(
-        Passo("db", d, "mm"), Passo("Ab", ab, "mm²"), Passo("α", alfa), Passo("fub", c.fub, "MPa"), Passo("γa2", GAMA_A2)))
+def fator_da_pega(pega: float, d: float) -> float:
+    """6.3.7: o corte resistente perde 1 % a cada 1,5 mm de pega além de 5·db, salvo no parafuso protendido. Em proporção, sem esperar o 1,5 mm inteiro."""
+    return max(0.0, 1.0 - 0.01 * max(0.0, pega - 5 * d) / 1.5)
 
 
-def combinados(ft: float, fv: float, d: float, c: ClasseParafuso, rosca_no_plano: bool = True) -> Conferencia:
+def corte(fv: float, d: float, c: ClasseParafuso, planos: int = 1, rosca_no_plano: bool = True, pega: float = 0.0) -> Conferencia:
+    """6.3.3.2: Fv,Rd = α·Ab·fub/γa2 por plano de corte; α = 0,4 com a rosca no plano e no parafuso comum, e 0,5 fora dela (D-4142). `fv` é a força de um
+    plano quando `planos` é 1. `pega`: mm, a do parafuso sem protensão."""
+    alfa, ab, k = 0.4 if rosca_no_plano or c.fub < 700 else 0.5, area_bruta(d), fator_da_pega(pega, d)
+    return Conferencia("Cisalhamento no parafuso", "6.3.3.2", fv, k * planos * alfa * ab * c.fub / GAMA_A2 / 1e3, passos=(
+        Passo("db", d, "mm"), Passo("Ab", ab, "mm²"), Passo("α", alfa), Passo("fub", c.fub, "MPa"), Passo("γa2", GAMA_A2),
+        *((Passo("pega", pega, "mm"), Passo("redução pela pega", k, "", "6.3.7")) if k < 1 else ())))
+
+
+def combinados(ft: float, fv: float, d: float, c: ClasseParafuso, rosca_no_plano: bool = True, pega: float = 0.0) -> Conferencia:
     """6.3.3.4: (Ft/Ft,Rd)² + (Fv/Fv,Rd)² ≤ 1."""
-    t, v = tracao(ft, d, c), corte(fv, d, c, 1, rosca_no_plano)
+    t, v = tracao(ft, d, c), corte(fv, d, c, 1, rosca_no_plano, pega)
     return Conferencia("Tração e cisalhamento combinados", "6.3.3.4", t.aproveitamento ** 2 + v.aproveitamento ** 2, 1.0, "", passos=(
         Passo("Ft,Sd", ft, "kN"), Passo("Ft,Rd", t.rd, "kN"), Passo("Fv,Sd", fv, "kN"), Passo("Fv,Rd", v.rd, "kN")))
 
@@ -157,9 +163,10 @@ def rasgamento_em_bloco(f: float, agv: float, anv: float, ant: float, fy: float,
 
 
 # ------------------------------------------------------------------------------------------------ solda de filete
-def filete(f: float, comprimento: float, garganta: float, teta: float, fw: float) -> Conferencia:
-    """6.2.5: Fw,Rd = 0,6·fw·Aw·(1 + 0,5·sen^1,5 θ)/γw2; θ, em graus, é o ângulo da força com o eixo da solda."""
-    aw, k = comprimento * garganta, 1 + 0.5 * abs(math.sin(math.radians(teta))) ** 1.5
+def filete(f: float, comprimento: float, garganta: float, teta: float, fw: float, na_parede_do_tubo: bool = False) -> Conferencia:
+    """6.2.5: Fw,Rd = 0,6·fw·Aw·(1 + 0,5·sen^1,5 θ)/γw2; θ, em graus, é o ângulo da força com o eixo da solda. Na parede de um tubo carregada de frente, a
+    NBR 16239 (6.1.5.5) não aceita o ganho com o ângulo."""
+    aw, k = comprimento * garganta, 1.0 if na_parede_do_tubo else 1 + 0.5 * abs(math.sin(math.radians(teta))) ** 1.5
     return Conferencia("Solda de filete", "6.2.5", f, 0.6 * fw * aw * k / GAMA_W2 / 1e3, passos=(
         Passo("lw", comprimento, "mm"), Passo("a", garganta, "mm"), Passo("Aw", aw, "mm²"), Passo("θ", teta, "°"), Passo("fw", fw, "MPa"),
         Passo("γw2", GAMA_W2)))
@@ -170,6 +177,11 @@ def perna_minima(t_menor: float) -> float:
     return 3.0 if t_menor <= 6.35 else 5.0 if t_menor <= 12.5 else 6.0 if t_menor <= 19.0 else 8.0
 
 
+def borda_do_tubo(perna: float) -> float:
+    """mm, quanto a chapa passa de cada lado do tubo, para o filete caber (D-3520)."""
+    return max(15.0, 5.0 * math.ceil((perna + 5.0) / 5 - 1e-9))
+
+
 def perna_maxima_na_borda(t: float) -> float:
     """6.2.6.2.2: solda ao longo da borda de uma chapa sobreposta; mm."""
     return t if t < 6.35 else t - 1.5
@@ -177,3 +189,7 @@ def perna_maxima_na_borda(t: float) -> float:
 
 def conferir_perna(perna: float, t_menor: float) -> Conferencia:
     return Conferencia("Perna mínima do filete", "6.2.6.2.1", perna, perna_minima(t_menor), "mm", False, (Passo("t", t_menor, "mm"),))
+
+
+def perna_maxima(perna: float, t_borda: float) -> Conferencia:
+    return Conferencia("Perna máxima do filete", "6.2.6.2.2", perna, perna_maxima_na_borda(t_borda), "mm", passos=(Passo("t", t_borda, "mm"),))

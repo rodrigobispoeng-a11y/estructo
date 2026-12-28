@@ -284,7 +284,8 @@ class Contexto:
             return None
         if self._ligacoes is None:
             from estructo.aplicacoes import ligacoes_do_pilar
-            self._ligacoes = ligacoes_do_pilar.do_modelo(self.projeto, self.edificio, dict(getattr(self.resultado, "vigas", None) or {}), processar=False)
+            self._ligacoes = ligacoes_do_pilar.do_modelo(self.projeto, self.edificio, dict(getattr(self.resultado, "vigas", None) or {}), processar=False,
+                                                        diafragmas=getattr(self.resultado, "diafragmas", None))
         return self._ligacoes
 
     def memoria_do_lance(self, pilar_id: str, numero: int):

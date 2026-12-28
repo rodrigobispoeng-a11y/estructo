@@ -250,19 +250,19 @@ def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, alt
         a, b, d = b, a, -d
     g = np.array([-d[1], d[0]])
     w = _largura(texto, altura) * f.mm
-    melhor = None
+    melhor, opcoes, quadros = None, [], []
+    r = 0.42 * altura * f.mm
     for i, t in enumerate((0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82)):
         for lado in (-1.0, 1.0):
             for k, fora in enumerate((1.5, 2.3)):
                 c = a + d * n * t + g * lado * (meia + (altura / 2 + fora - 0.5) * f.mm)
-                v = 0.0
-                for s in np.linspace(-0.5, 0.5, 5):
-                    m = c + d * w * s
-                    r = 0.42 * altura * f.mm
-                    v += oc.peso((m[0] - r, m[1] - r, m[0] + r, m[1] + r))
-                v += 0.12 * i + 0.3 * k + 0.05 * (lado != (preferir or -1.0)) + 0.6 * (w > n)
-                if melhor is None or v < melhor[0]:
-                    melhor = (v, c)
+                opcoes.append((c, 0.12 * i + 0.3 * k + 0.05 * (lado != (preferir or -1.0)) + 0.6 * (w > n)))
+                quadros += [(m[0] - r, m[1] - r, m[0] + r, m[1] + r) for m in (c + d * w * s for s in np.linspace(-0.5, 0.5, 5))]
+    pesos = oc.pesos(quadros)
+    for j, (c, extra) in enumerate(opcoes):
+        v = sum(pesos[5 * j:5 * j + 5], 0.0) + extra
+        if melhor is None or v < melhor[0]:
+            melhor = (v, c)
     _v, c = melhor
     f.texto(N_MARCA, texto, tuple(c), altura_mm=altura, angulo=math.atan2(d[1], d[0]))
     for s in np.linspace(-0.5, 0.5, 5):
@@ -358,6 +358,8 @@ def cobertura(o, cena: mc.Cena, ordem: int):
         # a largura em planta, para a marca ficar ao lado dela
         q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
         marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
+    daqui = {id(p) for p in barras}
+    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
     bx0, by0, *_ = f.caixa()
     mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
     return _documento(f, nome, MONTAGEM, ordem)

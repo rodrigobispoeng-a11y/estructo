@@ -1,5 +1,8 @@
 """Configuração comum dos testes."""
+import ctypes
+import gc
 import os
+import sys
 import zlib
 
 
@@ -15,6 +18,7 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+os.environ["ESTRUCTO_BIBLIOTECA_LIGACOES"] = ""       # a biblioteca de ligações do escritório (AS.3)
 os.environ["ESTRUCTO_CATALOGOS_TQS"] = ""             # a cópia dos catálogos do TQS (CT.1), também particular
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
@@ -293,6 +297,33 @@ TESTES_SERIAIS = {
     # Sozinho passa; roda num processo próprio, como as miniaturas.
     "tests/test_blocos_topologia.py::test_aba_topologia_na_janela_do_solido",
 }
+
+
+# 27/12/2026: no Linux, a memória que o teste soltou fica com o processo (o malloc só devolve ao sistema o topo do heap), e
+# os testes de elementos finitos deixavam centenas de MB livres em cada processo do xdist, até faltar memória no runner
+# hospedado («shutdown signal», sem teste vermelho). Quando o processo cresce DEVOLVER_A_CADA, a parte livre volta.
+DEVOLVER_A_CADA = 150 * 2**20
+_depois_de_devolver = None
+
+
+def _memoria_do_processo() -> int:
+    with open("/proc/self/statm", encoding="ascii") as f:
+        return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+def pytest_runtest_logfinish(nodeid, location):
+    global _depois_de_devolver
+    if not sys.platform.startswith("linux"):
+        return
+    agora = _memoria_do_processo()
+    if _depois_de_devolver is None:
+        _depois_de_devolver = agora
+    elif agora - _depois_de_devolver > DEVOLVER_A_CADA:
+        gc.collect()                                                 # janelas em ciclo à espera da coleta completa
+        trim = getattr(ctypes.CDLL(None), "malloc_trim", None)      # só o glibc tem
+        if trim is not None:
+            trim(0)
+        _depois_de_devolver = _memoria_do_processo()
 
 
 def _na_lista(nodeid: str, lista) -> bool:
@@ -1160,3 +1191,14 @@ def negativo_do_lado_antes_d2643(monkeypatch):
     regra do TQS, por faixa, tem o próprio teste (test_laje_nervurada_negativo_faixas_d2643)."""
     _padrao_antigo("lajes_nervurada_negativo_faixas_tqs", False, monkeypatch)
     yield
+
+
+@pytest.fixture(scope="session")
+def capitel_pelo_medio():
+    """VI.11l4 (D-4330, 26/12/2026): os oráculos do negativo do capitel escritos com o momento médio na largura dele (D-503 item 2) rodam
+    com `lajes_nervurada_capitel_faixas_tqs` em «não» no projeto do teste, sem mudar o oráculo. As faixas do TQS têm o próprio teste
+    (test_laje_nervurada_capitel_faixas_d4330)."""
+    def ligar(proj, ed):
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("lajes_nervurada_capitel_faixas_tqs", False, "edifício", ed.id))
+    return ligar

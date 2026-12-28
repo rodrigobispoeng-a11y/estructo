@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLab
 
 from estructo.aplicacoes import cores_aco as ca
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes import face_no_3d as fc
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -36,8 +37,10 @@ SO_3D = (NO, MOVER)
 INSTRUCAO = {qd.SELECIONAR: "Clique num nó ou numa barra, ou arraste uma janela. Ctrl soma, Delete apaga. O botão direito gira.",
              qd.BARRA: "Marque os nós em sequência. O traço prende em X, Y e Z; Shift só anda neles. Esc ou o botão direito larga.",
              NO: "Marque o lugar do nó, ou digite x;y;z.",
+             qd.PARAFUSOS: "Aponte a face da chapa ou do perfil.",
              MOVER: "Clique no nó e depois no lugar novo. As barras ligadas vão junto."}
 DICA_COORDENADA = "Em metros: x;y;z, ou x;y no nível escolhido; @dx;dy;dz a partir do último ponto; ou só o comprimento, na direção do cursor."
+NA_FACE = "x;y ou @dx;dy na face", "Em metros: x;y a partir do canto da face apontada, onde estão os eixos, ou @dx;dy a partir do último ponto."      # AS.7e
 ROTULOS = {"fx": "Fx", "fy": "Fy", "fz": "Fz ↓", "mx": "Mx", "my": "My", "mz": "Mz"}
 
 
@@ -420,13 +423,11 @@ class Modo3D:
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
         self._mostrar_ou_nao_propriedades()
-        self.coordenada.setPlaceholderText("x;y;z ou @dx;dy;dz ou L" if em_3d else self._dica_plana[0])
-        self.coordenada.setToolTip(DICA_COORDENADA if em_3d else self._dica_plana[1])
         ferramenta = next((n for n, a in self.acoes.items() if a.isChecked()), qd.BARRA)
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, qd.PARAFUSOS, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in (*SO_3D, *DE_CARGA):
             ferramenta = qd.SELECIONAR
@@ -434,6 +435,11 @@ class Modo3D:
         if self.modelo is not None and not self.modelo.por_pontos and (em_3d or self.modelo.tipo != lgm.ENRIJECEDORES):
             ferramenta = self.modelo.id
         self.usar(ferramenta)
+
+    def _dica_da_coordenada(self, ferramenta: str) -> None:
+        texto, dica = self._dica_plana if not self.em_3d else NA_FACE if ferramenta == qd.PARAFUSOS else ("x;y;z ou @dx;dy;dz ou L", DICA_COORDENADA)
+        self.coordenada.setPlaceholderText(texto)
+        self.coordenada.setToolTip(dica)
 
     def _mostrar_3d(self, enquadrar: bool) -> None:
         if self._lida is None:
@@ -445,6 +451,9 @@ class Modo3D:
         self.nivel.trocar_opcoes(niveis, next((c for _n, c in niveis if abs(c - atual) < 1e-6), None))
         self.quadro_3d.cota, self.quadro_3d.divisoes = atual, self.divisoes.value()
         self.quadro_3d.definir_conteudo(e, enquadrar)
+        self.quadro_3d.faces = fc.Faces(self.edificio, {x.peca.id for x in (*e.pecas, *e.detalhes)})          # AS.7e: só se lê com a ferramenta em uso
+        if self.quadro_3d.face is not None and not self.quadro_3d.faces.ainda_tem(self.quadro_3d.face):
+            self.quadro_3d.face, self.quadro_3d.marcados = None, []
         self._pintar()                                          # com os sólidos que acabaram de ser montados
         self.arvore.setCurrentItem(self.item_3d)
         existem = [n.ponto for n in e.nos]
@@ -519,6 +528,9 @@ class Modo3D:
                 self.quadro_3d.update()
         elif self.ajuste:
             self._pontos_do_ajuste(pontos)
+        elif ferramenta == qd.PARAFUSOS:
+            vista = self.quadro_3d.face.vista
+            self.lancar_peca(ferramenta, [vista.no_plano(p)[:2] for p in pontos], vista)
         elif ferramenta == NO:
             self._fazer(lambda: nm.criar_no(self.edificio, pontos[0]), "Nó criado.")
         elif ferramenta == MOVER:
@@ -582,7 +594,17 @@ class Modo3D:
     def _ponto_digitado_3d(self) -> None:
         if self.quadro_3d.ferramenta == qd.SELECIONAR and self.quadro_3d.alca is None:
             self.usar(qd.BARRA)
+        face = self.quadro_3d.face if self.quadro_3d.ferramenta == qd.PARAFUSOS else None
+        if self.quadro_3d.ferramenta == qd.PARAFUSOS and face is None:
+            self.avisar("Aponte antes a face da chapa ou do perfil: a coordenada se conta do canto dela.")
+            return
         try:
+            if face is not None:                             # AS.7e
+                ultimo = self.quadro_3d.ultimo_ponto
+                p = av.ponto_digitado(self.coordenada.text(), face.vista, face.vista.no_plano(ultimo)[:2] if ultimo else None, self.quadro_3d.cursor_na_face)
+                self.coordenada.clear()
+                self.quadro_3d.marcar(face.vista.no_espaco(*p))
+                return
             p = e3.ponto_digitado(self.coordenada.text(), self.quadro_3d.ultimo_ponto, self.quadro_3d.cursor_no_espaco, self.quadro_3d.cota)
         except ValueError as erro:
             self.avisar(str(erro).capitalize() + ".")

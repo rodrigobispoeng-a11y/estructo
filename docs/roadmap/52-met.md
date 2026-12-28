@@ -58,6 +58,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9t Torção que a chapa do suporte leva à viga, ao banzo ou ao pilar, e flexão da terça que segura a chapa no banzo em U de pé (D-3777)
 - [x] MET.9v Nervura central com chanfro na chapa do suporte da terça e da longarina, com os parafusos dos dois lados dela: cálculo, critério, 3D, prancha e importação (D-4070)
 - [x] MET.9w Unir duas ou mais terças com transpasse: no apoio entra o transpasse do encontro, no meio do vão o perfil volta a ser corrido (D-4071)
+- [x] MET.9x Suporte da terça e da longarina de tubo quadrado ou retangular, entre duas chapas, com parafusos passantes: cálculo, 3D, prancha e importação (D-4072)
+- [ ] MET.9y Suporte da terça em perfil I, pela mesa de baixo dela, com a ligação «viga sobre o apoio» da MET.14k
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -150,6 +152,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20r Flexão da placa de base pela chapa de nó do contraventamento, com a força até os chumbadores (D-3558); chapa de nó que contorna o chumbador do meio e desce até a placa, com seis chumbadores ou mais (D-3559)
 - [x] MET.20s Sapata de divisa afastada da face do pilar metálico, para a placa de base e os chumbadores caberem dentro da divisa (D-3557)
 - [x] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4) (D-3755)
+- [x] MET.20u Distância do chumbador à mesa do pilar medida até o ponto mais próximo dela, também ao lado da ponta (D-3756)
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)
@@ -168,9 +171,27 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9a Fechamentos: telha de aço e termoacústica na cobertura, telha, painel Wall, placa cimentícia, Glasroc X e painel isotérmico na parede,
       steel deck e painéis numa área, com chapas cortadas, peso, avisos, 3D, IFC e lista (pedido do Eng. Rodrigo, 26/12/2026; D-3580 a D-3583).
       Pronto com ok visual
-- [ ] AS.9b Prancha de telhamento e paginação das paredes, e a lista de chapas na emissão
+- [x] AS.9b Prancha de telhamento e paginação das paredes, chapas recortadas, cortes e a lista de chapas na emissão (D-3586, D-3587). Pronto com ok visual
 - [x] AS.9c Arremates: cumeeira, rufos, cantos e contorno das aberturas no 3D, no IFC e na lista, com peso (D-3584). Pronto com ok visual
+- [x] AS.9m Calha do beiral, suportes, pingadeira e condutores no modelo e na prancha de telhamento (D-3589). Pronto com ok visual
+- [x] AS.9n Uma terça de cada lado da cumeeira, com o contraventamento preso nelas (D-3588). Pronto com ok visual
+- [x] AS.9o Calha entre duas águas, com as terças afastadas para ela e uma escora embaixo (D-3902). Pronto com ok visual
+- [x] AS.9p Peso da calha cheia e torção na conta da terça do beiral (D-3900)
+- [x] AS.9q Suporte da calha escorado também na longarina do alto da parede (D-3901). Pronto com ok visual
+- [ ] AS.9r Telha como trava ao giro da terça do beiral
 - [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
+- [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do
+  fabricante na tela ou por CSV (D-3675 a D-3678). Pronto com ok visual
+- [x] AS.9g Viga mista com pinos (NBR 8800:2024, Anexo L): concretagem sem escora, interação parcial, flecha, pinos no 3D, no IFC, na lista e na
+  prancha (D-3679 a D-3682). Pronto com ok visual
+- [x] AS.9h Viga mista ao longo das nervuras do steel deck: pinos na onda baixa, carga das vigas que chegam na concretagem, planta dos pinos e cortes C e D
+  (D-3800 a D-3803). Pronto com ok visual
+- [ ] AS.9l Viga mista: contraflecha, viga escorada, viga contínua, vibração (Anexo I)
+- [ ] AS.9i Carga concentrada e punção na laje de steel deck
+- [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
+  Pronto com ok visual
+- [x] AS.9k Armadura negativa do balanço da laje de steel deck e barras sobre a viga paralela às nervuras, na verificação e na prancha (D-3684).
+  Pronto com ok visual
 - [x] AS.9e Longarina por fora do pilar, com montante, correntes, aberturas e telha no lugar (D-3585; usa a MET.32). Pronto com ok visual
 
 **G. Pranchas**
@@ -203,6 +224,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29b Vigas dos dois lados do pilar na mesma conta nas ligações do projeto, com um detalhe só e os esforços da mesma combinação (D-3262)
 - [x] MET.29d Viga na alma do pilar e viga em viga nas ligações do projeto e no 3D; vigas opostas de perfis ou níveis diferentes na mesma conta (D-3266)
 - [x] MET.29g Raio do canto do recorte da viga no 3D, na prancha (com a chamada das medidas do recorte) e no CNC, como arco (D-3263)
+- [x] MET.29g2 Raio do canto do recorte na comparação das peças em «Numerar peças»; a ficha gravada sem o raio vale como canto vivo
+- [x] MET.29g3 Recortes, com o raio, na comparação da viga com peça soldada no modelo
 - [x] MET.29h Nó de treliça nas ligações do projeto e no 3D: grupos dos nós iguais, normais do pórtico em cada barra e a chapa de nó com o mesmo detalhe calculado (D-3267)
 - [x] MET.29j Dupla cantoneira no nó de treliça: diagonais, montantes e banzo, nas ligações do projeto, na macro «Chapa de nó» e no 3D (D-3268)
 - [x] MET.29k Dois U laminados pelas costas: perfil do catálogo, verificação pela NBR 8800 e nó de treliça na conta, na macro «Chapa de nó» e no 3D (D-3269)
@@ -231,10 +254,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28k Chapas dos dois lados da alma na ponta recortada, para a viga em viga resistir à torção (D-4048)
 - [x] MET.28m [validação] Viga em U ou em tubo com chapa de topo ou soldada direto no apoio, na calculadora, no detalhe em DXF, nas ligações do projeto e no 3D (D-4370). Ok visual em 27/12/2026
 - [x] MET.28n [validação] Chapas da alma recortada com a viga inclinada, na calculadora, no detalhe em DXF e no 3D; o recorte da viga inclinada passa a livrar a mesa do apoio (D-4371). Ok visual em 27/12/2026
+- [x] MET.28o [validação] Viga inclinada nas «Ligações do projeto», com os esforços do pórtico nos eixos dela e a ida ao 3D (D-4373); o recorte da viga inclinada de altura variável livra a mesa do apoio e aparece no 3D (D-4372). Ok visual em 27/12/2026
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
-- [ ] MET.28g2 Comparar com o CYPE Connect a chapa de topo e a cantoneira soldada em viga com viga (D-3422 e D-3670)
+- [x] MET.28g2 Comparar com o CYPE Connect a chapa de topo e a cantoneira soldada em viga com viga (D-3422 e D-3670)
 - [x] MET.28h Raio do canto do recorte também nas cantoneiras e na chapa de topo em viga com viga, no 3D, na prancha e no CNC (D-3263)
 - [x] MET.28i Raio do canto do recorte no envio ao Tekla, sem mudar o que se lê de volta (D-3263)
 - [x] MET.28l Raio do recorte no Tekla também no perfil U e com o arco junto da mesa, a 1,25 mm dela pelo menos (D-3263)
@@ -313,7 +337,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.7c Furo oblongo no perfil e na chapa de ligação (D-3535)
 - [x] AS.7d [validação] Furos, parafusos e chumbadores na mesma ferramenta: a partir de um ponto (centro ou canto), em um retângulo e polar, em perfis e
   chapas; um tipo vira o outro nas propriedades; cotas dos furos na ficha do perfil sem ligação (D-3536)
-- [ ] AS.7e Mudar a distribuição de um grupo já lançado (linhas, passos, círculo) nas propriedades e com a ferramenta no 3D (D-3536)
+- [x] AS.7e [validação] Mudar a distribuição de um grupo já lançado (linhas, passos, círculo) nas propriedades, e a ferramenta «Furos e parafusos» no 3D,
+  na face apontada (D-3537)
 
 **H. Segunda entrega**
 
@@ -409,7 +434,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
-- [ ] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)
+- [x] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)
 - [ ] MET.39c Cabo de aço no catálogo dos tirantes flexíveis
 - [x] MET.37 Folhas metálicas pelo projeto de exemplo e pelo manual do SENAI, um elemento de cada vez (pedido do Eng. Rodrigo, 26/12/2026): viga, pilar,
   conjunto, tesoura com banzos em U, chapa, chumbador, contraventamento, base e plantas aprovados; faltam o ok das elevações e da perspectiva (D-3830)

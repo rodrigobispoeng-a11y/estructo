@@ -224,6 +224,14 @@ def test_o_corte_livre_encurta_o_trecho_soldado_da_parede():
     assert inteiro == pytest.approx(1000 * np.ptp(g.peca(nome).poligonos[0][:, 2])) and q._parede(g, nome).comprimento == pytest.approx(0.7 * inteiro)
 
 
+def test_a_orelha_sem_cordao_nenhum_e_recusada():
+    g = lt.montar(_pilar(como=et.OBRA, etapa=et.MONTAGEM))
+    nome = "Orelha em cima, direita"
+    g.soldas = [s for s in g.soldas if s.de != nome]
+    with pytest.raises(lm.LigacaoInvalida, match="tirou toda a solda"):
+        g.da_norma[0].soldado(g, nome)
+
+
 @pytest.mark.parametrize("campo,valor,texto", [("recuo", 2.0, "pelo menos 20 mm"), ("recuo", -5.0, "pelo menos 20 mm"), ("faces", 3, "nas quatro"), ("largura_chapa", 25.0, "para caber o parafuso")])
 def test_o_que_as_orelhas_recusam(campo, valor, texto):
     p = _pilar(como=et.OBRA, etapa=et.MONTAGEM)

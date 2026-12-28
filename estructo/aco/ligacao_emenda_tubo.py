@@ -88,6 +88,8 @@ class OrelhasNoTubo:
         """(comprimento de cada lado em mm, meio) dos cordões da orelha, que um corte livre encurta."""
         cordoes = [(float(np.linalg.norm(s.b - s.a)), (s.a + s.b) / 2) for s in g.soldas if s.de == orelha]
         total = sum(c for c, _ in cordoes)
+        if total < 1e-6:
+            raise LigacaoInvalida(f"o corte tirou toda a solda de «{orelha}» no tubo")
         return 500 * total, sum(c * m for c, m in cordoes) / total
 
     def _parede(self, g: Ligacao, orelha: str, uso: float = 0.0) -> pt.Parede:

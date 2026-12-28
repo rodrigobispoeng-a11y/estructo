@@ -259,3 +259,9 @@ def test_prancha_com_a_escora(tipo):
     assert any("ESCORA DO SUPORTE" in t for t in detalhes)
     planta = _textos(next(d for n, d in docs.items() if n.startswith("Planta de telhamento") and n.endswith(telha.nome)))
     assert any(t.startswith("Escora do suporte ") for t in planta) and any("oblongo" in t for t in planta)
+
+
+def test_a_escada_marinheiro_continua_na_parede():
+    """A opção da calha tem nome próprio: com o da escada, a fixação dela passava a «Na terça e na parede»."""
+    [fixacao] = [q for q in cj.PARAMETROS[cj.MARINHEIRO] if q.chave == "fixacao"]
+    assert fixacao.opcoes == ("Na parede", "No perfil") and fixacao.padrao == "Na parede"

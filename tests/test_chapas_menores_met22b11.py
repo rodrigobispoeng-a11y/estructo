@@ -124,7 +124,8 @@ class _Falso:
     def _nomes_da(self, _n):
         return ["C1", "C2"]
 
-    _da_escada, alinhados = {}, ve.Verificador.alinhados
+    _da_escada, _moveis = {}, {}
+    alinhados, _nas_posicoes = ve.Verificador.alinhados, ve.Verificador._nas_posicoes  # noqa: SLF001
 
 
 def test_o_pilar_leva_o_momento_inteiro_no_no_e_a_metade_na_outra_ponta(monkeypatch):

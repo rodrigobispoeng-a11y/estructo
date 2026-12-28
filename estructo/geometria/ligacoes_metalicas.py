@@ -121,11 +121,12 @@ class Feito:
         if texto not in self.avisos:
             self.avisos.append(texto)
 
-    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "", biseis=(), calandrada: float = 0.0) -> None:
-        """`contorno` e `furos` em mm no plano do meio da espessura. Com `perfil`, um pedaço dele: a seção e o comprimento."""
+    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "", biseis=(), calandrada: float = 0.0, aba: float = 0.0) -> None:
+        """`contorno` e `furos` em mm no plano do meio da espessura ou, com `aba`, no da face de fora da dobrada. Com `perfil`, um pedaço dele: a seção e o comprimento."""
         c = ps.ChapaMetalica(chave, origem=_t(origem), u=_t(u), v=_t(v), contorno=[(round(x / 1000, 7), round(y / 1000, 7)) for x, y in contorno],
                              espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos], perfil=perfil, biseis=list(biseis),
-                             calandrada=float(calandrada))
+                             calandrada=float(calandrada),
+                             posicao=ps.FRENTE if aba else ps.CENTRADA, aba=round(aba / 1000, 7))
         for _campo, erro in ps._erros_da_chapa(c):  # noqa: SLF001
             raise LigacaoInvalida(erro.rstrip("."))
         self.chapas[chave] = c
@@ -2846,6 +2847,11 @@ def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
     recortar(obra, v, f)
 
 
+def _cantoneira(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.cantoneira_nas_almas import fazer
+    fazer(obra, v, f)
+
+
 def _de_assento(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.geometria import ligacoes_assento as la
     (la.em_assento if obra.x.tipo == lm.ASSENTO else la.por_cima)(obra, v, f)
@@ -2861,7 +2867,7 @@ def _de_contravento(obra: _Obra, v: dict, f: Feito) -> None:
     (lc.cruzar if obra.x.tipo == lm.CRUZAMENTO else lc.em_volta)(obra, v, f)
 
 
-_DO_TIPO = {lm.MESAS: _nas_mesas, lm.CRUZAMENTO: _de_contravento, lm.EM_VOLTA: _de_contravento, lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
+_DO_TIPO = {lm.MESAS: _nas_mesas, lm.CRUZAMENTO: _de_contravento, lm.EM_VOLTA: _de_contravento, lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.CANTONEIRA: _cantoneira, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico,
             lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.REFORCO: _reforco,
             lm.MONTADA: _montada}
@@ -3018,15 +3024,17 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         from estructo.geometria import ligacoes_de_contravento as lc
         return [nova(p) for p in (lc.pares if tipo == lm.CRUZAMENTO else lc.quartetos)(edificio, ids)]
     # a ponta de cada viga ou barra em cada apoio escolhido
+    from estructo.geometria.cantoneira_nas_almas import encontros as nas_almas
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     pares_, de_prumo = [], set()
+    chega = nas_almas if tipo == lm.CANTONEIRA else _encontros
     with muitas(edificio, len(ids)):
         for i, perto in _vizinhas(ids):
             for j in perto:
                 if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
                     continue
                 try:
-                    achados = _encontros(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
+                    achados = chega(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
                 except LigacaoInvalida:
                     continue
                 if achados:

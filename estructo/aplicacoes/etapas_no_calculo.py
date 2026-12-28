@@ -83,6 +83,9 @@ def projeto_da_etapa(projeto, edificio, etapa) -> em.EdificioDaEtapa:
                 "desaprumo_no_portico": 1.0 if etapa.desaprumo else 0.0}
     x.projeto.criterios = [c for c in x.projeto.criterios if not (c.chave in proprios and c.escopo == "edifício" and c.alvo == x.edificio.id)] \
         + [Criterio(k, v, "edifício", x.edificio.id) for k, v in proprios.items()]
+    # a carga concentrada do piso de steel deck é variável: entra na mesma fração (AS.9i2)
+    x.edificio.conjuntos_metalicos = [replace(c, parametros={**c.parametros, "carga_concentrada": q * etapa.variavel})
+                                      if (q := c.parametros.get("carga_concentrada")) else c for c in x.edificio.conjuntos_metalicos]
     x.edificio.vento = copy.copy(edificio.vento)
     x.edificio.vento.v0 = edificio.vento.v0 * max(etapa.vento, 0.0) ** 0.5
     return x
@@ -264,7 +267,7 @@ def _radiers(x, portico, grelha, avisos: list) -> dict:
     alvos = radier.lajes_radier(x.edificio)
     if not alvos:
         return {}
-    leituras, _av = radier.ler_do_portico(x.projeto, x.edificio, portico, alvos, grelha)
+    leituras, _av = radier.ler_do_portico(x.projeto, x.edificio, portico, alvos, grelha, x.etapa.variavel)
     saida = {}
     for _pav, laje in alvos:
         lida = leituras[laje.id]

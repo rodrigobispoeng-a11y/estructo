@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from estructo.aco import ancoragem as anc
+from estructo.aco import escada_central as ec
 from estructo.aco import escadas
 from estructo.aco import pe_topo_escada as pt
 from estructo.aco.materiais import aco
@@ -150,7 +151,7 @@ def test_as_forcas_vao_ate_o_meio_dos_chumbadores(monkeypatch):
     assert abs(k["momento"]) == pytest.approx(abs(mx), rel=1e-3)
     assert k["torcao"] - no_plano == pytest.approx(abs(my), rel=1e-3)
     assert (7.0 - f[0]) * lado == pytest.approx(de_pe + abs(mz), rel=1e-3)
-    sx, sy, sz = np.cross(no - np.array([4.5, -0.10, na_solda[2]]), F)
+    sx, sy, sz = np.cross(no - na_solda, F)
     assert soldas[-2][2] == pytest.approx(abs(sx) + de_pe + abs(sz), rel=1e-3) and soldas[-2][3] == pytest.approx(no_plano + abs(sy), rel=1e-3)
 
 
@@ -171,16 +172,22 @@ def test_a_viga_abaixo_do_tubo_nao_recebe_a_ligacao():
     assert "CT" not in c.criadas and any("passa por cima da viga" in x for x in cj.gerar(c, e.barras_metalicas, e.pilares, edificio=e).avisos)
 
 
-def test_o_lado_apertado_da_chapa():
-    """A aba da chapa, do tubo até a linha dos chumbadores, com a compressão C = M / (2 × lado): M = C × aba; W = altura × t² / 6; Mrd = W × 250 / 1,1."""
+def test_o_lado_apertado_da_chapa(monkeypatch):
+    """Só a força da escada, sem a torção: 9 kN contra a face e 12 ao longo da viga, no eixo dela, a 0,10 m da face. Com T na coluna que puxa e C na linha da outra, a 2a:
+    C − T = 9 e (C + T)·a = 12 × 0,10. A aba, do tubo até a linha, dobra com C; a chapa escoa toda na altura: Mrd = altura × t² / 4 × 250 / 1,1 (NBR 8800, 5.4.2)."""
     p, e, c = _na_viga()
     chapa, grupo, _alturas = _do_topo(e, c)
+    puxados, dele = [], pt.topo_no_concreto
+    monkeypatch.setattr(pt, "topo_no_concreto", lambda *a, **k: (puxados.append(a[0][0]), dele(*a, **k))[1])
+    monkeypatch.setattr(escadas, "_extremas", lambda *a, **k: [("uma", np.array([9.0, 12.0, 0.0]))])
+    monkeypatch.setattr(ec, "torcao_no_tubo", lambda *a, **k: {n: (0.0, 0.0) for n in (ec.UM_LADO, ec.CONCENTRADO)})
     x = next(x for x in next(x for x in _feito(p, e).perfis if x.nome == "EV1-topo").verificacoes if "apertada" in x.nome)
-    q = {y.simbolo: y.valor for y in x.passos}
-    lado = 1000 * max(abs(float(y[0]) - 4.5) for y in grupo.lugares)
+    lado = max(abs(float(y[0]) - 4.5) for y in grupo.lugares)
+    C, T = (12 * 0.10 / lado + 9) / 2, (12 * 0.10 / lado - 9) / 2
+    aba = lado - secao(next(y for y in e.barras_metalicas if y.id == c.barras["LC1"]).perfil).b / 2
     altura = 1000 * abs(chapa.contorno[2][1] - chapa.contorno[1][1])                               # contorno em metros
-    assert q["aba"] == pytest.approx(lado - 1000 * secao(next(y for y in e.barras_metalicas if y.id == c.barras["LC1"]).perfil).b / 2, abs=0.1) and q["altura"] == pytest.approx(altura, abs=0.1)
-    assert x.aproveitamento == pytest.approx(q["C"] * q["aba"] / 1000 / (altura * 16.0 ** 2 / 6 * 250 / 1.1 / 1e6), rel=1e-3)
+    assert -puxados[-1] == pytest.approx(2 * T)
+    assert x.aproveitamento == pytest.approx(C * aba / (altura * 16.0 ** 2 / 4 * 250 / 1.1 / 1e6), rel=1e-3)
 
 
 def test_o_chumbador_abaixo_do_tubo_fica_mais_longe_da_parede():

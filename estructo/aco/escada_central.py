@@ -407,12 +407,13 @@ def _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes: dict, sen
     encosta = tuple(1000 * (no_tubo_ - float(centro[2]) + float(s.O[2])) + i * corte[0] / 2 for i in (-1, 1))
     for nome, (fx, fy, fz), torcao, de_pe, livre in forcas:
         # em torno da vertical, a torção puxa uma coluna de chumbadores: a mesma tração em todos
-        gira = de_pe + abs(fy) * da_face
-        puxa = 2 * gira / braco
+        gira, na_solda = de_pe + abs(fy) * da_face, da_face + t / 1000
+        # a coluna que puxa fica com T = giro / braço − N / 2; a linha que aperta, com C = giro / braço + N / 2, e C − T = N
+        puxa, aperta = 2 * gira / braco, gira / braco + max(fx, 0.0) / 2
         saida += [(nome, y) for y in pt.topo_no_concreto((fx - puxa, fy, fz), furos, (ly, lx), chapa.espessura, 1000 * r.b, corte[0], 1000 * da_face, *solda, d, grupo.embutimento, bloco, fck, aco,
                                                          torcao=torcao + abs(fy * acima), momento=fx * acima - fz * da_face, tubo=encosta) if y.titulo != "Solda da chapa do topo"]
-        saida.append((nome, Conferencia("Flexão da chapa do topo apertada no concreto", "5.4.2", gira / braco * aba / 1000, _lados(chapa)[1] * chapa.espessura ** 2 / 6 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
-            Passo("C", gira / braco, "kN"), Passo("aba", aba, "mm"), Passo("altura", _lados(chapa)[1], "mm"), Passo("t", chapa.espessura, "mm")))))
-        saida.append((nome, pt.solda_do_tubo("Solda da chapa do topo", math.hypot(fx, fy, fz), abs(fx * (s.nos[-1][1] - no_tubo_) - fz * da_face) + gira,
+        saida.append((nome, Conferencia("Flexão da chapa do topo apertada no concreto", "5.4.2", aperta * aba / 1000, _lados(chapa)[1] * chapa.espessura ** 2 / 4 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
+            Passo("C", aperta, "kN"), Passo("aba", aba, "mm"), Passo("altura", _lados(chapa)[1], "mm"), Passo("t", chapa.espessura, "mm")))))
+        saida.append((nome, pt.solda_do_tubo("Solda da chapa do topo", math.hypot(fx, fy, fz), abs(fx * (s.nos[-1][1] - no_tubo_) - fz * na_solda) + de_pe + abs(fy) * na_solda,
                                                       torcao + abs(fy * (s.nos[-1][1] - no_tubo_)), corte, *solda)))
     return saida

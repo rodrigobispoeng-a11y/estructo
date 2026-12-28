@@ -92,7 +92,6 @@ class _Ponta:
         g = alcance.intersection(self.cinta)
         return max((q.length for q in getattr(g, "geoms", [g]) if q.length and abs(q.bounds[0 if self.lado > 0.0 else 2] - x) < 5e-3), default=0.0) - da.COBRIMENTO
 
-
     def barra(self, y: float, na_mesa: float, na_cinta: float) -> LineString:
         """No piso, de dentro da mesa para fora."""
         x, y0 = self.fim(y), self.painel.bounds[1] + y
@@ -154,7 +153,7 @@ def _da_peca(peca, v: float, fck: float, pontas, postas: dict) -> Esperas:
     na_mesa = da._para_cima(anc.lb(peca.armado.dados.fck, PHI) / 1000.0)  # noqa: SLF001
     livres = {y: x for y in _candidatos(peca, na_mesa) if (x := _livre(pontas, y, largura)) is not None}
     if not livres:
-        return Esperas(peca.nome, nec, motivo="não há lugar para as barras entre as nervuras e os pilares")
+        return Esperas(peca.nome, nec, motivo="não há lugar para as barras entre as nervuras, os conectores e os pilares")
     lb, porque = da._para_cima(anc.lb(fck, PHI) / 1000.0), ""  # noqa: SLF001
     minimo = anc.lb_nec(fck, PHI, 0.0) / 1000.0
     retas = sorted({r for x in livres.values() if (r := min(lb, math.floor(x * 100.0 + 1e-6) / 100.0)) >= minimo - 1e-9}, reverse=True)[:RETAS]
@@ -166,7 +165,7 @@ def _da_peca(peca, v: float, fck: float, pontas, postas: dict) -> Esperas:
             if lugares is not None:
                 return Esperas(peca.nome, nec, n, tuple(lugares), na_mesa, reta)
             porque = (f"as {n} barras ø 10 batem nas do painel em frente: alinhe os painéis dos dois lados da viga ou diminua a entrada deles nela" if choques[reta].houve
-                      else f"as {n} barras ø 10 não cabem na mesa, entre as nervuras e os pilares")
+                      else f"as {n} barras ø 10 não cabem na mesa, entre as nervuras, os conectores e os pilares")
     return Esperas(peca.nome, nec, motivo=porque or "a barra não ancora na cinta: diminua a entrada do painel na viga")
 
 
@@ -256,4 +255,4 @@ def no_piso(edificio, pav, piso, esperas: dict[str, Esperas]) -> tuple[list, lis
                     y = p.y(lugar)
                     a, b = (tuple(round(c, 4) for c in q) for q in p.barra(y, x.na_mesa, x.na_cinta).coords)
                     saida.append(da.BarraDaPonta(laje.id, a, b, PHI, x.necessaria / x.n, x.na_mesa, x.na_cinta, peca=nome, n=x.n))
-    return saida, [f"{', '.join(sorted(set(nomes)))}: a ponta do painel π fica sem as barras que passam a força da junta para a cinta, {m}" for m, nomes in porque.items()]
+    return saida, [f"{', '.join(sorted(set(nomes)))}: a ponta do painel DUPLO T fica sem as barras que passam a força da junta para a cinta, {m}" for m, nomes in porque.items()]

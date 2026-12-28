@@ -658,9 +658,9 @@ def _compressao(v, pilar, viga, faixas: list[_Faixa]):
     return nomes, np.max([n for n, *_ in valores], axis=0)
 
 
-def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_misula: bool, placa: _Placa | None = None) -> tuple:
+def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_misula: bool, placa: _Placa | None = None, so: int | None = None) -> tuple:
     """(combinações, as faixas da viga nelas, [(conferência, combinação)], avisos, a parte da largura de cada mesa que leva a força). `mesas`: o nome da de cada faixa; `chapas`:
-    (espessura, fy) de cada uma, vazio com chapa de topo parafusada, que espalha a força."""
+    (espessura, fy) de cada uma, vazio com chapa de topo parafusada, que espalha a força. `so`: só as conferências dessa faixa."""
     p, s = _perfil(pilar), lida[1][0].s
     v0, v1 = sm.alturas(pilar, s)
     vao = v1 - v0 - 2 * p.tf / 1000
@@ -690,7 +690,7 @@ def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_m
     sem_a_normal = SEM_A_NORMAL if not no_tubo else "" if do_tubo else SEM_O_PILAR
     for qual, x in enumerate(faixas):
         dela = [y for y in faixas if y is not x]
-        if (feita := _da_alma(v, pilar, viga, vao, x, dela, outras, normal)) is None:
+        if so not in (None, qual) or (feita := _da_alma(v, pilar, viga, vao, x, dela, outras, normal)) is None:
             continue
         so_a_alma, k = feita
         escolhidas, aviso, erro = [(c, nomes[k]) for c in so_a_alma], sem_a_normal, None

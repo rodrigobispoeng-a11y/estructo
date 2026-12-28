@@ -303,7 +303,9 @@ def _corpos_da_base(b: bp.Base) -> list[Corpo]:
         s.append(Corpo(CONCRETO, f"Base de {q.nome}, ao lado", p, f, ln, vazio))
     if b.chave is not None:
         t, w = b.chave.t / 2000, b.chave.largura / 2000
-        s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, "Placa de cisalhamento"))
+        s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, bp.CHAVES[0]))
+        if b.chave.cruz:
+            s.append(_caixa((-w, -t, -b.chave.altura / 1000), (w, t, 0.0), CHAVE, bp.CHAVES[1]))
     return s
 
 

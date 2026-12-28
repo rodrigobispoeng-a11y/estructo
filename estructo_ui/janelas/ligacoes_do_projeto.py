@@ -172,7 +172,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             for q, texto in zip(x.lugares, lj.nomes_dos_lugares(e, [q.pecas for q in x.lugares])):
                 chave_do_lugar = tuple(q.pecas)
                 ocupados.add(chave_do_lugar)
-                item.addChild(self._no(texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x, rigidez=self._divergem.get(x.id, {}).get(texto, "")))
+                item.addChild(self._no(f"{texto} (girada 180°)" if q.girada else texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x, rigidez=self._divergem.get(x.id, {}).get(texto, "")))
             item.setExpanded(abertos.get(x.id, len(e.ligacoes_projeto) <= 4))
         soltos, sem_calculo = [x for x in lida.lugares if x.pecas not in ocupados], lgi.sem_calculo(e)
         for titulo, deles in (("Nós sem ligação", [x for x in soltos if x.calculavel]),
@@ -226,7 +226,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(_perfil({"perfil": q, "sobe": lugar.medida(k).sobe}) for k, q in enumerate(lugar.perfis) if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo, rigidez) if q)])
+                                _maiores(d.valores, len(lugar.barras) if lugar is not None else _barras_do_no(ligacao)) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo, rigidez) if q)])
         item.setData(0, PAPEL, pecas)
         if rigidez:
             item.setForeground(5, QBrush(QColor(CORES.ambar)))
@@ -237,7 +237,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         casos = [v for c in (x.entrada.get("casos", {}), gd.casos_da_outra(x.entrada)) for v in c.values()]
         if x.origem == lgp.DE_EXEMPLO or not casos:
             return "faltam os do projeto"
-        return _maiores(np.array(casos), x.no == lgp.TRELICA) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")
+        return _maiores(np.array(casos), _barras_do_no(x)) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")
 
     # --- a escolha --------------------------------------------------------------------------------------------------------
     def escolhidas_ids(self) -> list[str]:
@@ -393,10 +393,15 @@ class JanelaLigacoesDoProjeto(QWidget):
         return self.controle.guardar([], apagar=self.escolhidas_ids())
 
 
-def _maiores(v: np.ndarray, so_normal: bool = False) -> str:
-    """Os maiores esforços, só os que contam: tração e compressão, cortante e momento."""
+def _barras_do_no(x: lgp.LigacaoDeProjeto) -> int:
+    """Quantas barras chegam ao nó de treliça; zero nas outras ligações."""
+    return len(x.entrada.get("diagonais", ())) if x.no == lgp.TRELICA else 0
+
+
+def _maiores(v: np.ndarray, so_normal: int = 0) -> str:
+    """Os maiores esforços, só os que contam: tração e compressão, cortante e momento. `so_normal`: no nó de treliça, de quantas barras são as primeiras colunas."""
     uf, um = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
-    n = v if so_normal else v[:, 0]
+    n = v[:, :so_normal] if so_normal else v[:, 0]
     pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca")]
     if not so_normal:
         pares += [("V ", float(np.hypot(v[:, 1], v[:, 2]).max()), "forca"), ("M ", float(np.abs(v[:, 4]).max()), "momento")]

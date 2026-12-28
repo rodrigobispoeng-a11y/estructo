@@ -29,8 +29,8 @@ def _detalhe(y, ligacoes) -> tuple[tuple, tuple]:
     """(placa, chumbadores) da base `y`."""
     x = next((x for x in ligacoes if any(tuple(q.pecas) == y.pecas for q in x.lugares)), None)
     if x is not None:
-        e = x.entrada
-        return (float(e["placa_x"]), float(e["placa_y"])), tuple((float(a), float(b)) for a, b in e["furos"]["posicoes"])
+        e, giro = x.entrada, -1.0 if next(q.girada for q in x.lugares if tuple(q.pecas) == y.pecas) else 1.0          # nos eixos dela no modelo (D-3759)
+        return (float(e["placa_x"]), float(e["placa_y"])), tuple((giro * float(a) + 0.0, giro * float(b) + 0.0) for a, b in e["furos"]["posicoes"])
     p = cb.sugerir(lt.sugerir(lt.BASE, None, y.barra(1, ACO)), y.concreto)
     return (p.placa_x, p.placa_y), tuple(p.furos.posicoes)
 
@@ -64,6 +64,8 @@ def _nome(edificio, ident: str) -> str:
 def do_detalhe(edificio, dele, lugares, ligacoes) -> tuple[tuple[lt.Vizinha, ...], ...]:
     """As de cada nó de `dele`, os lugares da ligação, sem repetir as arrumações iguais."""
     mesmas, saida = {x.pecas for x in dele}, []
+    nos_eixos_dela = {x.pecas: x for x in dele}                  # a girada, com o giro dela no detalhe (D-3759)
+    lugares = [nos_eixos_dela.get(y.pecas, y) for y in lugares]
     for x in dele:
         no = ao_lado(edificio, x, lugares, ligacoes, mesmas)
         if no and not any(_todas_em(no, q) and _todas_em(q, no) for q in saida):
@@ -77,8 +79,11 @@ def _todas_em(umas, outras) -> bool:
 
 
 def _igual(v: lt.Vizinha, w: lt.Vizinha) -> bool:
+    """A ordem dos chumbadores não conta: a do pé girado sai ao contrário (D-3759)."""
+    perto = lambda a, b: all(abs(c - d) <= MESMO for c, d in zip(a, b))  # noqa: E731
     return (v.placa is None) == (w.placa is None) and len(v.chumbadores) == len(w.chumbadores) and abs((v.giro - w.giro + 180) % 360 - 180) < 0.1 and \
-        max(abs(a - b) for a, b in zip((v.x, v.y, *(v.placa or ()), *sum(v.chumbadores, ())), (w.x, w.y, *(w.placa or ()), *sum(w.chumbadores, ())))) <= MESMO
+        perto((v.x, v.y, *(v.placa or ())), (w.x, w.y, *(w.placa or ()))) and \
+        all(any(perto(a, b) for b in w.chumbadores) for a in v.chumbadores) and all(any(perto(a, b) for a in v.chumbadores) for b in w.chumbadores)
 
 
 def por_na_entrada(entrada: dict, vizinhas) -> None:
@@ -103,7 +108,8 @@ def mudou(edificio, x: lgp.LigacaoDeProjeto, lugares: dict) -> str:
     """A base ao lado que não estava na conta ou mudou depois dela; vazio quando o resultado ainda serve. `lugares`: os de agora, pelas peças."""
     if x.no != lgp.BASE:
         return ""
-    dele = [lugares[tuple(q.pecas)] for q in x.lugares]
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    dele = [lp.na_ligacao(lugares, q) for q in x.lugares]
     agora = do_detalhe(edificio, dele, lugares.values(), edificio.ligacoes_projeto)
     if not agora:
         return ""

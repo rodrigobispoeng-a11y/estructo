@@ -130,3 +130,19 @@ def test_viga_estreita_guarda_o_chumbador_no_lugar_minimo():
     assert (_ao_chumbador(v), medidas_da_placa(v, "")[2]) == (54.0, 160.0)
     v[CHUMBADOR_RENTE] = True
     assert (_ao_chumbador(v), medidas_da_placa(v, "")[2]) == (50.0, 150.0)
+
+
+@pytest.mark.parametrize("sobra", [0.06, -0.06])
+def test_a_mesa_recortada_fica_no_lugar_quando_o_canto_anda(sobra):
+    """O recorte da mesa (AS.6j) se mede da ponta da viga. O começo do segundo pano vai ao cruzamento das linhas, e o recorte continua no mesmo ponto do espaço: de y = 1,00 a 1,20 m."""
+    from estructo.modelo import macros_guarda_corpo as gc
+
+    def apoio(a, b, **mais):
+        return gc.Apoio("", np.array(a, float), np.array(b, float), 0.1, 0.1, "W 200 × 15,0", 0.1, **mais)
+    um = apoio((0, 0, 0), (3, 0, 0))
+    outro = apoio((3, sobra, 0), (3, 4, 0), sem_mesa=((1.0 - sobra, 1.2 - sobra),))
+    grupos = [[um], [outro]]
+    gc._fechar_cantos(grupos, False)
+    novo = grupos[1][0]
+    assert novo.a == pytest.approx((3, 0, 0))
+    assert [novo.a[1] + x for x in novo.sem_mesa[0]] == pytest.approx([1.0, 1.2])

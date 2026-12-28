@@ -63,6 +63,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9y Suporte da terça em perfil I, pela mesa de baixo dela, com a ligação «viga sobre o apoio» da MET.14k: cálculo, 3D, prancha e importação (D-4073)
 - [x] MET.9z Alma da viga dobrada por suportes de terça que se repetem ao longo dela: cada um conta só com a alma até o meio do caminho ao vizinho (D-4074)
 - [x] MET.9aa Momento da calha do beiral no apoio da terça em perfil I: alma ou enrijecedor, parafusos, mesas e alma da viga; largura da alma que tomba corrigida também sem calha (D-4075)
+- [x] MET.9ab Apoio da terça em perfil I sem enrijecedor comparado com o CYPE Connect: tombamento, com a telha e sucção (D-4076)
+- [ ] MET.9ab2 Terminar a comparação com o CYPE Connect: carga que ele recusa no tombamento, força atravessada sem o momento, flambagem, enrijecedor, terça alta, terça que acaba no apoio e duas no apoio (precisa do notebook)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -248,6 +250,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.30e Editor das peças metálicas: largura da interrupção e quanto da peça comprida aparece (mm dela ou a peça inteira), nas propriedades da vista
 - [x] MET.30f Editor das peças metálicas: vistas de cima e de frente vinculadas (mesma escala, mesmo começo e mesma interrupção)
 - [x] MET.30g Editor das peças metálicas: «Corte de seção» em qualquer ponto da peça, com a caixa de escopo dando a profundidade da vista
+- [x] MET.30h [validação] O trecho horizontal do símbolo de solda vai a qualquer lugar com a ponta parada na solda; o símbolo da base e o do pino se arrastam inteiros. Pronto, ok visual do Eng. Rodrigo em 28/12/2026
 - [x] MET.31 Exportar para CNC: NC no padrão DSTV de perfis e chapas e DXF das chapas, como o Tekla e o Advance Steel (pedido do Eng. Rodrigo,
   25/12/2026; D-3270 e D-3271). Pronto, ok visual do Eng. Rodrigo em 25/12/2026
 - [x] MET.31b CNC: linhas de dobra (KA) da chapa dobrada e lista MIS (`.xsr`) (D-3272 e D-3273). Pronto,
@@ -332,6 +335,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25s [validação] Chapa de topo parafusada na parede do pilar de tubo, viga no tubo redondo, viga de tubo ou Ue na alma do pilar e mísula dos dois lados na viga muito inclinada (D-4007 a D-4009)
 - [x] MET.25t [validação] Ponta da viga I, H, U ou Ue recortada na curva do pilar de tubo redondo: 3D, prancha com o raio e o fundo, arquivo de CNC e cordões da solda (D-4008)
 - [x] MET.25u [validação] Chapas de ligação nas mesas da viga, parafusadas ou soldadas, recortadas na curva do pilar de tubo redondo: 3D, prancha com o raio, CNC e aba «Soldas» pela NBR 16239, Tabela 21 (D-4390 e D-4391)
+- [x] MET.25v Parede do tubo, redondo ou retangular, com a chapa em pé soldada sozinha (chapa simples ou de nó): aba «Soldas» pela NBR 16239, Tabelas 21 e 22, e a perna da macro que não rompe antes da chapa (D-4392)
 - [x] MET.41 [validação] Símbolo + da solda no centro de gravidade do conjunto, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças. Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
@@ -447,8 +451,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   separadas no canto (D-3669)
 - [x] AS.6i Piso metálico, encontros que faltavam: a chave do parafuso do montante na viga U de mesa de 50 mm (D-4431), a viga lançada depois do piso com as nervuras e os
   parafusos (D-4432), a travessa do requadro junto da viga de concreto (D-4430), e o piso grande que se refaz na metade do tempo
-- [ ] AS.6j Piso metálico: a borda da abertura rente à junta das peças perde o rodapé ou deixa um pescoço fino; aviso do grampo perdido ao lançar a ligação; requadro de perfil
-  trocado à mão quando o piso muda de cota; furo do guarda-corpo sem piso perto da ponta recortada da viga
+- [x] AS.6j Piso metálico: a borda da abertura rente à junta vai até a peça do outro lado dela (D-4433); o requadro de perfil trocado à mão sobe e desce com o piso (D-4434); aviso do
+  grampo perdido ao lançar a ligação (D-4435); os furos e o aço dados à mão nas chapas ficam quando o piso se refaz (D-4436); o montante do guarda-corpo fora da ponta recortada da viga
+  (D-4437); e o piso gerado uma vez só ao se refazer (D-4438)
+- [ ] AS.6k Piso metálico: a abertura de viés com guarda-corpo perde de 0,3 a 1,1 % da carga do piso nas vigas; e a viga do pavimento que chega ao requadro passa a se apoiar nele no pórtico
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)
@@ -583,6 +589,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9i9 Barra metálica solta apoiada em viga de concreto na flecha e na fissuração da viga (D-4360)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)
+- [x] AS.9y Terça com calha e guarda-corpo ou escada marinheiro juntos: as torções somadas, também com as das peças do contorno do vão (D-4131)
 
 **L. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
 

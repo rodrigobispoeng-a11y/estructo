@@ -174,7 +174,7 @@ def _parafusos(se=()) -> tuple[Parametro, ...]:
 def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
     return (Parametro("solda", "Tipo de solda", ps.FILETE, opcoes=(ps.FILETE, ps.TOTAL), grupo=SOLDA, se=se),
             Parametro("lados", rotulo, lados, opcoes=ps.LADOS, grupo=SOLDA, se=se),
-            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.",
+            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças; na chapa simples em tubo, a que resiste à chapa.",
                 se=(*se, ("solda", (ps.FILETE,)))))
 
 
@@ -1176,7 +1176,10 @@ def ajustar_ligacoes(edificio, dif):
     """A diferença com as ligações das peças mudadas refeitas, na mesma ação (um Ctrl+Z desfaz tudo), e com o piso metálico cujo parafuso fica no lugar
     delas (AS.6h)."""
     from estructo.modelo.embaixo_do_piso import acompanhar_ligacoes
-    return acompanhar_ligacoes(edificio, _com_as_ligacoes(edificio, dif))
+    nova = acompanhar_ligacoes(edificio, _com_as_ligacoes(edificio, dif))
+    if not dif.avisos or nova is dif:
+        return nova
+    return replace(nova, avisos=tuple(dict.fromkeys((*dif.avisos, *nova.avisos))))      # quem ajusta monta a diferença de novo
 
 
 def no_suporte(x) -> tuple[str, list[str]]:

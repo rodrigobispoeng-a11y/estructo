@@ -262,14 +262,14 @@ def test_sem_uma_das_chapas_nao_ha_conta():
 
 
 def test_a_chapa_simples_sozinha_no_tubo_redondo():
-    """Ela se solda no plano que tangencia o tubo, em qualquer direção da viga; a parede do tubo com a chapa em pé ainda não se confere."""
+    """Ela se solda no plano que tangencia o tubo, em qualquer direção da viga; a conta da parede está em `test_chapa_em_pe_no_tubo_met25v`."""
     for graus in (0.0, 3.0, 3.75, 10.6, 30.0, 77.0):                      # as facetas do tubo do desenho estão a 3,75° + 7,5°·k
         g, p, (b,) = _ligar(graus)
         for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
             getattr(g.e, nome).clear()
         cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.SIMPLES, [p.id, b.id], {})))
         [x] = _verificador_falso(g, {b.id: _momento(0.0, 0.0, -40.0)}).todas_as_soldas()
-        assert x.situacao == sm.SEM_CONTA and x.comprimento == pytest.approx(2000 * np.ptp([q[1] for q in g.e.chapas_metalicas[0].contorno]), abs=1) and x.motivo == mt.EM_PE_SOZINHA
+        assert x.situacao == sm.ATENDE and x.comprimento == pytest.approx(2000 * np.ptp([q[1] for q in g.e.chapas_metalicas[0].contorno]), abs=1)
 
 
 # --- o desenho e a fábrica ----------------------------------------------------------------------------------------------

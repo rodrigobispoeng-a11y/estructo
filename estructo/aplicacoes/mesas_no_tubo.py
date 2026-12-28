@@ -22,7 +22,6 @@ TABELA_21 = "NBR 16239, Tabela 21"
 SO_A_CALCULADORA = "os parafusos, a seção líquida e a compressão da chapa se conferem na calculadora de ligações, e não aqui"
 SO_A_CORTANTE = "a chapa da alma leva só a cortante: o momento e a força normal vão pelas chapas das mesas"
 SO_UMA = "a viga só tem uma chapa de mesa soldada neste tubo, e a força dela não se separa da que vai pela alma"
-EM_PE_SOZINHA = "a parede do tubo redondo com a chapa em pé ainda não se confere"
 SEM_A_DA_ALMA = "falta a chapa da alma soldada no tubo, que leva a cortante da viga"
 NA_CHAPA = {x: x.replace("da mesa", "da chapa") for x in (af.MESA_ESTREITA, af.MESA_LARGA)}
 EFETIVA = "a parede do tubo cede no meio da chapa: só {:.0f} % da largura dela conta na solda e na chapa"
@@ -140,7 +139,7 @@ def da_solda(v, s, a, b, grupos: list[cd.Grupo], perna: float):
             return _conferir(v, s, x, f, chapa, no_tubo, grupos, perna, (v.aco(a), v.aco(b)))
         except cd.SemConta as erro:
             return sm.SEM_CONTA, str(erro)
-    return _sozinha(v, a, b)
+    return None
 
 
 def _conferir(v, s, x: _No, f: _Forcas, chapa, no_tubo: bool, grupos, perna: float, acos: tuple):
@@ -180,8 +179,3 @@ def sem_o_da_folga(v, a, b, grupos):
     ponta = viga.s0 if x.no[2] == 0 else viga.s1
     saida = [cd.Grupo([c for c in g.cordoes if max(abs(float(viga.local(q)[0]) - ponta) for q in (c.a, c.b)) > NA_PONTA], g.da_chapa, g.aviso) for g in grupos]
     return [g for g in saida if any(abs(float((c.b - c.a) @ viga.R[:, 0])) > 0.7 * c.comprimento for c in g.cordoes)] or grupos
-
-
-def _sozinha(v, a, b):
-    """A chapa em pé, sem as das mesas, que só encosta na curva do tubo pelo plano que o tangencia."""
-    return None if cc.no_plano(a, b, False) is None else (sm.SEM_CONTA, EM_PE_SOZINHA)

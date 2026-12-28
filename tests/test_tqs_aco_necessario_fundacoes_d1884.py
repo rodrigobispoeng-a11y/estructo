@@ -191,13 +191,13 @@ def test_negativo_do_capitel_da_nervurada_entra_no_pico_d4330():
     (TQS V26.8): FAN de 15,820 cm²/m em X sobre o P6; a borda pede a mínima de 6,240. À mão: máx(6,24; 15,75; 8,08) = 15,75,
     limite 0,05 + 0,03·15,82 = 0,525 e |Δ| = 0,07, dentro; só com a borda, |Δ| = 9,58, fora. Em Y, o pilar que tem um negativo só."""
     from estructo.tqs import comparar_lajes as cl
-    x = NS(negativo=None, negativos_pilar=[NS(negativo=_camada("superior", "x", 15.75, 6.24)),
-                                           NS(negativo=_camada("superior", "x", 8.08, 6.24))])
-    y = NS(negativo=_camada("superior", "y", 9.71, 6.24), negativos_pilar=[])
+    x = NS(as_necessaria=5.5, negativo=None, negativos_pilar=[NS(negativo=_camada("superior", "x", 15.75, 6.24)),
+                                                             NS(negativo=_camada("superior", "x", 8.08, 6.24))])
+    y = NS(as_necessaria=5.7, negativo=_camada("superior", "y", 9.71, 6.24), negativos_pilar=[])
     lp = NS(nome="L1", dimensionamento=NS(camadas=[_camada("superior", "x", 0.24, 6.24)]),
             nervurada=NS(regioes=[NS(direcoes={"x": x, "y": y})]))
     est = cl.lajes_do_estructo(NS(lajes={"a": lp}))
-    assert est["L1"] == {("-", "X"): 15.75, ("-", "Y"): 9.71}
+    assert {k: v for k, v in est["L1"].items() if k[0] == "-"} == {("-", "X"): 15.75, ("-", "Y"): 9.71}
     t = [cl.AsLajeTQS("Cobertura", "L1", "-", "X", 15.82, "macica", -12.561)]
     assert cl.comparar_planta("Cobertura", t, est)[0].linhas[0].situacao == OK
     lp.nervurada = None

@@ -1,6 +1,6 @@
 """O enrijecedor posto no ponto clicado do perfil (MET.36b, pedido do Eng. Rodrigo de 26/12/2026). Sem Qt.
 
-O cursor prende na altura de cada mesa das peças que chegam pela mesa do perfil, na alma das que chegam de topo ou por cima e no meio da peça; fora disso anda
+O cursor prende na altura de cada mesa das peças que chegam pela mesa do perfil, de esquadro ou inclinadas, na alma das que chegam de topo ou por cima e no meio da peça; fora disso anda
 na medida redonda que o zoom permite distinguir. A geometria do enrijecedor é a da macro (`geometria.ligacoes_metalicas`).
 """
 from __future__ import annotations
@@ -17,6 +17,8 @@ from estructo.modelo.perfis_metalicos import perfil
 
 CHEGA = 0.05                     # m, da ponta da outra peça à superfície desta
 DE_ESQUADRO = 0.02               # cosseno
+AO_LONGO = 0.5                   # seno: a menos de 30° desta, a outra corre junto dela
+EM_PE = 0.7                      # seno: mais em pé que isto, as mesas não são a de cima e a de baixo
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ def retas(edificio, ident: str) -> list[Reta]:
         meio = gl._posicao(obra, ident, {"posicao": None}, gl.Feito(), trechos, inicio, eixo)  # noqa: SLF001
         lo, hi = (f(q.caixa[k] for q in trechos) for k, f in ((0, _menor), (1, _maior)))
         marcas = [m for q in pa.prismas(edificio, perto=(lo - CHEGA, hi + CHEGA), inteiras=True) if q.id != ident and q.nome
-                  for m in _de_quem_chega(obra.nome(q.id), q, trechos, inicio, eixo) if 0.0 < m.s < fim]
+                  for m in _de_quem_chega(edificio, obra.nome(q.id), q, trechos, inicio, eixo) if 0.0 < m.s < fim]
         saida.append(Reta(_t(inicio), _t(eixo), fim, tuple(dict.fromkeys((Marca(meio, "no meio"), *marcas)))))
     return saida
 
@@ -64,15 +66,18 @@ def _maior(xs) -> np.ndarray:
     return np.max(list(xs), axis=0)
 
 
-def _de_quem_chega(nome: str, q, trechos, inicio, eixo) -> list[Marca]:
-    """As mesas ou a alma da peça de esquadro com esta, no ponto em que ela chega ou passa."""
+def _de_quem_chega(edificio, nome: str, q, trechos, inicio, eixo) -> list[Marca]:
+    """As mesas ou a alma da peça no ponto em que ela chega a esta ou passa por ela. Na inclinada, a mesa conta onde encontra a face desta, como na macro do
+    joelho: mais para dentro ela já está noutra altura."""
     w = q.R[:, 0]
-    if abs(float(w @ eixo)) > DE_ESQUADRO or q.secao1:
-        return []
     if perfil(q.nome).forma not in ("I", "U"):
         return []
+    n = w - float(w @ eixo) * eixo
+    if (seno := float(np.linalg.norm(n))) < AO_LONGO:                # corre junto desta: a mesa não chega a ponto nenhum
+        return []
+    n = n / seno
     # onde a reta dela passa mais perto do eixo desta, e se ela existe ali
-    t = min(max(float((inicio - q.origem) @ w), q.s0), q.s1)
+    t = min(max(float((inicio - q.origem) @ n) / seno, q.s0), q.s1)
     ponto = q.origem + t * w
     s = float((ponto - inicio) @ eixo)
     raio = max(float(np.linalg.norm(np.array(x.secao), axis=1).max()) for x in trechos)
@@ -80,14 +85,46 @@ def _de_quem_chega(nome: str, q, trechos, inicio, eixo) -> list[Marca]:
     alto = float(np.linalg.norm(np.array(q.secao), axis=1).max())
     if fora > raio + alto + CHEGA:
         return []
-    vs = [c[1] for c in q.secao]
-    tf = perfil(q.nome).tf / 1000.0
-    if abs(float(q.R[:, 2] @ eixo)) > 1.0 - DE_ESQUADRO:             # a altura dela corre nesta peça: a viga no pilar
-        sinal = 1.0 if float(q.R[:, 2] @ eixo) > 0 else -1.0
-        return [Marca(round(s + sinal * v, 6), f"na mesa de {onde} de {nome}") for v, onde in ((max(vs) - tf / 2, "cima"), (min(vs) + tf / 2, "baixo"))]
-    if abs(float(q.R[:, 1] @ eixo)) > 1.0 - DE_ESQUADRO:             # a viga na viga, ou o pilar que nasce nela
-        return [Marca(round(s, 6), f"na alma de {nome}")]
+    face = _face(edificio, q, trechos, inicio, eixo, n, s) if abs(float(w @ eixo)) > DE_ESQUADRO else 0.0
+
+    def em(v0: float, v1: float) -> float:
+        """Onde a reta que corre na altura `v0` no começo dela e `v1` no fim cruza a face."""
+        a, b = (q.origem + k * w + v * q.R[:, 2] - inicio for k, v in ((q.s0, v0), (q.s1, v1)))
+        d = b - a
+        return float((a + (face - float(a @ n)) / float(d @ n) * d) @ eixo)
+    if abs(float(q.R[:, 1] @ eixo)) < DE_ESQUADRO:                   # a altura dela corre no plano das duas: a viga no pilar
+        tf, saida = perfil(q.nome).tf / 1000.0, []
+        for ponta, sinal in ((max, -1.0), (min, 1.0)):
+            v0, v1 = (ponta(c[1] for c in secao) for secao in (q.secao, q.secao1 or q.secao))
+            meia = sinal * tf / 2 * float(np.hypot(1.0, (v1 - v0) / (q.s1 - q.s0)))
+            de_pe = abs(float(w[2])) > EM_PE
+            onde = "na mesa" if de_pe else f"na mesa de {'cima' if (ponta is max) == (q.R[2, 2] > 0) else 'baixo'}"
+            saida.append(Marca(round(em(v0 + meia, v1 + meia), 6), f"{onde} de {nome}"))
+        return saida
+    if abs(float(q.R[:, 2] @ eixo)) < DE_ESQUADRO:                   # a viga na viga, ou o pilar que nasce nela
+        return [Marca(round(em(0.0, 0.0), 6), f"na alma de {nome}")]
     return []
+
+
+def _meio(q) -> np.ndarray:
+    return q.origem + (q.s0 + q.s1) / 2 * q.R[:, 0]
+
+
+def _face(edificio, q, trechos, inicio, eixo, n, s: float) -> float:
+    """m ao longo de `n`: a face desta em que a outra encosta, ou a ponta dela quando há chapa entre as duas. Zero na que atravessa."""
+    cortada = min(pa.prismas(edificio, ids={q.id}), key=lambda c: float(np.linalg.norm(_meio(c) - _meio(q))))      # a viga se repete nos pavimentos
+    pontas = sorted(float((cortada.origem + k * cortada.R[:, 0] - inicio) @ n) for k in (cortada.s0, cortada.s1))
+    x = min(trechos, key=lambda x: max(float((x.origem + x.s0 * eixo - inicio) @ eixo) - s, s - float((x.origem + x.s1 * eixo - inicio) @ eixo)))
+    if abs(float(x.R[:, 2] @ n)) > 0.5:                              # pela mesa
+        lados = [float((x.origem + v * x.R[:, 2] - inicio) @ n) for v in (min(c[1] for c in x.secao), max(c[1] for c in x.secao))]
+    else:                                                            # pela alma
+        lados = [float((x.origem + u / 1000 * x.R[:, 1] - inicio) @ n) for u in gl._alma(x)]  # noqa: SLF001
+    antes, depois = min(lados), max(lados)
+    if pontas[0] < antes - CHEGA and pontas[1] > depois + CHEGA:
+        return 0.0
+    if sum(pontas) > antes + depois:
+        return pontas[0] if depois < pontas[0] < depois + CHEGA else depois
+    return pontas[1] if antes - CHEGA < pontas[1] < antes else antes
 
 
 def lugar(rs: list[Reta], na_reta, passo: float, folga: float) -> Lugar | None:

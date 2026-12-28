@@ -74,7 +74,7 @@ def test_escada_em_u_a_mao():
     74 mm: cada lance mede 1,148 m por fora, e o patamar 2 × 1,148 + 0,10 = 2,396 m. O segundo lance tem um degrau no nível do patamar e oito acima: 8 × 0,28 = 2,24 m."""
     _p, e = _mezanino()
     c = _escada(e)
-    g = _resolvida(e, c)
+    g = _resolvida(e, c).viradas[0]
     assert (g.primeiro.n, g.segundo.n) == (10, 9) and g.primeiro.H == pytest.approx(34.0 / 19) and g.primeiro.H + g.segundo.H == pytest.approx(3.4)
     assert (g.comprimento, g.yb - g.ya) == (1.20, pytest.approx(2.396))
     assert g.primeiro.L == pytest.approx(2.52) and g.segundo.L == pytest.approx(2.24) and len(g.segundo.degraus) == 9
@@ -93,7 +93,7 @@ def test_escada_em_l_a_mao(giro, para):
     """O segundo lance sai da lateral do patamar, a 90°, e o eixo dele passa a meio lance do fundo do patamar, menos o lugar da ligação: a chapa de
     9,5 mm fica a 74 − 7,2 − 9,5 = 57,3 mm da borda e tem de livrar as costas da viga do fundo, a 66,04 mm, e 15 mm de solda. 1,20 − 1,148/2 − 0,0237 = 0,602 m da frente."""
     _p, e = _mezanino()
-    g = _resolvida(e, _escada(e, cj.EM_L, giro))
+    g = _resolvida(e, _escada(e, cj.EM_L, giro)).viradas[0]
     assert g.primeiro.d @ g.segundo.d == pytest.approx(0.0) and np.cross(g.primeiro.d, g.segundo.d)[2] == pytest.approx(para)
     assert g.yb - g.ya == pytest.approx(1.148) and g.saida == ("VE" if para > 0 else "VD")
     ao_longo = (g.segundo.O - g.primeiro.O) @ g.primeiro.d
@@ -121,15 +121,15 @@ def test_desliza_ate_a_viga_e_avisa_quando_nao_ha():
     c = _escada(e)
     longe = cj.ConjuntoMetalico("EL9", cj.ESCADA_LU, [(2.4, -0.9, 0.0), (2.4, -4.0, 0.0)], c.u, c.normal, [], dict(c.parametros))
     g, outra = _resolvida(e, c), _resolvida(e, longe)
-    assert outra.andou - g.andou == pytest.approx(0.40) and outra.segundo.ponto(outra.segundo.L, 0, 0)[1] == pytest.approx(g.segundo.ponto(g.segundo.L, 0, 0)[1])
+    assert outra.andou - g.andou == pytest.approx(0.40) and outra.lances[1].ponto(outra.lances[1].L, 0, 0)[1] == pytest.approx(g.lances[1].ponto(g.lances[1].L, 0, 0)[1])
     solta = _resolvida(e, cj.ConjuntoMetalico("EL8", cj.ESCADA_LU, [(2.4, -3.0, 0.0), (2.4, -4.0, 0.0)], c.u, c.normal, [], dict(c.parametros)))
-    assert solta.andou == 0.0 and solta.segundo.apoio is None and "ficou solta" in solta.avisos[0]
+    assert solta.andou == 0.0 and solta.lances[-1].apoio is None and "ficou solta" in solta.avisos[0]
 
 
 def test_chega_numa_viga_de_vies_e_numa_de_concreto():
     """A 10° o canto do último degrau que chega antes encosta na face: ele cresce 1,00·tan 10° = 17,6 cm no outro lado. Na de concreto a chapa vai chumbada na face."""
     _p, e = _mezanino(graus=10.0)
-    g = _resolvida(e, _escada(e))
+    g = _resolvida(e, _escada(e)).viradas[0]
     s = g.segundo
     assert abs(s.tan) == pytest.approx(math.tan(math.radians(10.0)), rel=1e-6) and s.apoio.face == pytest.approx(s.L + 0.5 * abs(s.tan))
     assert abs(s.tras(s.degraus[-1], 0.5) - s.tras(s.degraus[-1], -0.5)) == pytest.approx(math.tan(math.radians(10.0)))
@@ -224,7 +224,7 @@ def test_pilarete_embaixo_das_almas():
     """As paredes de fora do tubo, a 47,6 mm do eixo dele, ficam no meio da alma das duas vigas do canto: U 10\" de 66 mm com alma de 6,1, a 66 − 3,05 = 62,95 mm da borda."""
     _p, e = _mezanino()
     c = _escada(e)
-    g, b = _resolvida(e, c), _pecas(e, c)
+    g, b = _resolvida(e, c).viradas[0], _pecas(e, c)
     viga = secao('U 10" × 22,77')
     for k, x, y in ((1, 0.0, g.ya), (2, 0.0, g.yb), (3, g.comprimento, g.ya), (4, g.comprimento, g.yb)):
         onde = np.array(b[f"P{k}"].inicio) - g.primeiro.O
@@ -287,6 +287,32 @@ def test_piso_do_patamar_a_mao():
     assert f.solicitante == pytest.approx(1.701, rel=2e-3) and f.resistente == pytest.approx(1.714, rel=1e-3)
     _m, so = pt.do_piso(0.60, 1, t ** 2 / 6, t ** 3 / 12, (0.50, 0.40), 3.0, aco("ASTM A36"), GAMAS)
     assert so.solicitante / f.solicitante == pytest.approx(5 / 384 * 145)
+
+
+@pytest.mark.parametrize("vao", (0.53, 0.60, 1.20))
+def test_forca_concentrada_na_chapa_do_patamar(vao):
+    """Placa longa apoiada nos dois lados, com a força num círculo no meio (Roark, Formulas for Stress and Strain, 7.ª ed., tabela 11.4, caso 1b, a/b infinito):
+    M/P = [(1 + ν)·ln(2b/(π·r)) + 1]/(4π). O quadrado de lado s vale o círculo com a mesma média de ln r: ln(r/s) = ½·ln ½ + π/4 − 3/2 + ½, r = 0,5705·s."""
+    r = 0.20 * math.exp(math.log(0.5) / 2 + math.pi / 4 - 1.0)
+    assert pt.momento_na_chapa(vao) == pytest.approx((1.3 * math.log(2 * vao / (math.pi * r)) + 1) / (4 * math.pi), rel=0.01)
+
+
+def test_piso_do_patamar_com_a_forca_concentrada_a_mao():
+    """Grade 25 × 5 / 30 no vão de 0,53 m: em 20 cm cabem 6 barras, 0,18 m. M = 0,50·0,53²/8 + 1,5·2,5·0,53/4/0,18 = 0,0176 + 2,7604 = 2,7780 kN·m/m;
+    W = 5·25²/6·1000/30 = 17361 mm³/m, MRd = 17361·250/1,1 = 3,9457: 0,704."""
+    x = pt.do_piso_com_concentrada(0.53, 17361e-9, 0.50, 0.53 / 4 / 0.18, aco("ASTM A36"), GAMAS)
+    assert x.solicitante == pytest.approx(2.7780, rel=1e-4) and x.aproveitamento == pytest.approx(0.704, abs=1e-3)
+
+
+@pytest.mark.parametrize("v", ({}, {"degrau": cj.DE_GRADE}), ids=("chapa", "grade"))
+def test_o_patamar_de_partida_atende_com_a_forca_concentrada(v):
+    p, e = _mezanino()
+    _escada(e, **v)
+    r = _verificar(p, e)
+    piso = next(x for x in r.perfis if x.nome == "EL1-PT")
+    flexao = next(x for x in piso.verificacoes if x.nome == "Flexão do piso")
+    assert flexao.combinacao == "Concentrada de 2,5 kN" and 0.5 < flexao.aproveitamento < 1.0
+    assert not any("força concentrada" in a for a in r.avisos)
 
 
 def test_flecha_do_vao_da_ponta_de_tres_continuos():
@@ -386,4 +412,4 @@ def test_dois_cliques_na_planta(qtbot):
     c = e.conjuntos_metalicos[0]
     assert c.pontos[0][1] > c.pontos[1][1] and c.parametros["subida"] == cj.PELA_ALTURA and w.macro.nome == "EL1"
     assert w.painel.titulo.text() == "EL1: escada em L ou U" and not w.painel.botao_soltar.isVisible()
-    assert _resolvida(e, c).segundo.H + _resolvida(e, c).primeiro.H == pytest.approx(3.4)
+    assert sum(s.H for s in _resolvida(e, c).lances) == pytest.approx(3.4)

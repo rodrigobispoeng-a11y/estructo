@@ -3,10 +3,12 @@ grupo de parafusos e equilíbrio, à mão (D-3233)."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
@@ -90,7 +92,13 @@ def test_forca_minima_em_todos_os_tipos():
     assert barras(p) == {"D1": pytest.approx(30.0)}
     p.casos["B"] = (-50.0, 10.0)
     assert barras(p) == {}
-    for tipo in (t for t in lt.TIPOS if t != lt.TRELICA):
+    cruz = cv.sugerir(lt.Parametros(tipo=lt.CRUZAMENTO), [lt.Diagonal(lt.Barra(f"D{k}", L25, ACO), a) for k, a in ((1, 45.0), (2, -45.0))])
+    cruz.casos = {"A": (30.0, -45.0)}
+    assert barras(cruz) == {"D1": pytest.approx(30.0)}
+    volta = cv.sugerir(lt.Parametros(tipo=lt.CONTORNO, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=replace(VIGA, nome="V2"))), [lt.Diagonal(lt.Barra("D1", L25, ACO), 45.0)])
+    volta.casos = {"A": (30.0,)}
+    assert barras(volta)["D1"] == pytest.approx(30.0)
+    for tipo in (t for t in lt.TIPOS if t not in (lt.TRELICA, lt.CRUZAMENTO, lt.CONTORNO)):
         p = lt.sugerir(tipo, VIGA, PILAR)
         barra = (p.viga or p.pilar).nome
         for caso, f in (((20.0, 0.0, -30.0, 0.0, 0.0, 0.0), math.hypot(20, 30)), ((0.0, 0.0, -45.0, 0.0, 0.0, 0.0), None), ((0.0, 0.0, 0.0, 0.0, 20.0, 0.0), None)):

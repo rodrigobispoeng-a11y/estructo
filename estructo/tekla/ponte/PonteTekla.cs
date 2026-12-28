@@ -248,7 +248,12 @@ static class Executor
             d["tipo_viga"] = ((Beam)p).Type.ToString();
         }
         else if (p is ContourPlate) d["contorno"] = Contorno(((ContourPlate)p).Contour);
-        else if (p is PolyBeam) d["contorno"] = Contorno(((PolyBeam)p).Contour);
+        else if (p is PolyBeam)
+        {
+            d["contorno"] = Contorno(((PolyBeam)p).Contour);
+            Solid bruto = p.GetSolid(Solid.SolidCreationTypeEnum.RAW);         // sem os cortes: dá o giro da seção do perfil curvo
+            d["bruto"] = new[] { P(bruto.MinimumPoint), P(bruto.MaximumPoint) };
+        }
         if (cortes)
         {
             Dictionary<string, object> componente = Componente(p);
@@ -434,14 +439,21 @@ static class Executor
         else
         {
             Contour c = new Contour();
+            bool arco = L(d, "arco").Length == 3;                             // o perfil curvo: o ponto do meio é de arco
             double raio = D(d, "raio", 0.0);                                // o chumbador com gancho: os cantos arredondados
             object[] pontos = L(d, "contorno"), raios = L(d, "raios");      // `raios`: um por ponto; zero, canto vivo
             for (int k = 0; k < pontos.Length; k++)
             {
                 double r = k < raios.Length ? N(raios[k]) : raio;
-                c.AddContourPoint(new ContourPoint(new Point(Pt(pontos[k]) + acima), r > 0 ? new Chamfer(r, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
+                c.AddContourPoint(new ContourPoint(new Point(Pt(pontos[k]) + acima), arco && k == 1 ? new Chamfer(0, 0, Chamfer.ChamferTypeEnum.CHAMFER_ARC_POINT) : r > 0 ? new Chamfer(r, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
             }
-            if (p is PolyBeam) { ((PolyBeam)p).Contour = c; p.Position.Plane = Position.PlaneEnum.MIDDLE; }
+            if (p is PolyBeam)
+            {
+                ((PolyBeam)p).Contour = c;
+                p.Position.Plane = Position.PlaneEnum.MIDDLE;
+                if (arco) p.Position.PlaneOffset = 0.0;
+                if (arco) p.Position.Rotation = Position.RotationEnum.TOP; // o giro que a peça já tem fica, para ConferirArco começar dele
+            }
             else ((ContourPlate)p).Contour = c;
         }
         p.Position.Depth = acima.Z > 0 ? Lado(p, d) : Position.DepthEnum.MIDDLE;
@@ -514,6 +526,57 @@ static class Executor
         if (Math.Abs(p.GetSolid().MaximumPoint.Z - topo) >= 1.0) return false;
         lados[ChaveDoLado(p, d)] = p.Position.Depth;
         return true;
+    }
+
+    // --- giro do perfil curvo: a posição de repouso da seção na peça de vários pontos não está na documentação. Os giros possíveis são quartos de
+    // volta a partir do plano do arco ou da vertical; vale o que dá a caixa e o centro de gravidade calculados pelo Estructo
+    static double ultimoGiro = 0.0;
+
+    static bool ConferirArco(Part p, Dictionary<string, object> d, string antes)
+    {
+        if (!(p is PolyBeam) || L(d, "caixa").Length != 2) return true;
+        // cortada no Tekla, vale a caixa sem os cortes; o centro de gravidade, que eles mudam, não diz se a seção está de cabeça para baixo
+        bool cortada = p.GetBooleans().GetSize() > 0;
+        bool mesma = antes != "" && L(d, "base").Length == 2 && antes == L(d, "base")[0].ToString();       // nada mudou desde o envio anterior
+        double melhor = p.Position.RotationOffset, menor = Afastado(p, d, !cortada);
+        if (menor < (mesma ? 10.0 : 3.0)) return mesma || !cortada;
+        foreach (double giro in GirosDoArco(d))
+        {
+            p.Position.RotationOffset = giro;
+            if (!p.Modify()) continue;
+            double afasta = Afastado(p, d, !cortada);
+            if (afasta < menor) { menor = afasta; melhor = giro; }
+            if (menor < 3.0) { ultimoGiro = giro; return !cortada; }
+        }
+        p.Position.RotationOffset = melhor;
+        return p.Modify() && !cortada && menor < 10.0;                                                // a curva do sólido é feita de trechos retos
+    }
+
+    static IEnumerable<double> GirosDoArco(Dictionary<string, object> d)
+    {
+        var bases = new List<double> { ultimoGiro, 0.0 };
+        object[] c = L(d, "contorno");
+        foreach (Vector eixo in new[] { new Vector(Pt(d["tangente"])), new Vector(Pt(c[1]) - Pt(c[0])) })
+        {
+            Vector x = new Vector(eixo);
+            x.Normalize();
+            double a = Angulo(x, Math.Abs(x.Z) > 0.999999 ? new Vector(-1, 0, 0) : new Vector(0, 0, 1), new Vector(Pt(d["altura"])));
+            bases.Add(a);
+            bases.Add(-a);
+        }
+        return bases.SelectMany(b => new[] { b, b + 90.0, b + 180.0, b - 90.0 }).Select(g => Math.Round(Math.IEEERemainder(g, 360.0), 4)).Distinct();
+    }
+
+    // a maior diferença, em mm, entre a caixa e o centro da peça feita e os esperados
+    static double Afastado(Part p, Dictionary<string, object> d, bool comCentro)
+    {
+        object[] caixa = L(d, "caixa");
+        Solid s = p.GetSolid(Solid.SolidCreationTypeEnum.RAW);
+        Point centro = comCentro ? new Point(Medida(p, "COG_X"), Medida(p, "COG_Y"), Medida(p, "COG_Z")) : Pt(d["centro"]);
+        double maior = 0.0;
+        foreach (Vector v in new[] { new Vector(s.MinimumPoint - Pt(caixa[0])), new Vector(s.MaximumPoint - Pt(caixa[1])), new Vector(centro - Pt(d["centro"])) })
+            maior = Math.Max(maior, Math.Max(Math.Abs(v.X), Math.Max(Math.Abs(v.Y), Math.Abs(v.Z))));
+        return maior;
     }
 
     static Part Nova(string classe)
@@ -595,6 +658,7 @@ static class Executor
                 }
                 if (nova) criadas++; else atualizadas++;
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
+                if (!ConferirArco(p, d, nova ? "" : Uda(p, BASE_G))) avisos.Add(S(d, "nome") + ": a seção do perfil curvo não ficou no lugar no Tekla; confira a peça.");
                 if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
                 p.SetUserProperty(TIPO, S(d, "tipo"));

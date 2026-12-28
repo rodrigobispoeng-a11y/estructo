@@ -24,6 +24,7 @@ from estructo.aco.secoes import SecaoAco, linha_media_u
 
 ABERTAS, TUBOS = ("I", "U", "Ue"), ("TR", "TC")
 SEM_EFEITO = 0.20                        # de TRd: abaixo disso 5.5.2.2 dispensa a torção do tubo
+MINIMA = 0.01                            # da tensão resistente: abaixo disto a torção do pórtico não entra na viga aberta (D-3777)
 MAIOR = 0.95                             # teto do que amplia o empenamento: daí para cima a flexão sozinha já quase não passa
 
 
@@ -156,6 +157,67 @@ def empenamento(s: SecaoAco, comprimento: float, torques, nos, x) -> tuple[np.nd
     return tuple(por_no[:, onde_x])
 
 
+def do_diagrama(s: SecaoAco, x: np.ndarray, t: np.ndarray, presos, livres) -> tuple[np.ndarray, ...]:
+    """D-4166: (bimomento kN·m², T de Saint-Venant, T do empenamento e T inteiro, kN·m), em módulo, combinação × estação, da barra contínua de seção aberta com o torçor `t` de um
+    pórtico sem empenamento nas estações `x`, em ordem, as duas do torque concentrado na mesma posição. `presos`: onde algo segura o giro; `livres`: "i" e "j", as pontas soltas.
+
+    Com τ = G·J·φ′, τ − a²·τ″ = t + c, e o bimomento é a²·τ′. Entre dois apoios o giro relativo é o do pórtico, o que dá a constante c; fora deles, c = 0. O empenamento
+    de cada apoio fica livre ou preso, τ = 0, e vale o maior. O preso separa a barra: basta percorrer os pedaços entre dois deles."""
+    a = na_aberta(s).a
+    presos = sorted(presos)
+    no = np.concatenate([[0], np.cumsum(np.diff(x) > 1e-6)])                                     # estação → nó
+    z = x[np.concatenate([[True], np.diff(x) > 1e-6])]
+    entre = np.flatnonzero(np.diff(x) > 1e-6)                                                    # o intervalo q vai da estação entre[q] à seguinte
+    c, n = np.diff(z), len(z)
+    perto = [int(np.abs(z - p).argmin()) for p in presos]
+    vao = np.searchsorted(perto, np.arange(n - 1), side="right") - 1                             # do intervalo: o apoio antes dele
+    vao = np.where((vao >= 0) & (vao < len(perto) - 1), vao, -1)
+    C, S = 1.0 / np.tanh(c / a) / a, 1.0 / np.sinh(np.minimum(c / a, 700.0)) / a
+    ti, tj = t[:, entre], t[:, entre + 1]
+    reta = (tj - ti) / c
+    maior = np.zeros((4, *t.shape))
+    comecos = [(0, False)] * (0 not in perto or "i" not in livres) + [(p, True) for p in perto]
+    fins = [(n - 1, False)] * (n - 1 not in perto or "j" not in livres) + [(p, True) for p in perto]
+    for i, preso_i in comecos:
+        for j, preso_j in fins:
+            if j <= i:
+                continue
+            q, m = np.arange(i, j), j - i + 1                                                    # os intervalos e os nós do pedaço
+            quais = sorted({int(v) for v in vao[q] if v >= 0})
+            k, f = np.zeros((m + len(quais),) * 2), np.zeros((m + len(quais), len(t)))
+            # τ′ no começo e no fim de cada intervalo: reta + (−C·h_i + S·h_j) e reta + (−S·h_i + C·h_j), com h = τ − t − c
+            linhas = np.zeros((2, len(q), m + len(quais)))
+            fixo = np.stack([reta[:, q] + C[q] * ti[:, q] - S[q] * tj[:, q], reta[:, q] + S[q] * ti[:, q] - C[q] * tj[:, q]])
+            u = np.arange(len(q))
+            linhas[0, u, u], linhas[0, u, u + 1], linhas[1, u, u], linhas[1, u, u + 1] = -C[q], S[q], -S[q], C[q]
+            for r, v in enumerate(quais):
+                dele = np.flatnonzero(vao[q] == v)
+                linhas[0, dele, m + r], linhas[1, dele, m + r] = C[q[dele]] - S[q[dele]], S[q[dele]] - C[q[dele]]
+            for g in range(m):                                                                   # τ′ contínua no nó, ou nula na ponta solta
+                if g == 0 and preso_i or g == m - 1 and preso_j:
+                    k[g, g] = 1.0
+                    continue
+                if g > 0:
+                    k[g] += linhas[1, g - 1]
+                    f[g] -= fixo[1][:, g - 1]
+                if g < m - 1:
+                    k[g] -= linhas[0, g]
+                    f[g] += fixo[0][:, g]
+            for r, v in enumerate(quais):                                                        # c·L + a²·[τ′] = 0: o giro relativo dos dois apoios
+                dele = np.flatnonzero(vao[q] == v)
+                de, ate = dele[0], dele[-1]
+                k[m + r] = a * a * (linhas[1, ate] - linhas[0, de])
+                k[m + r, m + r] += float(c[q[dele]].sum())
+                f[m + r] = a * a * (fixo[0][:, de] - fixo[1][:, ate])
+            y = np.linalg.solve(k, f)
+            soma = np.where(vao[q] >= 0, np.vstack([y[m:], np.zeros((1, len(t)))])[[quais.index(v) if v >= 0 else -1 for v in vao[q]]].T, 0.0)           # c de cada intervalo
+            for lado, (est, no_l, total) in enumerate(((entre[q], u, ti[:, q]), (entre[q] + 1, u + 1, tj[:, q]))):
+                bim, tau = a * a * (fixo[lado] + (linhas[lado] @ y).T), y[no_l].T
+                for parte, valor in enumerate((bim, tau, total + soma - tau, total + soma)):
+                    maior[parte][:, est] = np.maximum(maior[parte][:, est], np.abs(valor))
+    return tuple(maior)
+
+
 def _resolver(K, F, livre) -> np.ndarray:
     """O deslocamento dos vínculos em cada linha de `livre` (1 livre, 0 preso)."""
     return np.linalg.solve(K * livre[:, :, None] * livre[:, None, :] + np.eye(len(F)) * (1.0 - livre)[:, None, :], (F * livre)[..., None])[..., 0]
@@ -211,6 +273,17 @@ def flexoes(s: SecaoAco, aco: Aco, razao_x, mx, razao_y, my) -> np.ndarray:
     if s.forma in TUBOS:
         return razao_x + razao_y
     return sum(np.maximum(r, np.abs(m) * GAMA_A1 / (1e3 * w * aco.fy)) for r, m, w in ((razao_x, mx, s.wx), (razao_y, my, s.wy)))
+
+
+def do_portico(s: SecaoAco, por_t: tuple[float, float], axial, momentos, corte, partes, critico) -> np.ndarray:
+    """D-4166: a soma de 5.5.2 com a torção do pórtico, `partes` de `torcao_do_portico`. Na aberta o empenamento cresce como no Anexo A da EN 1993-6, 1/(1 − MSd/Mcr), com a
+    força axial junto. `critico`: MSd/Mcr. Onde a torção não chega a `MINIMA`, zero: vale a linha sem ela. Cada parte é a maior entre os vínculos, e a soma fica a favor da segurança."""
+    bim, livre, empenada = partes[:3]
+    if s.forma in TUBOS:
+        return com_flexao(s, livre, por_t, axial, momentos, corte)
+    q = na_aberta(s)
+    empena, cisalha = q.por_bimomento * bim * por_t[0] / q.normal, (q.livre * livre + q.empenada * empenada) * por_t[1] / q.corte
+    return np.where(np.maximum(empena, cisalha) < MINIMA, 0.0, np.maximum(axial + momentos + empena / (1.0 - np.minimum(axial + critico, MAIOR)), corte + cisalha))
 
 
 def com_flexao(s: SecaoAco, t, por_t: tuple[float, float], axial, momentos, corte, direta=(0.0, 0.0)) -> np.ndarray:

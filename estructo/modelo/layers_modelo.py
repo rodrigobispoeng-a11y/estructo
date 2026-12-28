@@ -157,6 +157,7 @@ def dos_elementos(edificio) -> dict[str, str]:
     from estructo.modelo.rampas_lancamento import em_rampa
     mapa = {p.id: "pilares" for p in edificio.pilares}
     mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
+    mapa.update((c.id, "cargas") for c in edificio.cargas_de_plano)              # MET.35
     mapa.update((s.id, "soldas") for s in edificio.soldas_metalicas)        # MET.41: fora de `do_aco`, que dá a cor das peças
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
@@ -373,6 +374,16 @@ class LayersDoEdificio:
             if dono in estado.pecas or isoladas and dono not in isoladas and layer not in COM_AS_ISOLADAS:
                 return False
         return self.ligado(layer)
+
+    def invisiveis(self, elementos) -> set[str]:
+        """Dos (id, tipo), os que não são `visivel`; o mapa e o estado lidos uma vez só (MT.2)."""
+        estado = self.estado
+        if not estado.esconde:
+            return set()
+        if estado.pecas or estado.so_pecas or estado.dos_grupos:
+            return {i for i, tipo in elementos if not self.visivel(i, tipo)}
+        mapa, fora = self.mapa, estado.fora
+        return {i for i, tipo in elementos if do_id(i, mapa, tipo) in fora}
 
     def bloqueado(self, ident: str, tipo: str = "") -> bool:
         estado = self.estado

@@ -1,7 +1,8 @@
 """Confere o positivo das bidirecionais (D-2641, D-2644, D-2645) com o FAP do TQS: em cada faixa do arquivo, o aço necessário do Estructo na
 mesma linha: cm² por nervura nas nervuras, cm² na faixa junto das vigas e na linha do pilar, cm²/m no capitel. Só leitura.
 
-Uso: python tools/bench/positivo_faixas_tqs.py <FOR0003.FAP> [--geometria]      (sem a opção, o modelo-padrão de lajes)
+Uso: python tools/bench/positivo_faixas_tqs.py <FOR####.FAP> [--geometria | --c50]      (sem a opção, o modelo-padrão de lajes; --c50: a Cobertura da
+EST-OP-LAJES-C50, FOR0006.FAP)
 """
 from __future__ import annotations
 
@@ -48,8 +49,13 @@ def comparar(lajes: dict, regs: list) -> list[tuple]:
     return saida
 
 
-def lajes_do_modelo(geometria: bool) -> dict:
+def lajes_do_modelo(geometria: bool, c50: bool = False) -> dict:
     from estructo.lajes import processamento as pl
+    if c50:
+        from tools.obra_padrao_lajes_c50_tqs import projeto_lajes_c50
+        proj = projeto_lajes_c50()
+        ed = proj.edificios[0]
+        return {lp.nome: lp for lp in pl.processar_pavimento(proj, ed, ed.pavimentos[-1].id).lajes.values()}
     from tools.obra_padrao_geo_tqs import projeto_geometria
     from tools.obra_padrao_lajes_tqs import projeto_lajes
     proj = projeto_geometria() if geometria else projeto_lajes()
@@ -61,9 +67,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("fap")
     ap.add_argument("--geometria", action="store_true")
+    ap.add_argument("--c50", action="store_true")
     a = ap.parse_args(argv)
     from faixas_nervuras_tqs import registros
-    linhas = comparar(lajes_do_modelo(a.geometria), registros(Path(a.fap).read_bytes()))
+    linhas = comparar(lajes_do_modelo(a.geometria, a.c50), registros(Path(a.fap).read_bytes()))
     print("laje dir  linha(cm)  início   comp.  faixa                          As   As TQS    dif.")
     fora = 0
     for nome, d, linha, ini, comp, tipo, nosso, tqs in linhas:

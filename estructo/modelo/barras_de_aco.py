@@ -13,7 +13,7 @@ from estructo.modelo.elementos import sincronizar_perfil
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
-SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U, pf.VARIAVEL, pf.REDONDA)    # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U, pf.VARIAVEL, pf.REDONDA, pf.CABO)    # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
 COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}

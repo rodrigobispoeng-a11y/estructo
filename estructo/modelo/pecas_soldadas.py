@@ -117,7 +117,7 @@ class ChapaMetalica:
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
     concreto: float = 0.0                            # AS.11g: mm de enchimento em cima do piso da bandeja, que fica deitada; não é aço nem peça de fábrica
     aba: float = 0.0                                 # m, por fora: a chapa se dobra a 90° em x = 0, para o lado da espessura (AS.9u4); 0, plana
-    esticador: str = ""                              # MET.39b: o diâmetro do esticador que este quadro representa (`esticadores.ESTICADORES`), que se compra pronto
+    esticador: str = ""                              # MET.39b: a peça comprada pronta que este contorno representa: o diâmetro do esticador (`esticadores.ESTICADORES`) ou a peça do cabo (`cabos.pecas`)
 
     @property
     def normal(self) -> Ponto3:
@@ -220,8 +220,8 @@ class ChapaMetalica:
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
         if self.esticador:
-            from estructo.modelo.esticadores import ESTICADORES
-            return ESTICADORES[self.esticador].cheio
+            from estructo.modelo import esticadores
+            return esticadores.cheio(self.esticador)
         return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
 
     @property

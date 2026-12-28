@@ -332,8 +332,9 @@ class _Obra:
 def _altura_ao_contrario(q):
     """O mesmo sólido, com a altura da seção medida para o outro lado: o perfil em U que o espelho virou (D-4241)."""
     n0, n1 = ((n[0], n[1], -n[2]) if n else n for n in (q.n0, q.n1))
-    return replace(q, R=q.R * np.array([1.0, 1.0, -1.0]), secao=tuple((u, -v) for u, v in q.secao), vazio=tuple((u, -v) for u, v in q.vazio),
-                   secao1=tuple((u, -v) for u, v in q.secao1), n0=n0, n1=n1)
+    # de trás para a frente: o contorno continua no mesmo sentido, de que se tira o lado de fora das faces
+    secao, vazio, secao1 = (tuple((u, -v) for u, v in reversed(s)) for s in (q.secao, q.vazio, q.secao1))
+    return replace(q, R=q.R * np.array([1.0, 1.0, -1.0]), secao=secao, vazio=vazio, secao1=secao1, n0=n0, n1=n1)
 
 
 def _raio(nome: str) -> float:

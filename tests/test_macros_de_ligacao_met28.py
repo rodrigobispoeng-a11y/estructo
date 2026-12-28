@@ -563,3 +563,18 @@ def test_ligacao_do_u_espelhada_se_refaz_com_as_mesmas_medidas(g, valores, giro)
     assert [i.id for i in (b,) if i.id in g.e.ligacoes_metalicas[0].viradas] == [b.id]
     g.h.executar(cm.espelhar(g.e, tudo, (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
     assert not g.e.ligacoes_metalicas[0].viradas                                       # de volta ao lado de antes
+
+
+@pytest.mark.parametrize("tipo", [lgm.SIMPLES, lgm.CANTONEIRAS, lgm.TOPO])
+@pytest.mark.parametrize("apoio", ['U 12" × 30,80', "Ue 300 × 100 × 25 × 3,00"])
+def test_ligacao_no_apoio_em_u_espelhado_se_refaz(g, tipo, apoio):
+    """O apoio que o espelho virou continua com a face para o mesmo lado: a viga ainda chega nela."""
+    a = bm.BarraMetalica("AP", inicio=(2.0, -3.0, 3.9), fim=(7.0, -3.0, 3.9), perfil=apoio)
+    b = bm.BarraMetalica("B9", inicio=(4.0, -3.0, 3.9), fim=(4.0, 2.0, 3.9), perfil="W 200 × 15,0")
+    g.e.barras_metalicas += [a, b]
+    [x] = fazer(g, tipo, b, a)
+    n = len(x.criadas)
+    g.h.executar(cm.espelhar(g.e, [a.id, b.id, x.id], (20.0, 0.0), (20.0, 1.0), apagar_originais=True))
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.alterar(g.e, b.id, perfil="W 200 × 19,3")))
+    x, = g.e.ligacoes_metalicas
+    assert n and len(x.criadas) == n and not x.problema and x.viradas == [a.id]

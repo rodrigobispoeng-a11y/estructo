@@ -127,9 +127,6 @@ class ConjuntoMetalico:
     base: list[str] = field(default_factory=list)            # ids das peças em que a macro se apoia
     parametros: dict = field(default_factory=dict)
     barras: dict[str, str] = field(default_factory=dict)     # chave da barra na macro → id
-    eixos: tuple = ()                         # os eixos x e y da planta levados pelos giros e espelhos desde o lançamento; vazio: nenhum (D-4242)
-    # só na macro copiada junto com os pórticos dela: as barras dos pórticos de cada original e, por último, as da cópia (D-4244)
-    copias: list[list[str]] = field(default_factory=list)
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
     fora: str = ""           # AS.9e: na parede com a longarina por fora, "+" ou "-" de cada repetição: o lado de fora é o da `normal` ou o outro
@@ -143,6 +140,9 @@ class ConjuntoMetalico:
     # AS.6e: quantos `pontos` tem cada abertura do piso, depois dos quatro cantos dele: 2 no círculo (o centro e um ponto da borda) e 3 ou mais no
     # polígono. Vazio quando todas são retângulos de quatro
     aberturas: list[int] = field(default_factory=list)
+    eixos: tuple = ()                         # os eixos x e y da planta levados pelos giros e espelhos desde o lançamento; vazio: nenhum (D-4242)
+    # só na macro copiada junto com os pórticos dela: as barras dos pórticos de cada original e, por último, as da cópia (D-4244)
+    copias: list[list[str]] = field(default_factory=list)
 
 
 # --- parâmetros -----------------------------------------------------------------------------------------------------

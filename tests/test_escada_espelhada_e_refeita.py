@@ -186,3 +186,14 @@ def test_escada_com_giro_e_central_espelhadas_se_refazem_no_reflexo(qual, eixo, 
     d, = _espelhar(e, eixo, copiar, c)
     d = _refazer(e, d)
     _iguais(alvo, _cantos(e, d))
+
+
+@pytest.mark.parametrize("copiar", [False, True])
+@pytest.mark.parametrize("eixo", EIXOS)
+@pytest.mark.parametrize("apoios", [("V2",), ("1.LD1", "VD", "V2", "VE", "2.LD1")], ids=["só a de trás", "em volta"])
+def test_guarda_corpo_no_patamar_se_refaz_do_lado_de_dentro(apoios, eixo, copiar):
+    e, c = _em_l_ou_u(cj.EM_U, cj.VIRA_A_ESQUERDA)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras[k] for k in apoios])
+    alvo = _cantos(e, g, _reflexo(eixo))
+    _c, h = _espelhar(e, eixo, copiar, c, g)
+    _iguais(alvo, _cantos(e, _refazer(e, h)))

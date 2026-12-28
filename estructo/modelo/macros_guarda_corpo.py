@@ -100,6 +100,7 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
             chegam.update(cota_de_chegada(x, edificio))
             lados.update({i: -1 if k[1] == "E" else 1 for k, i in x.barras.items()})             # o lado de dentro
     no_patamar = eg.piso_sobre_as_vigas(conjuntos)
+    lados.update(eg.lado_do_piso(conjuntos, barras))
     for b in barras:
         if b.id not in ids or b.funcao in bm.FORA_DO_PORTICO or b.perfil not in catalogo():
             continue
@@ -108,7 +109,7 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
             continue                                         # pilar, montante: o guarda-corpo corre na horizontal ou na escada
         alto = perfil(b.perfil).h / 2000 * b.comprimento / plano + no_patamar.get(b.id, 0.0)
         saida.append(Apoio(b.id, np.array(b.inicio, float), np.array(b.fim, float), alto, pisos.get(b.id, alto), b.perfil, perfil(b.perfil).b / 1000,
-                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, eg.PARA_DENTRO if b.id in no_patamar else 0), chega=chegam.get(b.id)))
+                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, 0), chega=chegam.get(b.id)))
     if edificio is not None:
         from estructo.geometria.solidos import solidos_da_viga
         for pav in edificio.pavimentos:

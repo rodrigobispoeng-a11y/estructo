@@ -278,6 +278,16 @@ def test_tubo_dobrado_de_lado():
     assert feito["Flexão com torção da longarina"].sd == pytest.approx(4.2 / my, rel=1e-3) and 1.5 / v < 0.2
 
 
+@pytest.mark.parametrize("meio", (-1e-6, 0.0, 1e-6))
+def test_so_o_chumbador_da_frente_leva_o_primeiro_degrau(meio):
+    """Seis chumbadores a 95 mm um do outro ao longo e a 110 mm do eixo; tubo de 150 mm de largura. Torção de 2 kN·m: binário de 2000 / (110 + 75) = 10,811 kN, inteiro num
+    chumbador da frente, esteja a fila do meio um pouco antes ou depois do eixo pelo arredondamento."""
+    from estructo.aco import pe_topo_escada as pt
+    furos = [(a, b) for a in (-95.0, meio, 95.0) for b in (-110.0, 110.0)]
+    feito = pt.pe_da_central((0.0, 0.0, -20.0), 2.0, 0.0, furos, (310.0, 290.0), 12.5, (290.0, 150.0), 6.3, 5.0, 485.0, 16.0, 100.0, 0.0, 25.0, aco("ASTM A36"), True)
+    assert max(x.sd for x in feito if x.titulo == "Chumbadores do pé: tração no chumbador") == pytest.approx(2000 / 185, rel=1e-4)
+
+
 # ------------------------------------------------------------------------------------------------ no edifício
 @pytest.mark.parametrize("lados", (cj.DOIS_LADOS, cj.NA_ESQUERDA), ids=("dos dois lados", "de um lado"))
 @pytest.mark.parametrize("dela", ({}, {"degrau": cj.DE_GRADE}, {"degrau": cj.DE_MADEIRA}, {"concreto": True}), ids=("chapa", "grade", "madeira", "concreto"))

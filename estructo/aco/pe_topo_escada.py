@@ -119,13 +119,14 @@ def pe_da_central(f, torcao: float, de_pe: float, furos, lados: tuple[float, flo
     baixo, puxa, v = max(-fz, 0.0), max(fz, 0.0), math.hypot(fx, fy)
     n, ys = len(furos), [abs(p[1]) for p in furos]
     polar, y = sum(a * a + b * b for a, b in furos), min(ys)
+    frente = min(a for a, _b in furos) + 1.0                                     # a fila do meio fica em zero só a menos do arredondamento
     par = 1000 * torcao / (y + corte[1] / 2)                                      # kN, o binário
     base, nomes = _base(furos, lados, t, (lados[0] + 2 * SEM_BORDA, lados[1] + 2 * SEM_BORDA, 2.0 * anc.PARABOLTS[d].hef), fck, graute, d, embutimento)
     saida = []
     for lado in (1.0, -1.0):
         for sinal in (1.0, -1.0):
             vs = {k: (fx / n - sinal * 1000 * de_pe * b / polar, fy / n + sinal * 1000 * de_pe * a / polar) for k, (a, b) in nomes.items()}
-            fila = [k for k, (a, b) in nomes.items() if b * lado > 0 and (a < 0 or not na_frente)]
+            fila = [k for k, (a, b) in nomes.items() if b * lado > 0 and (a < frente or not na_frente)]
             ns = {k: puxa / n + (par / len(fila) if k in fila else 0.0) for k in nomes}
             e = bp.EsforcoBase(baixo + par, (0.0, 0.0), 0.0, 0.0, np.zeros(0), {k: (ns[k], math.hypot(*vs[k])) for k in nomes}, v, vs)
             saida += _do_grupo("Chumbadores do pé", base, e)

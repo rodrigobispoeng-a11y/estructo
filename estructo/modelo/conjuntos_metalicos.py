@@ -774,7 +774,7 @@ PARAMETROS[ESCADA_CENTRAL] = (                               # AS.11d
     replace(*_da_escada("diametro"), opcoes=('1/2"', '5/8"'), se=(), ajuda="Quatro em cada degrau, por baixo."), *_da_escada("aco"),
     replace(_perfil("longarina", "Longarina", "TQ 200 × 9,50"), ajuda="Tubo quadrado ou retangular."),
     replace(*_da_escada("t_pe"), padrao=19.0, se=()), replace(*_da_escada("graute"), padrao=20.0, se=()), replace(*_da_escada("chumbador"), padrao='3/4"', opcoes=('1/2"', '5/8"', '3/4"')),
-    *_da_escada("t_topo"), replace(*_da_escada("parafuso_topo"), ajuda="Na viga de aço, dos dois lados da longarina."), *_da_escada("permanente", "variavel"))
+    replace(*_da_escada("t_topo"), padrao=16.0), replace(*_da_escada("parafuso_topo"), ajuda="Na viga de aço, dos dois lados da longarina."), *_da_escada("permanente", "variavel"))
 
 
 def padroes(tipo: str) -> dict:

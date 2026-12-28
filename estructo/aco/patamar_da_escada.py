@@ -221,6 +221,18 @@ def _do_patamar(edificio, c, v: dict, g, pecas: dict, barras: dict, aco_do_perfi
                [*do_piso(vao, n, w, i, fixa, v["variavel"], aco, gamas), do_piso_com_concentrada(vao, w, fixa[0], por_kn, aco, gamas)])
     if portico is None:
         return saida
+    # --- as barras com a força concentrada (AS.11l); as combinações do pórtico estão nas verificações delas
+    from estructo.aco.concentrada_no_patamar import NoQuadro
+    grupos = {nome: [c.barras[g.prefixo + k] for k in chaves if g.prefixo + k in c.barras] for nome, chaves in (("travessas", travessas), ("vigas", eg.VIGAS), ("pilaretes", sorted(eg.CANTOS.values())))}
+    portico = NoQuadro(portico, grupos["travessas"] + grupos["vigas"], grupos["pilaretes"])
+    if not portico:
+        falta("resistência das travessas, das vigas e dos pilaretes do patamar com a força concentrada de 2,5 kN: eles ou a carga variável não estão no pórtico")
+    for nome, ids in grupos.items() if portico else ():
+        pior, casos, motivo = portico.das_barras(ids)
+        if motivo:
+            falta(f"resistência com a força concentrada de 2,5 kN no patamar ({nome}): {motivo}")
+        if pior is not None:
+            pronta(pior.elemento_id, nome, pior.perfil, pior.aco, casos)
     # --- as soldas do quadro
     casos, d, w = [], g.primeiro.d, g.primeiro.w
     for chave in ("VE", "VD", *travessas):

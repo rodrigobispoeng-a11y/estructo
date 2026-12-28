@@ -56,6 +56,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9r Momento no plano da chapa do suporte: na mesa de quem a recebe ou, quando ela não aguenta, de volta na terça pelos parafusos (D-3776)
 - [x] MET.9s Macro que passa de uma repetição para várias, ou volta, guarda as barras e os suportes da primeira; a barra que sai leva a ligação dela
 - [x] MET.9t Torção que a chapa do suporte leva à viga, ao banzo ou ao pilar, e flexão da terça que segura a chapa no banzo em U de pé (D-3777)
+- [x] MET.9u Momento da calha do beiral na chapa do suporte da terça, nos parafusos, na mesa da viga e na alma da terça (D-3778)
 - [x] MET.9v Nervura central com chanfro na chapa do suporte da terça e da longarina, com os parafusos dos dois lados dela: cálculo, critério, 3D, prancha e importação (D-4070)
 - [x] MET.9w Unir duas ou mais terças com transpasse: no apoio entra o transpasse do encontro, no meio do vão o perfil volta a ser corrido (D-4071)
 - [x] MET.9x Suporte da terça e da longarina de tubo quadrado ou retangular, entre duas chapas, com parafusos passantes: cálculo, 3D, prancha e importação (D-4072)
@@ -354,7 +355,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2k Pilar de aço preso no lado da viga: reconhecido na leitura do IFC, na consistência, no pórtico e na grelha, com a excentricidade (D-4165)
 - [x] AS.2l Torção do pórtico, com o empenamento, na verificação das vigas de aço, e aviso na leitura do IFC do pilar com o pé bem acima da base (D-4166)
 - [x] AS.2m Peça do IFC feita de vários perfis soldados que não é pilar nem viga (escada, treliça inteira): uma barra por perfil, no pórtico e no 3D (D-4167)
+- [x] AS.2o Nome da peça soldada do IFC nas listas pela forma dela: escada, treliça ou avulsa (D-4169)
 - [x] AS.2p Peso dos degraus e das outras chapas soldadas da peça do IFC como carga permanente nas barras dela, atualizado na revisão do arquivo (D-4470)
+- [x] AS.2q Na revisão do IFC, a carga do usuário e a articulação ficam na ponta delas quando o arquivo passa a dar a barra a partir da outra ponta
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -428,12 +431,13 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   de todas as escadas. Pronto com ok visual
 - [x] AS.11j Escada de três lances: aviso quando o terceiro lance ou o segundo patamar cruza a menos de 2,10 m sobre o primeiro (D-4349)
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
-- [ ] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (limite da D-4446)
+- [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
+- [ ] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (limite da D-4448)
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)
 - [x] AS.11f Guarda-corpo na escada de longarina central, preso nas pontas dos degraus, com a força no corrimão no degrau e no tubo (D-4444 e D-4445)
-- [ ] AS.11h Longarina central com guarda-corpo em viga de concreto: borda da viga e chumbadores do topo com a torção do corrimão (limite da D-4445)
+- [x] AS.11h Longarina central com guarda-corpo em viga de concreto: borda da viga e chumbadores do topo com a torção do corrimão (D-4447)
 - [ ] AS.11i Escada de longarina central e guarda-corpo dela espelhados se refazem do lado certo, pela regra da D-4243
 - [x] AS.11g Tipos de degrau do catálogo do Advance Steel: U dobrado, Z, bandeja com concreto e chapa xadrez (D-4440 a D-4443)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
@@ -461,6 +465,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   comando pede os perfis na ordem, recusa o que não serve e o último clique cria
 - [x] MET.38c [validação] Código fixo de cada ligação, procura por código ou nome, favoritas e padrões do usuário dentro de cada categoria (pedidos do
   Eng. Rodrigo, 26/12/2026)
+- [x] MET.38d [validação] Mais ligações do Advance Steel e do Tekla (pedido do Eng. Rodrigo, 27/12/2026): 43 modelos novos, 94 ao todo; na placa de base,
+  nervuras, travessas e barra de cisalhamento; na chapa simples, chapa de mesa a mesa, enrijecedor atrás da alma e travas (D-4320)
+- [ ] MET.38e Cálculo das chapas novas da MET.38d: placa de base com nervuras, barra de cisalhamento e chapa simples de mesa a mesa (D-4320)
+- [ ] MET.38f As que ainda pedem macro nova: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, emenda de pilar com talas e calços (MET.14l), duas vigas na mesma
+  chapa simples; e a ponta em bisel da diagonal da alma do joelho, que hoje entra na mesa do pilar
 - [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
@@ -471,6 +480,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.37b Terça, escada e telhas nas folhas pelo exemplo e pelo manual, depois dos ramos do suporte da terça, da escada e do telhamento
 - [x] MET.40 Caixa cinza da ligação, como no Advance Steel (pedido do Eng. Rodrigo, 27/12/2026): as 12 arestas em volta das chapas, dos parafusos e dos chumbadores
   aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Pronto com ok visual
+- [x] MET.40b As caixas das ligações ficam guardadas entre um comando e outro: em 990 ligações, a primeira passagem do mouse depois de cada comando cai de
+  121 para 23 ms na nuvem; roteiro `tools/bench/medir_met40.py`, a repetir no notebook
 - [x] MET.39d Reações das fundações com os tirantes frouxos e, no X, com a força inteira na diagonal que puxa: sapatas, blocos, tubulões, brocas, radier,
   interação solo-estrutura, recalques e combinações da planta de cargas (D-4301)
 
@@ -486,6 +497,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.4f [validação] Perfil curvo completo: marquise em balanço, ligações nas pontas, terças, contraventamento, correntes e mãos-francesas
       automáticos sobre o arco, e CNC da barra reta antes da calandra (D-3505 a D-3507)
 - [x] AS.4m Perfil curvo no Tekla: vai como peça curva nativa, volta e se atualiza (D-3732). Conferido no Tekla com `tools/bench/tekla_curvos.py`
+- [x] AS.4u Cortes das ligações nas pontas do perfil curvo no Tekla (D-3732), na ida, na volta e no reenvio. Conferido no Tekla com
+      `tools/bench/tekla_curvos_cortados.py`
 - [x] AS.4g Barras retas emendadas em linha: feito no MET.20q e no MET.20t (D-3508, D-3731)
 - [ ] AS.4d Dupla cantoneira: espaçadoras como peças (a chapa de nó é a MET.29j); compostos no Tekla (dois U laminados: MET.29k)
 - [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e

@@ -24,6 +24,10 @@ JUNTO_DA_FRENTE = 0.012                  # m, de cada lado, da frente do degrau 
 BORDA = 0.035                            # m, do parafuso do suporte à borda, ao longo da escada
 ENTRE_CHUMBADORES = 0.095                # m, no mínimo, ao longo da placa do pé: o do catálogo do de 3/4"
 MAIS_LARGA = 0.030                       # m, de cada lado, na placa do pé: o braço dos chumbadores contra a torção do corrimão (D-4445)
+LADO_NO_TOPO = 0.160                     # m, a mesma coisa na chapa chumbada na viga de concreto (D-4447)
+DA_BORDA_DA_VIGA = 0.190                 # m, dos chumbadores dela ao alto e ao fundo da viga, que a torção do corrimão rompe
+ABAIXO_DO_ALTO = 0.050                   # m, do alto da chapa a eles: a chave embaixo do último degrau, quando ele fica um espelho abaixo do piso
+ENTRE_AS_FILAS = (0.170, 0.200)          # m, na altura: o menor e o maior
 CANTO = 0.020                            # m, o arredondado do canto do tubo, em que a chapa em pé não encosta
 DE_LADO = 0.030                          # m, a mesma, de través
 ATRAS = 0.001                            # m, do degrau de baixo à chapa em pé
@@ -291,6 +295,7 @@ def _no_aco(r: Central, v: dict, f, saida: _Barras, rumo) -> None:
 
 
 def _no_concreto(r: Central, v: dict, f, saida: _Barras, rumo) -> None:
+    """A chapa chumbada na face da viga. A torção do corrimão chega aos chumbadores pelo braço entre eles: a chapa é mais larga que o tubo e desce abaixo dele (D-4447)."""
     from estructo.aco.conferencia_modelo import raio_da_chave
     from estructo.aco.fabricacao import PARAFUSOS
     s, q, t = r.s, r.s.apoio, v["t_topo"]
@@ -302,7 +307,17 @@ def _no_concreto(r: Central, v: dict, f, saida: _Barras, rumo) -> None:
     if baixo < q.fundo - z0 + 0.02:
         saida.avisos.append("a longarina passa por baixo da viga do topo: a ligação dali não foi criada. Ponha o último degrau no nível do piso ou use uma viga mais alta.")
         return
+    topo, fundo = q.topo - z0, q.fundo - z0
+    if topo < r.eixo(x) + meia - 0.010:                      # sem lugar para o filete em cima do tubo
+        saida.avisos.append("a longarina passa por cima da viga do topo: a ligação dali não foi criada. Suba a viga ou ponha o último degrau mais baixo.")
+        return
+    # ao lado do tubo a altura dos chumbadores é livre: no meio da viga ou, na viga alta, à distância que basta do alto dela
+    entre = min(max(topo - fundo - 2 * DA_BORDA_DA_VIGA, ENTRE_AS_FILAS[0]), ENTRE_AS_FILAS[1])
+    de_cima = min(topo - min((topo - fundo - entre) / 2, DA_BORDA_DA_VIGA), alto - ABAIXO_DO_ALTO)
+    entre = max(min(entre, de_cima - fundo - DA_BORDA_DA_VIGA), ENTRE_AS_FILAS[0])            # com o tubo mais baixo, sobra menos até o fundo
+    baixo = min(baixo, de_cima - entre - me.DA_BORDA_NO_PE / 1000)
+    lado = max(lado, min(lado + LADO_NO_TOPO, v["largura"] / 2 - me.DA_BORDA_NO_PE / 1000))
     larg = me._acima(2000 * lado + 2 * me.DA_BORDA_NO_PE)  # noqa: SLF001
     f.chapa("CT", s.ponto(x + t / 2000, 0.0, baixo), s.w, Z, [(-larg / 2, 0.0), (larg / 2, 0.0), (larg / 2, 1000 * (alto - baixo)), (-larg / 2, 1000 * (alto - baixo))], t, v["aco"])
     f.soldar("SC", "LC1", ["CT"], {"perna": 0.0, "lados": ps.CONTORNO})
-    me._chumbar(f, "CC", [s.ponto(x, j * lado, z) for z in (baixo + 0.05, alto - 0.05) for j in (-1, 1)], s.d, v)  # noqa: SLF001
+    me._chumbar(f, "CC", [s.ponto(x, j * lado, z) for z in (de_cima - entre, de_cima) for j in (-1, 1)], s.d, v)  # noqa: SLF001

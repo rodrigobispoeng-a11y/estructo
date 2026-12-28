@@ -258,18 +258,20 @@ def test_viga_que_chega_no_meio_nao_segura_o_giro_e_a_do_apoio_segura():
     assert presos == [pytest.approx(0.0), pytest.approx(6.0)] and livres == []
 
 
-def _na_ligacao(r):
-    return [float(a.split("até ")[1].split(" kN")[0].replace(",", ".")) for x in r.perfis for a in x.avisos if a.startswith("A torção chega às ligações dos apoios")]
+def _nas_pontas(v) -> list[float]:
+    """kN·m nas pontas das peças da V1, o maior das combinações, como as «Ligações do projeto» recebem."""
+    return [float(np.abs(v.esforcos_nas_ligacoes(k)[0][:, n, 3]).max()) for k, p in enumerate(v.pecas) if p.elemento.nome == "V1" for n in (0, -1)]
 
 
-def test_avisa_a_torcao_que_chega_as_ligacoes():
+def test_a_torcao_do_empenamento_chega_as_ligacoes():
     """No meio do vão, a ponta presa leva T/2 + B/L, com o B da fórmula fechada; no balanço, o apoio leva o torque inteiro e a ponta solta não tem ligação."""
-    _v, r = _resolver(*_modelo())
+    v, r = _resolver(*_modelo())
     a, L, t = _a(secao(W)), 6.0, 1.25 * 62.0 * 9.80665 / 1000.0 * 9.0 * BRACO
     leva = t * (0.5 + (0.5 - math.sinh(3.0 / a) / math.sinh(L / a)) / (1 / math.tanh(L / a) / a - 1 / L) / L)
-    assert _na_ligacao(r) == [pytest.approx(leva, abs=0.03)] * 2
-    _v, r = _resolver(*_modelo(vao=4.0, balanco=1.5, x=5.5))
-    assert max(_na_ligacao(r)) == pytest.approx(t, abs=0.03)
+    assert _nas_pontas(v) == [pytest.approx(leva, abs=0.03)] * 4          # a viga são duas peças, uma de cada lado do pilar
+    assert sum(a.startswith("As ligações das pontas seguram torção") for x in r.perfis if x.nome.startswith("V1") for a in x.avisos) == 2
+    v, _r = _resolver(*_modelo(vao=4.0, balanco=1.5, x=5.5))
+    assert max(_nas_pontas(v)) == pytest.approx(t, abs=0.03)
 
 
 def test_a_combinacao_sem_torcao_nao_entra_na_soma():
@@ -374,4 +376,4 @@ def test_com_o_guarda_corpo_as_combinacoes_do_portico_nao_se_trocam():
     n = len(com.torcao(m)[0])
     assert len(nomes) > n == len(antes.torcao(k)[0]) and not any(q.endswith(ve.SOMAS) for q in nomes[:n]) and all(q.endswith(ve.SOMAS) for q in nomes[n:])
     assert com.torcao(m)[0].max(axis=1) == pytest.approx(antes.torcao(k)[0].max(axis=1), rel=0.05)
-    assert _torcao(r).combinacao.endswith(ve.SOMAS) and _na_ligacao(r)
+    assert _torcao(r).combinacao.endswith(ve.SOMAS) and max(_nas_pontas(com)) > 0.0

@@ -9,6 +9,7 @@ O peso do bloco, que não é carga do pórtico, entra aqui como mais um caso, no
 peso próprio na combinação. O peso das estacas e a majoração da 2ª ordem global ficam de fora (D-2797).
 
 SE.6b2: os tubulões ficam em `tubuloes` (`tubuloes_do_conjunto`), com as mesmas consultas de esforços pelo id. O peso deles entra ao longo do fuste.
+AS.9i5 (D-4223): a carga concentrada do piso de steel deck entra em `com_a_forca`, as combinações a mais de cada fundação, e em `da_bacia`, as dos recalques.
 SE.3f: as sapatas em malha ficam em `sapatas_no_solo` (`sapatas_do_conjunto`), com o peso delas e do reaterro. No edifício sem bloco nem tubulão elas só saem
 da base dos critérios quando se pede (`sapatas=True`, a janela da interação) ou com a fundação agregada: a bacia do global usa o pórtico dele.
 PRE.10b: as etapas de montagem do pré-moldado ficam em `etapas` (`etapas_do_conjunto`), cada uma com o modelo dela.
@@ -21,6 +22,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from estructo.aco import tirantes_na_fundacao as tn
+from estructo.analitico import carga_concentrada_piso
 from estructo.analitico import molas_blocos as mbl
 from estructo.analitico import molas_sapatas as msa
 from estructo.analitico import molas_tubuloes as mtb
@@ -119,6 +122,8 @@ class ModeloConjunto:
         self.elementos: tuple[Elemento, ...] = tuple(elementos)
         self.fora: tuple[tuple[str, str], ...] = tuple(fora)        # (id do bloco, o aviso) dos que ficam com a base dos critérios
         self.combinacoes = tuple(combinacoes)
+        self.com_a_forca: dict[str, tuple] = {}                     # {bloco, tubulão ou sapata: as combinações dele com a carga concentrada do piso}
+        self.da_bacia: tuple = ()                                   # as características com ela que entram na bacia de recalques
         self.avisos: tuple[str, ...] = tuple(avisos)                # do pórtico: carga que não chegou, vento, combinações
         self.sapatas = sapatas                                      # as que ficam com a base dos critérios
         self._fundacoes = fundacoes                                 # {modelo: {bloco: (fundação, {caso: deslocamentos do nó})}}
@@ -193,10 +198,23 @@ class ModeloConjunto:
         return sum(g * casos[k] for k, g in self._parcelas(c, modelo)) + dict(c.parcelas).get(PESO_PROPRIO, 1.0) * casos.get(PESO_DO_BLOCO, 0.0)
 
     def _parcelas(self, c, modelo: str) -> tuple:
-        return self._com_tirantes.get(modelo, {}).get(c.nome, c.parcelas)
+        """Com os tirantes frouxos (MET.39d); com a carga concentrada do piso, os que afrouxam na mesma combinação sem ela."""
+        dos_tirantes = self._com_tirantes.get(modelo, {})
+        if c.nome in dos_tirantes or not dos_tirantes:
+            return dos_tirantes.get(c.nome, c.parcelas)
+        return tn.como_a_base(c, dos_tirantes.get(carga_concentrada_piso.sem_a_posicao(c.nome), ()))
 
     def _combinacao(self, nome: str):
-        return next(c for c in self.combinacoes if c.nome == nome)
+        c = next((c for c in self.combinacoes if c.nome == nome), None)
+        if c is None:
+            if "com a força" not in self._guardados:
+                self._guardados["com a força"] = {c.nome: c for lista in (*self.com_a_forca.values(), self.da_bacia) for c in lista}
+            c = self._guardados["com a força"][nome]
+        return c
+
+    def combinacoes_de(self, ident: str) -> tuple:
+        """As do edifício e, na fundação `ident`, as com a carga concentrada do piso nas posições que mais pedem dela."""
+        return (*self.combinacoes, *self.com_a_forca.get(ident, ()))
 
     def _do_peso(self, tubulao: str, combinacao: str, modelo: str) -> np.ndarray:
         """Recalque (m) de cada nó do fuste com o peso do tubulão, no coeficiente do peso próprio."""
@@ -256,7 +274,7 @@ class ModeloConjunto:
 
     def _casos(self, bloco: str, estaca: int, finalidades, modelo: str | None):
         casos = [(c.nome, m, self.esforcos(bloco, c.nome, m)[estaca]) for m in (self.modelos if modelo is None else (modelo,))
-                 for c in self.combinacoes if c.finalidade in finalidades]
+                 for c in self.combinacoes_de(bloco) if c.finalidade in finalidades]
         return casos + [(ec.marcada(c, nome), m, e) for nome, x in self._nas_etapas(bloco) for c, m, e in x._casos(bloco, estaca, finalidades, modelo)]
 
     def na_cabeca(self, bloco: str, estaca: int) -> list[tuple[str, float, float]]:
@@ -264,7 +282,7 @@ class ModeloConjunto:
         casos = []
         for m in self.modelos:
             kz = self.fuste(bloco, estaca, m).nos[0].kz
-            for c in (c for c in self.combinacoes if c.finalidade == cb.CARACTERISTICA):
+            for c in (c for c in self.combinacoes_de(bloco) if c.finalidade == cb.CARACTERISTICA):
                 e = self.esforcos(bloco, c.nome, m)[estaca]
                 casos.append((c.nome, float(e.n[0] + kz * e.recalque[0]), float(e.recalque[0])))
         return casos + [(ec.marcada(c, nome), n, w) for nome, x in self._nas_etapas(bloco) for c, n, w in x.na_cabeca(bloco, estaca)]
@@ -277,7 +295,7 @@ class ModeloConjunto:
         chave = ("armadura", bloco, None if juntas else estaca)
         if chave not in self._guardados:
             e = self.elemento(bloco)
-            casos = [esf for m in self.modelos for c in self.combinacoes if c.finalidade == cb.ELU 
+            casos = [esf for m in self.modelos for c in self.combinacoes_de(bloco) if c.finalidade == cb.ELU
                      for i, esf in enumerate(self.esforcos(bloco, c.nome, m)) if juntas or i == estaca]
             n_estacas = len(self._fundacoes[self.modelos[0]][bloco][0].subestrutura.estacas)
             casos += [esf for _n, x in self._nas_etapas(bloco) for i in range(n_estacas) if juntas or i == estaca
@@ -446,7 +464,7 @@ def _topo_do_tubulao(edificio, pav, tubulao, acoes: dict, fuste: float, fcd: flo
 
 def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_escritorio) -> None:
     from estructo.criterios import valor_efetivo
-    from estructo.aco.tirantes_na_fundacao import acoes as acoes_com_tirantes
+    from estructo.analitico.combinacoes import acoes_na_fundacao
     from estructo.fundacoes import tubuloes as tb
     snap, resultados = portico[:2]
     lista = [(pav, t) for _i, pav, t in mbl.tubuloes_discretizados(edificio, snap)]
@@ -464,8 +482,13 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
             modelo.tubuloes = tubuloes_do_conjunto.com_as_vizinhas(modelo)
     else:
         modelo.rasas.fora += [(t.id, t.nome, "o edifício não tem combinações características") for _pav, t in lista]
+    elu = {c.nome: c for _pav, t in lista for c in modelo.combinacoes_de(t.id) if c.finalidade == cb.ELU}
     modelo.tubuloes = etapas_do_conjunto.nos_tubuloes(modelo)
-    modelo.acoes_elu = acoes_com_tirantes(edificio, snap, resultados, [c for c in modelo.combinacoes if c.finalidade == cb.ELU])
+    do_edificio = [c for c in modelo.combinacoes if c.finalidade == cb.ELU]
+    resultados, frouxas, _mapa = tn.no_portico(edificio, snap, resultados, do_edificio)
+    dos_tirantes = {c.nome: c for c in frouxas}
+    modelo.acoes_elu = acoes_na_fundacao(snap, resultados, [dos_tirantes.get(n) or replace(c, parcelas=tn.como_a_base(
+        c, dos_tirantes[carga_concentrada_piso.sem_a_posicao(n)].parcelas)) for n, c in elu.items()])
     acoes = {**modelo.acoes_elu, **etapas_do_conjunto.acoes_no_topo(modelo)}
     do_modelo = {t.id: (pav, t) for pav, t in lista}
     for e in modelo.tubuloes:
@@ -478,8 +501,9 @@ def _tubuloes(projeto, edificio, portico, modelo: ModeloConjunto, bitolas, do_es
             modelo.tubuloes = tuple(replace(x, sem_armadura=str(erro)) if x.id == e.id else x for x in modelo.tubuloes)
             continue
         topo, aviso = None, ()
+        suas = [c.nome for c in modelo.combinacoes_de(e.id)] + [ec.marcada(c.nome, nome) for nome, m in modelo.etapas for c in m.combinacoes_de(e.id)]
         try:
-            topo = _topo_do_tubulao(edificio, *do_modelo[e.id], acoes, d.geometria.fuste, 1000.0 * res.estrutural.fck / res.estrutural.gama_c)
+            topo = _topo_do_tubulao(edificio, *do_modelo[e.id], {c: acoes[c] for c in suas if c in acoes}, d.geometria.fuste, 1000.0 * res.estrutural.fck / res.estrutural.gama_c)
             aviso = tuple(f"contato do pilar {c.pilar} no topo: em alguma combinação, parte da seção traciona; a tensão é a da seção não fissurada e pode ficar abaixo "
                           "da real" for c in topo.contatos if c.tracionado)
         except (ValueError, ZeroDivisionError, np.linalg.LinAlgError) as erro:
@@ -523,6 +547,7 @@ def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = Fals
     portico = resolver(projeto, edificio)
     if checar is not None:
         checar()
+    portico, da_forca = carga_concentrada_piso.com_os_casos(edificio, portico)
     snap, _resultados, combinacoes = portico[:3]
     nos_modelos = mbl.deslocamentos_das_fundacoes(projeto, edificio, portico)
     fundacoes, das_sapatas = ({m: par[i] for m, par in nos_modelos.items()} for i in (0, 1))
@@ -539,6 +564,9 @@ def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = Fals
     n_sapatas = sum(len(getattr(pav, "sapatas", ()) or ()) for pav in edificio.pavimentos)
     avisos = [re.sub(r"^[A-Z0-9-]+: ", "", a) for a in portico[3] if not a.startswith(INFORMATIVOS)]
     modelo = ModeloConjunto((), fora, completas, fundacoes, n_sapatas, avisos)
+    if da_forca is not None:
+        movel = carga_concentrada_piso.movel(projeto, edificio, completas, snap, da_forca)
+        modelo.com_a_forca, modelo.da_bacia = carga_concentrada_piso.na_interacao(edificio, movel, da_forca, completas)
     modelo._com_tirantes = {m: par[2] for m, par in nos_modelos.items()}
     if etapas:
         modelo.etapas, das_etapas = etapas_do_conjunto.calcular(projeto, edificio, checar, sapatas)
@@ -551,7 +579,7 @@ def calcular(projeto, edificio, resolver=None, checar=None, sapatas: bool = Fals
                                         ("fundacoes_distorcao_limite", "fundacoes_recalque_limite", "fundacoes_recalque_diferencial_limite"))
     modelo.distorcao_limite, modelo.recalque_limite, modelo.diferencial_limite = 1.0 / distorcao, recalque / 1000.0, diferencial / 1000.0
     modelo.fator_vertical = {m: mbl.fatores(projeto, edificio, m)[0] for m in fundacoes}
-    modelo.rasas = fundacoes_rasas.do_edificio(projeto, edificio, portico, completas)
+    modelo.rasas = fundacoes_rasas.do_edificio(projeto, edificio, portico, [*completas, *modelo.da_bacia])
     por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     for pav, b in blocos:
         pilares = [por_id[i] for i in b.pilares if i in por_id]

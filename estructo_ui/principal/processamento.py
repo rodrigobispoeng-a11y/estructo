@@ -330,6 +330,20 @@ class ProcessamentoMixin:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
 
+    def _adotar_contraflechas(self, e, resultado) -> bool:
+        """AS.9l: a contraflecha sugerida em cada viga de aço, numa ação só; a flecha com ela sai no próximo processamento."""
+        from estructo.aco.relatorio import sugestoes_de_contraflecha
+        from estructo.modelo import barras_de_aco as ba
+        try:
+            dif = ba.dar_contraflechas(e, sugestoes_de_contraflecha(resultado.metalicas))
+        except (ComandoRecusado, KeyError) as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self.statusBar().showMessage(f"{dif.descricao}. Processe de novo para ver a flecha com ela", 8000)
+        return True
+
     def _processar_com_os_perfis_novos(self, e) -> None:
         from estructo.processamento import ESFORCOS_E_ARMADURAS, METALICAS
         self.processar_global((*ESFORCOS_E_ARMADURAS, METALICAS), "Processamento global com os perfis novos", e)
@@ -565,6 +579,8 @@ class ProcessamentoMixin:
             v.show()
             self._visualizador_interacao = v
             return v
+        if acao == "contraflechas" and e is not None:         # AS.9l
+            return self._adotar_contraflechas(e, ctx.resultado)
         if acao == "precos":
             return self.editar_precos_materiais()
         if acao == "esforcos":
@@ -1551,11 +1567,14 @@ class ProcessamentoMixin:
         from estructo_ui.sapatas.lancamento import DialogoSapata
         try:
             locais = sp.secoes_locais(e, pav.id, pilares)
+            previa = sp.sapata_sob_pilares(e, pav.id, [p.id for p in pilares], "Associada")
         except (ValueError, ZeroDivisionError) as erro:
             self.statusBar().showMessage(f"Sapata: {erro}", 6000)
             return False
         dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self,
-                                pilares=[(p.nome, s) for p, s in zip(pilares, locais)], tipo_fixo="Associada")
+                                pilares=[(p.nome, s) for p, s in zip(pilares, locais)], tipo_fixo="Associada",
+                                metalico=sp.sob_pilar_metalico(e, pav.id, previa),
+                                da_placa=lambda lado: sp.afastamento_da_divisa(e, pav.id, previa, True, lado, None))
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:
             return False
@@ -1869,7 +1888,7 @@ class ProcessamentoMixin:
         dialogo = DialogoSapata(valores, self, pilares=[(nomes.get(i, i), s) for i, s in zip(sapata.pilares, locais)],
                                 tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome,
                                 metalico=sp.sob_pilar_metalico(e, pav.id, sapata),
-                                da_placa=lambda lado: sp.afastamento_da_divisa(e, pav.id, sapata, "Divisa", lado, None))
+                                da_placa=lambda lado: sp.afastamento_da_divisa(e, pav.id, sapata, True, lado, None))
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:

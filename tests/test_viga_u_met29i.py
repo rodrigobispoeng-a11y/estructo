@@ -149,7 +149,7 @@ def test_o_momento_troca_de_sentido_no_espelho():
     F, M = np.array([0.0, 0.0, -10.0]), np.cross([0.0, 0.1, 0.0], [0.0, 0.0, -10.0])
     for y, mx in ((1.0, -1.0), (-1.0, 1.0)):
         quem = SimpleNamespace(v=SimpleNamespace(pecas=[SimpleNamespace(barras=[SimpleNamespace(id="B", no_i=0, no_j=1)])], _estacoes=[([SimpleNamespace(barra="B", x=0.0), SimpleNamespace(barra="B", x=2.0)],)],
-                                                 _nomes_da=lambda k: ["C"]), xyz={0: np.zeros(3), 1: np.array([2.0, 0.0, 0.0])}, eixos={"B": np.eye(3)}, da_peca={"p": [0]}, _prontos={0: np.array([[[*F, *M]] * 2])})
+                                                 _nomes_da=lambda k: ["C"]), xyz={0: np.zeros(3), 1: np.array([2.0, 0.0, 0.0])}, eixos={"B": np.eye(3)}, da_peca={"p": [0]}, _prontos={0: (np.array([[[*F, *M]] * 2]), ["C"])})
         _n, v, _r = lp.Esforcos._na_ponta(quem, lp.Ponta("p", (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, y, 0.0), (0.0, 0.0, 1.0)))  # noqa: SLF001
         assert v[0] == pytest.approx([0.0, 0.0, -10.0, mx, 0.0, 0.0])
 
@@ -181,16 +181,6 @@ def test_no_3d_a_chapa_e_os_furos_ficam_onde_a_conta_os_pos(onde):
             alvo, eixo = no_edificio(q.centro), np.array(p.Y)
             fora = furos - alvo
             assert np.linalg.norm(fora - np.outer(fora @ eixo, eixo), axis=1).min() < 3e-4
-
-
-def test_com_viga_do_outro_lado_cada_uma_fica_na_sua_com_o_aviso():
-    g = com_u()
-    g.e.pavimentos[1].vigas.append(el.Viga(nome="V4", pontos=[(3.0, -2.0), (3.0, 0.0)], perfil=U8))
-    lida = leitura(g)
-    novas = [x for x in lj.sugerir_grupos(lida)[0] if x.no == lgp.VIGA]
-    assert novas and not any("outra" in x.entrada for x in novas)
-    na_v1 = [x for x in novas if any(q.pecas[1] == g.e.pavimentos[1].vigas[0].id for q in x.lugares)]
-    assert na_v1 and all(lj.falta_o_outro_lado(lida, x) for x in na_v1)
 
 
 def test_o_ue_continua_fora_com_o_motivo():

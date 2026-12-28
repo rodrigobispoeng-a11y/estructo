@@ -58,9 +58,9 @@ def _v1(proc):
     return v
 
 
-def _freq(proc):
+def _freq(p, e, proc):
     v = _v1(proc)
-    return max(pv.esforco_de_servico(proc, v.viga_id, v, 1).do_tipo(ELS_FREQ), key=lambda d: max(d.m))
+    return max(pv.esforco_de_servico(proc, v.viga_id, v, 1, p, e).do_tipo(ELS_FREQ), key=lambda d: max(d.m))
 
 
 def _cargas(proc, viga="V1"):
@@ -96,7 +96,7 @@ def test_reacao_da_barra_a_mao(com):
 def test_momento_frequente_a_mao(com, sem):
     p, e, proc = com
     r = 2 * (G + _psi1(p, e) * Q + perfil(W).massa * 9.80665e-3)
-    assert max(_freq(proc).m) - max(_freq(sem[2]).m) == pytest.approx(r * 6 / 4, rel=0.005)
+    assert max(_freq(p, e, proc).m) - max(_freq(*sem).m) == pytest.approx(r * 6 / 4, rel=0.005)
 
 
 def test_flecha_e_fissuracao_iguais_as_da_carga_lancada_na_viga(com, sem):

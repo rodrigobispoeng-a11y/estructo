@@ -142,7 +142,11 @@ def test_na_ponta_vale_a_lamela_quando_ela_manda():
 
     class Falsos:
         @staticmethod
-        def _na_ponta(p):
+        def posicoes(_lidas):
+            return ()
+
+        @staticmethod
+        def _na_ponta(p, casos=()):
             M = 90.0 if p.o[0] > 0.5 else 0.0
             return ["ELU 1"], np.array([[0.0, 0.0, 0.0, *(np.array([p.X, p.Y, p.Z]) @ np.array([0.0, M, 0.0]))]]), False
     x = sm.Verificador(g.projeto, g.e, Falsos()).uma(na_viga, na_viga.secundarias[0])

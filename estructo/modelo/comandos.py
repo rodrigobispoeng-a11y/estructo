@@ -387,6 +387,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
                 raise ComandoRecusado(f"{obj.nome}: a ponta da barra pede três números, x, y e z")
         if "transpasses" not in campos:
             depois.transpasses = bm.transpasses_na_nova_posicao(obj, depois.inicio, depois.fim)
+    if tipo == "BarraMetalica" and "perfil" in campos and depois.funcao == obj.funcao == bm.REQUADRO and not {"inicio", "fim"} & set(campos):
+        bm.manter_a_face_de_cima(depois, obj.perfil)    # AS.9s: a laje continua apoiada no requadro
     if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
         from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
         depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)
@@ -468,9 +470,10 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d"},      # MET.9i: o transpasse é do apoio
     "CargaDePlano": {"pontos", "reparticao"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas", "aba"},
+    "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", *lgm.DO_ESPELHO},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "vazios", *lgm.DO_ESPELHO},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -1671,6 +1674,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
     for v in (a, b):
         _sem_excecao_de_eixo(v)
         _sem_excecao_de_dente(v)
+    if a.perfil != b.perfil:                             # MET.42c
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm perfis diferentes: iguale antes de unir")
     if any(getattr(a, c) != getattr(b, c) for c in ("capa_h", "capa_b", "capa_alma_h", "capa_alma_b")):
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:
@@ -2211,6 +2216,15 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     c3.girar_com_a_peca(obj, eixos, vetor, espelho=True)
 
 
+def _com_as_cantoneiras(comando):
+    """AS.9u4: por último, porque a macro das terças lança as barras de novo no fim do espelho."""
+    @functools.wraps(comando)
+    def feito(edificio, *args, **kwargs) -> Diferenca:
+        return lgm.refazer_no_espelho(edificio, comando(edificio, *args, **kwargs))
+    return feito
+
+
+@_com_as_cantoneiras
 @_com_as_paredes
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
              nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:

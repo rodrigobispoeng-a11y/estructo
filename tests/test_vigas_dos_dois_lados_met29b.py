@@ -225,7 +225,7 @@ def test_vai_e_volta_do_arquivo_com_as_duas():
 
 
 def test_importa_as_duas_e_a_prancha_conta_como_verificada(g):
-    x = dimensionada(g, com_a_outra(entrada(lt.TOPO), 40.0), na_mesa(g))
+    x = dimensionada(g, com_a_outra(entrada(lt.TOPO, fim_do_pilar=0.0), 40.0), na_mesa(g))
     assert not lj.falta_o_outro_lado(leitura(g), x)
     importar(g)
     assert il.situacao(g.e, do_projeto(g, x.id)).nome == il.NO_3D

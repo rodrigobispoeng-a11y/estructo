@@ -161,6 +161,8 @@ class _Leitor:
         if k not in self._esf:
             v, esf = self.v, self.v._esforcos(k)
             partes = np.split(esf, 3) if k in v._da_escada else [esf] * (3 if v._da_escada else 1)
+            if k in v._moveis:                   # a carga concentrada do piso não chega às terças
+                partes = [q[:len(v._nomes) + (len(v._nomes_locais) if k in v._acrescimo else 0)] for q in partes]
             if k not in v._acrescimo and len(v._repetidas):
                 local = np.tensordot(v._fatores_locais, v._em_local[k], axes=(1, 0))
                 partes = [np.concatenate([q, q[v._repetidas] + local]) for q in partes]

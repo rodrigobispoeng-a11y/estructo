@@ -324,6 +324,22 @@ def test_pilar_largo_encostado_na_laje_nao_e_solto():
     assert not x.motivo and x.nos_pedacos[0] > 1.0 and x.a[0] == pytest.approx(6.60 - x.nos_pedacos[0]) and x.pilares == ("P2", "P3")
 
 
+@pytest.mark.parametrize("por_vao", [False, True])
+def test_faixa_de_laje_no_meio_do_vazio(por_vao):
+    """A L2 só de 10,00 a 13,50, sem viga transversal: a barra do pórtico vai do P2 ao P3 e cruza os dois vazios. Cada um leva a sua ligação, com a mesma força."""
+    projeto, e = montar(parede=0.80)
+    if por_vao:
+        _por_vao(e)
+    for pav in e.pavimentos[1:]:
+        pav.vigas = [v for v in pav.vigas if v.nome not in ("V4", "V5")]
+        pav.lajes[1].contorno = [(10.0, 0.0), (13.5, 0.0), (13.5, 9.0), (10.0, 9.0)]
+    for arm in _armar(projeto, e)[1]:
+        for nome in ("V1", "V2"):
+            um, outro = sorted((x for x in arm.vigas if x.nome.startswith(nome)), key=lambda x: x.a[0])
+            assert not um.motivo and not outro.motivo and um.n_kn == pytest.approx(outro.n_kn)
+            assert um.a[0] < 7.60 and 10.0 < um.b[0] < 13.5 and 10.0 < outro.a[0] < 13.5 and outro.b[0] > 15.95
+
+
 def test_viga_entre_dois_pilares_soltos_avisa():
     """Só a primeira laje, e o P8 com 2,50 m em y: a V6, do P4 ao P8, leva força e não chega à laje. Sai com o nome e a força."""
     projeto, e = montar(parede=0.80)

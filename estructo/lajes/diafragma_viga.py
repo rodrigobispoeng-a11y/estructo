@@ -105,10 +105,10 @@ def do_piso(projeto, edificio, pav, piso, altura: float, lista, bordas, pilares:
     for d in lista:
         for ident, barra, forcas in d.por_viga:
             k = next((i for i, x in enumerate(linhas) if any(v.id == ident for v, _a, _b in x.vigas)), None)
-            vao = _vao(linhas[k], piso, barra) if k is not None else None
-            if vao is None:
+            vaos = _vaos(linhas[k], piso, barra) if k is not None else []
+            if not vaos:
                 soltas.setdefault(ident, []).extend(forcas)
-            else:
+            for vao in vaos:
                 casos.setdefault((k, vao), []).extend(forcas)
     for ident, forcas in soltas.items():
         saida.append(LigacaoDaViga(ident, vigas[ident].nome if ident in vigas else "viga", max(math.hypot(*f) for f in forcas),
@@ -166,8 +166,8 @@ def _linhas(vigas, pilares: dict) -> list[_Linha]:
     return saida
 
 
-def _vao(linha: _Linha, piso, barra) -> tuple | None:
-    """(s0, s1) do trecho sem laje na largura da viga em que está a barra. Passa do fim da linha quando não há laje depois dela."""
+def _vaos(linha: _Linha, piso, barra) -> list[tuple]:
+    """[(s0, s1)] dos trechos sem laje na largura da viga por que a barra passa: mais de um com uma faixa de laje no meio do vazio. Passa do fim da linha quando não há laje depois dela."""
     fim, meia = linha.comprimento + ADIANTE, max(float(v.b) for v, _a, _b in linha.vigas) / 2.0
     tira = Polygon([linha.ponto(-ADIANTE, -meia), linha.ponto(fim, -meia), linha.ponto(fim, meia), linha.ponto(-ADIANTE, meia)])
     livre = LineString([(-ADIANTE, 0.0), (fim, 0.0)])
@@ -175,16 +175,18 @@ def _vao(linha: _Linha, piso, barra) -> tuple | None:
     for g in getattr(com_laje, "geoms", [com_laje]):
         if g.geom_type == "Polygon" and not g.is_empty:
             ss = [linha.local(c)[0] for c in g.exterior.coords]
-            livre = livre.difference(Polygon([(min(ss), -1.0), (max(ss), -1.0), (max(ss), 1.0), (min(ss), 1.0)]))
+            s0, s1 = min(ss) + 1e-3, max(ss) - 1e-3           # sem a tolerância
+            if s1 > s0:
+                livre = livre.difference(Polygon([(s0, -1.0), (s1, -1.0), (s1, 1.0), (s0, 1.0)]))
     p, q = sorted(linha.local(x)[0] for x in barra)
-    melhor = (0.01, None)
+    saida = []
     for g in getattr(livre, "geoms", [livre]):
         if g.geom_type != "LineString" or g.length <= MENOR_VAZIO:
             continue
         a, b = sorted(round(c[0], 3) for c in (g.coords[0], g.coords[-1]))
-        if min(b, q) - max(a, p) > melhor[0]:
-            melhor = min(b, q) - max(a, p), (a, b)
-    return melhor[1]
+        if min(b, q) - max(a, p) > MENOR_VAZIO:
+            saida.append((a, b))
+    return saida
 
 
 def _capa_da_viga(viga, altura: float, linha: _Linha) -> tuple[float, float] | None:

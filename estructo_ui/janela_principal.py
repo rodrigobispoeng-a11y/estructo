@@ -54,6 +54,7 @@ from estructo_ui.janelas import elementos as jel
 from estructo_ui import volumetria as vol_ui
 from estructo_ui.inspector import Inspector
 from estructo_ui.conjuntos_tela import ControleConjuntos
+from estructo_ui.marcas_tela import ControleMarcas
 from estructo_ui.grupos_tela import ControleGrupos
 from estructo_ui.pecas_exatas_tela import ControlePecasExatas
 from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
@@ -581,6 +582,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
         self.inspector.cartao.abrirPerfis.connect(self.abrir_lista_de_perfis)      # MET.21g
         self.inspector.lotes.definido.connect(self.definir_lote_das_pecas)         # AS.8b
+        self.marcas = ControleMarcas(self)                                         # AS.2n
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -1339,6 +1341,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             # EM.10 (13/12/2026): com a folha à frente (a árvore fica escondida no editor), o painel é o da folha; cada
             # comando na folha trocava o painel pelo «Nada selecionado» e de volta (~0,2 s), e o Ctrl+Z deixava o vazio
             self.propriedades_da_folha(aba)
+            das_pecas = self._edificio_das_pecas(self._selecao_3d)
+            self.marcas.escolheu(das_pecas, lotes_tela.de_aco(das_pecas, self._selecao_3d))     # o 3D noutra janela
             return
         dados = [i.data() for i in itens]
         mista = bool(itens) and all(isinstance(d, tuple) and d[0] in ("pilar", "viga", "objeto_volumetria", "piscina") for d in dados) \
@@ -1378,7 +1382,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
         self.mostrar_resultado_da_selecao(itens)
-        lotes_tela.preencher(self.inspector.lotes, self._edificio_das_pecas(self._selecao_3d), self._selecao_3d)      # AS.8b
+        das_pecas = self._edificio_das_pecas(self._selecao_3d)
+        lotes_tela.preencher(self.inspector.lotes, das_pecas, self._selecao_3d)      # AS.8b
+        self.marcas.escolheu(das_pecas, self.inspector.lotes.ids)                    # AS.2n
         self._atualizar_lista_de_tipos(dados)
 
     # --- seleção cruzada com as vistas 3D (I.4) ------------------------------------------------
@@ -1458,6 +1464,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.janelas_3d.append(janela)
         janela.show()
         self.atualizar_mapa()                                # R.12
+        self.marcas._no_3d()                                 # AS.2n: a peça já escolhida
         return janela
 
     def pasta_anexos(self):
@@ -6559,6 +6566,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.propriedades.acaoCampo.connect(lambda c, a, j=janela: self._acao_campo(c, a, j.propriedades))
         janela.propriedades.cartao.abrirRelatorio.connect(self.mostrar_relatorios)
         janela.propriedades.lotes.definido.connect(self.definir_lote_das_pecas)                     # AS.8b
+        self.marcas.ligar(janela.propriedades.marca)                                                # AS.2n
         janela.acao_rotulos.setChecked(self.configuracoes.value("vista_trabalho/rotulos", True, type=bool))
         janela.rotulosMudaram.connect(lambda ligado: self.configuracoes.setValue("vista_trabalho/rotulos", ligado))
         self.vistas_de_trabalho.append(janela)
@@ -6613,10 +6621,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
             return False
 
-    def abrir_pecas_e_conjuntos(self, marcas: bool = False):
-        """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar."""
+    def abrir_pecas_e_conjuntos(self, marcas: bool = False, edificio=None):
+        """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar. `edificio`: outro que não o de trabalho."""
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        e = self._edificio_de_trabalho()
+        e = edificio or self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None

@@ -489,7 +489,9 @@ def test_a_divisa_dos_pisos_nao_depende_do_arredondamento(y):
     _por(e, cj.PISO, [*_abertura(0.0, 0.0, 6.0, y), *_abertura(1.0, y - 0.8, 3.2, y)])
     dois = _por(e, cj.PISO, [*_abertura(0.0, y, 6.0, 4.0), *_abertura(1.0, y, 3.2, y + 0.8)])
     # as duas barras ao longo do vão do lado da divisa são as do primeiro
-    assert len(_barras(e, dois)) == 4 and not _resolvido(e, dois).avisos
+    # a borda de cima da abertura cai a menos de 5 cm da junta em dois dos casos e vai até ela, com aviso (D-4433)
+    avisos = [a for a in _resolvido(e, dois).avisos if "foi até a junta das peças" not in a]
+    assert len(_barras(e, dois)) == 4 and not avisos
 
 
 def test_marca_da_barra_do_requadro():

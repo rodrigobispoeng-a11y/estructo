@@ -20,12 +20,14 @@ from estructo.modelo.elementos import TAG_MAX_PONTOS
 Ponto = tuple[float, float]
 
 TIPOS_SOLDA = ("Nenhuma", "Filete", "Chanfro reto", "Chanfro em V", "Meio V (bisel)", "Chanfro em U", "Chanfro em J", "V curvo", "Meio V curvo",
-               "Bujão ou rasgo", "Ponto", "Costura", "Reverso ou cobre-junta", "Revestimento")
+               "Bujão ou rasgo", "Ponto", "Costura", "Reverso ou cobre-junta", "Revestimento", "Pino")
 FACES = ("", "Plana", "Convexa", "Côncava")
 ACABAMENTOS = ("", "C", "G", "H", "M", "R", "U")             # rebarbar, esmerilhar, martelar, usinar, laminar, qualquer
 PREFIXOS = ("", "a", "z", "s")                              # garganta, perna, penetração (ISO 2553)
 CAMPOS_DO_LADO = ("tipo", "prefixo", "tamanho", "garganta", "raiz", "angulo", "face", "acabamento", "comprimento", "passo")
-CAMPOS_DA_SOLDA = ("abaixo", "acima", "contorno", "obra", "alternada", "cauda", "setas")
+CAMPOS_DA_SOLDA = ("abaixo", "acima", "contorno", "obra", "alternada", "cauda", "setas", "sentido")
+SENTIDOS = ("", "direita", "esquerda")                      # para onde o trecho horizontal sai do joelho; vazio: para longe da ponta
+AJUSTES = ("setas", "sentido")                              # o que é do lugar do símbolo no desenho, e não da solda
 CAMPOS_DA_MARCA = ("moldura", "origem", "modelo", "setas")      # `modelo`: o texto com os campos da peça, como «<marca>»; ver `setas`
 
 MOLDURAS = ("Sem moldura", "Linha", "Retangular", "Redonda", "Círculo", "Losango", "Hexágono", "Triângulo", "Afiada", "Nível")
@@ -62,6 +64,11 @@ def setas(d) -> int:
 
 def dobras(d) -> list[Ponto]:
     return [tuple(q) for q in d.pontos[setas(d):-1]]
+
+
+def ajustes(conteudo: dict | None) -> dict:
+    """As setas e o sentido do trecho: ficam quando a especificação da solda é trocada."""
+    return {k: v for k, v in (conteudo or {}).items() if k in AJUSTES}
 
 
 def _antes(d) -> Ponto:
@@ -101,6 +108,8 @@ def erros_da_solda(espec) -> list[str]:
                 erros.append(f"{campo} desconhecido na solda {nome} da linha ({q.get(campo)})")
         erros += [f"{k} da solda {nome} da linha deve ser texto" for k in ("tamanho", "garganta", "raiz", "angulo", "comprimento", "passo")
                   if not isinstance(q.get(k, ""), str)]
+    if espec.get("sentido", "") not in SENTIDOS:
+        erros.append(f"sentido desconhecido no símbolo de solda ({espec.get('sentido')})")
     if not erros and all((espec.get(k) or {}).get("tipo", TIPOS_SOLDA[0]) == TIPOS_SOLDA[0] for k in ("abaixo", "acima")) and not espec.get("cauda"):
         erros.append("escolha o tipo da solda abaixo ou acima da linha, ou escreva a referência da cauda")
     return erros
@@ -179,6 +188,9 @@ def _traco(tipo: str) -> tuple[list[list[Ponto]], list[tuple[Ponto, float]]]:
         return [], [((0, 0.5), 0.5)]
     if tipo == "Costura":
         return [[(-0.7, 0.35), (0.7, 0.35)], [(-0.7, 0.65), (0.7, 0.65)]], [((0, 0.5), 0.5)]
+    if tipo == "Pino":                                       # AWS A2.4: o círculo com o X, só do lado da seta
+        c = 0.5 * math.sqrt(0.5)
+        return [[(-c, 0.5 - c), (c, 0.5 + c)], [(-c, 0.5 + c), (c, 0.5 - c)]], [((0, 0.5), 0.5)]
     if tipo == "Reverso ou cobre-junta":
         return [_arco(0, 0, 0.5, 0.5, 0, 180)], []
     if tipo == "Revestimento":
@@ -189,23 +201,59 @@ def _traco(tipo: str) -> tuple[list[list[Ponto]], list[tuple[Ponto, float]]]:
 ALTURA_DO_TRACO = {"Bujão ou rasgo": 0.6, "Reverso ou cobre-junta": 0.5, "Revestimento": 0.45}
 
 
+def _sentido(d) -> float:
+    """1 com o trecho horizontal para a direita do joelho, −1 para a esquerda."""
+    qual = (d.conteudo or {}).get("sentido")
+    if qual:
+        return 1.0 if qual == "direita" else -1.0
+    return 1.0 if d.pontos[-1][0] >= _antes(d)[0] else -1.0
+
+
+def _comprimentos(e: dict, h: float) -> tuple[float, float, float, float]:
+    """(do joelho ao que vem primeiro, do símbolo para a esquerda, para a direita, o trecho horizontal todo), em mm de papel."""
+    s, folga = 1.7 * h, LARGURA_DO_TEXTO_MM * h
+
+    def largura(t: str) -> float:
+        return largura_do_texto(t, h) if t else 0.0
+    lados = [e[k] for k in ("abaixo", "acima") if e[k]["tipo"] != TIPOS_SOLDA[0]]
+    a_esquerda = max((largura(_tamanho(q)) + 2 * folga for q in lados), default=0.0) + s / 2
+    a_direita = max((largura(_passo(q)) + 2 * folga for q in lados), default=0.0) + s / 2 + (0.6 * s if e["alternada"] else 0.0)
+    joelho = (2.0 if e["obra"] else 0.9 if e["contorno"] else 0.5) * h
+    return joelho, a_esquerda, a_direita, max(joelho + a_esquerda + a_direita + 0.5 * h, 6.0 * h)
+
+
+def _comprimento(d, mm: float) -> float:
+    return _comprimentos(completar(d.conteudo), float(d.altura_texto))[3] * mm
+
+
+def meio_do_trecho(d, mm: float) -> Ponto:
+    """O meio do trecho horizontal do símbolo de solda."""
+    x, y = d.pontos[-1]
+    return x + _sentido(d) * _comprimento(d, mm) / 2, y
+
+
+def por_o_trecho(d, meio: Ponto, mm: float) -> None:
+    """O trecho horizontal com o meio em `meio`, em qualquer lugar em volta da ponta, que não se move: a linha de chamada chega na extremidade do
+    lado dela, e o trecho não pula de lado quando passa por cima da ponta."""
+    dx = meio[0] - _antes(d)[0]
+    s = _sentido(d) if abs(dx) < 1e-9 else math.copysign(1.0, dx)
+    d.pontos = [*d.pontos[:-1], (meio[0] - s * _comprimento(d, mm) / 2, meio[1])]
+    d.conteudo = {k: v for k, v in d.conteudo.items() if k != "sentido"}
+    if _sentido(d) != s:                                     # o joelho ficou do outro lado da ponta
+        d.conteudo["sentido"] = "direita" if s > 0 else "esquerda"
+
+
 def _partes_da_solda(d, mm: float) -> Partes:
     e, h = completar(d.conteudo), float(d.altura_texto)
     s = 1.7 * h                                              # lado do quadrado do símbolo
     p = Partes()
     x0, y0 = d.pontos[-1]
-    sentido = 1.0 if x0 >= _antes(d)[0] else -1.0
+    sentido = _sentido(d)
     _linhas_de_chamada(p, d, mm, lambda _para: (x0, y0))
     lados = {k: e[k] for k in ("abaixo", "acima") if e[k]["tipo"] != TIPOS_SOLDA[0]}
-
-    def largura(t: str) -> float:
-        return largura_do_texto(t, h) if t else 0.0
     folga = LARGURA_DO_TEXTO_MM * h
     # o joelho com o círculo ou a bandeira; o tamanho; o símbolo; o comprimento e o passo; a ponta com a cauda
-    a_esquerda = max((largura(_tamanho(q)) + 2 * folga for q in lados.values()), default=0.0) + s / 2
-    a_direita = max((largura(_passo(q)) + 2 * folga for q in lados.values()), default=0.0) + s / 2 + (0.6 * s if e["alternada"] else 0.0)
-    joelho = (2.0 if e["obra"] else 0.9 if e["contorno"] else 0.5) * h
-    total = max(joelho + a_esquerda + a_direita + 0.5 * h, 6.0 * h)
+    joelho, a_esquerda, a_direita, total = _comprimentos(e, h)
     centro = x0 / mm + (joelho + a_esquerda if sentido > 0 else -(joelho + a_direita))
     linha = y0 / mm
 

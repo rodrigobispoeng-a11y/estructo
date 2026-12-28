@@ -57,12 +57,18 @@ class Apoio:
     encosta: tuple[bool, bool] = (False, False)                  # no piso, a ponta que vai até o guarda-corpo que passa ali
     chega: float | None = None           # na longarina de cima da escada, a cota do piso em que ela chega
     costas: int = 0                      # as do U, com o montante na alma: 1 à esquerda, −1 à direita
+    sem_mesa: tuple[tuple[float, float], ...] = ()               # AS.6j: os trechos em que não cabe montante, em m a partir de `a`: ali a mesa está recortada
     na_ponta: object = None              # AS.11f: na escada de longarina central, `guarda_corpo_na_central.NaPonta`
 
     @property
     def virado(self) -> Apoio:
         return replace(self, a=self.b, b=self.a, faltam=self.faltam[::-1], lado=-self.lado, dentro=-self.dentro, encosta=self.encosta[::-1],
-                       costas=-self.costas)
+                       costas=-self.costas, sem_mesa=tuple((self.comprimento - y, self.comprimento - x) for x, y in reversed(self.sem_mesa)))
+
+    @property
+    def comprimento(self) -> float:
+        """m em planta."""
+        return float(np.linalg.norm((self.b - self.a)[:2]))
 
     @property
     def rumo(self) -> np.ndarray:
@@ -129,9 +135,27 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     if cj.conferir(cj.GUARDA_CORPO, c.parametros)["fixacao"] == cj.NA_ALMA:
         for x in saida:
             x.costas = _costas(edificio, x)
+    elif edificio is not None and edificio.ligacoes_metalicas:
+        _marcar_recortes(saida, cj.conferir(cj.GUARDA_CORPO, c.parametros), edificio)
     if not saida:
         raise ConjuntoInvalido("escolha as vigas ou as longarinas em que o guarda-corpo se apoia")
     return saida
+
+
+def _marcar_recortes(apoios: list[Apoio], v: dict, edificio) -> None:
+    """Onde a ligação cortou a ponta da viga ou recortou a mesa de cima dela não há aço embaixo do montante (AS.6j, D-4437): os parafusos da placa ficam à
+    borda mínima da NBR 8800, 6.3.11, do corte, e o montante soldado inteiro em cima da mesa."""
+    from estructo.modelo.embaixo_do_piso import Embaixo
+    for x in apoios:
+        if not x.perfil or abs(float(x.b[2] - x.a[2])) > 1e-3:
+            continue
+        topo = float(x.a[2]) + x.alto
+        cantos = np.array([x.a[:2], x.b[:2]])
+        n = np.array([-x.rumo[1], x.rumo[0]])
+        faixas = Embaixo((), (), (), topo, (*cantos.min(axis=0), *cantos.max(axis=0)), edificio.ligacoes_metalicas).faixas(x.a, x.rumo, n, x.largura / 2, 0.0, v["diametro"])
+        com_placa = v["fixacao"] == cj.COM_PLACA and perfil(x.perfil).forma in ("I", "U", "Ue")
+        alcance = parafusos_da_placa(v, x.perfil)[1] if com_placa else perfil(v["montante"]).b / 2000
+        x.sem_mesa = tuple((m0 - alcance, m1 + alcance) for m0, m1 in faixas)
 
 
 def _costas(edificio, x: Apoio) -> int:
@@ -258,14 +282,20 @@ class _Pano:
         faltam = self.apoios[0].faltam[0], self.apoios[-1].faltam[1]
         joelhos = [(q, LONGE_DA_DOBRA) for q, a, b in zip(self.quebras[1:], self.retas, self.retas[1:]) if abs(a[1] - b[1]) > 1e-6]
         joelhos += [(junta, LONGE_DO_JOELHO) for a, b, junta in zip(self.apoios, self.apoios[1:], self.s[1:]) if abs(self._reta(a, 0.0)[1] - self._reta(b, 0.0)[1]) > 1e-6]
-        proibidas = []                                       # as faixas em que não cabe montante, juntas as que se tocam
-        for de, ate in sorted((j - longe, j + longe) for j, longe in joelhos):
-            if proibidas and de < proibidas[-1][1]:
-                proibidas[-1][1] = max(proibidas[-1][1], ate)
-            else:
-                proibidas.append([de, ate])
-        # a ponta pedida, a menor em que a placa cabe ou, no pano mais curto que as duas, o meio
-        for das_pontas in ([max(v["ponta"], x + LONGE_DA_PONTA if x else 0.0) for x in faltam], [x + LONGE_DA_PONTA for x in faltam], [self.L / 2] * 2):
+        joelhos = [(j - longe, j + longe) for j, longe in joelhos]
+        recortes = [(s0 + de, s0 + ate) for x, s0 in zip(self.apoios, self.s) for de, ate in x.sem_mesa]
+
+        def juntas(faixas) -> list:
+            """As faixas em que não cabe montante, juntas as que se tocam."""
+            saida = []
+            for de, ate in sorted(faixas):
+                if saida and de < saida[-1][1]:
+                    saida[-1][1] = max(saida[-1][1], ate)
+                else:
+                    saida.append([de, ate])
+            return saida
+        # a ponta pedida, a menor em que a placa cabe ou, no pano mais curto que as duas, o meio; na viga curta toda recortada, como se não houvesse recorte
+        for das_pontas, proibidas in ((p, juntas(faixas)) for faixas in ([*joelhos, *recortes], *([joelhos] if recortes else ())) for p in ([max(v["ponta"], x + LONGE_DA_PONTA if x else 0.0) for x in faltam], [x + LONGE_DA_PONTA for x in faltam], [self.L / 2] * 2)):
             ponta, fim = das_pontas
             ponta, fim = max(ponta, self.de + LONGE_DA_PONTA if self.de > 0 else 0.0), max(fim, LONGE_DA_PONTA - self.ate if self.ate < 0 else 0.0)
             livres = self._livres(ponta, self.L - fim, proibidas)

@@ -50,6 +50,8 @@ def gerar(obra, v: dict, f, principal: str, outra: tuple, ids: list[str], outros
     lidas = []                                              # (barra, prisma, ponta, ponto, direção para dentro dela)
     for i in ids:
         q = obra.de[i][0]
+        if pf.perfil(q.nome).forma == "R":                  # a chapa de ponta dela (MET.39b) só vai na chapa de nó das barras que seguem
+            raise LigacaoInvalida(f"{obra.nome(i)} é barra redonda, que não se prende na chapa em que o banzo acaba: ligue-a noutro nó")
         k, (p, n) = (k1, gl._pontas(q)[k1]) if i == j else min(enumerate(gl._pontas(q)), key=lambda x: math.dist(x[1][0], O))
         if math.dist(p, O) > 0.25:
             raise LigacaoInvalida(f"{obra.nome(i)} não chega ao fim de {obra.nome(principal)}")

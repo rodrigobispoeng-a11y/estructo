@@ -390,7 +390,7 @@ class _Ajustador:
         if "furos" in self.feitos:
             return True
         p, a = self.p, self.p.ancoragem
-        serie = anc.DIAMETROS[a.tipo] if a else tuple(bp.TABELA_18)
+        serie = anc.diametros(a.tipo, a.aco.nome) if a else tuple(bp.TABELA_18)
         for d in (x for x in serie if x > p.furos.d + 0.05):
             hef, novo = p.embutimento, None
             if a:
@@ -398,7 +398,7 @@ class _Ajustador:
                     return False
                 nrk_p = a.nrk_p
                 if a.tipo == anc.PARABOLT:
-                    de, para = anc.PARABOLTS[a.d], anc.PARABOLTS[d]
+                    de, para = anc.parabolts(a.aco.nome)[a.d], anc.parabolts(a.aco.nome)[d]
                     if a.nrk_p not in de.nrk_p:             # valor de outro produto: não há como adivinhar o do diâmetro seguinte
                         return False
                     nrk_p, hef = para.nrk_p[de.nrk_p.index(a.nrk_p)], max(hef, para.hef)
@@ -408,7 +408,7 @@ class _Ajustador:
                     hef = max(hef, 10.0 * math.ceil(4 * d / 10))
                 novo = replace(a, d=d, hef=hef, nrk_p=nrk_p)
                 a1 = max(lig.borda_minima(d), 5.0 * math.ceil(1.75 * d / 5))
-                entre = {anc.GANCHO: 4 * d, anc.QUIMICO: 6 * d}.get(a.tipo) or anc.PARABOLTS[d].smin
+                entre = {anc.GANCHO: 4 * d, anc.QUIMICO: 6 * d}.get(a.tipo) or anc.parabolts(a.aco.nome)[d].smin
                 fora = a1
             else:
                 q = bp.TABELA_18[d]

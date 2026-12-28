@@ -86,6 +86,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.conjunto = conjunto if conjunto is not None else cp.ConjuntoMarcado()              # MET.26: o que está em vermelho
         self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
+        self.abrir_laje_mista = lambda _pai: None                          # AS.9f: a da janela principal
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
         self.ligacoes_do_projeto = None          # MET.29: o controle da janela principal (`ligacoes_tela`)
         self.selecao: frozenset[str] = frozenset()
@@ -157,6 +158,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.tirar_abertura.connect(self.tirar_abertura)
         self._abertura = ""                                # AS.6: a forma da abertura do piso mostrado a que os pontos pertencem
         self.painel.listar.connect(self.listar_chapas)
+        self.painel.verificar_laje.connect(lambda: self.abrir_laje_mista(self))
         self.painel.guardarPadrao.connect(self.salvar_padrao)              # AS.11b
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
@@ -469,6 +471,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self._sugerir_repeticao()
             self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
+        self._altura_da_escada()
         self._dizer_o_ponto()
 
     def _mostrar(self, enquadrar: bool = False, so_layers: bool = False) -> None:
@@ -1333,6 +1336,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.botao_editar.setEnabled(bool(self.selecao))
         self.quadro.update()
+        self._mostrar_caixas()
         self._painel_pela_selecao()
         self._direta_pela_selecao()
         if self.quadro.no_clique:            # MT.1: o painel Propriedades entra junto com o do modelador, depois do quadro
@@ -1394,8 +1398,13 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         """`inspector`: o painel Propriedades do modelador, que esta janela repete enquanto houver peça escolhida aqui."""
         self._de_propriedades = inspector
         inspector.trocou.connect(self._reler.start)
+        inspector.marca.mudou.connect(self._repetir_marca)                       # AS.2n: chega depois, da outra linha
         self.propriedades.conjuntosAlterados.connect(lambda c: (inspector.definir_conjuntos(c), inspector.conjuntosAlterados.emit(c)))      # IU.TM1
         self.propriedades.aviso.connect(inspector.aviso)
+
+    def _repetir_marca(self) -> None:
+        if self.selecao:
+            self.propriedades.marca.repetir(self._de_propriedades.marca)
 
     def _ler_propriedades(self) -> None:
         if self._de_propriedades is None:

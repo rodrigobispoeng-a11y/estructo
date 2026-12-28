@@ -39,7 +39,8 @@ def test_a_viga_so_segue_com_as_chapas_na_alma(perfil, sobe):
     assert not any(x.segue for x in lt.montar(p).extremos)
     if perfil != "U":
         assert [x.segue for x in lt.montar(lt.com_reforco(p)).extremos if not x.preso] == [True]
-    inteira = lt.sugerir(lt.TOPO, viga, lgu.barra("Pilar", W41, A)) if perfil == W41 else lt.sugerir(lt.TOPO, viga, p.pilar, apoio=lt.VIGA, desnivel=60.0)
+    inteira = lt.sugerir(lt.TOPO, viga, lgu.barra("Pilar", W41, A)) if perfil == W41 else lt.sugerir(lt.TOPO, viga, p.pilar, apoio=lt.VIGA, desnivel=45.0 if perfil == W31 else 60.0)
+    assert not any(lt._recortada(inteira))
     inteira.casos = p.casos
     assert [x.segue for x in lt.montar(inteira).extremos if not x.preso] == [True]
 

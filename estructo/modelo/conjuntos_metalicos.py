@@ -1782,7 +1782,7 @@ def painel_da_vista(vista, a, b) -> list[Ponto3]:
 
 
 # --- as aberturas do piso (AS.6e) --------------------------------------------------------------------------------------
-RETANGULAR, POLIGONAL, CIRCULAR = "Retangular", "Poligonal", "Circular"
+POLIGONAL, CIRCULAR = "Poligonal", "Circular"                  # e `RETANGULAR`, o da calha
 FLECHA_DO_ARCO = 0.002                    # m, entre o círculo e os lados com que ele se desenha e se corta
 
 
@@ -2582,6 +2582,13 @@ def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:
         setattr(c, campo, [(mapa[i], *resto) for i, *resto in getattr(c, campo) if i in mapa])
 
 
+def com_o_texto_certo(tipo: str, parametros: dict) -> dict:
+    """Os parâmetros gravados, no projeto ou nos padrões do usuário: em 28/12/2026 a escada marinheiro na parede saiu com o texto da calha (AS.10h)."""
+    if tipo == MARINHEIRO and parametros.get("fixacao") == NA_TERCA_E_NA_PAREDE:
+        return {**parametros, "fixacao": NA_PAREDE}
+    return parametros
+
+
 def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     from estructo.modelo.ligacoes_modelo import _em_tuplas
     dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios") if isinstance(dados.get(k), list)}}
@@ -2595,6 +2602,8 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
         dados["parametros"] = {"cumeeira": UMA, "aberta": MESMO_LADO, "calha": UMA, **dados["parametros"]}
     if dados.get("tipo") == AREA and isinstance(dados.get("parametros"), dict):            # AS.9f: a área de antes não levava carga
         dados["parametros"] = {"leva_carga": False, **dados["parametros"]}
+    if isinstance(dados.get("parametros"), dict):
+        dados["parametros"] = com_o_texto_certo(dados.get("tipo"), dados["parametros"])
     return construir(ConjuntoMetalico, dados, "macro")
 
 

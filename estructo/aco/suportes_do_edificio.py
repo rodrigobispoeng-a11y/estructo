@@ -50,6 +50,8 @@ SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a c
 NERVURAS = {0.060: 0.0063, 0.080: 0.0063, 0.120: 0.008, 0.150: 0.0095}       # m: comprimento e espessura, no limite de esbeltez da NBR 8800
 TORCAO = "Torção da viga entre os apoios"
 DESPREZA = 0.01                                  # do que a viga aguenta: torção abaixo disto não aparece
+LONGE = 10.0                                     # m: suporte mais distante não divide a alma da viga com este
+PONTA_LONGE = 5.0                                # m: a mesa mais grossa sobre a alma mais fina descarrega a torção antes disto (D-4074)
 ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
 QUEM_APOIA = ("Viga de cobertura", "Banzo")      # antes das outras barras que chegam ao nó
 
@@ -94,6 +96,7 @@ class _NoDeApoio:
     furadas: dict[str, Verificacao] = field(default_factory=dict)      # a terça e a viga na seção dos furos
 
     trecho: _Trecho | None = None                # o da viga que o suporte torce; None: não é barra de aço que gira em torno do eixo
+    vizinhas: tuple[float, float] = (math.inf, math.inf)         # m, do nó ao meio do caminho até o suporte vizinho na mesma viga, nos mesmos sentidos (D-4074)
     so_na_terca: bool = False                    # a viga não aguentou a torção: o momento da chapa fica na terça de qualquer jeito
     da_calha: np.ndarray | None = None           # combinação × ponta, kN·m em torno do eixo da terça (D-3778)
 
@@ -255,6 +258,7 @@ class _Leitor:
                           tuple(self._ate_a_ponta(mesmas, no, lado * largura) for lado in (-1, 1)),
                           *self._do_3d(tercas, mesmas), entre, max(self._afastada(t, viga, altura) for t in tercas) if parede else 0.0,
                           (0.0, 0.0) if parede else self._rampa(apoios, no, largura, altura), trecho=self._trecho(viga, no, x, altura),
+                          vizinhas=tuple(self._ate_a_vizinha(mesmas, no, lado * largura, bm.LONGARINA if parede else "Terça") for lado in (-1, 1)),
                           da_calha=np.stack([self.calha.no_suporte(i, secao(p.perfil), no) for i, p in zip(por_terca, pecas, strict=True)], axis=1)[de] if self.calha else None)
         em_i = {sv.e_de_i(t.perfil) for t in tercas}
         if em_i == {True, False}:
@@ -357,17 +361,34 @@ class _Leitor:
         return False
 
     def _ate_a_ponta(self, vigas, no: str, lado) -> float:
-        """m do nó à ponta livre da viga para esse lado; infinito quando ela passa de um metro ou outra continua do nó em que ela acaba, a menos de 45°."""
+        """m do nó à ponta livre da viga para esse lado; infinito quando ela passa de `PONTA_LONGE` ou outra continua do nó em que ela acaba, a menos de 45°."""
         if abs(float(np.dot(self.j.direcao(vigas[0]), lado))) < 0.5:                       # apoiada no topo de um pilar
             return math.inf
         funcao, n, longe, de = self.j.funcao(vigas[0]), no, 0.0, ""
-        while longe < 1.0:
+        while longe < PONTA_LONGE:
             saem = [b for b in self.j.chegam[n] if b.id != de and self.j.funcao(b) == funcao and self._saida(b, n) @ lado > 0.5]
             if not saem:
                 return longe
             b = max(saem, key=lambda b: float(self._saida(b, n) @ lado))
             longe += math.dist(self.j.xyz[b.no_i], self.j.xyz[b.no_j])
             n, de = self.j._na_outra_ponta(b, n), b.id
+        return math.inf
+
+    def _ate_a_vizinha(self, vigas, no: str, lado, funcao: str) -> float:
+        """m do nó ao meio do caminho até o nó seguinte, para esse lado, em que outra terça ou longarina (`funcao`) se apoia na mesma viga; infinito quando não há a
+        menos de `LONGE`. Na cumeeira e na emenda segue pela outra viga, como `_ate_a_ponta`."""
+        if abs(float(np.dot(self.j.direcao(vigas[0]), lado))) < 0.5:
+            return math.inf
+        da_viga, n, longe, de = self.j.funcao(vigas[0]), no, 0.0, ""
+        while longe < LONGE:
+            saem = [b for b in self.j.chegam[n] if b.id != de and self.j.funcao(b) == da_viga and self._saida(b, n) @ lado > 0.5]
+            if not saem:
+                return math.inf
+            b = max(saem, key=lambda b: float(self._saida(b, n) @ lado))
+            longe += math.dist(self.j.xyz[b.no_i], self.j.xyz[b.no_j])
+            n, de = self.j._na_outra_ponta(b, n), b.id
+            if any(self.j.funcao(q) == funcao for q in self.j.chegam[n]):
+                return longe / 2
         return math.inf
 
     def _trecho(self, viga, no: str, x, altura) -> _Trecho | None:
@@ -584,7 +605,7 @@ def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0
         raise NaoPrevisto(ALEM_DA_PONTA_NO_TUBO if n.tubo else "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado")
     faces = [f for f in n.faces if f is not None]
     return st.verificar(chapa, _pontas(n, nervura, chapa.perna), *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa, faces, atras, adiante, n.entre,
-                        n.trecho is not None, n.so_na_terca, n.da_calha)
+                        n.trecho is not None, n.so_na_terca, n.da_calha, n.vizinhas)
 
 
 def suportes(v) -> list:

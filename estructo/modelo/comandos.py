@@ -176,6 +176,7 @@ class Diferenca:
     apagados: tuple[Entrada, ...] = ()
     # AS.2d: os pavimentos antes e depois, quando a mesma ação os muda (o IFC revisado); None = não mudam. Um Ctrl+Z desfaz os dois
     niveis: tuple[tuple[Nivel, ...], tuple[Nivel, ...]] | None = None
+    avisos: tuple[str, ...] = ()              # AS.6j: o que quem deu o comando precisa saber e a tela mostra depois dele
 
     @property
     def vazia(self) -> bool:
@@ -470,10 +471,10 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d"},      # MET.9i: o transpasse é do apoio
     "CargaDePlano": {"pontos", "reparticao"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aba"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas", "aba"},
     "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", *lgm.DO_ESPELHO},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "vazios", *lgm.DO_ESPELHO},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -1674,6 +1675,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
     for v in (a, b):
         _sem_excecao_de_eixo(v)
         _sem_excecao_de_dente(v)
+    if a.perfil != b.perfil:                             # MET.42c
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm perfis diferentes: iguale antes de unir")
     if any(getattr(a, c) != getattr(b, c) for c in ("capa_h", "capa_b", "capa_alma_h", "capa_alma_b")):
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:

@@ -44,8 +44,9 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Chapas e parafusos": ("*chapa", "chapa_contorno", "parafusos"),
         "Soldas": ("soldar", "separar"),
         "Perfil": ("posicao", "curvar"),
-        "Ajuste": ("*aj_estender", lgm.ENCONTRO, "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
-        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
+        "Ajuste": ("*aj_estender", "aj_dividir", "aj_unir", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
+        "Recortar perfil": (lgm.ENCONTRO, lgm.NA_PONTA, lgm.ABERTURA, "aj_scu", "aj_cortar"),                                                  # MET.42
+        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_recortar", "ch_encontro", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
     },
     LIGACOES: {
         **_SELECIONAR,

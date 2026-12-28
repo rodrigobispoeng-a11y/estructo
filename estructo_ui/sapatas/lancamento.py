@@ -148,7 +148,7 @@ class DialogoSapata(QDialog):
     pilares depois); `tipo_fixo`: "Associada" no Associar pilares; `anteriores`: os `valores()` do último lançamento.
     P.6i3b: `editar` (nome da sapata) abre a janela para alterar a sapata lançada, preenchida com
     `modelo.sapatas.parametros_da_sapata`. MET.20s: `metalico` (há pilar metálico) mostra o afastamento da divisa;
-    `da_placa(lado)` é o afastamento que a placa de base do pilar pede."""
+    `da_placa(lado)` é o afastamento que a placa de base do pilar pede, zero se o pilar desse lado é de concreto."""
 
     def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None, pilares=(),
                  tipo_fixo: str = "", editar: str = "", metalico: bool = False, da_placa=None) -> None:
@@ -176,11 +176,11 @@ class DialogoSapata(QDialog):
             self.lado.addItem(lado, lado)
         self.lado.setCurrentIndex(max(self.lado.findData(v.get("lado_divisa", "Esquerda")), 0))
         self.lado.setToolTip("Lado da divisa no eixo do pilar (x local = eixo b do pilar): a face da sapata fica na face "
-                             "do pilar")
+                             "do pilar, ou afastada dela sob pilar metálico")
         # sapatas especiais, fatia 1 (27/11/2026): associada de divisa (pilar na divisa e pilar interno, sem alavanca)
         self.na_divisa = QCheckBox("Pilar na divisa")
         self.na_divisa.setChecked(bool(v.get("divisa", False)))
-        self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa. "
+        self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa (afastada, sob pilar metálico). "
                                   "Depois de calcular, «Centrar a base na resultante» acerta o comprimento para a "
                                   "pressão no solo ficar uniforme")
         self.metalico, self.da_placa = metalico, da_placa or (lambda _lado: sp.AFASTAMENTO_SEM_PLACA)
@@ -240,6 +240,7 @@ class DialogoSapata(QDialog):
         self.botoes.accepted.connect(self.accept)
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
+        self.lado.currentIndexChanged.connect(self._outro_lado)
         self.na_divisa.toggled.connect(self._atualizar)
         self.pela_placa.toggled.connect(self._atualizar)
         self.afastamento.valueChanged.connect(self._atualizar)
@@ -256,7 +257,7 @@ class DialogoSapata(QDialog):
         self.na_divisa.setVisible(associada)
         for campo, ativo in ((self.lado, divisa), (self.aba, por_aba), (self.b, not por_aba), (self.l, not por_aba)):
             campo.setEnabled(ativo)
-        afasta = self.metalico and self.tipo.currentData() == "Divisa"          # MET.20s
+        afasta = self._afasta()
         self._form.setRowVisible(self.pela_placa, afasta)
         self._form.setRowVisible(self.afastamento, afasta)
         self.afastamento.setEnabled(not self.pela_placa.isChecked())
@@ -277,10 +278,20 @@ class DialogoSapata(QDialog):
         self.previa.mostrar(contorno, self.secoes, motivo, v["lado_divisa"] if divisa else "")
         self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not motivo)
 
+    def _outro_lado(self, *_args) -> None:
+        """A face rente ao pilar era a do outro lado: neste, a placa volta a decidir."""
+        if self.afastamento.value() == 0.0:
+            self.pela_placa.setChecked(True)
+
+    def _afasta(self) -> bool:
+        """MET.20s e MET.20x: há divisa, e o pilar junto dela é metálico (sob o de concreto, `da_placa` dá zero)."""
+        tipo = self.tipo.currentData()
+        return self.metalico and (tipo == "Divisa" or tipo == "Associada" and self.na_divisa.isChecked()) and self.da_placa(self.lado.currentData()) > 0
+
     def valores(self) -> dict:
         """As escolhas da janela (serializáveis), guardadas para o próximo lançamento."""
         # None: o domínio decide (o que a placa pede, sob pilar metálico; zero no resto)
-        dado = self.metalico and self.tipo.currentData() == "Divisa" and not self.pela_placa.isChecked()
+        dado = self._afasta() and not self.pela_placa.isChecked()
         afastamento = self.afastamento.value() if dado else None
         return {"tipo": self.tipo.currentData(), "afastamento": afastamento, "modo": self.modo.currentData(), "aba": self.aba.value(),
                 "b": self.b.value(), "l": self.l.value(), "lado_divisa": self.lado.currentData(),

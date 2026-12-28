@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 e D-4391).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -25,6 +25,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.geometria import boca_de_lobo as bl
+from estructo.geometria import chapa_na_curva as cc
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
@@ -110,6 +111,8 @@ def na_curva(ligados, linhas, a, b) -> list[tuple]:
     """Os cordões da viga recortada na curva do tubo redondo, medidos no plano que o tangencia (`_no_plano`), levados à curva para o desenho; os outros, como são.
     `ligados`: `ligacoes_modelo.dos_perfis`."""
     for tubo, viga in ((a, b), (b, a)):
+        if tubo.nome and not viga.nome and (da_chapa := cc.na_curva(viga, tubo, linhas)) is not None:
+            return da_chapa
         if not (tubo.nome and viga.nome and pf.perfil(tubo.nome).forma == "TC") or (ligada := ligados.get(viga.id)) is None:
             continue
         boca = next((x for _a, *x in ligada.bocas if float(np.linalg.norm(tubo.local(x[0])[1:])) < 1e-3), None)
@@ -450,6 +453,9 @@ class Verificador:
             achado = Verificador._encosto(qa, qb)
             if achado and all(abs(float(r.normal @ tubo.R[:, 0])) < 0.3 for r in achado[0]):
                 return achado
+        # a chapa recortada na curva (D-4390) e a em pé, que ora dá numa faceta do tubo do desenho, ora na quina entre duas (D-4391)
+        if (par := cc.no_plano(a, b) or cc.no_plano(a, b, False)) and (achado := Verificador._encosto(*par)):
+            return achado
         return Verificador._encosto(a, b)            # sobre a ponta do tubo, a solda dá a volta nele, redondo
 
     @staticmethod
@@ -917,11 +923,12 @@ class Verificador:
         return saida
 
     def cheia(self, chapa):
-        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos)."""
+        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos) nem as aberturas."""
         from shapely.geometry import Point, Polygon
         from shapely.ops import unary_union
-        dela = next(c for c in self.e.chapas_metalicas if c.id == chapa.id)
-        return Polygon(dela.contorno).buffer(0).difference(unary_union([Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)]))
+        dela = pa.com_os_oblongos(self.e, next(c for c in self.e.chapas_metalicas if c.id == chapa.id))
+        return Polygon(dela.contorno).buffer(0).difference(unary_union([*(Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)),
+                                                                        *map(Polygon, pa.contornos_dos_oblongos(dela))]))
 
     def largura_livre(self, chapa, ao_longo: np.ndarray, de: float = 0.15, ate: float = 0.85, partes: list | None = None) -> float:
         """m, a menor seção de material da chapa atravessada à direção `ao_longo` (do edifício), entre duas frações do comprimento dela: os recortes dos
@@ -970,6 +977,8 @@ class Verificador:
         achados = self.das_soldas.get((s.id, i), [])
         if not achados:
             return SoldaVerificada(s.id, quem, SEM_CONTA, SO_UMA_QUINA if self._so_a_quina(s.principal, i) else "as duas peças não se encostam")
+        from estructo.aplicacoes import mesas_no_tubo as mt
+        achados = [(u, a, b, rs, mt.sem_o_da_folga(self, a, b, feito)) for u, a, b, rs, feito in achados]
         feitas = [self._no_contato(s, quem, *x) for x in achados]
         pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
         return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito), a, b)))
@@ -1006,6 +1015,9 @@ class Verificador:
             return sem(SEM_CONTA, SEM_PORTICO)
         if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
+        from estructo.aplicacoes import mesas_no_tubo as mt
+        if (da_chapa := mt.da_solda(self, s, a, b, feito, perna)) is not None:
+            return sem(*da_chapa) if len(da_chapa) == 2 else pronta(*da_chapa)
         pontas, texto = self._quem_passa(u, a, b, rs)
         com_as_outras, perna_do_corte = feito, perna
         duas = None

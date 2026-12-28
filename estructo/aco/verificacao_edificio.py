@@ -1693,17 +1693,22 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 sem_cb = linha or q in p.lb or nomes[c].endswith(SOMAS)                    # a envoltória da escada não é um diagrama: Cb = 1 (D-3810)
                 lb_do_trecho = max(linha, p.lb.get(q, 0.0), b - a if p.segue else 0.0) or b - a
                 cb_ = 1.0 if sem_cb or alem is not None and alem[1] is None else _cb_sob_a_laje(x, sob_a_laje[c], a, b) if sob_a_laje is not None else _cb(s, x, mx[c], a, b) if alem is None else _cb(s, alem[0], alem[1][c], a, b)
-                fura = [v for v in p.aberturas if v.pontas[1] > a and v.pontas[0] < b]
-                solta = _rd_mx(aa.com_menos_torcao(s, fura, lb_do_trecho), aco, dobrado, round(lb_do_trecho, 4), cb_, em_cima)
+                furada = aa.no_trecho(s, p.aberturas, a, b, lb_do_trecho)
+                solta = _rd_mx(furada, aco, dobrado, round(lb_do_trecho, 4), cb_, em_cima)
                 lados = ((mxa[c], solta),)
                 if (digitado := p.mesas[0 if em_cima else 1] if um_eixo else None) is not None:                 # D-4311
-                    lados = ((mxa[c], _rd_mx(aa.com_menos_torcao(s, fura, digitado), aco, dobrado, round(digitado, 4), 1.0, em_cima)),)
+                    solta = _rd_mx(furada := aa.no_trecho(s, p.aberturas, a, b, digitado), aco, dobrado, round(digitado, 4), 1.0, em_cima)
+                    lados = ((mxa[c], solta),)
                 elif telha:                                                       # My negativo comprime a mesa de cima, a da telha
                     # F.4: com o momento mudando de sinal no vão, alguma peça apoia a terça no meio, e em volta dela não é a sucção
                     anexo = not isinstance(sob_telha, str) and not te.tc.trocas_de_sinal(mx[c])
                     presa = _rd_mx(s, aco, dobrado, 0.0, 1.0)
                     lados = ((np.where(mx[c] < 0, mxa[c], 0.0), presa),
                              (np.where(mx[c] > 0, mxa[c], 0.0), max(solta, sob_telha, key=lambda r: r.rd) if anexo else solta))
+                conta = any(rd is solta and np.interp(onde, x, momento).max() > tol for momento, rd in lados)
+                if furada is not s and conta and aa.NOTA_DO_J not in avisos and solta.rd < (_rd_mx(s, aco, dobrado, round(lb_do_trecho, 4), cb_, em_cima) if digitado is None else
+                                                                       _rd_mx(s, aco, dobrado, round(digitado, 4), 1.0, em_cima)).rd * (1 - 1e-9):
+                    avisos.append(aa.NOTA_DO_J)
                 for momento, rd in lados:
                     valores = np.interp(onde, x, momento)
                     if reforco is not None:                                       # AS.9l5
@@ -1721,7 +1726,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                     if pico > tol and (MX not in pior or pico / rd.rd > pior[MX].aproveitamento):
                         pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(onde[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if calha is not None and calha.flexao is not None and MX in pior:             # D-4041: em qualquer seção, com Cb = 1
-        a_mais, rd = calha.flexao[:, None], _rd_mx(s, aco, dobrado, round(lb, 4), 1.0).rd
+        a_mais, rd = calha.flexao[:, None], _rd_mx(aa.com_menos_torcao(s, p.aberturas, lb), aco, dobrado, round(lb, 4), 1.0).rd
         mxa, razao_x = mxa + a_mais, razao_x + a_mais / rd
         c, k = np.unravel_index(razao_x.argmax(), razao_x.shape)
         pior[MX] = replace(pior[MX], solicitante=float(mxa[c, k]), resistente=float(mxa[c, k] / razao_x[c, k]), aproveitamento=float(razao_x[c, k]), combinacao=nomes[c], x=float(x[k]),
@@ -1780,7 +1785,10 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             if np.abs(v).max() > tol:
                 corte += np.abs(v[q]) / _exigir(r[chave]).rd
         momentos = tb.flexoes(s, aco, razao_x, mxa, razao_y, mya)[q]
-        critico = mxa[q] / (1e3 * ba.momento_critico(s, max(lb, CURTO), 1.0)) if aberta else np.zeros_like(corte)
+        furada = aa.com_menos_torcao(s, p.aberturas, max(lb, CURTO))
+        critico = mxa[q] / (1e3 * ba.momento_critico(furada, max(lb, CURTO), 1.0)) if aberta else np.zeros_like(corte)
+        if furada is not s and aa.NOTA_DO_J not in avisos:
+            avisos.append(aa.NOTA_DO_J)
         soma = tb.do_portico(s, por_t, axial[q], momentos, corte, torcao, critico)
         c, k = np.unravel_index(soma.argmax(), soma.shape)
         if soma[c, k] > 0.0:
@@ -2955,8 +2963,11 @@ class Verificador:
             raras.append(vmi.Rara(partes[0], partes[2], partes[1], partes[3]))
         presas = self._presas(k)
         conta, continua = (vmc.verificar, dict(presas=presas, trechos=p.trechos)) if any(presas) else (vmi.verificar, {})
-        r = conta(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in das_raras], raras,
-                  self._psi2, self._limite_da_flecha(p), travas=travas, escorada=vao.escorada, contraflecha=self._contraflecha(p), **continua)
+        com = lambda aberturas: conta(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in das_raras], raras,  # noqa: E731
+                                      self._psi2, self._limite_da_flecha(p), travas=travas, escorada=vao.escorada, contraflecha=self._contraflecha(p), aberturas=aberturas, **continua)
+        r = com(p.aberturas)
+        if p.aberturas and [v.resistente for v in r.verificacoes] != [v.resistente for v in com(()).verificacoes]:        # D-4404: a flambagem lateral na concretagem
+            r.notas = [*r.notas, aa.NOTA_DO_J]
         texto = f"{r.costura / 100:.2f}".replace(".", ",")
         n = len(vao.linhas) * vao.laje.linha
         borda = []
@@ -3301,6 +3312,7 @@ class Verificador:
                      *self._da_torcao(k, p, aco, pior, da_telha), *self._da_outra_torcao(k, p, pior)]
             if vao is not None:
                 com_a_laje, mais_notas, mais_dados, permanente = self._verificar_mista(k, p, aco, vao, fator)
+                mais_notas = [q for q in mais_notas if q != aa.NOTA_DO_J or q not in notas]
                 dados.update(mais_dados)
                 pior.update(com_a_laje)
                 notas = [*notas, *mais_notas, *das_barras]
@@ -3695,7 +3707,7 @@ class Verificador:
             avisos.append(f"Contraventamentos com ponta sem a verificação da chapa de nó, por ligação lançada ou por não caber a chapa típica: "
                           f"{', '.join(faltam[:12])}{f' e mais {len(faltam) - 12}' if len(faltam) > 12 else ''}.")
         pecas = [self.peca(k) for k in range(len(self.pecas))]
-        avisos += torcao_ignorada.geral(pecas)
+        avisos += torcao_ignorada.geral(pecas) + aa.geral(pecas)
         return ResultadoMetalicas(pecas
                                   + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais + ligacoes, avisos, ligacoes=do_contorno(self), suportes=suportes(self), chapas=chapas,
                                   vento_nas_telhas=self._vento_nas_telhas, fatores_da_telha=fx.Fatores(self._v("metalicas_gama_permanente"), self._v("metalicas_gama_variavel")))

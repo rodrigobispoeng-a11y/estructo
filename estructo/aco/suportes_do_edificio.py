@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import abertura_alma as aa
 from estructo.aco import calha_no_suporte as cns
 from estructo.aco import chapa_entre_mesas as em
 from estructo.aco import ligacoes as lg
@@ -487,7 +488,7 @@ class _Leitor:
             p, r, self._reservas[k] = self.v.pecas[k], self.v.peca(k), None
             usos = [_uso(r.verificacoes)] if r.verificacoes else []
             try:
-                mrd = ve._rd_mx(secao(p.perfil), self.v._aco_do(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS, round(p.destravado, 4), 1.0).rd
+                mrd = ve._rd_mx(aa.com_menos_torcao(secao(p.perfil), p.aberturas, p.destravado), self.v._aco_do(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS, round(p.destravado, 4), 1.0).rd
             except NaoPrevisto:
                 usos = []
             if usos:

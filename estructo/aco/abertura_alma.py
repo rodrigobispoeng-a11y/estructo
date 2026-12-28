@@ -21,7 +21,11 @@ from estructo.aco.secoes import SecaoAco, secao_t
 FI = 0.90                        # DG2, 3.2: calibrado com os ensaios; dá um pouco menos que 1/γa1
 KN = 1e3
 FY_MAIOR = 450.0                 # MPa (65 ksi): até onde vão os ensaios
-ALMA_ROBUSTA, ALMA_LIMITE = (k / math.sqrt(29000.0) for k in (420.0, 520.0))         # × √(E/fy), 3.7a2
+# O guia tem dois patamares de esbeltez da alma (3.7a2), que não se conseguiu conferir numa fonte legível (D-4404). Vale o limite da NBR 8800, 5.4.3.1.1 e 5.4.3.2 (kv = 5,0), até onde
+# a alma escoa por cortante sem flambar, e, dentro dele, os tetos do patamar mais severo do guia
+ALMA = 1.10 * math.sqrt(5.0)     # × √(E/fy)
+COMPRIDA = 2.2                   # a0/h0
+TETO = 0.45                      # de Vp
 MESA = 0.38                      # × √(E/fy), 3.7a1: a compacta da NBR 8800
 RAIO = 0.016                     # m (5/8"), ou duas almas, 3.7b2
 TE_CURTO = 4.0                   # ν: até aqui o tê comprimido não precisa da conta de coluna (3.7a3)
@@ -31,6 +35,8 @@ PEQUENA = 0.02                   # da força cortante resistente: a carga concen
 MOMENTO, CORTANTE, JUNTOS, TE = ("Abertura na alma: momento", "Abertura na alma: cortante", "Abertura na alma: momento com cortante",
                                  "Abertura na alma: tê comprimido")
 
+COMECO_DO_J = "Flambagem lateral com a abertura na alma"
+NOTA_DO_J = f"{COMECO_DO_J}: a redução da constante de torção (J) segue o AISC Design Guide 2, 3.7a4, numa equação ainda não conferida no guia impresso. Confira esta peça."
 NOTA_DA_FLECHA = "A flecha é a da viga sem as aberturas da alma, que a aumentam um pouco."
 
 
@@ -123,16 +129,15 @@ def fora(s: SecaoAco, aco: Aco, a: Abertura) -> str:
         return f"o aço passa de fy = {FY_MAIOR:.0f} MPa"
     if s.b / (2 * s.tf) > MESA * raiz:
         return "a mesa do perfil não é compacta"
-    if alma > ALMA_LIMITE * raiz:
+    if alma > ALMA * raiz:
         return "a alma do perfil é esbelta demais"
     a0, h0 = a.comprimento, a.altura
     if h0 > 0.70 * s.h + 1e-9:
         return f"a altura passa de 70 % da do perfil ({_mm(0.70 * s.h)})"
     if min(alturas_dos_tes(s, a, h0)) < 0.15 * s.h - 1e-9:
         return f"sobra menos de 15 % da altura do perfil ({_mm(0.15 * s.h)}) em cima ou embaixo dela"
-    maior = 3.0 if alma <= ALMA_ROBUSTA * raiz else 2.2
-    if a0 / h0 > maior + 1e-9:
-        return f"o comprimento passa de {maior:.1f} vezes a altura".replace(".", ",")
+    if a0 / h0 > COMPRIDA + 1e-9:
+        return "o comprimento passa de 2,2 vezes a altura"
     if a0 / h0 + 6 * h0 / s.h > 5.6 + 1e-9:
         return "ela é grande demais para o perfil (a0/h0 + 6·h0/d acima de 5,6)"
     if max(a0 / t for t in alturas_dos_tes(s, a, h0)) > 12.0 + 1e-9:
@@ -152,8 +157,7 @@ def resistencias(s: SecaoAco, aco: Aco, a: Abertura) -> NaAbertura:
     nus = tuple(a0 / t for t in tes)
     vt = [aco.fy * KN * s.tw * t / math.sqrt(3) * min(math.sqrt(6) / (nu + math.sqrt(3)), 1.0) for t, nu in zip(tes, nus)]
     vp = aco.fy * KN * s.tw * s.h / math.sqrt(3)
-    robusta = (s.h - 2 * s.tf) / s.tw <= ALMA_ROBUSTA * math.sqrt(E / aco.fy)
-    vm = min(sum(vt), (2 / 3 if robusta else 0.45) * vp)
+    vm = min(sum(vt), TETO * vp)
     passos = (ba.Passo("a0", 1000 * a.comprimento, "mm", "Anexo F e DG2"), ba.Passo("h0", 1000 * a.altura, "mm"), ba.Passo("e", 1000 * a.e, "mm"), ba.Passo("ΔAs", 1e4 * tirada, "cm²"),
               ba.Passo("φMm", FI * mm, "kN·m", "DG2, 3-6"), ba.Passo("ν de cima", nus[0]), ba.Passo("ν de baixo", nus[1]), ba.Passo("φVm de cima", FI * vt[0], "kN", "DG2, 3-13"),
               ba.Passo("φVm de baixo", FI * vt[1], "kN"), ba.Passo("φVm", FI * vm, "kN", "DG2, 3-12"))
@@ -169,6 +173,17 @@ def com_menos_torcao(s: SecaoAco, aberturas: Iterable[Abertura], lb: float) -> S
     """A seção para a flambagem lateral do trecho destravado `lb` (3.7a4): o J cai com as aberturas. Com várias, as parcelas se somam."""
     parte = sum(a.comprimento * a.altura for a in aberturas) / (lb * (s.h + 2 * s.b)) if lb > 0 else 0.0
     return replace(s, j=s.j * max(1.0 - parte, 0.1) ** 2) if parte else s
+
+
+def no_trecho(s: SecaoAco, aberturas: Iterable[Abertura], a: float, b: float, lb: float = 0.0) -> SecaoAco:
+    """`com_menos_torcao` com as aberturas que tocam o trecho de `a` a `b`; `lb`: o comprimento destravado, quando não é o do trecho."""
+    return com_menos_torcao(s, [v for v in aberturas if v.pontas[1] > a and v.pontas[0] < b], lb or b - a)
+
+
+def geral(perfis) -> list[str]:
+    """O aviso da Central com as peças cuja flambagem lateral depende da equação por conferir."""
+    nomes = list(dict.fromkeys(p.nome for p in perfis if NOTA_DO_J in p.avisos))
+    return [f"{COMECO_DO_J} em {len(nomes)} peça(s), por uma equação ainda não conferida no guia impresso: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}."] if nomes else []
 
 
 def _te(s: SecaoAco, altura: float) -> SecaoAco:
@@ -215,7 +230,7 @@ def verificar(pior, s: SecaoAco, aco: Aco, aberturas: list[Abertura], nomes: lis
         r = resistencias(s, aco, a)
         m, v, my_, sinal = _momento_no_centro(x, mx, vy, a.x), _no_centro(x, vy, a.x), _no_centro(x, my, a.x), np.array([np.interp(a.x, x, linha) for linha in mx])
         axial = np.array([np.interp(a.x, x, linha) for linha in n])
-        porque = _perto(s, aco, a, r, v, x, vy, vizinhas, apoios)
+        porque = _perto(s, a, r, x, vy, vizinhas, apoios)
         if porque:
             fica.append(f"{a.nome}: {porque}")
             continue
@@ -252,24 +267,21 @@ def _concentradas(x: np.ndarray, vy: np.ndarray, menor: float) -> list[float]:
     return fica
 
 
-def _perto(s, aco, a: Abertura, r: NaAbertura, v, x, vy, vizinhas, apoios) -> str:
+def _perto(s, a: Abertura, r: NaAbertura, x, vy, vizinhas, apoios) -> str:
     """3.7b3 e 3.7b6: o apoio, a carga concentrada e a outra abertura perto demais."""
     de, ate = a.pontas
     if any(de - s.h < p < ate + s.h for p in apoios):
         return f"a borda dela fica a menos de {_mm(s.h)} do apoio"
-    raiz = math.sqrt(E / aco.fy)
-    folga = s.h / 2 if (s.h - 2 * s.tf) / s.tw <= ALMA_ROBUSTA * raiz and s.b / (2 * s.tf) <= 54 / math.sqrt(29000.0) * raiz else s.h
+    folga = s.h                                                                   # o guia aceita d/2 numa condição da alma e da mesa que falta conferir (D-4404)
     saltos = _concentradas(x, vy, PEQUENA * r.cortante)
     if perto := [p for p in saltos if de - folga < p < ate + folga]:
         return f"há carga concentrada a {perto[0]:.2f} m do começo da peça, em cima dela ou a menos de {_mm(folga)} da borda".replace(".", ",", 1)
-    razao = float((v / r.cortante).max())
-    vp = FI * aco.fy * KN * s.tw * s.h / math.sqrt(3)
-    u = float(v.max()) / vp
+    # o guia (3-37 e 3-38) pede h0, ou 1,5·D na redonda, e a0·u/(1 − u), u = V/φVp; com V até `TETO`, isso não passa de a0, que é o que se pede
+    pede = max((1.5 if a.redonda else 1.0) * a.altura, a.comprimento)
     for b in vizinhas:
         if b is a:
             continue
         livre = max(b.pontas[0] - ate, de - b.pontas[1])
-        pede = max((1.5 if a.redonda else 1.0) * a.altura, a.comprimento * u / (1 - u)) if razao <= 1.0 and u < 1.0 else 0.0           # acima de 1 já não passa
         if livre < pede - 1e-6:
             return f"a distância livre até a abertura vizinha é menor que {_mm(pede)}"
     return ""

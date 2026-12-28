@@ -72,8 +72,8 @@ def test_a_redonda_vale_a_retangular_do_guia():
     s, a = secao(W), aa.Abertura("AB1", 3.0, 0.15, 0.15, 0.0, 0.075)
     r = aa.resistencias(s, GR50, a)
     assert a.redonda and r.nus == pytest.approx((67.5 / 87.5, 67.5 / 87.5))
-    # Vpt = 345·5,8·87,5/√3 = 101,088 kN; √6/(0,7714 + 1,7321) = 0,97843; ×2 = 197,82 kN; o teto é 2/3·345·5,8·310/√3 = 238,76
-    assert r.cortante == pytest.approx(0.9 * 197.82, rel=1e-4)
+    # Vpt = 345·5,8·87,5/√3 = 101,088 kN; √6/(0,7714 + 1,7321) = 0,97843; ×2 = 197,82 kN; o teto é 0,45·345·5,8·310/√3 = 161,16
+    assert sum(r.tes) == pytest.approx(0.9 * 197.82, rel=1e-4) and r.cortante == pytest.approx(0.9 * 161.16, rel=1e-4)
     # ΔMp = 345·150·5,8·37,5 = 11,256 kN·m
     assert r.momento == pytest.approx(0.9 * (345e3 * s.zx - 11.256), rel=1e-4)
 
@@ -124,20 +124,20 @@ def test_o_j_cai_na_flambagem_lateral():
 
 
 def test_o_te_comprido_se_confere_como_coluna():
-    """Tê de 80 mm com 400 de vão (ν = 5): a força é M sobre a distância entre os centros dos tês; em cima com o momento positivo, embaixo com o negativo."""
-    s, a = secao(W), aa.Abertura("AB1", 3.0, 0.40, 0.15, 0.0, 0.02)
+    """Tê de 65 mm com 360 de vão (ν = 5,5): a força é M sobre a distância entre os centros dos tês; em cima com o momento positivo, embaixo com o negativo."""
+    s, a = secao(W), aa.Abertura("AB1", 3.0, 0.36, 0.18, 0.0, 0.02)
     x = np.linspace(0, 6, 7)
     for sinal, onde in ((-1.0, "em cima"), (1.0, "embaixo")):
         pior, falta = _conferir(s, GR50, [a], x, np.zeros((1, 7)), np.full((1, 7), sinal * 60.0))
-        # áreas: 165·9,7 = 1600,5 e 70,3·5,8 = 407,74; centro do tê a (1600,5·4,85 + 407,74·44,85)/2008,24 = 12,971 da face; braço 310 − 2·12,971 = 284,06
-        assert not falta and pior[aa.TE].solicitante == pytest.approx(60 / 0.28406, rel=1e-3) and onde in pior[aa.TE].modo
-    curta, _f = _conferir(s, GR50, [replace(a, comprimento=0.30)], x, np.zeros((1, 7)), np.full((1, 7), -60.0))
+        # áreas: 165·9,7 = 1600,5 e 55,3·5,8 = 320,74; centro do tê a (1600,5·4,85 + 320,74·37,35)/1921,24 = 10,276 da face; braço 310 − 2·10,276 = 289,45
+        assert not falta and pior[aa.TE].solicitante == pytest.approx(60 / 0.28945, rel=1e-3) and onde in pior[aa.TE].modo
+    curta, _f = _conferir(s, GR50, [replace(a, comprimento=0.25)], x, np.zeros((1, 7)), np.full((1, 7), -60.0))
     assert aa.TE not in curta
 
 
 # --- o que fica sem conta -----------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(("troca", "motivo"), [
-    (dict(altura=0.22, comprimento=0.22, raio=0.11), "70 %"), (dict(e=0.05), "15 %"), (dict(comprimento=0.50), "3,0 vezes"),
+    (dict(altura=0.22, comprimento=0.22, raio=0.11), "70 %"), (dict(e=0.05), "15 %"), (dict(comprimento=0.35), "2,2 vezes"),
     (dict(altura=0.21, comprimento=0.40), "5,6"), (dict(raio=0.010), "raio"), (dict(altura=0.08, comprimento=0.10), "")])
 def test_os_limites_do_guia(troca, motivo):
     a = replace(aa.Abertura("AB1", 3.0, 0.20, 0.15, 0.0, 0.02), **troca)
@@ -156,6 +156,8 @@ def test_carga_concentrada_apoio_e_vizinha_perto_demais():
     x, vy, mx = _uniforme(20.0, 6.0)
     assert "310 mm do apoio" in _conferir(s, GR50, [replace(a, x=0.35)], x, vy, mx, apoios=(0.0, 6.0))[1]
     assert not _conferir(s, GR50, [replace(a, x=0.40)], x, vy, mx, apoios=(0.0, 6.0))[1]
+    b = aa.Abertura("AB1", 2.5, 0.30, 0.15, 0.0, 0.02)                             # retangulares: o comprimento, 300 livres e 600 entre centros
+    assert "300 mm" in _conferir(s, GR50, [b, replace(b, x=3.09)], x, vy, mx)[1] and not _conferir(s, GR50, [b, replace(b, x=3.11)], x, vy, mx)[1]
     # redondas de 150: 225 livres, 375 entre centros
     assert "225 mm" in _conferir(s, GR50, [a, replace(a, x=3.37)], x, vy, mx)[1] and not _conferir(s, GR50, [a, replace(a, x=3.38)], x, vy, mx)[1]
 
@@ -194,6 +196,7 @@ def test_a_travessa_com_a_abertura_no_edificio():
     r = aa.resistencias(s, GR50, aa.Abertura("AB1", 1.5, 0.3, 0.15, 0.01, 0.02))
     assert (v[aa.MOMENTO].resistente, v[aa.CORTANTE].resistente) == pytest.approx((r.momento, r.cortante))
     assert v[ve.MX].resistente < next(c for c in antes.verificacoes if c.nome == ve.MX).resistente          # o J menor
+    assert aa.NOTA_DO_J in q.avisos and aa.NOTA_DO_J not in antes.avisos and any(a.startswith(aa.COMECO_DO_J) and "T1" in a for a in _verificar(g).avisos)
     assert q.verificado and aa.NOTA_DA_FLECHA in q.avisos and not any(c.nome.startswith("Abertura") for c in antes.verificacoes)
 
 
@@ -319,3 +322,51 @@ def test_a_torcao_do_guarda_corpo_conta_inteira(horizontal, conta):
     c, _r = _resolver(p, e)
     q = c.peca(c.da_peca(v.id)[0])
     assert ("torce ali" in q.motivo) is not conta and q.verificado is conta
+
+
+def test_a_alma_esbelta_fica_sem_conta():
+    """NBR 8800, 5.4.3.1.1 com kv = 5,0: 1,10·√(5·200000/345) = 59,2."""
+    a = aa.Abertura("AB1", 3.0, 0.2, 0.2, 0.0, 0.1)
+    por = lambda tw: aa.fora(secao_i(0.5, 0.2, tw, 0.0125), GR50, a)             # noqa: E731
+    assert por(0.475 / 59.0) == "" and "esbelta" in por(0.475 / 59.4)
+
+
+def test_a_concretagem_da_mista_sem_escora_conta_com_a_abertura():
+    """O J cai para (1 − 5·0,33·0,16/(5·(0,309 + 2·0,102)))²; a flambagem lateral na obra cai com ele, e a peça avisa."""
+    from types import SimpleNamespace
+
+    from estructo.aco import viga_mista as vm
+    from estructo.modelo import conjuntos_metalicos as cj
+    from tests.test_viga_mista_as9g import _perfis, _piso
+    r = []
+    for com in (False, True):
+        p, e, _area = _piso("W 310 × 28,3", sentido=cj.VERTICAL_DA_VISTA)
+        v6 = next(v for v in e.pavimentos[-1].vigas if v.nome == "V6")
+        if com:
+            fazer(SimpleNamespace(e=e, h=cm_modelo.Historico(p)), lgm.ABERTURA, v6, forma=lgm.QUADRADA, largura=330.0, altura=160.0, posicao=1000.0, quantidade=5, passo=700.0)
+        r.append(next(q for n, q in _perfis(p, e).items() if n.startswith("V6")))
+    s = secao("W 310 × 28,3")
+    furada = replace(s, j=s.j * (1 - 5 * 0.33 * 0.16 / (5 * (s.h + 2 * s.b))) ** 2)
+    x = np.linspace(0, 5, 41)
+    rds = [vm._concretagem(q, GR50, x, x * (5 - x), [])[0][0].rd for q in (s, furada)]                                      # noqa: SLF001
+    obra = [next(v.resistente for v in q.verificacoes if v.nome == vm.OBRA) for q in r]
+    assert obra[1] < obra[0] and obra[1] / obra[0] == pytest.approx(rds[1] / rds[0], rel=0.01)
+    assert r[1].avisos.count(aa.NOTA_DO_J) == 1 and aa.NOTA_DO_J not in r[0].avisos
+
+
+def test_a_torcao_com_flexao_usa_o_j_menor():
+    """O momento crítico da soma com a torção é o da seção com o J menor."""
+    from estructo.modelo import cargas_3d as c3
+    g = galpao()
+    t = _travessa(g, carga=3.0)
+    t.cargas_3d = [c3.CargaNaBarra(tipo=c3.MOMENTO, valor=0.45, inicio=0.8, direcao=c3.LOCAIS[0])]
+    [antes] = _de(_verificar(g), t.id)
+    fazer(g, lgm.ABERTURA, t, forma=lgm.QUADRADA, largura=330.0, altura=180.0, posicao=4500.0)
+    c = ve.Verificador(g.projeto, g.e, (s := cargas.carregar_portico(g.projeto, g.e, portico.gerar(g.projeto, g.e)), cm.resolver_casos(s)))
+    [k] = c.da_peca(t.id)
+    p = replace(c.pecas[k])
+    com, _a = ve._verificar_peca(p, GR50, c._nomes_da(k), c._estacoes[k][1], c._esforcos(k), torcao=c.torcao(k))            # noqa: SLF001
+    passo = lambda v: next(q.valor for q in v.passos if q.simbolo == "MSd/Mcr")     # noqa: E731
+    perfil, cheio = secao(W), next(v for v in antes.verificacoes if v.nome == ve.TORCAO)
+    menor = replace(perfil, j=perfil.j * (1 - 0.33 * 0.18 / (6 * (perfil.h + 2 * perfil.b))) ** 2)
+    assert passo(com[ve.TORCAO]) / passo(cheio) == pytest.approx(ba.momento_critico(perfil, 6.0, 1.0) / ba.momento_critico(menor, 6.0, 1.0), rel=1e-6)

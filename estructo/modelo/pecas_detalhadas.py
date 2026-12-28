@@ -95,6 +95,9 @@ class DetalhamentoMetalico:
     assinaturas: dict[str, str] = field(default_factory=dict)             # id do elemento → como ele estava no modelo ao detalhar
     aposentadas: list[str] = field(default_factory=list)                  # AS.2d: marcas de revisões anteriores do arquivo, que não se dão a outra peça
     subiu: float = 0.0                                  # m: a cota do zero do arquivo no edifício (AS.2d)
+    # AS.2p: id da barra → [(tipo, valor, início, fim)] do peso das chapas que a leitura do arquivo pôs nela; None: lido antes de ela pôr
+    peso_das_chapas: dict[str, list] | None = None
+    peso_do_usuario: list[str] = field(default_factory=list)              # as barras em que ele foi mudado no programa: a revisão do arquivo não mexe
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
 
@@ -105,6 +108,7 @@ def construir_detalhamento(dados: dict, construir) -> DetalhamentoMetalico:
                                                 "lugares": [construir(LugarDaPeca, {k: tuple(v) if isinstance(v, list) else v for k, v in x.items()}, "peca")
                                                             for x in p.get("lugares", ())]}, "peca") for p in dados.get("pecas", ())]
     dados["parafusos"] = [construir(ParafusoDetalhado, p, "parafuso") for p in dados.get("parafusos", ())]
+    dados = {c: v for c, v in dados.items() if c != "sentido_das_barras"}          # gravado só pela AS.2p; o sentido sai das assinaturas (AS.2q)
     return construir(DetalhamentoMetalico, dados, "detalhamento")
 
 

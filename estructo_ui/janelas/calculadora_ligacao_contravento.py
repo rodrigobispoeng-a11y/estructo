@@ -106,6 +106,17 @@ class ContraventoDaLigacao:
             return [(CRUZAMENTO, "Cruzamento")]
         return ([(CONTRA, "Chapa em volta do pilar" if tipo == lt.CONTORNO else "Contraventamento")] if pode or ligado else []) + ([(FUROS, "Parafusos das diagonais")] if ligado else []) + ([(REDONDA, "Barra redonda")] if ligado and self._lista else [])
 
+    def listar_classes(self, de: QComboBox) -> None:
+        """As mesmas da ligação, com a escolhida aqui."""
+        atual = self.classe.currentText()
+        nomes = [de.itemText(i) for i in range(de.count())]
+        self.classe.blockSignals(True)
+        self.classe.clear()
+        for nome in dict.fromkeys((*nomes, atual)):
+            self.classe.addItem(nome, nome)
+        self.classe.setCurrentText(atual)
+        self.classe.blockSignals(False)
+
     def resumos(self, ligado: bool) -> dict[str, str]:
         return {CONTRA: f"chapa de {self.t.text()}" if ligado else "sem diagonais", FUROS: f"{self.diametro.currentText()} {self.classe.currentText()}",
                 REDONDA: "com esticador" if self.esticador.isChecked() else "sem esticador", SEGUNDA: self.segunda.currentText(), CRUZAMENTO: "chapa no meio" if self.como.currentData() == cv.POR_CHAPA else "um parafuso"}
@@ -213,6 +224,8 @@ class ContraventoDaLigacao:
             return
         if p.tipo != lt.CONTORNO:
             self.marcar(True)
+        if self.classe.findText(c.furos.classe) < 0:                     # a que saiu da biblioteca fica na lista
+            self.classe.addItem(c.furos.classe, c.furos.classe)
         self.classe.setCurrentText(c.furos.classe)
         for w, v in ((self.t, c.t), (self.perna, c.solda * RAIZ2), (self.entre_furos, c.entre_furos), (self.ponta, c.ponta), (self.folga, c.folga), (self.no_pilar, c.no_pilar),
                      (self.na_viga, c.na_viga), (self.canto, c.canto), (self.no_x, c.no_x), (self.no_z, c.no_z), (self.recorte, c.recorte)):

@@ -322,7 +322,6 @@ class _Obra:
                 "a emenda dele é a de chapa de topo, com a barra dividida antes" if tipo in lm.DE_EMENDA else
                 "as chapas das mesas pedem viga reta" if tipo == lm.MESAS and k == 0 else
                 "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
-                "a ponta dele ainda não entra na chapa de nó; ele a recebe" if tipo == lm.NO else
                 "a meia esquadria é só de peças retas; corte uma na face da outra" if tipo == lm.ENCONTRO else
                 "esta ligação pede barra reta" if tipo in lm.DEPOIS_DAS_PONTAS else
                 "os enrijecedores nele ainda não existem") + " (D-3506)")
@@ -3168,12 +3167,12 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     obra = _Obra(edificio, x)
     obra.lados, obra.base, obra.tipica = lados or {}, base, lados is not None
     _DO_TIPO[x.tipo](obra, v, f)
-    if x.tipo in (*lm.DE_PONTA, lm.ENCONTRO):
-        f.recortes = [(i, a, b, -v1, -v0, *raio) if i in x.viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in f.recortes]
     for w, antes in obra.esticados:
         for e in _encontros(obra, *x.pecas[:2]):
             if e.w is w:
                 _crescer(obra, f, x.pecas[1], antes, _pe(w, e.o), [e.q])
+    if x.tipo in (*lm.DE_PONTA, lm.ENCONTRO):
+        f.recortes = [(i, a, b, -v1, -v0, *raio) if i in x.viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in f.recortes]
     if lm.PROPRIAS in lm.valendo(x.tipo, v):
         _com_a_perna_propria(x, lm.pernas_proprias(v), f)
     _no_que_a_tampa_tirou(edificio, x, f)

@@ -808,7 +808,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
-    ligacoes.sort(key=lambda x: (_vem_depois(x), x.tipo != BASE))              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
+    ligacoes.sort(key=lambda x: (_vez(x), x.tipo != BASE))              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
         for x in ligacoes:
@@ -822,8 +822,9 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 vivas = [x for x in ligacoes if x.id not in sem]
                 escravas = a_refazer(edificio, vivas)
                 cantos = _nos_do_canto(edificio, [*vivas, *escravas])
-                aqui = _por_lugar(_encostado(_acumulador(edificio, [*vivas, *escravas, *cantos], soltas)), len(vivas) + len(escravas) + len(cantos))
-                with muitas(aqui, len(vivas) + len(escravas) + len(cantos), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
+                quantas = len(vivas) + len(escravas) + len(cantos)
+                aqui = _por_lugar(_encostado(_acumulador(edificio, [*vivas, *escravas, *cantos], soltas)), quantas)
+                with muitas(aqui, quantas, de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
                     for x in vivas:
                         try:
                             pares.append((x, gerar(aqui, x)))
@@ -880,11 +881,6 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     if escravas and not descricao:
         texto += f" e {len(escravas)} {'escrava' if len(escravas) == 1 else 'escravas'}"
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
-
-
-def _vem_depois(x: LigacaoMetalica) -> bool:
-    """A chapa de nó se recorta em volta da chapa de topo do banzo curvo (AS.4r): ela se gera depois."""
-    return x.tipo == NO
 
 
 def _nos_do_canto(edificio, ligacoes) -> list[LigacaoMetalica]:
@@ -1017,8 +1013,7 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
         g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
-    feita, lista = _com_o_feito(x, feito), edificio.ligacoes_metalicas
-    feita.problema = ""
+    feita, lista = replace(_com_o_feito(x, feito), problema=""), edificio.ligacoes_metalicas
     edificio.ligacoes_metalicas = [feita if y.id == x.id else y for y in lista] if any(y.id == x.id for y in lista) else [*lista, feita]
     if (por_lugar := getattr(edificio, "_por_lugar", None)) is not None:
         por_lugar.tirar(minhas)
@@ -1119,8 +1114,9 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
 
 
 def _vez(x: LigacaoMetalica) -> int:
-    """A ordem de refazer: quem lê a barra vem depois de quem a põe no lugar."""
-    return 1 + DEPOIS_DAS_PONTAS.index(x.tipo) if x.tipo in DEPOIS_DAS_PONTAS else 0
+    """A ordem de refazer: quem lê a barra vem depois de quem a põe no lugar, e a chapa de nó, que se recorta em volta da chapa de topo do banzo curvo (AS.4r),
+    depois das pontas."""
+    return 2 + DEPOIS_DAS_PONTAS.index(x.tipo) if x.tipo in DEPOIS_DAS_PONTAS else int(x.tipo == NO)
 
 
 def ajustar_ligacoes(edificio, dif):
@@ -1232,7 +1228,6 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 
 def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
-    alvo = sorted(alvo, key=_vem_depois)
     with muitas(edificio, len(alvo)):
         # o enrijecedor das outras nasce na face da chapa de reforço, e a chapa de nó se solda na placa de base
         alvo = sorted(alvo, key=lambda x: (x.tipo != REFORCO, x.tipo != BASE, _vez(x)))

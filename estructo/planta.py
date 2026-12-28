@@ -471,22 +471,22 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
                     dims_trecho.append((pos, ang, anc, f"{_cm(bt)}/{_cm(ht)}", desn, abaixo))
                 k += 1
             faixas = tuple(faixas)
-        # apoios do título: os pilares e as outras vigas que cruzam a ponta (as quase paralelas, como a continuação
-        # de um alinhamento, não são apoio)
-        k_tit = ponta_do_titulo(pontos, inv)
-        s0, s1 = (pontos[0], pontos[1]) if k_tit == 0 else (pontos[-1], pontos[-2])
-        n0 = math.hypot(s1[0] - s0[0], s1[1] - s0[1]) or 1.0
-        w0 = ((s1[0] - s0[0]) / n0, (s1[1] - s0[1]) / n0)
-        # MS.5c: só os apoios cuja caixa pega a ponta do título entram (`recuo_ate_a_face` pula os outros, FORA)
-        transversais = [] if so_contorno else [
-                        f for vid, fx in faixas_de.items() if vid != viga.id and vid in caixa_toda
-                        and _na_caixa(s0, caixa_toda[vid]) for (f, d), cx in zip(fx, caixas_de[vid])
-                        if _na_caixa(s0, cx) and abs(d[0] * w0[1] - d[1] * w0[0]) > math.sin(math.radians(20.0))]
-        posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if k_tit == 0 else faixas[-1], inv,
-                                                 [*(c for c, cx in caixas_pilares if _na_caixa(s0, cx)),
-                                                  *transversais])
-        if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
-            posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
+        if not so_contorno:
+            # apoios do título: os pilares e as outras vigas que cruzam a ponta (as quase paralelas, como a continuação
+            # de um alinhamento, não são apoio)
+            k_tit = ponta_do_titulo(pontos, inv)
+            s0, s1 = (pontos[0], pontos[1]) if k_tit == 0 else (pontos[-1], pontos[-2])
+            n0 = math.hypot(s1[0] - s0[0], s1[1] - s0[1]) or 1.0
+            w0 = ((s1[0] - s0[0]) / n0, (s1[1] - s0[1]) / n0)
+            # MS.5c: só os apoios cuja caixa pega a ponta do título entram (`recuo_ate_a_face` pula os outros, FORA)
+            transversais = [f for vid, fx in faixas_de.items() if vid != viga.id and vid in caixa_toda
+                            and _na_caixa(s0, caixa_toda[vid]) for (f, d), cx in zip(fx, caixas_de[vid])
+                            if _na_caixa(s0, cx) and abs(d[0] * w0[1] - d[1] * w0[0]) > math.sin(math.radians(20.0))]
+            posicao, angulo, ancora = rotulo_da_viga(pontos, faixas[0] if k_tit == 0 else faixas[-1], inv,
+                                                     [*(c for c, cx in caixas_pilares if _na_caixa(s0, cx)),
+                                                      *transversais])
+            if v.deslocamento_titulo is not None:          # título movido pelo usuário (grip): fica onde ele pôs
+                posicao = (posicao[0] + v.deslocamento_titulo[0], posicao[1] + v.deslocamento_titulo[1])
         dimensao = v.perfil or f"{_cm(v.b)}/{_cm(v.h)}"          # MET.20b: a de aço leva o nome do perfil
         dfs = _rebaixo_total(pavimento, v)              # K.9a: viga no nível auxiliar desce o desnível dele também
         # T.10f (OBRA-2 02-COBERTURA, V149 14/40 no trecho que chega à V119 14/45, 14/50 no resto): a faixa de altura de
@@ -501,6 +501,9 @@ def _figuras_vigas(pavimento, camada: str, pilares: Sequence[Sequence[Ponto]] = 
             trechos_de[viga.id] = [(pontos[i], pontos[i + 1], float(por_trecho.get(i, (float(v.b),))[0]),
                                     excentricidade_do_trecho(v, i), v.alinhamento) for i in validos]
         apoios[viga.id] = set(v.apoios)
+        if so_contorno:
+            saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos))
+            continue
         saida.append(Figura(viga.id, "Viga", viga.nome, faixas, camada=camada, eixo=pontos, titulo=nome_exibido(viga),
                             dimensao=dimensao, desnivel=-dfs if abs(dfs) > pg.TOL else None,
                             posicao_rotulo=posicao, angulo_rotulo=angulo, ancora_rotulo=ancora,

@@ -49,6 +49,32 @@ def test_distribuir_do_retangulo_e_o_do_caminho_geral(monkeypatch):
     assert 100 < sum(u is not None for u in usado) < 400                         # os dois caminhos passaram
 
 
+def test_o_que_a_laje_toca_e_o_que_o_geos_diz():
+    """Nas caixas ou no GEOS, a laje toca o que cruza o contorno dela com 2 cm em volta: longe, perto, no limite, de canto e inclinado."""
+    sorte, total = random.Random(13), 0
+    vaos = [0.0, 1e-9, -1e-9, 0.02, 0.02 + 1e-9, 0.02 - 1e-9, 0.0199, 0.0201, 0.0141, 0.01415, 0.014, 0.3, -0.1, 0.02 + 5e-7]
+
+    def torto(c):
+        a = sorte.choice([0.001, 0.3, 0.7])
+        return [(x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a)) for x, y in c] if sorte.random() < 0.15 else c
+    for _ in range(400):
+        x, y, l, b = sorte.choice([0, 1.1, 35.2]), sorte.choice([0, 2.3]), sorte.choice([4, 0.5, 7.03]), sorte.choice([5, 3.33])
+        lajes = [torto(_anel(sorte, x, y, x + l, y + b)), [(x, y), (x + l, y), (x + l, y + b / 2), (x + l / 2, y + b / 2), (x + l / 2, y + b), (x, y + b)]]
+        contornos = []
+        for _k in range(12):
+            p, q = sorte.choice([0.3, 2, 20]), sorte.choice([0.3, 0.2, 9])
+            x0 = sorte.choice([x + l + sorte.choice(vaos), x - p - sorte.choice(vaos), x + sorte.uniform(-3, 3)])
+            y0 = sorte.choice([y + b + sorte.choice(vaos), y - q - sorte.choice(vaos), y + sorte.uniform(-3, 3)])
+            contornos.append(torto(_anel(sorte, x0, y0, x0 + p, y0 + q))[:sorte.choice([3, 4, 4, 4])])
+        lajes, contornos = ([tuple(map(tuple, c)) for c in g] for g in (lajes, contornos))
+        obstaculos = al._Obstaculos(tuple(contornos))
+        for laje in lajes:
+            certo = [k for k, c in enumerate(contornos) if Polygon(laje).buffer(0.02).intersects(Polygon(c))]
+            assert obstaculos.que_tocam(laje, lambda: lajes) == certo
+            total += len(certo)
+    assert 1000 < total < 8000
+
+
 def test_posicao_e_eixo_do_painel_retangular():
     sorte, torta = random.Random(12), copy.deepcopy(SECAO)
     torta.contorno[0] = (torta.contorno[0][0] + 0.05, torta.contorno[0][1])      # sem simetria: o girado de 180° é outra peça

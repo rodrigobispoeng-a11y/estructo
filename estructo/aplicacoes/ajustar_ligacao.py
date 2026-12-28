@@ -375,11 +375,12 @@ class _Ajustador:
         meio = lt.altura_da_outra(self.inteira()) if self.k else 0.0
         z = {b.nome: float(b.centro[2]) - meio for b in g.parafusos}
         falhas = [v for v in falhas if self._do_lado(v, g) == self.k]
-        h, fora = 500 * p.viga.secao.h, [q for q in p.furos.posicoes if q[1] > 500 * p.viga.secao.h]
-        if not fora or any(q[1] < -h for q in p.furos.posicoes) or not all(z.get(v.elemento, 1.0) < 0 for v in falhas):
+        fundo, topo = lt.bordas_na_chapa(p)
+        fora = [q for q in p.furos.posicoes if q[1] > topo]
+        if not fora or any(q[1] < fundo for q in p.furos.posicoes) or not all(z.get(v.elemento, 1.0) < 0 for v in falhas):
             return False
         q = replace(p, furos=replace(p.furos, posicoes=sorted([*p.furos.posicoes, *((y, -zz) for y, zz in fora)], key=lambda q: (q[1], q[0]))),
-                    sobra_inf=max(p.sobra_inf, p.sobra_sup))
+                    sobra_inf=max(p.sobra_inf, p.sobra_sup + topo + fundo))
         if not self._cabe(q):
             return False
         self.p = q

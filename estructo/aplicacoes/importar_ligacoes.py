@@ -16,11 +16,12 @@ from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
+from estructo.aco.ligacao_mef import pontas_do_parafuso
 from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora, opostas, topo_da_ponta
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_assento as la
 from estructo.geometria import ligacoes_portico as gp
@@ -383,7 +384,7 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
         embaixo = bool(pf.perfil(agora.perfis[1]).mesas) and not embaixo
     if not agora.baixos and agora.mesa_de_baixo != embaixo:
         return "a viga chega à outra mesa do pilar, que é diferente"
-    if (agora.medidas or (e.get("viga") or {}).get("sobe") and x.no == lgp.VIGA) and (difere := agora.difere(_como_no_calculo(e, agora))):
+    if (agora.medidas or (e.get("viga") or {}).get("sobe") and x.no in lgp.NO_APOIO) and (difere := agora.difere(_como_no_calculo(e, agora))):
         return difere
     if agora.quadro is not None:
         p = gd.ler(x.entrada)
@@ -433,6 +434,32 @@ def _atras_da_alma(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
             if len(y.pecas) == 2 and y.pecas[1] == meu.pecas[1] and any(
                     sum(a * b for a, b in zip(p.X, r.X)) < -0.5 and abs(p.o[2] - r.o[2]) < MESMO_PAINEL for p in meu.pontas for r in y.pontas):
                 return "os enrijecedores atrás da alma do pilar batem na peça que chega do outro lado: tire-os"
+    return ""
+
+
+def _bate_na_oposta(edificio, x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
+    """As chapas de topo de duas ligações separadas, uma de cada lado da alma do pilar: o parafuso de uma não pode sair na chapa da outra sem furo (D-4376)."""
+    if x.no != lgp.ALMA or x.entrada["tipo"] != lt.TOPO or x.dois_detalhes:
+        return ""
+    meus = {tuple(q.pecas) for q in x.lugares}
+    apoios = {q[1] for q in meus}
+    outras = {tuple(q.pecas): y for y in edificio.ligacoes_projeto if y.id != x.id and y.no == lgp.ALMA and y.entrada["tipo"] == lt.TOPO and not y.dois_detalhes
+              for q in y.lugares if q.pecas[1] in apoios and tuple(q.pecas) in lugares}
+    if not outras:
+        return ""
+    for a, b in opostas([lugares[q] for q in (*meus, *outras)], MESMO_PAINEL):
+        a, b = (a, b) if a[0].pecas in meus else (b, a)
+        if a[0].pecas not in meus or b[0].pecas not in outras:
+            continue
+        y = outras[b[0].pecas]
+        p, o = (replace(gd.ler(q.entrada), outra=None, enrijecedores=0.0) for q in (x, y))
+        p = replace(p, casos={"": (0.0,) * 6}, desnivel=0.0, outra=replace(o, casos={}, desnivel=float(round(topo_da_ponta(a) - topo_da_ponta(b)))))
+        try:
+            g = lt.montar(p)
+            for q in g.parafusos:
+                pontas_do_parafuso(g, q)
+        except EntradaInvalida as erro:
+            return f"não cabe com {y.nome}, do outro lado da alma do pilar. Junte as duas numa ligação só ou acerte os furos: {erro}"
     return ""
 
 
@@ -513,7 +540,7 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
         v = dos_lados(x)
     except (NaoVaiAo3D, EntradaInvalida) as erro:
         return Situacao(PRONTA, str(erro))
-    if batem := _atras_da_alma(x, lugares) or _nao_cabe_entre_as_duas(x, lugares) or _sairia_outro(edificio, x, lugares, v) or _outra_chapa_de_no(edificio, x):
+    if batem := _atras_da_alma(x, lugares) or _bate_na_oposta(edificio, x, lugares) or _nao_cabe_entre_as_duas(x, lugares) or _sairia_outro(edificio, x, lugares, v) or _outra_chapa_de_no(edificio, x):
         return Situacao(PRONTA, batem)
     mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares}) if mexidas is None else mexidas
     feitas, macros = sum(no_3d(edificio, x, q, v, mexidas) for q in x.lugares), {m.id for m in edificio.ligacoes_metalicas}

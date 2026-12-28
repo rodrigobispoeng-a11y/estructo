@@ -238,8 +238,14 @@ def com_detalhe(x: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoDe
             novo["fim"] = q.get("fim", po.RETO)
     gd.por_a_outra(y.entrada, oposta)
     y.entrada = gd.guardar(gd.ler(y.entrada), y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO))      # campo que falta entra com o padrão
-    gd.montar(y.entrada)
+    _conferir_as_porcas(gd.montar(y.entrada))
     return y
+
+
+def _conferir_as_porcas(g) -> None:
+    """A porca não pode bater na chapa do outro lado nem na mesa da viga, que a inclinação da obra aproxima dela."""
+    for b in g.parafusos:
+        pontas_do_parafuso(g, b)
 
 
 def _com_os_dois(y: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoDeProjeto:
@@ -250,9 +256,7 @@ def _com_os_dois(y: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoD
     da_obra = lambda e: {k: v for k, v in e.items() if k in DA_OBRA and k != "outra"}  # noqa: E731
     e = {**copy.deepcopy(dos_lados[0]), **da_obra(y.entrada), "outra": {**copy.deepcopy(dos_lados[1]), **da_obra(y.entrada["outra"])}}
     y.entrada = gd.guardar(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO))
-    g = gd.montar(y.entrada)
-    for b in g.parafusos:                                    # a porca de um lado não pode bater na chapa do outro
-        pontas_do_parafuso(g, b)
+    _conferir_as_porcas(gd.montar(y.entrada))
     return y
 
 

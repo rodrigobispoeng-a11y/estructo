@@ -1,6 +1,7 @@
-"""MET.28n: a viga inclinada na chapa de topo ligada à alma de outra viga, com a ponta recortada e as chapas de reforço da alma (D-4371). Sem Qt.
+"""MET.28n: a viga inclinada na chapa de topo ligada à alma de outra viga, com a ponta recortada e as chapas de reforço da alma (D-4371). MET.28s: a que chega ao
+pilar, na mesa ou na alma, com chapa de topo ou soldada (D-4376). Sem Qt.
 
-A chapa de topo fica a prumo, encostada na alma do apoio; a viga é cortada a prumo na face dela e o resto segue no esquadro da viga: os recortes, o fim
+A chapa de topo fica a prumo, encostada no apoio; a viga é cortada a prumo na face dela, ou na do pilar quando é soldada nele, e o resto segue no esquadro da viga: os recortes, o fim
 deles e as chapas de reforço. `s` corre no eixo da viga e `v` no esquadro dele, para cima, a contar de onde o eixo encontra a face do apoio. Lá,
 x = s·cos θ − v·sen θ e z = s·sen θ + v·cos θ."""
 from __future__ import annotations
@@ -18,13 +19,16 @@ from estructo.geometria.canto_do_recorte import arco, fim_do_recorte
 GRAUS = 30.0                                                # além disso o diedro da mesa com a chapa sai da faixa em que o filete vale (AWS D1.1: 60° a 120°)
 
 
+ONDE = {lt.TOPO: (lt.VIGA, lt.MESA, lt.ALMA), lt.SOLDADA: (lt.MESA, lt.ALMA)}
+
+
 def limite() -> float:
     return math.tan(math.radians(GRAUS))
 
 
 def aceita(p: Parametros) -> bool:
     """Se a ligação aceita a viga inclinada."""
-    return p.tipo == lt.TOPO and p.apoio == lt.VIGA
+    return p.apoio in ONDE.get(p.tipo, ())
 
 
 def conferir(p: Parametros) -> None:
@@ -35,7 +39,9 @@ def conferir(p: Parametros) -> None:
     if not vigas:
         return
     if not aceita(p):
-        raise LigacaoInvalida("a viga inclinada só se calcula com chapa de topo na alma de outra viga ou no joelho e na cumeeira do pórtico")
+        raise LigacaoInvalida("a viga inclinada só se calcula com chapa de topo ou soldada no pilar, com chapa de topo na alma de outra viga ou no joelho e na cumeeira do pórtico")
+    if p.contra is not None or p.outra is not None and p.outra.contra is not None:
+        raise LigacaoInvalida("a chapa de nó do contraventamento no canto ainda não se calcula com a viga inclinada")
     for b in vigas:
         if b.secao.forma != "I" or b.cone:
             raise LigacaoInvalida(f"a viga «{b.nome}» está inclinada: use um perfil I de altura constante")
@@ -84,7 +90,7 @@ def cantos_do_reforco(p: Parametros, baixo: float, cima: float) -> list[tuple[fl
 
 
 def ponta(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
-    """A viga da chapa de topo, em `x0`, até uma altura e meia depois do recorte, cortada ali no esquadro dela. Os esforços são nos eixos da viga, onde o eixo dela cruza a
+    """A viga cortada a prumo em `x0`, na chapa de topo ou na face do pilar, até uma altura e meia depois do recorte, cortada ali no esquadro dela. Os esforços são nos eixos da viga, onde o eixo dela cruza a
     face do apoio ou, com `distancia`, essa abscissa."""
     b, s, nome = p.viga, p.viga.secao, p.viga.nome
     k = math.hypot(1.0, b.sobe)
@@ -93,9 +99,11 @@ def ponta(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
     no = lambda q, v: face * X + q * u + v * n  # noqa: E731
     comeca = lambda v: t * k + v * b.sobe  # noqa: E731
     vs, vi = (s.h - ts) / 2, (ti - s.h) / 2
-    recortes = [(1, p.recorte_cima / 1000, vs), (-1, p.recorte_baixo / 1000, vi)]
-    lt.conferir_o_recorte(p, s.h, p.recorte_comprimento / 1000 - t)
-    acaba = [q / 1000 for q in fins(1000 * s.h, b.sobe, p.recorte_cima, p.recorte_baixo, p.recorte_comprimento)]
+    em_cima, embaixo = (p.recorte_cima, p.recorte_baixo) if p.apoio == lt.VIGA else (0.0, 0.0)
+    recortes = [(1, em_cima / 1000, vs), (-1, embaixo / 1000, vi)]
+    if p.apoio == lt.VIGA:
+        lt.conferir_o_recorte(p, s.h, p.recorte_comprimento / 1000 - t)
+    acaba = [q / 1000 for q in fins(1000 * s.h, b.sobe, em_cima, embaixo, p.recorte_comprimento)]
     fim = max(comeca(vs), comeca(vi)) + max(acaba) + max(1.1 * s.h, 0.25, p.reforco_comprimento / 1000 + s.h / 2 if p.reforco > 0 else 0.0)
     lados, mesas = [], []
     for (sinal, corte, meio), ate, larg, esp, onde in zip(recortes, acaba, (bs, bi), (ts, ti), ("mesa superior", "mesa inferior")):

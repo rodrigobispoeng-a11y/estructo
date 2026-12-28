@@ -68,10 +68,11 @@ inclinada (37). O assento em T (1049) é o console de uma nervura com a ponta da
 
 Chapa de topo: Spacer plate (48), End plate detail (1002), Connection plate (1026) · Emendas: Column splice (42), Box girder splice (45), Diagonal splice (53), Moose splice (125), Column splice (132), Stub (133), Column site weld splice (137), 2L Splice (152), L splice (175), Parallel L profiles (176) · Perfil soldado: Batten plates (S85), Twin profile connection plate (1046).
 
-Pilar: talas nas mesas (por fora, por dentro ou dos dois lados) e na alma, com calços quando os perfis têm alturas diferentes (42, 125 e 132 sem a chapa divisória), ou uma chapa de topo em cada pilar (133, 1002, 1026).
+Pilar: talas nas mesas (por fora, por dentro ou dos dois lados) e na alma, com calços quando os perfis têm alturas diferentes (42, 125 e 132), ou uma chapa de topo em cada pilar (133, 1002, 1026).
 Cantoneira: cobrejunta de cantoneira por fora ou por dentro, chapas nas duas abas, ou traspasse (53, 175, 176). O Spacer plate (48) é calço de montagem e não tem conta própria.
 Viga caixão e tubo retangular (MET.14l2a, só o cálculo): chapas nas quatro faces, soldadas embaixo e parafusadas em cima (45), e solda de topo na obra com orelhas de montagem (137). Os diafragmas internos ficam de fora.
-Faltam no MET.14l2: duas cantoneiras com chapa no meio (152), a chapa divisória do 132 e as travessas (S85, 1046).
+Com chapa no meio (MET.14l2b, só o cálculo): chapa divisória entre os dois pilares, com cantoneiras nas almas (132), e duas cantoneiras com chapa entre as abas e, se preciso, outra nas abas livres (152).
+Faltam no MET.14l2: as travessas (S85, 1046).
 
 ## MET.14m Variantes da chapa simples
 

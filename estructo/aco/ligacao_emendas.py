@@ -52,16 +52,26 @@ class Emenda:
     faces: int = 2                                          # quantas levam orelha: 2, opostas, ou 4
     nas_mesas: bool = True                                  # com duas, as da direita e da esquerda; senão, as outras
     recuo: float = 25.0                                     # da ponta do tubo à orelha e da face dele às chapas de montagem, para soldar em volta
+    # as com chapa no meio, em `ligacao_emenda_chapa` (MET.14l2b)
+    divisoria: float = 0.0                                  # espessura da chapa deitada entre as pontas dos pilares; 0 = sem
+    gabarito: float = 130.0                                 # entre as duas colunas de furos dela, nas cantoneiras das almas
+    na_livre: bool = False                                  # nas duas cantoneiras, a chapa por cima das abas livres
+    sobe: float = 0.0                                       # quanto a chapa do meio passa da quina das cantoneiras
 
 
 def _do(p: lt.Parametros) -> Emenda:
-    if p.emenda is None or p.emenda.como not in {**COMO, **do_tubo().COMO} or p.emenda.mesas not in NAS_MESAS or p.emenda.alinhado not in ALINHADOS or p.emenda.barra not in DA_CANTONEIRA:
+    if p.emenda is None or p.emenda.como not in {**COMO, **do_tubo().COMO} or p.emenda.mesas not in NAS_MESAS or p.emenda.alinhado not in ALINHADOS or p.emenda.barra not in {**DA_CANTONEIRA, com_chapa_no_meio().L_MEIO: ""}:
         raise LigacaoInvalida("escolha como se faz a emenda")
     return p.emenda
 
 
 def do_tubo():
     from estructo.aco import ligacao_emenda_tubo as modulo  # tarde: ele importa este
+    return modulo
+
+
+def com_chapa_no_meio():
+    from estructo.aco import ligacao_emenda_chapa as modulo  # tarde: ele importa este
     return modulo
 
 
@@ -125,10 +135,12 @@ def _calcar(g: Ligacao, p: lt.Parametros, chapa: str, peca: str, contorno: np.nd
 def _com_talas(p: lt.Parametros, g: Ligacao, q: Emenda) -> None:
     if not p.furos_mesa.posicoes:
         raise LigacaoInvalida("a emenda do pilar não tem parafusos nas mesas")
-    ponta = FRESTA / 2 if q.encostadas else p.folga / 2000
+    if q.divisoria:
+        com_chapa_no_meio().conferir_divisoria(p, q)
+    ponta = q.divisoria / 2000 if q.divisoria else FRESTA / 2 if q.encostadas else p.folga / 2000
     if not q.encostadas and p.folga < 1:
         raise LigacaoInvalida("a folga entre as pontas tem de ser de pelo menos 1 mm; se elas se encostam, marque «Pontas encostadas»")
-    comeco = 0.0 if q.encostadas else ponta                 # as posições dos furos contam daqui
+    comeco = 0.0 if q.encostadas and not q.divisoria else ponta                 # as posições dos furos contam daqui
     ate = lambda f: comeco + (max(x for x, _ in f.posicoes) + acima(1.75 * f.d)) / 1000
     lados = ((1, p.viga, 0.0), (-1, p.pilar, desvio(p)))
     na_alma = q.alma and p.furos.posicoes
@@ -163,6 +175,9 @@ def _com_talas(p: lt.Parametros, g: Ligacao, q: Emenda) -> None:
                 pecas = [f"Tala de fora, {lado}"] * (q.mesas != DENTRO) + [f"{b.nome} {nome}"] + [f"Tala de dentro, {lado}, {onde}"] * (q.mesas != FORA)
                 f = replace(p.furos_mesa, posicoes=[(x, y) for x, y in p.furos_mesa.posicoes if y * y_k > 0 or y == 0 and y_k > 0])
                 lt._parafusos(f, g, sentido * comeco * X + k * dentro * Z, sentido * X, Y, -k * Z, tuple(pecas), "M")
+    if q.divisoria:
+        com_chapa_no_meio().por_a_divisoria(p, g, q, lados)
+        return
     if na_alma:
         _talas_da_alma(p, g, lados, ponta, comeco, ate(p.furos))
     if q.encostadas:
@@ -226,6 +241,9 @@ def montar_cantoneira(p: lt.Parametros, g: Ligacao) -> None:
     q, b, s = _do(p), p.viga, p.viga.secao
     if s.forma != "L":
         raise LigacaoInvalida(f"a barra «{b.nome}» tem de ser uma cantoneira")
+    if q.barra == com_chapa_no_meio().L_MEIO:
+        com_chapa_no_meio().montar_duas(p, g, q)
+        return
     if not p.furos.posicoes or not p.furos_mesa.posicoes:
         raise LigacaoInvalida("a emenda da cantoneira tem de ter parafusos nas duas abas: a força corre nas duas")
     la, t, passa = f"{b.nome}{lt.OUTRO}", s.tw, q.barra == TRASPASSE
@@ -319,6 +337,9 @@ def _sugerir_talas(p: lt.Parametros, d_max: float) -> lt.Parametros:
     z0 = 1000 * desvio(p)
     (a0, a1), (b0, b1) = ([1000 * z for z in lt._reta(s)] for s in secoes)
     reta = 2 * min(a1, -a0, b1 + z0, -b0 - z0)
+    if q.divisoria:
+        com_chapa_no_meio().sugerir_divisoria(p)
+        return p
     if q.mesas != FORA:                                     # as porcas da alma também ficam livres da tala de dentro
         perto = min(1000 * (s.h / 2 - max(m[1] for m in lt._mesas(s))) - abs(z) for s, z in zip(secoes, (0.0, z0))) - q.t_dentro - 0.9 * d - 3
         reta = min(reta, 2 * (perto + borda))
@@ -348,6 +369,8 @@ def _sugerir_cantoneira(p: lt.Parametros, d_max: float) -> lt.Parametros:
     q, s = p.emenda, p.viga.secao
     if s.forma != "L":
         raise LigacaoInvalida(f"a barra «{p.viga.nome}» tem de ser uma cantoneira")
+    if q.barra == com_chapa_no_meio().L_MEIO:
+        return com_chapa_no_meio().sugerir_duas(p, d_max)
     aba, t = 1000 * min(s.h, s.b), 1000 * s.tw
     p.t_chapa = lt._chapa(t if q.barra != L_DUPLA else 0.6 * t)
     dentro = {L_DENTRO: p.t_chapa, L_DUPLA: p.t_chapa, TRASPASSE: t}.get(q.barra, 0.0)

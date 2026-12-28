@@ -773,13 +773,12 @@ def test_a_forca_do_chumbador_nao_vai_para_a_barra_de_mesmo_nome(redesenhada):
 
 
 # --- a tela -------------------------------------------------------------------------------------------------------------
-def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
+def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no(qtbot):
     pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
     from estructo_ui.janela_principal import JanelaPrincipal
     p, e = galpao()
     j = JanelaPrincipal()
+    qtbot.addWidget(j)                                       # viva, o filtro do Esc dela engole a tecla dos testes seguintes
     j.definir_projeto(p)
     lida = j.ligacoes.leitura(com_esforcos=False)
     x = lj.nova(lida, _bases(lida, "P1", "P4"))
@@ -860,15 +859,14 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
 
 
 @pytest.mark.parametrize("origem", [lgp.DIGITADOS, lgp.DO_PORTICO])
-def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(redesenhada, monkeypatch, origem):
+def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(qtbot, redesenhada, monkeypatch, origem):
     """Renomeada com a janela fechada, abre com o nome novo e fecha sem perguntar. Inclinada, «Ajustar» leva a força digitada e pede a conferência."""
     pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
     from estructo_ui.janela_principal import JanelaPrincipal
     p, e, x = redesenhada
     x.origem = origem
     j = JanelaPrincipal()
+    qtbot.addWidget(j)                                       # viva, o filtro do Esc dela engole a tecla dos testes seguintes
     j.definir_projeto(p)
     j.ligacoes.guardar(x)
     baixa = next(b for b in j.ligacoes.edificio.barras_metalicas if b.nome == "B12")

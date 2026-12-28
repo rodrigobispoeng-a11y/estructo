@@ -128,7 +128,9 @@ def fazer(obra: _Obra, v: dict, f: Feito) -> None:
         _conferir(obra, e, viga, pilar)
         p, g = montar(v, e.q.nome, e.w.nome, f.auto)
         _caber_no_pilar(obra, e, p, pilar)
-        lugar = la._Lugar(np.column_stack([e.X, np.cross(e.Z, e.X), e.Z]), lt._face(p) * lt.X, e.o)  # noqa: SLF001
+        # D-4245: a chapa da alma fica de um lado só dela, e na viga espelhada a montagem é o reflexo
+        refletida = sum(viga in getattr(obra.x, c) for c in lm.DO_ESPELHO) % 2 == 1
+        lugar = la._Lugar(np.column_stack([e.X, (-1.0 if refletida else 1.0) * np.cross(e.Z, e.X), e.Z]), lt._face(p) * lt.X, e.o)  # noqa: SLF001
         chaves = {ms.CHAPA_DE[1]: DE_CIMA, ms.CHAPA_DE[-1]: DE_BAIXO, "Chapa simples": DA_ALMA}
         ja, enrijecedores = _ja_postos(obra, f, lugar, g), []
         for x in sorted(g.pecas, key=lambda x: x.nome not in chaves):          # os enrijecedores por último: a tela escolhe a primeira, que tem alças

@@ -74,6 +74,12 @@ def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
 
 
+def _contraflecha() -> Propriedade:
+    """AS.9l: só na viga de aço e na barra que trabalha como viga."""
+    return Propriedade("contraflecha", "Contraflecha", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                       ajuda="De fábrica, para cima no meio do vão. O relatório Perfis de aço sugere a das vigas mistas")
+
+
 GRUPO_FLAMBAGEM, EM_BRANCO = "Flambagem e travamentos", "Em branco, vale o automático. "
 AJUDA_FLAMBAGEM = {
     fl.KLX: "Comprimento de flambagem no plano da alma, já com o K",
@@ -163,7 +169,7 @@ def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
     familia = valores.get("perfil_familia")
     if familia is None or not isinstance(familia, str):
         return set()
-    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil", *CAMPOS_FLAMBAGEM}
+    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil", "contraflecha", *CAMPOS_FLAMBAGEM}
 
 
 def _familia_do_perfil(objeto) -> str:
@@ -364,7 +370,7 @@ def descricao_viga(edificio, objetos=()) -> DescricaoObjeto:
     if perfis := _propriedades_do_perfil(edificio, objetos):           # MET.20b
         props = DESCRICAO_VIGA.propriedades
         k = next(i for i, p in enumerate(props) if p.chave == "b")
-        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, *props[k:],
+        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, _contraflecha(), *props[k:],
                                                                    *_propriedades_da_flambagem(complemento=". Vale para cada vão da viga")))
     marca = _moldada_no_local(edificio)
     if not marca:
@@ -2395,7 +2401,7 @@ class AtributosConsolo:
 
 def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
     """MET.20c: a barra de aço fora do pavimento (contraventamento, terça, banzo, viga inclinada)."""
-    from estructo.modelo.barras_metalicas import FUNCOES, LADOS_DA_CURVA, NA_ALTURA, NO_PLANO
+    from estructo.modelo.barras_metalicas import COM_CONTRAFLECHA, FUNCOES, LADOS_DA_CURVA, NA_ALTURA, NO_PLANO
     pontas = [Propriedade(f"{ponta}_{k}", f"{texto}: {nome}", "Pontas", NUMERO, grandeza="comprimento", casas=3)
               for ponta, texto in (("inicio", "Início"), ("fim", "Fim")) for k, nome in enumerate(("X", "Y", "cota"))]
     return DescricaoObjeto("Barra metálica", "barra_metalica", (
@@ -2406,6 +2412,7 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         *((Propriedade("vaos_extremos", "Vãos extremos", "Seção", CALCULADO, calcular=lambda o: o.get("vaos_extremos"),     # MET.9k
                        ajuda="O primeiro e o último perfil da terça com transpasse, em chapa mais grossa. Muda na macro de terças"),)
           if any(getattr(o.obj, "chapa_extremo", 0.0) for o in objetos) else ()),
+        *([_contraflecha()] if any(o.get("funcao") in COM_CONTRAFLECHA for o in objetos) else []),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         Propriedade("pos_plano", "No plano", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NO_PLANO),            # MET.32
                     ajuda="De que lado da linha fica o perfil, para quem olha do início para o fim. Na barra de prumo, em planta"),
@@ -2498,7 +2505,7 @@ class AtributosBarraMetalica(_ComFlambagem):
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, *CURVA, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
-                                                                   "perfil", "carga_permanente", "carga_variavel", "sem_peso_proprio")}
+                                                                   "perfil", "contraflecha", "carga_permanente", "carga_variavel", "sem_peso_proprio")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             if any(c.startswith("medida_") for c in alteracoes):
@@ -2623,6 +2630,8 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
              for c, r in (("largura", "Largura"), ("altura", "Altura"))]
+    if any(o.obj.aba for o in objetos):                  # AS.9u4: a chapa dobrada em L
+        lados.append(Propriedade("dobrada", "Segunda aba", "Chapa", CALCULADO, calcular=lambda o: o.get("dobrada"), ajuda="A largura é a da primeira aba. As duas se medem por fora"))
     if any(o.obj.calandrada for o in objetos):               # AS.6e: a tira curvada, com as medidas dela aberta
         from estructo.unidades import formatar_numero
         medida = lambda rotulo, valor, casas=1: Propriedade(rotulo.lower().replace(" ", "_"), rotulo, "Chapa", CALCULADO,
@@ -2669,6 +2678,8 @@ class AtributosChapaMetalica(_DetalheMetalico):
         from estructo.modelo import pecas_soldadas as ps
         if chave in ("largura", "altura"):
             return self._lado(chave)
+        if chave == "dobrada":
+            return f"{formatar_numero(1000 * self.obj.aba, 1)} mm" if self.obj.aba else "—"
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
         if chave == "biseis":
@@ -2695,9 +2706,11 @@ class AtributosChapaMetalica(_DetalheMetalico):
     def campos_de(self, alteracoes: dict) -> dict:
         campos = {c: v for c, v in alteracoes.items() if c in ("nome", "espessura", "aco", "posicao")}
         if self.retangular and {"largura", "altura"} & set(alteracoes):
-            # cresce para os dois lados: a chapa fica com o centro no lugar
+            # cresce para os dois lados: a chapa fica com o centro no lugar, e a dobrada, com a dobra
             k = [alteracoes.get(c, self._lado(c)) / self._lado(c) for c in ("largura", "altura")]
             meio = [(min(p[i] for p in self.obj.contorno) + max(p[i] for p in self.obj.contorno)) / 2 for i in (0, 1)]
+            if self.obj.aba:
+                meio[0] = 0.0
             campos["contorno"] = [tuple(round(meio[i] + (p[i] - meio[i]) * k[i], 6) for i in (0, 1)) for p in self.obj.contorno]
         return campos
 

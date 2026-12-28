@@ -491,11 +491,12 @@ SUFIXOS_VARIANTE = (" (VTN)", " (transição enrijecida)")
 def _rotulo_da_combinacao(ctx, comb: str) -> tuple[str, str]:
     """(número, «20: ELU1/PP+PERM+0.8ACID+VENT2») da combinação; número vazio quando ela não está no pórtico."""
     combs = _combinacoes(ctx)
+    comb, com, carga = comb.partition(" com carga concentrada ")                          # AS.9i4: a posição da força fica no fim do texto
     for sufixo in ("", *SUFIXOS_VARIANTE):
         if comb.endswith(sufixo) and comb.removesuffix(sufixo) in combs:
             num, texto = combs[comb.removesuffix(sufixo)]
-            return str(num), f"{num}: {texto}{sufixo}"
-    return "", comb
+            return str(num), f"{num}: {texto}{sufixo}{com}{carga}"
+    return "", comb + com + carga
 
 
 def pagina_lance(ctx, pilar_id: str, numero: int, pavimento_id: str = "") -> str:

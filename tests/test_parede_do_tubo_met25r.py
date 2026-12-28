@@ -100,7 +100,11 @@ def test_a_compressao_do_pilar_enfraquece_a_parede():
     for N, M in ((-1500.0, 0.0), (-1500.0, 40.0), (1500.0, 0.0)):
         class Falsos:                                                                  # a ação do resto do pilar troca de sinal de um lado para o outro do corte
             @staticmethod
-            def _na_ponta(q, N=N, M=M):
+            def posicoes(_lidas):
+                return ()
+
+            @staticmethod
+            def _na_ponta(q, casos=(), N=N, M=M):
                 eixos = np.array([q.X, q.Y, q.Z])
                 if q.peca == p.id:
                     k = 1 if q.X[2] > 0 else -1
@@ -193,7 +197,11 @@ def _com_o_pilar(g, p, acima, abaixo, da_viga):
     """{o pilar: N (kN, tração positiva) e M (kN·m) em volta do y do edifício, acima e abaixo dos 3,50 m do nó; a viga: o momento}."""
     class Falsos:
         @staticmethod
-        def _na_ponta(q):
+        def posicoes(_lidas):
+            return ()
+
+        @staticmethod
+        def _na_ponta(q, casos=()):
             eixos = np.array([q.X, q.Y, q.Z])
             if q.peca == p.id:
                 k = 1 if q.X[2] > 0 else -1

@@ -36,7 +36,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     FECHAMENTOS: {
         **_SELECIONAR,
         "Telhas, painéis e pisos": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}", f"*{cj.PISO}"),
-        "Vãos": (f"*{cj.ABERTURA}",),
+        "Vãos": (f"*{cj.ABERTURA}", cj.ABRIR, cj.VAZAR),
         "Escadas": (f"*{cj.ESCADA}", cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
@@ -51,7 +51,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
         "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),

@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from estructo.analitico import vento_cobertura as vcb
 from estructo.cargas import calculadora_vento as cv
 from estructo.cargas import vento_cobertura as vc
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.vento import Vento, validar_vento
 
@@ -70,7 +71,10 @@ def dados_do_edificio(edificio) -> tuple[cv.DadosVento, str, list[str]]:
         altura = max(altura, c.z - tg * (s1 - s0) / 2)
     elif c.forma == vc.UMA_AGUA:
         altura += tg * max(0.0, s0 - c.s0 if c.sobe > 0 else c.s1 - s1)
-    pontos = [(p.x, p.y) for p in edificio.pilares] + [b.inicio[:2] for q in pilares_trelicados(edificio)[0] for b in q.banzos]
+    pontos = [(p.x, p.y) for p in edificio.pilares]
+    pontos += [min(b.inicio, b.fim, key=lambda p: p[2])[:2] for b in edificio.barras_metalicas if b.funcao == bm.PILAR]
+    for q in pilares_trelicados(edificio)[0]:                       # de eixo a eixo: um ponto por pilar, no centro dos banzos
+        pontos.append(tuple(sum(b.inicio[k] for b in q.banzos) / len(q.banzos) for k in (0, 1)))
     porticos = _maior_vao((t for t in (x * c.u[0] + y * c.u[1] for x, y in pontos) if t0 - 0.1 <= t <= t1 + 0.1), 0.0)
     if not porticos:
         avisos.append(f"Sem pilares para medir a distância entre pórticos; ficou {_n(d.entre_porticos)} m.")

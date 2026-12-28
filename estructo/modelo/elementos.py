@@ -776,6 +776,7 @@ class Viga:
     # são a mesa e a altura do perfil e saem do catálogo
     perfil: str = ""
     grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    contraflecha: float = 0.0          # AS.9l: m, em cada vão da viga de aço, de fábrica
     cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o 1º ponto
     flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros, para cada vão (`modelo.flambagem`)
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
@@ -2955,6 +2956,10 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     from estructo.modelo.perfis_metalicos import catalogo
     if not barra.perfil:
         return []
+    if isinstance(barra, Viga):
+        from estructo.modelo.barras_metalicas import erro_na_contraflecha
+        if texto := erro_na_contraflecha(barra.contraflecha, sum(math.dist(p, q) for p, q in zip(barra.pontos, barra.pontos[1:]))):
+            return [Problema(ERRO, f"{base}.contraflecha", f"{nome}: {texto}")]
     if barra.perfil in catalogo():
         from estructo.modelo.barras_de_aco import so_de_barra
         recusa = so_de_barra(barra.perfil)

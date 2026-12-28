@@ -406,6 +406,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11b [validação] Escadas na biblioteca por categoria (pedido do Eng. Rodrigo, 27/12/2026: macros de escada como no Advance Steel): reta, marinheiro e
   helicoidal com figura, código, procura, favoritas, padrões do usuário e a instrução de cada clique; a em L e a em U entram depois do ok da AS.11a. Pronto com ok visual
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
+- [x] AS.10h A opção «Fixada» da escada marinheiro volta a «Na parede», e as escadas gravadas com o texto da calha abrem certo
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [x] AS.11b2 [validação] A escada em L (1005) e a em U (1006) na biblioteca por categoria, com figura e instrução de cada clique; na planta, a altura aparece no painel
   de todas as escadas. Pronto com ok visual

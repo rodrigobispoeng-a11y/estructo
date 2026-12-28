@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
-from estructo.modelo.conjuntos_metalicos import MARINHEIRO
+from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO, MARINHEIRO
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.ligacoes_iguais import DO_LUGAR
 
@@ -24,8 +24,9 @@ NOME_ARQUIVO = "padroes-de-ligacao.estructo-padroes.json"
 
 
 def _do_lugar(tipo: str) -> set[str]:
-    """O que é de cada lugar, e não do padrão: a posição na peça; nas escadas, por onde se dá a altura, onde a helicoidal começa e o lado de quem sobe a marinheiro."""
-    return {*DO_LUGAR, "subida", "inicio", *(("lado",) if tipo == MARINHEIRO else ())}
+    """O que é de cada lugar, e não do padrão: a posição na peça; nas escadas, por onde se dá a altura, onde a helicoidal começa e o lado de quem sobe a marinheiro; o
+    de quem usa o guarda-corpo, que depende de como a viga foi lançada."""
+    return {*DO_LUGAR, "subida", "inicio", *(("lado",) if tipo in (MARINHEIRO, GUARDA_CORPO) else ())}
 
 
 class PadraoInvalido(ValueError):

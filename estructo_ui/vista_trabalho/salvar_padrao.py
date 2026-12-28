@@ -36,7 +36,7 @@ class JanelaPadrao(QDialog):
         campos.addRow("Categoria", QLabel(modelo.categoria))
         coluna = QVBoxLayout(self)
         if novo:
-            coluna.addWidget(QLabel(f"Guarda os valores do painel. {'Os pontos se marcam' if modelo.por_pontos else 'Os perfis se escolhem'} a cada uso, com os mesmos cliques.", wordWrap=True))
+            coluna.addWidget(QLabel(f"Guarda os valores do painel. {'Os pontos se marcam' if modelo.por_pontos else 'As peças se escolhem' if modelo.da_estrutura else 'Os perfis se escolhem'} a cada uso, com os mesmos cliques.", wordWrap=True))
         coluna.addWidget(self.trocar)
         coluna.addLayout(campos)
         coluna.addWidget(self.aviso)

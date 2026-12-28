@@ -7,4 +7,4 @@
 
 Pendências: as soldas lançadas e a alma do pilar entre as mesas seguem só no processamento; a nota da janela agora diz.
 
-AGUARDA VALIDAÇÃO: ok visual do aviso na janela «Otimizar perfis».
+Ok visual do Eng. Rodrigo em 28/12/2026.

@@ -94,6 +94,8 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     if (central := gn.escada_de(ids, conjuntos)) is not None:
         if edificio is None or ids - set(central.barras.values()):
             raise ConjuntoInvalido("a escada de longarina central leva um guarda-corpo só dela: lance o das outras peças à parte")
+        if any(x.tipo == cj.GUARDA_CORPO and x.id != c.id and set(x.base).intersection(central.barras.values()) for x in conjuntos):
+            raise ConjuntoInvalido("esta escada já tem guarda-corpo: mude o dela em «Na longarina central», para um lado ou os dois")
         return gn.apoios(central, cj.conferir(cj.GUARDA_CORPO, c.parametros), edificio)
     pisos, lados, faltas, chegam = {}, {}, {}, {}
     for x in escadas_retas(edificio, conjuntos):

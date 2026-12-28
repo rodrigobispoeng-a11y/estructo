@@ -22,6 +22,7 @@ FOLGA = 0.005                            # m, do tubo ao degrau que passa por ci
 REBAIXO = 0.008                          # m, da borda de baixo das frentes ao assento, para o filete dele
 JUNTO_DA_FRENTE = 0.012                  # m, de cada lado, da frente do degrau à chapa do suporte: o filete do assento
 BORDA = 0.035                            # m, do parafuso do suporte à borda, ao longo da escada
+MAIS_LARGA = 0.030                       # m, de cada lado, na placa do pé: o braço dos chumbadores contra a torção do corrimão (D-4445)
 CANTO = 0.020                            # m, o arredondado do canto do tubo, em que a chapa em pé não encosta
 DE_LADO = 0.030                          # m, a mesma, de través
 ATRAS = 0.001                            # m, do degrau de baixo à chapa em pé
@@ -242,7 +243,7 @@ def _pe(r: Central, v: dict, f, rumo) -> None:
     primeiro, meia, chave = s.degraus[0], r.h / 2 * r.inclina / r.rampa, (raio_da_chave(PARAFUSOS[v["chumbador"]][0]) + 2.0) / 1000
     borda = me.DA_BORDA_NO_PE / 1000
     x0, x1 = r.meio(primeiro) - r.comp / 2 - 0.010, no_eixo + meia + 2 * borda
-    lado = r.b / 2 + r.ts + chave
+    lado = r.b / 2 + r.ts + chave + MAIS_LARGA
     meia_larg = 0.005 * math.ceil((lado + borda) / 0.005 - 1e-9)
     furos = [max(r.bordas(primeiro)[1] + chave, no_eixo - meia), x1 - borda]
     if furos[1] - furos[0] < 0.10:

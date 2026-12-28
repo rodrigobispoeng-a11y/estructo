@@ -75,6 +75,9 @@ def test_o_que_ele_recusa():
     outra = next(v for v in e.pavimentos[-1].vigas)
     with pytest.raises(comandos.ComandoRecusado, match="só dela"):
         _por(e, cj.GUARDA_CORPO, base=[c.barras["LC1"], outra.id])
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LC1"]], na_central=cj.NA_ESQUERDA)
+    with pytest.raises(comandos.ComandoRecusado, match="já tem guarda-corpo"):               # as nervuras dos degraus se repetiriam
+        _por(e, cj.GUARDA_CORPO, base=[c.barras["LC1"]], na_central=cj.NA_DIREITA)
 
 
 def test_ele_acompanha_a_escada():
@@ -174,6 +177,8 @@ def test_do_corrimao_ao_tubo():
     x = gc.NaEscada([(0.0, 1.0, 1.25), (1.5, 2.0, 2.25), (3.5, 2.0, 3.75)], [0.18, 1.1, 2.6]).no_tubo(r)
     # o primeiro na placa: 1,25 − 0,05 = 1,20 kN·m. No tubo: 2 × (2,25 − 0,75) = 3,0 a 1/4 do vão e 2 × (3,75 − 2,25) = 3,0 a 3/4
     assert (x.na_placa, x.torcao_no_pe, x.torcao_no_topo) == (pytest.approx(1.2), pytest.approx(3.0), pytest.approx(3.0))
+    # biengastada, com 5 m ao longo do tubo: P·a²·b/L² = 2 × 1,25² × 3,75/25 + 2 × 3,75² × 1,25/25 = 0,469 + 1,406
+    assert (x.engaste_no_pe, x.engaste_no_topo) == (pytest.approx(1.875), pytest.approx(1.875))
     # de través: 2 × 1/4 + 2 × 3/4 = 2 em cima; embaixo, 2 + 1 do primeiro. Momento nos quartos: 2 kN × 1,0 m × 1,25
     assert (x.traves_no_topo, x.traves_no_pe, x.momento) == (pytest.approx(2.0), pytest.approx(3.0), pytest.approx(2.5))
 
@@ -187,6 +192,43 @@ def test_o_que_a_ponta_do_tubo_entrega():
     outra = gc.nas_pontas(6.0, 10.0, seno, comp)[1]
     assert presa[0] + outra[0] + presa[2] * 3.0 == pytest.approx(10.0)          # em torno do eixo em planta
     assert presa[1] + outra[1] - presa[2] * 4.0 == pytest.approx(0.0)           # e da vertical
+
+
+def test_ponta_presa_com_a_forca_distribuida():
+    """1,5 kN/m de través em 5,154 m de tubo, inclinado de 0,18 em 0,2666: engaste de w·L²/12 = 3,320 kN·m. Uma viga biengastada em elementos finitos, com 6,30 kN·m de torção em cada
+    ponta, deu 5,92 kN·m em torno da vertical no topo e 0,38 no pé (revisão de 28/12/2026)."""
+    inclina = math.hypot(1.0, 0.18 / 0.2666)
+    seno, m = 0.18 / 0.2666 / inclina, 1.5 * 5.154 ** 2 / 12
+    topo, pe = (gc.nas_pontas(6.75, 13.5, seno, 5.154, x)[1] for x in (m, -m))
+    assert topo[1] == pytest.approx(5.92, rel=0.02) and pe[1] == pytest.approx(0.38, abs=0.05)
+    # em torno do eixo em planta: as pontas e o binário das forças de través somam a torção toda
+    assert topo[0] + pe[0] + topo[2] * 5.154 * seno == pytest.approx(13.5)
+
+
+def test_o_peso_de_um_lado_torce_o_tubo():
+    """2,4 kN a 0,5375 m do eixo, com 1,25: 1,61 kN·m, repartidos pelos montantes. Com os dois lados o peso se anula no tubo e fica só no degrau."""
+    from estructo.modelo import macros_escada_central as mc
+    for lados, n in ((cj.NA_ESQUERDA, 1), (cj.DOIS_LADOS, 2)):
+        _p, e, c, g = _com_guarda(na_central=lados)
+        r = mc.resolver(c, cj.conferir(c.tipo, c.parametros), e)
+        barras = {b.id: b for b in e.barras_metalicas}
+        kn = gcs.peso_da_macro(g, barras, {x.id: x for x in e.chapas_metalicas}) / n
+        sem, com = (gc.na_escada(e, c, r, barras, 1.5, x) for x in (0.0, 1.25))
+        assert len(com) == n
+
+        def toda(x):
+            t = x.no_tubo(r)
+            return t.na_placa + t.torcao_no_pe + t.torcao_no_topo
+        assert toda(com[0]) - toda(sem[0]) == pytest.approx(1.25 * kn * 0.5375 if n == 1 else 0.0, abs=1e-6)
+        assert com[0].momento(0.1)[0] - sem[0].momento(0.1)[0] == pytest.approx(1.25 * kn * 0.5375 / 9)
+
+
+def test_forca_de_traves_no_topo():
+    # 2 kN de través, parafusos a 50 mm da ponta do tubo de 100: chapa de 200 × 9,5 no lado fraco, 100 kN·mm; o cordão, a 200 mm deles, em binário nos 60 mm em que a chapa encosta
+    contorno = [(-200.0, 200.0), (-200.0, 0.0), (100.0, 0.0)]
+    sem, com = (ec.solda_no_topo(10.0, 0.0, contorno, 150.0, 6.0, (6.3, 350.0), 9.5, A36, 485.0, fy) for fy in (0.0, 2.0))
+    assert com[1].sd - sem[1].sd == pytest.approx(100e3 / (200 * 9.5 ** 2 / 6 * 250 / 1.1))
+    assert com[0].sd == pytest.approx(math.hypot(10000 / 300 + 6 * 2e6 / 300 ** 2, 2000 / 300 * (1 + 200 / 60)))
 
 
 def test_corrimao_junto_com_a_sobrecarga():
@@ -204,17 +246,18 @@ def test_tubo_dobrado_de_lado():
 
 
 # ------------------------------------------------------------------------------------------------ no edifício
+@pytest.mark.parametrize("lados", (cj.DOIS_LADOS, cj.NA_ESQUERDA), ids=("dos dois lados", "de um lado"))
 @pytest.mark.parametrize("dela", ({}, {"degrau": cj.DE_GRADE}, {"degrau": cj.DE_MADEIRA}, {"concreto": True}), ids=("chapa", "grade", "madeira", "concreto"))
-def test_a_partida_com_guarda_corpo(dela):
+def test_a_partida_com_guarda_corpo(dela, lados):
     """Na viga de aço tudo passa. Na de concreto de 20 cm a borda não segura os chumbadores do topo, e a conta tem de mostrar (D-4445)."""
-    p, e, _c, _g = _com_guarda(dela)
+    p, e, _c, _g = _com_guarda(dela, na_central=lados)
     feito = _feito(p, e)
     linhas = {x.nome: x for x in feito.perfis if x.nome[:3] in ("EV1", "GC1")}
     assert {"EV1-suporte", "EV1-longarina", "EV1-pé", "EV1-topo"} <= set(linhas)
     assert {n for n, x in linhas.items() if x.aproveitamento > 1.001} == ({"EV1-topo"} if dela.get("concreto") else set())
     for nome in ("EV1-pé", "EV1-topo", "EV1-longarina"):
         assert any("corrimão" in x.combinacao for x in linhas[nome].verificacoes), nome
-    base = {x.nome for x in next(x for n, x in linhas.items() if n.startswith("GC1-AM")).verificacoes}
+    base = {x.nome for x in next(x for n, x in linhas.items() if n.startswith("GC1-") and any(y.nome == "Solda do montante" for y in x.verificacoes)).verificacoes}
     assert {"Parafusos do montante", "Solda do montante", "Flexão da placa do montante"} <= base
     assert ("Parafuso do montante na prancha" if dela.get("degrau") == cj.DE_MADEIRA else "Nervura do degrau") in base
 

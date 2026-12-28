@@ -120,10 +120,12 @@ class NaEscada:
     """A força de cálculo num lado do guarda-corpo, vista da escada; m, a partir do pé dela."""
     postes: list[tuple[float, float, float]]                 # (x, kN, cota do corrimão)
     cotas: list[float]                                       # da face de cima do degrau de cada um
+    peso: float = 0.0                                        # kN·m que o peso do guarda-corpo, na ponta do degrau, acrescenta em cada montante
+    peso_no_tubo: float = 0.0                                # o mesmo, menos o do lado oposto
 
     def momento(self, z: float) -> tuple[float, float]:
         """(kN·m, kN) do montante que mais tomba o degrau dele, `z` m abaixo da face de cima do degrau."""
-        return max((h * (alto - c + z), h) for (_x, h, alto), c in zip(self.postes, self.cotas))
+        return max((h * (alto - c + z) + self.peso, h) for (_x, h, alto), c in zip(self.postes, self.cotas))
 
     def no_tubo(self, r: mc.Central) -> NoTubo:
         """Por estática, com a força e o momento de cada montante levados ao eixo do tubo, em nível."""
@@ -131,12 +133,13 @@ class NaEscada:
         x = np.array([q[0] for q in self.postes])
         h = np.array([q[1] for q in self.postes])
         antes = x <= x0                                      # o montante antes do pé do tubo descarrega na placa do pé
-        t = h * (np.array([q[2] for q in self.postes]) - np.where(antes, r.da_placa, r.eixo(x)))
+        t = h * (np.array([q[2] for q in self.postes]) - np.where(antes, r.da_placa, r.eixo(x))) + self.peso_no_tubo
         parte = np.clip((x - x0) / (x1 - x0), 0.0, 1.0)
-        no_topo, do_topo = float(t @ parte), float(h @ parte)
+        no_topo, do_topo, comp = float(t @ parte), float(h @ parte), (x1 - x0) * r.inclina
         # simplesmente apoiado, em cada montante
         momentos = [r.inclina * (do_topo * (x1 - a) - float(h @ np.maximum(np.minimum(x, x1) - a, 0.0))) for a in np.clip(x, x0, x1)]
-        return NoTubo(float(t[antes].sum()), float(t[~antes].sum()) - no_topo, no_topo, float(h.sum()) - do_topo, do_topo, max(momentos))
+        return NoTubo(float(t[antes].sum()), float(t[~antes].sum()) - no_topo, no_topo, float(h.sum()) - do_topo, do_topo, max(momentos),
+                      comp * float(h @ (parte * (1 - parte) ** 2)), comp * float(h @ (parte ** 2 * (1 - parte))))
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,8 @@ class NoTubo:
     traves_no_pe: float
     traves_no_topo: float
     momento: float
+    engaste_no_pe: float                                     # da força de través, na barra biengastada: P·a·b²/L² e P·a²·b/L²
+    engaste_no_topo: float
 
 
 def juntas(do_corrimao: float, da_carga: float) -> float:
@@ -155,17 +160,18 @@ def juntas(do_corrimao: float, da_carga: float) -> float:
     return max(do_corrimao + PSI0 * da_carga, PSI0 * do_corrimao + da_carga)
 
 
-def nas_pontas(torcao: float, toda: float, seno: float, comprimento: float) -> list[tuple[float, float, float]]:
+def nas_pontas(torcao: float, toda: float, seno: float, comprimento: float, engaste: float = 0.0) -> list[tuple[float, float, float]]:
     """(kN·m em torno do eixo em planta, kN·m em torno da vertical, kN de través) que uma ponta do tubo inclinado entrega, nos dois extremos da prisão dela (D-4445): livre para girar em torno da
     vertical, só o primeiro, e o tubo trabalha dobrado de lado; presa, a parte ao longo do tubo, e a outra vira um binário de forças de través nas duas pontas, a `comprimento` m uma da outra.
-    `torcao`: a desta ponta; `toda`: a soma das duas."""
-    cos2 = 1 - seno ** 2
-    return [(torcao, 0.0, 0.0), (torcao * cos2, torcao * math.sqrt(cos2) * seno, toda * seno / comprimento)]
+    `torcao`: a desta ponta; `toda`: a soma das duas; `engaste`: kN·m da força de través na ponta presa, positivo no topo e negativo no pé, onde tem o sentido contrário ao da torção."""
+    cosseno = math.sqrt(1 - seno ** 2)
+    return [(torcao, 0.0, 0.0), (abs(torcao * cosseno ** 2 - engaste * seno), abs(torcao * cosseno * seno + engaste * cosseno), toda * seno / comprimento)]
 
 
-def na_escada(edificio, escada, r: mc.Central, barras: dict, gama: float) -> list[NaEscada]:
-    """Um por lado de cada guarda-corpo da escada: um lado de cada vez, porque os dois empurrados para fora se anulam no tubo."""
+def na_escada(edificio, escada, r: mc.Central, barras: dict, gama: float, gama_g: float = 0.0) -> list[NaEscada]:
+    """Um por lado do guarda-corpo da escada: um lado de cada vez, porque os dois empurrados para fora se anulam no tubo. `gama_g`: do peso dele, que com um lado só também torce o tubo."""
     from estructo.cargas import forca_no_corrimao as fc
+    from estructo.cargas.guarda_corpos import peso_da_macro
     from estructo.modelo.ligacoes_modelo import dos_perfis
     minhas, saida, s = set(escada.barras.values()), [], r.s
     macros = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.GUARDA_CORPO and minhas.intersection(c.base)]
@@ -173,12 +179,17 @@ def na_escada(edificio, escada, r: mc.Central, barras: dict, gama: float) -> lis
     for c in macros:
         q = gama * cj.conferir(cj.GUARDA_CORPO, c.parametros)["horizontal"]
         por_lado: dict[int, NaEscada] = {}
-        for m in fc.montantes(edificio, c, barras, cortes).lista if q > 0.0 else ():
+        for m in fc.montantes(edificio, c, barras, cortes).lista:
             if m.apoio is None:
                 continue
-            x = float((np.asarray(m.barra.inicio, float) - s.O) @ s.d)
-            lado = por_lado.setdefault(m.apoio.lado, NaEscada([], []))
+            p = np.asarray(m.barra.inicio, float) - s.O
+            x = float(p @ s.d)
+            lado = por_lado.setdefault(m.apoio.lado, NaEscada([], [], abs(float(p @ s.w))))
             lado.postes.append((x, q * m.leva, float(m.barra.fim[2] - s.O[2])))
             lado.cotas.append(min(s.degraus, key=lambda g: abs(r.meio(g) - x)).z)
+        peso = gama_g * peso_da_macro(c, barras, {x.id: x for x in edificio.chapas_metalicas})
+        for lado in por_lado.values():
+            lado.peso *= peso / len(por_lado) / len(lado.postes)
+            lado.peso_no_tubo = lado.peso if len(por_lado) == 1 else 0.0
         saida += por_lado.values()
     return saida

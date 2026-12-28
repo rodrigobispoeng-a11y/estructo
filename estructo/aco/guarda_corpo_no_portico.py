@@ -41,6 +41,7 @@ class DoCorrimao(NoPortico):
         self._tortas = {i for i, q in rumos.items() if any(abs(float(np.dot(q[0], r))) < RETA for r in q)}
         barras, cortes = {b.id: b for b in edificio.barras_metalicas}, dos_perfis(edificio)
         das_escadas = {i for c in escadas_retas(edificio) for i in c.barras.values()}           # AS.5i
+        das_escadas |= {i for c in edificio.conjuntos_metalicos if c.tipo == cj.ESCADA_CENTRAL for i in c.barras.values()}          # AS.11f: as contas estão em `escada_central`
         # AS.11 (D-4342): no patamar da escada a força desce pelos pilaretes, com a marca ou sem ela, e as travessas soldadas seguram o giro da viga
         do_patamar, self._travessas = vigas_do_patamar(edificio)
         no_portico, partes = barras_do_portico(snap), []

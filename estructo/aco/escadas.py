@@ -25,6 +25,7 @@ from estructo.cargas import forca_no_corrimao as fc
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.guarda_corpo_na_central import escada_de
 from estructo.modelo.macros_escada import ACIMA_DO_PISO, FOLGA, _espessura_do_piso, _frente, _piso_do_degrau, escadas_retas, peso
 from estructo.modelo.macros_escada_giro import vigas_do_patamar
 
@@ -486,12 +487,23 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
         bases = []
         for m in por_apoio.values():
             leva, braco = m.leva, m.braco
+            if m.apoio.na_ponta is not None:                 # AS.11f
+                from estructo.aco import guarda_corpo_na_central as gc
+                feitas, falta = gc.do_montante(edificio, c, v, m.chave, m.apoio, gama * h * leva * braco, gama * h * max(leva, no_suporte), pecas, m.barra)
+                feitas += le.do_suporte_do_corrimao(c, v, m.chave, m.barra, m.apoio, leva, pecas, gama, no_suporte, falta)
+                bases += _conferidas(feitas, "Força horizontal")
+                for texto in falta:
+                    faltas.setdefault(("Guarda-corpo", f"base do montante; {texto}"), []).append(c.nome)
+                continue
             feitas, falta = le.do_montante(edificio, c, v, m.chave, m.barra, m.apoio, gama * h * leva * braco, gama * h * max(leva, no_suporte), leva, pecas, aco_do_perfil, gama, no_suporte)
             bases += _conferidas(feitas, "Força horizontal")
             for texto in falta:
                 faltas.setdefault(("Guarda-corpo", f"base do montante; {texto}"), []).append(c.nome)
         # a alma do apoio confere-se em cada viga
         for m in por_viga.values() if portico is not None else ():
+            if m.apoio.na_ponta is not None:                 # o tubo está nas contas da escada (`escada_central`)
+                faltas.setdefault(("Guarda-corpo", "flecha do corrimão, com o giro da longarina central"), []).append(c.nome)
+                continue
             feitas, falta = _no_apoio(edificio, c, v, m.chave, m.barra, m.apoio, m.leva, gama * h * m.momento, pecas, aco_do_perfil, portico)
             bases += feitas
             for texto in falta:
@@ -810,7 +822,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
             avisos += [f"Guarda-corpo ({c.nome}): {x[0].lower()}{x[1:]}" for x in dicas]
         for b, comp, aco, casos, motivo in _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, v_["gama_variavel"], faltas, portico, nas_escadas):
             notas = [f"Sem verificação da {falta}." for (quem, falta), nomes in faltas.items() if quem == "Guarda-corpo" and c.nome in nomes]
-            if cj.conferir(cj.GUARDA_CORPO, c.parametros)["piso_segura"] and not vigas_do_patamar(edificio)[0].issuperset(c.base):
+            if cj.conferir(cj.GUARDA_CORPO, c.parametros)["piso_segura"] and not vigas_do_patamar(edificio)[0].issuperset(c.base) and escada_de(c.base, edificio.conjuntos_metalicos) is None:
                 notas.append("Torção da viga de apoio sem conta: o guarda-corpo diz que o piso a segura.")
             if b.id in postes:
                 notas += dicas

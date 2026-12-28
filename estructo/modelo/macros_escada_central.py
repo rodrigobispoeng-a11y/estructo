@@ -22,6 +22,7 @@ FOLGA = 0.005                            # m, do tubo ao degrau que passa por ci
 REBAIXO = 0.008                          # m, da borda de baixo das frentes ao assento, para o filete dele
 JUNTO_DA_FRENTE = 0.012                  # m, de cada lado, da frente do degrau à chapa do suporte: o filete do assento
 BORDA = 0.035                            # m, do parafuso do suporte à borda, ao longo da escada
+CANTO = 0.020                            # m, o arredondado do canto do tubo, em que a chapa em pé não encosta
 DE_LADO = 0.030                          # m, a mesma, de través
 ATRAS = 0.001                            # m, do degrau de baixo à chapa em pé
 SOBREPOE = 0.060                         # m, na vertical: quanto a chapa em pé desce na parede do tubo
@@ -68,7 +69,7 @@ class Central:
 
     def encosta(self, g: me.Degrau) -> bool:
         """A chapa em pé alcança o tubo; a do primeiro degrau, curta, fica só na placa do pé."""
-        return g is not self.s.degraus[0] or self.meio(g) + self.comp / 2 > (self.da_placa + self.baixo) / self.rampa + 0.005
+        return g is not self.s.degraus[0] or self.meio(g) + self.comp / 2 > (self.da_placa + self.baixo + CANTO * self.inclina) / self.rampa + 0.005
 
     def bordas(self, g: me.Degrau) -> tuple[float, float]:
         """x da frente e de trás do degrau; o último para antes da viga ou da chapa chumbada nela."""

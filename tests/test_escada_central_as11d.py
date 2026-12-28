@@ -171,9 +171,6 @@ def test_o_que_a_escada_central_recusa():
     for v, texto in (({"longarina": "W 310 × 38,7"}, "tubo"), ({"largura": 0.40, "longarina": "TR 250 × 200 × 6,30"}, "estreita"), ({"graute": 40.0}, "primeiro degrau"), ({"frente": 120.0}, "primeiro degrau"), ({"degrau": cj.DE_GRADE, "frente": 90.0}, "primeiro degrau")):
         with pytest.raises(comandos.ComandoRecusado, match=texto):
             _central(**v)
-    _p, e, c = _central()
-    with pytest.raises(comandos.ComandoRecusado, match="pontas dos degraus"):
-        _por(e, cj.GUARDA_CORPO, base=[c.barras["LC1"]])
 
 
 def test_viga_rasa_avisa_que_a_ligacao_do_topo_ficou_fora():

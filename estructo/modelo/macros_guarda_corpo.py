@@ -14,6 +14,7 @@ import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import guarda_corpo_na_central as gn
 from estructo.modelo import macros_escada_giro as eg
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
@@ -55,6 +56,7 @@ class Apoio:
     encosta: tuple[bool, bool] = (False, False)                  # no piso, a ponta que vai até o guarda-corpo que passa ali
     chega: float | None = None           # na longarina de cima da escada, a cota do piso em que ela chega
     costas: int = 0                      # as do U, com o montante na alma: 1 à esquerda, −1 à direita
+    na_ponta: object = None              # AS.11f: na escada de longarina central, `guarda_corpo_na_central.NaPonta`
 
     @property
     def virado(self) -> Apoio:
@@ -89,8 +91,10 @@ def ids_dos_apoios(c, conjuntos, edificio=None) -> set[str]:
 
 def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     ids, saida = ids_dos_apoios(c, conjuntos, edificio), []
-    if any(x.tipo == cj.ESCADA_CENTRAL and ids.intersection(x.barras.values()) for x in conjuntos):
-        raise ConjuntoInvalido("na escada de longarina central o guarda-corpo fica nas pontas dos degraus, e este comando ainda não o prende neles")
+    if (central := gn.escada_de(ids, conjuntos)) is not None:
+        if edificio is None or ids - set(central.barras.values()):
+            raise ConjuntoInvalido("a escada de longarina central leva um guarda-corpo só dela: lance o das outras peças à parte")
+        return gn.apoios(central, cj.conferir(cj.GUARDA_CORPO, c.parametros), edificio)
     pisos, lados, faltas, chegam = {}, {}, {}, {}
     for x in escadas_retas(edificio, conjuntos):
         if ids.intersection(x.barras.values()):
@@ -186,7 +190,7 @@ class _Pano:
     def __init__(self, apoios: list[Apoio], v: dict) -> None:
         self.apoios, self.d = apoios, apoios[0].rumo
         self.w = np.array([-self.d[1], self.d[0], 0.0])
-        self.y = v["desvio"]                                 # m, do eixo do apoio à linha dos montantes, para a esquerda
+        self.y = 0.0 if apoios[0].na_ponta else v["desvio"]  # m, do eixo do apoio à linha dos montantes, para a esquerda
         lado = apoios[0].lado or apoios[0].dentro or (1 if v["lado"] == "À esquerda" else -1)
         if apoios[0].costas:
             if len({(x.costas, x.largura) for x in apoios}) > 1:
@@ -247,6 +251,8 @@ class _Pano:
         if self.apoios[0].serve is not None:
             from estructo.modelo.guarda_corpo_no_piso import montantes
             return montantes(self, v)
+        if self.apoios[0].na_ponta is not None:
+            return gn.no_pano(self, v)
         faltam = self.apoios[0].faltam[0], self.apoios[-1].faltam[1]
         joelhos = [(q, LONGE_DA_DOBRA) for q, a, b in zip(self.quebras[1:], self.retas, self.retas[1:]) if abs(a[1] - b[1]) > 1e-6]
         joelhos += [(junta, LONGE_DO_JOELHO) for a, b, junta in zip(self.apoios, self.apoios[1:], self.s[1:]) if abs(self._reta(a, 0.0)[1] - self._reta(b, 0.0)[1]) > 1e-6]
@@ -356,7 +362,7 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
     else:
         linhas = _linhas(_apoios(c, barras, edificio, conjuntos))
         np_.subir_ao_piso(linhas, edificio, conjuntos)
-    total = 0.0
+    total, das_pontas = 0.0, []
     try:
         for i, linha in enumerate(linhas):
             letra = (chr(65 + i) if i < 26 else f"Z{i}") if len(linhas) > 1 else ""
@@ -371,9 +377,12 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
                 nome = letra + (f"{j + 1}." if len(panos) > 1 else "")
                 chegou = _pano(saida, pano, v, nome, panos[j - 1] if j or volta else None, panos[(j + 1) % len(panos)] if j + 1 < len(panos) or volta else None, chegou)
                 total += pano.L
+                if pano.apoios[0].na_ponta is not None:
+                    das_pontas.append((nome, pano))
             for base, tubo in chegou.items() if volta else ():
                 if base in panos[0].comecos and math.dist(saida[tubo].fim, saida[panos[0].comecos[base]].inicio) < 0.002:
                     saida.feito.soldar(f"{letra}1.SX{base}", tubo, [panos[0].comecos[base]], {"perna": 0.0, "lados": ps.CONTORNO}, ps.OBRA)
+        gn.nervuras(saida, das_pontas, v)
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
     from estructo.unidades import formatar_numero
@@ -462,6 +471,9 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         alto = z + m * s + eixo_do_topo
         if x.costas:
             pares.setdefault(tubo_em(de_cima, s), []).append(_na_alma(saida, f, q, v, nome, k, s, x, z_apoio, z + m * s + eixo_do_topo, d_topo, barra))
+            continue
+        if x.na_ponta is not None:
+            pares.setdefault(tubo_em(de_cima, s), []).append(gn.montante(saida, f, q, v, nome, k, s, alto, d_topo, barra))
             continue
         if abs(v["desvio"]) + meio_poste_h > x.largura / 2 + FORA_DA_MESA:
             raise ConjuntoInvalido("o montante não assenta no apoio: diminua o afastamento do eixo ou o perfil dele")

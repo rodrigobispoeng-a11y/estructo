@@ -303,6 +303,15 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
         saida += [mesa(m, (-h, b), (h, b), 0.0, do_aco, centro, ponta, aco_do_perfil(apoio.perfil)) for centro in centros]
     else:
         falta.append(f"parede do {apoio.perfil} sob o montante")
+    saida += do_suporte_do_corrimao(c, v, chave, montante, apoio, leva, pecas, gama, no_suporte, falta)
+    return saida, falta
+
+
+def do_suporte_do_corrimao(c, v: dict, chave: str, montante, apoio, leva: float, pecas: dict, gama: float, no_suporte: float, falta: list[str]) -> list[Conferencia]:
+    """O L que segura o corrimão mais baixo no montante."""
+    from estructo.aco.materiais import aco as buscar_aco
+    antes, _m, k = chave.rpartition("M")
+    poste, aco, saida = secao(montante.perfil), buscar_aco(v["aco"]), []
     suporte = pecas.get(c.criadas.get(f"{antes}CS{k}"))
     if suporte is not None:
         from estructo.modelo.macros_guarda_corpo import ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE
@@ -312,7 +321,7 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
                                      suporte.espessura, aco, lg.perna_minima(min(suporte.espessura, 1000 * poste.tw)), eletrodo("E70XX"))
     elif v["corrimao_baixo"] == cj.NA_ESCADA and apoio.lado:
         falta.append("o suporte do corrimão mais baixo não está no modelo")
-    return saida, falta
+    return saida
 
 
 def _viga(edificio, apoio, placa) -> tuple[tuple[float, float, float], float]:

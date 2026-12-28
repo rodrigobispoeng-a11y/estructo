@@ -226,10 +226,11 @@ def test_a_fabricacao_nao_poe_outra_chapa_no_mesmo_no():
     assert [no.apoios[0][0] == o.pilar.id for no in feitas] == [False]
 
 
-def test_o_tirante_de_barra_redonda_tambem():
-    """A chapa de ponta do tirante (MET.39b) não se apara: a de nó desce ao topo da placa, em 75 mm, e a de ponta fica pelo menos os 15 mm da menor folga acima dele."""
+@pytest.mark.parametrize("perfil", ('Ø 3/4"', "Cabo 13 mm"))
+def test_o_tirante_flexivel_tambem(perfil):
+    """A chapa de ponta do tirante de barra redonda (MET.39b) ou de cabo (MET.39c) não se apara: a de nó desce ao topo da placa, em 75 mm, e a de ponta fica pelo menos os 15 mm da menor folga acima dele."""
     o = _Obra()
-    o.diagonal.perfil, o.diagonal.so_tracao = 'Ø 3/4"', True
+    o.diagonal.perfil, o.diagonal.so_tracao = perfil, True
     o.no(prender=lm.PARAFUSADA)
     assert min(z for _x, z in o.contorno) < 75.0
     o.base()

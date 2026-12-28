@@ -122,8 +122,8 @@ def aparar(contorno, altura) -> list:
 
 
 def chapas_de_ponta(feito) -> list:
-    """As das barras redondas: não se aparam."""
-    return [feito.chapas[b.chapa] for no in feito.nos for b in no.barras if b.chapa]
+    """As dos tirantes flexíveis, com as peças compradas dos cabos: não se aparam."""
+    return [*(feito.chapas[b.chapa] for no in feito.nos for b in no.barras if b.chapa), *(c for c in feito.chapas.values() if c.esticador)]
 
 
 def acima(edificio, base: gl.Base, feito) -> str:

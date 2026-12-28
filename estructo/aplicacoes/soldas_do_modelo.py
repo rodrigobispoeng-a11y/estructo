@@ -528,7 +528,7 @@ class Verificador:
     @staticmethod
     def alinhar(lidas: list[tuple]):
         """(combinações, [(F, M, ponto)]) do que se leu em cada ponta, (combinações, F, M, ponto), nas mesmas combinações."""
-        # a mesma combinação pode aparecer duas vezes numa peça, e a da sucção local, a da escada e a do guarda-corpo só em algumas: as outras pontas entram com a de base
+        # a mesma combinação pode aparecer duas vezes numa peça, e a da sucção local, a da escada, a do guarda-corpo e os sentidos da torção só em algumas: as outras pontas entram com a de base
         tabelas = []
         for nomes, F, M, o in lidas:
             conta: dict[str, int] = {}
@@ -537,8 +537,8 @@ class Verificador:
                 conta[n] = conta.get(n, -1) + 1
                 tabela[n, conta[n]] = k
             tabelas.append((tabela, F, M, o))
-        juntas = lp._emparelhadas([t for t, *_ in tabelas])  # noqa: SLF001
-        return [n for n, _ks in juntas], [(F[list(ks)], M[list(ks)], o) for ks, (_t, F, M, o) in zip(zip(*(ks for _n, ks in juntas)), tabelas)]
+        pares = lp._emparelhadas([t for t, *_ in tabelas])  # noqa: SLF001
+        return [n for n, _k in pares], [(F[k], M[k], o) for k, (_t, F, M, o) in zip(([ks[i] for _n, ks in pares] for i in range(len(tabelas))), tabelas)]
 
     def _recuo(self, lado: set) -> float:
         """m, quanto as barras deste lado passam da união delas: a que passa menos é a que termina no nó."""

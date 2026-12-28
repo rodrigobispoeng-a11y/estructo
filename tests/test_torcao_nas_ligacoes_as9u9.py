@@ -212,6 +212,16 @@ def test_a_borda_de_uma_viga_com_a_escada_da_outra_se_emparelham():
     assert pares >= {(1, 10), (1, 20), (2, 10), (2, 20), (3, 10), (3, 20)}
 
 
+def test_a_solda_entre_a_peca_da_borda_e_outra_ve_os_dois_sentidos():
+    """Só uma das duas peças recebe a força da borda: a outra entra com a mesma linha nos dois sentidos, e a soma dá 10 + 1 e 20 + 1 kN."""
+    from estructo.aplicacoes.soldas_do_modelo import Verificador
+    da_borda, zero = np.zeros((2, 3)), np.zeros(3)
+    da_borda[:, 0] = 10.0, 20.0
+    nomes, partes = Verificador.alinhar([(["ELU1, borda do vão tracionando", "ELU1, borda do vão comprimindo"], da_borda, 0 * da_borda, zero),
+                                         (["ELU1"], np.array([[1.0, 0.0, 0.0]]), np.zeros((1, 3)), zero)])
+    assert len(nomes) == 2 and sorted(sum(F for F, _M, _o in partes)[:, 0]) == [11.0, 21.0]
+
+
 def test_pilar_encostado_por_fora_do_canto_nao_cria_outra_quebra():
     """O pilar a 0,20 m do canto põe o nó fora da viga: os eixos dos dois trechos continuam a se encontrar no canto, com a quebra de 0,5 rad e 3 + 3 m."""
     from types import SimpleNamespace as Ns

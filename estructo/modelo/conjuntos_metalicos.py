@@ -169,6 +169,7 @@ class Parametro:
     se: tuple[tuple[str | tuple[str, ...], tuple], ...] = ()                 # só vale com estes valores nos outros; de várias chaves, basta uma
     ajuda: str = ""
     automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
+    so_dado: bool = False                     # MET.36d: só aparece no painel com valor; quem o dá é o desenho
 
     @property
     def inteiro(self) -> bool:

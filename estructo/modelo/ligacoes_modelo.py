@@ -166,7 +166,7 @@ def _parafusos(se=()) -> tuple[Parametro, ...]:
 def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
     return (Parametro("solda", "Tipo de solda", ps.FILETE, opcoes=(ps.FILETE, ps.TOTAL), grupo=SOLDA, se=se),
             Parametro("lados", rotulo, lados, opcoes=ps.LADOS, grupo=SOLDA, se=se),
-            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.",
+            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças; na chapa simples em tubo, a que resiste à chapa.",
                 se=(*se, ("solda", (ps.FILETE,)))))
 
 

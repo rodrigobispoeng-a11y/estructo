@@ -32,7 +32,7 @@ def main(saida: Path) -> None:
     projeto, e = mezanino({k: {} for k in "abcd"})
     for lista in (e.conjuntos_metalicos, e.barras_metalicas, e.chapas_metalicas, e.parafusos_metalicos, e.soldas_metalicas):
         lista.clear()
-    reta = _por(e, cj.ESCADA, [(10.0, -4.6, 0.0), (10.0, 0.0, 3.06)])
+    reta = _por(e, cj.ESCADA, [(10.0, -4.6, 0.0), (10.0, 0.0, 3.0)])
     j = JanelaPrincipal(QSettings(tempfile.mktemp(), QSettings.Format.IniFormat))
     j.definir_projeto(projeto)
     e = j.projeto.edificios[0]
@@ -66,7 +66,7 @@ def main(saida: Path) -> None:
         lista.scrollToItem(item)
         QTest.mouseClick(lista.viewport(), Qt.MouseButton.LeftButton, pos=lista.visualItemRect(item).center())
         if ct.POR_ID[ident].por_pontos:
-            v.painel.campos["altura"].definir_valor(3.06)
+            v.painel.campos["altura"].definir_valor(3.0)
     vista((5.6, -1.6), 62.0, nome="Planta do térreo", origem=(0.0, 0.0, 0.0), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0))
     v.caixa_fora.setChecked(True)
     v.quadro._centro, v.quadro._escala = (5.6, -1.6), 62.0  # noqa: SLF001
@@ -77,7 +77,7 @@ def main(saida: Path) -> None:
     clicar((6.8, 0.0, 0.0))
     foto("2-central-criada")
     escolher("escada-tres-lances-l")
-    pe, rumo = _pontos({"subida": cj.PELA_ALTURA, "altura": 3.06, "lances": cj.TRES_LANCES, "forma": cj.EM_L, "forma2": cj.EM_L}, 4.4)
+    pe, rumo = _pontos({"subida": cj.PELA_ALTURA, "altura": 3.0, "lances": cj.TRES_LANCES, "forma": cj.EM_L, "forma2": cj.EM_L}, 4.4)
     clicar(pe)
     clicar(rumo)
     foto("3-tres-lances-criada")

@@ -150,7 +150,7 @@ def test_na_planta_a_altura_e_a_do_painel(abrir, m):
     texto = v.rotulo_instrucao.text()
     assert f"(1 de 2): {m.passos[0].na(True)}." in texto and "a altura do painel" in texto
     assert v.painel.valores()["subida"] == cj.PELA_ALTURA and not v.painel.campos["altura"].isHidden()
-    altura = 2.2 if m.id == "escada-reta-patamar" else 3.06 if m.tipo == cj.ESCADA_CENTRAL else 3.0         # 17 espelhos de 18 cm
+    altura = 2.2 if m.id == "escada-reta-patamar" else 3.0
     v.painel.campos["altura"].definir_valor(altura)
     _marcar(v, (0, 0, 0))
     assert f"(2 de 2): {m.passos[1].na(True)}." in v.rotulo_instrucao.text()
@@ -343,6 +343,20 @@ def test_guarda_corpo_na_troca_de_vista_e_no_3d(abrir):
     assert v.em_3d and v.modelo is None and not v.tipo_da_macro
     v.usar(NA_VIGA.id)
     assert not v.em_3d and v.modelo is NA_VIGA
+
+
+def test_guarda_corpo_na_longarina_central(abrir):
+    """AS.11f: pelo mesmo cartão, o clique na longarina única cria o guarda-corpo dela."""
+    central = ct.POR_ID["escada-central"]
+    e, v = abrir(central)
+    v.usar(central.id)
+    _marcar(v, *pontos_da_escada(central))
+    longarina = e.conjuntos_metalicos[0].barras["LC1"]
+    v.usar(NO_LADO.id)
+    v._peca_clicada(longarina, False)
+    assert "Enter cria." in v.rotulo_instrucao.text(), v.rotulo_instrucao.text()
+    enter(v)
+    assert e.conjuntos_metalicos[-1].tipo == cj.GUARDA_CORPO and e.conjuntos_metalicos[-1].base == [longarina]
 
 
 def test_guarda_corpo_na_viga_de_concreto_e_recusa_do_pilar_de_concreto(qtbot):

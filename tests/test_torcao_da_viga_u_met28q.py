@@ -101,4 +101,3 @@ def test_onde_a_viga_continua():
     assert segue(topo) == [True]
     assert segue(replace(topo, travada=True)) == [False]
     assert segue(lt.sugerir(lt.CHAPA_SIMPLES, v, a, apoio=lt.VIGA)) == [False]
-    assert segue(lt.sugerir(lt.TOPO, lt.Barra("V1", se.secao_i(0.3, 0.15, 0.0071, 0.0107), S275), a, apoio=lt.VIGA)) == [False]

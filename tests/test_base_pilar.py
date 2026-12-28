@@ -185,10 +185,15 @@ def test_atrito_com_a_compressao_da_norma(N, M):
 
 
 def test_torcao_na_base_tracionada_nao_passa_por_atrito():
-    """N = +200 kN e Mx = 5 kN·m: a placa de 50 mm sai toda do concreto e nada segura a torção."""
-    r = lm.calcular(lt.montar(_base((200, 0, 0, 5, 0, 0), t_chapa=50.0)))
-    v = next(x.conferencia for x in r.verificacoes if x.conferencia.titulo == "Cortante por atrito")
-    assert not r.ok and v.rd == 0 and 5 / 0.150 < v.sd < 5 / 0.120
+    """N = +200 kN e Mx = 1 kN·m: a placa de 50 mm sai toda do concreto e nada segura a torção. Com 5 kN·m o empenamento do pilar encosta dois cantos dela (D-4375),
+    e esse aperto, que os chumbadores equilibram, também não conta para o atrito."""
+    def atrito(mx):
+        r = lm.calcular(lt.montar(_base((200, 0, 0, mx, 0, 0), t_chapa=50.0)))
+        return r, next(x.conferencia for x in r.verificacoes if x.conferencia.titulo == "Cortante por atrito")
+    r, v = atrito(1)
+    assert r.casos[0].base.compressao == 0 and not r.ok and v.rd == 0 and 1 / 0.150 < v.sd < 1 / 0.120
+    r, v = atrito(5)
+    assert r.casos[0].base.compressao > 0 and not r.ok and v.rd == 0 and v.sd > 0
 
 
 @pytest.mark.parametrize("cortante", (bp.ATRITO, bp.ARRUELAS))

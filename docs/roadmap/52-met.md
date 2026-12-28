@@ -257,7 +257,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28o [validação] Viga inclinada nas «Ligações do projeto», com os esforços do pórtico nos eixos dela e a ida ao 3D (D-4373); o recorte da viga inclinada de altura variável livra a mesa do apoio e aparece no 3D (D-4372). Ok visual em 27/12/2026
 - [x] MET.28p Comparar com o CYPE Connect a chapa de topo da viga em tubo, da viga U e da viga inclinada na alma de outra viga (D-4370 e D-4373)
 - [x] MET.28q Torção da viga U com chapa de topo ou soldada: o empenamento que chega à ligação não depende do trecho de viga modelado (D-4374)
-- [ ] MET.28r A mesma continuação da viga na ligação da viga I com torção (Mx) e a opção «Travada contra a torção» na chapa de topo e na viga U soldada (D-4374)
+- [x] MET.28r A mesma continuação na ligação da barra em I com torção (Mx) e nas bases de pilar em I e U (D-4375)
+- [ ] MET.28r2 [validação] Opção «Travada contra a torção» na chapa de topo e na viga U soldada (D-4374)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)

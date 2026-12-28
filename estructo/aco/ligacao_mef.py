@@ -137,6 +137,7 @@ class Extremo:
     guia: tuple[bool, ...] = ()                             # UX a RZ travados no corte de uma barra carregada
     vao: float | None = None                                # m, da barra; nada = o da ligação
     segue: bool = False                                     # a barra de seção aberta continua além do corte e segura o empenamento dele (D-4374)
+    emenda: tuple[float, float] | None = None               # m, da emenda a este corte e ao da outra barra, que está presa; nada = a barra acaba na ligação (D-4375)
 
 
 @dataclass
@@ -533,7 +534,7 @@ def _ligar(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]]) -> tu
     for x in g.extremos:
         if x.segue:
             c = continuacao(g, malha, areas, x)
-            L.mola_de_modo(c.nos, c.modo, c.a * c.gj)
+            L.mola_de_modo(c.nos, c.modo, c.mola * c.a * c.gj)
     if g.base:
         _apoiar_no_concreto(g, chapas[g.base.placa], malha, L, mapa)
     return L.fechar(), mapa
@@ -791,18 +792,31 @@ def _nos_do_corte(malha: mm.MalhaGerada, x: Extremo) -> np.ndarray:
 class Continuacao:
     """D-4374: o resto da barra de seção aberta, além do corte, como barra comprida de Vlasov com torção constante T. Nela φ′ = T/(G·J) + C·e^(−x/a), com
     a² = E·Cw/(G·J), e o bimomento no corte é B = E·Cw·C/a = a·G·J·φ′ − a·T: uma mola no empenamento, a·G·J, e a carga −a·T (AISC Design Guide 9, seção 2 e
-    apêndice C). Assim o empenamento que chega à ligação não depende de onde a barra foi cortada."""
+    apêndice C). Assim o empenamento que chega à ligação não depende de onde a barra foi cortada. Na emenda, `mola` e `carga` corrigem as duas parcelas."""
     nos: np.ndarray
     modo: np.ndarray                                        # (n, 3): ∫ω·N dA ÷ Cw em cada nó, no eixo da barra; Σ modo·u = −φ′
     a: float                                                # m
     gj: float                                               # kN·m²
     centro: tuple[float, float]                             # m, o centro de torção, do ponto `origem` do extremo, nos eixos y e z dele
+    mola: float = 1.0
+    carga: float = 1.0
 
     def forcas(self, x: Extremo, esforcos) -> np.ndarray:
-        """(n, 3) kN, do bimomento −a·T."""
+        """(n, 3) kN, do bimomento −a·T, vezes `carga`."""
         (_, vy, vz), (mx, _, _) = np.split(no_corte(x, esforcos), 2)
         y, z = self.centro
-        return -self.a * (mx - y * vz + z * vy) * self.modo
+        return -self.carga * self.a * (mx - y * vz + z * vy) * self.modo
+
+
+def na_emenda(daqui: float, de_la: float) -> tuple[float, float]:
+    """D-4375: o que multiplica a mola a·G·J e a carga a·T no corte para a emenda receber o que recebe quando a torção entra na viga em cima dela, o maior
+    bimomento: duas barras compridas, com T de um lado e −T do outro, em que φ′ = ±(T/(G·J) − B/(a·G·J)). `daqui` e `de_la`: de cada corte à emenda, ÷ a.
+    Na análise o outro lado leva T e tem o empenamento preso no corte: na emenda, φ′ = (1 − 1/cosh)·T/(G·J) + tanh·B/(a·G·J). O lado carregado compensa a
+    diferença, e a abertura entre as duas pontas fica igual à do caso real, para qualquer rigidez da emenda. Vale com os dois cortes a distâncias parecidas, como as
+    emendas daqui se montam: com e^(2·daqui) > e^(2·de_la) + 2 a mola teria de ser negativa, fica em zero e o bimomento sai menor."""
+    q, r, u = 2 - math.tanh(de_la), 3 - 1 / math.cosh(de_la), math.exp(daqui)
+    m, d = (q - 1) / (q + 1) * u * u, (r - 1) / (q + 1) * u
+    return max(0.0, 1 - m) / (1 + m), (1 - m + 2 * d) / (1 + m)
 
 
 def continuacao(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: Extremo) -> Continuacao:
@@ -833,7 +847,8 @@ def continuacao(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], 
         np.add.at(modo, nela[1:], c * (w[:-1] + 2 * w[1:]))
     nos = np.flatnonzero(modo)
     gj = 1000 * g.e / 2.6 * s.j
-    return Continuacao(nos, modo[nos, None] / s.cw * r[0], math.sqrt(1000 * g.e * s.cw / gj), gj, (s.xc, s.yc))
+    a = math.sqrt(1000 * g.e * s.cw / gj)
+    return Continuacao(nos, modo[nos, None] / s.cw * r[0], a, gj, (s.xc, s.yc), *(na_emenda(*(v / a for v in x.emenda)) if x.emenda else ()))
 
 
 def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: Extremo, esforcos) -> np.ndarray:

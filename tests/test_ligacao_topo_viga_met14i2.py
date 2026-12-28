@@ -15,6 +15,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacao_topo_viga as tv
 from estructo.aco import secoes as se
 from estructo.aplicacoes import importar_ligacoes as imp
+from estructo.modelo import perfis_metalicos as pf
 
 ACO = lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0)
 VIGA, PILAR = "W 310 × 38,7", "HP 250 × 62,0"             # 310 × 165 × 5,8 × 9,7
@@ -340,3 +341,21 @@ def test_viga_que_desce_ate_o_pe_diz_o_motivo():
 def test_o_3d_recusa_dizendo_o_que_falta():
     with pytest.raises(imp.NaoVaiAo3D, match="chapas de compensação"):
         imp.parametros(_na_viga(tv.COMPENSADA, 10.0))
+
+
+@pytest.mark.parametrize("como", [tv.COMPENSADA, tv.FRONTAL])
+@pytest.mark.parametrize("muda, texto", [
+    (lambda p: replace(p, viga=replace(p.viga, sobe=0.1)), "perfil I na horizontal"),
+    (lambda p: replace(p, reforco=lt.REFORCO), "chapas de reforço da alma"),
+])
+def test_viga_inclinada_e_reforco_da_alma_nao_vao_com_as_chapas(como, muda, texto):
+    p = _na_viga(como)
+    assert not lt.pode_reforcar(p)
+    with pytest.raises(lt.LigacaoInvalida, match=texto):
+        lt.montar(muda(p))
+
+
+@pytest.mark.parametrize("perfil", [next(n for n, q in pf.catalogo().items() if q.forma == f and 140 < q.h < 310) for f in ("U", "TR")])
+def test_viga_u_e_tubo_nao_vao_com_as_chapas(perfil):
+    with pytest.raises(lt.LigacaoInvalida, match="perfil I na horizontal"):
+        lt.montar(_na_viga(tv.COMPENSADA, viga=perfil, desnivel=80.0))

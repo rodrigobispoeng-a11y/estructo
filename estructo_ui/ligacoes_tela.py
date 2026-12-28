@@ -90,7 +90,7 @@ class ControleLigacoes(QObject):
             esforcos = lp.Esforcos(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "ligações"))
             for x in lida.lugares:
                 if x.calculavel and x.pecas not in lida._demandas:  # noqa: SLF001
-                    lida._demandas[x.pecas] = esforcos.no_lugar(x)  # noqa: SLF001
+                    lida._demandas[x.pecas] = esforcos.no_lugar(x, lida.lugares)  # noqa: SLF001
             return esforcos
         try:
             lida.esforcos = em_segundo_plano.executar(ler, "Lendo os esforços do pórtico em cada nó…", pai or self.j, titulo=TITULO)

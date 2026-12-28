@@ -490,24 +490,26 @@ class Verificador:
         return visto
 
     # -- a força
-    def _da_ponta(self, no: tuple):
-        """(combinações, F, M, ponto) da ação do resto da barra na ponta dela, nos eixos do edifício; None se o pórtico não a tem."""
-        if no not in self._pontas:
+    def _da_ponta(self, no: tuple, casos: tuple[str, ...] = ()):
+        """(combinações, F, M, ponto) da ação do resto da barra na ponta dela, nos eixos do edifício; None se o pórtico não a tem. `casos`: as posições da carga
+        concentrada (`lp.Esforcos.posicoes`)."""
+        chave = (no, casos) if casos else no
+        if chave not in self._pontas:
             p = self.prismas[no[0]][no[1]]
             presos = np.mean([u.ponto for u in self.de[no]], axis=0)
             X = p.R[:, 0] * (1 if no[2] == 0 else -1)
             s = min(max(float(p.local(presos)[0]), p.s0), p.s1)
             o = p.origem + s * p.R[:, 0]
             Y, Z = p.R[:, 1], np.cross(X, p.R[:, 1])
-            lido = self.esforcos._na_ponta(lp.Ponta(no[0], tuple(o), tuple(X), tuple(Y), tuple(Z)))
+            lido = self.esforcos._na_ponta(lp.Ponta(no[0], tuple(o), tuple(X), tuple(Y), tuple(Z)), casos=casos)
             if lido is None:
-                self._pontas[no] = None
+                self._pontas[chave] = None
             else:
                 nomes, v, rotulada = lido
                 eixos = np.array([X, Y, Z])
                 # a ponta rotulada gira onde ela se prende: no meio dos parafusos ou da solda da própria barra
-                self._pontas[no] = nomes, v[:, :3] @ eixos, 0.0 * v[:, 3:] if rotulada else v[:, 3:] @ eixos, presos if rotulada else o
-        return self._pontas[no]
+                self._pontas[chave] = nomes, v[:, :3] @ eixos, 0.0 * v[:, 3:] if rotulada else v[:, 3:] @ eixos, presos if rotulada else o
+        return self._pontas[chave]
 
     def _somar(self, pontas: list[tuple], centro: np.ndarray):
         """(combinações, F, M) das pontas juntas, com M no centro dado; None se falta uma no pórtico."""
@@ -519,28 +521,24 @@ class Verificador:
 
     def _alinhadas(self, pontas: list[tuple]):
         """(combinações, [(F, M, ponto)]) das pontas, todas nas mesmas combinações; None se falta uma no pórtico."""
-        lidas = [self._da_ponta(no) for no in pontas]
+        casos = self.esforcos.posicoes([(no[0], np.mean([u.ponto for u in self.de[no]], axis=0)) for no in pontas]) if len(pontas) > 1 else ()
+        lidas = [self._da_ponta(no, casos) for no in pontas]
         return None if any(x is None for x in lidas) else self.alinhar(lidas)
 
     @staticmethod
     def alinhar(lidas: list[tuple]):
         """(combinações, [(F, M, ponto)]) do que se leu em cada ponta, (combinações, F, M, ponto), nas mesmas combinações."""
-        # a mesma combinação pode aparecer duas vezes numa peça, e a da sucção local só nas terças: as outras pontas entram com a de base
+        # a mesma combinação pode aparecer duas vezes numa peça, e a da sucção local, a da escada e a do guarda-corpo só em algumas: as outras pontas entram com a de base
         tabelas = []
         for nomes, F, M, o in lidas:
             conta: dict[str, int] = {}
             tabela = {}
             for k, n in enumerate(nomes):
                 conta[n] = conta.get(n, -1) + 1
-                tabela[(n, conta[n])] = k
+                tabela[n, conta[n]] = k
             tabelas.append((tabela, F, M, o))
         chaves = list(dict.fromkeys(c for t, *_ in tabelas for c in t))
-
-        def linha(t, chave) -> int:
-            nome, vez = chave
-            base = nome.removesuffix(" com sucção local")
-            return next(t[c] for c in ((nome, vez), (nome, 0), (base, vez), (base, 0)) if c in t)
-        ks = [[linha(t, c) for c in chaves] for t, *_ in tabelas]
+        ks = [[lp.na_combinacao(t, *c) for c in chaves] for t, *_ in tabelas]
         return [n for n, _v in chaves], [(F[k], M[k], o) for k, (_t, F, M, o) in zip(ks, tabelas)]
 
     def _recuo(self, lado: set) -> float:

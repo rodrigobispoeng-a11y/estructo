@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 import numpy as np
 
@@ -54,6 +54,7 @@ TIPOS_DO_NO = {lgp.MESA: EM_PILAR, lgp.ALMA: EM_PILAR, lgp.VIGA: (lt.CHAPA_SIMPL
                lgp.JOELHO: (lt.JOELHO,), lgp.CUMEEIRA: (lt.CUMEEIRA,)}
 NO_MESMO_PONTO = 0.005           # m, entre as linhas das barras do nó de treliça e a do apoio
 MESMO_ANGULO = 1.0               # graus, entre as barras de nós de treliça que recebem o mesmo detalhe
+NO_NO = 1.0                      # m, do nó à linha de uma peça dele no pórtico
 PERTO_DO_NO = 0.05               # m, do nó da estrutura à linha do pórtico do apoio dele
 NO_CANTO = 0.35                  # m, da outra peça que chega ao mesmo lado do apoio
 DE_TRELICA = ("L", "U", *lt.TUBOS, *pf.DE_COSTAS)    # as formas das barras que a calculadora prende na chapa de nó
@@ -970,10 +971,14 @@ class Esforcos:
                 self._saem[b.no_i].append((p.elemento.id, b.no_j, b.offset_i))
                 self._saem[b.no_j].append((p.elemento.id, b.no_i, b.offset_j))
         self._prontos: dict[int, np.ndarray] = {}
+        self._nas_posicoes: dict[tuple, tuple[list[str], np.ndarray]] = {}   # (peça, posições) → (combinações, esforços)
+        self._opostas: tuple = (None, {})                    # (os lugares do edifício, lugar → as vigas que dividem o apoio com ele)
 
-    def no_lugar(self, x: Lugar) -> Demanda | None:
-        """None quando o pórtico não tem a peça."""
-        lidos = [self._reacao(p) if x.no == lgp.BASE else self._na_ponta(p) for p in x.pontas]
+    def no_lugar(self, x: Lugar, lugares: list[Lugar] = ()) -> Demanda | None:
+        """None quando o pórtico não tem a peça. `lugares`: todos os do edifício, para que as vigas dos dois lados do apoio venham com a carga concentrada
+        do piso nas mesmas posições."""
+        casos = self._posicoes_do_lugar(x, lugares)
+        lidos = [self._reacao(p, casos) if x.no == lgp.BASE else self._na_ponta(p, casos=casos) for p in x.pontas]
         if not lidos or any(q is None for q in lidos):
             return None
         if x.no == lgp.TRELICA:
@@ -986,8 +991,8 @@ class Esforcos:
     def nas_barras(self, x: Lugar, ids) -> np.ndarray | None:
         """kN, a normal de cada barra de `ids` no pé `x` (colunas), nas combinações de `no_lugar` (linhas); tração positiva. A barra lançada um
         pouco acima do pé tem um nó só dela no pilar, e a força se lê ali. None quando o pórtico não tem uma delas."""
-        p, colunas = x.pontas[0], []
-        total, saem = self._reacao(p), self._no_pe(p)[1]
+        p, colunas, casos = x.pontas[0], [], self._posicoes_do_lugar(x)
+        total, saem = self._reacao(p, casos), self._no_pe(p)[1]
         for i in ids:
             trechos = [q[1:3] for q in saem if q[0] == i] or \
                 [(self.xyz[q], self.xyz[r]) for k in self.da_peca.get(i, ()) for b in self.v.pecas[k].barras for q, r in ((b.no_i, b.no_j), (b.no_j, b.no_i))]
@@ -995,16 +1000,16 @@ class Esforcos:
                 return None
             perto, longe = min(trechos, key=lambda q: math.dist(q[0], p.o))
             d = (longe - perto) / np.linalg.norm(longe - perto)
-            lido = self._na_ponta(replace(p, o=tuple(perto)), i, d)
+            lido = self._na_ponta(replace(p, o=tuple(perto)), i, d, casos)
             if lido is None or (juntas := _mesmas_combinacoes(total[0], lido[0])) is None or len(juntas[0]) != len(total[0]):
                 return None
             colunas.append(lido[1][juntas[2], :3] @ (np.array([p.X, p.Y, p.Z]) @ d))
         return np.column_stack(colunas)
 
-    def _reacao(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
+    def _reacao(self, p: Ponta, casos: tuple[str, ...] = ()) -> tuple[list[str], np.ndarray, bool] | None:
         """O que chega ao pé pela peça e pelas outras barras dele, combinação por combinação: juntas são a reação da base, no eixo que a peça tem no pórtico e na cota
         da placa. A força de cada barra entra onde ela chega, com o momento da distância a esse ponto (D-3390 e D-3960)."""
-        r = self._na_ponta(p)
+        r = self._na_ponta(p, casos=casos)
         if r is None:
             return None
         eixos, (avanco, outras) = np.array([p.X, p.Y, p.Z]), self._no_pe(p)
@@ -1013,7 +1018,7 @@ class Esforcos:
             return valores + np.column_stack([np.zeros((len(valores), 3)), np.cross(eixos @ braco, valores[:, :3])])
         r = r[0], levado(r[1], avanco), r[2]
         for i, perto, longe, braco in outras:
-            nomes, valores, _rotulada = self._na_ponta(replace(p, o=tuple(perto)), i, (longe - perto) / np.linalg.norm(longe - perto))
+            nomes, valores, _rotulada = self._na_ponta(replace(p, o=tuple(perto)), i, (longe - perto) / np.linalg.norm(longe - perto), casos)
             if (juntas := _mesmas_combinacoes(r[0], nomes)) is None:
                 return None
             r = juntas[0], r[1][juntas[1]] + levado(valores, braco)[juntas[2]], False
@@ -1035,8 +1040,42 @@ class Esforcos:
         saem = [(i, pe, self.xyz[c], pe + self.fora.get(f, nada) - placa) for i, c, f in self._saem[no] if i != p.peca]
         return max(abaixo, 0.0) * X, saem
 
-    def _na_ponta(self, p: Ponta, peca: str = "", para_dentro=None) -> tuple[list[str], np.ndarray, bool] | None:
-        """(combinações, esforços nos eixos de `p`, se a ponta é rotulada). `peca` e `para_dentro`: outra barra na mesma ponta e a direção dela."""
+    def posicoes(self, encontro) -> tuple[str, ...]:
+        """As posições da carga concentrada do piso que pedem de alguma das peças de `encontro`, [(peça, ponto dela no nó)]. Quem soma ou compara os esforços
+        das peças de um nó lê todas nelas: a posição que não governa uma peça ainda leva força a ela (D-4123)."""
+        if not self.v._moveis:  # noqa: SLF001
+            return ()
+        ks = dict.fromkeys(k for i, o in encontro for k in self._pecas_em(o) if self.v.pecas[k].elemento.id == i)
+        return self._que_pedem(ks)
+
+    def _que_pedem(self, ks) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(c for k in ks if k in self.v._moveis for c in self.v._moveis[k][0]))  # noqa: SLF001
+
+    def _pecas_em(self, o) -> list[int]:
+        """As peças do pórtico que passam a menos de `NO_NO` do ponto."""
+        k, a, d = self._linhas
+        s = np.clip(np.einsum("ij,ij->i", np.asarray(o) - a, d) / np.einsum("ij,ij->i", d, d), 0.0, 1.0)
+        return sorted(set(k[np.linalg.norm(np.asarray(o) - a - s[:, None] * d, axis=1) <= NO_NO].tolist()))
+
+    @cached_property
+    def _linhas(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Das barras do pórtico: a peça, o começo e o vetor até o fim, m."""
+        barras = [(k, self.xyz[b.no_i], self.xyz[b.no_j]) for k, p in enumerate(self.v.pecas) for b in p.barras]
+        k, a, b = (np.array(x) for x in zip(*barras))
+        return k, a, b - a
+
+    def _posicoes_do_lugar(self, x: Lugar, lugares: list[Lugar] = ()) -> tuple[str, ...]:
+        if not self.v._moveis:  # noqa: SLF001
+            return ()
+        if x.no == lgp.BASE:                                 # as barras que chegam ao pé também entram na reação e na chapa de nó
+            return self._que_pedem([k for p in x.pontas for k in self._pecas_em(p.o)])
+        if self._opostas[0] is not lugares:
+            self._opostas = lugares, _no_mesmo_apoio(lugares)
+        return self.posicoes([(p.peca, p.o) for y in self._opostas[1].get(x.pecas, (x,)) for p in y.pontas])
+
+    def _na_ponta(self, p: Ponta, peca: str = "", para_dentro=None, casos: tuple[str, ...] = ()) -> tuple[list[str], np.ndarray, bool] | None:
+        """(combinações, esforços nos eixos de `p`, se a ponta é rotulada). `peca` e `para_dentro`: outra barra na mesma ponta e a direção dela. `casos`: as
+        `posicoes` da carga concentrada em que se lê; sem elas, as que pedem da peça."""
         o, X = np.array(p.o), np.array(p.X if para_dentro is None else para_dentro)
         melhor = None
         for k in self.da_peca.get(peca or p.peca, ()):
@@ -1049,16 +1088,22 @@ class Esforcos:
                 longe = float(np.linalg.norm(o + 0.01 * X - a - meio * e))
                 if melhor is None or longe < melhor[0] - 1e-6:
                     melhor = (longe, k, b, min(max(t, 0.0), L), e)
-        if melhor is None or melhor[0] > 1.0:
+        if melhor is None or melhor[0] > NO_NO:
             return None
         _longe, k, b, t, e = melhor
-        if k not in self._prontos:
-            self._prontos[k] = self.v._esforcos(k)  # noqa: SLF001
+        if casos:
+            if (k, casos) not in self._nas_posicoes:
+                self._nas_posicoes[k, casos] = self.v.alinhados([k], casos)[0]
+            nomes, esf = self._nas_posicoes[k, casos]
+        else:
+            if k not in self._prontos:
+                self._prontos[k] = self.v._esforcos(k)  # noqa: SLF001
+            nomes, esf = self.v._nomes_da(k), self._prontos[k]  # noqa: SLF001
         ests, sentido = self.v._estacoes[k][0], float(e @ X)  # noqa: SLF001
-        no = na_secao(self._prontos[k], ests, b.id, 0.0 if sentido > 0 else math.inf, sentido)
-        s = no if peca else na_secao(self._prontos[k], ests, b.id, t, sentido)            # a outra barra, sempre na ponta: o afastamento dela muda o comprimento entre nós
+        no = na_secao(esf, ests, b.id, 0.0 if sentido > 0 else math.inf, sentido)
+        s = no if peca else na_secao(esf, ests, b.id, t, sentido)            # a outra barra, sempre na ponta: o afastamento dela muda o comprimento entre nós
         # a torção que só a escada marinheiro faz se confere no perfil (D-3813) e não tira a rótula da ponta
-        sem_escada = [not n.endswith(SOMA) for n in self.v._nomes_da(k)]  # noqa: SLF001
+        sem_escada = [not n.endswith(SOMA) for n in nomes]
         rotulada = bool(max(np.abs(no[:, 4:]).max(), np.abs(no[sem_escada, 3]).max()) < SEM_MOMENTO)
         s = s if sentido > 0 else -s
         ex, ey, ez = (np.array(v) for v in self.eixos[b.id])
@@ -1066,8 +1111,7 @@ class Esforcos:
         M = s[:, 3:4] * ex + s[:, 4:5] * ey + s[:, 5:6] * ez
         eixos = np.array([p.X, p.Y, p.Z]).T
         M = M * np.sign(np.linalg.det(eixos))                       # no espelho, o momento troca de sentido e a força não
-        return list(self.v._nomes_da(k)), np.column_stack([F, M]) @ np.kron(np.eye(2), eixos), rotulada  # noqa: SLF001
-
+        return list(nomes), np.column_stack([F, M]) @ np.kron(np.eye(2), eixos), rotulada
 
     def compressao(self, x: Lugar) -> float | None:
         """No nó de treliça, a maior tensão de compressão do apoio em tubo logo antes e logo depois do nó, entre as combinações, em parte de fy/γa1 (D-3522). None quando o
@@ -1090,6 +1134,17 @@ class Esforcos:
         return maior
 
 
+def _no_mesmo_apoio(lugares: list[Lugar]) -> dict[tuple, list[Lugar]]:
+    """Lugar → ele e os que dividem o apoio com ele, de um em um: a viga oposta, a oposta dela, e assim por diante. Todos eles levam as mesmas posições."""
+    grupo = {x.pecas: [x] for x in lugares}
+    for (a, _i), (b, _j) in opostas(lugares, MESMO_PAINEL, todas=True):
+        um, outro = grupo[a.pecas], grupo[b.pecas]
+        if um is not outro:
+            um += outro
+            grupo |= {y.pecas: um for y in outro}
+    return grupo
+
+
 def _juntas(lidos: list[tuple[list[str], np.ndarray]]) -> Demanda:
     """A normal de todas as barras do nó na mesma combinação. Cortante e momento na ponta delas não entram (D-3267)."""
     das_barras = []
@@ -1100,7 +1155,7 @@ def _juntas(lidos: list[tuple[list[str], np.ndarray]]) -> Demanda:
             vezes[nome] += 1
         das_barras.append(dela)
     todas = list(dict.fromkeys(q for dela in das_barras for q in dela))
-    return Demanda([n for n, _k in todas], np.array([[float(_na_combinacao(dela, *q)) for dela in das_barras] for q in todas]))
+    return Demanda([n for n, _k in todas], np.array([[float(na_combinacao(dela, *q)) for dela in das_barras] for q in todas]))
 
 
 def _mesmas_combinacoes(a: list[str], b: list[str]) -> tuple[list[str], list[int], list[int]] | None:
@@ -1115,7 +1170,7 @@ def _mesmas_combinacoes(a: list[str], b: list[str]) -> tuple[list[str], list[int
         onde.append(dela)
     todas = list(dict.fromkeys((*onde[0], *onde[1])))
     try:
-        de_a, de_b = [[_na_combinacao(dela, *q) for q in todas] for dela in onde]
+        de_a, de_b = [[na_combinacao(dela, *q) for q in todas] for dela in onde]
     except StopIteration:
         return None
     return [n for n, _v in todas], de_a, de_b
@@ -1235,7 +1290,7 @@ def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, mi
     for a, b in pares:
         um, outro = por_ponta.get(a, {}), por_ponta.get(b, {})
         com_par |= {a, b}
-        linhas += [(q[0], a[0] if a[0] == b[0] else f"{a[0]} e {b[0]}", _na_combinacao(um, *q), _na_combinacao(outro, *q)) for q in {**um, **outro}]
+        linhas += [(q[0], a[0] if a[0] == b[0] else f"{a[0]} e {b[0]}", na_combinacao(um, *q), na_combinacao(outro, *q)) for q in {**um, **outro}]
     linhas += [(nome, a[0], *((np.zeros(6), v) if a[0] in do_outro_lado else (v, np.zeros(6)))) for a, dela in por_ponta.items() if a not in com_par
                for (nome, _vez), v in dela.items()]
     if not linhas:
@@ -1260,8 +1315,8 @@ def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, mi
     return dict(zip(nomes, map(_caso, va[ficam]))), dict(zip(nomes, map(_caso, vb[ficam])))
 
 
-def _na_combinacao(dela: dict, nome: str, vez: int):
-    """O que a peça tem na combinação `nome`. A que não recebe a sucção local, a carga concentrada do piso naquela posição, ou a força da escada marinheiro e do guarda-corpo, fica com o da mesma
+def na_combinacao(dela: dict, nome: str, vez: int):
+    """O que a peça tem na combinação `nome`. A que não recebe a sucção local, a carga concentrada do piso (como a peça de um nó lido sem `posicoes`), ou a força da escada marinheiro e do guarda-corpo, fica com o da mesma
     combinação sem elas; a que recebe só outra dessas forças fica com a dela."""
     soma = next((x for x in sorted(SOMAS, key=len, reverse=True) if nome.endswith(x)), "")
     inteira = nome.removesuffix(soma)

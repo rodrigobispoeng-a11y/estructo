@@ -2196,10 +2196,10 @@ class Verificador:
         """O que a escada marinheiro e o guarda-corpo somam, no nome da combinação que junta várias peças."""
         return OS_DOIS if self.marinheiros and self.corrimao else SOMA if self.marinheiros else NO_CORRIMAO
 
-    def alinhados(self, ks) -> list[tuple[list[str], np.ndarray]]:
+    def alinhados(self, ks, casos=()) -> list[tuple[list[str], np.ndarray]]:
         """(nomes, esforços) de cada peça de um nó, com as combinações na mesma ordem: se a escada solicita uma delas, as outras as repetem, e as posições da carga
-        concentrada que pedem de uma valem para todas."""
-        casos = list(dict.fromkeys(c for k in ks for c in self._moveis.get(k, ((),))[0]))
+        concentrada que pedem de uma valem para todas. `casos`: as posições, quando já se sabem."""
+        casos = list(casos or dict.fromkeys(c for k in ks for c in self._moveis.get(k, ((),))[0]))
         saida = [self._nas_posicoes(k, casos) for k in ks]
         if not any(k in self._da_escada for k in ks):
             return saida
@@ -2208,9 +2208,11 @@ class Verificador:
 
     def _nas_posicoes(self, k: int, casos: list[str]) -> tuple[list[str], np.ndarray]:
         """(nomes, esforços) da peça com a carga concentrada nas posições de `casos`, mesmo as que não pedem dela. No pilar treliçado, cuja 2ª ordem só se fez
-        com as dele, as outras ficam com a combinação sem a força, que nele é desprezível."""
+        com as dele, as outras somam a força do pórtico à combinação sem ela, com a 2ª ordem desta."""
         if casos == list(self._moveis.get(k, ((),))[0]):
             return self._nomes_da(k), self._esforcos(k)
+        for c in casos:
+            self._resolvidos_moveis[c] = self._resolvidos_moveis.get(c) or self._resolver_movel(self._movel, c)
         grupo, antes = self._juntas[k], self._moveis
         if any(j in self._do_conjunto for j in grupo):
             nomes, esf, onde = self._nomes_da(k), self._esforcos(k), {}
@@ -2222,14 +2224,15 @@ class Verificador:
             somas, conjunto = ["", *[self._soma_de.get(k, self.soma)] * 2] if k in self._da_escada else [""], 2 if k in self._do_conjunto else 1
             pedidos, linhas, vistos = [n + s for s in somas for _ in range(vezes // len(somas)) for n in simples], [], Counter()
             assert vezes == len(somas) * conjunto
-            for n in pedidos:
-                tem = onde.get(n) or onde[ccp.sem_a_posicao(n)]
+            fora = {f"{self._nomes[i]} com {self._nomes_moveis[c]}{s}": self._f_ultimas[i] * forca
+                    for c, forca in zip(casos, self._so_da_forca(k, casos)) for i in self._com_sobrecarga for s in dict.fromkeys(somas)}
+            somar = np.zeros((len(pedidos), *esf.shape[1:]))
+            for q, n in enumerate(pedidos):
+                if (tem := onde.get(n)) is None:
+                    tem, somar[q] = onde[ccp.sem_a_posicao(n)], fora[n]
                 linhas.append(tem[min(vistos[n], len(tem) - 1)])
                 vistos[n] += 1
-            return pedidos, esf[linhas]
-        for c in casos:
-            self._resolvidos_moveis.setdefault(c, None)
-            self._resolvidos_moveis[c] = self._resolvidos_moveis[c] or self._resolver_movel(self._movel, c)
+            return pedidos, esf[linhas] + somar
         self._moveis = {**antes, **{j: (casos, self._so_da_forca(j, casos)) for j in grupo}}
         try:
             return self._nomes_da(k), self._esforcos(k)

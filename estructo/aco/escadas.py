@@ -364,9 +364,11 @@ def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tup
         return falta("as longarinas têm perfis diferentes")
     # --- as longarinas
     comprimento, passo = sum(math.dist(p, q) for p, q in zip(s.nos, s.nos[1:])), math.hypot(s.p, s.e)
-    momentos = _nas_mesmas([np.max(_nas_mesmas([np.abs(portico._esforcos(k)[..., 4]).max(axis=1) for k in ks]), axis=0) for ks in lados])           # noqa: SLF001
-    n = max(0.0, *(float(-portico._esforcos(k)[..., 0].min()) for ks in lados for k in ks))  # noqa: SLF001
     todas = [k for ks in lados for k in ks]
+    esforcos = [esf for _nomes, esf in portico.alinhados(todas)]                 # a carga concentrada do piso, na mesma posição nas duas
+    de_cada = _nas_mesmas([np.abs(esf[..., 4]).max(axis=1) for esf in esforcos])
+    momentos = [np.max(x, axis=0) for x in (de_cada[:len(lados[0])], de_cada[len(lados[0]):])]
+    n = max(0.0, *(float(-esf[..., 0].min()) for esf in esforcos))
     try:
         from estructo.aco.verificacao_edificio import MX
         aco_dela, esmaga = portico.sem_flambar(todas[0])

@@ -130,8 +130,8 @@ def test_blocos_e_brocas():
     assert any("concentrada" in c.nome for c in minhas)
     snap, resultados, combs, _av = portico
     from estructo.fundacoes.blocos.processamento import tipos_dos_casos
-    sem = bcg.reacoes_caracteristicas(snap, resultados, combs, {q.id})[q.id]
-    com = bcg.reacoes_caracteristicas(snap, resultados, combs, {q.id}, lambda car, acoes: ccp.na_fundacao(e, snap, car, acoes, tipos_dos_casos(snap), 0.0, 0.0)[1])[q.id]
+    sem = bcg.reacoes_caracteristicas(e, snap, resultados, combs, {q.id})[q.id]
+    com = bcg.reacoes_caracteristicas(e, snap, resultados, combs, {q.id}, lambda car, acoes: ccp.na_fundacao(e, snap, car, acoes, tipos_dos_casos(snap), 0.0, 0.0)[1])[q.id]
     assert com[0] - sem[0] == pytest.approx(P, rel=0.05) and "carga concentrada" in com[1]
 
 

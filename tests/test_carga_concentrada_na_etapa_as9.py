@@ -101,3 +101,90 @@ def test_o_reforco_do_vao_avisa_que_a_carga_concentrada_nao_entra():
         _por(e, cj.VAZAR, [(4.0, 1.5, H), (5.0, 1.5, H), (5.0, 2.1, H), (4.0, 2.1, H)], normal=(0.0, 0.0, 1.0))
         (x,) = al.do_edificio(e)
         assert x.reforcos and any("AP1: a carga concentrada não entra" in a for a in x.avisos) == bool(carga)
+
+
+# --- as peças do mesmo nó nas ligações, nas soldas e no pilar treliçado ----------------------------------------------------
+@pytest.fixture(scope="module")
+def com_pilar_no_meio():
+    """O piso com mais dois pilares em x = 6 m: V3 e V4 ficam com dois vãos, um de cada lado deles. 40 kN."""
+    import copy
+
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    p, e, _a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=40.0)
+    for y in (0.0, 5.0):
+        q = copy.deepcopy(e.pilares[0])
+        q.id, q.nome, q.x, q.y = f"{q.id}-{y}", f"PM{y:.0f}", 6.0, y
+        e.pilares.append(q)
+    s = cg.carregar_portico(p, e, po.gerar(p, e))
+    return p, e, lp.Esforcos(p, e, (s, cm.resolver_casos(s)))
+
+
+def test_o_no_se_equilibra_com_a_forca_na_mesma_posicao(com_pilar_no_meio):
+    """No topo do pilar do meio só chegam barras, sem carga no próprio nó: as forças delas, e os momentos, somam zero em cada combinação. Com as posições que
+    cada peça escolheu para si, a que não a escolheu entraria sem a força, e a soma não fecharia."""
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    _p, e, x = com_pilar_no_meio
+    q = next(q for q in e.pilares if q.nome == "PM0")
+    no = next(n for n, c in x.xyz.items() if np.allclose(c, (q.x, q.y, H)))
+    o, barras = x.xyz[no], x._saem[no]  # noqa: SLF001
+    assert len(barras) == 4                                           # V3 dos dois lados, V6 e o pilar
+
+    def sobra(casos):
+        lidas = []
+        for i, outro, _fora in barras:
+            d = (x.xyz[outro] - o) / np.linalg.norm(x.xyz[outro] - o)
+            Y = np.array([1.0, 0.0, 0.0]) if abs(d[1]) > 0.9 else np.array([0.0, 1.0, 0.0])
+            eixos = np.array([d, Y, np.cross(d, Y)])
+            nomes, v, _r = x._na_ponta(lp.Ponta(i, tuple(o), *map(tuple, eixos)), i, d, casos)  # noqa: SLF001
+            lidas.append((nomes, v[:, :3] @ eixos, v[:, 3:] @ eixos, o))
+        nomes, valores = sm.Verificador.alinhar(lidas)
+        assert any(COM in n for n in nomes)
+        return np.abs(sum(F for F, _M, _o in valores)).max(), np.abs(sum(M for _F, M, _o in valores)).max()
+    assert sobra(x.posicoes([(i, o) for i, _c, _f in barras])) == pytest.approx((0.0, 0.0), abs=1e-3)
+    assert max(sobra(())) > 20.0
+
+
+def test_vigas_opostas_nas_mesmas_combinacoes(com_pilar_no_meio):
+    """Cada ponta de V3 e a oposta dela vêm com a força nas mesmas posições. No pilar do meio, a diferença entre os momentos dos dois lados é a que o pilar toma, pequena."""
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    from estructo.aplicacoes import ligacoes_do_projeto as lj
+    p, e, x = com_pilar_no_meio
+    leitura = lj.Leitura(p, e, lp.lugares(e), x)
+    pares = lp.opostas(leitura.lugares, lp.MESMO_PAINEL)
+    assert len(pares) == 2
+    for (a, i), (b, j) in pares:
+        da, db = leitura.demanda(a), leitura.demanda(b)
+        um, outro = ([n for n, k in zip(d.nomes, d.ponta) if k == q] for d, q in ((da, i), (db, j)))
+        assert um == outro and any(COM in n for n in um)
+        va, vb = da.valores[da.ponta == i], db.valores[db.ponta == j]
+        assert np.abs(va[:, 4] - vb[:, 4]).max() < 10.0 < np.abs(va[:, 4]).max()
+
+
+def test_no_pilar_trelicado_a_posicao_de_fora_leva_a_forca():
+    """A posição que não pede do pilar treliçado soma 1,5 vez a força do pórtico à combinação sem ela, nos dois sentidos da curvatura."""
+    p, e, _a = _piso("W 310 × 28,3", viga_mista=False, carga_concentrada=40.0)
+    _por(e, cj.PILAR, [(6.0, 0.0, 0.0), (6.0, 0.0, H)])
+    s = cg.carregar_portico(p, e, po.gerar(p, e))
+    v = ve.Verificador(p, e, (s, cm.resolver_casos(s)))
+    k = next(k for k in v._do_conjunto if v.pecas[k].elemento.nome == "PT1-BZ2")  # noqa: SLF001
+    c = next(c for c in v._nomes_moveis if c not in v._moveis[k][0] and "V7 a 2,50 m" in v._nomes_moveis[c])  # noqa: SLF001
+    nomes, esf = v.alinhados([k], [c])[0]
+    forca = v._so_da_forca(k, [c])[0]  # noqa: SLF001
+    assert np.abs(forca[:, 0]).max() > 10.0                           # kN, de 40: longe de desprezível
+    com = [i for i, n in enumerate(nomes) if COM in n]
+    assert com and len(com) % 2 == 0
+    for q in {nomes[i] for i in com}:
+        aqui, sem = ([i for i, n in enumerate(nomes) if n == y] for y in (q, ccp.sem_a_posicao(q)))
+        assert len(aqui) == len(sem) == 2
+        for i, j in zip(aqui, sem):
+            assert esf[i] - esf[j] == pytest.approx(1.5 * forca)
+
+
+def test_solda_com_a_escada_numa_das_barras_so():
+    """A combinação com quem sobe na escada só existe na barra que a segura; as outras entram com a mesma combinação sem ela."""
+    from estructo.aco.apoio_marinheiro import SOMA
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    um, o = np.ones((1, 3)), np.zeros(3)
+    nomes, ((F, _M, _o), (G, _N, _q)) = sm.Verificador.alinhar([(["ELU1", "ELU1" + SOMA], np.vstack([um, 5 * um]), np.zeros((2, 3)), o), (["ELU1"], 2 * um, 0 * um, o)])
+    assert nomes == ["ELU1", "ELU1" + SOMA] and F[:, 0].tolist() == [1.0, 5.0] and G[:, 0].tolist() == [2.0, 2.0]

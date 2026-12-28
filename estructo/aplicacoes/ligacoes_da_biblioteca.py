@@ -24,7 +24,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 
 # da obra, não do detalhe: perfis, esforços, onde a ligação se apoia, a fundação e a análise
-DA_OBRA = ("viga", "pilar", "casos", "outra", "vao", "limite", "distancia", "apoio", "desnivel", "bloco_x", "bloco_y", "bloco_h", "fck", "elemento")
+DA_OBRA = ("viga", "pilar", "casos", "outra", "vao", "limite", "distancia", "apoio", "desnivel", "outra_espelhada", "bloco_x", "bloco_y", "bloco_h", "fck", "elemento")
 DO_NO = ("recuos", "cantos")                         # da chapa de nó: saem dos ângulos das barras daquele nó, e no outro são os automáticos (D-3549)
 FLEXIVEIS = (lt.CHAPA_SIMPLES, lt.CANTONEIRAS)
 

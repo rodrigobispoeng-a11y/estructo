@@ -103,6 +103,11 @@ def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     return x.entrada["tipo"] in lt.COM_OUTRA and bool(lp.opostas(_lugares_de(leitura, x)))
 
 
+def costas_do_mesmo_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
+    """`Parametros.outra_espelhada` dos nós da ligação, no modelo de agora."""
+    return lp.espelho_do_grupo(_lugares_de(leitura, x))
+
+
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     """Se algum nó da ligação tem viga também do outro lado do apoio e ela não está na conta: porque é de outra ligação, porque o detalhe é um só e ela tem outro
     perfil ou outro nível, ou porque os esforços foram digitados só para um lado (D-3262)."""
@@ -151,11 +156,12 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
         return lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"]), das_barras=dict(zip(nomes, das_barras)))
     if outra is None:
         pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in (lp.opostas(lugares) if tipo in lt.COM_OUTRA else ())]
-        return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma, trocam=not any(a.baixos for a in lugares)) if pares else (lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"])), {})
+        return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma, trocam=not any(a.baixos for a in lugares), fora=(lp.desvio(barra["perfil"]),) * 2) if pares else (lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"])), {})
     pares = [sorted(par, key=lambda q: lado[q[0].pecas]) for par in lp.opostas(lugares, lp.MESMO_PAINEL) if lado[par[0][0].pecas] != lado[par[1][0].pecas]]
     return lp.casos_dos_dois_lados(por_nome, [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in pares], rd,
                                    rd_da_outra=lp.resistencias(outra["perfil"], buscar_aco(outra["aco"]).fy),
-                                   do_outro_lado={nome[q] for q, k in lado.items() if k and q in nome}, na_alma=na_alma)
+                                   do_outro_lado={nome[q] for q, k in lado.items() if k and q in nome}, na_alma=na_alma,
+                                   fora=(lp.desvio(barra["perfil"]), lp.desvio(outra["perfil"])))
 
 
 def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
@@ -212,7 +218,15 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     entrada = gd.guardar(p, vao=vao_do_grupo(leitura, [q for q in lugares if not lado[q.pecas]]))
     if dif is None and tipo in lt.COM_OUTRA and lp.opostas(lugares):
         gd.por_a_outra(entrada, outro)
+    _por_o_espelho(entrada, lugares)
     return entrada, origem
+
+
+def _por_o_espelho(entrada: dict, lugares: list[lp.Lugar]) -> None:
+    """Se as duas vigas U opostas têm as costas do mesmo lado (D-4422). Sem a outra na conta, o campo não entra, e a assinatura não muda."""
+    entrada.pop("outra_espelhada", None)
+    if "outra" in entrada and lp.espelho_do_grupo(lugares):
+        entrada["outra_espelhada"] = True
 
 
 def _uso_do_apoio(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
@@ -338,6 +352,7 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
     if x.origem == lgp.DIGITADOS:
         das_barras, outro = (outro, {}) if dos_nos is not None and dos_nos.nos else ({}, outro)
         _somar_com_as_barras(z, casos, outro, das_barras)
+        _por_o_espelho(z.entrada, [todos[tuple(q.pecas)] for q in z.lugares])
         if z.no == lgp.TRELICA:                      # os nós que entram trazem também a compressão do tubo deles
             z.entrada["uso_do_apoio"] = max(z.entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, [todos[q] for q in quais]))
     return z
@@ -476,6 +491,7 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
                     meus, dela = {k: dela.get(k, y.entrada["casos"].get(k, SEM_CARGA)) for k in meus}, meus
                 _sem_perder_as_forcas(x, y)
                 _somar_com_as_barras(y, meus, dela, nb.forcas_de(x.entrada, y.entrada))
+                _por_o_espelho(y.entrada, _lugares_de(leitura, y))
                 if y.no == lgp.TRELICA:
                     y.entrada["uso_do_apoio"] = max(q.entrada.get("uso_do_apoio", 0.0) for q in (y, x))
                 y.origem, y.modelo = lgp.DIGITADOS, ""
@@ -485,7 +501,7 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
 def _com_o_detalhe(y: lgp.LigacaoDeProjeto, x: lgp.LigacaoDeProjeto) -> bool:
     """Põe em `y` o detalhe de `x` na viga do outro lado, se ele se monta com o desta."""
     outra = {**copy.deepcopy(x.entrada), **{k: y.entrada["outra"][k] for k in ("casos", "desnivel", "vao", "viga")}}
-    for k in ("outra", "mesa_de_baixo"):
+    for k in ("outra", "mesa_de_baixo", "outra_espelhada"):
         outra.pop(k, None)
     if y.entrada.get("apoio") == lt.ALMA:
         outra["enrijecedores"] = 0.0
@@ -608,6 +624,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, m
     elif y.no == lgp.TRELICA and leitura.esforcos is not None and entrada["pilar"] != y.entrada["pilar"]:
         # a compressão digitada era a do tubo antigo: no que entrou vale a maior das duas, a favor da segurança
         _por_a_compressao(entrada, max(entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, lugares)))
+    _por_o_espelho(entrada, lugares)
     y.entrada = entrada
     return y
 

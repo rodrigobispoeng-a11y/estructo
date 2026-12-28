@@ -183,16 +183,6 @@ def test_no_3d_a_chapa_e_os_furos_ficam_onde_a_conta_os_pos(onde):
             assert np.linalg.norm(fora - np.outer(fora @ eixo, eixo), axis=1).min() < 3e-4
 
 
-def test_com_viga_do_outro_lado_cada_uma_fica_na_sua_com_o_aviso():
-    g = com_u()
-    g.e.pavimentos[1].vigas.append(el.Viga(nome="V4", pontos=[(3.0, -2.0), (3.0, 0.0)], perfil=U8))
-    lida = leitura(g)
-    novas = [x for x in lj.sugerir_grupos(lida)[0] if x.no == lgp.VIGA]
-    assert novas and not any("outra" in x.entrada for x in novas)
-    na_v1 = [x for x in novas if any(q.pecas[1] == g.e.pavimentos[1].vigas[0].id for q in x.lugares)]
-    assert na_v1 and all(lj.falta_o_outro_lado(lida, x) for x in na_v1)
-
-
 def test_o_ue_continua_fora_com_o_motivo():
     from estructo.modelo import perfis_metalicos as pf
     ue = next(n for n, p in pf.catalogo().items() if p.forma == "Ue" and p.h >= 150)

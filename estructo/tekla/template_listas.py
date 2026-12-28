@@ -68,6 +68,7 @@ class _Modelo:
     def campo(self, nome, x, y, formula, tipo="texto", largura=20.0, altura=TEXTO_MM, cor=PRETO, soma="NONE", alinhar="CENTERED",
               visivel=True) -> str:
         """`x` é o centro, a esquerda ou a direita do valor, conforme `alinhar`. No arquivo vai sempre a esquerda do campo."""
+        # o campo somado não ordena: se ordenar, o Tekla só junta as linhas em que ele é igual (visto no resumo de aço)
         letras = max(3, int(largura / (altura * LETRA)))
         x = round(x - letras * altura * LETRA * {"LEFT": 0.0, "CENTERED": 0.5, "RIGHT": 1.0}[alinhar], 2)
         dado, classe, casas, unidade = {"texto": ("STRING", "", 0, ""), "inteiro": ("INTEGER", "", 0, ""),
@@ -78,7 +79,7 @@ class _Modelo:
         formula = formula.replace('"', '\\"')
         return self.bloco("valuefield", [], nome, location=f"({x:g}, {y:g})", formula=f'"{formula}"', datatype=dado,
                           **{"class": f'"{classe}"'}, cacheable="TRUE", justify=alinhar, visibility="TRUE" if visivel else "FALSE", angle=0,
-                          length=letras, decimals=casas, sortdirection="ASCENDING",
+                          length=letras, decimals=casas, sortdirection="ASCENDING" if soma == "NONE" else "NONE",
                           fontname=f'"{FONTE}"', fontcolor=cor, fonttype=2, fontsize=altura, fontratio=1, fontstyle=0, fontslant=0, pen=-1,
                           oncombine=soma, **extra)
 

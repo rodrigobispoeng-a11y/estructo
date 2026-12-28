@@ -25,7 +25,7 @@ def _barra(p, m):
               "line_type 1", "HiddenLineColour 152", "HiddenLineType 0"]
     linhas = [f"{p}.BarAttr.{x}" for x in chaves] + [f"{p}.MeshAttr.line_colour 165", f"{p}.MeshAttr.visibility 0"]
     return "\n".join(linhas + [f"{m}.{x}" for x in ("create 1", "in_all_views 0", "frame_type 2", "MergeMarks 1",
-                                                   'ContentString1 ""', 'ContentString2 ""')])
+                                                   'ContentString1 ""', 'ContentString2 ""', 'ContentString3 ""')])
 
 
 def _sem_vistas(texto):
@@ -111,6 +111,11 @@ def test_armadura_como_na_prancha(ambiente, tmp_path):
             xml = a.valor(f"vrm.ContentString{k}")
             assert _marca(xml) == "[41] [35] ø [37] C=[40]"
             assert re.search(r'subType="40"><Format font="RomanD" unit="2"', xml) and re.search(r'>Ã¸<Format font="ISOCPEUR"', xml)
+            # na folha impressa em 28/12/2026 o nome e o comprimento saíram vazios: o Tekla os procura por `name`, não só pelo `subType`
+            assert 'name="NAME" value="" subType="35"' in xml and 'name="LENGTH" value="" subType="40"' in xml
+        # dois grupos iguais juntos: «2 x 2 N1 ø 10 C=275» (sem isto saiu «22 ø 10», que se lê 22 barras)
+        assert re.findall(r'MergeElement subType="(\d+)"(?: \w+="([^"]*)")?', a.valor("vrm.ContentString3")) == \
+            [("53", "%NUMBER% x"), ("54", ""), ("56", " + ")]
     assert _marca(_ler(tmp_path, "ESTRUCTO_ESTRIBO.rdim").valor("PrefixMark.ContentString4")) == "[35] C/[45]"
     gd = _ler(tmp_path, "ESTRUCTO_FORMAS.gd")                          # a fôrma não tem armadura
     assert (gd.valor("drebar.BarAttr.visibility"), gd.valor("drebar_mark.create")) == ("1", "0")
@@ -135,6 +140,18 @@ def test_cotas_em_cm(ambiente, tmp_path):
         a = _ler(tmp_path, nome)
         assert [a.valor(p + k) for k in ("dim_units", "dim_format", "dim_precision", "dim_text_height", "dim_arrow_height")] == \
             ["2", formato, precisao, "2.000000", "0.883883"]
+
+
+def test_nivel_do_pilar_em_metros(ambiente, tmp_path):
+    tc.gerar(ambiente, tmp_path)
+    a = _ler(tmp_path, "ESTRUCTO_NIVEIS.dim")
+    assert [a.valor(k) for k in ("dim_units", "dim_format", "dim_precision")] == ["3", "4", "100"]
+
+
+def test_linhas_da_mesma_bitola_se_juntam_no_resumo():
+    """Impresso em 28/12/2026: com o campo somado ordenando, N1 e N2 de 10 mm saíram em duas linhas, 6 m e 9 m, em vez de 15 m."""
+    campos = re.findall(r"sortdirection = (\w+);.*?oncombine = (\w+);", tf.tabela(), re.DOTALL)
+    assert len(campos) > 10 and {s: o for o, s in campos} == {"NONE": "ASCENDING", "SUM": "NONE"}
 
 
 def test_penas_dos_ferros(ambiente, tmp_path):

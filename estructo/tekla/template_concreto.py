@@ -27,6 +27,7 @@ FERRO_LONGO, ESTRIBO = f"{td.NOME}_BARRA", f"{td.NOME}_ESTRIBO"
 TITULO_DO_CORTE_MM = round(10 * vd.T_CORTE, 1)                             # «Corte A», em pena de texto
 
 CENTIMETRO, INTEIRO, UM_INTEIRO = 2, 0, 1
+METRO, DUAS_CASAS, UM_CENTESIMO = 3, 4, 100
 VISIVEL, ESCONDIDA = 0, 1
 UMA_LINHA, CHEIA = 0, 2                  # no arquivo, `ReinforcementRepresentationTypes` menos 1
 TODAS, UMA_NO_MEIO = 1, 5                # `visibility_in_groups`
@@ -38,6 +39,7 @@ SEM_MOLDURA, CIRCULO = 0, 4
 # elementos da marca da armadura (`subType`) e a letra: o ø da RomanD sai sem a barra no PDF
 NOME_DA_PECA, NOME_DA_BARRA, BITOLA, COMPRIMENTO, QUANTIDADE, ESPACAMENTO = 25, 35, 37, 40, 41, 45
 EM_CM = {COMPRIMENTO, ESPACAMENTO}
+NOME_DO_ELEMENTO = {NOME_DA_PECA: "NAME", NOME_DA_BARRA: "NAME", COMPRIMENTO: "LENGTH", ESPACAMENTO: "CC"}    # sem ele, o valor sai vazio
 DIAMETRO = "ø"
 JUNTO = object()                         # tira o espaço que o Tekla põe entre dois pedaços da marca
 
@@ -47,6 +49,7 @@ DIFERENCAS = (
     "o Tekla marca cada barra ou grupo no próprio lugar; a barra rebatida e a distribuição dos estribos são postas à mão",
     "de cada grupo aparece uma barra só na elevação, a do meio, também nas longitudinais",
     "no corte a chamada é a completa (2 N1 ø 10 C=225), e as barras cortadas saem com a bitola real, na cor do estribo",
+    "dois grupos iguais, um atrás do outro (as duas faces do pilar), saem numa chamada só, com «2 x» na frente",
     "com peças iguais, a chamada conta as barras de uma peça e a tabela conta as de todas",
     "o grupo de barras de comprimento variável entra na tabela numa linha só",
     "o pilar tem as cotas de nível da base e do topo, sem as do nível das vigas",
@@ -73,8 +76,17 @@ def chamada(*partes, cor: int = PRETO, altura: float = TEXTO_MM) -> str:
             fonte = td.FONTE_DOS_FUROS if p == DIAMETRO else td.FONTE
             unidade = f' unit="{CENTIMETRO}" format="1"' if p in EM_CM else ""
             f = f'<Format font="{fonte}"{unidade} color="{cor}" height="{altura:.3f}" hidden="0" override="1"/>'
-            dentro = f"<UserText>{_utf8(p)}{f}</UserText>" if isinstance(p, str) else f'<Element name="" value="" subType="{p}">{f}</Element>'
+            dentro = f"<UserText>{_utf8(p)}{f}</UserText>" if isinstance(p, str) else \
+                f'<Element name="{NOME_DO_ELEMENTO.get(p, "")}" value="" subType="{p}">{f}</Element>'
         xml += f'<MarkPart groupid="0">{dentro}</MarkPart>'
+    return f'<?xml version="1.0" encoding="UTF-8" standalone="no"?><!DOCTYPE Mark><Mark>{xml}</Mark>'
+
+
+def juntadas(cor: int = PRETO, altura: float = TEXTO_MM) -> str:
+    """Conteúdo da marca que o Tekla faz de grupos iguais, um atrás do outro: «2 x » antes da chamada de um deles."""
+    f = f'<Format font="{td.FONTE}" color="{cor}" height="{altura:.3f}" hidden="0" override="1"/>'
+    partes = ('subType="53" BlockPrefixMulti="%NUMBER% x" BlockPrefixSingle=""', 'subType="54"', 'subType="56" BlockSeparator=" + "')
+    xml = "".join(f'<MarkPart groupid="0"><MergeElement {p}>{f}</MergeElement></MarkPart>' for p in partes)
     return f'<?xml version="1.0" encoding="UTF-8" standalone="no"?><!DOCTYPE Mark><Mark>{xml}</Mark>'
 
 
@@ -113,6 +125,7 @@ def _armadura(a: Atributos, barra: str, marca: str, corte: bool) -> None:
         a.por(f"{marca}.{chave}", valor)
     for k in (1, 2):                                                       # a barra solta e o grupo
         a.por(f"{marca}.ContentString{k}", chamada(*BARRA))
+    a.por(f"{marca}.ContentString3", juntadas())
 
 
 def _titulo_da_peca(a: Atributos, p: str, aparece: bool) -> None:
@@ -201,6 +214,13 @@ def _dimensao(a: Atributos, nome: str, cota: bool = True) -> None:
         _cotas(a, estilos_cota.DETALHE)
 
 
+def _niveis(a: Atributos) -> None:
+    """A cota de nível do pilar, em metros com duas casas."""
+    _dimensao(a, NIVEIS, cota=False)
+    for chave, valor in (("dim_units", METRO), ("dim_format", DUAS_CASAS), ("dim_precision", UM_CENTESIMO)):
+        a.por(chave, valor)
+
+
 def _regra(a: Atributos, nome: str) -> None:
     a.por("in_file", nome)
     a.por("out_file", nome)
@@ -274,7 +294,7 @@ REGRAS = {
 }
 ATRIBUTOS = {
     f"{NOME}.dim": (f"{_AMB}/moldado in-loco.dim", lambda a: _dimensao(a, NOME)),
-    f"{NIVEIS}.dim": (f"{_AMB}/moldado in-loco (niveis).dim", lambda a: _dimensao(a, NIVEIS, cota=False)),
+    f"{NIVEIS}.dim": (f"{_AMB}/moldado in-loco (niveis).dim", _niveis),
     f"{ESTRIBO}.rdim": (f"{_AMB}/Estribos.rdim", _distribuicao),
     f"{NOME}.drtxt": (f"{_AMB}/standard_barra_armadura.drtxt", _texto),
     f"{NOME}.viewdim": (f"{_AMB}/Viga moldada in-loco.viewdim", lambda a: _regra(a, NOME)),

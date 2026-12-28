@@ -225,10 +225,12 @@ def test_o_lugar_das_duas_vigas_e_o_da_tampa_na_copia():
     from estructo.modelo import ligacoes_iguais as lgi
     duas = lm.LigacaoMetalica(tipo=lm.DUAS, pecas=["v", "p", "w"])
     simples = lambda viga, apoio="p": lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[viga, apoio])  # noqa: E731
-    mesmo = lgi._mesmo_lugar                                                         # noqa: SLF001
+    mesmo = lambda a, b: lgi._mesmo_lugar(None, a, b)  # noqa: E731, SLF001
     assert mesmo(duas, simples("w")) and mesmo(simples("v"), duas) and not mesmo(duas, simples("v", "q"))
     tampa = lambda onde: lm.LigacaoMetalica(tipo=lm.TAMPA, pecas=["p"], parametros={"ponta": onde})  # noqa: E731
     assert not mesmo(tampa(lm.NO_COMECO), tampa(lm.NO_FIM)) and mesmo(tampa(lm.NAS_DUAS_PONTAS), tampa(lm.NO_FIM))
+    virada = lm.LigacaoMetalica(tipo=lm.TAMPA, pecas=["p"], parametros={"ponta": lm.NO_COMECO}, invertidas=["p"])
+    assert mesmo(virada, tampa(lm.NO_FIM)) and not mesmo(virada, tampa(lm.NO_COMECO))                # a viga espelhada passou a começar na outra ponta
 
 
 def test_duas_vigas_em_u_espelhadas_se_refazem_com_o_recorte_na_mesma_mesa():

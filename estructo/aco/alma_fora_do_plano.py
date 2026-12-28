@@ -148,6 +148,7 @@ def conferir_a_parede(forca: float, vao: float, t: float, b: float, c: float, ac
 
 # -- a parede do tubo redondo (D-4008)
 TABELA_3, FAIXA_DO_REDONDO = "NBR 16239, Tabela 3", "NBR 16239, 6.2.1"
+PUNCAO_DA_MESA = "Parede do pilar, à punção da mesa"
 AO_LADO = 0.67                               # μ da NBR 16239, Tabela 6 (XX): o que sobra quando as vigas da outra direção empurram ao contrário, no pior caso
 
 
@@ -182,7 +183,7 @@ def conferir_o_redondo(forca: float, d0: float, t: float, b: float, c: float, ac
             Conferencia(MESA_LARGA, FAIXA_DO_REDONDO, 1000 * b, 1000 * d0, "mm"),
             Conferencia(VIGA_ALTA, TABELA_3, 1000 * h, 4000 * d0, "mm"),
             Conferencia("Parede do pilar, à flexão", TABELA_3, P, rd, "kN", passos=(*dela, Passo("Compressão do pilar na parede, sobre fy", n, ""), Passo("kp", kp, ""), *fatores)),
-            Conferencia("Parede do pilar, à punção da mesa", TABELA_3, P, punca, "kN", passos=dela)]
+            Conferencia(PUNCAO_DA_MESA, TABELA_3, P, punca, "kN", passos=dela)]
 
 
 # -- a chapa de topo parafusada na alma (D-4004)

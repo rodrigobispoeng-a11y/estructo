@@ -285,8 +285,8 @@ def _na_viga_apoiada(onde: str) -> tuple[Parametro, ...]:
             _mm("x_enrijecer_viga", onde, None, 0.0, 2000.0, grupo=grupo, se=(("enrijecer_viga", (True,)),)))
 
 
-def _no_apoio(rotulo: str, ligado: bool) -> tuple[Parametro, ...]:
-    return (Parametro("enrijecer", rotulo, ligado, grupo=_DO_APOIO), _mm("t_enrijecedor", "Espessura", None, 3.0, 100.0, grupo=_DO_APOIO, se=(("enrijecer", (True,)),)),
+def _no_apoio(rotulo: str, ligado: bool, ajuda: str = "") -> tuple[Parametro, ...]:
+    return (Parametro("enrijecer", rotulo, ligado, grupo=_DO_APOIO, ajuda=ajuda), _mm("t_enrijecedor", "Espessura", None, 3.0, 100.0, grupo=_DO_APOIO, se=(("enrijecer", (True,)),)),
             _mm("chanfro_enrijecedor", "Chanfro junto da alma", None, 0.0, 200.0, grupo=_DO_APOIO, ajuda="Vale para todos os enrijecedores e livra o raio dos perfis."))
 
 
@@ -342,7 +342,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         *_DIAMETRO_E_CLASSE,
         _mm("perna_mesa", "Perna das chapas das mesas no pilar", None, 3.0, 50.0, grupo=SOLDA),
         _mm("perna_viga", "Perna das chapas das mesas na viga", None, 3.0, 50.0, grupo=SOLDA, se=_COM_CORDAO),
-        _mm("perna", "Perna da chapa da alma e dos enrijecedores", None, 3.0, 50.0, grupo=SOLDA), *_no_apoio("Na altura das chapas das mesas", True)),
+        _mm("perna", "Perna da chapa da alma e dos enrijecedores", None, 3.0, 50.0, grupo=SOLDA), *_no_apoio("Na altura das chapas das mesas", True, "No pilar de tubo redondo não há.")),
     CRUZAMENTO: (
         Parametro("como", "Ligação", CHAPA_NO_MEIO, opcoes=(CHAPA_NO_MEIO, UM_PARAFUSO), grupo=CHAPA, ajuda="A primeira barra passa inteira. Com um parafuso só, as duas ficam costas com costas."),
         _mm("espessura", "Espessura", None, 3.0, 100.0, se=_COM_CHAPA, ajuda="Vazia: a que couber entre as barras, quando as chapas das pontas já as prendem."), _ACO,
@@ -411,7 +411,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("diametro_graute", "Diâmetro do furo", 50.0, 10.0, 300.0, grupo="Graute", se=(("furos_graute", ("1", "2", "4")),)),
         Parametro("nervuras", "Nervuras", SEM_NERVURAS, opcoes=(SEM_NERVURAS, NAS_MESAS, NA_ALMA, NAS_DUAS, TRAVESSAS), grupo="Nervuras",
                   ajuda="Chapas em pé da placa ao perfil. Travessas: duas chapas encostadas nas pontas das mesas, ao longo da placa."),
-        *(_mm(c, r, None, m, x, grupo="Nervuras", se=_COM_NERVURA) for c, r, m, x in (("h_nervura", "Altura", 50.0, 1500.0), ("t_nervura", "Espessura", 3.0, 100.0))),
+        *(_mm(c, r, None, m, x, grupo="Nervuras", se=_COM_NERVURA) for c, r, m, x in (("h_nervura", "Altura", 50.0, 1500.0), ("t_nervura", "Espessura", 3.0, 100.0), ("perna_reforco", "Perna do filete delas", 3.0, 50.0))),
         Parametro("barra", "Barra de cisalhamento", SEM_BARRA, opcoes=(SEM_BARRA, EM_CHAPA, EM_CRUZ), grupo="Barra de cisalhamento",
                   ajuda="Embaixo da placa, entra no concreto e leva a força horizontal."),
         *(_mm(c, r, None, m, x, grupo="Barra de cisalhamento", se=(("barra", (EM_CHAPA, EM_CRUZ)),), **k) for c, r, m, x, k in (
@@ -447,6 +447,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("atras", "Enrijecedor atrás da alma", False, grupo="Reforços no apoio", ajuda="Em outra viga: do lado oposto da alma, de mesa a mesa."),
         Parametro("travas", "Travas entre as mesas do pilar", False, grupo="Reforços no apoio", ajuda="Na alma do pilar: uma chapa deitada em cima e outra embaixo da chapa."),
         _mm("t_reforco", "Espessura deles", None, 3.0, 100.0, grupo="Reforços no apoio", ajuda="Do enrijecedor e das travas."),
+        _mm("perna_reforco", "Perna do filete deles", None, 3.0, 50.0, grupo="Reforços no apoio"),
         *_parafusos(), *_solda(ps.DOIS_LADOS),
         *_RECORTES),
     CANTONEIRAS: (                                                          # MET.28d

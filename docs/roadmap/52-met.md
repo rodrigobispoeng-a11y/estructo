@@ -262,6 +262,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28q Torção da viga U com chapa de topo ou soldada: o empenamento que chega à ligação não depende do trecho de viga modelado (D-4374)
 - [x] MET.28r A mesma continuação na ligação da barra em I com torção (Mx) e nas bases de pilar em I e U (D-4375)
 - [x] MET.28r2 [validação] Opção «Travada contra a torção» na chapa de topo e na viga U soldada (D-4374). Ok visual em 28/12/2026
+- [x] MET.28r3 A viga recortada sem chapas na alma não continua além do corte; com chapas, continua (D-4376)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)

@@ -663,6 +663,11 @@ def segura_o_empenamento(tipo: str, s: SecaoAco) -> bool:
     return s.forma in ("I", "U") and tipo in (TOPO, SOLDADA, CHAPAS_DE_MESA, EMENDA_TOPO, EMENDA_TALAS, JOELHO, CUMEEIRA, BASE)
 
 
+def segue_a_viga(p: Parametros) -> bool:
+    """Se a viga continua além do corte (D-4374). Na ponta recortada sem as chapas da alma só a alma chega à ligação, e solto é o mais severo (D-4376)."""
+    return segura_o_empenamento(p.tipo, p.viga.secao) and not (any(_recortada(p)) and p.reforco <= 0)
+
+
 def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float, minimo: float = 0.0) -> None:
     """A viga de x0 até uma altura e meia depois do nó, ou até `minimo`, com os esforços aplicados na `distancia`. A altura da seção é a que ela tem em `face`."""
     _livrar_as_mesas(p, x0, face)
@@ -685,7 +690,7 @@ def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float, minimo: fl
             raise LigacaoInvalida(f"no caso «{caso}» a viga leva força para o lado (Vy ou Mz), que iria para o travamento sem conferência: desmarque «Travada contra a torção»")
     cg = (s.xg - s.b / 2) * Y if s.forma == "U" else 0 * Y         # a força corre no centro de gravidade do U (D-3521)
     centro = cg + _no_centroide(s) * Z
-    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X + centro, esforcos=dict(p.casos), guia=FORA_DO_PLANO if travada else (), segue=segura_o_empenamento(p.tipo, s) and not travada)
+    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X + centro, esforcos=dict(p.casos), guia=FORA_DO_PLANO if travada else (), segue=segue_a_viga(p) and not travada)
     g.extremos.append(replace(e, origem=e.origem + face * X + centro))
 
 

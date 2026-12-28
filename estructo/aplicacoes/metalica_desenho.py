@@ -82,7 +82,6 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
 from estructo.modelo import lotes_aco as la
-from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas
 from estructo.unidades import KN_POR_TF
@@ -811,7 +810,7 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
             linhas.append([m.marca, str(quantas), x.tipo, "ver o conjunto", "", _dec(x.peso), _dec(x.peso * quantas), *onde])
             continue
         a, b = x.acabado
-        funcao = x.funcao if x.elemento == fb.BARRA else "Escada" if x.elemento == pd.AVULSA and len(x.geometria.perfis) > 1 else x.elemento
+        funcao = fb.nome_na_lista(x)
         nota = "**" if x.curva is not None else "*" if x.eixo_a_eixo else ""                          # AS.4c
         linhas.append([m.marca, str(quantas), funcao, x.perfil, _mm(b - a if x.curva is None else x.comprimento) + nota, _dec(x.peso),
                        _dec(x.peso * quantas), *onde])

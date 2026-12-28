@@ -12,11 +12,13 @@ import numpy as np
 
 from estructo.aplicacoes import soldas_no_desenho as sd
 from estructo.geometria import pecas_de_aco as pa
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import ligacoes_modelo as lm
 
 FOLGA = 0.03                     # m, das peças às arestas
 MINIMO_PX = 36.0                 # tamanho da caixa na tela a partir do qual o clique a pega: de longe, ele é do perfil
 CABECA_E_PORCA = 0.05            # m, do lugar do parafuso à ponta dele, para cada lado
+_FEITAS = Guardados(1 << 13)      # MET.40b: a cada comando só a ligação que mudou se refaz
 _CANTOS = np.array(list(product((0, 1), repeat=3)))
 _ARESTAS = [(i, j) for i in range(8) for j in range(i + 1, 8) if np.abs(_CANTOS[i] - _CANTOS[j]).sum() == 1]
 
@@ -52,8 +54,14 @@ def das_pecas(edificio, ids) -> list[Caixa]:
 def _caixa(edificio, x: lm.LigacaoMetalica, chapas: dict, parafusos: dict) -> Caixa | None:
     minhas = [chapas[i] for i in x.criadas.values() if i in chapas]
     grupos = [parafusos[i] for i in x.criadas.values() if i in parafusos]
+    if minhas or grupos:
+        return _FEITAS((x.id, x.nome, repr((minhas, grupos))), lambda: _em_volta(x, minhas, grupos, []))
+    return _em_volta(x, [], [], [np.array(s.linhas, float).reshape(-1, 3) for s in sd.da_ligacao(edificio, x)])       # a viga soldada direto: só tem solda
+
+
+def _em_volta(x: lm.LigacaoMetalica, minhas: list, grupos: list, pontos: list) -> Caixa | None:
     prismas = [q for c in minhas for q in pa.trechos_da_chapa(c)]
-    pontos = [f for q in prismas for f in q.faces]
+    pontos = pontos + [f for q in prismas for f in q.faces]
     grossa = max((c.espessura for c in minhas), default=0.0) / 1000.0
     for g in grupos:
         lugares, d = np.array(g.lugares, float).reshape(-1, 3), np.array(g.direcao, float)
@@ -61,8 +69,6 @@ def _caixa(edificio, x: lm.LigacaoMetalica, chapas: dict, parafusos: dict) -> Ca
         if g.chumbador:                                      # o lugar é na chapa; a haste desce no concreto e a rosca sobra em cima
             antes, depois = (pa.rosca_do_chumbador(g, 0.0) - g.graute) / 1000.0, grossa + (g.graute + g.embutimento) / 1000.0
         pontos += [lugares - antes * d, lugares + depois * d]
-    if not pontos:                                           # a viga soldada direto: só tem solda
-        pontos = [np.array(s.linhas, float).reshape(-1, 3) for s in sd.da_ligacao(edificio, x)]
     if not pontos:
         return None
     p = np.vstack(pontos)

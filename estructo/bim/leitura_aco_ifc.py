@@ -17,6 +17,7 @@ import numpy as np
 
 from estructo.aco import biblioteca as bb
 from estructo.bim import barras_do_ifc as bi
+from estructo.bim import peso_das_chapas as pc
 from estructo.bim.solidos_ifc import Solidos, ligar_aneis, lugar_no_arquivo, nome_da_secao
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
@@ -920,7 +921,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
 def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, proprios: dict) -> list[bi.BarraLida]:
     """AS.2i e AS.2m: os perfis da peça que não é pilar nem viga, cada um uma barra. Fica de fora o curto, que é ligação, a não ser o que continua outro
     igual a ele (D-4167), e o de perfil que nem o nome dele descreve. `R` e `T`: os eixos de `perfis[0]`."""
-    saida = []
+    saida, com_eixo = [], []
     P, origem = lugar.R, np.array(lugar.origem, float)       # nos eixos da peça, que são os da igual a ela
     for c in perfis:
         nome = perfil_do_catalogo(c.secao)
@@ -934,25 +935,40 @@ def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, prop
             continue
         if proprio is not None:
             nome = proprios.setdefault(proprio.nome, replace(proprio)).nome
+        com_eixo.append((c, eixo))
         saida.append(bi.BarraLida(lugar, nome, marca, bi.funcao(c.nome), [tuple(np.round((q - origem) @ P, 2).tolist()) for q in eixo],
                                   [tuple(tuple(np.round(v @ P, 4).tolist()) for v in t) for t in trechos], curta=comprimento < bi.CURTA * maior))
     if all(x.curta for x in saida) and len(saida) < 2:
         return []
     if len(perfis) > 1:
-        do_perfil = sum(_volume(c) for c in perfis)
-        chapas = sum(_volume(c) for c in g if not _e_perfil(c))
-        if chapas > bi.SO_LIGACAO * do_perfil:
-            saida[0].chapas = round(chapas * ACO_KG_MM3, 1)
+        chapas = [c for c in g if not _e_perfil(c)]
+        if sum(_peso(c)[0] for c in chapas) > bi.SO_LIGACAO * sum(_peso(c)[0] for c in perfis):
+            usados = {id(c) for c, _eixo in com_eixo}
+            saida[0].chapas = [pc.ChapaLida(x.kn, tuple(((x.centro - origem) @ P).tolist()), [tuple(((q - origem) @ P).tolist()) for q in x.apoios], x.cobre)
+                               for x in pc.ler(chapas, com_eixo, [c for c in perfis if id(c) not in usados], _encostam, _peso)]
     return saida
 
 
+def _peso(c: _Corpo) -> tuple[float, np.ndarray]:
+    """(kN, centro no edifício). O concreto do degrau em bandeja tem o peso dele; o resto é aço."""
+    volume, centro = _solido(c)
+    return volume * (pc.CONCRETO if DE_CONCRETO.match(str(c.prop(ACO) or "")) else pc.ACO), c.R @ centro + c.T
+
+
 def _volume(c: _Corpo) -> float:
-    """mm³, pelo teorema da divergência."""
+    """mm³"""
+    return _solido(c)[0]
+
+
+def _solido(c: _Corpo) -> tuple[float, np.ndarray]:
+    """(volume em mm³, centro nos eixos do corpo), pelo teorema da divergência."""
     a = np.vstack(c.faces)
     b = np.vstack([np.roll(f, -1, 0) for f in c.faces])
     quantos = [len(f) for f in c.faces]
     o = np.repeat([f[0] for f in c.faces], quantos, axis=0)
-    return abs(float((o * np.cross(a - o, b - o)).sum())) / 6
+    v = (o * np.cross(a - o, b - o)).sum(1)                  # seis vezes o do tetraedro de cada triângulo com a origem
+    total = float(v.sum())
+    return abs(total) / 6, (v @ (o + a + b)) / (4 * total) if abs(total) > 1e-9 else (c.lo + c.hi) / 2
 
 
 def _espessura(c: _Corpo, lados) -> float:
@@ -1110,6 +1126,9 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     no_ar = _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     bb.acrescentar(lida.perfis)
     avisos = [*lida.avisos, *([no_ar] if no_ar else []), *bi.criar(e, lida.barras)]
+    d.peso_das_chapas, d.sentido_das_barras = pc.registro(e.barras_metalicas), pc.sentidos(d, e.barras_metalicas)
+    if peso := pc.aviso(d, d.peso_das_chapas):
+        avisos.append(peso)
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}
     e.detalhamentos_metalicos = [d]
     return e, avisos

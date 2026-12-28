@@ -473,6 +473,8 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
         x.elemento_id, *outros = [trocas.get(i, i) for i in x.elementos] or [""]
         x.outros = tuple(outros)
     depois.peso_das_chapas = {trocas.get(i, i): x for i, x in depois.peso_das_chapas.items()}
+    if (da_leitura := pc.aviso(depois, depois.peso_das_chapas)) in avisos:                       # fala de todas as barras; a revisão tem o aviso dela
+        avisos.remove(da_leitura)
     depois.id, depois.nome, depois.revisao, depois.subiu = antes.id, antes.nome, antes.revisao, round(original.subiu + dz, 3)
     mudancas = _mudancas(velhas, novas, pares, antes)
     r = Revisao(edificio, novo, antes, depois, set(trocas.values()), pd.vencidos(edificio, antes), mudancas, avisos)
@@ -507,6 +509,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
                   and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
+    _registrar_o_peso(r, aqui)
     _avisar_do_peso(r, aqui)
     return r
 
@@ -577,7 +580,7 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
     saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
     if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))
-                  or pc.sem_as_do_arquivo(aqui[i][1].cargas_3d, (antes.peso_das_chapas or {}).get(i, [])) != []}:
+                  or (getattr(aqui[i][1], "cargas_3d", None) and pc.sem_as_do_arquivo(aqui[i][1].cargas_3d, (antes.peso_das_chapas or {}).get(i, [])) != [])}:
         r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
     sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
     if sem_pilar:
@@ -587,24 +590,31 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
 
 
+def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
+    """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário."""
+    antes, depois = r.antes.peso_das_chapas, r.depois
+    novas = {b.id: b for b in r.lida.barras_metalicas}
+    for i in sorted(r.continuam & set(aqui) & set(novas)):
+        era, b, dela = aqui[i][1], novas[i], depois.peso_das_chapas.get(i, [])
+        if dela and i not in r.refazem and math.dist(era.inicio, b.inicio) + math.dist(era.fim, b.fim) > math.dist(era.inicio, b.fim) + math.dist(era.fim, b.inicio):
+            depois.peso_das_chapas[i] = pc.da_outra_ponta(dela, b.comprimento)               # o edifício girou no programa e a barra ficou no sentido em que estava
+        if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
+            depois.peso_do_usuario.append(i)
+
+
 def _cargas_com_o_peso(r: Revisao, era, ident: str) -> list | None:
-    """D-4470: as cargas da barra que continua, com o peso das chapas do arquivo novo no lugar do anterior; None quando ficam como estão."""
+    """As cargas da barra que continua, com o peso das chapas do arquivo novo no lugar do anterior; None quando ficam como estão."""
     lidas, novas = (r.antes.peso_das_chapas or {}).get(ident, []), r.depois.peso_das_chapas.get(ident, [])
-    if r.antes.peso_das_chapas is None or pc.iguais(lidas, novas) or (dele := pc.sem_as_do_arquivo(era.cargas_3d, lidas)) is None:
+    if ident in r.depois.peso_do_usuario or pc.iguais(lidas, novas):
         return None
-    return [*dele, *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
+    return [*pc.sem_as_do_arquivo(era.cargas_3d, lidas), *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
 
 
 def _avisar_do_peso(r: Revisao, aqui: dict) -> None:
     """O aviso da leitura fala de todas as barras; na revisão, só das que ganham ou trocam a carga e das que ficam sem a do arquivo."""
-    if (da_leitura := pc.aviso(r.depois, r.depois.peso_das_chapas)) in r.avisos:
-        r.avisos.remove(da_leitura)
-    antes, mudam, faltam = r.antes.peso_das_chapas, set(), set()
-    for i in {*r.depois.peso_das_chapas, *(antes or {})}:
-        if i not in r.continuam or i in aqui and _cargas_com_o_peso(r, aqui[i][1], i) is not None:
-            mudam.add(i)
-        elif i in aqui and (antes is None or not pc.iguais(antes.get(i, []), r.depois.peso_das_chapas.get(i, []))):
-            faltam.add(i)
+    antes, novas = r.antes.peso_das_chapas or {}, r.depois.peso_das_chapas
+    mudam = {i for i in novas if i not in r.continuam or i in aqui and _cargas_com_o_peso(r, aqui[i][1], i) is not None}
+    faltam = {i for i in r.depois.peso_do_usuario if not pc.iguais(antes.get(i, []), novas.get(i, []))}
     r.avisos += [x for x in (pc.aviso(r.depois, mudam), pc.aviso_do_que_falta(r.depois, faltam)) if x]
 
 

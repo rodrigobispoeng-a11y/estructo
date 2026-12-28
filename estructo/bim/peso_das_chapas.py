@@ -52,9 +52,8 @@ def partes(centro: np.ndarray, apoios: np.ndarray) -> np.ndarray:
 
 
 def lancar(chapas: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]], barras: list[tuple]) -> float:
-    """Põe em cada barra a carga das chapas da peça. `chapas`: [(kN, centro, apoios, quanto cobre em cada um)]; `barras`: [(barra ou None, pontas do perfil)], tudo em metros no
-    edifício. Devolve os kN do
-    perfil sem barra, que não se liga à estrutura."""
+    """Põe em cada barra a carga das chapas da peça e devolve os kN que ficam em perfil sem barra, o que não se liga à estrutura. `chapas`: [(kN, centro,
+    apoios, quanto cobre em cada um)]; `barras`: [(barra ou None, pontas do perfil)], tudo em metros no edifício."""
     na_barra: dict[int, list] = {}
     fora_das_barras = 0.0
     for kn, centro, apoios, cobre in chapas:
@@ -189,6 +188,12 @@ def iguais(a: list, b: list) -> bool:
     return sem_as_do_arquivo([c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in a], b) == []
 
 
+def da_outra_ponta(registro_: list, comprimento: float) -> list:
+    """O registro da barra medido do fim dela."""
+    cargas = c3.invertidas([c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in registro_], comprimento)
+    return [(c.tipo, c.valor, round(c.inicio, 4) + 0.0, None if c.fim is None else round(c.fim, 4)) for c in cargas]
+
+
 def aviso(detalhamento, ids) -> str:
     """O peso que as chapas põem nas barras `ids`, por peça; vazio sem nenhum."""
     texto = _por_peca(detalhamento, ids)
@@ -198,19 +203,19 @@ def aviso(detalhamento, ids) -> str:
 
 def aviso_do_que_falta(detalhamento, ids) -> str:
     """Na revisão: as barras que ficam com o que têm, porque foram lidas sem o peso ou porque ele foi mudado no programa."""
-    texto = _por_peca(detalhamento, ids)
+    texto = _por_peca(detalhamento, ids, com_zero=True)
     return texto and ("o peso dos degraus e das outras chapas soldadas no arquivo não foi lançado nas barras que já estavam no edifício sem ele, ou em que ele foi "
                       "mudado no programa; confira a carga destas peças: " + texto + ".")
 
 
-def _por_peca(detalhamento, ids) -> str:
+def _por_peca(detalhamento, ids, com_zero: bool = False) -> str:
     from estructo.bim.barras_do_ifc import _ate_doze
     from estructo.bim.leitura_aco_ifc import _natural
     nomes = []
     for p in detalhamento.pecas:
         for x in p.lugares:
             kn = sum(v * (1.0 if f is None else f - i) for e in x.elementos if e in ids for _t, v, i, f in detalhamento.peso_das_chapas.get(e, ()))
-            if kn:
+            if kn or com_zero and ids & set(x.elementos):
                 nomes.append((_natural(p.marca), f"{p.marca} ({kn / KN_POR_KG:.0f} kg)"))
     return _ate_doze([n for _m, n in sorted(nomes)])
 

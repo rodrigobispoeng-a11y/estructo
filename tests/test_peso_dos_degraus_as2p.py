@@ -305,3 +305,41 @@ def test_o_registro_do_peso_vai_no_arquivo_e_na_copia_do_edificio(tmp_path):
     el.religar_elementos(copia, {p.id: p.id for p in copia.pavimentos})
     d, = copia.detalhamentos_metalicos
     assert set(d.peso_das_chapas) == {b.id for b in copia.barras_metalicas if b.cargas_3d} and not set(d.peso_das_chapas) & {b.id for b in e.barras_metalicas}
+
+
+def test_o_peso_do_usuario_nao_dobra_quando_os_degraus_saem_e_voltam(tmp_path):
+    e, _avisos = _ler(_escada_de(6.0), tmp_path)
+    for b in e.barras_metalicas:
+        b.cargas_3d = [replace(c, valor=0.3) for c in b.cargas_3d]
+    antes = copy.deepcopy([b.cargas_3d for b in e.barras_metalicas])
+    r, h = _atualizar(e, tmp_path, _escada_de(6.0, degraus=0))
+    assert any("não foi lançado" in x and "ES1 (0 kg)" in x for x in r.avisos)
+    _r, h = _atualizar(h.projeto.edificios[0], tmp_path, _escada_de(6.0))
+    assert [b.cargas_3d for b in h.projeto.edificios[0].barras_metalicas] == antes
+
+
+def _assimetricas(t=12.0):
+    a = _Advance()
+    _duas_travessas(a, [((300.0, 1200.0, t), (1000.0, 600.0, 3070.0))])
+    return a
+
+
+@pytest.mark.parametrize("muda_no_programa", [False, True])
+@pytest.mark.parametrize("t", [12.0, 16.0])
+def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path, muda_no_programa, t):
+    """Meia volta em torno da origem: a chapa que estava em x = 1 m fica em x = −1 m, também na barra que só mudou de ponta no programa."""
+    from estructo.aplicacoes import revisar_ifc as ri
+    from estructo.bim import leitura_aco_ifc as la
+    e, _avisos = _ler(_assimetricas(), tmp_path)
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    h.executar(cm.transformar_edificio(e, 0.0, 0.0, math.pi))
+    e = h.projeto.edificios[0]
+    b = e.barras_metalicas[0]
+    if muda_no_programa:
+        b.fim = tuple(p + (q - p) * 0.95 for p, q in zip(b.inicio, b.fim))
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_assimetricas(t), tmp_path, "r1.ifc")), ri.Encaixe(1.0, math.pi))
+    h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
+    h.executar(r.diferenca())
+    for b in h.projeto.edificios[0].barras_metalicas:
+        kn, centro = _peso_e_centro(b)
+        assert centro[0] == pytest.approx(-1.0, abs=5e-3) and kn == pytest.approx(300.0 * 1200.0 * t * KN_MM3 / 2, rel=2e-3)

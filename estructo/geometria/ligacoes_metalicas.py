@@ -309,6 +309,7 @@ class _Obra:
             raise LigacaoInvalida(f"{self.nome(i)} é um perfil curvo: " + (
                 "a emenda dele é a de chapa de topo, com a barra dividida antes" if tipo in lm.DE_EMENDA else
                 "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
+                "a ponta dele ainda não entra na chapa de nó; ele a recebe" if tipo == lm.NO else
                 "a meia esquadria é só de peças retas; corte uma na face da outra" if tipo == lm.ENCONTRO else
                 "os enrijecedores nele ainda não existem") + " (D-3506)")
         self.arcos[i] = arco = arco_montado(self.todas[i][1])

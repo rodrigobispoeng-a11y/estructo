@@ -285,10 +285,10 @@ def no_plano(arco, p, n) -> float:
     return a
 
 
-def pedacos_do_arco(abertura: float, raio: float, minimo: int = PEDACOS_DO_ARCO) -> int:
+def pedacos_do_arco(abertura: float, raio: float, minimo: int | None = None) -> int:
     """Em quantos trechos retos se parte o perfil curvo de `raio` (m), para eles não se afastarem do arco mais que `NO_ARCO`."""
     from estructo.modelo.barras_metalicas import pedacos
-    return max(pedacos(abertura, minimo), math.ceil(abs(abertura) / (2 * math.acos(1 - NO_ARCO / raio)) - 1e-6))
+    return max(pedacos(abertura, minimo or PEDACOS_DO_ARCO), math.ceil(abs(abertura) / (2 * math.acos(1 - NO_ARCO / raio)) - 1e-6))
 
 
 def _trechos_do_arco(arco, n: int, inteiro, cortes=(None, None)) -> list[Trecho]:

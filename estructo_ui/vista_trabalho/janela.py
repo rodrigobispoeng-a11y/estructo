@@ -86,6 +86,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.conjunto = conjunto if conjunto is not None else cp.ConjuntoMarcado()              # MET.26: o que está em vermelho
         self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
+        self.abrir_laje_mista = lambda _pai: None                          # AS.9f: a da janela principal
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
         self.ligacoes_do_projeto = None          # MET.29: o controle da janela principal (`ligacoes_tela`)
         self.selecao: frozenset[str] = frozenset()
@@ -157,6 +158,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.tirar_abertura.connect(self.tirar_abertura)
         self._abertura = ""                                # AS.6: a forma da abertura do piso mostrado a que os pontos pertencem
         self.painel.listar.connect(self.listar_chapas)
+        self.painel.verificar_laje.connect(lambda: self.abrir_laje_mista(self))
         self.painel.guardarPadrao.connect(self.salvar_padrao)              # AS.11b
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
@@ -689,7 +691,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     @staticmethod
     def _tracos(feitas) -> list:
-        """As retas da prévia, a barra curva em trechos, ou, no piso, que não tem nenhuma, o contorno das peças dele."""
+        """As pontas das barras (a curva, em trechos) ou, no piso, que não tem nenhuma, o contorno das peças dele."""
         if feitas and getattr(feitas, "feito", None) is None or feitas and not any(c.grade or c.xadrez for c in feitas.feito.chapas.values()):
             return [(b.inicio, b.fim) for b in cj.em_retas(feitas.values())]
         return [(c.ponto(*a), c.ponto(*b)) for c in feitas.feito.chapas.values() if c.grade or c.xadrez for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]

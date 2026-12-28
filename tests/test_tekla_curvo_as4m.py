@@ -245,7 +245,7 @@ def test_terca_curvada_no_tekla_nao_vem():
     e = _obra(flecha=0.0, funcao="Terça")
     lido, _la = _mudar(e, flecha=0.8)
     r = planejar(e, lido)
-    assert r.diferenca.vazia and any(t == "Não veio" and "só barra e viga de cobertura" in x for t, x in r.linhas)
+    assert r.diferenca.vazia and any(t == "Não veio" and "só barra, viga de cobertura e banzo" in x for t, x in r.linhas)
 
 
 def test_o_que_nao_vem_diz_por_que_e_nao_parte_a_barra():
@@ -263,7 +263,7 @@ def test_o_que_nao_vem_diz_por_que_e_nao_parte_a_barra():
 def test_importar_a_terca_curvada_la_nao_traz_barra_invalida():
     lido, _la = _mudar(_obra(flecha=0.0, funcao="Terça"), flecha=0.8)
     novo, avisos = tekla_para_edificio(lido)
-    assert not any(b.nome == "B9" for b in novo.barras_metalicas) and any("B9" in a and "só barra e viga" in a for a in avisos)
+    assert not any(b.nome == "B9" for b in novo.barras_metalicas) and any("B9" in a and "só barra, viga de cobertura e banzo" in a for a in avisos)
 
 
 def test_recuada_ate_sobrar_uma_reta_vai_reta():

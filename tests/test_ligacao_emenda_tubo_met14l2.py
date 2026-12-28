@@ -3,6 +3,7 @@ tensão elástica na solda de topo (NBR 8800:2024, 6.2.5, Tabela 9) e o momento 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -122,13 +123,31 @@ def _topo(r: lm.Resultado, caso: str) -> dict[str, float]:
 
 
 def test_a_solda_de_topo_com_paredes_iguais_e_a_tensao_do_tubo():
-    """N = −300 kN e My = 40 kN·m no TQ 200 × 8: σ = N/A + M/W, sobre 345/1,1 = 313,6 MPa. V = 60 kN: τ = 60/(2·200·8) = 18,75 MPa."""
+    """N = −300 kN e My = 40 kN·m no TQ 200 × 8: σ = N/A + M/W, sobre 345/1,1 = 313,6 MPa. V = 60 kN, com o raio de 16 mm: na parte plana, de 168 mm (5.4.3.2),
+    τ = 60/(2·168·8) = 22,3 MPa, mais que no meio da alma, V·S/(I·2t) ≈ 1,5·60/(2·200·8)·0,8 = 21 MPa."""
     s = se.secao(TQ)
     r = _calcular(_pilar(como=et.OBRA, casos={"NM": (-300.0, 0.0, 0.0, 0.0, 40.0, 0.0), "V": (0.0, 0.0, 60.0, 0.0, 0.0, 0.0)}))
     sigma = (300 / s.area + 40 / s.wx) / 1000
     assert list(_topo(r, "NM").values()) == pytest.approx([sigma / (345 / 1.1)] * 2)
-    assert list(_topo(r, "V").values()) == pytest.approx([math.sqrt(3) * 18.75 / (345 / 1.1)] * 2)
+    assert list(_topo(r, "V").values()) == pytest.approx([math.sqrt(3) * 60e3 / (2 * 168 * 8) / (345 / 1.1)] * 2)
     assert r.ok and not r.ligacao.parafusos
+
+
+TR = "TR 300 × 150 × 12,50"
+
+
+@pytest.mark.parametrize("esforcos,sigma,tau", [
+    ((0.0, 0.0, 0.0, 0.0, 60.0, 0.0), "wx", 0.0), ((0.0, 0.0, 0.0, 0.0, 0.0, 60.0), "wy", 0.0),
+    ((0.0, 470.5, 0.0, 0.0, 0.0, 0.0), "", 188.2), ((0.0, 0.0, 400.0, 0.0, 0.0, 0.0), "", 67.1), ((0.0, 0.0, 0.0, 40.0, 0.0, 0.0), "", 40.47)])
+def test_a_solda_de_topo_no_tubo_retangular_distingue_os_dois_lados(esforcos, sigma, tau):
+    """TR 300 × 150 × 12,5, raio 25: My flete em torno do eixo forte e Mz, do fraco. Vy só pega as paredes de 150: 470,5/(2·100·12,5) = 188,2 MPa, em que a 5.4.3.2 já
+    esgota a força (0,6·fy/1,1). Vz pega as de 300: 400/(2·250·12,5) = 64 MPa na parte plana; no meio da alma, com cantos vivos na linha média (287,5 × 137,5):
+    S = 137,5·12,5·143,75 + 2·12,5·143,75²/2 = 505.371 mm³, I = 2·12,5·287,5³/12 + 2·137,5·12,5·143,75² = 120,54·10⁶ mm⁴, τ = V·S/(I·25) = 67,1 MPa.
+    Mx: Bredt, 40·10⁶/(2·287,5·137,5·12,5) = 40,47 MPa."""
+    s = se.secao(TR)
+    conta = 60.0 / getattr(s, sigma) / 1000 if sigma else math.sqrt(3) * tau
+    a = _topo(_calcular(_pilar(TR, como=et.OBRA, casos={"E": esforcos})), "E")
+    assert list(a.values()) == pytest.approx([conta / (345 / 1.1)] * 2, rel=0.02 if esforcos[2] else 1e-3)
 
 
 def test_a_malha_da_emenda_pronta_confirma_a_tensao():
@@ -176,7 +195,41 @@ def test_a_parede_do_tubo_sob_a_orelha_se_confere(orelhas):
     v = [v.conferencia for v in orelhas.verificacoes if v.conferencia.titulo == pt.FLEXAO and v.caso == "C"]
     linha = max(abs(float(b.centro[0])) for b in orelhas.ligacao.parafusos) - 0.100
     m = [next(x.valor for x in c.passos if x.simbolo == "M") for c in v]
-    assert len(v) == 4 and all(0 <= x < 10.3 * linha for x in m)
+    assert len(v) == 4 and all(0.02 * linha < x < 10.3 * linha for x in m)
+
+
+def test_os_dois_filetes_da_orelha_levam_o_momento_que_a_dobra():
+    """Vy = 20 kN atravessado às duas orelhas: 10 kN em cada, no plano do meio da emenda. Cada orelha dobra em torno do pé, e o momento vira um par de forças nos dois
+    filetes, a t + a (9,5 + 3,5 = 13 mm) um do outro. Só com a força ao longo da face, os cordões de 130 mm teriam 10/2/130 = 0,038 kN/mm; o par soma muito mais."""
+    r = _calcular(_pilar(como=et.OBRA, etapa=et.MONTAGEM, casos={"V": (0.0, 20.0, 0.0, 0.0, 0.0, 0.0)}))
+    pior = max(x.forca / x.trecho for n, x in r.casos[0].soldas.items() if n.startswith("Orelha"))
+    assert pior > 5 * 10 / 2 / 130
+
+
+@pytest.mark.parametrize("escolha,faces", [({"nas_mesas": False}, {"frente", "trás"}), ({"faces": 4}, {"frente", "trás", "direita", "esquerda"})])
+def test_o_momento_no_outro_eixo_vai_as_orelhas_da_frente_e_de_tras(escolha, faces):
+    """Mz = 3 kN·m no TR 300 × 150: o braço até as orelhas das paredes da frente e de trás é meio lado de 150 mais a linha dos furos."""
+    r = _calcular(_pilar(TR, como=et.OBRA, etapa=et.MONTAGEM, casos={"M": (0.0, 0.0, 0.0, 0.0, 0.0, 3.0)}, **escolha))
+    f = {n.split(", ")[1]: float(x[2]) for n, x in _por_orelha(r, 0).items()}
+    linha = max(abs(float(b.centro[1])) for b in r.ligacao.parafusos)
+    assert set(f) == faces and f["frente"] == pytest.approx(-f["trás"], rel=0.02)
+    assert (0.85 if len(faces) == 2 else 0.5) * 3 / (2 * linha) < abs(f["frente"]) < 3 / 0.150
+
+
+def test_o_corte_livre_encurta_o_trecho_soldado_da_parede():
+    g = lt.montar(_pilar(como=et.OBRA, etapa=et.MONTAGEM))
+    q, nome = g.da_norma[0], "Orelha em cima, direita"
+    inteiro = q.soldado(g, nome)[0]
+    g.soldas = [replace(s, b=s.a + 0.7 * (s.b - s.a)) if s.de == nome else s for s in g.soldas]
+    assert inteiro == pytest.approx(1000 * np.ptp(g.peca(nome).poligonos[0][:, 2])) and q._parede(g, nome).comprimento == pytest.approx(0.7 * inteiro)
+
+
+@pytest.mark.parametrize("campo,valor,texto", [("recuo", 2.0, "pelo menos 20 mm"), ("recuo", -5.0, "pelo menos 20 mm"), ("faces", 3, "nas quatro"), ("largura_chapa", 25.0, "para caber o parafuso")])
+def test_o_que_as_orelhas_recusam(campo, valor, texto):
+    p = _pilar(como=et.OBRA, etapa=et.MONTAGEM)
+    setattr(p if campo == "largura_chapa" else p.emenda, campo, valor)
+    with pytest.raises(lm.LigacaoInvalida, match=texto):
+        lt.montar(p)
 
 
 # --- arquivo --------------------------------------------------------------------------------------------------------------

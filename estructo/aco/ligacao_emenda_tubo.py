@@ -29,6 +29,7 @@ ETAPAS = {PRONTA: "Emenda pronta, já soldada", MONTAGEM: "Na montagem, só com 
 # (nome, normal da face, direção da largura dela, paredes do tubo)
 FACES = ("direita", Z, Y, "mesa superior"), ("esquerda", -Z, Y, "mesa inferior"), ("frente", Y, Z, "alma, dir."), ("trás", -Y, Z, "alma, esq.")
 IGUAIS = 0.0005                                             # m: até aí as faces de fora dos dois tubos estão no mesmo plano
+RECUO_MINIMO = 20.0                                         # mm, para o eletrodo chegar à solda em volta do tubo (D-4274)
 SOLDA_DE_TOPO, EXCENTRICA = "Metal-base junto da solda de topo", "Paredes de espessuras diferentes na solda de topo"
 
 
@@ -56,7 +57,9 @@ class SoldaDeTopo:
         fora = abs(self.barras[0].secao.tw - self.barras[1].secao.tw) / 2
         s, t = fina, fina.tw
         sigma = (abs(n) / s.area + abs(my) / s.wx + abs(mz) / s.wy) / 1000
-        tau = (max(abs(vz) / (2 * s.h * t), abs(vy) / (2 * s.b * t)) + abs(mx) / (2 * (s.b - t) * (s.h - t) * t)) / 1000
+        # a maior tensão do cortante, V·S/(I·2t), com S = Z/2, ou V na parte plana das duas paredes (5.4.3.2), a que for maior
+        corta = max(abs(v) * max(z / 2 / i, 1 / (plana(s, na_largura) / 1000)) / (2 * t) for v, z, i, na_largura in ((vz, s.zx, s.ix, False), (vy, s.zy, s.iy, True)))
+        tau = (corta + abs(mx) / (2 * (s.b - t) * (s.h - t) * t)) / 1000
         r = []
         for b in self.barras:
             # a força por metro é a mesma nos dois lados; cada parede a leva com a sua espessura
@@ -75,23 +78,28 @@ class SoldaDeTopo:
 class OrelhasNoTubo:
     """A parede do tubo sob cada orelha, pela NBR 16239 (6.5, Tabela 22), com as forças que os parafusos dela dão na análise."""
     orelhas: dict[str, tuple[lt.Barra, str, float, float]]  # orelha → (tubo, parede, largura da face e o outro lado em mm)
-    solda: float                                            # mm, o comprimento soldado
 
     @property
     def paredes(self) -> tuple[str, ...]:
         return tuple(x[1] for x in self.orelhas.values())
 
+    @staticmethod
+    def soldado(g: Ligacao, orelha: str) -> tuple[float, np.ndarray]:
+        """(comprimento de cada lado em mm, meio) dos cordões da orelha, que um corte livre encurta."""
+        cordoes = [(float(np.linalg.norm(s.b - s.a)), (s.a + s.b) / 2) for s in g.soldas if s.de == orelha]
+        total = sum(c for c, _ in cordoes)
+        return 500 * total, sum(c * m for c, m in cordoes) / total
+
     def _parede(self, g: Ligacao, orelha: str, uso: float = 0.0) -> pt.Parede:
         b, _, larga, funda = self.orelhas[orelha]
-        return pt.Parede(False, larga, funda, 1000 * b.secao.tw, b.aco.fy, b.aco.fu, 1000 * g.peca(orelha).t, self.solda, uso)
+        return pt.Parede(False, larga, funda, 1000 * b.secao.tw, b.aco.fy, b.aco.fu, 1000 * g.peca(orelha).t, self.soldado(g, orelha)[0], uso)
 
     def verificar(self, g: Ligacao, c: lm.ResultadoCaso) -> list[tuple[str, str, lig.Conferencia]]:
         eixo = next(x for x in g.extremos if not x.preso).eixos[0]
         n, _, _, _, my, mz = next(x for x in g.extremos if not x.preso).esforcos[c.caso]
         r = []
         for nome, (b, parede, _, _) in self.orelhas.items():
-            cordoes = [s for s in g.soldas if s.de == nome]
-            centro, fora = sum(s.a + s.b for s in cordoes) / (2 * len(cordoes)), g.peca(parede).normal
+            centro, fora = self.soldado(g, nome)[1], g.peca(parede).normal
             forcas = [(f, np.asarray(q.centro) - centro) for q in g.parafusos if (f := c.parafusos[q.nome].no_furo.get(nome)) is not None]
             soma, momento = sum(f for f, _ in forcas), sum(np.cross(d, f) for f, d in forcas)
             s = b.secao
@@ -208,10 +216,15 @@ def _na_obra(p: lt.Parametros, g: Ligacao, q: em.Emenda) -> None:
         raise LigacaoInvalida("a solda de topo pede uma abertura de pelo menos 1 mm entre os dois pilares")
     if not p.furos.posicoes:
         raise LigacaoInvalida("as orelhas de montagem não têm parafusos")
+    if q.faces not in (2, 4):
+        raise LigacaoInvalida("as orelhas vão em duas faces opostas ou nas quatro")
+    if q.recuo < (pede := max(RECUO_MINIMO, p.solda_alma * math.sqrt(2) + 5)) - 0.05:
+        raise LigacaoInvalida(f"as orelhas e as chapas de montagem têm de ficar a pelo menos {math.ceil(pede)} mm da ponta e da face do tubo, para se soldar em volta")
+    if p.largura_chapa < q.recuo + 2 * lig.borda_minima(p.furos.d) - 0.05:
+        raise LigacaoInvalida(f"a orelha tem de passar da face do tubo pelo menos {math.ceil(q.recuo + 2 * lig.borda_minima(p.furos.d))} mm, para caber o parafuso com as bordas")
     ponta, t, tc = p.folga / 2000, p.t_tala / 1000, p.t_chapa / 1000
     x0, x1, sai, recuo = ponta + q.recuo / 1000, ponta + (q.recuo + p.altura_chapa) / 1000, p.largura_chapa / 1000, q.recuo / 1000
-    borda = 1.75 * p.furos.d / 1000
-    fim = ponta + max(x for x, _ in p.furos.posicoes) / 1000 + borda
+    fim = ponta + (max(x for x, _ in p.furos.posicoes) + 1.75 * p.furos.d) / 1000
     _pilares(p, g, ponta, x1, tiras=8)
     orelhas = {}
     for face, n, v, parede in FACES if q.faces == 4 else FACES[:2] if q.nas_mesas else FACES[2:]:
@@ -222,7 +235,7 @@ def _na_obra(p: lt.Parametros, g: Ligacao, q: em.Emenda) -> None:
             orelha, na = f"Orelha {onde}, {face}", f"{b.nome} {parede}"
             nomes[k] = orelha
             g.pecas.append(Peca(orelha, [lt._faixa(k * x0 * X + fora, k * x1 * X + fora, sai * n)], t, p.aco_chapa))
-            g.soldas += [Solda(f"{orelha}, {i}", orelha, na, k * x0 * X + fora, k * x1 * X + fora, lado * v, p.solda_alma, p.fw) for i, lado in ((1, -1), (2, 1))]
+            g.soldas += [Solda(f"{orelha}, {i}", orelha, na, k * x0 * X + fora, k * x1 * X + fora, lado * v, p.solda_alma, p.fw, binario=True) for i, lado in ((1, -1), (2, 1))]
             larga, funda = 1000 * (b.secao.b if na_mesa else b.secao.h), 1000 * (b.secao.h if na_mesa else b.secao.b)
             orelhas[orelha] = b, na, larga, funda
         chapas = []
@@ -234,7 +247,7 @@ def _na_obra(p: lt.Parametros, g: Ligacao, q: em.Emenda) -> None:
             g.contatos += [(chapa, o) for o in nomes.values()]
         for k, orelha in nomes.items():
             lt._parafusos(p.furos, g, k * ponta * X + fora, k * X, n, v, (chapas[0], orelha, chapas[1]), "O")
-    g.da_norma.append(OrelhasNoTubo(orelhas, p.altura_chapa))
+    g.da_norma.append(OrelhasNoTubo(orelhas))
     g.mede_rigidez = False
 
 

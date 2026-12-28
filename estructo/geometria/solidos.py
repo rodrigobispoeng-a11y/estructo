@@ -136,9 +136,12 @@ COR_MADEIRA = (0.62, 0.42, 0.24)
 
 @dataclass(frozen=True)
 class Prancha(SolidoMalha):
-    """AS.11c: o degrau de madeira da escada metálica, com a cor dele na frente da do layer."""
+    """AS.11c: o degrau de madeira da escada metálica ou, AS.11g, o concreto da bandeja, com a cor dele na frente da do layer."""
     material: str = field(default="", kw_only=True)
     cor_propria: tuple = field(default=COR_MADEIRA, kw_only=True)
+
+
+COR_ENCHIMENTO, ENCHIMENTO = (0.72, 0.72, 0.70), "Concreto"
 
 
 def e_de_aco(solido) -> bool:
@@ -399,7 +402,19 @@ def _instancias(edificio, pavimento_id: str):
 
 
 def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
-    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590)."""
+    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590). Como `trechos_do_pilar`,
+    guarda dentro de `consistencia_planta.memorizado`."""
+    from estructo.modelo import consistencia_planta as cp
+    memo = cp.memo_atual()
+    if memo is None:
+        return _solidos_do_pilar(edificio, pilar)
+    chave = "solidos_do_pilar", id(edificio), id(pilar), pilar.nasce_pavimento_id, pilar.morre_pavimento_id
+    if chave not in memo:
+        memo[chave] = _solidos_do_pilar(edificio, pilar), edificio, pilar          # os dois seguros: o id não passa a outro objeto
+    return list(memo[chave][0])
+
+
+def _solidos_do_pilar(edificio, pilar) -> list[Prisma]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import pilar_inclinado as pi
     from estructo.modelo.elementos import trechos_do_pilar
@@ -1061,7 +1076,8 @@ def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     for chapa in edificio.chapas_metalicas:                 # MET.25
         if chapa.id == ident:
             from estructo.geometria.pecas_de_aco import solidos_da_chapa
-            return solidos_da_chapa(edificio, chapa)
+            from estructo.geometria.pecas_de_aco import concreto_da_bandeja
+            return [*solidos_da_chapa(edificio, chapa), *concreto_da_bandeja(edificio, chapa)]
     for grupo in edificio.parafusos_metalicos:
         if grupo.id == ident:
             from estructo.geometria.pecas_de_aco import solidos_dos_parafusos
@@ -1207,7 +1223,7 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     if edificio.chapas_metalicas or edificio.parafusos_metalicos:            # MET.25
         from estructo.geometria import pecas_de_aco as pa
         with pa.lendo(edificio):
-            saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
+            saida.update((c.id, [*pa.solidos_da_chapa(edificio, c), *pa.concreto_da_bandeja(edificio, c)]) for c in edificio.chapas_metalicas)
             saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
     for pav in edificio.pavimentos:
         ceder()

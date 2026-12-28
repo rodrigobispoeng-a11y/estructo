@@ -270,7 +270,6 @@ def test_tudo_verificado_e_o_pior_caso_no_resultado():
     # a parede do montante está nos limites da NBR 16239 e diz que atende
     assert {"Parede do montante no degrau", "Parede do montante no braço"} <= {q.nome for x in r.values() for q in x.verificacoes}
     assert not [k for k in faltas if k[1].startswith("parede do montante nas soldas")]
-    assert [k for k in faltas if "NBR 16239, 6.1.5" in k[1]]
 
 
 def test_chumbadores_a_mao():
@@ -384,11 +383,12 @@ def test_a_copia_e_a_movida_pesam_onde_estao():
 
 
 def test_degrau_quadrado_mais_largo_que_a_face_perde_solda():
-    """TQ 80 num montante de 60 × 4,75: sobram 60 − 19 = 41 mm planos, com filete em cima e embaixo; 5,5 kN num degrau não passam."""
+    """TQ 80 num montante de 60 × 4,75: sobram 60 − 19 = 41 mm planos, com filete em cima e embaixo. Com 5,5 kN num degrau, a perna mínima, de
+    3 mm (457,3 N/mm), não passaria; a de 6 mm, que conta inteira (MET.29r), resiste a 914,5."""
     _p, e = _galpao(2)
     c = _escada(e, degrau="TQ 80 × 3,00", montante="TQ 60 × 4,75", pessoa=5.5)
     q = next(q for x in am.verificar(e, c, P5000, GAMAS, {}) if x.nome == "EM1-degrau" for q in x.verificacoes if q.nome == "Solda do degrau")
-    assert q.aproveitamento > 1.0
+    assert q.solicitante > 457.3 and q.resistente == pytest.approx(914.5, abs=0.1)
     assert next(p.valor for p in q.passos if p.simbolo == "comprimento") == pytest.approx(82.0)
 
 

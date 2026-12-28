@@ -133,7 +133,7 @@ def piso_junto(edificio, apoio) -> str:
                         nomes.append(laje.nome)
     if len(com_laje) >= 7:
         return f"laje {max(set(nomes), key=nomes.count)}"
-    das_macros = {i for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.ESCADA_LU, cj.HELICOIDAL, cj.MARINHEIRO, cj.GUARDA_CORPO) for i in c.criadas.values()}
+    das_macros = {i for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.HELICOIDAL, cj.MARINHEIRO, cj.GUARDA_CORPO) for i in c.criadas.values()}
     for q in edificio.chapas_metalicas:
         if abs(q.normal[2]) < 0.999 or q.id in das_macros:
             continue

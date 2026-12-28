@@ -9,6 +9,7 @@ from functools import lru_cache
 from shapely.affinity import rotate, translate
 from shapely.geometry import Polygon, box
 
+from estructo.geometria.guardados import Chave
 from estructo.modelo import alveolares as al
 from estructo.modelo.elementos import SecaoPainel
 from estructo.unidades import KN_POR_TF
@@ -110,8 +111,9 @@ def _agrupar(edificio, verificar: bool = False) -> tuple[list[PosicaoPainel], di
             lidas = [(k, x, lpa.verificar(edificio, pav.id, x, k) if verificar and not al.e_laje_pi(x) else None)
                      for k, x in lidas if al.e_de_paineis(x)]
             pi = al.e_laje_pi(laje)
-            for vez, i, q, n, v in ((k, i, q, x.nervura, v) for k, x, v in lidas for i, q in enumerate(x.nervura.paineis)):
-                chave, planta, cortes = _forma(q, n)
+            com_secao = [(k, x.nervura, _da_secao(x.nervura.painel), v) for k, x, v in lidas]          # a tupla da seção sai uma vez por laje
+            for vez, i, q, n, secao, v in ((k, i, q, n, s, v) for k, n, s, v in com_secao for i, q in enumerate(n.paineis)):
+                chave, planta, cortes = _forma(q, n.angulo, secao)
                 da_tabela = (nome_da_tabela(n.tabela), n.armacao) if n.tabela is not None else ("", "")
                 # a armação faz do painel outra peça de fábrica; no π, também a capa, que muda o cálculo dele
                 chave = (*chave, *da_tabela, round(n.capa, 4) if pi else None)
@@ -141,22 +143,25 @@ def _tupla(pontos) -> tuple:
     return tuple(map(tuple, pontos))
 
 
-def _forma(q, nervura) -> tuple:
-    """(chave, planta, cortes) do painel; o girado de 180° é o mesmo, se a seção é simétrica."""
-    s = nervura.painel
-    return _forma_guardada(_tupla(q.contorno), tuple(map(_tupla, q.furos)), q.corte_0, q.corte_1, nervura.angulo, s.nome, s.fabricante,
-                           _tupla(s.contorno), tuple(map(_tupla, s.alveolos)))
+def _da_secao(s: SecaoPainel) -> tuple:
+    return Chave((s.nome, s.fabricante, _tupla(s.contorno), tuple(map(_tupla, s.alveolos))))
+
+
+def _forma(q, angulo: float, secao: tuple) -> tuple:
+    """(chave, planta, cortes) do painel; o girado de 180° é o mesmo, se a seção é simétrica. `secao`: a `_da_secao`."""
+    return _forma_guardada(_tupla(q.contorno), tuple(map(_tupla, q.furos)), q.corte_0, q.corte_1, angulo, secao)
 
 
 @lru_cache(maxsize=20000)
-def _forma_guardada(contorno, furos, corte_0, corte_1, angulo, nome, fabricante, da_secao, alveolos) -> tuple:
+def _forma_guardada(contorno, furos, corte_0, corte_1, angulo, da_secao) -> tuple:
     """Guardada: a planta mostra as posições e se redesenha a cada comando."""
-    secao = SecaoPainel(nome, fabricante, da_secao, alveolos)
+    nome, fabricante, do_corpo, alveolos = da_secao
+    secao = SecaoPainel(nome, fabricante, do_corpo, alveolos)
     planta = rotate(Polygon(contorno, furos), -angulo, origin=(0, 0))
     x0, y0, x1, y1 = planta.bounds
     planta = translate(planta, -x0, -y0)
     lados = [(planta, (corte_0, corte_1))]
-    if _simetrica(secao):
+    if _simetrica(do_corpo, alveolos):
         girada = translate(rotate(planta, 180, origin=(0, 0)), x1 - x0, y1 - y0)
         lados.append((girada, (secao.largura - corte_1, secao.largura - corte_0)))
     opcoes = []
@@ -171,10 +176,12 @@ def _mm(anel) -> list:
     return [(round(x, CASAS) + 0.0, round(y, CASAS) + 0.0) for x, y in anel]
 
 
-def _simetrica(secao: SecaoPainel) -> bool:
-    corpo = Polygon(secao.contorno, secao.alveolos)
-    espelho = Polygon([(secao.largura - x, y) for x, y in secao.contorno],
-                      [[(secao.largura - x, y) for x, y in a] for a in secao.alveolos])
+@lru_cache(maxsize=256)
+def _simetrica(contorno, alveolos) -> bool:
+    """Guardada por seção: os painéis mudam de forma a cada comando, a seção não."""
+    largura = max(x for x, _y in contorno)
+    corpo = Polygon(contorno, alveolos)
+    espelho = Polygon([(largura - x, y) for x, y in contorno], [[(largura - x, y) for x, y in a] for a in alveolos])
     return corpo.symmetric_difference(espelho).area < 0.01 * corpo.area
 
 

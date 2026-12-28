@@ -358,6 +358,8 @@ class BarrasSoltas:
         em_x = {i for i, j in bm.pares_em_x(g.ed).items() if i in inteiras and j in inteiras}
         excentricas = EXCENTRICIDADE in g.par and g.p(EXCENTRICIDADE) >= 0.5
         from estructo.modelo.encosto_longarinas import do_edificio
+        from estructo.modelo.macros_escada_giro import presas_no_edificio
+        no_edificio = presas_no_edificio(g.ed)
         por_fora = do_edificio(g.ed) if excentricas else []
         if por_fora:                                         # D-3585
             nomes = {c.id: c.nome for c in g.ed.conjuntos_metalicos}
@@ -371,6 +373,8 @@ class BarrasSoltas:
                 rotula_i, rotula_j = (_ROTULA, _DESLIZA) if b.inicio[2] < b.fim[2] else (_DESLIZA, _ROTULA)
             elif b.funcao == bm.LONGARINA and b.articulada_inicio:
                 rotula_i, rotula_j = _DESLIZA if any(nos[(b.id, s)] in seguros for s in cortes[1:-1]) else _ROTULA, _DESLIZA
+            if b.id in no_edificio:                          # D-4348: a chapa da ponta não segura o giro em torno do eixo da viga
+                rotula_i = rotula_j = (False, False, False, True, True, True)
             pecas = bm.pecas_da_linha(b)
             variavel = bool(perfil(b.perfil).alturas)
 
@@ -687,7 +691,7 @@ def cargas(barra) -> dict[str, float]:
     """kN de cada caso: o peso do perfil, com os transpasses, e as cargas por metro da barra."""
     n = bm.desenvolvimento(barra)
     peso = sum(aco.peso_por_metro(p) * (b - a) for a, b, p in bm.pecas_da_linha(barra))
-    return {"PP": peso, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
+    return {"PP": 0.0 if barra.sem_peso_proprio else peso, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
 
 
 def cargas_dos_nos(edificio, snap) -> list[ct.CargaNodal]:

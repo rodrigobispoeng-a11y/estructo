@@ -34,6 +34,7 @@ class Cores:
     no_corte: str = "#D5D9DF"             # estrutura (lajes, vigas e pilares) no corte esquemático
     texto: str = "#1E2633"
     texto_secundario: str = "#5B6574"
+    caixa_ligacao: str = "#8C9196"        # MET.40: o cinza que se lê no fundo claro e no escuro
     texto_desabilitado: str = "#9AA3AF"
     # Conceito A usa #24928A; escurecido para texto branco com contraste >= 4,5:1 (WCAG 2.1 AA, 1.4.3)
     petroleo: str = "#1E7F78"          # botão principal, foco
@@ -229,6 +230,7 @@ QToolBar#barraEtapas QToolButton:checked {{ background: {c.petroleo}; border-col
 
 QTabWidget#ribbon::pane {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda}; }}
 QTabWidget#ribbon > QTabBar {{ background: {c.ribbon_abas}; }}
+QWidget#cantoRibbon {{ background: {c.ribbon_abas}; }}      /* IU.RM2 */
 QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16px; border: none;
     font-size: {t.tamanho_aba_ribbon_pt}pt; }}
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;

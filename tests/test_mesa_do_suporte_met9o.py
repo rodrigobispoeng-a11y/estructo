@@ -71,9 +71,10 @@ def test_entra_na_verificacao_do_suporte():
 
 
 def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: float, p_kN: float, malha: float = 0.0125,
-             ponta: float | None = None, no_plano: float = 0.0) -> float:
+             ponta: float | None = None, no_plano: float = 0.0, outra: float | None = None) -> float:
     """O fator de (M, P) e do momento `no_plano` da chapa (kN·m) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
-    chapa sem andar de lado nem girar no plano dela, como na terça; com `no_plano`, solto. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
+    chapa sem andar de lado nem girar no plano dela, como na terça; com `no_plano`, solto. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura;
+    `outra`: da chapa a uma segunda, igual e com os mesmos esforços (MET.9x)."""
     trecho, alto, et = 0.5, 0.10, 200.0
     duro = mo.aco()
     duro.nome = "Rígido"
@@ -83,7 +84,8 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
     larg = min(larg, bordas[1] - bordas[0])
     xs = sorted({round(x, 5) for x in (*bordas, -larg / 2, larg / 2, *nervuras, *a.almas)})
     fim = trecho / 2 if ponta is None else ponta
-    ys = sorted({-trecho / 2, 0.0, comp, fim})
+    ys = sorted({-trecho / 2, 0.0, comp, fim, *([outra] if outra else [])})
+    chapas = [0.0, *([outra] if outra else [])]
     for y0, y1 in zip(ys, ys[1:]):
         for x0, x1 in zip(xs, xs[1:]):
             for z in (0.0, -h):
@@ -92,7 +94,8 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
             m.nova_area([(x, y0, -h), (x, y1, -h), (x, y1, 0), (x, y0, 0)], "alma")
     na_chapa = [x for x in xs if abs(x) <= larg / 2 + 1e-6]
     for x0, x1 in zip(na_chapa, na_chapa[1:]):
-        m.nova_area([(x0, 0, 0), (x1, 0, 0), (x1, 0, alto), (x0, 0, alto)], "chapa")
+        for y in chapas:
+            m.nova_area([(x0, y, 0), (x1, y, 0), (x1, y, alto), (x0, y, alto)], "chapa")
     for x in nervuras:
         m.nova_area([(x, 0, 0), (x, comp, 0), (x, comp, alto), (x, 0, alto)], "chapa")
 
@@ -107,10 +110,11 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
     def q(x):
         return 0.0, m_kNm / alto / larg, -p_kN / larg - 12 * no_plano / larg ** 3 * x
     for x0, x1 in zip(na_chapa, na_chapa[1:]):
-        p0, p1 = (x0, 0, alto), (x1, 0, alto)
-        if not no_plano:
-            presa(p0, p1, (True, False, False, False, True, True))
-        m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q(x0), q(x1)))
+        for y in chapas:
+            p0, p1 = (x0, y, alto), (x1, y, alto)
+            if not no_plano:
+                presa(p0, p1, (True, False, False, False, True, True))
+            m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q(x0), q(x1)))
     return nl.calcular(m, "Q", {"Aço": pl.AcoPlastico(a.fy, et)}, ate=4.0, limite=0.05, precisao=0.005).fator
 
 

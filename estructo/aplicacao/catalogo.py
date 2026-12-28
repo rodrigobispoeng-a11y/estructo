@@ -28,6 +28,9 @@ PROCESSAMENTO = "Processamento"
 EMISSAO = "Emissão"
 # TK.6 (D-3332): os pedidos à ponte com o Tekla que mudam algo; só com tela, e a pessoa conclui em qualquer nível
 PONTE = "Ponte"
+# BP.3: muda a biblioteca de perfis e materiais do escritório, que é um arquivo de todos os projetos e não se desfaz. A função devolve uma
+# `biblioteca_dados.Mudanca`; em qualquer nível que não o Leitura vira proposta, e só o aceite do engenheiro grava
+BIBLIOTECA = "Biblioteca"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -854,11 +857,13 @@ def _pilares_da_fundacao(edificio, pav, ids) -> list[str]:
            "Nova sapata sob o pilar (Isolada, Divisa) ou os pilares (Associada) que nascem na planta. Base pela `aba` "
            "(cm, além da seção em todos os lados; na de divisa, menos no lado da divisa) ou por `b` × `l` (cm, x e y "
            "locais), não os dois; alturas h1 (`altura`) e h0 (`altura_borda`) em cm. O pilar não pode ter outra "
-           "fundação.", {"aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
+           "fundação. `afastamento` (cm): da face do pilar à divisa, só na de divisa sob pilar metálico; vazio = o que a placa de base pede.",
+           {"afastamento": "cm", "aba": "cm", "b": "cm", "l": "cm", "altura": "cm", "altura_borda": "cm", "folga": "cm"},
            chave_pavimento="pavimento_id")
 def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "Isolada", aba: float | None = None,
                  b: float | None = None, l: float | None = None, lado_divisa: str = "Esquerda",  # noqa: E741
-                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = ""):
+                 altura: float = 60.0, altura_borda: float = 25.0, folga: float = 5.0, nome: str = "",
+                 afastamento: float | None = None):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import sapatas as sp
     pav = _pavimento(edificio, pavimento_id)
@@ -874,7 +879,8 @@ def criar_sapata(edificio, pavimento_id: str, pilares: list[str], tipo: str = "I
         sapata = sp.sapata_sob_pilares(edificio, pav.id, ids, tipo, aba=aba_m, dimensoes=dimensoes,
                                        lado_divisa=lado_divisa, altura=_positivo("altura", altura) / 100.0,
                                        altura_borda=_positivo("altura_borda", altura_borda) / 100.0, nome=titulo,
-                                       com_divisa=True if tipo == "Divisa" else None)
+                                       com_divisa=True if tipo == "Divisa" else None,
+                                       afastamento=None if afastamento is None else float(afastamento) / 100.0)
     except ValueError as erro:
         raise cmd.ComandoRecusado(str(erro)) from erro
     sapata.folga = _positivo("folga", folga) / 100.0
@@ -1457,6 +1463,22 @@ def criar_furos_e_parafusos(edificio, objeto: str, origem: list[float], eixo_x: 
         tipo=tipo_do_chumbador, embutimento=float(embutimento), graute=float(graute), inverter=bool(inverter))
     lp.conferir(v, pontos)
     return lp.parafusos(edificio, _plano(origem, eixo_x, eixo_y), pontos, v).diferenca
+
+
+@registrar("mudar_distribuicao_dos_furos", MODELAGEM, "Muda a distribuição dos grupos `ids` de furos, parafusos ou chumbadores já lançados. Só o que for "
+           "dado muda: o centro do grupo fica no lugar e, em «Por um ponto, no canto», o canto. `distribuicao` troca o arranjo (os mesmos nomes de "
+           "`criar_furos_e_parafusos`); `largura` e `altura` são as do retângulo.",
+           {"passo_x": "m", "passo_y": "m", "borda_x": "m", "borda_y": "m", "circulo": "m", "largura": "m", "altura": "m", "inicio": "°", "abertura": "°"})
+def mudar_distribuicao_dos_furos(edificio, ids: list[str], distribuicao: str | None = None, linhas: int | None = None, colunas: int | None = None,
+                                 passo_x: float | None = None, passo_y: float | None = None, borda_x: float | None = None, borda_y: float | None = None,
+                                 por_borda: bool | None = None, sentido: str | None = None, largura: float | None = None, altura: float | None = None,
+                                 quantidade: int | None = None, circulo: float | None = None, inicio: float | None = None, abertura: float | None = None):
+    from estructo.aplicacoes import distribuicao_de_furos as df
+    from estructo.aplicacoes import lancar_pecas as lp
+    campos = {"arranjo": distribuicao, "linhas": linhas, "colunas": colunas, "passo_h": passo_x, "passo_v": passo_y, "borda_h": borda_x, "borda_v": borda_y,
+              "medida": None if por_borda is None else lp.PELA_BORDA if por_borda else lp.PELO_PASSO, "sentido": sentido, "largura": largura, "altura": altura,
+              "quantidade": quantidade, "circulo": circulo, "inicio": inicio, "abertura": abertura}
+    return df.mudar(edificio, ids, **{c: x for c, x in campos.items() if x is not None})
 
 
 @registrar("furar_chapa", MODELAGEM, "Abre furos redondos sem parafuso na chapa de aço `id`, com o `diametro` em mm, nos `pontos` [[x, y], ...] em m, nos eixos da "
@@ -2101,6 +2123,79 @@ def redefinir_detalhes(edificio, detalhe_id: str, inseridos: list[str] | None = 
     if detalhe is None:
         raise cmd.ComandoRecusado(f"detalhe típico {detalhe_id} não existe na biblioteca do escritório")
     return cmd.redefinir_detalhes(edificio, detalhe, inseridos)
+
+
+# --- BP.3: a biblioteca de perfis e materiais do escritório -------------------------------------------------------------
+_GRUPO = "perfis, aços, meios de ligação ou telhas e painéis"
+
+
+@contextlib.contextmanager
+def _recusa_da_biblioteca():
+    from estructo.modelo.comandos import ComandoRecusado
+    try:
+        yield
+    except (ValueError, TypeError) as erro:
+        raise ComandoRecusado(str(erro)) from erro
+
+
+@registrar("listar_biblioteca", LEITURA,
+           "Biblioteca de perfis e materiais, a de fábrica e a do escritório, com a origem de cada item e se o projeto o usa. Sem `grupo`, a contagem; "
+           f"`grupo`: {_GRUPO}. Os perfis pedem `categoria` (a lista vem sem ela) ou `busca`, um trecho do nome.")
+def listar_biblioteca(projeto, grupo: str = "", categoria: str = "", busca: str = "") -> dict:
+    from estructo.aco import biblioteca_dados as bd
+    with _recusa_da_biblioteca():
+        return bd.listar(grupo, categoria, busca)
+
+
+@registrar("ler_item_da_biblioteca", LEITURA,
+           "Dados de um item da biblioteca, com as unidades, no formato que `criar_na_biblioteca` e `editar_na_biblioteca` recebem; no perfil, também as "
+           "propriedades da seção. `tipo` só nos meios de ligação de fábrica com nome repetido (o 5.8 é parafuso e chumbador).")
+def ler_item_da_biblioteca(projeto, grupo: str, nome: str, tipo: str = "") -> dict:
+    from estructo.aco import biblioteca_dados as bd
+    with _recusa_da_biblioteca():
+        return bd.ler(grupo, nome, tipo)
+
+
+_SO_COM_ACEITE = " Vale para todos os projetos e não se desfaz: fica como proposta até o engenheiro aceitar."
+_DADOS = "as unidades de `ler_item_da_biblioteca` (perfis, parafusos e produtos em mm; tensões em MPa)"
+
+
+@registrar("criar_na_biblioteca", BIBLIOTECA,
+           f"Cria um item na biblioteca do escritório. `grupo`: {_GRUPO}. `dados`: os campos de `ler_item_da_biblioteca` de um item parecido, com nome novo."
+           + _SO_COM_ACEITE, unidades={"dados": _DADOS}, desfaz=False)
+def criar_na_biblioteca(projeto, grupo: str, dados: dict):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.criar(grupo, dados)
+
+
+@registrar("copiar_na_biblioteca", BIBLIOTECA,
+           "Copia um item, de fábrica ou próprio, para a biblioteca do escritório. `novo_nome` vazio: o nome com um número. `mudancas`: os campos a trocar na "
+           "cópia; no perfil, mudar uma medida recalcula a área e a massa. `tipo` como em `ler_item_da_biblioteca`." + _SO_COM_ACEITE, unidades={"mudancas": _DADOS}, desfaz=False)
+def copiar_na_biblioteca(projeto, grupo: str, nome: str, novo_nome: str = "", mudancas: dict | None = None, tipo: str = ""):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.copiar(grupo, nome, novo_nome, mudancas, tipo)
+
+
+@registrar("editar_na_biblioteca", BIBLIOTECA,
+           "Muda campos de um item do escritório. Os de fábrica não mudam, e os que o projeto aberto usa também não: copie com outro nome."
+           + _SO_COM_ACEITE, unidades={"mudancas": _DADOS}, desfaz=False)
+def editar_na_biblioteca(projeto, grupo: str, nome: str, mudancas: dict):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.editar(grupo, nome, mudancas)
+
+
+@registrar("apagar_da_biblioteca", BIBLIOTECA,
+           "Apaga itens do escritório. O projeto que os usa guarda os valores." + _SO_COM_ACEITE, desfaz=False)
+def apagar_da_biblioteca(projeto, grupo: str, nomes: list[str]):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.apagar(grupo, nomes)
+
+
+@registrar("usar_perfis_da_biblioteca", BIBLIOTECA,
+           "Tira perfis de fábrica das listas de escolha (`em_uso` falso) ou os traz de volta. As peças lançadas não mudam." + _SO_COM_ACEITE, desfaz=False)
+def usar_perfis_da_biblioteca(projeto, nomes: list[str], em_uso: bool = False):
+    from estructo.aco import biblioteca_dados as bd
+    return bd.usar_perfis(nomes, em_uso)
 
 
 def como_json(valor: Any) -> Any:

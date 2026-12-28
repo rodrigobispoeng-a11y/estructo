@@ -15,7 +15,7 @@ def galpao():
     t = _tesoura(e, banzo_superior="U 200 × 75 × 4,75", banzo_inferior="U 200 × 75 × 4,75", diagonal='L 2.1/2" × 1/4"', montante='L 2.1/2" × 1/4"')
     for v in e.pavimentos[-1].vigas:
         v.perfil = "W 200 × 26,6"
-    tercas = _por(e, cj.TERCAS, base=_superiores(t))
+    tercas = _por(e, cj.TERCAS, base=_superiores(t), cumeeira=cj.DUAS)
     _por(e, cj.COBERTURA, base=_superiores(t), paineis=2, perfil="TQ 60 × 2,00")
     _por(e, cj.VERTICAL, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0),
          quantidade=2, afastamento=12.0, perfil="TQ 80 × 2,00")

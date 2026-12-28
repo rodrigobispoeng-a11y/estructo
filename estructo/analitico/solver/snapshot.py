@@ -731,6 +731,16 @@ def _ordem_geometrica(b, pontos, indice, offsets) -> tuple:
     return ((c, a) if c < a else (a, c), b.id)
 
 
+FOLGA_VIGAS_ALINHADAS = 0.01                # m, ao longo do eixo (HIPÓTESE entre 5 e 35 mm, D-4454)
+
+
+def _mesmo_ponto_no_eixo(a, b, t) -> bool:
+    """D-1970 e D-4454: as pontas de duas vigas alinhadas (braços a e b, eixo t) no mesmo ponto do pilar: até 1 mm para o lado e até 1 cm
+    ao longo do eixo. No TQS (FOR*MSE.GRE), a 5 mm dividem o nó e a P1; a 35 e 50 mm cada viga tem a sua."""
+    ao_longo = sum((b[k] - a[k]) * t[k] for k in range(3))
+    return abs(ao_longo) <= FOLGA_VIGAS_ALINHADAS + 1e-9 and math.dist(a, [b[k] - ao_longo * t[k] for k in range(3)]) <= 1e-3
+
+
 def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
     """D-1550: (nó do pilar, viga, ocorrência) → pontos físicos dos lados, quando um trecho da viga tem as duas pontas
     ligadas ao mesmo pilar (viga que atravessa as duas abas de um U ou núcleo, sem nó no meio). Com o braço rígido do
@@ -1020,8 +1030,7 @@ def _montar(snap: ct.AnalysisSnapshot, caso: str, agregado: str, registro: dict 
                 # D-1970: outra viga alinhada, do outro lado do mesmo pilar, já criou a ligação no mesmo ponto
                 t = tuple(sentido * x for x in tx)
                 for ch, (_k, _l, t0, braco0) in ligacoes_p1.items():
-                    if (ch[0] == no and math.dist(braco0, tuple(o)) <= 1e-3
-                            and sum(t0[k] * t[k] for k in range(3)) < -0.9999):
+                    if ch[0] == no and sum(t0[k] * t[k] for k in range(3)) < -0.9999 and _mesmo_ponto_no_eixo(braco0, o, t):
                         chave = ch
                         break
             if chave not in ligacoes_p1:

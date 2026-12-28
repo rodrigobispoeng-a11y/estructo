@@ -76,7 +76,7 @@ def test_igual_ao_painel_so_com_a_diagonal_tracionada():
     for qual in (lambda ed: ed.pilares[1], lambda ed: ed.pavimentos[1].vigas[0]):
         peca, peca1 = (_normais(q, qual(ed)) for q, ed in ((v, e), (v1, e1)))
         assert peca[maior] == pytest.approx(peca1[maior], rel=0.05, abs=0.5) and peca[maior] < -1.0
-    assert not [a for a in v.avisos if "toda a borda" in a] and [a for a in v.avisos if "reações horizontais" in a]
+    assert not [a for a in v.avisos if "toda a borda" in a] and [a for a in v.avisos if "a um apoio só" in a]
     q = next(x for x in v.peca(next(i for i, y in enumerate(v.pecas) if y.elemento is xs[0][0])).verificacoes if x.nome == "Esbeltez")
     assert q.resistente == 300.0
 
@@ -99,11 +99,12 @@ def test_a_parcela_da_comprimida_vai_a_outra_e_a_borda():
     assert np.array_equal(v._esforcos(longe), v._lineares(longe))                                # noqa: SLF001
 
 
-def test_sem_par_avisa_e_conta_a_compressao():
+def test_sem_par_afrouxa_no_portico():
+    """MET.39 (D-4300): sem o par, a diagonal é um tirante flexível; as contas estão em `test_tirantes_flexiveis_met39`."""
     p, e = _com_vento()
     a, = _x(e, quais=(0,))
     v = _verificador(p, e)
-    assert any(a.nome in t and "sem par em X" in t for t in v.avisos) and min(_normais(v, a).values()) < 0.0
+    assert not v._x and any(a.nome in t and "afrouxam" in t for t in v.avisos) and 0.0 <= min(_normais(v, a).values()) < 0.1  # noqa: SLF001
 
 
 def test_cantoneira_longa_passa_so_a_tracao():
@@ -144,7 +145,7 @@ def test_peca_ligada_no_meio_do_x_desfaz_o_par():
     a, b = _x(e)
     _barra(e, (3.0, 0.0, 2.0), (3.0, 0.0, 4.0), perfil=TUBO, funcao="Montante")
     v = _verificador(p, e)
-    aviso, = [t for t in v.avisos if "sem par em X" in t]
+    aviso, = [t for t in v.avisos if "outra peça ligada entre as pontas" in t]
     assert a.nome in aviso and b.nome in aviso and not v._x                                    # noqa: SLF001
 
 

@@ -276,7 +276,7 @@ def test_lista_de_material_por_lote(galpao):  # noqa: F811
     from estructo.aplicacoes.metalica_folha import _dec
     assert _tem(linhas, "Lote 2", "3", _dec(sum(v.peso for v in vigas[:3]))) and _tem(linhas, "Sem lote", "5", _dec(sum(v.peso for v in vigas[3:])))
     assert f"PESO TOTAL {_dec(f.peso)} kg" in textos
-    assert _tem(linhas, "Chumbador", "24", "Lote 1")
+    assert any(x[0].startswith("Chumbador CB") and "24" in x and "Lote 1" in x for x in linhas), [x for x in linhas if x[0].startswith("Chumb")]   # a marca do desenho do chumbador (MET.37)
 
 
 def test_quadro_de_muitos_lotes_vai_para_outra_folha(galpao, monkeypatch):  # noqa: F811

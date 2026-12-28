@@ -183,26 +183,59 @@ def test_do_corrimao_ao_tubo():
     assert (x.traves_no_topo, x.traves_no_pe, x.momento) == (pytest.approx(2.0), pytest.approx(3.0), pytest.approx(2.5))
 
 
-def test_o_que_a_ponta_do_tubo_entrega():
-    """Nos dois extremos o conjunto fica em equilíbrio em torno do eixo em planta: a torção das pontas e o binário das forças de través, com o desnível do tubo de braço."""
-    seno, comp = 0.6, 5.0                                    # 4 m em planta e 3 de desnível
-    livre, presa = gc.nas_pontas(4.0, 10.0, seno, comp)
-    assert livre == (4.0, 0.0, 0.0)
-    assert presa == (pytest.approx(4 * 0.64), pytest.approx(4 * 0.8 * 0.6), pytest.approx(10 * 0.6 / 5))
-    outra = gc.nas_pontas(6.0, 10.0, seno, comp)[1]
-    assert presa[0] + outra[0] + presa[2] * 3.0 == pytest.approx(10.0)          # em torno do eixo em planta
-    assert presa[1] + outra[1] - presa[2] * 4.0 == pytest.approx(0.0)           # e da vertical
+def _em_elementos(comp, seno, gj_ei, forcas, momentos, presas):
+    """Oráculo independente: o tubo inclinado em 40 elementos, cada nó com o deslocamento de través, o giro no eixo `n` (normal ao tubo, no plano vertical dele) e a torção. `forcas` e
+    `momentos` por nó: kN de través e kN·m em torno do eixo em planta. `presas`: quais pontas não giram em torno da vertical; nenhuma gira em torno do eixo em planta. Devolve, nas duas
+    pontas, os momentos de apoio em torno do eixo em planta e da vertical, e as forças de través."""
+    n, c, ei = 40, math.sqrt(1 - seno ** 2), 1.0e4
+    a, k, f = comp / n, np.zeros((3 * (n + 1),) * 2), np.zeros(3 * (n + 1))
+    flexao = ei / a ** 3 * np.array([[12, 6 * a, -12, 6 * a], [6 * a, 4 * a * a, -6 * a, 2 * a * a], [-12, -6 * a, 12, -6 * a], [6 * a, 2 * a * a, -6 * a, 4 * a * a]])
+    for e in range(n):
+        gl = [3 * e, 3 * e + 1, 3 * e + 3, 3 * e + 4]
+        k[np.ix_(gl, gl)] += flexao
+        gl = [3 * e + 2, 3 * e + 5]
+        k[np.ix_(gl, gl)] += gj_ei * ei / a * np.array([[1, -1], [-1, 1]])
+    f[0::3] = forcas
+    # para fora e para cima, a força no corrimão gira para −x: ao longo do tubo (c, 0, s) e no eixo n (−s, 0, c)
+    f[2::3], f[1::3] = -np.asarray(momentos) * c, np.asarray(momentos) * seno
+    duro, molas = 1e9, []
+    for no, presa in zip((0, n), presas):
+        q = 3 * no
+        for linha in ([(q, 1.0)], [(q + 2, c), (q + 1, -seno)], *(([(q + 2, seno), (q + 1, c)],) if presa else ())):
+            v = np.zeros(len(f))
+            for gl, x in linha:
+                v[gl] = x
+            k += duro * np.outer(v, v)
+            molas.append((no, v, linha))
+    u = np.linalg.solve(k, f)
+    saida = {0: [0.0, 0.0, 0.0], n: [0.0, 0.0, 0.0]}
+    for no, v, linha in molas:
+        qual = 2 if len(linha) == 1 else 0 if linha[1][1] == -seno and linha[0][1] == c else 1
+        saida[no][qual] = abs(duro * float(v @ u))
+    return saida[0], saida[n]
 
 
-def test_ponta_presa_com_a_forca_distribuida():
-    """1,5 kN/m de través em 5,154 m de tubo, inclinado de 0,18 em 0,2666: engaste de w·L²/12 = 3,320 kN·m. Uma viga biengastada em elementos finitos, com 6,30 kN·m de torção em cada
-    ponta, deu 5,92 kN·m em torno da vertical no topo e 0,38 no pé (revisão de 28/12/2026)."""
-    inclina = math.hypot(1.0, 0.18 / 0.2666)
-    seno, m = 0.18 / 0.2666 / inclina, 1.5 * 5.154 ** 2 / 12
-    topo, pe = (gc.nas_pontas(6.75, 13.5, seno, 5.154, x)[1] for x in (m, -m))
-    assert topo[1] == pytest.approx(5.92, rel=0.02) and pe[1] == pytest.approx(0.38, abs=0.05)
-    # em torno do eixo em planta: as pontas e o binário das forças de través somam a torção toda
-    assert topo[0] + pe[0] + topo[2] * 5.154 * seno == pytest.approx(13.5)
+@pytest.mark.parametrize("seno", (0.0, 0.5596))
+def test_o_que_a_ponta_do_tubo_entrega(seno):
+    """Os quatro estados das pontas contra uma barra em elementos finitos escrita aqui, com 1,5 kN/m de través e 2,6 kN·m por metro em torno do eixo em planta."""
+    comp, n = 5.15, 40
+    parte = np.full(n + 1, comp / n)
+    parte[[0, -1]] /= 2
+    forcas, momentos = 1.5 * parte, 2.6 * parte
+    x = np.linspace(0.0, 1.0, n + 1)
+    q = gc.NoTubo(0.0, float(momentos @ (1 - x)), float(momentos @ x), float(forcas @ (1 - x)), float(forcas @ x), 0.0, comp * float(forcas @ (x * (1 - x) ** 2)), comp * float(forcas @ (x ** 2 * (1 - x))))
+    feito = gc.nas_pontas(q, (0.0, 0.0), seno, comp, 0.6)
+    for estado, presas in zip(feito, ((False, False), (True, True), (True, False), (False, True))):
+        for ponta, oraculo in zip(estado, _em_elementos(comp, seno, 0.6, forcas, momentos, presas)):
+            assert ponta == pytest.approx(oraculo, abs=0.02), presas
+
+
+def test_engaste_de_barra_em_nivel():
+    # w·L²/12 com as duas presas e w·L²/8 com uma só; a força de través vai de w·L/2 a 5·w·L/8
+    q = gc.NoTubo(0.0, 0.0, 0.0, 3.0, 3.0, 0.0, 1.2 * 25 / 12, 1.2 * 25 / 12)
+    _livre, presas, no_pe, _no_topo = gc.nas_pontas(q, (0.0, 0.0), 0.0, 5.0, 0.6)
+    assert presas[0] == (pytest.approx(0.0), pytest.approx(2.5), pytest.approx(3.0))
+    assert no_pe[0] == (pytest.approx(0.0), pytest.approx(3.75), pytest.approx(3.75)) and no_pe[1][1:] == (pytest.approx(0.0), pytest.approx(2.25))
 
 
 def test_o_peso_de_um_lado_torce_o_tubo():
@@ -278,6 +311,19 @@ def test_a_forca_no_tubo_sai_do_corrimao_inteiro():
         assert {round(q[2] - z, 3) for q, z in zip(x.postes, x.cotas)} and all(1.0 < q[2] - z < 1.3 for q, z in zip(x.postes, x.cotas))
     dobro = gc.na_escada(e, c, r, {b.id: b for b in e.barras_metalicas}, 3.0)[0].no_tubo(r)
     assert dobro.torcao_no_topo == pytest.approx(2 * lados[0].no_tubo(r).torcao_no_topo)
+
+
+def test_guarda_corpo_copiado_sozinho_avisa():
+    """A cópia sem a escada continua presa nela: a força do primeiro segue nas contas, e o aviso manda desfazer."""
+    from estructo.modelo import nos_metalicos as nm
+    p, e, c, g = _com_guarda()
+    antes = {x.nome: x.aproveitamento for x in _feito(p, e).perfis}
+    comandos.aplicar(e, nm.copiar(e, [*g.barras.values(), *g.criadas.values()], (3.0, 0.0, 0.0)))
+    assert len([x for x in e.conjuntos_metalicos if x.tipo == cj.GUARDA_CORPO]) == 2
+    feito = _feito(p, e)
+    depois = {x.nome: x.aproveitamento for x in feito.perfis}
+    assert depois["EV1-pé"] >= antes["EV1-pé"] - 0.01 and depois["EV1-topo"] >= antes["EV1-topo"] - 0.01
+    assert any("dois guarda-corpos" in x for x in feito.avisos)
 
 
 def test_peca_fora_do_modelo_avisa():

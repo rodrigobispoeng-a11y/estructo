@@ -22,6 +22,7 @@ FOLGA = 0.005                            # m, do tubo ao degrau que passa por ci
 REBAIXO = 0.008                          # m, da borda de baixo das frentes ao assento, para o filete dele
 JUNTO_DA_FRENTE = 0.012                  # m, de cada lado, da frente do degrau à chapa do suporte: o filete do assento
 BORDA = 0.035                            # m, do parafuso do suporte à borda, ao longo da escada
+ENTRE_CHUMBADORES = 0.095                # m, no mínimo, ao longo da placa do pé: o do catálogo do de 3/4"
 MAIS_LARGA = 0.030                       # m, de cada lado, na placa do pé: o braço dos chumbadores contra a torção do corrimão (D-4445)
 CANTO = 0.020                            # m, o arredondado do canto do tubo, em que a chapa em pé não encosta
 DE_LADO = 0.030                          # m, a mesma, de través
@@ -246,12 +247,12 @@ def _pe(r: Central, v: dict, f, rumo) -> None:
     lado = r.b / 2 + r.ts + chave + MAIS_LARGA
     meia_larg = 0.005 * math.ceil((lado + borda) / 0.005 - 1e-9)
     furos = [max(r.bordas(primeiro)[1] + chave, no_eixo - meia), x1 - borda]
-    if furos[1] - furos[0] < 0.10:
+    if furos[1] - furos[0] < 2 * ENTRE_CHUMBADORES:
         raise ConjuntoInvalido("a placa do pé não tem lugar para os chumbadores: use um tubo mais alto")
     f.chapa("PB", s.ponto(x0, -meia_larg, z - t / 2000), s.d, s.w, me._ret(x1 - x0, 2 * meia_larg), t, v["aco"])  # noqa: SLF001
     f.soldar("SB", "LC1", ["PB"], {"perna": 0.0, "lados": ps.CONTORNO})
     f.soldar("SP", "PB", ["CL1E", "CL1D"], {"perna": 0.0, "lados": ps.UM_LADO})
-    me._chumbar(f, "CB", [s.ponto(x, j * lado, z) for x in furos for j in (-1, 1)], -Z, v, v["graute"])  # noqa: SLF001
+    me._chumbar(f, "CB", [s.ponto(x, j * lado, z) for x in (furos[0], sum(furos) / 2, furos[1]) for j in (-1, 1)], -Z, v, v["graute"])  # noqa: SLF001
 
 
 def _no_aco(r: Central, v: dict, f, saida: _Barras, rumo) -> None:

@@ -160,12 +160,32 @@ def juntas(do_corrimao: float, da_carga: float) -> float:
     return max(do_corrimao + PSI0 * da_carga, PSI0 * do_corrimao + da_carga)
 
 
-def nas_pontas(torcao: float, toda: float, seno: float, comprimento: float, engaste: float = 0.0) -> list[tuple[float, float, float]]:
-    """(kN·m em torno do eixo em planta, kN·m em torno da vertical, kN de través) que uma ponta do tubo inclinado entrega, nos dois extremos da prisão dela (D-4445): livre para girar em torno da
-    vertical, só o primeiro, e o tubo trabalha dobrado de lado; presa, a parte ao longo do tubo, e a outra vira um binário de forças de través nas duas pontas, a `comprimento` m uma da outra.
-    `torcao`: a desta ponta; `toda`: a soma das duas; `engaste`: kN·m da força de través na ponta presa, positivo no topo e negativo no pé, onde tem o sentido contrário ao da torção."""
-    cosseno = math.sqrt(1 - seno ** 2)
-    return [(torcao, 0.0, 0.0), (abs(torcao * cosseno ** 2 - engaste * seno), abs(torcao * cosseno * seno + engaste * cosseno), toda * seno / comprimento)]
+def nas_pontas(q: NoTubo, um_lado: tuple[float, float], seno: float, comprimento: float, gj_ei: float) -> list[tuple[tuple[float, float, float], tuple[float, float, float]]]:
+    """[(pé, topo)], cada um (kN·m em torno do eixo em planta, kN·m em torno da vertical, kN de través): o que as pontas do tubo inclinado entregam com as duas livres para girar em torno da vertical,
+    as duas presas, só o pé preso e só o topo preso (D-4445). `um_lado`: a torção da sobrecarga de um lado no pé e no topo; `gj_ei`: a rigidez do tubo à torção sobre a de flexão de lado.
+
+    A biengastada tem em cada ponta a torção ao longo do tubo e, no outro eixo, o engaste da força de través; o momento repartido em torno do eixo em planta não a dobra, só dá forças de través.
+    Soltar uma ponta em torno da vertical, sem deixá-la girar em torno do eixo em planta, é girá-la até o momento dela ali zerar, pela rigidez da barra."""
+    c = math.sqrt(1 - seno ** 2)
+    torcoes = (juntas(q.torcao_no_pe, um_lado[0]), juntas(q.torcao_no_topo, um_lado[1]))
+    simples, toda = (q.traves_no_pe, q.traves_no_topo), juntas(q.torcao_no_pe + q.torcao_no_topo, sum(um_lado))
+    presas = np.array([torcoes[0] * c, -q.engaste_no_pe, torcoes[1] * c, q.engaste_no_topo])                # do pé e do topo: ao longo do tubo e no outro eixo
+    # EI/L em evidência: a torção gira as pontas uma contra a outra; a flexão, 4 na ponta girada e 2 na outra
+    rigidez = np.array([[gj_ei, 0, -gj_ei, 0], [0, 4, 0, 2], [-gj_ei, 0, gj_ei, 0], [0, 2, 0, 4]])
+    vertical = np.array([[seno, c, 0, 0], [0, 0, seno, c]])                       # o eixo vertical de cada ponta
+    saida = []
+    for soltas in ((0, 1), (), (1,), (0,)):
+        r, z = presas, vertical[list(soltas)]
+        if soltas:
+            r = r - rigidez @ z.T @ np.linalg.solve(z @ rigidez @ z.T, z @ r)
+        binario = (toda * seno + r[1] + r[3]) / comprimento
+        saida.append(tuple((abs(float(c * a - seno * n)), abs(float(seno * a + c * n)), abs(float(v + sinal * binario))) for a, n, v, sinal in ((*r[:2], simples[0], -1), (*r[2:], simples[1], 1))))
+    return saida
+
+
+def ao_longo_do_tubo(estados, seno: float) -> float:
+    """A torção em torno do eixo em planta que dá no tubo a maior das pontas, somadas as partes dos dois eixos no eixo dele."""
+    return max(no_plano + de_pe * seno / math.sqrt(1 - seno ** 2) for estado in estados for no_plano, de_pe, _v in estado)
 
 
 def na_escada(edificio, escada, r: mc.Central, barras: dict, gama: float, gama_g: float = 0.0) -> list[NaEscada]:

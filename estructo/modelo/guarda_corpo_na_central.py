@@ -57,6 +57,12 @@ def escada_de(ids, conjuntos):
     return next((x for x in conjuntos if x.tipo == cj.ESCADA_CENTRAL and set(ids).intersection(x.barras.values())), None)
 
 
+def guarda_corpos_da(escada, conjuntos, este=None) -> list:
+    """Os guarda-corpos presos na escada, com `este`, o que se lança agora."""
+    outros = [x for x in conjuntos if x.tipo == cj.GUARDA_CORPO and set(x.base).intersection(escada.barras.values()) and (este is None or x.id != este.id)]
+    return [*outros, *((este,) if este is not None else ())]
+
+
 def placa(v: dict, dela: dict) -> Placa:
     """`v`: do guarda-corpo; `dela`: da escada."""
     from estructo.aco.conferencia_modelo import raio_da_chave

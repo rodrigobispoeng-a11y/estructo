@@ -25,6 +25,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import macros_escada_central as mc
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo.guarda_corpo_na_central import guarda_corpos_da
 
 CONCENTRADA = 2.5                        # kN
 DA_FRENTE = 125.0                        # mm: a faixa do piso que trabalha com a chapa da frente, como em D-3632
@@ -292,26 +293,28 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, v_: dict, f
     if not ks:
         falta("torção da longarina, do pé e do topo; ela não está no pórtico")
         return saida
+    if len(guarda_corpos_da(c, edificio.conjuntos_metalicos)) > 1:                            # só chega aqui o copiado sem a escada dele
+        falta("escada com dois guarda-corpos presos nela; apague o copiado ou lance-o na escada dele")
     # --- o tubo
     torcoes, seno = torcao_no_tubo(r, larg, dist, p), s.rampa / r.inclina
     do_corrimao = {f"{gc.FORCA}{'' if k == 0 else f' ({k + 1})'}": x.no_tubo(r) for k, x in enumerate(corrimaos)}
     de_traves = {n: (x.momento, max(x.traves_no_pe, x.traves_no_topo)) for n, x in do_corrimao.items()}
-    no_tubo_ = {**{n: t[1] for n, t in torcoes.items()}, **{n: gc.juntas(max(x.torcao_no_pe, x.torcao_no_topo), torcoes[UM_LADO][1]) for n, x in do_corrimao.items()}}
+    no_tubo_ = {**{n: t[1] for n, t in torcoes.items()}, **{n: gc.ao_longo_do_tubo(gc.nas_pontas(x, torcoes[UM_LADO], seno, tubo.comprimento, _torcao_sobre_flexao(q)), seno) for n, x in do_corrimao.items()}}
     casos = [x for k in ks for x in do_tubo(q, aco_do_perfil(tubo.perfil), tubo.comprimento, portico._esforcos(k), portico._nomes_da(k), no_tubo_, seno, de_traves)]  # noqa: SLF001
     saida.append(linha(tubo, "longarina", TUBO, casos, tubo.comprimento))
     # --- o pé e o topo, com a pior das torções
-    if (feito := _pe(edificio, c, v, r, pecas, tubo, q, portico, {n: t[0] for n, t in torcoes.items()}, p, fundo, seno, falta, corrimaos)):
+    if (feito := _pe(edificio, c, v, r, pecas, tubo, q, portico, *({n: t[k] for n, t in torcoes.items()} for k in (0, 1)), p, fundo, seno, falta, corrimaos)):
         saida.append(linha(pecas[c.criadas["PB"]], "pé", PE_E_TOPO, feito))
     if (feito := _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes, seno, aco_do_perfil, falta, corrimaos)):
         saida.append(linha(pecas[c.criadas.get("CTE") or c.criadas["CT"]], "topo", PE_E_TOPO, feito))
     return saida
 
 
-def _pe(edificio, c, v, r, pecas, tubo, q, portico, torcoes: dict, p: float, fundo: float, seno: float, falta, corrimaos=()) -> list:
+def _pe(edificio, c, v, r, pecas, tubo, q, portico, torcoes: dict, no_topo: dict, p: float, fundo: float, seno: float, falta, corrimaos=()) -> list:
     from estructo.aco.escadas import _extremas, _lados, _solda
     placa, grupo, solda, d = *(pecas.get(c.criadas.get(k)) for k in ("PB", "CB")), _solda(edificio, pecas, c.criadas.get("SB")), pt.CHUMBADORES[v["chumbador"]]
     do_degrau = _solda(edificio, pecas, c.criadas.get("SP"))
-    if placa is None or grupo is None or solda is None or do_degrau is None or len(grupo.lugares) != 4:
+    if placa is None or grupo is None or solda is None or do_degrau is None or len(grupo.lugares) not in (4, 6):
         return falta("placa do pé; a chapa, os chumbadores ou a solda não estão no modelo") or []
     s, meio = r.s, np.mean(grupo.lugares, axis=0)
     furos = [(1000 * float((np.asarray(x) - meio) @ s.d), 1000 * float((np.asarray(x) - meio) @ s.w)) for x in grupo.lugares]
@@ -320,15 +323,14 @@ def _pe(edificio, c, v, r, pecas, tubo, q, portico, torcoes: dict, p: float, fun
     fck = edificio.fck_do_pavimento(min(edificio.pavimentos, key=lambda x: abs(x.cota - float(s.O[2]))))
     corte = (1000 * r.h * r.inclina / r.rampa, 1000 * r.b)
     eixos, extremas = np.array([s.d, s.w, (0.0, 0.0, 1.0)]), portico.no_apoio(tubo.id, False)
-    pior, no_primeiro = max(torcoes.values()), torcoes[CONCENTRADO]
+    pior, no_primeiro, filas = max(torcoes.values()), torcoes[CONCENTRADO], len(furos) // 2
     casos = [(x, pior, pior * seno, False) for x in _extremas(*extremas, eixos, (0.0, 0.0))]
     casos += [(x, no_primeiro, no_primeiro * seno, True) for x, *_t in casos]
-    for x in corrimaos:                                      # o primeiro degrau entrega o dele aos chumbadores da frente, com metade do que vem pelo tubo
+    for x in corrimaos:                                      # o primeiro degrau entrega o dele aos chumbadores da frente, com a parte deles do que vem pelo tubo
         y = x.no_tubo(r)
-        do_tubo_, direto = gc.juntas(y.torcao_no_pe, torcoes[UM_LADO]), gc.juntas(y.na_placa, 0.0)
-        for no_plano, de_pe, traves in gc.nas_pontas(do_tubo_, gc.juntas(y.torcao_no_pe + y.torcao_no_topo, 2 * torcoes[UM_LADO]), seno, tubo.comprimento, -y.engaste_no_pe):
-            forcas = _com_corrimao(extremas, eixos, y.traves_no_pe + traves)
-            casos += [(z, t, de_pe, na_frente) for z in forcas for t, na_frente in ((direto + no_plano, False), (direto + no_plano / 2, True))]
+        direto = gc.juntas(y.na_placa, 0.0)
+        for (no_plano, de_pe, traves), _topo_ in gc.nas_pontas(y, (torcoes[UM_LADO], no_topo[UM_LADO]), seno, tubo.comprimento, _torcao_sobre_flexao(q)):
+            casos += [(z, t, de_pe, na_frente) for z in _com_corrimao(extremas, eixos, traves) for t, na_frente in ((direto + no_plano, False), (direto + no_plano / filas, True))]
     saida = [(nome, x) for (nome, f), torcao, de_pe, na_frente in casos
              for x in pt.pe_da_central(f, torcao, de_pe, furos, lados, placa.espessura, corte, 1000 * q.tw, *solda, d, grupo.embutimento, grupo.graute, fck, buscar_aco(v["aco"]), na_frente)]
     ate = 1000 * (min(float((np.asarray(x) - s.O) @ s.d) for x in grupo.lugares) - r.meio(s.degraus[0]))
@@ -338,6 +340,11 @@ def _pe(edificio, c, v, r, pecas, tubo, q, portico, torcoes: dict, p: float, fun
     for x in corrimaos:
         saida += [(gc.FORCA, y) for y in do_primeiro(v, r, meia, *da_placa, x.postes[0][1] * (x.postes[0][2] - r.da_placa) + x.peso + meia * v["largura"] / 4)]
     return saida
+
+
+def _torcao_sobre_flexao(q) -> float:
+    """G·J/(E·I) do tubo, dobrado de lado."""
+    return G / E * q.j / q.iy
 
 
 def _com_corrimao(extremas, eixos, traves: float) -> list:
@@ -353,11 +360,10 @@ def _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes: dict, sen
     if viga is None or any(c.criadas.get(k) not in pecas for k in chaves):
         return falta("ligação do topo, que não está no modelo") or []
     pior, extremas = max(t[1] for t in torcoes.values()), portico.no_apoio(tubo.id, True)
-    forcas = [(*x, pior, pior * seno) for x in _extremas(*extremas, eixos, (0.0, 0.0))]
+    forcas = [(*x, pior, pior * seno, None) for x in _extremas(*extremas, eixos, (0.0, 0.0))]
     for x in corrimaos:
-        y, um_lado = x.no_tubo(r), torcoes[UM_LADO]
-        for no_plano, de_pe, traves in gc.nas_pontas(gc.juntas(y.torcao_no_topo, um_lado[1]), gc.juntas(y.torcao_no_pe + y.torcao_no_topo, sum(um_lado)), seno, tubo.comprimento, y.engaste_no_topo):
-            forcas += [(*z, no_plano, de_pe) for z in _com_corrimao(extremas, eixos, y.traves_no_topo + traves)]
+        estados = [topo for _pe_, topo in gc.nas_pontas(x.no_tubo(r), torcoes[UM_LADO], seno, tubo.comprimento, _torcao_sobre_flexao(q))]
+        forcas += [(*z, no_plano, de_pe, estados[0][0]) for no_plano, de_pe, traves in estados for z in _com_corrimao(extremas, eixos, traves)]
     t, saida = v["t_topo"], []
     if viga.aco:
         chapa, grupo, solda, ultimo = pecas[c.criadas["CTE"]], pecas[c.criadas["PTE"]], _solda(edificio, pecas, c.criadas["SCE"]), s.degraus[-1]
@@ -369,15 +375,16 @@ def _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes: dict, sen
         contorno, furo = [(1000 * x, 1000 * z) for x, z in em_pe.contorno], 1000 * float((np.asarray(grupo.lugares[0]) - np.asarray(em_pe.origem)) @ s.d)
         alma, d_viga = 1000 * sv.tw, 1000 * (viga.livre[1] - viga.livre[0])
         da_alma = alma ** 2 * aco_do_perfil(perfil).fy / GAMA_A1 / 1e3                             # kN em cada chapa
-        for nome, (fx, fy, fz), torcao, de_pe in forcas:
+        for nome, (fx, fy, fz), torcao, de_pe, livre in forcas:
             # as faixas da alma da viga atrás das duas chapas se sobrepõem: a força toda, na largura das duas juntas
             saida.append((nome, Conferencia("Flexão da alma da viga do topo", "5.4.2", abs(fx), min(2.0, 1 + 1000 * entre / d_viga) * alma ** 2 * aco_do_perfil(perfil).fy / GAMA_A1 / 1e3, passos=(
                 Passo("tw", alma, "mm"), Passo("entre as chapas", 1000 * entre, "mm"), Passo("altura livre", d_viga, "mm")))))
+            # escoando, a alma da viga não segura mais o giro em torno da vertical: a torção fica no caminho entre a ponta presa e a livre, que tem o caso dela (D-4445)
+            cede = livre is not None and de_pe > (cabe := max(da_alma - abs(fx) / 2, 0.0) * entre)
+            if cede:
+                torcao, de_pe = livre + (torcao - livre) * cabe / de_pe, cabe
             # a torção divide-se em binário entre as duas chapas: soma na mais carregada
             uma = (abs(fx) / 2 + de_pe / entre, abs(fy) / 2, abs(fz) / 2 + torcao / entre)
-            cede = "corrimão" in nome and uma[0] > da_alma   # escoando, a alma da viga não prende mais: vale o extremo livre, que tem o caso dele (D-4445)
-            if cede:
-                uma = (da_alma, *uma[1:])
             saida += [(nome, x) for x in pt.topo_no_aco(uma, [y + ly / 2 for _x, y in furos], ly, lx - do_furo, do_furo, do_furo + 1000 * abs(viga.eixo - viga.alma), chapa.espessura,
                                                         grupo.diametro, *solda, (v["t_suporte"], aco.fu), (1000 * sv.tw, aco_do_perfil(perfil).fy), aco)
                       if not (cede and x.titulo == "Flexão da alma da viga do topo")]
@@ -392,7 +399,7 @@ def _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes: dict, sen
     bloco = (2000 * float(min(viga.topo - centro[2], centro[2] - viga.fundo)), 2000 * pontas, 2000 * (viga.eixo - viga.face))
     entre = (max(y for _x, y in furos) - min(y for _x, y in furos)) / 1000
     corte = (1000 * r.h * r.inclina, 1000 * r.b)
-    for nome, (fx, fy, fz), torcao, de_pe in forcas:
+    for nome, (fx, fy, fz), torcao, de_pe, livre in forcas:
         # em torno da vertical, a torção puxa uma coluna de chumbadores: a mesma tração em todos
         puxa = 2 * de_pe / entre
         saida += [(nome, y) for y in pt.topo_no_concreto((fx - puxa, fy, fz), furos, (ly, lx), chapa.espessura, 1000 * r.b, corte[0], 1000 * (viga.eixo - viga.face), *solda, d,

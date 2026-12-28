@@ -28,6 +28,7 @@ QUINA = 0.5                        # seno do ângulo: acima, o canto é vivo; ab
 FINA = 1.10                      # o contato é a ponta de uma chapa se um lado dele é a espessura dela
 ABERTA = 15.5                    # graus: até 15 (D-3691) a borda no esquadro ainda encosta na mesa inclinada da altura variável (D-3418); o meio grau é do arredondamento
 FRESTA = 1.6                     # mm: a abertura na raiz do filete que passa disto se desconta da perna (AWS D1.1)
+SEM_CANTO = "as duas peças terminam juntas e não sobra canto para o filete"
 FRESTA_MAXIMA = 5.0              # mm: acima, o AWS D1.1 não aceita o filete sem encher a raiz
 
 
@@ -45,6 +46,7 @@ class Regiao:
     faces: tuple                                     # os dois polígonos, no mesmo plano
     na_ponta: tuple[bool, bool]                      # a face é a do corte do perfil ou da chapa?
     abertura: float = 0.0                            # graus entre as duas faces: a borda da chapa na mesa inclinada
+    quina: object = None                             # `ponta_inclinada.Quina`: só uma quina da borda toca a face (D-3928)
 
     @property
     def normal(self) -> np.ndarray:
@@ -66,9 +68,11 @@ class Cordao:
     sobreposta: bool = False
     abertura: float = 0.0                            # graus que o diedro da solda passa de 90, no lado mais aberto
     fresta: float = 0.0                              # mm, na raiz
+    limite: float = 0.0                              # mm: a maior perna que cabe ali; 0: não limita
 
     def garganta(self, perna: float) -> float:
         """mm do filete, da raiz à face dele: perna · cos(ψ/2) no diedro ψ. No lado fechado seria maior, e fica a do aberto."""
+        perna = min(perna, self.limite or perna)
         return (perna - (self.fresta if self.fresta > FRESTA else 0.0)) * math.cos(math.radians((90.0 + self.abertura) / 2))
 
     @property
@@ -111,7 +115,8 @@ class Grupo:
         solto = M @ v[:, ~firme]                     # em volta de um cordão só, quem resiste é a seção da garganta: W = L·a²/6
         extra = 6 * np.linalg.norm(solto, axis=1) / (self.comprimento * garganta)
         modulo = np.linalg.norm(f, axis=2, keepdims=True)
-        return f * (1 + np.where(modulo > 1e-9, extra[:, None, None] / np.maximum(modulo, 1e-9), 0.0))
+        normais = np.repeat([c.normal for c in self.cordoes], 2, axis=0)            # sem força nenhuma, a flexão da garganta puxa pela normal
+        return np.where(modulo > 1e-9, f * (1 + extra[:, None, None] / np.maximum(modulo, 1e-9)), extra[:, None, None] * normais[None])
 
 
 # --- o contato ----------------------------------------------------------------------------------------------------------
@@ -148,7 +153,7 @@ def _na_mesa_inclinada(a, b) -> list[Regiao]:
     from shapely.ops import unary_union
     saida = []
     for chapa, perfil, vira in ((a, b, False), (b, a, True)):
-        if chapa.nome or not perfil.secao1:
+        if chapa.nome or not perfil.nome or not perfil.secao1:
             continue
         for j, f in enumerate(chapa.faces):
             n, meio, juntas = _normal(f), f.mean(0), {}
@@ -376,7 +381,7 @@ def grupos(a, b, lados: str) -> list[Grupo]:
                 op += novo
     saida = [Grupo(cs, da_chapa) for op in opcoes if (cs := [c for c in op if c.comprimento > MENOR])]
     if not saida:
-        raise SemConta("as duas peças terminam juntas e não sobra canto para o filete")
+        raise SemConta(SEM_CANTO)
     for g in saida:
         g.aviso = "trechos sem canto para o filete, fora da conta" if sem_canto and lados == ps.CONTORNO else ""
     return saida
@@ -390,6 +395,12 @@ def fator_do_comprido(comprimento: float, perna: float) -> float:
 
 def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco, Aco], F: np.ndarray, M: np.ndarray) -> tuple[list[lig.Conferencia], int]:
     """As conferências de todas as combinações, da pior para a melhor, e o índice da combinação da pior. `F` e `M` (n × 3) no centro do grupo."""
+    feitas = com_as_combinacoes(g, tipo, perna, eletrodo, acos, F, M)
+    return [c for c, _i in feitas], feitas[0][1] if feitas else 0
+
+
+def com_as_combinacoes(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco, Aco], F: np.ndarray, M: np.ndarray) -> list[tuple[lig.Conferencia, int]]:
+    """As de `verificar`, cada uma com o índice da combinação que a governa."""
     filete = tipo == ps.FILETE
     if tipo == ps.PARCIAL:
         raise SemConta("penetração parcial sem a garganta efetiva")
@@ -428,7 +439,7 @@ def verificar(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: tuple[Aco,
             pior(modulo, rd, "Peça atrás da solda, ao corte", "6.5.5", lambda j, lado=lado, a=a: (
                 Passo("t", g.cordoes[j].fundos[lado], "mm"), Passo("fy", a.fy, "MPa"), Passo("fu", a.fu, "MPa")))
     achadas.sort(key=lambda x: -x[0])
-    return [c for _u, _i, c in achadas], achadas[0][1] if achadas else 0
+    return [(c, i) for _u, i, c in achadas]
 
 
 def resistencia_do_metal_da_solda(g: Grupo, perna: float, eletrodo: str) -> float:

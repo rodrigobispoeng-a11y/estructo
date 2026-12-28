@@ -48,7 +48,8 @@ def _por(e, tipo, pontos=(), base=(), u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0),
 
 
 def _tesoura(e, **valores):
-    return _por(e, cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], **{"quantidade": 4, **valores})
+    """Com a alma dos banzos de pé, a dos oráculos destes testes; a deitada, com as cantoneiras em U, está em test_tesoura_em_u_met37."""
+    return _por(e, cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], **{"quantidade": 4, "alma": "De pé", **valores})
 
 
 def _das(e, conjunto) -> dict:
@@ -60,9 +61,9 @@ def _superiores(conjunto, repeticao: int = 1) -> list[str]:
     return [i for k, i in conjunto.barras.items() if k.startswith(f"{repeticao}|BS")]
 
 
-def _completo():
+def _completo(**valores):
     p, e = _galpao()
-    t = _tesoura(e)
+    t = _tesoura(e, **valores)
     tercas = _por(e, cj.TERCAS, base=_superiores(t))
     cobertura = _por(e, cj.COBERTURA, base=_superiores(t))
     vertical = _por(e, cj.VERTICAL, [(0.0, 0.0, 0.0), (0.0, PASSO, 0.0), (0.0, PASSO, H), (0.0, 0.0, H)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0),
@@ -337,3 +338,14 @@ def test_macro_pela_vista_de_trabalho(qtbot):
     assert w.painel.valores()["trelicado"] == "Pratt"
     w.painel.botao_soltar.click()
     assert [c.nome for c in e.conjuntos_metalicos] == ["TR1"] and len(e.barras_metalicas) == 107 and not w.painel.isVisible()
+
+
+def test_tercas_continuas_sobre_tesouras_nao_soltam_o_portico():
+    """As pontas da linha são presas só pela alma, como nos outros apoios; engastadas no banzo articulado, a terça girava solta e o pórtico não resolvia."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _galpao()
+    tercas = _das(e, _por(e, cj.TERCAS, base=_superiores(_tesoura(e)), apoio=cj.CONTINUAS))
+    assert all(b.articulada_inicio and b.articulada_fim for b in tercas.values())
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    assert len([q for q in r.perfis if q.tipo == "Terça"]) >= len(tercas) and any(q.verificado for q in r.perfis)

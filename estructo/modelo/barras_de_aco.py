@@ -5,18 +5,26 @@ propriedades, de `estructo.aco.secoes`.
 """
 from __future__ import annotations
 
+import math
+
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import sincronizar_perfil
 
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
-SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U, pf.VARIAVEL, pf.REDONDA)    # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
 COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
+PADRAO_DO_TIRANTE = 'Ø 3/4"'
 VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
 LISTA_MAXIMA = 12                      # nomes por aviso
+
+
+def familias(*atuais: str, de_barra: bool = False) -> tuple[str, ...]:
+    """As séries que as listas mostram: as de viga e pilar ou, `de_barra`, todas. `atuais`: as das peças."""
+    return pf.com_perfis(FAMILIAS if de_barra else DE_VIGA_E_PILAR, *atuais)
 
 
 def da_familia(familia: str, *atuais: str) -> tuple[str, ...]:
@@ -37,11 +45,11 @@ def parecido(nome: str, familia: str) -> str:
     if familia == pf.VARIAVEL:
         return nome if atual is not None and atual.alturas else VARIAVEL_PADRAO
     if atual is None:
-        return PADRAO["modelagem.viga"] if familia == pf.W_HP else da_familia(familia)[0]
+        return PADRAO["modelagem.viga"] if familia == pf.W_HP else next(iter(da_familia(familia)), "")
     if atual.familia == familia:
         return nome
-    return min(pf.oferecidos((familia,)),
-               key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa))).nome
+    perto = min(pf.oferecidos((familia,)), key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa)), default=None)
+    return perto.nome if perto is not None else ""
 
 
 def opcoes_da_familia(familia: str, perfil: str) -> list[str]:
@@ -72,12 +80,47 @@ def barras_do_edificio(edificio) -> list:
     return [x for x in (*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas) if de_aco(x)]
 
 
+def pares_e_banzos(edificio) -> list[tuple[object, list]]:
+    """MET.37: [(barra em duas cantoneiras em U, os banzos em U em que as pontas dela chegam)]."""
+    def longe(q, b) -> float:
+        """m, do ponto à barra."""
+        d, v = [z - a for a, z in zip(b.inicio, b.fim)], [c - a for a, c in zip(b.inicio, q)]
+        t = min(1.0, max(0.0, sum(x * y for x, y in zip(d, v)) / (sum(x * x for x in d) or 1.0)))
+        return math.dist(v, [t * x for x in d])
+    pares = [b for b in edificio.barras_metalicas if familia_de(b.perfil) == pf.PAR_EM_U]
+    banzos = [b for b in edificio.barras_metalicas if b.funcao.startswith("Banzo") and not b.flecha and b.perfil in pf.catalogo() and pf.perfil(b.perfil).forma == "U"] if pares else []
+    return [(p, [b for b in banzos if any(longe(q, b) < 0.005 for q in (p.inicio, p.fim))]) for p in pares]
+
+
+def _levar_os_pares(edificio, novos: dict[str, dict]) -> None:
+    """As duas cantoneiras em U vão com a largura de dentro do banzo que se troca; recusa a troca em que elas deixam de encostar nas mesas."""
+    from estructo.modelo import comandos as cm
+
+    def largura(b, depois: bool) -> float:
+        return pf.largura_interna(pf.perfil(novos[b.id]["perfil"] if depois and b.id in novos else b.perfil))
+    for par, banzos in pares_e_banzos(edificio) if any(set(c) == {"perfil"} for c in novos.values()) else ():
+        if not any(abs(largura(b, True) - largura(b, False)) > 0.1 for b in banzos if b.id in novos):
+            continue
+        atual = pf.perfil(novos.get(par.id, {}).get("perfil") or par.perfil)
+        if atual.forma != "2LU":                                 # a mesma troca já tira o par
+            continue
+        medidas = [largura(b, True) for b in banzos]
+        if min(medidas) <= 0.0 or max(medidas) - min(medidas) > 0.5:
+            raise cm.ComandoRecusado(f"{par.nome} são duas cantoneiras em U, por dentro das mesas dos banzos: troque os dois banzos juntos, por perfis U com a mesma altura "
+                                     "entre as mesas")
+        nome = pf.em_u(pf.componente(atual).nome, medidas[0])
+        if not nome:
+            raise cm.ComandoRecusado(f"{par.nome}: as duas cantoneiras em U não cabem entre as mesas do banzo novo")
+        novos[par.id] = {"perfil": nome}
+
+
 def trocar_perfis(edificio, trocas):
     """MET.21b: a diferença que troca o perfil de várias peças de uma vez (um Ctrl+Z). `trocas`: {"id", "perfil", "pavimentos"}; os
     pavimentos são os dos lances do pilar que mudam (sem eles, todos os de aço)."""
     import copy
 
     from estructo.modelo import comandos as cm
+    from estructo.modelo.barras_metalicas import do_tirante
     novos: dict[str, dict] = {}
     for t in trocas:
         perfil = t["perfil"]
@@ -89,13 +132,14 @@ def trocar_perfis(edificio, trocas):
         if tipo != "BarraMetalica" and familia_de(perfil) in SO_DE_BARRA:
             raise cm.ComandoRecusado(f"{obj.nome}: {so_de_barra(perfil)}")
         if tipo != "Pilar":
-            novos[obj.id] = {"perfil": perfil}
+            novos[obj.id] = {"perfil": perfil, **(do_tirante(perfil) if tipo == "BarraMetalica" else {})}
             continue
         lances = novos.setdefault(obj.id, {"lances": copy.deepcopy(obj.lances)})["lances"]
         for lance in lances:
             if lance.perfil and (not t.get("pavimentos") or lance.pavimento_id in t["pavimentos"]):
                 lance.perfil = perfil
                 sincronizar_perfil(lance)
+    _levar_os_pares(edificio, novos)
     difs = [d for i, campos in novos.items() if not (d := cm.alterar(edificio, i, **campos)).sem_mudanca]
     if not difs:
         raise cm.ComandoRecusado("nada muda: as peças já têm esses perfis")

@@ -18,6 +18,7 @@ from estructo.aco.materiais import GAMA_A1, GAMA_A2
 
 GAMA_C = 1.4
 FORCA_NULA = 0.01                                           # kN
+ALEM_DA_PLACA = 500.0                                        # mm: no desenho, a fundação grande aparece até aqui
 MU = 0.45                                                   # placa sobre a argamassa, 6.7.2.2
 A36 = ClasseParafuso("ASTM A36", 250, 400, 50.8)
 ATRITO, ARRUELAS, CHAVE = "atrito", "arruelas", "chave"
@@ -90,6 +91,25 @@ class Chave:
     fy: float
 
 
+@dataclass(frozen=True)
+class AoLado:
+    """Outra placa de base no mesmo concreto: os cantos da placa e os chumbadores dela, em mm do centro desta placa (D-3554)."""
+    nome: str
+    placa: np.ndarray
+    chumbadores: np.ndarray
+
+    def divisa(self, lx: float, ly: float) -> tuple[np.ndarray, float]:
+        """(direção até a vizinha, distância do centro ao plano do meio entre as duas placas): cada base fica com o concreto do seu lado."""
+        from shapely.geometry import MultiPoint, box
+        from shapely.ops import nearest_points
+        a, b = (np.array(q.coords[0]) for q in nearest_points(box(-lx / 2, -ly / 2, lx / 2, ly / 2), MultiPoint(self.placa).convex_hull))
+        d = float(np.linalg.norm(b - a))
+        if d < 1e-6:
+            return np.zeros(2), 0.0
+        n = (b - a) / d
+        return n, float((a + b) / 2 @ n)
+
+
 @dataclass
 class Base:
     """A placa `placa` (no plano z, com a face de baixo em z = 0) sobre o bloco de concreto."""
@@ -97,7 +117,7 @@ class Base:
     lx: float                                               # placa, na direção da alma (x) e das mesas (y)
     ly: float
     t: float
-    bx: float                                               # bloco, com a placa no centro
+    bx: float                                               # bloco
     by: float
     altura: float
     fck: float
@@ -108,11 +128,44 @@ class Base:
     pilar: float = 0.0                                      # mm, altura do perfil, para a distância à mesa
     ancoragem: anc.Ancoragem | None = None                  # a de todos os chumbadores
     mesa: tuple[float, float] | None = None                 # mm, largura e espessura da mesa do pilar
+    dx: float = 0.0                                         # mm, do centro da placa ao do bloco
+    dy: float = 0.0
+    vizinhas: tuple[tuple[AoLado, ...], ...] = ()           # as bases ao lado, em cada nó que usa este detalhe
 
     @property
     def razao_areas(self) -> float:
         """A2/A1 da Figura 20: contorno homotético à placa que cabe no bloco, com a inclinação de 2 para 1."""
-        return max(1.0, min(self.bx / self.lx, self.by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly))) ** 2
+        bx, by = self.bx - 2 * abs(self.dx), self.by - 2 * abs(self.dy)                    # o contorno tem o mesmo centro da placa
+        ate = [bx / self.lx, by / self.ly, 1 + 4 * self.altura / max(self.lx, self.ly)]
+        for q in (q for no in self.vizinhas for q in no):                                 # os contornos de duas placas não se sobrepõem (EN 1992-1-1, 6.7)
+            n, meio = q.divisa(self.lx, self.ly)
+            ate.append(meio / float(abs(n) @ (self.lx / 2, self.ly / 2)) if n.any() else 1.0)
+        return max(1.0, min(ate)) ** 2
+
+    def ao_lado(self) -> list[tuple[np.ndarray, ...]]:
+        """Os chumbadores de cada base vizinha, em cada nó, do centro do bloco; um nó sem vizinha quando não há nenhuma."""
+        return [tuple(self.do_bloco(q.chumbadores) for q in no) for no in self.vizinhas if no] or [()]
+
+    def faces(self, alem: float | None = None) -> tuple[float, float, float, float]:
+        """mm, as faces do bloco (x0, x1, y0, y1) a partir do centro da placa; com `alem`, só até essa distância da borda dela, para desenhar."""
+        r = [c + s * m / 2 for c, m in ((self.dx, self.bx), (self.dy, self.by)) for s in (-1, 1)]
+        if alem is not None:
+            r = [s * min(s * v, m / 2 + alem) for v, m, s in zip(r, (self.lx, self.lx, self.ly, self.ly), (-1, 1, -1, 1))]
+        return tuple(r)
+
+    def a_vista(self) -> tuple[tuple[float, float, float, float], list[AoLado]]:
+        """Para desenhar: as faces até onde se vê o bloco, como em `faces`, e as bases ao lado que aparecem, do primeiro nó que tem vizinha."""
+        x0, x1, y0, y1 = self.faces(ALEM_DA_PLACA)
+        perto = [q for q in next((no for no in self.vizinhas if no), ()) if math.dist(q.placa.mean(axis=0), (0.0, 0.0)) < 3 * ALEM_DA_PLACA]
+        if perto:
+            (a, c), (b, d) = (f(np.concatenate([q.placa for q in perto]), axis=0) for f in (np.min, np.max))
+            f0, f1, f2, f3 = self.faces()
+            x0, x1, y0, y1 = max(f0, min(x0, a - 100)), min(f1, max(x1, b + 100)), max(f2, min(y0, c - 100)), min(f3, max(y1, d + 100))
+        return (x0, x1, y0, y1), perto
+
+    def do_bloco(self, pos: np.ndarray) -> np.ndarray:
+        """mm, do centro do bloco, de posições a partir do centro da placa."""
+        return pos - np.array([self.dx, self.dy])
 
     def rigidez_do_concreto(self, fy: float) -> float:
         """kN/m³: k13 da EN 1993-1-8 (Tabela 6.11), Ecm·√A/1,275, por unidade de área. A é a área efetiva do T de uma mesa comprimida (6.2.5),
@@ -200,7 +253,7 @@ def conferir_chave(b: Base, v: float) -> list[Conferencia]:
     """6.7.2.4: concreto na frente da placa de cisalhamento, e a espessura dela; σc,Rd com A2/A1 = 4. A solda de penetração total
     dispensa a conferência do cordão."""
     k, en, s = b.chave, b.argamassa, pressao_resistente(b.fck, 4.0)
-    rd = s * (k.altura - en) * k.largura / 1000
+    rd = s * max(k.altura - en, 0.0) * k.largura / 1000              # a chave toda na argamassa não acha concreto
     tmin = math.sqrt(2000 * v * (k.altura + en) / (k.largura * k.fy / GAMA_A1))
     return [Conferencia("Cortante no concreto", "6.7.2.4", v, rd, passos=(Passo("σc,Rd", s, "MPa"), Passo("bv", k.altura, "mm"), Passo("en", en, "mm"),
                                                                           Passo("bh", k.largura, "mm"))),
@@ -214,17 +267,20 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
         return anc.disposicoes(b)
     r = []
     pos = np.array([1000 * np.asarray(c.centro, float)[:2] for c in b.chumbadores])
+    no_bloco = np.abs(b.do_bloco(pos))
     minimo = lambda t, v, lim: Conferencia(t, "Tabela 18", v, lim, "mm", False)  # noqa: E731
     for i, c in enumerate(b.chumbadores):
         q, (x, y) = TABELA_18[c.d], np.abs(pos[i])
         borda = min(b.lx / 2 - x, b.ly / 2 - y)
         dist = [float(np.linalg.norm(pos[i] - pos[j])) for j in range(len(pos)) if j != i]
-        r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - x, b.by / 2 - y), q.a3)),
+        r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - no_bloco[i][0], b.by / 2 - no_bloco[i][1]), q.a3)),
               (c.nome, minimo("Embutimento no concreto", c.embutimento, q.h1))]
         if x > b.pilar / 2 > 0:                              # chumbador externo, base tipo 1 da Figura 21
             r.append((c.nome, minimo("Distância à mesa do pilar", x - b.pilar / 2, q.a1)))
         if dist:
             r.append((c.nome, minimo("Distância entre chumbadores", min(dist), q.a2)))
+        if (d := anc.ate_a_vizinha(b, pos[i])) is not None:  # o plano do meio vale como a face do bloco de cada uma
+            r.append((c.nome, minimo("Distância ao chumbador da base vizinha", d, 2 * q.a3)))
     if b.chumbadores:
         q = max((TABELA_18[c.d] for c in b.chumbadores), key=lambda x: x.h1)
         nb = max(q.nb, max(b.lx, b.ly) + 2 * (q.a3 - q.a1))

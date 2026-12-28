@@ -15,7 +15,7 @@ from dataclasses import replace
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import ligacoes_verificadas as lv
-from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, ITEM, QUADRO, TIPO
+from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, GABARITO, ITEM, QUADRO, TIPO
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
@@ -56,10 +56,21 @@ def escolhidas(edificio, ligacoes, bases, fixos: bool = False) -> dict[str, int]
     return saida
 
 
+def sem_a_escala(texto: str) -> str:
+    return _DA_FOLHA.sub(r"\1", texto or "")
+
+
+def interrupcoes(documentos) -> dict[str, tuple[float, float]]:
+    """{nome do desenho da peça: a interrupção escolhida} (MET.30e)."""
+    return {d.nome: tuple(x) for d in documentos if d.tipo == TIPO and (x := (d.aplicacao or {}).get("interrupcao"))}
+
+
 def escolher(o, doc, nome: str) -> None:
     """A escala escolhida de `doc`, para o desenho que sai agora com o nome `nome` (a marca pode ter mudado)."""
     n = (doc.aplicacao or {}).get(ESCOLHIDA)
     o.escalas = {nome: int(n)} if n else {}
+    x = (doc.aplicacao or {}).get("interrupcao")
+    o.interrupcoes = {nome: tuple(x)} if x else {}
 
 
 def marcar(docs, o, ligacoes, bases) -> None:
@@ -81,7 +92,7 @@ def tem_escala(doc) -> bool:
     """O desenho da estrutura metálica que é refeito na escala pedida; o quadro de nós, as listas e a simbologia não têm escala."""
     from estructo.aplicacoes import trelicada_desenho as td
     dados = doc.aplicacao or {}
-    if doc.tipo != TIPO or dados.get("tipo") != APLICACAO:
+    if doc.tipo != TIPO or dados.get("tipo") != APLICACAO or dados.get(GABARITO):         # o gabarito é em tamanho real
         return False
     if dados.get(td.FOLHA_LAJES) == CHAPAS:                    # nela também vão as listas e a simbologia
         return "marca" in dados

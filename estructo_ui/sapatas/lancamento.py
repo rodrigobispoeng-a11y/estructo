@@ -7,12 +7,13 @@ pela mesma `contorno_local`) e entra no modelo pelo comando `criar`, com desfaze
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QLocale, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout,
     QWidget)
 
+from estructo import unidades as un
 from estructo.modelo import sapatas as sp
 from estructo.modelo.elementos import TIPOS_SAPATA
 from estructo_ui.tema import CORES
@@ -26,14 +27,47 @@ def _m(valor: float) -> str:
     return f"{valor:.2f}".replace(".", ",")
 
 
-def _campo(minimo: float, maximo: float, valor: float, sufixo: str = " m", passo: float = 0.05) -> QDoubleSpinBox:
-    campo = QDoubleSpinBox()
-    campo.setRange(minimo, maximo)
-    campo.setDecimals(2)
-    campo.setSingleStep(passo)
-    campo.setValue(valor)
-    campo.setSuffix(sufixo)
-    return campo
+class CampoMedida(QDoubleSpinBox):
+    """Campo de duas casas que devolve o valor inteiro com que abriu enquanto ninguém o muda: «Aplicar» sem mexer na
+    janela não arredonda o elemento lançado (altura de 62,5 cm, base centrada na resultante, espaçamento lido do TQS)."""
+
+    def __init__(self, minimo: float, maximo: float, valor: float, sufixo: str, passo: float) -> None:
+        super().__init__()
+        self.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))       # vírgula decimal
+        self.setDecimals(2)
+        self.setRange(min(minimo, valor), max(maximo, valor))
+        self.setSingleStep(passo)
+        self.setValue(valor)
+        self.setSuffix(sufixo)
+        self._inicial = (super().value(), float(valor))
+
+    def value(self) -> float:
+        mostrado = super().value()
+        return self._inicial[1] if mostrado == self._inicial[0] else mostrado
+
+
+def _campo(minimo: float, maximo: float, valor: float, sufixo: str = " m", passo: float = 0.05) -> CampoMedida:
+    return CampoMedida(minimo, maximo, valor, sufixo, passo)
+
+
+class CampoGrandeza(CampoMedida):
+    """Força, pressão ou carga linear na unidade da tela (a do projeto aberto). Limites e valor de abertura chegam e
+    `interna()` sai na unidade interna (kN, kPa, kN/m); como em `CampoMedida`, o valor que ninguém muda volta inteiro."""
+
+    def __init__(self, grandeza: str, minimo: float, maximo: float, valor: float, passo: float) -> None:
+        self.grandeza, self.unidade = grandeza, un.unidade_de_apresentacao(grandeza)
+        super().__init__(*(un.de_interna(v, grandeza, self.unidade) for v in (minimo, maximo, valor)),
+                         f" {self.unidade}", passo)
+        self._abertura = float(valor)
+
+    def interna(self) -> float:
+        valor = self.value()
+        if valor == self._inicial[1]:
+            return self._abertura
+        return un.para_interna(valor, self.grandeza, self.unidade)
+
+    def definir_interna(self, valor: float) -> None:
+        self.setValue(un.de_interna(valor, self.grandeza, self.unidade))
 
 
 class PreviaSapata(QWidget):
@@ -113,10 +147,11 @@ class DialogoSapata(QDialog):
     """Medidas da sapata. `pilares`: [(nome, seção local)] já escolhidos (Associar pilares), ou vazio (a planta pede os
     pilares depois); `tipo_fixo`: "Associada" no Associar pilares; `anteriores`: os `valores()` do último lançamento.
     P.6i3b: `editar` (nome da sapata) abre a janela para alterar a sapata lançada, preenchida com
-    `modelo.sapatas.parametros_da_sapata`."""
+    `modelo.sapatas.parametros_da_sapata`. MET.20s: `metalico` (há pilar metálico) mostra o afastamento da divisa;
+    `da_placa(lado)` é o afastamento que a placa de base do pilar pede."""
 
     def __init__(self, anteriores: dict | None = None, parent: QWidget | None = None, pilares=(),
-                 tipo_fixo: str = "", editar: str = "") -> None:
+                 tipo_fixo: str = "", editar: str = "", metalico: bool = False, da_placa=None) -> None:
         super().__init__(parent)
         v = dict(anteriores or {})
         self.setWindowTitle(f"Sapata {editar}" if editar else "Sapata")
@@ -148,6 +183,16 @@ class DialogoSapata(QDialog):
         self.na_divisa.setToolTip("Associada de divisa: a face da sapata fica na face do pilar do lado da divisa. "
                                   "Depois de calcular, «Centrar a base na resultante» acerta o comprimento para a "
                                   "pressão no solo ficar uniforme")
+        self.metalico, self.da_placa = metalico, da_placa or (lambda _lado: sp.AFASTAMENTO_SEM_PLACA)
+        pedido = v.get("afastamento")
+        self.pela_placa = QCheckBox("Afastar o que a placa de base pede")
+        self.pela_placa.setChecked(pedido is None)
+        self.pela_placa.setToolTip("Só sob pilar metálico: a divisa fica 5 cm além da placa de base lançada (de 5 em 5 cm); "
+                                   "sem placa lançada, a 20 cm da face do pilar")
+        self.afastamento = _campo(0.0, 5.0, sp.AFASTAMENTO_SEM_PLACA if pedido is None else pedido)
+        self.afastamento.setDecimals(3)                    # o comando aceita milímetros; editar não pode mover a divisa
+        self.afastamento.setValue(sp.AFASTAMENTO_SEM_PLACA if pedido is None else pedido)
+        self.afastamento.setToolTip("Da face do pilar metálico à divisa. Sob pilar de concreto a sapata fica na face dele")
         self.modo = QComboBox()
         for chave, nome in MODOS:
             self.modo.addItem(nome, chave)
@@ -167,6 +212,8 @@ class DialogoSapata(QDialog):
         form.addRow("Tipo", self.tipo)
         form.addRow("", self.na_divisa)
         form.addRow("Lado da divisa", self.lado)
+        form.addRow("", self.pela_placa)
+        form.addRow("Afastamento", self.afastamento)
         form.addRow("Base", self.modo)
         form.addRow("Aba", self.aba)
         form.addRow("B (x)", self.b)
@@ -194,6 +241,8 @@ class DialogoSapata(QDialog):
         self.botoes.rejected.connect(self.reject)
         col.addWidget(self.botoes)
         self.na_divisa.toggled.connect(self._atualizar)
+        self.pela_placa.toggled.connect(self._atualizar)
+        self.afastamento.valueChanged.connect(self._atualizar)
         for sinal in (self.tipo.currentIndexChanged, self.lado.currentIndexChanged, self.modo.currentIndexChanged,
                       self.aba.valueChanged, self.b.valueChanged, self.l.valueChanged, self.h1.valueChanged,
                       self.h0.valueChanged, self.folga.valueChanged):
@@ -207,11 +256,20 @@ class DialogoSapata(QDialog):
         self.na_divisa.setVisible(associada)
         for campo, ativo in ((self.lado, divisa), (self.aba, por_aba), (self.b, not por_aba), (self.l, not por_aba)):
             campo.setEnabled(ativo)
+        afasta = self.metalico and self.tipo.currentData() == "Divisa"          # MET.20s
+        self._form.setRowVisible(self.pela_placa, afasta)
+        self._form.setRowVisible(self.afastamento, afasta)
+        self.afastamento.setEnabled(not self.pela_placa.isChecked())
+        if afasta and self.pela_placa.isChecked():
+            self.afastamento.blockSignals(True)
+            self.afastamento.setValue(self.da_placa(self.lado.currentData()))
+            self.afastamento.blockSignals(False)
         v = self.valores()
         motivo = ""
         try:
             contorno = sp.contorno_local(v["tipo"], self.secoes, v["aba"] if por_aba else None,
-                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"], divisa)
+                                         None if por_aba else (v["b"], v["l"]), v["lado_divisa"], divisa,
+                                         self.afastamento.value() if afasta else 0.0)
         except ValueError as erro:
             contorno, motivo = [], str(erro)
         if not motivo and v["altura_borda"] > v["altura"]:
@@ -221,7 +279,10 @@ class DialogoSapata(QDialog):
 
     def valores(self) -> dict:
         """As escolhas da janela (serializáveis), guardadas para o próximo lançamento."""
-        return {"tipo": self.tipo.currentData(), "modo": self.modo.currentData(), "aba": self.aba.value(),
+        # None: o domínio decide (o que a placa pede, sob pilar metálico; zero no resto)
+        dado = self.metalico and self.tipo.currentData() == "Divisa" and not self.pela_placa.isChecked()
+        afastamento = self.afastamento.value() if dado else None
+        return {"tipo": self.tipo.currentData(), "afastamento": afastamento, "modo": self.modo.currentData(), "aba": self.aba.value(),
                 "b": self.b.value(), "l": self.l.value(), "lado_divisa": self.lado.currentData(),
                 "divisa": self.tipo.currentData() == "Associada" and self.na_divisa.isChecked(),
                 "altura": self.h1.value(), "altura_borda": self.h0.value(), "folga": self.folga.value()}
@@ -244,7 +305,8 @@ def montar_sapata(valores: dict, edificio, pavimento_id: str, ids_pilares, nome:
                                  lado_divisa=valores.get("lado_divisa", "Esquerda"), altura=valores["altura"],
                                  altura_borda=valores["altura_borda"], nome=nome,
                                  com_divisa=True if (tipo or valores["tipo"]) == "Divisa" else
-                                 (tipo or valores["tipo"]) == "Associada" and bool(valores.get("divisa", False)))
+                                 (tipo or valores["tipo"]) == "Associada" and bool(valores.get("divisa", False)),
+                                 afastamento=valores.get("afastamento"))
     sapata.folga = float(valores.get("folga", sapata.folga))                  # P.6i3b (D-277)
     return sapata
 
@@ -273,10 +335,11 @@ class DialogoCorrida(QDialog):
         self.das_paredes.setChecked(bool(v.get("das_paredes", True)))
         self.das_paredes.setToolTip("A carga linear sai das paredes lançadas nas lajes da planta de cima, sobre o eixo "
                                     "da corrida (Eng. Rodrigo, 27/11/2026); desmarcada, vale a carga informada")
-        self.q = _campo(1.0, 2000.0, v.get("carga_linear", 100.0), " kN/m", 5.0)
+        self.q = CampoGrandeza("forca_por_comprimento", 1.0, 2000.0,
+                               v.get("carga_linear", 10 * un.KN_POR_TF), 0.5)
         self.q.setToolTip("Carga característica da parede no topo da sapata, por metro (a parede não é barra do "
                           "pórtico na fundação)")
-        self.sigma = _campo(10.0, 5000.0, v.get("tensao_admissivel", 200.0), " kPa", 10.0)
+        self.sigma = CampoGrandeza("pressao", 10.0, 5000.0, v.get("tensao_admissivel", 20 * un.KN_POR_TF), 1.0)
         self.df = _campo(0.20, 10.0, v.get("profundidade", 1.00))
         self.df.setToolTip("Do terreno ao fundo da sapata (reaterro sobre as abas, NBR 6122:2022)")
         self.h = _campo(0.20, 2.0, v.get("altura", 0.40))
@@ -347,8 +410,8 @@ class DialogoCorrida(QDialog):
 
     def valores(self) -> dict:
         return {"sob": self.sob.currentData(), "das_paredes": self.das_paredes.isChecked(),
-                "largura_parede": self.bw.value(), "carga_linear": self.q.value(),
-                "tensao_admissivel": self.sigma.value(), "profundidade": self.df.value(), "altura": self.h.value(),
+                "largura_parede": self.bw.value(), "carga_linear": self.q.interna(),
+                "tensao_admissivel": self.sigma.interna(), "profundidade": self.df.value(), "altura": self.h.value(),
                 "largura_calculada": self.calcular_b.isChecked(), "largura": self.b.value()}
 
 

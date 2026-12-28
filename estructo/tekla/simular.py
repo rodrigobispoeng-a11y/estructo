@@ -7,9 +7,10 @@ from __future__ import annotations
 import math
 import re
 
+from estructo.tekla.curvas import PONTO_DE_ARCO
 from estructo.tekla.marca import _normal
 
-CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "D": "RU", "PL": "B", "": "B"}
+CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "T": "T", "D": "RU", "PL": "B", "": "B"}
 
 
 TIPOS_DE_SOLDA = {"Filete": "WELD_TYPE_FILLET", "Penetração total": "WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT",
@@ -20,9 +21,13 @@ def _secao(perfil):
     prefixo = re.match(r"[A-Z]*", perfil).group(0)
     n = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", perfil)]
     codigo = CODIGO[prefixo]
-    h, b = {"HI": lambda: (n[0], n[3]), "CC": lambda: (n[0], n[3]), "PD": lambda: (n[0], n[0]), "D": lambda: (n[0], n[0])}.get(
+    h, b = {"HI": lambda: (n[0], max(n[3::2])), "T": lambda: (n[0], n[3]), "CC": lambda: (n[0], n[3]), "PD": lambda: (n[0], n[0]), "D": lambda: (n[0], n[0])}.get(
         prefixo, lambda: (n[0], n[1] if len(n) > 1 else 0.0))()
     return codigo, h, b
+
+
+def _canto(raio: float) -> dict:
+    return {"chanfro": "CHAMFER_ROUNDING", "x": raio, "y": 0.0} if raio else {"chanfro": "CHAMFER_NONE"}
 
 
 def _peca(d):
@@ -38,8 +43,12 @@ def _peca(d):
         if codigo == "B" and s["tipo_material"] == "STEEL":              # na chapa de aço, a altura é o menor lado e a largura, a espessura
             lados = [math.dist(q, r) for q, r in zip(c, (*c[1:], c[0]))]
             s.update(height=min(lados), width=h)
-        s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], "chanfro": "CHAMFER_NONE"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],
-                 minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
+        s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], **_canto(r)} for q, r in zip(c, d.get("raios") or [0.0] * len(c))],
+                 linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0], minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
+    elif d.get("arco"):                                                    # AS.4m
+        c = d["contorno"]
+        s.update(contorno=[{"p": q, "chanfro": PONTO_DE_ARCO if k == 1 else "CHAMFER_NONE"} for k, q in enumerate(c)], linha=c, arco=c, quarto=d["quarto"],
+                 minimo=d["caixa"][0], maximo=d["caixa"][1], bruto=d["caixa"], centro=d["centro"], eixo_x=[1, 0, 0], eixo_y=[0, 1, 0])
     elif d["classe"] == "PolyBeam":                                        # o chumbador com gancho
         c = d["contorno"]
         s.update(contorno=[{"p": q, "chanfro": "CHAMFER_ROUNDING"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],

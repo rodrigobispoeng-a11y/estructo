@@ -79,7 +79,7 @@ def test_travada_nao_esconde_forca_lateral():
         lt.montar(replace(p, travada=False, casos={"A": v}))
 
 
-@pytest.mark.parametrize("tipo", (lt.TOPO, lt.SOLDADA, lt.CANTONEIRAS, lt.EMENDA_TALAS))
+@pytest.mark.parametrize("tipo", (lt.CANTONEIRAS, lt.EMENDA_TOPO, lt.EMENDA_TALAS))
 def test_os_outros_tipos_recusam_a_viga_u(tipo):
     with pytest.raises(lm.LigacaoInvalida, match="perfil U"):
         lt.montar(replace(_p(lt.MESA), tipo=tipo))
@@ -196,7 +196,7 @@ def test_com_viga_do_outro_lado_cada_uma_fica_na_sua_com_o_aviso():
 def test_o_ue_continua_fora_com_o_motivo():
     from estructo.modelo import perfis_metalicos as pf
     ue = next(n for n, p in pf.catalogo().items() if p.forma == "Ue" and p.h >= 150)
-    assert all("I, H ou U" in x.motivo for x in _da_u(com_u(ue)))
+    assert all("I, H, U, T ou tubo" in x.motivo for x in _da_u(com_u(ue)))
 
 
 def test_trocar_o_perfil_desatualiza():
@@ -215,8 +215,9 @@ def calc(qtbot):
     return c
 
 
-def test_o_u_so_aparece_na_chapa_simples(calc):
+def test_o_travamento_e_so_da_chapa_simples_e_a_cantoneira_nao_tem_u(calc):
     tipo = lambda t: calc.tipo.setCurrentIndex(calc.tipo.findData(t))  # noqa: E731
+    tipo(lt.CANTONEIRAS)
     assert calc.viga.findText(U8) < 0
     tipo(lt.CHAPA_SIMPLES)
     antes = calc.viga.currentText()
@@ -225,7 +226,7 @@ def test_o_u_so_aparece_na_chapa_simples(calc):
     assert not calc.travada.isHidden() and calc.dados().viga.secao.forma == "U" and not calc.dados().travada
     calc.travada.setChecked(True)
     assert calc.dados().travada and lt.montar(calc.dados()).extremos[-1].guia
-    tipo(lt.TOPO)
+    tipo(lt.CANTONEIRAS)
     assert calc.viga.findText(U8) < 0 and calc.viga.currentText() == antes and not calc.dados().travada and lt.montar(calc.dados())
 
 
@@ -236,7 +237,7 @@ def test_trocar_de_tipo_com_a_u_do_outro_lado(calc):
     calc.dois_lados.setChecked(True)
     calc.trocar_lado(True)
     calc.viga.setCurrentText("W 200 × 15,0")
-    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.TOPO))
+    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.CANTONEIRAS))
     calc.trocar_lado(False)
     assert calc.viga.currentText() == "W 310 × 38,7" and lt.montar(calc.dados())
 

@@ -26,6 +26,7 @@ ALCA_PX, PEGA_PX = 6.0, 11.0
 MINIMO_PX = 36.0                  # tamanho da chapa na tela a partir do qual as alças e as cotas aparecem
 DE_LADO = 0.18                    # a medida que se vê menor do que isto do tamanho real não se puxa nem se lê
 AFASTA_PX = 24.0                  # da borda à linha de cota
+BORDA_PX = (40, 16, -40, -16)      # onde o valor da cota já não cabe inteiro
 SOLDA_PX, TRACO_PX = 5.0, 10.0    # até onde o clique pega a solda; entre os tracinhos dela
 PERNA = "perna da solda"          # no lugar do parâmetro: qual deles manda, a janela descobre
 DA_SOLDA = "Mude a perna da solda com − e +, ou clique no valor e digite. Vazio volta à automática. Esc larga a solda."
@@ -261,7 +262,8 @@ class Editor(QObject):
             self._rotulo(p, self.na_tela(self.choques[0].ponto), f"Choca com {ch.nomes(self.choques)}")
 
     def _edicao(self, p, ed: px.Edicao) -> None:
-        chapa = ed.feito.chapas.get(ed.peca) or px.chapa_dos_parafusos(ed)
+        chapa = ed.feito.chapas.get(ed.peca)
+        chapa = px.face(chapa) if chapa is not None else px.chapa_dos_parafusos(ed)
         if chapa is None:
             return
         if self.peca is not None:
@@ -289,7 +291,7 @@ class Editor(QObject):
         """Durante o arraste, as chapas e os parafusos como vão ficar."""
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(qd._caneta(CORES.ambar, 1.2))  # noqa: SLF001
-        for c in ed.feito.chapas.values():
+        for c in (q for x in ed.feito.chapas.values() for q in (px.abas(x) or [x])):
             for z in c.faixa:
                 p.drawPolygon(self._na_tela(c.ponto(*q, z) for q in c.contorno))
         p.setPen(qd._caneta(CORES.texto, 1.4))  # noqa: SLF001
@@ -334,8 +336,11 @@ class Editor(QObject):
         real = math.dist(m.a, m.b) * self._por_metro()
         d = b - a
         n = math.hypot(d.x(), d.y())
-        f = self.na_tela(tuple(c + 0.1 * e for c, e in zip(m.a, m.fora))) - a
-        nf = math.hypot(f.x(), f.y())
+        for fora in (m.fora, m.outra or m.fora):
+            f = self.na_tela(tuple(c + 0.1 * e for c, e in zip(m.a, fora))) - a
+            nf = math.hypot(f.x(), f.y())
+            if nf >= DE_LADO * 0.1 * self._por_metro():
+                break
         if real < 1e-6 or n < DE_LADO * real or nf < DE_LADO * 0.1 * self._por_metro():
             return                                            # a chapa está de lado: vire a vista
         f /= nf
@@ -348,9 +353,13 @@ class Editor(QObject):
         t = d / n * 4 + f * 4
         for u in (a2, b2):                                    # o traço a 45° das cotas de estrutura
             p.drawLine(u - t, u + t)
+        tela = QRectF(self.quadro.rect())
+        visto = _no_quadro(a2, b2, tela.adjusted(*BORDA_PX)) or _no_quadro(a2, b2, tela)
+        if visto is None:
+            return
         fm, texto = p.fontMetrics(), _mm(m.valor)
         largura, altura = fm.horizontalAdvance(texto) + 12, fm.height() + 4
-        meio, r = (a2 + b2) / 2, QRectF()
+        meio, r = (visto[0] + visto[1]) / 2, QRectF()
         for k in range(12):                                   # as cotas curtas se empilham para fora em vez de se cobrirem
             c = meio + f * (18.0 * k)
             r = QRectF(c.x() - largura / 2, c.y() - altura / 2, largura, altura)
@@ -415,6 +424,19 @@ class Editor(QObject):
                 onde += 24
             x += largura
         return tudo
+
+
+def _no_quadro(a: QPointF, b: QPointF, tela: QRectF) -> tuple[QPointF, QPointF] | None:
+    """O trecho do segmento que se vê: a cota até o começo de uma peça comprida leva o valor no meio dele."""
+    t0, t1, d = 0.0, 1.0, b - a
+    for o, v, ini, fim in ((a.x(), d.x(), tela.left(), tela.right()), (a.y(), d.y(), tela.top(), tela.bottom())):
+        if abs(v) < 1e-9:
+            if not ini <= o <= fim:
+                return None
+            continue
+        x, y = sorted(((ini - o) / v, (fim - o) / v))
+        t0, t1 = max(t0, x), min(t1, y)
+    return (a + d * t0, a + d * t1) if t0 < t1 else None
 
 
 def _mm(v: float) -> str:
@@ -482,14 +504,15 @@ class ModoAlcas:
         self._mostrar_alcas()
         return True
 
-    def _solda_do_clique(self, ident: str):
-        """A solda da peça clicada no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
+    def _solda_do_clique(self, idents):
+        """A solda das peças clicadas no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
         sobre o pilar, e o clique é dele."""
         q, self.quadro.ultimo_clique = self.quadro.ultimo_clique, None
-        if q is None or not ident or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
+        if q is None or not idents or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
             return None, None
         onde = (lambda c: self.quadro.editor.na_tela(c).toTuple()), q.toTuple(), SOLDA_PX
-        s = sd.perto([s for s in sd.da_peca(self.edificio, ident, onde) if self.quadro.editor.aparece([s])], *onde)
+        soldas = {s.par: s for i in idents for s in sd.da_peca(self.edificio, i, onde)}.values()
+        s = sd.perto([s for s in soldas if self.quadro.editor.aparece([s])], *onde)
         return s, next((x for x in self.edificio.ligacoes_metalicas if s is not None and s.id in x.criadas.values()), None)
 
     def _sobre_a_solda(self, s: sd.SoldaVista) -> str:
@@ -633,7 +656,7 @@ class ModoAlcas:
     def _levar_ao_modelo(self, parametros: dict) -> bool:
         """Pelo painel, que fica com os mesmos valores."""
         self.painel_ligacao.levar(parametros)
-        self._atualizar_ligacao()
+        self._painel_mudou()
         if not self.painel_ligacao.botao_aplicar.isEnabled():
             return False
         feito = self.aplicar_ligacao()

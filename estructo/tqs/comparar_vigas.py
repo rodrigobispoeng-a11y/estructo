@@ -425,7 +425,7 @@ def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
             cc = min(max(c, d.x[0]), d.x[-1])
             # VI.10b7 (C1b): com duas ou mais estações dentro do apoio, a soma dos saltos dentro dele (o salto da
             # viga transversal alinhada pela face do pilar fica fora do eixo; a leitura no eixo dava zero)
-            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1, cargas=d.cargas)
+            r = reacao_dentro_do_apoio(d.x, d.v, a.s0, a.s1, cargas=d.cargas, no_eixo=getattr(a, "tipo", "") == "viga")
             if r is not None:
                 vals.append(r / gama_f)
                 continue
@@ -628,7 +628,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
             vr = next((x for x in rg.vaos if x.numero == n_rg), None)
         if res is not None and vr is not None:
             esq_t, dir_t = (vr.direita, vr.esquerda) if c.invertida else (vr.esquerda, vr.direita)
-            sec = {s.rotulo: s for s in res.flexao}
+            # D-4451: o apoio sem negativo de um lado lê a seção do meio, sem a As do outro lado
+            sec = {s.rotulo: getattr(s, "do_meio", None) or s for s in res.flexao}
             pos = sec.get(f"Vão {ve.indice}")
             ne = sec.get(f"Apoio {ve.apoio_esq.nome}") if ve.apoio_esq is not None else None
             nd = sec.get(f"Apoio {ve.apoio_dir.nome}") if ve.apoio_dir is not None else None

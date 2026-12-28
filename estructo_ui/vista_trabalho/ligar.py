@@ -14,6 +14,7 @@ from estructo.aplicacoes import ligar_pecas as lp
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.enrijecer import PEDE
 
@@ -21,6 +22,7 @@ LIGAR = "ligar_pecas"
 TEXTO, DICA = "Ligar peças", "Clique na primeira peça, na segunda e aperte Enter. O programa escolhe a ligação pelas peças, e você troca no painel."
 ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 LADO_PX = 18.0
+EM_DESTAQUE = "font-weight: 600; padding: 4px 8px; color: {texto}; background: {fundo}; border-left: 3px solid {borda};"       # MET.38
 
 
 def pintar_ordem(quadro, p, na_tela) -> None:
@@ -92,7 +94,7 @@ class ModoLigar:
         """Em «Ligar peças», a cada clique: o tipo mais usual para as peças, ou o último que se usou em peças assim."""
         if not self.ligando:
             return
-        guardados = {**self.painel_ligacao.guardados, self.tipo_da_ligacao: self.painel_ligacao.valores()}
+        guardados = {**self.painel_ligacao.guardados, self.tipo_da_ligacao: self._valores_proprios()}
         self.opcoes_de_ligar = opcoes = lp.servem(self.edificio, self.ordem, guardados)
         if opcoes:
             tipo = self.preferidas.get(frozenset(opcoes), opcoes[0])
@@ -101,9 +103,10 @@ class ModoLigar:
         self.painel_ligacao.mostrar_tipos(opcoes, self.tipo_da_ligacao, TEXTO)
 
     def _por_o_tipo(self, tipo: str) -> None:
-        self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+        self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_proprios()
         self.tipo_da_ligacao = tipo
         self.painel_ligacao.abrir(tipo)
+        self._comecar_na_biblioteca()
 
     def _trocar_tipo(self, tipo: str) -> None:
         """Escolhido na lista do painel: fica para as próximas peças assim."""
@@ -119,7 +122,13 @@ class ModoLigar:
         """A próxima peça a clicar; vazio quando o Enter já cria."""
         if self.ligando and self.opcoes_de_ligar and len(self.ordem) == 1:
             return ""                                         # o pilar sozinho: placa de base
-        return lp.passo("" if self.ligando else self.tipo_da_ligacao, len(self.ordem))
+        passos, k = self._passos(), len(self.ordem)
+        return passos[k] if k < len(passos) else ""
+
+    def _passos(self) -> tuple[str, ...]:
+        if self.modelo is not None:                           # MET.38
+            return tuple(p.texto for p in self.modelo.passos)
+        return lp.passos("" if self.ligando else self.tipo_da_ligacao)
 
     def _porque_nao(self) -> str:
         return lp.porque_nao(self.edificio, self.tipo_da_ligacao, self.ordem)
@@ -128,14 +137,18 @@ class ModoLigar:
         """A linha de instrução, como a linha de comando do Advance Steel."""
         if self.copia is not None or not self.tipo_da_ligacao:
             return
-        titulo = TEXTO if self.ligando else self.tipo_da_ligacao
+        titulo = TEXTO if self.ligando else self.modelo.titulo if self.modelo is not None else self.tipo_da_ligacao
+        passos, k = self._passos(), len(self.ordem)
         todas, falta = ps.pecas(self.edificio), self._falta()
         nome = lambda i: todas[i][1].nome  # noqa: E731
         if self._no_ponto and not self.ordem:                 # MET.36b
-            texto = PEDE
+            texto = PEDE if self.modelo is None else f"{falta}.{PEDE.partition('.')[2]}"
         elif falta:
             ja = f"{nome(self.ordem[0])} é a 1ª. " if self.ordem else ""
-            texto = f"{ja}{falta}. Esc sai."
+            depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
+            texto = f"{self.recusado + ' ' if self.recusado else ja}{falta}.{depois} Esc sai."
+            if len(passos) > 1:
+                titulo = f"{titulo} ({k + 1} de {len(passos)})"
         elif not novas:
             texto = "Clique de novo numa peça para tirá-la, ou noutra para somar. Esc sai."
         else:
@@ -149,7 +162,16 @@ class ModoLigar:
             texto = f"{quem}. Enter cria" + (", ou clique noutro ponto." if self.lugar is not None else ".")
             if self.ligando and len(self.ordem) == 1:
                 texto = f"{quem}. Enter cria, ou clique na peça que chega."
-        self.rotulo_instrucao.setText(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)
+            elif self.modelo is not None and self.modelo.mais:
+                texto = f"{quem}. {self.modelo.mais}. Enter cria."
+        self.instruir(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)
+
+    def instruir(self, texto: str) -> None:
+        """A linha de instrução em destaque; em âmbar, quando o último clique não serviu."""
+        self.rotulo_instrucao.setText(texto)
+        em_ambar = bool(self.recusado)
+        pintar(self.rotulo_instrucao, lambda: EM_DESTAQUE.format(texto=CORES.texto, fundo=CORES.ambar_fundo if em_ambar else CORES.hover_botao,
+                                                                 borda=CORES.ambar if em_ambar else CORES.petroleo))
 
     # --- Enter --------------------------------------------------------------------------------------------------------
     def keyPressEvent(self, ev) -> None:  # noqa: N802
@@ -160,6 +182,8 @@ class ModoLigar:
         super().keyPressEvent(ev)
 
     def _enter(self) -> bool:
+        if self.soldando:                                     # MET.41
+            return self._enter_da_solda()
         if self.tipo_da_ligacao:
             if self.painel_ligacao.botao_aplicar.isEnabled() and not (self.copia is None and self._falta()):
                 self.aplicar_ligacao()

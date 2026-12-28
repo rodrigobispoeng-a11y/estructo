@@ -12,6 +12,7 @@ import numpy as np
 from estructo.aco import chapa_de_no as cn
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes as lg
+from estructo.aco.apoio_marinheiro import misturar
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.barras import Passo
 from estructo.aco.materiais import GAMA_A1, GAMA_A2
@@ -115,15 +116,22 @@ def _pilares_com_excentricidade(v, excentricos: dict, das_pecas, nomes) -> dict[
             nos.setdefault((pilar, round(float(p[2]), 2)), []).append(((i, k), (q - p) / np.linalg.norm(q - p), braco))
     saida: dict[tuple, list] = {}
     for (pilar, z), chegam in nos.items():
-        m = sum(momento_da_excentricidade(v._esforcos(das_pecas[i])[:, 0 if k == 0 else -1, 0], d, braco) for (i, k), d, braco in chegam)  # noqa: SLF001
+        lances = [n for n, p in enumerate(v.pecas) if p.elemento.id == pilar and (alturas := v.alturas(n)) and alturas[0] - 0.05 <= z <= alturas[1] + 0.05]
+        juntas = [das_pecas[i] for (i, _k), _d, _b in chegam] + lances
+        alinhados = v.alinhados(juntas)
+        cada = [momento_da_excentricidade(esf[:, 0 if k == 0 else -1, 0], d, braco) for ((_i, k), d, braco), (_n, esf) in zip(chegam, alinhados)]
+        m, com_escada = sum(cada), any(k in v._da_escada for k in juntas)  # noqa: SLF001
         if np.abs(m).max() < 1e-3:
             continue
         piores, avisos = {}, []
-        for n, p in enumerate(v.pecas):
-            if p.elemento.id != pilar or not (alturas := v.alturas(n)) or not alturas[0] - 0.05 <= z <= alturas[1] + 0.05:
-                continue
-            esf, xs = v._esforcos(n).copy(), v._estacoes[n][1]  # noqa: SLF001
+        for n, (nomes_n, esf) in zip(lances, alinhados[len(chegam):]):
+            p, alturas = v.pecas[n], v.alturas(n)
+            esf, xs = esf.copy(), v._estacoes[n][1]  # noqa: SLF001
             no_eixo = np.abs(m @ v.eixos_da_secao(n).T)      # em torno do x e do y da seção
+            if com_escada:                                   # ela pode comprimir uma diagonal e tracionar a outra: as partes não se aliviam
+                q = len(m) // 3
+                dela = sum(np.maximum(*(np.abs(x[f:f + q] @ v.eixos_da_secao(n).T) for f in (q, 2 * q))) for x in cada)
+                no_eixo[q:] = np.concatenate([dela, dela])
             if len(no_eixo) != len(esf):
                 no_eixo = np.broadcast_to(no_eixo.max(0), (len(esf), 2))
             em = np.interp(xs, (0.0, p.L), (1.0, 0.5) if abs(alturas[0] - z) < abs(alturas[1] - z) else (0.5, 1.0))
@@ -131,7 +139,7 @@ def _pilares_com_excentricidade(v, excentricos: dict, das_pecas, nomes) -> dict[
                 esf[..., 4 + c] += np.where(esf[..., 4 + c] < 0, -1.0, 1.0) * no_eixo[:, c, None] * em
             pp, aco, _f = v._com(n, "")  # noqa: SLF001
             try:
-                pior, _notas = ve._verificar_peca(pp, aco, v._nomes_da(n), xs, esf)  # noqa: SLF001
+                pior, _notas = ve._verificar_peca(pp, aco, nomes_n, xs, esf)  # noqa: SLF001
             except ba.NaoPrevisto as erro:
                 avisos.append(f"O pilar {nomes[pilar]} não foi verificado com a excentricidade do nó ({erro}). Use o ponto de trabalho no eixo da viga.")
                 continue
@@ -150,9 +158,10 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
     chapa = da_conta(perfis, feito, no, contorno, onde)
     achados, forcas, pontos, minimas = [], [], [], ()
     # as combinações são as mesmas em todas as barras do nó: a sucção local, que repete algumas, só existe nas terças
-    for j, b in enumerate(no.barras, 1):
+    alinhados = v.alinhados([pecas[b.ident] for b in no.barras])
+    for j, (b, (nomes_c, esf)) in enumerate(zip(no.barras, alinhados), 1):
         k = pecas[b.ident]
-        n, nomes_c, minima = _forcas(v, k)
+        n, minima = _forcas(esf)
         p, aco_da_barra, _fator = v._com(k, "")  # noqa: SLF001
         ponta = ponta_na_conta(b, p.perfil, aco_da_barra, chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
         t, q = int(n.argmax()), int(n.argmin())
@@ -162,7 +171,9 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
         pontos.append(b.eixo)
         minimas = minimas or minima
     f = np.stack(forcas, 1)
-    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in cn.nos_apoios(chapa, f, pontos)]
+    if any(pecas[b.ident] in v._da_escada for b in no.barras):  # noqa: SLF001
+        f, nomes_c = misturar(f, nomes_c)
+    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in filter(None, (*cn.nos_apoios(chapa, f, pontos), cn.no_recorte(chapa, f, pontos)))]
     usadas = [Verificacao(x.titulo + (f", {quem}" if quem and len(no.barras) > 1 else ""), x.sd, x.rd, x.unidade, x.aproveitamento, combo, "", None, x.item,
                           x.passos) for x, quem, combo in achados if x.sd > (DESPREZIVEL if x.unidade == "kN" else 1e-4)]
     usadas += [x for x in do_no if not isinstance(x, str)]
@@ -174,12 +185,12 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
                         tuple(x for x in do_no if isinstance(x, str)))
 
 
-def _forcas(v, k: int) -> tuple:
-    """kN, a maior força ao longo da barra em cada combinação, com o sinal; os nomes delas; e o passo da força mínima, quando ela governa."""
-    n = v._esforcos(k)[..., 0]  # noqa: SLF001
+def _forcas(esf) -> tuple:
+    """kN, a maior força ao longo da barra em cada combinação, com o sinal, e o passo da força mínima, quando ela governa. `esf`: os esforços dela."""
+    n = esf[..., 0]
     n = n[np.arange(len(n)), np.abs(n).argmax(1)]
     fator = _ate_a_minima(n)
-    return fator * n, v._nomes_da(k), (Passo("Força do pórtico elevada a", cn.FORCA_MINIMA, "kN", "6.1.5.2"),) if fator > 1 else ()  # noqa: SLF001
+    return fator * n, (Passo("Força do pórtico elevada a", cn.FORCA_MINIMA, "kN", "6.1.5.2"),) if fator > 1 else ()
 
 
 def apoio_no_tubo(no, contorno, sentido: float) -> tuple:
@@ -212,7 +223,8 @@ def segura_a_emenda(n, emendada, partes, partes_da_emendada):
 def _fora_do_plano(v, k: int, emendada: int, partes, partes_da_emendada, nome: str) -> list[Verificacao]:
     """O tubo que passa inteiro, com a flexão dele e a compressão de `segura_a_emenda`, nas combinações em que o outro está comprimido."""
     from estructo.aco import verificacao_edificio as ve
-    esf, p2 = v._esforcos(k).copy(), np.maximum(-v._esforcos(emendada)[..., 0].min(1), 0.0)  # noqa: SLF001
+    (nomes, esf), (_n, dela) = v.alinhados([k, emendada])
+    esf, p2 = esf.copy(), np.maximum(-dela[..., 0].min(1), 0.0)
     n = esf[..., 0].min(1)
     total = segura_a_emenda(n, p2, partes, partes_da_emendada)
     fica = np.nonzero((p2 > DESPREZIVEL) & (total > DESPREZIVEL))[0]
@@ -220,7 +232,6 @@ def _fora_do_plano(v, k: int, emendada: int, partes, partes_da_emendada, nome: s
         return []
     esf[..., 0] = -total[:, None]
     p, aco_do_tubo, _f = v._com(k, "")  # noqa: SLF001
-    nomes = v._nomes_da(k)  # noqa: SLF001
     pior, _notas = ve._verificar_peca(p, aco_do_tubo, [nomes[c] for c in fica], v._estacoes[k][1], esf[fica])  # noqa: SLF001
     saida = []
     for x in (x for x in pior.values() if x.nome in ("Compressão", "Axial com flexão")):
@@ -245,7 +256,8 @@ def _cruzamento(v, perfis, barras, cortada, feito, no, das_pecas, nomes):
     usadas = []
     for i in (b.ident, inteiro):
         k = das_pecas[i]
-        n, combos, minima = _forcas(v, k)
+        combos, esf = v._nomes_da(k), v._esforcos(k)  # noqa: SLF001
+        n, minima = _forcas(esf)
         t, q = int(n.argmax()), int(n.argmin())
         traciona, comprime = max(0.0, float(n[t])), max(0.0, -float(n[q]))
         p, aco_da_barra, _f = v._com(k, "")  # noqa: SLF001

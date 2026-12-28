@@ -58,7 +58,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     if copiar:
         dados = copy.deepcopy(dados)
     e = dados["edificio"]
-    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", []), *e.get("nos_metalicos", [])]
+    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", []), *e.get("nos_metalicos", []), *e.get("cargas_de_plano", [])]
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
@@ -87,6 +87,8 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
         e["barras_metalicas"] = sorted(e["barras_metalicas"], key=lambda d: d["id"])
     if "nos_metalicos" in e:                                 # MET.20g
         e["nos_metalicos"] = sorted(e["nos_metalicos"], key=lambda d: d["id"])
+    if "cargas_de_plano" in e:                               # MET.35
+        e["cargas_de_plano"] = sorted(e["cargas_de_plano"], key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
@@ -98,10 +100,14 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     return _numeros(dados)
 
 
-def conteudo(projeto, edificio) -> dict:
+def conteudo(projeto, edificio, inteiro=None) -> dict:
+    """`inteiro`: o edifício, quando `edificio` já é a cópia sem a documentação (`calcular_hash`)."""
+    from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+    macros = lidas_pelo_calculo(inteiro or edificio)                     # AS.5
     criterios = sorted((asdict(c) for c in projeto.criterios),
                        key=lambda c: (c["escopo"], c["alvo"], c["chave"], c["id"]))
-    return _canonico({"edificio": asdict(edificio), "criterios": criterios, "norma": projeto.norma})
+    return _canonico({"edificio": asdict(edificio), "criterios": criterios, "norma": projeto.norma,
+                      **({"macros_no_calculo": macros} if macros else {})})
 
 
 def calcular_hash(projeto, edificio) -> str:
@@ -114,7 +120,7 @@ def calcular_hash(projeto, edificio) -> str:
     for chave in FORA_DA_ASSINATURA:
         if hasattr(leve, chave):
             setattr(leve, chave, None)
-    texto = json.dumps(_sem_revisao(conteudo(projeto, leve), copiar=False), sort_keys=True, ensure_ascii=False,
+    texto = json.dumps(_sem_revisao(conteudo(projeto, leve, edificio), copiar=False), sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -32,6 +32,7 @@ TOCO = 0.10                      # m: a sobra da viga além do apoio não é pon
 ABERTURA_MINIMA = math.radians(12.0)
 RASGO = 3.0                      # mm: quanto o rasgo do tubo passa da espessura da chapa
 CONTATO_MINIMO = 15.0            # mm, da face plana da barra que encosta na chapa
+BAIXA_PRIMEIRO = "Com alturas diferentes e as filas no automático, lance primeiro a viga mais baixa: a outra se acerta por ela."
 
 
 # --- o que a macro devolve ----------------------------------------------------------------------------------------------
@@ -55,6 +56,7 @@ class Base:
     alto: float                  # do topo da chapa à ponta do chumbador
     chapa: str = ""              # id da lançada; vazio na dos critérios, que é do conjunto do pilar
     folga: float = 15.0          # da barra ao topo da chapa
+    solda: bool = True           # falso: a chapa de nó só não desce de `topo`, sem se soldar ali (MET.20r)
 
     def alcance(self, o, direcao) -> float:
         """mm, de `o` à borda da chapa de base."""
@@ -94,12 +96,16 @@ class Feito:
     soldas: dict = field(default_factory=dict)
     cortes: list = field(default_factory=list)
     recortes: list = field(default_factory=list)
+    comuns: list = field(default_factory=list)               # ids das chapas de outra ligação que esta usa (AS.3b)
     desvios: list = field(default_factory=list)
+    bocas: list = field(default_factory=list)
     rasgos: list = field(default_factory=list)
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
+    corre: list = field(default_factory=list)                # MET.36c: (prismas, começo, eixo, comprimento em m) da peça em que «posicao» se mede
     nos: list = field(default_factory=list)                  # `ChapaDeNo`, para a verificação da resistência
+    linhas: list = field(default_factory=list)               # [(ponto, ponto)] do corte, para a prévia da que não tem chapa (MET.34)
 
     def objetos(self) -> dict:
         return {**self.chapas, **self.parafusos, **self.soldas}
@@ -108,10 +114,11 @@ class Feito:
         if texto not in self.avisos:
             self.avisos.append(texto)
 
-    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "") -> None:
+    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "", biseis=(), calandrada: float = 0.0) -> None:
         """`contorno` e `furos` em mm no plano do meio da espessura. Com `perfil`, um pedaço dele: a seção e o comprimento."""
         c = ps.ChapaMetalica(chave, origem=_t(origem), u=_t(u), v=_t(v), contorno=[(round(x / 1000, 7), round(y / 1000, 7)) for x, y in contorno],
-                             espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos], perfil=perfil)
+                             espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos], perfil=perfil, biseis=list(biseis),
+                             calandrada=float(calandrada))
         for _campo, erro in ps._erros_da_chapa(c):  # noqa: SLF001
             raise LigacaoInvalida(erro.rstrip("."))
         self.chapas[chave] = c
@@ -121,9 +128,10 @@ class Feito:
             self.parafusos[chave] = ps.ParafusosMetalicos(chave, lugares=[_t(p) for p in lugares], direcao=_t(direcao), diametro=v["diametro"],
                                                           classe=v["classe"], **k)
 
-    def soldar(self, chave: str, principal: str, secundarias, v: dict, uniao: str = ps.FABRICA, lados: str = "") -> None:
-        self.soldas[chave] = ps.SoldaMetalica(chave, principal=principal, secundarias=list(secundarias), uniao=uniao, tipo=v["solda"],
-                                              perna=float(v["perna"] or 0.0) if v["solda"] == ps.FILETE else 0.0, lados=lados or v["lados"])
+    def soldar(self, chave: str, principal: str, secundarias, v: dict, uniao: str = ps.FABRICA, lados: str = "", **k) -> None:
+        tipo = v.get("solda", ps.FILETE)                     # as macros sem a escolha, como as da escada e do guarda-corpo, soldam com filete
+        self.soldas[chave] = ps.SoldaMetalica(chave, principal=principal, secundarias=list(secundarias), uniao=uniao, tipo=tipo,
+                                              perna=float(v["perna"] or 0.0) if tipo == ps.FILETE else 0.0, lados=lados or v["lados"], **k)
 
     def cortar(self, ident: str, a, b, n) -> None:
         self.cortes.append((ident, _t(a), _t(b), _t(n)))
@@ -166,41 +174,95 @@ MUITAS = 4                       # ligações: daí em diante compensa ler o edi
 
 
 @contextmanager
-def muitas(edificio, quantas: int):
-    """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só."""
+def muitas(edificio, quantas: int, de_novo: bool = False):
+    """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só. `de_novo`: os perfis não estão onde quem chamou os leu."""
+    antes = getattr(_LIDAS, "por_id", None), getattr(_LIDAS, "pecas", None)
+    if de_novo:
+        _LIDAS.por_id = _LIDAS.pecas = None
+    try:
+        with lidas(edificio) if quantas > MUITAS else nullcontext():
+            yield
+    finally:
+        _LIDAS.por_id, _LIDAS.pecas = antes
+
+
+@contextmanager
+def lidas(edificio, **quais):
+    """Os perfis lidos uma vez só: todos, ou os que `quais` diz a `prismas`. Quem já está dentro de outra leitura fica com ela."""
     from estructo.geometria.pecas_de_aco import prismas
-    antes = getattr(_LIDAS, "por_id", None)
-    if antes is None and quantas > MUITAS:
+    antes, pecas = getattr(_LIDAS, "por_id", None), getattr(_LIDAS, "pecas", None)
+    if antes is None:
+        _LIDAS.pecas = {i: q for i, q in ps.pecas(edificio).items() if q[0] != ps.CHAPA}         # MT.1: só as chapas mudam enquanto ele vale
         chapas, _LIDAS.por_id = {c.id for c in edificio.chapas_metalicas}, {}
-        for q in prismas(edificio, inteiras=True):
+        for q in prismas(edificio, inteiras=True, **quais):
             if q.id not in chapas:
                 _LIDAS.por_id.setdefault(q.id, []).append(q)
     try:
         yield
     finally:
-        _LIDAS.por_id = antes
+        _LIDAS.por_id, _LIDAS.pecas = antes, pecas
+
+
+class PorLugar:
+    """MT.1: os parafusos e as chapas de um edifício em cubos de `LADO` m, para cada ligação de um lote ver só o que está em volta dela."""
+    LADO = 0.5
+
+    def __init__(self, edificio) -> None:
+        self.cubos: dict[tuple, dict[str, object]] = {}
+        self.de: dict[str, list[tuple]] = {}
+        self.por((*edificio.parafusos_metalicos, *edificio.chapas_metalicas))
+
+    @classmethod
+    def _cubo(cls, p) -> tuple:
+        return tuple([math.floor(c / cls.LADO) for c in p])
+
+    def por(self, objetos) -> None:
+        for o in objetos:
+            parafusos = isinstance(o, ps.ParafusosMetalicos)
+            self.de[o.id] = [(parafusos, *self._cubo(p)) for p in (o.lugares if parafusos else [o.origem])]
+            for c in self.de[o.id]:
+                self.cubos.setdefault(c, {})[o.id] = o
+
+    def tirar(self, ids) -> None:
+        for i in ids:
+            for c in self.de.pop(i, ()):
+                self.cubos[c].pop(i, None)
+
+    def perto(self, parafusos: bool, pontos, raio: float) -> list:
+        """Os grupos com parafuso, ou as chapas com a origem, na caixa dos pontos com `raio` m de folga (e alguns de perto dela)."""
+        ps_ = np.asarray(pontos, float).reshape(-1, 3)
+        (x0, y0, z0), (x1, y1, z1) = self._cubo(ps_.min(0) - raio), self._cubo(ps_.max(0) + raio)
+        return list({i: o for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)
+                     for i, o in self.cubos.get((parafusos, x, y, z), {}).items()}.values())
+
+
+def _inteiras(edificio, ids) -> dict[str, list]:
+    from estructo.geometria.pecas_de_aco import prismas
+    lidas = getattr(_LIDAS, "por_id", None)
+    if lidas is not None:
+        return {i: lidas.get(i, []) for i in ids}
+    saida: dict[str, list] = {i: [] for i in ids}
+    for q in prismas(edificio, set(ids), inteiras=True):
+        saida[q.id].append(q)
+    return saida
 
 
 class _Obra:
     """As peças da ligação e o que a macro precisa saber delas."""
 
     def __init__(self, edificio, x: lm.LigacaoMetalica, so_ler: bool = False) -> None:
-        from estructo.geometria.pecas_de_aco import prismas
         self.e, self.x = edificio, x
         self.lados: dict = {}
         self.tipica = False
         self.base: Base | None = None
-        self.todas = ps.pecas(edificio)
+        self.todas = getattr(_LIDAS, "pecas", None)
+        if self.todas is None or any(i not in self.todas for i in x.pecas):
+            self.todas = ps.pecas(edificio)
         if not x.pecas or any(i not in self.todas for i in x.pecas):
             raise LigacaoInvalida("uma das peças desta ligação não existe mais")
         self.arcos: dict[str, object] = {}                       # AS.4f: os dos perfis curvos
-        self.de: dict[str, list] = {i: [] for i in x.pecas}
-        lidas = getattr(_LIDAS, "por_id", None)
-        if lidas is not None:
-            self.de = {i: lidas.get(i, []) for i in x.pecas}
-        else:
-            for q in prismas(edificio, set(x.pecas), inteiras=True):
-                self.de[q.id].append(q)
+        self.trechos: dict[str, list] = {}                       # MET.34d: os trechos retos do arco inteiro
+        self.de: dict[str, list] = _inteiras(edificio, x.pecas)
         for k, i in enumerate(x.pecas):
             if not self.de[i]:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
@@ -210,6 +272,13 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó e os enrijecedores avulsos ainda não a aceitam (D-3696)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
+
+    def perto(self, parafusos: bool, pontos, raio: float) -> list:
+        """Os parafusos ou as chapas do edifício a até `raio` m destes pontos; com poucas ligações, todos."""
+        por_lugar = getattr(self.e, "_por_lugar", None)
+        if por_lugar is None:
+            return self.e.parafusos_metalicos if parafusos else self.e.chapas_metalicas
+        return por_lugar.perto(parafusos, pontos, raio)
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome
@@ -221,12 +290,15 @@ class _Obra:
         """AS.4f: o perfil curvo entra na ligação pelas pontas, cada uma um pedaço reto na tangente do arco (D-3506)."""
         from estructo.modelo.barras_metalicas import arco_montado
         tipo = self.x.tipo
-        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE):
+        no_encontro = tipo == lm.ENCONTRO and self.x.parametros.get("forma") != lm.MEIA_ESQUADRIA                   # MET.34d
+        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE or no_encontro):
             raise LigacaoInvalida(f"{self.nome(i)} é um perfil curvo: " + (
                 "a emenda dele é a de chapa de topo, com a barra dividida antes" if tipo in lm.DE_EMENDA else
                 "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
+                "a meia esquadria é só de peças retas; corte uma na face da outra" if tipo == lm.ENCONTRO else
                 "a chapa de nó e os enrijecedores nele ainda não existem") + " (D-3506)")
         self.arcos[i] = arco = arco_montado(self.todas[i][1])
+        self.trechos[i] = self.de[i]
         self.de[i] = [self.na_tangente(i, a, fora) for a, fora in ((arco.a0, -1.0), (arco.a1, 1.0))]
 
     def na_tangente(self, i: str, a: float, fora: float):
@@ -236,6 +308,16 @@ class _Obra:
         L = min(2.0, arco.comprimento, arco.raio / 2)
         return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
                        s1=0.0 if fora > 0 else L, n0=None, n1=None)
+
+    def ao_lado(self, i: str, ponto):
+        """MET.34d: o pedaço reto que toca o arco no lugar dele mais perto de `ponto`, para os dois lados; None além das pontas dele."""
+        arco = self.arcos[i]
+        d = np.asarray(ponto, float) - np.array(arco.centro)
+        a = math.atan2(float(d @ np.array(arco.x)), float(d @ np.array(arco.n)))
+        if not arco.a0 - 0.05 / arco.raio <= a <= arco.a1 + 0.05 / arco.raio:
+            return None
+        q = self.na_tangente(i, a, -1.0)
+        return replace(q, s0=-q.s1)
 
     def pontas(self, i: str) -> list[tuple]:
         """[(prisma, ponta, direção para fora)] da peça; do pedaço de um arco, só a ponta de verdade."""
@@ -368,8 +450,9 @@ def _um_encontro(obra: _Obra, viga: str, apoio: str, q, ponta, fora, ler: bool) 
     dentro = min(1.0, (q.s1 - q.s0) / 2)
     if q.secao1:
         ponta = _meio_em(q, float(q.local(ponta)[0]))
-    p = ponta - dentro * fora
-    batidas = [(ts[0][0], w) for w in obra.de[apoio] if (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
+    p, longe = ponta - dentro * fora, ponta + ALEM * fora
+    lo, hi = np.minimum(p, longe) - 0.001, np.maximum(p, longe) + 0.001
+    batidas = [(ts[0][0], w) for w in obra.de[apoio] if (w.caixa[0] <= hi).all() and (w.caixa[1] >= lo).all() and (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
     batidas = [b for b in batidas if -1e-6 <= b[0] <= dentro + ALEM]
     if not batidas:
         return None
@@ -629,7 +712,7 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
             raise LigacaoInvalida("as mesas da viga batem nas da viga de apoio: aumente o recorte")
         if (f.auto["recorte_cima"] or f.auto["recorte_baixo"]) and ate < x1 - 0.5:
             raise LigacaoInvalida(f"o recorte acaba antes da ponta da mesa da viga de apoio, a {x1:.0f} mm da alma: aumente o comprimento dele")
-        estreita = w.b if e.em_pe and not na_alma and w.forma != "TC" else math.inf
+        estreita = pf.mesa_do_lado(w, float(e.X @ e.w.R[:, 2]))[0] if e.em_pe and not na_alma and w.forma != "TC" else math.inf
         if e.em_pe and not na_alma and w.forma in ("U", "Ue") and abs(float(e.X @ e.w.R[:, 1])) > 0.5:
             estreita = y1 - y0 - 2 * (w.tf + _raio(e.w.nome))                     # pelas costas do U: os parafusos na parte reta da alma
         contra_mesa = w.forma == "I" and e.em_pe and not na_alma
@@ -646,15 +729,23 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
             contorno, furos = _placa_de_topo(f, v, e.q, e.cos, cabe, estreita, _raio(e.w.nome) if contra_mesa else 0.0, w.tw if contra_mesa else 0.0,
                                              (cima, baixo), livre(meia), e.perfil(t).h)
             meia = max(abs(c[0]) for c in contorno)
+        if na_alma and abs(e.tan) < 1e-9 and (outros := _filas_da_outra(obra, f, v, e, t, z, contorno, furos)):
+            contorno, furos = _placa_de_topo(f, {**v, **outros}, e.q, e.cos, cabe, estreita, 0.0, 0.0, (cima, baixo), livre(meia), e.perfil(t).h)
         if e.tan:
             z += _acerto(obra, f, [e.p(t, y, z + c) for y, c, _o in furos], e)
         zs = [c[1] for c in contorno]
         if max(zs) > livre(meia)[1] + 0.5 or min(zs) < livre(meia)[0] - 0.5:
             raise LigacaoInvalida("a chapa de topo não cabe entre as mesas da viga de apoio: diminua a sobra ou use a chapa simples na alma")
         f.chapa(f"CH{s}", e.p(t / 2, 0.0, z), e.Y, e.Z, contorno, t, v["aco"], ())
-        f.soldar(f"S{s}", viga, [f"CH{s}"], v)
+        if v["reforcar"]:
+            _reforcar_a_alma(f, v, e, viga, s, (cima, baixo, ate), (min(zs) + z, max(zs) + z))
+        if not v["reforcar"] or not (cima and baixo):         # sem as duas mesas, quem se solda na chapa são as do reforço
+            f.soldar(f"S{s}", viga, [f"CH{s}"], v)
         lugares = [e.p(t, y, z + c) for y, c, _o in furos]
-        f.parafusar(f"PF{s}", _a_furar(obra, f, lugares, e.X, _d(v)[1]), -e.X, v)
+        faltam = _a_furar(obra, f, lugares, e.X, _d(v)[1])
+        f.parafusar(f"PF{s}", faltam, -e.X, v)
+        if na_alma:
+            _conferir_a_outra(obra, f, f.chapas[f"CH{s}"], lugares, faltam, e.X, _d(v)[0])
         if w.forma in pf.FECHADAS:
             f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         f.cortar(viga, *e.corte(t), -e.X)
@@ -665,14 +756,47 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
             f.vista = Vista(contorno, furos, [_secao_recortada(e.q, e.perfil(t), e.cos, (cima, baixo))], "Chapa de topo, vista da viga")
 
 
-def _outros_parafusos(obra: _Obra, f: Feito, direcao) -> list:
-    meus = set(obra.x.criadas.values())
-    return [p for g in (*obra.e.parafusos_metalicos, *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
+def _reforcar_a_alma(f: Feito, v: dict, e: _Encontro, viga: str, s: str, recorte: tuple[float, float, float], chapa: tuple[float, float]) -> None:
+    """Uma chapa de cada lado da alma, da chapa de topo até além do recorte, como na calculadora (D-4048)."""
+    from estructo.aco import ligacao_viga_inclinada as vi
+    from estructo.aco.ligacao_tipos import faixa_do_reforco, ponta_do_reforco
+    (cima, baixo, ate), p, t = recorte, e.perfil(), v["t_reforco"]
+    if p.forma != "I" or not (cima or baixo):
+        raise LigacaoInvalida("as chapas de reforço são para a alma de um perfil I com a mesa recortada")
+    tan = 0.0 if e.mesas or abs(e.tan) < 1e-6 else e.tan
+    if abs(tan) > vi.limite() + 1e-9:
+        raise LigacaoInvalida(f"as chapas de reforço da alma vão até {vi.GRAUS:.0f}° de inclinação da viga")
+    x0, x1 = v["espessura"], ponta_do_reforco(v["espessura"], ate, v["reforco_comprimento"])
+    faces = [e.faces(x) if e.mesas else (-p.h / 2, p.h / 2) for x in (x0, x1)]
+    fundo, topo = max(q[0] for q in faces), min(q[1] for q in faces)
+    (_, ts), (_, ti) = pf.mesas_do_i(p)
+    raio = _raio(e.q.nome)
+    if tan:
+        chapa = [vi.nivel(z, x0, tan) for z in chapa]        # os níveis passam a ser no esquadro da viga
+    z0, z1 = faixa_do_reforco(fundo + (baixo or ti + raio), topo - (cima or ts + raio), *chapa, v["perna_reforco"])
+    if z1 - z0 < 40:
+        raise LigacaoInvalida("a chapa de reforço ficaria com menos de 40 mm de altura na alma que sobra do recorte")
+    contorno = _retangulo(x0, x1, z0, z1)
+    if tan:
+        contorno = vi.contorno_do_reforco(x0, tan, z0, z1, vi.fins(p.h, tan, cima, baixo, ate), v["reforco_comprimento"])
+    a, b = _alma(e.q)
+    nomes = [f"RA1{s}", f"RA2{s}"]
+    for nome, y in zip(nomes, (a - t / 2, b + t / 2)):
+        f.chapa(nome, e.p(0.0, y, 0.0), e.X, e.Z, contorno, t, v["aco"])
+    solda = {**v, "solda": ps.FILETE, "perna": v["perna_reforco"]}
+    f.soldar(f"SR{s}", viga, nomes, solda, lados=ps.CONTORNO)
+    f.soldar(f"ST{s}", f"CH{s}", nomes, solda, lados=ps.UM_LADO)
+
+
+def _outros_parafusos(obra: _Obra, f: Feito, direcao, lugares, sem=()) -> list:
+    """Os das outras ligações, nesta direção, em volta dos `lugares`."""
+    meus = {*obra.x.criadas.values(), *sem}
+    return [p for g in (*obra.perto(True, lugares, 0.21), *f.parafusos.values()) if g.id not in meus and abs(np.array(g.direcao) @ direcao) > 0.999 for p in g.lugares]
 
 
 def _acerto(obra: _Obra, f: Feito, lugares, e: _Encontro) -> float:
     """mm a subir a chapa da viga inclinada que segue do outro lado da alma, para os mesmos parafusos prenderem as duas (D-3420)."""
-    outros = np.array(_outros_parafusos(obra, f, e.X), float).reshape(-1, 3)
+    outros = np.array(_outros_parafusos(obra, f, e.X, lugares), float).reshape(-1, 3)
     d = [(outros - p) @ np.column_stack([e.X, e.Y, e.Z]) * 1000 for p in lugares]
     perto = [q[(np.abs(q[:, 0]) < 120) & (np.abs(q[:, 1]) < 2) & (np.abs(q[:, 2]) < ACERTO)] for q in d]
     if not perto or any(len(q) != 1 for q in perto):
@@ -681,7 +805,86 @@ def _acerto(obra: _Obra, f: Feito, lugares, e: _Encontro) -> float:
     return sobe[0] if max(sobe) - min(sobe) < 0.5 else 0.0
 
 
-def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float) -> list:
+def _que_cedem(obra: _Obra) -> set[str]:
+    """As peças desta ligação e das lançadas depois dela, que se refazem em seguida e se acertam por ela."""
+    todas = obra.e.ligacoes_metalicas
+    k = next((k for k, x in enumerate(todas) if x.id == obra.x.id), len(todas))
+    return {i for x in (obra.x, *todas[k:]) for i in x.criadas.values()}
+
+
+def _chapas_da_outra(obra: _Obra, direcao, meio) -> list:
+    """As chapas das ligações já lançadas que encostam na mesma alma, do outro lado dela: paralelas, a menos de 12 cm de `meio`. A cantoneira não entra."""
+    cedem, d = _que_cedem(obra), np.asarray(direcao, float)
+    return [c for c in obra.e.chapas_metalicas if c.id not in cedem and not c.perfil and abs(np.array(c.normal) @ d) > 0.999
+            and abs(float((np.array(c.origem) - meio) @ d)) < 0.12]
+
+
+def _pega(chapa, lugar, folga: float) -> bool:
+    """Se a porca do parafuso em `lugar`, de raio `folga` (mm), encosta na chapa."""
+    from shapely.geometry import Point, Polygon
+    return Polygon(chapa.contorno).distance(Point(*chapa.no_plano(lugar)[:2])) < folga / 1000.0
+
+
+def _sem_furo_na_outra(obra: _Obra, f: Feito, minha, lugares, faltam, direcao, d: float) -> tuple[list, list]:
+    """(os parafusos desta que saem na chapa do outro lado, os de lá que saem nesta), sem furo para eles."""
+    chapas = _chapas_da_outra(obra, direcao, np.mean(lugares, axis=0))
+    if not chapas:
+        return [], []
+    eixo, folga = np.asarray(direcao, float), 0.866 * d
+    comum = lambda o: any(np.linalg.norm(np.cross(np.subtract(o, p), eixo)) < 0.002 for p in lugares)  # noqa: E731
+    dela = [o for o in _outros_parafusos(obra, f, direcao, [minha.ponto(*q) for q in minha.contorno], _que_cedem(obra)) if abs(float(np.subtract(o, minha.origem) @ eixo)) < 0.12 and _pega(minha, o, folga) and not comum(o)]
+    return [p for p in faltam if any(_pega(c, p, folga) for c in chapas)], dela
+
+
+def _conferir_a_outra(obra: _Obra, f: Feito, minha, lugares, faltam, direcao, d: float) -> None:
+    """Onde as chapas dos dois lados da alma se cobrem, as filas têm de ser as mesmas; fora dali, cada uma tem as suas (D-4200)."""
+    daqui, dela = _sem_furo_na_outra(obra, f, minha, lugares, faltam, direcao, d)
+    if n := len(daqui) + len(dela):
+        f.avisar(f"{n} {'parafuso sai' if n == 1 else 'parafusos saem'} na chapa do outro lado da alma, sem furo: onde as duas chapas se cobrem, use as mesmas filas. "
+                 f"{BAIXA_PRIMEIRO}")
+
+
+def _filas_da_outra(obra: _Obra, f: Feito, v: dict, e: _Encontro, t: float, z: float, contorno, furos) -> dict:
+    """Com as filas no automático, as da chapa que já está do outro lado da alma, onde as duas se cobrem, e as próprias no resto (D-4200): os parâmetros que as
+    dão, ou nada quando as usuais já servem ou não há como."""
+    from estructo.aco import ligacao_tipos as lt
+    if v["linhas"] or v["passos"] or v["borda"] is not None or v["colunas"] != "2":
+        return {}
+    lugares = [e.p(t, y, z + c) for y, c, _o in furos]
+    d, minha = _d(v)[0], ps.ChapaMetalica(origem=_t(e.p(t / 2, 0.0, z)), u=_t(e.Y), v=_t(e.Z), contorno=[(a / 1000, b / 1000) for a, b in contorno])
+    cedem = _que_cedem(obra)
+    ja = [o for o in _outros_parafusos(obra, f, e.X, lugares, cedem) if abs(minha.no_plano(o)[2]) < 0.12]
+    faltam = [p for p in lugares if not any(np.linalg.norm(np.cross(np.subtract(o, p), e.X)) < 0.002 for o in ja)]
+    if not any(_sem_furo_na_outra(obra, f, minha, lugares, faltam, e.X, d)):
+        return {}
+    na_minha = lambda p: [1000 * c for c in minha.no_plano(p)[:2]]  # noqa: E731
+    chapas = _chapas_da_outra(obra, e.X, np.mean(lugares, axis=0))
+    outros = {(round(y, 1), round(c, 1)) for g in obra.e.parafusos_metalicos if g.id not in cedem and g.diametro == v["diametro"]
+              and abs(np.array(g.direcao) @ e.X) > 0.999 for p in g.lugares if abs(minha.no_plano(p)[2]) < 0.12 and any(_pega(c, p, 1.0) for c in chapas)
+              for y, c in [na_minha(p)]}
+    ys = sorted({y for y, _c in outros})
+    if len(ys) != 2 or abs(ys[0] + ys[1]) > 1.0 or v["gabarito"] is not None and abs(v["gabarito"] - ys[1] + ys[0]) > 1.0:
+        return {}
+    h, borda = e.perfil(t), _borda(d)
+    alto, fundo = max(c[1] for c in contorno), min(c[1] for c in contorno)
+    de, ate = max(-h.h / 2 + h.tf, fundo) + borda, min(h.h / 2 - h.tf, alto) - borda
+    comuns = sorted({c for _y, c in outros if de - 0.5 <= c <= ate + 0.5})
+    cobre = [na_minha(c.ponto(*q))[1] for c in chapas for q in c.contorno]
+    livre, passo, zs = lt.da_porca_a_chapa(d), _acima(3 * d), list(comuns)
+    for sinal, c in ((-1, min([ate, min(cobre) - livre, *(q - passo for q in comuns[:1])])), (1, max([de, max(cobre) + livre, *(q + passo for q in comuns[-1:])]))):
+        cabe = c - de if sinal < 0 else ate - c
+        if cabe >= -0.5:                                     # do lado livre, as filas a no máximo 150 mm umas das outras
+            n = math.ceil(max(cabe, 0.0) / 150.0 - 1e-9)
+            zs += [c + sinal * cabe * k / n for k in range(n + 1)] if n and cabe / n >= 2.7 * d else [c]
+    zs = sorted({round(c, 1) for c in zs}, reverse=True)
+    if len(zs) < 2:
+        return {}
+    largura = max(f.auto["largura"], _acima(ys[1] - ys[0] + 2 * lg.borda_minima(d)))
+    return {"linhas": len(zs), "borda": alto - zs[0], "passos": "; ".join(f"{a - b:.1f}" for a, b in zip(zs, zs[1:])), "gabarito": ys[1] - ys[0],
+            "largura": v["largura"] or largura}
+
+
+def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float, cantoneira: bool = False) -> list:
     """Os `lugares` em que outra ligação ainda não pôs parafuso: na alma entre duas vigas, o que é comum às duas chapas é um só. Recusa o furo que bate
     num dela."""
     d = [float(c) for c in direcao]
@@ -690,15 +893,16 @@ def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float) -> list:
         w = [a - b for a, b in zip(p, o)]
         s = sum(a * b for a, b in zip(w, d))
         return abs(s) < 0.12 and math.dist(w, [s * c for c in d]) < 0.002
-    outros = _outros_parafusos(obra, f, direcao)
+    outros = _outros_parafusos(obra, f, direcao, lugares)
     faltam = [p for p in lugares if not any(abs(p[2] - o[2]) < 0.15 and na_linha(p, o) for o in outros)]
     for p in faltam:
         for o in outros:
             w = np.subtract(p, o)
             ao_longo = float(w @ np.array(d))
             if abs(ao_longo) < 0.12 and 1000 * np.linalg.norm(w - ao_longo * np.array(d)) < furo:
-                raise LigacaoInvalida("os furos batem nos da ligação do outro lado da alma: use a mesma furação e a mesma altura nas duas")
-    if len(faltam) < len(lugares):
+                raise LigacaoInvalida("os furos batem nos da ligação do outro lado da alma: use a mesma furação e a mesma altura nas duas" +
+                                     ("" if cantoneira else f". {BAIXA_PRIMEIRO}"))
+    if len(faltam) < len(lugares) or not cantoneira:
         return faltam
     meio = np.mean(lugares, axis=0)
     if any(math.dist(o, meio) < 0.20 and abs(float((np.array(o) - meio) @ np.array(d))) < 0.12 for o in outros):
@@ -708,15 +912,18 @@ def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float) -> list:
 
 def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, s: str, z: float, atras: bool = False) -> None:
     """Um par na altura de cada mesa da viga, da alma às pontas das mesas do pilar. `atras`: só a chapa do outro lado da alma, na viga que chega a ela."""
-    from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
+    from estructo.aco.fabricacao import CHAPAS_COMERCIAIS, entre_as_mesas, niveis_das_mesas
     t = v["t_enrijecedor"] or next((c for c in CHAPAS_COMERCIAIS if c >= p.tf - 0.4), CHAPAS_COMERCIAIS[-1])
     f.auto["t_enrijecedor"] = t
     a, u, h = e.w.R[:, 0], e.w.R[:, 1], e.w.R[:, 2]
-    largura, meia, real = math.floor((w.b - w.tw) / 2), math.floor(w.h - 2 * w.tf) / 2, e.apoio
+    largura, livre, real = math.floor((min(b for b, _t in pf.mesas_do_i(w)) - w.tw) / 2), entre_as_mesas(w), e.apoio
     minhas = set(obra.x.criadas.values())
-    outras = [c for c in (*obra.e.chapas_metalicas, *f.chapas.values()) if c.id not in minhas and abs(np.array(c.normal) @ a) > 0.99]
+    da_mesa = e.p(0.0, 0.0, 0.0)
+    da_mesa = da_mesa + ((e.w.origem - da_mesa) @ u) * u + ((e.w.origem - da_mesa) @ h) * h                 # no eixo do pilar
+    perto = obra.perto(False, [da_mesa], ((1.0 if real is None else 1.5) * w.h + p.h / e.cos) / 1000.0)    # na altura variável, o meio da seção se afasta do eixo
+    outras = [c for c in (*perto, *f.chapas.values()) if c.id not in minhas and abs(np.array(c.normal) @ a) > 0.99]
     feitas = []
-    for nome, nivel in (("C", p.h / 2 - p.tf / 2), ("B", -p.h / 2 + p.tf / 2)):
+    for nome, nivel in zip("CB", niveis_das_mesas(p)):
         ponto = e.p(0.0, 0.0, nivel / e.cos)
         sa = float((ponto - e.w.origem) @ a)
         topo = max(x.s1 for x in obra.de[apoio]) if a[2] > 0 else math.inf
@@ -726,13 +933,14 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
             faixas = [_faces_em(real, x) for x in (sa - t / 2000, sa + t / 2000)]
             baixo, cima = max(x for x, _y in faixas), min(y for _x, y in faixas)
             meio, meia = meio + (baixo + cima) / 2 * h, math.floor(1000 * (cima - baixo) - 2 * w.tf) / 2
+            livre = -meia, meia
         if any(abs((np.array(c.origem) - meio) @ a) < 0.040 and np.linalg.norm(np.array(c.origem) - meio) < w.h / 1000 for c in outras):
             continue                                     # já há o da viga do outro lado, à mesma altura
         for letra, lado in (("1", 1.0), ("2", -1.0)):
             if atras and lado * float(u @ e.X) > 0:
                 continue
             c = v["chanfro_enrijecedor"]
-            f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, -meia, meia, c, (0, 3)), t, v["aco"])
+            f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, *livre, c, (0, 3)), t, v["aco"])
             feitas.append(f"EN{nome}{letra}{s}")
     if feitas:
         f.soldar(f"SE{s}", apoio, feitas, {**v, "solda": ps.FILETE, "perna": v["perna_enrijecedor"]}, lados=ps.CONTORNO)
@@ -814,15 +1022,17 @@ def _recortar(f: Feito, viga: str, e: _Encontro, comeca: float, cima: float, bai
     alta = pf.perfil(e.q.nome).h / 2                         # os níveis do recorte contam na maior altura do perfil; a mesa os leva à de cada seção
     for tira, v0, v1 in ((cima, alta - cima, alta), (baixo, -alta, -alta + baixo)):
         if tira and ate > comeca + 0.5:
-            f.recortes.append((viga, _t(e.no_eixo(comeca)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000, raio / 1000))
+            fim = ate if e.mesas else cr.fim_do_recorte(ate, e.tan, v0, v1)
+            f.recortes.append((viga, _t(e.no_eixo(comeca)), _t(e.no_eixo(fim)), v0 / 1000, v1 / 1000, raio / 1000))
 
 
 def _linhas_na_alma(f: Feito, v: dict, meia: float, d: float, alto: float, fundo: float, nome: str, o_que: str,
-                    k: float = 1.0) -> tuple[list, float, float, float]:
+                    k: float = 1.0, sobra: float = 0.0) -> tuple[list, float, float, float]:
     """(alturas dos furos de cima para baixo, meio, altura, borda) da peça parafusada na alma, na altura livre de `fundo` a `alto`.
     `meia`: do meio ao topo do perfil.
 
-    `k`: na peça inclinada com a viga, as distâncias entre furos e a altura são na vertical; as bordas e o lugar na alma, perpendiculares à viga."""
+    `k`: na peça inclinada com a viga, as distâncias entre furos e a altura são na vertical; as bordas e o lugar na alma, perpendiculares à viga.
+    `sobra`: o quanto a viga sobe ou desce da primeira à última coluna; as linhas de furos são horizontais, e a chapa inclinada cresce isso."""
     from estructo.aco.fabricacao import linhas_de_parafusos
     borda = v["borda"] if v["borda"] is not None else _borda(d)
     padrao = lm.passos(v["passos"], 1)[0] if v["passos"] and ";" not in v["passos"] and "*" not in v["passos"] else 75.0
@@ -832,18 +1042,18 @@ def _linhas_na_alma(f: Feito, v: dict, meia: float, d: float, alto: float, fundo
     elif ";" in v["passos"] or "*" in v["passos"]:
         n = next((i + 1 for i in range(1, 50) if _serve(v["passos"], i)), 2)
     else:
-        n, cabem, b1 = linhas_de_parafusos((altura / k if altura else alto - fundo), padrao / k, borda, d)
+        n, cabem, b1 = linhas_de_parafusos(((altura - sobra) / k if altura else alto - fundo - sobra / k), padrao / k, borda, d)
         padrao = padrao if cabem == padrao / k else _abaixo(cabem * k)
         borda = b1 if v["borda"] is None else borda
         if not n:
             raise LigacaoInvalida(f"não cabe parafuso de {v['diametro']} na alma de {nome}")
     vaos = lm.passos(v["passos"], n - 1) if v["passos"] and n > 1 else [padrao] * (n - 1)
-    if v["passos"] == "" and n > 1 and sum(vaos) + 2 * borda * k > (alto - fundo) * k + 0.5 and altura is None:
-        vaos = [_abaixo((alto - fundo - 2 * borda) * k / (n - 1))] * (n - 1)
+    if v["passos"] == "" and n > 1 and sum(vaos) + sobra + 2 * borda * k > (alto - fundo) * k + 0.5 and altura is None:
+        vaos = [_abaixo(((alto - fundo - 2 * borda) * k - sobra) / (n - 1))] * (n - 1)
     if altura is None:
-        altura = sum(vaos) + 2 * borda * k
+        altura = sum(vaos) + sobra + 2 * borda * k
     elif v["borda"] is None:
-        borda = (altura - sum(vaos)) / 2 / k
+        borda = (altura - sobra - sum(vaos)) / 2 / k
     if altura > (alto - fundo) * k + 0.5:
         raise LigacaoInvalida(f"{o_que} de {altura:.0f} mm não cabe na altura livre da alma, de {(alto - fundo) * k:.0f} mm")
     meio = min(max(0.0, fundo * k + altura / 2), alto * k - altura / 2)
@@ -864,8 +1074,8 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
     d, furo = _d(v)
     for i, e in enumerate(_encontros(obra, viga, apoio)):
         s, p, w = _numero(i), e.perfil(), pf.perfil(e.w.nome)
-        if p.forma not in ("I", "U", "Ue"):
-            raise LigacaoInvalida(f"{obra.nome(viga)}: a chapa simples pede um perfil com alma (I, U ou Ue)")
+        if p.forma not in ("I", "T", "U", "Ue"):
+            raise LigacaoInvalida(f"{obra.nome(viga)}: a chapa simples pede um perfil com alma (I, T, U ou Ue)")
         arco = obra.arcos.get(viga)
         if arco is not None and abs(float(np.cross(arco.x, arco.n) @ e.q.R[:, 1])) < 0.9998:
             raise LigacaoInvalida(f"{obra.nome(viga)}: a alma acompanha a curva, e a chapa simples pede alma plana. Use a chapa de topo (D-3506)")
@@ -888,15 +1098,17 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         # linhas, na altura livre da alma
         kk = p.tf + _raio(e.q.nome)
         meia = (e.h if e.mesas and k == 1.0 else p.h) / 2    # na altura variável, medida na face, como na calculadora
-        alto, fundo = meia - max(cima, kk), -meia + max(baixo, kk)
+        alto, fundo = meia - max(cima, kk), -meia + max(baixo, 0.0 if p.forma == "T" else kk)
         if e.mesas:                                          # a mais apertada na largura da chapa, contada da linha dos furos
             alto, fundo = alto + min(0.0, largura * (e.mesas[1] - e.segue)) / k, fundo + max(0.0, largura * (e.mesas[0] - e.segue)) / k
-        zs, meio, altura, borda = _linhas_na_alma(f, v, meia, d, alto, fundo, obra.nome(viga), "a chapa", k)
+        zs, meio, altura, borda = _linhas_na_alma(f, v, meia, d, alto, fundo, obra.nome(viga), "a chapa", k, abs(sobe) * (xs[-1] - xs[0]))
         f.auto.update(borda_h=bh, passo_colunas=passo, largura=largura)
         if arco is not None and largura ** 2 / (2000.0 * arco.raio) > FLECHA_NA_CHAPA:
             raise LigacaoInvalida(f"{obra.nome(viga)}: o raio é pequeno demais para a chapa simples. Use a chapa de topo (D-3506)")
         contorno = [(x, z + x * sobe) for x, z in _retangulo(0.0, largura, meio - altura / 2, meio + altura / 2, v["chanfro"], (1, 2))]
-        furos = [(x, z + x * sobe, furo) for x in xs for z in zs]
+        # as linhas são horizontais, como no Tekla: a borda de cima mede-se na coluna em que a da chapa está mais baixa (D-3822)
+        acima = sobe * (xs[0] if sobe > 0 else xs[-1])
+        furos = [(x, z + acima, furo) for x in xs for z in zs]
         desce = 0.0 if sobe else e.segue * (xs[0] + xs[-1]) / 2          # a chapa a prumo fica com os furos no meio da altura da viga
         _conferir_furos(f, contorno, furos, d)
         if bh < lg.borda_minima(d) - 0.5:
@@ -904,7 +1116,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         # as chapas encostam na alma; no perfil U, «de um lado» é pelas costas dele
         a, b = _alma(e.q)
         lados = {lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,), lm.DOIS_LADOS: (1, -1)}[v["lado"]]
-        if p.forma != "I":
+        if p.forma not in ("I", "T"):
             lados = tuple(-x for x in lados)
         chapas, t = [], v["espessura"]
         for i, lado in enumerate(lados):
@@ -998,6 +1210,9 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
         if p.forma != "I":
             lados = tuple(-q for q in lados)
         y0, y1 = _extensao(e.w, e, e.Y)
+        if e.em_pe and w.mesas and not aba_do_apoio:         # a mesa em que ela encosta, que pode ser a estreita
+            fora = (y1 - y0 - pf.mesa_do_lado(w, float(e.X @ e.w.R[:, 2]))[0]) / 2
+            y0, y1 = y0 + fora, y1 - fora
         larga = [q for lado in lados for q in ((b, b + c.b) if lado > 0 else (a - c.b, a))]
         if e.em_pe and aba_do_apoio:
             livre = y0 + w.tf + _raio(e.w.nome) - 0.5, y1 - w.tf - _raio(e.w.nome) + 0.5
@@ -1024,7 +1239,7 @@ def _cantoneiras(obra: _Obra, v: dict, f: Feito) -> None:
             f.soldar(f"S{s}", viga, [q[0] for q in feitas], v)
         if no_apoio:
             lugares = [e.p(c.tw, face + lado * y, z + sobe) for _c, face, lado in feitas for z in zs]
-            f.parafusar(f"PA{s}", _a_furar(obra, f, lugares, e.X, _d(v)[1]), -e.X, v)
+            f.parafusar(f"PA{s}", _a_furar(obra, f, lugares, e.X, _d(v)[1], True), -e.X, v)
             if w.forma == "TR":
                 f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         else:                                                # com a viga já soldada, a outra aba só se solda na montagem
@@ -1138,6 +1353,7 @@ def _linhas(obra: _Obra, ident: str) -> list[tuple]:
 def _posicao(obra: _Obra, ident: str, v: dict, f: Feito, trechos, inicio, eixo) -> float:
     """m, do começo da peça à emenda ou ao enrijecedor."""
     faixas = [(float((q.origem + q.s0 * eixo - inicio) @ eixo), float((q.origem + q.s1 * eixo - inicio) @ eixo)) for q in trechos]
+    f.corre.append((trechos, inicio, eixo, max(b for _a, b in faixas)))
     if obra.tipo(ident) == ps.PILAR and len(faixas) > 1 and obra.x.tipo in lm.DE_EMENDA:
         meio = faixas[0][1] + 0.5                            # acima do primeiro piso, como no critério
     else:
@@ -1214,7 +1430,8 @@ def _talas(obra: _Obra, v: dict, f: Feito) -> None:
             mesas, estreita = tuple(zip(ta, tb)), (ta, tb)
         if abs(p.h - p2.h) > 3.0 or abs(p.tw - p2.tw) > 3.0:
             raise LigacaoInvalida("os dois perfis têm alturas diferentes: use a emenda com chapa de topo")
-        r, b = max(_raio(m.a.nome), _raio(m.b.nome)), min(p.b, p2.b)
+        espessuras = [max(t for _b, t in ts) for ts in zip(pf.mesas_do_i(p), pf.mesas_do_i(p2))]
+        r, b = max(_raio(m.a.nome), _raio(m.b.nome)), min(b for q in (p, p2) for b, _t in pf.mesas_do_i(q))
 
         def ao_longo(n):
             xs = [folga / 2 + borda + j * passo for j in range(n)]
@@ -1235,7 +1452,7 @@ def _talas(obra: _Obra, v: dict, f: Feito) -> None:
             furos = [(x, y, furo) for x in xs for y in (-gabarito / 2, gabarito / 2)]
             _conferir_furos(f, contorno, furos, d)
             dentro = _abaixo((b - p.tw) / 2 - r, 1.0)
-            for nome, lado in (("C", 1.0), ("B", -1.0)):
+            for nome, lado, tf in zip("CB", (1.0, -1.0), espessuras):
                 w = _NaMesa(m, lado, h, sum(mesas[lado > 0]) / 2 if mesas else 0.0)
                 f.chapa(f"TM{nome}{s}", w.p(0, 0, t / 2), w.X, m.Y, contorno, t, v["aco"])
                 if v["internas"]:
@@ -1243,7 +1460,7 @@ def _talas(obra: _Obra, v: dict, f: Feito) -> None:
                         raise LigacaoInvalida("as talas por dentro não cabem entre a alma e a ponta da mesa")
                     for letra, y in (("1", 1.0), ("2", -1.0)):
                         ys = sorted((y * b / 2, y * (b / 2 - dentro)))
-                        f.chapa(f"TI{nome}{letra}{s}", w.p(0, 0, -max(p.tf, p2.tf) - t / 2), w.X, m.Y, _retangulo(-meia, meia, *ys), t, v["aco"])
+                        f.chapa(f"TI{nome}{letra}{s}", w.p(0, 0, -tf - t / 2), w.X, m.Y, _retangulo(-meia, meia, *ys), t, v["aco"])
                 f.parafusar(f"PM{nome}{s}", [w.p(x, y, t) for x, y, _o in furos], -w.Z, v)
             if f.vista is None:
                 f.vista = Vista(contorno, furos, [_retangulo(x0, x1, -b / 2, b / 2) for x0, x1 in ((-meia - 60, -folga / 2), (folga / 2, meia + 60))],
@@ -1678,6 +1895,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
         ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
         centro = 1000 * float((p - O) @ N)
+        if forma == "R":                                     # MET.39: o detalhe com chapa de ponta e esticador é o da calculadora (MET.14j)
+            raise LigacaoInvalida("a barra redonda não encosta na chapa de nó: prende-se por chapa de ponta e esticador, no contraventamento da calculadora «Ligação metálica»")
         if forma in pf.FECHADAS:
             if not soldada:
                 raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")
@@ -1713,6 +1932,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                              desvio + lado * t / 2 - centro - no_extremo, contato[1] - contato[0], desce, _quina(q, W3) if forma == "L" else 0))
     # até onde cada barra recua: a folga até os perfis e até as outras barras
     meios = [(ap, dirs(ap.G)) for ap in apoios]
+    soldados = [q for q in meios if q[0].ident != NA_BASE or obra.base.solda]
     for b in barras:
         for ap, g in meios:
             sobe = float(b.D @ g)
@@ -1769,7 +1989,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                     raise LigacaoInvalida(f"{obra.nome(b.ident)} bate em {obra.nome(c.ident)}: aumente o recuo delas")
         comecos.append(b.E + b.t * b.D)
         if v["forma"] != lm.ENVOLVE:
-            for ap, g in meios:                                  # o pé da chapa na face de cada perfil
+            for ap, g in soldados:                               # o pé da chapa na face de cada perfil
                 pes = [c + (ap.face - float(c @ g)) * g for c in cantos[:2]]
                 if ap.ident == NA_BASE:                          # a chapa de nó não passa da borda da chapa de base
                     e = dirs(ap.A)
@@ -1815,8 +2035,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                 if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
                     raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
             pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo for k in (-1, 1)]
-    if len(meios) > 1:                                       # o canto entre os dois perfis
-        (p1, g1), (p2, g2) = meios[:2]
+    if len(soldados) > 1:                                    # o canto entre os dois perfis
+        (p1, g1), (p2, g2) = soldados[:2]
         pontos.append(np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face])))
     casco = MultiPoint([tuple(p) for p in pontos]).convex_hull
     if v["forma"] == lm.ENVOLVE and v["medidas"] and len(meios) == 1:
@@ -1850,18 +2070,18 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         raise LigacaoInvalida("não sobra chapa entre os perfis e as barras")
     if v["forma"] == lm.JUSTA and v["medidas"] and not banzo:
         casco = _em_medidas(casco, meios, v["medidas"], pontos[:4] if len(barras) == 1 else (),
-                            next(((dirs(ap.A), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap in apoios if ap.ident == NA_BASE), ()))
+                            next(((dirs(ap.A), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap, _g in soldados if ap.ident == NA_BASE), ()))
         _rasgos_ate_a_chapa(f, casco, barras, O, X, Y, v["medidas"])
     contorno = [(round(x, 2), round(y, 2)) for x, y in casco.simplify(0.05).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:
         contorno.reverse()
     _conferir_furos(f, contorno, furos, d)
     f.chapa(f"CH{s}", O + desvio / 1000.0 * N, X, Y, contorno, t, v["aco"])
-    f.nos.append(ChapaDeNo(f"CH{s}", tuple((ap.ident, tuple(g), ap.face) for ap, g in meios), tuple(nas_pontas),
-                           next(((tuple(dirs(ap.A)), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap in apoios if ap.ident == NA_BASE), ())))
+    f.nos.append(ChapaDeNo(f"CH{s}", tuple((ap.ident, tuple(g), ap.face) for ap, g in soldados), tuple(nas_pontas),
+                           next(((tuple(dirs(ap.A)), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap, _g in soldados if ap.ident == NA_BASE), ())))
     if soldada or not banzo:
         f.soldar(f"S{s}", apoios[0].ident, [f"CH{s}"], v)
-    if obra.base is not None and obra.base.chapa:            # a dos critérios já é do conjunto do pilar
+    if obra.base is not None and obra.base.chapa and obra.base.solda:            # a dos critérios já é do conjunto do pilar
         f.soldar(f"SP{s}", obra.base.chapa, [f"CH{s}"], v)
     for j, ap in enumerate([x for x in apoios[1:] if x.ident != NA_BASE], 2):                   # o segundo perfil vem solto da fábrica: solda de obra
         f.soldar(f"S{j}{s}", ap.ident, [f"CH{s}"], v, ps.OBRA)
@@ -1878,9 +2098,13 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
     ident = obra.x.pecas[0]
     for k, (trechos, inicio, eixo) in enumerate(_linhas(obra, ident)):
         s0 = _posicao(obra, ident, v, f, trechos, inicio, eixo)
+        if v["posicao"] is None:                             # o grupo fica no meio; a posição é sempre a do primeiro
+            s0 -= (v["quantidade"] - 1) / 2 * v["passo"] / 1000.0
+            if k == 0:
+                f.auto["posicao"] = 1000 * s0
         feitas = []
         for j in range(v["quantidade"]):
-            s = s0 + (j * v["passo"] / 1000.0 if v["posicao"] is not None else (j - (v["quantidade"] - 1) / 2) * v["passo"] / 1000.0)
+            s = s0 + j * v["passo"] / 1000.0
             q = next((q for q in trechos if (q.origem + q.s0 * eixo - inicio) @ eixo - 1e-6 <= s <= (q.origem + q.s1 * eixo - inicio) @ eixo + 1e-6), None)
             if q is None:
                 raise LigacaoInvalida("há enrijecedor fora da peça ou dentro de um apoio")
@@ -1889,24 +2113,336 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
                 raise LigacaoInvalida("o enrijecedor pede perfil I ou U")
             a, b = _alma(q)
             us = [u for u, _v in _secao_mm(q)]
-            cabe = p.h - 2 * p.tf
+            (_bs, ts), (_bi, ti) = pf.mesas_do_i(p)
+            cabe, centro = p.h - ts - ti, (ti - ts) / 2
             altura = v["altura"] or math.floor(cabe)
             if altura > cabe + 0.5:
                 raise LigacaoInvalida(f"entre as mesas cabem {cabe:.0f} mm de enrijecedor")
-            topo = altura / 2 if v["altura"] is None else cabe / 2
+            topo = centro + (altura / 2 if v["altura"] is None else cabe / 2)
+            por_altura, por_largura = math.tan(v["inclina_altura"]), math.tan(v["inclina_largura"])      # MET.34: o plano s = s0 + y·tan + x·tan
+            inclinado = abs(por_altura) + abs(por_largura) > 1e-9
+            if inclinado:                                    # as faces da chapa param na mesa e na alma, e não o meio dela
+                meia_t = v["espessura"] / 2 * math.hypot(1.0, por_altura, por_largura)
+                tira_y, tira_x = (meia_t * abs(t) / (1.0 + t * t) for t in (por_altura, por_largura))
+                topo, altura = topo - tira_y, altura - 2 * tira_y
             lados = {lm.DOIS_LADOS: (1, -1), lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,)}[v["lado"]] if p.forma == "I" else (1,)
             for lado in lados:
                 aba = (max(us) - b) if lado > 0 else (a - min(us))
+                if p.mesas:                                  # não passa da mesa mais estreita
+                    aba = (min(larg for larg, _t in p.mesas) - p.tw) / 2
                 largura = v["largura"] or math.floor(aba)
                 f.auto.update(largura=float(math.floor(aba)), altura=float(math.floor(cabe)))
                 chave = f"EN{j + 1}{'A' if lado > 0 else 'B'}{_numero(k)}"
                 o = inicio + s * eixo + (b if lado > 0 else a) / 1000 * q.R[:, 1]
                 contorno = _retangulo(0.0, largura, topo - altura, topo, v["chanfro"], (0, 3) if altura > cabe - 5.0 else (3,))
-                f.chapa(chave, o, lado * q.R[:, 1], q.R[:, 2], contorno, v["espessura"], v["aco"])
+                if inclinado:
+                    x0 = (b if lado > 0 else a) + lado * tira_x
+                    contorno = [(max(x, tira_x) - tira_x, y) for x, y in contorno]
+                    U = _uni(lado * (q.R[:, 1] + por_largura * eixo))
+                    N = _uni(np.cross(q.R[:, 1] + por_largura * eixo, q.R[:, 2] + por_altura * eixo))
+                    V = np.cross(N, U) * (1.0 if np.cross(N, U) @ q.R[:, 2] > 0 else -1.0)
+
+                    def no_espaco(x, y, q=q, lado=lado, x0=x0):
+                        return (lado * x + x0) * (q.R[:, 1] + por_largura * eixo) + y * (q.R[:, 2] + por_altura * eixo)
+                    o = inicio + s * eixo + no_espaco(0.0, 0.0) / 1000
+                    pts = [no_espaco(x, y) - no_espaco(0.0, 0.0) for x, y in contorno]
+                    f.chapa(chave, o, U, V, [(float(d @ U), float(d @ V)) for d in pts], v["espessura"], v["aco"])
+                else:
+                    f.chapa(chave, o, lado * q.R[:, 1], q.R[:, 2], contorno, v["espessura"], v["aco"])
                 feitas.append(chave)
                 if f.vista is None:
                     f.vista = Vista([(x + b, y) for x, y in contorno], [], [_secao_mm(q)], "Enrijecedor, na seção do perfil")
         f.soldar(f"S{_numero(k)}", ident, feitas, v)
+
+
+# --- suporte de terça (MET.9m) --------------------------------------------------------------------------------------------
+PASSOU = 0.05                    # m entre os eixos da terça e de quem a recebe, além das duas meias alturas
+NA_PONTA = 0.10                  # m: a terça que acaba a esta distância do suporte acaba nele
+ENTRE_AS_DUAS = 5.0              # mm, do meio da chapa à ponta de cada uma das duas terças biapoiadas
+MESMO_LADO = 0.99
+ALEM_DA_PONTA = "A chapa cai além da ponta de"
+DE_LADO = "a face de {} que olha para a parede não recebe a chapa: vire o perfil"
+
+
+@dataclass
+class _NoSuporte:
+    """Uma terça num suporte, em mm a partir de `O`, com Y na altura dela e N para as costas da alma."""
+    ident: str
+    barra: object
+    s: float                     # m, do início da terça ao suporte
+    O: np.ndarray
+    X: np.ndarray
+    Y: np.ndarray
+    N: np.ndarray
+    perfis: list                 # os prismas que passam ali: dois no transpasse
+    fora: float                  # a face de fora da alma, em N
+    dentro: float                # a face do outro lado do pacote de almas
+    fundo: float                 # da mesa de baixo, em Y
+
+    @property
+    def ponta(self) -> int | None:
+        return 0 if self.s < NA_PONTA else 1 if self.barra.comprimento - self.s < NA_PONTA else None
+
+
+def _cruza(p, x, q, a) -> tuple[float, float]:
+    """(m ao longo de x, distância) do ponto da reta p + s·x mais perto da reta q + t·a."""
+    w, c = np.asarray(p, float) - q, float(x @ a)
+    s = (c * float(w @ a) - float(w @ x)) / (1.0 - c * c)
+    d = w + s * x
+    return s, float(np.linalg.norm(d - float(d @ a) * a))
+
+
+def _quem_apoia(terca, prismas) -> tuple[float, object] | None:
+    """(m do início da terça, o trecho do apoio) onde os dois se cruzam; None se não se cruzam."""
+    p, L = np.array(terca.inicio, float), terca.comprimento
+    x = (np.array(terca.fim, float) - p) / L
+    achados = []
+    for w in prismas:
+        a = w.R[:, 0]
+        if abs(float(x @ a)) > 0.87:
+            continue
+        s, longe = _cruza(p, x, w.origem, a)
+        t = float((p + s * x - w.origem) @ a)
+        if -NA_PONTA <= s <= L + NA_PONTA and w.s0 - NA_PONTA <= t <= w.s1 + NA_PONTA and longe <= PASSOU + (pf.perfil(w.nome).h + pf.perfil(terca.perfil).h) / 2000:
+            achados.append((longe, s, w))
+    return min(achados, key=lambda c: c[0])[1:] if achados else None
+
+
+def _ler_no_suporte(nome: str, barra, da_terca, s: float) -> _NoSuporte:
+    from estructo.modelo import barras_metalicas as bm
+    X, largura, Y = (np.array(e, float) for e in bm.eixos_locais(barra.inicio, barra.fim, barra.angulo))
+    Y = -Y if Y[2] < 0 else Y                                   # girada 180° para virar a alma, ela continua em cima de quem a recebe
+    dentro_dela = min(max(s, 1e-6), barra.comprimento - 1e-6)
+    perfis = [q for q in da_terca if -1e-6 <= dentro_dela - float((q.origem - np.array(barra.inicio)) @ X) <= q.s1 + 1e-6]
+    if not perfis:
+        raise LigacaoInvalida(f"{nome} não chega ao suporte")
+    O = perfis[0].origem + (np.array(barra.inicio, float) + s * X - perfis[0].origem) @ X * X               # no eixo do perfil, na posição dele
+    if barra.funcao == bm.LONGARINA:                            # a altura vai do pilar para fora da parede
+        sai = float((O - np.array(barra.inicio)) @ Y)
+        if abs(sai) < 0.01:
+            raise LigacaoInvalida(f"{nome} está no eixo do pilar: ponha as longarinas por fora dos pilares no fechamento")
+        Y = -Y if sai < 0 else Y
+    a0, a1 = _alma(perfis[0])
+    us = [u for u, _v in _secao_mm(perfis[0])]
+    sinal = -1.0 if a0 - min(us) < max(us) - a1 else 1.0         # as costas do U
+    N = sinal * largura
+    faces = [(1000 * float((q.origem - O) @ N) + sinal * a) for q in perfis for a in _alma(q)]
+    return _NoSuporte("", barra, s, O, X, Y, N, perfis, max(faces), min(faces), min(v for q in perfis for _u, v in _secao_mm(q)))
+
+
+def _topo_do_apoio(w, p, Y) -> float | None:
+    """mm, de p à última saída do apoio na direção Y; None quando a reta não passa por ele."""
+    from shapely.geometry import LineString
+    q, g = w.local(p)[1:], np.array([Y @ w.R[:, 1], Y @ w.R[:, 2]])
+    # a chapa do pilar I de lado sai da borda das mesas, e não da alma
+    corte = (w.poligono.envelope if abs(float(w.R[2, 0])) > 0.7 and pf.perfil(w.nome).forma == "I" else w.poligono).intersection(LineString([q - g, q + g]))
+    ts = [float((np.array(c) - q) @ g) / float(g @ g) for parte in getattr(corte, "geoms", [corte]) if not parte.is_empty for c in parte.coords]
+    return 1000.0 * max(ts) if ts else None
+
+
+def _em_baixo_da_terca(t: _NoSuporte, w) -> float:
+    """mm: o alto do apoio embaixo da terça, o maior entre o eixo dela e as bordas da mesa que ficam sobre ele."""
+    if abs(float(t.Y @ w.R[:, 0])) > 0.7:
+        raise LigacaoInvalida("o suporte vai em cima de uma viga ou de um banzo, com a alma da terça de pé sobre ele")
+    largura = t.perfis[0].R[:, 1]
+    us = [1000 * float((q.origem - t.O) @ largura) + u for q in t.perfis for u, _v in _secao_mm(q)]
+    achados = []
+    for u in (0.0, min(us), max(us)):
+        p = t.O + u / 1000.0 * largura
+        topo = _topo_do_apoio(w, p, t.Y)
+        if topo is not None and (u == 0.0 or w.s0 <= w.local(p + topo / 1000.0 * t.Y)[0] <= w.s1):
+            achados.append(topo)
+    if not achados:
+        raise LigacaoInvalida("a terça não passa por cima de quem a recebe")
+    return max(achados)
+
+
+def _sobe(obra: _Obra, t: _NoSuporte) -> float:
+    """mm que a terça sobe do eixo para passar por cima de todos os apoios em que tem suporte: ela continua reta."""
+    saida = 0.0
+    for m in (*(m for m in obra.e.ligacoes_metalicas if m.id != obra.x.id), obra.x):
+        if m.tipo not in lm.SUPORTES or t.ident not in m.pecas[1:] or m.pecas[0] not in obra.todas:
+            continue
+        try:
+            achado = _quem_apoia(t.barra, _inteiras(obra.e, m.pecas[:1])[m.pecas[0]])
+            if achado is None:
+                continue
+            aqui = _ler_no_suporte(t.barra.nome, t.barra, obra.de[t.ident], achado[0])
+            aqui.ident = t.ident
+            saida = max(saida, _em_baixo_da_terca(aqui, achado[1]) + float(lm.conferir(m.tipo, m.parametros)["folga"]) - aqui.fundo)
+        except LigacaoInvalida:
+            continue                                         # o motivo sai quando se refaz aquele suporte
+    return round(saida, 3)
+
+
+def _mesa_do_apoio(obra, apoio: str, w, Y, da_longarina: bool) -> tuple[float, object]:
+    """(m, a largura da face que recebe a chapa; o vão entre as mesas do pilar de lado). No pilar e no montante, a face que olha para fora da parede."""
+    from estructo.aco import chapa_entre_mesas as em
+    from estructo.aco import suporte_terca as st
+    if not da_longarina:
+        return st.mesa_do_apoio(w.nome, float(getattr(obra.todas[apoio][1], "angulo", 0.0))), None
+    if abs(float(Y @ w.R[:, 0])) > 0.7:
+        raise LigacaoInvalida("a longarina se apoia na face de um pilar ou montante, e não na ponta dele")
+    giro = math.atan2(float(Y @ w.R[:, 1]), float(Y @ w.R[:, 2]))
+    mesa, entre = st.mesa_do_apoio(w.nome, giro), None
+    if pf.perfil(w.nome).forma in ("I", "U", "Ue") and not mesa:
+        entre = em.do_perfil(w.nome) if abs(math.sin(giro)) > 0.99 else None
+        if entre is None:
+            raise LigacaoInvalida(DE_LADO.format(obra.nome(apoio)))
+    return mesa, entre
+
+
+def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.aco import dobrados as do
+    from estructo.aco import parafusos_transpasse as pt
+    from estructo.aco import suporte_terca as st
+    from estructo.aco.secoes import secao
+    apoio, *ids = obra.x.pecas
+    da_longarina = obra.x.tipo == lm.SUPORTE_DA_LONGARINA
+
+    def diz(texto: str) -> str:
+        return lm.na_parede(texto) if da_longarina else texto
+    if len(ids) > 2:
+        raise LigacaoInvalida(diz("o suporte recebe uma terça ou as pontas de duas"))
+    tercas = []
+    for i in ids:
+        if obra.tipo(i) != ps.BARRA or pf.perfil(obra.todas[i][1].perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+            raise LigacaoInvalida(diz(f"{obra.nome(i)} não é terça de perfil dobrado U ou Ue"))
+        if (obra.todas[i][1].funcao == "Longarina") != da_longarina:
+            raise LigacaoInvalida(f"use o suporte de {'terça' if da_longarina else 'longarina'} para {obra.nome(i)}")
+        achado = _quem_apoia(obra.todas[i][1], obra.de[apoio])
+        if achado is None:
+            raise LigacaoInvalida(f"{obra.nome(i)} não se apoia em {obra.nome(apoio)}")
+        t = _ler_no_suporte(obra.nome(i), obra.todas[i][1], obra.de[i], achado[0])
+        t.ident = i
+        tercas.append((t, achado[1]))
+    (a, w), b = tercas[0], tercas[-1][0]
+    if len(tercas) == 2:
+        if a.ponta is None or b.ponta is None or math.dist(a.O, b.O) > NA_PONTA:
+            raise LigacaoInvalida(diz("duas terças só dividem o suporte em que as duas acabam"))
+        if abs(float(a.X @ b.X)) < MESMO_LADO or min(float(a.Y @ b.Y), float(a.N @ b.N)) < MESMO_LADO:
+            raise LigacaoInvalida(diz("as duas terças do suporte têm de estar alinhadas, com as costas da alma para o mesmo lado"))
+    O, X, Y, N = a.O, a.X, a.Y, a.N
+    d, furo = _d(v)
+    pontas = []                                                 # (terça, para que lado ela sai da chapa, quanto sobe, a conta do suporte)
+    for t, _w in tercas:
+        lado = 0.0 if len(tercas) == 1 else math.copysign(1.0, float((1 if t.ponta == 0 else -1) * (t.X @ X)))
+        conta = st.Ponta(tuple(secao(q.nome) for q in t.perfis), d / 1000.0, v["classe"], v["quantidade"], (v["passo"] or 0.0) / 1000.0,
+                         lado * (v["borda"] + ENTRE_AS_DUAS) / 1000.0, v["borda"] / 1000.0)
+        if v["nervura"] == lm.NERVURA_CENTRAL and len(tercas) == 1:
+            t_ = v["espessura"]
+            f.auto["gabarito"] = 1000 * st.colunas_automaticas(d / 1000.0, v["t_nervura"] / 1000.0, (v["perna"] or max(5.0, lg.perna_minima(t_))) / 1000.0)
+            conta = replace(conta, entre_colunas=(v["gabarito"] or f.auto["gabarito"]) / 1000.0)
+        pontas.append((t, lado, _sobe(obra, t), conta))
+    if len(tercas) == 2 and pontas[0][1] == pontas[1][1]:
+        raise LigacaoInvalida(diz("as duas terças saem para o mesmo lado do suporte"))
+    # a chapa: do alto do apoio para cima, encostada nas costas da alma
+    face = max(1000 * float((t.O - O) @ N) + t.fora for t, *_r in pontas)
+    if len(tercas) == 2 and abs(sum(k * (1000 * float((t.O - O) @ N) + t.fora) for k, (t, *_r) in zip((1, -1), pontas))) > 0.5:
+        f.avisar(diz("As almas das duas terças não estão no mesmo plano: a mais recuada pede calço na chapa."))
+    t_ = v["espessura"]
+    meio = O + (face + t_ / 2) / 1000.0 * N
+    pe = _topo_do_apoio(w, meio, Y)
+    if pe is None:
+        raise LigacaoInvalida(f"a chapa não toca {obra.nome(apoio)}")
+    fora = 2 * d, float(lg.borda_minima(d))
+    furos = []
+    for t, _lado, sobe, conta in pontas:
+        alto = 1000 * float((t.O - O) @ Y) + sobe
+        furos += [(1000 * x, alto + (k - (conta.parafusos - 1) / 2) * 1000 * conta.passo, furo) for x in conta.colunas for k in range(conta.parafusos)]
+    mesa, entre = _mesa_do_apoio(obra, apoio, w, Y, da_longarina)
+    f.auto.update(passo=1000 * pontas[0][3].passo, largura=1000 * st.largura_automatica([c for *_r, c in pontas], mesa),
+                  altura=_acima(max(y for _x, y, _d0 in furos) + max(fora) - pe - 1e-3))
+    f.auto["perna"] = max(5.0, lg.perna_minima(t_))              # a do cálculo do suporte
+    largura, altura = v["largura"] or f.auto["largura"], v["altura"] or f.auto["altura"]
+    contorno = _retangulo(-largura / 2, largura / 2, pe, pe + altura)
+    _conferir_furos(f, contorno, furos, d)
+    if entre is not None:
+        from estructo.aco import chapa_entre_mesas as em
+        contorno = em.contorno(entre, largura, pe, pe + altura)
+        if v["nervura"] in lm.NERVURAS:
+            raise LigacaoInvalida(f"{obra.nome(apoio)} está de lado para a parede, e a nervura não tem onde se apoiar: use a chapa mais grossa")
+    f.chapa("CH", meio, X, Y, contorno, t_, v["aco"])
+    f.soldar("S", apoio, ["CH"], {**v, "perna": v["perna"] or f.auto["perna"]})
+    if not w.s0 - 1e-3 <= w.local(meio + pe / 1000.0 * Y)[0] <= w.s1 + 1e-3:
+        f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a ou vire a alma da {'longarina' if da_longarina else 'terça'} para o outro lado.")
+    nervuras = []
+    if v["nervura"] in lm.NERVURAS:
+        nervuras = _nervuras(obra, v, f, w, O + (face + t_) / 1000.0 * N, (X, Y, N), largura, altura, pe + altura, furos,
+                             len(tercas) == 1 and v["nervura"] == lm.COM_NERVURA)
+    for x in (-largura / 2, largura / 2):
+        na_borda = _topo_do_apoio(w, meio + x / 1000.0 * X, Y)
+        if na_borda is None or abs(na_borda - pe) > 3.0:
+            f.avisar(f"A chapa de {largura:.0f} mm passa da mesa de {obra.nome(apoio)}, e a solda não pega na largura toda.")
+            break
+    for k, (t, _lado, sobe, conta) in enumerate(pontas):
+        s = _numero(k)
+        folga = sobe + t.fundo - _em_baixo_da_terca(t, w)
+        if folga > v["folga"] + 1.0:
+            f.avisar(f"{t.barra.nome} fica a {folga:.0f} mm de {obra.nome(apoio)}, mais que a folga de {v['folga']:.0f} mm: outro apoio dela é mais alto.")
+
+        def na_alma(x, zs, t=t, sobe=sobe):
+            return [t.O + (t.dentro * N + x * t.X + (sobe + z) * Y) / 1000.0 for z in zs]
+        lugares = []
+        for c in conta.colunas:
+            x = 1000 * c * float(np.sign(X @ t.X)) - 1000 * float((t.O - O) @ t.X)
+            lugares += na_alma(x, [y - 1000 * float((t.O - O) @ Y) - sobe for x0, y, _d0 in furos if abs(x0 - 1000 * c) < 1e-6])
+        f.parafusar(f"PF{s}", lugares, N, v)
+        if sobe or da_longarina:                                # a longarina já está no lugar: o zero diz que a ponta dela está pronta
+            f.desvios.append((t.ident, lm.INTEIRA, _t(sobe / 1000.0 * Y)))
+        if t.ponta is not None:                                 # acaba na distância do furo à ponta ou, com a vizinha, junto dela
+            passa = (t.s + t.barra.ponta_inicio if t.ponta == 0 else t.barra.comprimento - t.s + t.barra.ponta_fim) * 1000
+            ate = v["borda"] + 500 * conta.entre_colunas if len(pontas) == 1 else -ENTRE_AS_DUAS
+            avanca = ate - passa if len(pontas) == 2 else max(0.0, ate - passa)
+            f.desvios.append((t.ident, t.ponta, _t(avanca / 1000.0 * (t.X if t.ponta else -t.X))))
+        if "no_transpasse" in v and len(t.perfis) > 1 and (quem := next((c for c in t.barra.transpasses if abs(c[0] - t.s) < NA_PONTA), None)):
+            n = v["no_transpasse"]
+            passo = 1000 * pt.distancia_automatica(d / 1000.0, n, min(do.alma_plana(secao(q.nome)) for q in t.perfis)) if n > 1 else 0.0
+            zs = [(j - (n - 1) / 2) * passo for j in range(n)]
+            for chave, x in (("PA", -1000 * quem[1] + v["borda"]), ("PD", 1000 * quem[2] - v["borda"])):
+                f.parafusar(chave, na_alma(x + 1000 * (quem[0] - t.s), zs), N, v)
+    f.vista = Vista(contorno, furos, [_retangulo(-largura / 2 - 60, largura / 2 + 60, pe - 40, pe), *nervuras,
+                                      *([(x, y + sobe) for x, y in _retangulo(*lados_, t.fundo, -t.fundo)] for t, lado, sobe, _c in pontas
+                                        for lados_ in [(-largura / 2 - 60, largura / 2 + 60) if not lado else
+                                                       tuple(sorted((lado * ENTRE_AS_DUAS, lado * (largura / 2 + 60))))])], "Chapa do suporte, vista de lado")
+
+
+SOBRA_DO_CHANFRO = 10.0          # mm que ficam retos em cada lado da nervura
+
+
+def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, altura: float, topo: float, furos, duas: bool) -> list:
+    """Do lado oposto ao da terça, da mesa ao alto da chapa: uma no meio, entre as duas terças ou as duas colunas de parafusos (D-4070), ou uma de cada lado deles (D-3327). `atras`: o ponto
+    do eixo na face de trás da chapa; o pé acompanha a mesa, que na cumeeira desce. Devolve o contorno de cada uma na vista da chapa, em mm."""
+    from estructo.aco import suporte_terca as st
+    X, Y, N = eixos
+    apoio, t, c = obra.x.pecas[0], v["t_nervura"], v["c_nervura"]
+    mesa, _entre = _mesa_do_apoio(obra, apoio, w, Y, obra.x.tipo == lm.SUPORTE_DA_LONGARINA)
+    fora = 1000 * st.lugar_das_nervuras(largura / 1000, mesa, t / 1000) if duas else 0.0
+    porca = t / 2 + (v["perna"] or f.auto["perna"]) + _d(v)[0]
+    if duas and fora <= 0 or any(abs(abs(x) - fora) < porca - 1e-3 for x, _y, _d0 in furos):
+        raise LigacaoInvalida("a nervura não deixa lugar para a porca: alargue a chapa ou tire a nervura")
+    cx, cy, canto = lm.chanfros_da_nervura(v)
+    f.auto.update(chanfro_x=lm.chanfros_da_nervura({**v, "chanfro_x": None})[0], chanfro_y=cx)
+    if (cx > 0) != (cy > 0):
+        raise LigacaoInvalida("o chanfro no alto da nervura pede as duas medidas")
+    chaves = []
+    for k, x in enumerate((-fora, fora) if duas else (0.0,)):
+        o = atras + x / 1000.0 * X
+        pes = [_topo_do_apoio(w, o + s / 1000.0 * N, Y) for s in (0.0, c)]
+        if None in pes:
+            raise LigacaoInvalida(f"a nervura não toca {obra.nome(apoio)}")
+        if not w.s0 - 1e-3 <= w.local(o + (c * N + pes[1] * Y) / 1000.0)[0] <= w.s1 + 1e-3:
+            f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)} com a nervura: prolongue-a ou vire a alma da terça para o outro lado.")
+        chaves.append(f"NE{_numero(k)}")
+        if cx > c - SOBRA_DO_CHANFRO or canto > c - SOBRA_DO_CHANFRO or max(pes) + canto + cy > topo - SOBRA_DO_CHANFRO:
+            raise LigacaoInvalida("o chanfro é maior que a nervura")
+        no_pe = [(0.0, pes[0] + canto), (canto, pes[0] + canto / c * (pes[1] - pes[0]))] if canto else [(0.0, pes[0])]
+        no_alto = [(c, topo - cy), (c - cx, topo)] if cx else [(c, topo)]
+        f.chapa(chaves[-1], o, N, Y, [*no_pe, (c, pes[1]), *no_alto, (0.0, topo)], t, v["aco"])
+    solda = {**v, "perna": v["perna"] or f.auto["perna"]}
+    f.soldas["S"].secundarias.extend(chaves)
+    f.soldar("SN", "CH", chaves, solda)
+    return [_retangulo(x - t / 2, x + t / 2, topo - altura, topo) for x in ((-fora, fora) if duas else (0.0,))]
 
 
 def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
@@ -1914,8 +2450,30 @@ def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
     fazer(obra, v, f)
 
 
-_DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
-            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico}
+def _montada(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.ligacao_montada import fazer
+    fazer(obra, v, f)
+
+
+def _reforco(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.reforco_da_alma import fazer
+    fazer(obra, v, f)
+
+
+def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.recorte_no_encontro import recortar
+    recortar(obra, v, f)
+
+
+def _de_assento(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria import ligacoes_assento as la
+    (la.em_assento if obra.x.tipo == lm.ASSENTO else la.por_cima)(obra, v, f)
+
+
+_DO_TIPO = {lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
+            lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico,
+            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.REFORCO: _reforco,
+            lm.MONTADA: _montada}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base | None = None) -> Feito:
@@ -1923,15 +2481,56 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     da chapa em que ela fica, no lugar do parâmetro; dado, mesmo vazio, a barra de faces iguais que ele não traz fica na frente.
     `base`: na chapa de nó no pé do pilar, a chapa de base em que ela também se solda."""
     v = lm.conferir(x.tipo, x.parametros)
-    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
+    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA, lm.MONTADA) else 2
     if len(x.pecas) < minimas:
-        raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
-                              "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
+        raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in (*lm.DE_PONTA, lm.SOBRE) else
+                              "escolha a terça e a viga ou o banzo que a recebe" if x.tipo == lm.SUPORTE else
+                              "escolha a longarina e o pilar ou montante que a recebe" if x.tipo == lm.SUPORTE_DA_LONGARINA else
+                              "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
+                              "escolha o pilar e as vigas que chegam às mesas dele" if x.tipo == lm.REFORCO else "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else
+                              "escolha as peças da ligação")
+    if any(b.id in x.pecas and pf.perfil(b.perfil).forma == "2LU" for b in edificio.barras_metalicas):
+        raise LigacaoInvalida("as duas cantoneiras em U se soldam por dentro das mesas dos banzos, sem esta ligação: para usá-la, ponha uma cantoneira só")
     f = Feito()
+    _ja_apoiada(edificio, x)
     obra = _Obra(edificio, x)
     obra.lados, obra.base, obra.tipica = lados or {}, base, lados is not None
     _DO_TIPO[x.tipo](obra, v, f)
+    _no_que_a_tampa_tirou(edificio, x, f)
+    from estructo.geometria.reforco_da_alma import apoiar_nas_chapas
+    apoiar_nas_chapas(edificio, x, f)
     return f
+
+
+def _ja_apoiada(edificio, x: lm.LigacaoMetalica) -> None:
+    """MET.14k3: a viga que passa por cima do apoio não se liga também à face dele."""
+    def apoios(y) -> set:
+        return {(i, y.pecas[1]) for i in (y.pecas[0], *y.pecas[2:3])} if y.tipo == lm.SOBRE else {tuple(y.pecas[:2])} if y.tipo in lm.DE_PONTA else set()
+    meus = apoios(x)
+    for y in edificio.ligacoes_metalicas if meus else ():
+        if y.id != x.id and (y.tipo == lm.SOBRE) != (x.tipo == lm.SOBRE) and meus & apoios(y):
+            raise LigacaoInvalida(f"a viga já tem {y.nome} neste apoio: apague-a antes")
+
+
+def _no_que_a_tampa_tirou(edificio, x: lm.LigacaoMetalica, f: Feito) -> None:
+    """MET.14k3: a «Viga sobre o apoio» baixa o pilar, e outra ligação dele não pode ficar no trecho que saiu."""
+    objetos = None
+    for y in edificio.ligacoes_metalicas:
+        if y.id == x.id or lm.SOBRE not in (x.tipo, y.tipo) or not set(x.pecas) & set(y.pecas):
+            continue
+        for cima, outra, cortes in ((x, y, f.cortes), (y, x, y.cortes)):
+            if cima.tipo != lm.SOBRE or cima.pecas[1] not in outra.pecas or not (tampas := [a[2] for i, a, _b, _n in cortes if i == cima.pecas[1]]):
+                continue
+            if outra is x:
+                feitos, dela = f.objetos().values(), f.cortes
+            else:
+                objetos = objetos or {o.id: o for o in (*edificio.chapas_metalicas, *edificio.parafusos_metalicos)}
+                feitos, dela = [objetos[i] for i in y.criadas.values() if i in objetos], y.cortes
+            zs = [p[2] for o in feitos for p in (o.lugares if isinstance(o, ps.ParafusosMetalicos) else [o.origem] if isinstance(o, ps.ChapaMetalica) else ())]
+            zs += [a[2] for i, a, _b, _n in dela if i != cima.pecas[1]]
+            if any(z > max(tampas) for z in zs):
+                raise LigacaoInvalida(f"o pilar acaba na tampa {'desta ligação' if cima is x else 'de ' + cima.nome}, e "
+                                      f"{outra.nome if cima is x else 'esta ligação'} fica acima dela: apague-a ou ligue a peça à viga que passa")
 
 
 # --- que ligações a escolha dá ------------------------------------------------------------------------------------------
@@ -1942,20 +2541,25 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
     todas = ps.pecas(edificio)
     ids = [i for i in dict.fromkeys(ids) if i in todas and todas[i][0] != ps.CHAPA]
     v = {**lm.padroes(tipo), **(parametros or {})}
-    nomes: list[str] = []
+    nomes = lm.proximos_nomes(edificio, tipo)
 
     def nova(pecas) -> lm.LigacaoMetalica:
-        nomes.append(lm.proximo_nome(edificio, tipo, nomes))
-        return lm.LigacaoMetalica(nomes[-1], tipo, list(pecas), dict(v))
+        return lm.LigacaoMetalica(next(nomes), tipo, list(pecas), dict(v))
     if not ids:
         return []
     if tipo == lm.ENRIJECEDORES:
         return [nova([i]) for i in ids]
+    if tipo == lm.REFORCO:
+        from estructo.geometria import reforco_da_alma as ra
+        return [nova(p) for p in ra.candidatas(edificio, ids, v)]
     if tipo == lm.BASE:
         ja = {x.pecas[0] for x in edificio.ligacoes_metalicas if x.tipo == lm.BASE}
         return [nova([i]) for i in ids if i not in ja]
     if tipo in lm.DE_EMENDA:
         return [nova(ids[:2])] if len(ids) <= 2 else []
+    if tipo == lm.ENCONTRO:
+        from estructo.geometria.recorte_no_encontro import candidatas as dos_encontros
+        return dos_encontros(edificio, ids, todas, nova, v)
     if tipo == lm.NO:
         if len(ids) < 2:
             return []
@@ -1972,15 +2576,30 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         if len(folgas) == 1:
             x.parametros["espessura"] = folgas.pop()
         return [x]
+    if tipo in lm.SUPORTES:
+        return [nova(pecas) for pecas in _suportes_a_criar(edificio, todas, ids, tipo == lm.SUPORTE_DA_LONGARINA)]
+    if tipo == lm.MONTADA:                                    # AS.3b
+        from estructo.geometria.ligacao_montada import que_formam
+        ja = [(set(x.pecas), x) for x in edificio.ligacoes_metalicas if len(x.pecas) > 1 or x.tipo == tipo]
+        saida = []
+        for pecas, extra in que_formam(edificio, ids, v):
+            nova_ = {**v, **extra}
+            if not any(p == set(pecas) and (len(pecas) > 1 or all(x.parametros.get(k) == nova_[k] for k in ("ponta", "posicao"))) for p, x in ja):
+                saida.append(nova(pecas))
+                saida[-1].parametros = nova_
+        return saida
     if tipo in lm.DE_PORTICO:
         from estructo.geometria.ligacoes_portico import pares
         return [nova(p) for p in pares(edificio, tipo, ids)]
+    if tipo == lm.SOBRE:
+        from estructo.geometria.ligacoes_assento import pares as por_cima
+        return [nova(p) for p in por_cima(edificio, ids)]
     # a ponta de cada viga ou barra em cada apoio escolhido
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     saida = []
     with muitas(edificio, len(ids)):
-        for i in ids:
-            for j in ids:
+        for i, perto in _vizinhas(ids):
+            for j in perto:
                 if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
                     continue
                 try:
@@ -1992,11 +2611,110 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
     return saida
 
 
+def _vizinhas(ids) -> list[tuple[str, list[str]]]:
+    """MT.1: de cada peça, as que têm algum perfil ao alcance da ponta dela, na ordem dada; poucas peças ficam todas com todas."""
+    lidas = getattr(_LIDAS, "por_id", None)
+    if lidas is None:
+        return [(i, ids) for i in ids]
+    com = [i for i in ids if lidas.get(i)]                          # a que não tem perfil reto não dá ligação
+    baixo, alto = (np.array([f([q.caixa[k] for q in lidas[i]], axis=0) for i in com]).reshape(-1, 3) for k, f in ((0, np.min), (1, np.max)))
+    folga = ALEM + 0.01
+    return [(i, [com[k] for k in np.flatnonzero(np.all((baixo[n] - folga <= alto) & (baixo <= alto[n] + folga), axis=1))]) for n, i in enumerate(com)]
+
+
 def _perto(a, b) -> bool:
     """Em planta, as caixas das duas peças se aproximam."""
     def caixa(t, o):
         ps_ = [(o.x, o.y)] if t == ps.PILAR else o.pontos if t == ps.VIGA else [o.inicio[:2], o.fim[:2]]
         xs, ys = zip(*(p[:2] for p in ps_))
-        return min(xs), min(ys), max(xs), max(ys)
+        sai = getattr(o, "flecha", 0.0) or 0.0                   # MET.34d: o perfil curvo sai da reta entre as pontas
+        return min(xs) - sai, min(ys) - sai, max(xs) + sai, max(ys) + sai
     p, q = caixa(*a), caixa(*b)
     return all(p[k] - 1.0 <= q[k + 2] and q[k] - 1.0 <= p[k + 2] for k in (0, 1))
+
+
+def _na_direcao(a, b) -> float:
+    """O cosseno entre as duas barras: no canto, as longarinas das duas paredes chegam ao mesmo ponto."""
+    return float((np.array(a.fim) - a.inicio) @ (np.array(b.fim) - b.inicio)) / (a.comprimento * b.comprimento)
+
+
+def _suportes_a_criar(edificio, todas, ids, da_longarina: bool = False) -> list[list[str]]:
+    """[apoio, terça ou as duas que acabam ali] de cada cruzamento sem suporte, das terças escolhidas com os apoios escolhidos ou, sem nenhum, com
+    todas as vigas e banzos. Os da longarina, nos pilares e montantes."""
+    from estructo.modelo import barras_metalicas as bm
+    funcao, recebem = ("Longarina", (bm.PILAR, bm.MONTANTE)) if da_longarina else ("Terça", ("Viga de cobertura", "Banzo"))
+
+    def e_terca(b) -> bool:
+        return b.perfil in pf.catalogo() and pf.perfil(b.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO) and b.funcao == funcao
+    barras = {b.id: b for b in edificio.barras_metalicas if b.perfil in pf.catalogo() and b.comprimento > NA_PONTA}
+    escolhidas = [barras[i] for i in ids if i in barras and e_terca(barras[i])]
+    apoios = [i for i in ids if i not in {b.id for b in escolhidas} and (da_longarina or todas[i][0] != ps.PILAR)]
+    if not apoios:
+        apoios = [i for i, b in barras.items() if b.funcao in recebem]
+        apoios += [i for i, (tipo, v) in todas.items() if tipo == (ps.PILAR if da_longarina else ps.VIGA) and all(n in pf.catalogo() for n in ps.perfis_da_peca(tipo, v))]
+    if not escolhidas or not apoios:
+        return []
+    feitos = [m for m in edificio.ligacoes_metalicas if m.tipo in lm.SUPORTES]
+    trechos = _inteiras(edificio, dict.fromkeys([*apoios, *(m.pecas[0] for m in feitos if m.pecas)]))
+
+    def ponto(b, s: float) -> np.ndarray:
+        p = np.array(b.inicio, float)
+        return p + s / b.comprimento * (np.array(b.fim, float) - p)
+    ocupados = [(i, ponto(barras[i], c[0])) for m in feitos for i in m.pecas[1:] if i in barras and (c := _quem_apoia(barras[i], trechos[m.pecas[0]]))]
+    todos = [(i, w, w.origem + w.s0 * w.R[:, 0], w.origem + w.s1 * w.R[:, 0]) for i in apoios for w in trechos[i]]
+    if not todos:
+        return []
+    menor, maior = (g([c[2] for c in todos], [c[3] for c in todos]) for g in (np.minimum, np.maximum))
+    nos: list[tuple] = []                                       # (ponto, apoio, [terça], as pontas livres)
+    for b in escolhidas:
+        p, q = np.array(b.inicio, float), np.array(b.fim, float)
+        perto = np.flatnonzero(np.all(menor <= np.maximum(p, q) + 1.0, axis=1) & np.all(maior >= np.minimum(p, q) - 1.0, axis=1))
+        for k in sorted(perto, key=lambda k: (getattr(todas[todos[k][0]][1], "funcao", "") not in recebem, k)):
+            i, w = todos[k][:2]
+            if i == b.id or (c := _quem_apoia(b, [w])) is None or (abs(float(w.R[2, 0])) > 0.7) != da_longarina:
+                continue
+            o = ponto(b, c[0])
+            if any(j == b.id and math.dist(o, x) < NA_PONTA for j, x in ocupados):
+                continue
+            ocupados.append((b.id, o))
+            livre = min(c[0], b.comprimento - c[0]) < NA_PONTA
+            par = next((n for n in nos if n[1] == i and n[3] and livre and len(n[2]) == 1 and math.dist(n[0], o) < NA_PONTA
+                        and abs(_na_direcao(barras[n[2][0]], b)) > MESMO_LADO), None)
+            if par is not None:
+                par[2].append(b.id)
+            else:
+                nos.append((o, i, [b.id], livre))
+    return [[apoio_da_chapa(edificio, i, tercas), *tercas] for _o, i, tercas, _livre in nos]
+
+
+def apoio_da_chapa(edificio, apoio: str, tercas) -> str:
+    """Na cumeeira e nas emendas, dos apoios que chegam ao nó, o que fica embaixo da chapa: ela sai do eixo da terça para as costas da alma."""
+    barras = {b.id: b for b in edificio.barras_metalicas}
+    b, w = barras.get(tercas[0]), barras.get(apoio)
+    if b is None or w is None or (c := _quem_apoia(b, _inteiras(edificio, [apoio])[apoio])) is None:
+        return apoio
+    p = np.array(b.inicio, float)
+    o = p + c[0] / b.comprimento * (np.array(b.fim, float) - p)
+    outros = [x.id for x in barras.values() if x.id != apoio and x.funcao == w.funcao and min(math.dist(x.inicio, o), math.dist(x.fim, o)) < NA_PONTA]
+    if not outros:
+        return apoio
+    try:
+        t = _ler_no_suporte(b.nome, b, _inteiras(edificio, [b.id])[b.id], c[0])
+    except LigacaoInvalida:
+        return apoio
+    pe = t.O + t.fora / 1000.0 * t.N
+    trechos = _inteiras(edificio, [apoio, *outros])
+    return next((i for i in (apoio, *outros) if any(q.s0 <= q.local(pe)[0] <= q.s1 for q in trechos[i])), apoio)
+
+
+def suporte_no_lugar(edificio, apoio: str, tercas) -> lm.LigacaoMetalica | None:
+    """A macro que já faz o suporte destas terças neste ponto delas, mesmo que na outra viga que chega ao mesmo nó."""
+    feitos = [m for m in edificio.ligacoes_metalicas if m.tipo in lm.SUPORTES and set(tercas).intersection(m.pecas[1:])]
+    if not feitos:
+        return None
+    b = next(x for x in edificio.barras_metalicas if x.id == tercas[0])
+    trechos = _inteiras(edificio, dict.fromkeys([apoio, *(m.pecas[0] for m in feitos)]))
+    aqui = _quem_apoia(b, trechos[apoio])
+    if aqui is None:
+        return None
+    return next((m for m in feitos if b.id in m.pecas[1:] and (c := _quem_apoia(b, trechos[m.pecas[0]])) and abs(c[0] - aqui[0]) < NA_PONTA), None)

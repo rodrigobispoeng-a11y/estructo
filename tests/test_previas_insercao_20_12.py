@@ -149,6 +149,29 @@ def test_caixa_esc_cancela_e_clique_fora_conclui_sem_chegar_a_vista(qtbot):
     assert cliques == []                                  # o clique que concluiu não virou ponto na vista
 
 
+def test_esc_na_caixa_cancela_a_digitacao_e_nao_fecha_o_editor_em_janela_separada(qtbot):
+    """28/12/2026: com o filtro do Esc da janela principal na aplicação, o Esc fechava o editor e a caixa esperava para sempre."""
+    from PySide6.QtWidgets import QApplication, QMainWindow
+    from estructo_ui import teclas_globais as tg
+    from estructo_ui.desenho2d import texto_na_tela as tt
+
+    class Principal(QMainWindow):
+        pass
+    principal = Principal()
+    qtbot.addWidget(principal)
+    filtro = tg.FiltroEsc(principal)
+    QApplication.instance().installEventFilter(filtro)
+    try:
+        v = _vista(qtbot)
+        # sem a correção a caixa não fecha: o relógio a encerra com um texto, e o teste falha em vez de travar
+        feitos = _digitar_quando_abrir(qtbot, v.canvas, [_texto("A"), _tecla(Qt.Key.Key_Escape),
+                                                         lambda c: c.terminou or c._encerrar("o Esc não chegou")])
+        assert tt.digitar(v.canvas, (1.0, 1.0), 0.25) is None
+        assert feitos and v.isVisible()
+    finally:
+        QApplication.instance().removeEventFilter(filtro)
+
+
 def _desvio():
     from PySide6.QtCore import QPoint
     return QPoint(40, 40)

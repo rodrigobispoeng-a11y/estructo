@@ -7,8 +7,8 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSpinBox, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from estructo import unidades as un
 from estructo.aco import ligacao_guardada as gd
@@ -96,6 +96,12 @@ class JanelaLigacoesDoProjeto(QWidget):
             b.setToolTip(dica)
             b.clicked.connect(lambda *_, f=funcao: f())
             linha.addWidget(b)
+        self.menu_biblioteca = QMenu(self)              # AS.3
+        self.menu_biblioteca.aboutToShow.connect(self._montar_menu_da_biblioteca)
+        b = self.botoes["biblioteca"] = QPushButton("Biblioteca")
+        b.setToolTip("Os detalhes do escritório: guardar o da ligação escolhida ou usar um já guardado nela")
+        b.setMenu(self.menu_biblioteca)
+        linha.addWidget(b)
         linha.addStretch(1)
         self.aviso = QLabel(wordWrap=True)
         pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
@@ -279,6 +285,27 @@ class JanelaLigacoesDoProjeto(QWidget):
         livres = self._lugares_livres()
         return self.controle.criar(livres, self) if livres and not ids else None
 
+    def _montar_menu_da_biblioteca(self) -> None:
+        from estructo.aplicacoes import ligacoes_da_biblioteca as lb
+        m, bib, ids = self.menu_biblioteca, self.controle.biblioteca, self.escolhidas_ids()
+        m.clear()
+        x = self.controle.ligacao(ids[0]) if len(ids) == 1 else None
+        if x is not None:
+            servem = bib.ler().calculados(lb.encontro_da_ligacao(x))
+            for d in servem:
+                a = m.addAction(f"Usar «{d.nome}» em {x.nome}")
+                a.setCheckable(True)
+                a.setChecked(lb.ja_tem(x, d))
+                a.triggered.connect(lambda _=False, i=x.id, d=d.id: bib.usar_na_ligacao(i, d))
+            if not servem:
+                m.addAction(f"Sem detalhe calculado para os perfis de {x.nome}").setEnabled(False)
+            m.addSeparator()
+            m.addAction(f"Guardar o detalhe de {x.nome}…").triggered.connect(lambda _=False: bib.guardar_ligacao(x, self))
+        else:
+            m.addAction("Escolha uma ligação para guardar ou usar um detalhe").setEnabled(False)
+        m.addSeparator()
+        m.addAction("Abrir a biblioteca").triggered.connect(lambda _=False: bib.abrir())
+
     def _com(self, comando, descricao: str) -> bool:
         try:
             feitas = comando(self.controle.leitura(pai=self))
@@ -306,14 +333,26 @@ class JanelaLigacoesDoProjeto(QWidget):
 
     def separar(self) -> bool:
         x, nos = self.controle.ligacao(self.escolhidas_ids()[0]), [pecas for _p, pecas in self._nos_escolhidos()]
-        return self._com(lambda lida: lj.separar(lida, x, nos), f"Separar nós de {x.nome}")
+        feitas = []
+
+        def comando(lida):
+            feitas[:] = lj.separar(lida, x, nos)
+            return feitas
+        feito = self._com(comando, f"Separar nós de {x.nome}")
+        sem = [y.nome for y in feitas if lj.perdeu_a_forca(x, y)]
+        outras = [y.nome for y in feitas if y.nome not in sem and lj.mudou_de_direcao(x, y)]
+        if feito and sem:
+            self.controle.avisar(f"{' e '.join(sem)}: sem o contraventamento de antes no pé, a força digitada nele saiu. Confira os esforços.")
+        elif feito and outras:
+            self.controle.avisar(lj.OUTRA_DIRECAO.format(" e ".join(outras)))
+        return feito
 
     def atualizar_esforcos(self) -> bool:
         """Sem escolha, todas; as de esforços digitados só voltam aos do pórtico quando escolhidas."""
         ids, lida = self.escolhidas_ids(), self.controle.leitura(pai=self)
         if lida.esforcos is None:
             return False
-        novas, falhas, mudaram = [], [], 0
+        novas, falhas, viradas, mudaram = [], [], [], 0
         for x in self.controle.edificio.ligacoes_projeto:
             if ids and x.id not in ids:
                 continue
@@ -324,11 +363,12 @@ class JanelaLigacoesDoProjeto(QWidget):
                 continue
             if y != x:
                 novas.append(y)
-                mudaram += y.entrada != x.entrada
+                mudaram += lgp.assinatura(y.entrada) != lgp.assinatura(x.entrada)
+                viradas += [y.nome] if lj.mudou_de_direcao(x, y) else []
         feito = bool(novas) and self.controle.guardar(novas, "Atualizar esforços das ligações")
         texto = (f"Esforços atualizados: {mudaram} {'ligação mudou' if mudaram == 1 else 'ligações mudaram'} e pede{'' if mudaram == 1 else 'm'} cálculo novo."
-                 if mudaram else "Os esforços não mudaram: os resultados continuam valendo.")
-        self.controle.avisar(" ".join([texto, *(f"{f}." for f in falhas)]))
+                 if mudaram else "" if falhas else "Os esforços não mudaram: os resultados continuam valendo.")
+        self.controle.avisar(" ".join([*([texto] if texto else []), *(f"{f}." for f in falhas), *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
         return feito
 
     def apagar(self) -> bool:

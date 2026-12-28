@@ -17,7 +17,9 @@ from test_vistas_de_trabalho_met20c import HP, W, _galpao
 
 from estructo import criterios as cr
 from estructo.aco import ancoragem as anc
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.analitico.combinacoes import Estacao
 from estructo.aplicacoes import importar_ligacoes as il
@@ -121,7 +123,7 @@ def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
     g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="Ue 150 × 60 × 20 × 2,00"),
                                 el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert len(motivos) == 2 and any("só tem viga de perfil I, H ou U" in m for m in motivos), motivos
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H, U, T ou tubo" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
@@ -717,3 +719,34 @@ def test_chapa_simples_fora_do_meio_da_viga():
     v = il.parametros(p)
     alta = il.parametros(replace(p, chapa_z=20.0, furos=replace(p.furos, posicoes=[(x, z + 20) for x, z in p.furos.posicoes])))
     assert (v["do_topo"], v["borda"]) == (65.0, 30.0) and (alta["do_topo"], alta["borda"]) == (45.0, 30.0)
+
+
+def test_contraventamento_nao_perde_a_forca_da_diagonal():
+    """MET.14j: o pórtico dá seis esforços; a normal da diagonal, digitada, não pode virar zero ao reler nem ao juntar nós."""
+    lida = leitura(galpao())
+    lugares = [q for q in lida.lugares if q.no == lgp.MESA]
+    x = lj.nova(lida, lugares[:1])
+    p = gd.ler(x.entrada)
+    casos = p.casos
+    p = cv.sugerir(p, [lt.Diagonal(cv.barra("D1", 'L 2.1/2" × 1/4"', lm.Aco("ASTM A36", 250.0, 400.0)), 45, 3)])
+    p.casos = {k: (*v[:6], 80.0) for k, v in casos.items()}
+    x.entrada, x.origem = gd.guardar(p), lgp.DIGITADOS
+    assert lj.reler(lida, x).entrada["casos"] == x.entrada["casos"]
+    with pytest.raises(lm.LigacaoInvalida, match="à mão"):
+        lj.reler(lida, x, do_portico=True)
+    with pytest.raises(lm.LigacaoInvalida, match="não vem do pórtico"):
+        lj.com_lugares(lida, x, [q.pecas for q in lugares[:2]])
+
+
+def test_resultado_guardado_com_cantos_vivos_fica_desatualizado():
+    """D-3697: a assinatura muda na entrada com enrijecedor de cantos vivos, também quando só a viga do outro lado o tem, e em nenhuma outra."""
+    import hashlib
+
+    def antiga(d):
+        return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    for d, muda in (({"enrijecedores": 10.0, "chanfro": 25.0}, False), ({"enrijecedores": 0.0, "chanfro": 0.0}, False), ({}, False), ({"enrijecedores": 10.0}, True),
+                    ({"enrijecedores": 10.0, "chanfro": 0.0}, True), ({"enrijecedores": 10.0, "chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False),
+                    ({"enrijecedores": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 0.0}}, True), ({"chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, True),
+                    ({"chanfro": 30.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False)):
+        assert (lgp.assinatura(d) != antiga(d)) is muda, d

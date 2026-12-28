@@ -1297,6 +1297,16 @@ def _linhas_na_alma(f: Feito, v: dict, meia: float, d: float, alto: float, fundo
     return zs, meio, altura, borda
 
 
+def _solda_na_parede(v: dict, f: Feito, w, t: float) -> dict:
+    """No tubo, a perna que se deixa em branco é a que resiste à chapa: a NBR 16239, 6.1.5.6, não quer que a solda rompa antes dela (D-4392)."""
+    from estructo.aco.materiais import aco as buscar_aco
+    from estructo.aco.parede_do_tubo import perna_ductil
+    if w.forma not in ("TR", "TC") or v["perna"] is not None or v.get("solda", ps.FILETE) != ps.FILETE:
+        return v
+    f.auto["perna"] = max(perna_ductil(t, buscar_aco(v["aco"]).fy, lg.fw_do_eletrodo(ps.ELETRODOS[0])), lg.perna_minima(min(t, w.tw)))
+    return {**v, "perna": f.auto["perna"]}
+
+
 def _simples(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.geometria import ligacoes_reforcos as rf
     viga, apoio = obra.x.pecas[:2]
@@ -1356,7 +1366,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
             nome = f"CH{s}" if not i else f"CHB{s}"
             f.chapa(nome, e.p(0.0, y, desce), e.X, e.Z, contorno, t, v["aco"])
             chapas.append((nome, y, lado))
-        f.soldar(f"S{s}", apoio, [c[0] for c in chapas], v)
+        f.soldar(f"S{s}", apoio, [c[0] for c in chapas], _solda_na_parede(v, f, w, t))
         rf.na_simples(obra, v, f, e, w, apoio, s, aba, [c[0] for c in chapas], meio, altura, desce)
         y, lado = max((c[1] for c in chapas)) if len(chapas) > 1 else chapas[0][1], 1 if len(chapas) > 1 else chapas[0][2]
         f.parafusar(f"PF{s}", [e.p(x, y + lado * t / 2, z + desce) for x, z, _o in furos], -lado * e.Y, v)

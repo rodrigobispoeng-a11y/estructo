@@ -9,6 +9,7 @@ import pytest
 
 from estructo.aco import conferencia_modelo
 from estructo.aco import verificacao_edificio
+from estructo.aco.concentrada_no_patamar import NoQuadro
 from estructo.aco.conjuntos_soldados import sem_contato
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import pilares_do_modelo as pdm
@@ -246,8 +247,10 @@ def test_as_forcas_do_portico_na_ligacao_do_patamar():
     _dos_lados(e, folga=0.10, lados=(-1, 1))
     c = _dois(e)
     v, r = verificacao_edificio.Verificador(p, e, pdm.portico_resolvido(p, e)), _verificar(p, e)
+    com = NoQuadro(v, [i for k, i in c.barras.items() if k in eg.VIGAS or k[0] == "T"], [])
     for nome, k, fim in (("CE1", "V1", False), ("CE2", "V1", True), ("CE3", "V2", True), ("CE4", "V2", False)):
-        _nomes, f = v.na_ponta(c.barras[k], fim)
+        so_distribuida, (_nomes, f) = v.na_ponta(c.barras[k], fim)[1], com.na_ponta(c.barras[k], fim)
+        assert np.linalg.norm(f[:, :3], axis=1).max() > np.linalg.norm(so_distribuida[:, :3], axis=1).max()          # os 2,5 kN junto da ponta (D-4448)
         solda = next(y for x in r.perfis if x.nome == f"EL1-{nome}" for y in x.verificacoes if y.nome == "Solda da chapa do apoio no edifício")
         # F e M = V·5 mm num filete dos dois lados da alma: a maior das combinações
         q = max(math.hypot(a, b, z) for a, b, z in f[:, :3])

@@ -230,15 +230,25 @@ class Conjunto:
             return self.normais_das_mesas()[f.v > self.em(f.s)[1]]
         return {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}[f.eixo]
 
-    def afunilado(self, pontos):
+    def _mesas(self, s, v):
+        """A mesa que cada nível `v` acompanha, 1 a de cima: a do lado dele, e na borda de um recorte a que ele tira, também quando passa do meio da altura (D-4372)."""
+        import numpy as np
+        lado, meia = np.sign(v), pf.perfil(self.perfil).h / 2
+        for s0, s1, v0, v1, _raio in self.recortes:
+            aqui = (s > s0 - 0.1) & (s < s1 + 0.1)
+            lado = np.where(aqui & (v > v0 - 0.01), 1.0, lado) if v1 >= meia - 0.1 else np.where(aqui & (v < v1 + 0.01), -1.0, lado)
+        return lado
+
+    def afunilado(self, pontos, retos=None):
         """Os pontos (s, u, v) da peça com a maior altura constante levados à altura de cada seção: a mesa acompanha a inclinação e a alma
-        encolhe. Sem mudança no perfil de altura constante."""
+        encolhe. Sem mudança no perfil de altura constante. `retos`: os mesmos pontos antes de as pontas irem ao corte."""
         if not self.variacao:
             return pontos
         import numpy as np
         p = np.array(pontos, float)
         h, c = self.em(p[..., 0])
-        p[..., 2] = c + np.sign(p[..., 2]) * (h / 2 - (pf.perfil(self.perfil).h / 2 - np.abs(p[..., 2])))
+        lado = self._mesas((p if retos is None else retos)[..., 0], p[..., 2])
+        p[..., 2] += c - lado * (pf.perfil(self.perfil).h - h) / 2
         return p
 
     @property
@@ -823,6 +833,7 @@ class _Montador:
         self.f = Fabricacao(edificio=self.e)
         self.pilares: dict[str, _Quadro] = {}
         self.lances: dict[str, list[tuple[float, float, str]]] = {}          # pilar → (z0, z1, perfil) em mm
+        self.alcances: dict[str, float] = {}
         self.vigas: dict[str, list[tuple[_Quadro, float, object]]] = {}       # viga → [(quadro, comprimento entre faces, prisma)]
         self.inclinadas: list = []                                            # MET.28c: (viga, trecho do eixo) das inclinadas e retas
         self.oblicuas: list[str] = []
@@ -886,7 +897,10 @@ class _Montador:
 
     def _pilar_em(self, ponto, z0: float, z1: float) -> tuple[str, str] | None:
         """(id, perfil) do pilar em cuja face está o ponto."""
+        x, y = ponto[0], ponto[1]
         for i, q in self.pilares.items():
+            if math.hypot(x - q.origem[0], y - q.origem[1]) > self._alcance(i):          # MT.2h: a prumo, fora de qualquer lance dele
+                continue
             for a, b, nome in self.lances[i]:
                 if a < z1 - 1 and b > z0 + 1:
                     _s, u, v = q.local(ponto)
@@ -895,10 +909,20 @@ class _Montador:
                         return i, nome
         return None
 
+    def _alcance(self, pilar: str) -> float:
+        """mm em planta, do eixo do pilar ao ponto mais longe que ainda está na face de um lance dele."""
+        if pilar not in self.alcances:
+            ps = [_p(nome) for _a, _b, nome in self.lances[pilar]]
+            self.alcances[pilar] = max(math.hypot(p.b, p.h) / 2 for p in ps) + 2000 * PERTO
+        return self.alcances[pilar]
+
     def _viga_em(self, ponto, propria: str, z0: float, z1: float):
         """(quadro, comprimento) da viga em cuja alma está o ponto."""
+        x, y = ponto[0], ponto[1]
         for i, lista in self.vigas.items():
             for q, L, _p1 in lista if i != propria else ():
+                if abs((x - q.origem[0]) * q.eu[0] + (y - q.origem[1]) * q.eu[1]) > _p(q.perfil).tw / 2 + 2000 * PERTO:          # MT.2h
+                    continue
                 s, u, _v = q.local(ponto)
                 p = _p(q.perfil)
                 topo = q.origem[2] + p.h / 2
@@ -1292,7 +1316,11 @@ class _Montador:
             a, b = sorted((p0[0], p1[0]))
             # os do outro pedaço e, na viga, os das outras repetições do pavimento ficam com eles
             if b > s0 and a < s1 and (elemento != VIGA or abs(p0[2]) < 5.0):
-                # o que começa no corte pega a sobra oblíqua toda
+                # o que começa no corte pega a sobra oblíqua toda; na ponta muito inclinada ele acaba antes de o eixo começar (D-4372)
+                if abs(p0[0]) < 1.0 and p1[0] < 0.0:
+                    b = p1[0]
+                elif abs(p0[0] - comprimento) < 1.0 and p1[0] > comprimento:
+                    a = p1[0]
                 a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
                 recortes.append((a, b, *(1000 * k for k in r[2:])))
         return Conjunto(elemento, peca.id, peca.nome, nome, self.aco(nome), s0, s1, recortes=tuple(recortes), funcao=funcao,

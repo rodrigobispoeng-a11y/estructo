@@ -952,7 +952,12 @@ def _textos_laje(f: Ferro, mm: float) -> list:
         return saida
     if len(comp) == 1:                      # barra reta: o C= já é o comprimento (prancha 016 do escritório, D-960)
         return saida
-    saida.append(_texto(f"{round(comp[i] * 100):d}",
+    if f.comprimento_cm is None and not f.fechada:      # sem C declarado, as medidas são pelas faces externas, como o C (D-139)
+        from estructo.desenho.forma_ferro import trechos
+        cotas = [math.floor(t.medida_cm + 0.5 + 1e-6) for t in trechos(f)]
+    else:
+        cotas = [round(c * 100) for c in comp]
+    saida.append(_texto(f"{cotas[i]:d}",
                         em(base_reta, tuple(f.meio_reta) if f.meio_reta is not None else meio_reta), ang, alt))
     # dobras: o comprimento além da ponta, no meio da dobra; L.10n5 (borda livre, D-504): a dobra e o retorno para
     # dentro, cada um com o seu comprimento; o retorno (paralelo ao trecho reto) leva o texto do lado de fora dele
@@ -961,7 +966,7 @@ def _textos_laje(f: Ferro, mm: float) -> list:
             continue
         p0, p1 = pts[j], pts[j + 1]
         md = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
-        t = f"{round(comp[j] * 100):d}"
+        t = f"{cotas[j]:d}"
         uj = _unit(p0, p1)
         if abs(uj[0] * u[1] - uj[1] * u[0]) < 1e-6:          # paralelo ao trecho reto: o retorno
             lado_n = 1.0 if (md[0] - meio_reta[0]) * nrm[0] + (md[1] - meio_reta[1]) * nrm[1] > 0 else -1.0
@@ -1035,6 +1040,11 @@ def textos_das_cotas(f: Ferro, escala: float) -> list:
     return saida
 
 
+def _nao_cabe(texto: str, altura: float, a, b, mm: float) -> bool:
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return largura_do_texto(texto, altura) * mm > math.dist(a, b)
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
@@ -1056,13 +1066,16 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
                 chamada = (meio[0], meio[1] + (AFASTAMENTO_TEXTO_MM + altura) * mm)
         extra = {}
         cotas = textos_das_cotas(f, escala)
-        if f.tipo in ("estribo", "grampo") and len(f.pontos) >= 2:
-            # o estribo e o grampo: a chamada embaixo do croqui e da medida de baixo, centrada, sem cruzar as pernas
+        em_pe = len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0])
+        if len(f.pontos) >= 2 and (f.tipo in ("estribo", "grampo")
+                                   or len(f.pontos) > 2 and not em_pe and _nao_cabe(texto_chamada(f, formato=FORMATO_ESCRITORIO), altura, a, b, mm)):
+            # a barra dobrada mais curta que a chamada (TK.4d: ela cruzava a dobra e a medida), o
+            # estribo e o grampo: a chamada embaixo do croqui e da medida de baixo, centrada, sem cruzar as pernas
             # nem os ganchos (como no detalhe do pilar)
             xs, ys = [p[0] for p in f.pontos], [p[1] for p in f.pontos]
             base = min([min(ys)] + [float(t.pontos[0][1]) for t in cotas])
             chamada = ((min(xs) + max(xs)) / 2, base - (AFASTAMENTO_TEXTO_MM + altura) * mm)
-        elif len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0]):
+        elif em_pe:
             # trecho mais longo em pé (barra do pilar): a chamada ao longo dele, lendo de baixo para cima, do lado
             # esquerdo, como a do detalhe (pedido do Eng. Rodrigo, 24/11/2026: «o quebrar ferro está mudando a
             # orientação do texto»)

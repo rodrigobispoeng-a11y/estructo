@@ -152,7 +152,11 @@ def test_comando_cria_o_edificio_no_projeto(caminho, qtbot, monkeypatch):
     n = len(j.projeto.edificios)
     monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(caminho))
     assert j.registro.implementado("bim.edificio_do_ifc")
-    assert edificio_do_ifc.importar(j) and edificio_do_ifc.importar(j)
+    assert edificio_do_ifc.importar(j)
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "")             # AS.2d: o mesmo arquivo de novo pergunta; cancelar não muda nada
+    assert not edificio_do_ifc.importar(j) and len(j.projeto.edificios) == n + 1
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "criar")
+    assert edificio_do_ifc.importar(j)
     novos = j.projeto.edificios[n:]
     assert [e.nome for e in novos] == ["portico", "portico 2"]
     assert len(novos[0].pilares) == 2 and novos[0].detalhamentos_metalicos
@@ -436,7 +440,7 @@ def test_dobradas_com_furos_diferentes_sao_chapas_diferentes():
 def _lida(fora, dentro, h):
     """O corpo extrudado de z = 0 a h, com os vazios ligados ao contorno como no arquivo, já lido."""
     import numpy as np
-    faces = [la._ligar_aneis([np.array([(x, y, z) for x, y in a], float) for a in (fora, *dentro)]) for z in (0.0, h)]
+    faces = [la.ligar_aneis([np.array([(x, y, z) for x, y in a], float) for a in (fora, *dentro)]) for z in (0.0, h)]
     for a in (fora, *dentro):
         faces += [np.array([(*p, 0), (*q, 0), (*q, h), (*p, h)], float) for p, q in zip(a, [*a[1:], a[0]])]
     return la._parte(la._Corpo("IfcPlate", "Ch", {}, np.eye(4), faces), np.eye(3), np.zeros(3))

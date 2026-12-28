@@ -575,7 +575,7 @@ def _com_campos(detalhe, campos: dict):
 # EO.4 (Eng. Rodrigo, 07/12/2026): o pavimento com lajes treliçadas sai em duas folhas de lajes, positiva e negativa,
 # como as 027 e 028 da entrega real da OBRA-3; o documento diz a folha e a ordem nela (`trelicada_desenho.marcar_folha`)
 # D-2615 (Eng. Rodrigo, 23/12/2026): os estribos das lajes numa planta separada das de flexão, na folha dela
-SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "negativa": " - arm. negativa",
+SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "complementar": " - arm. positiva complementar", "negativa": " - arm. negativa",
                  "cisalhamento": " - arm. de cisalhamento",
                  "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior",      # SE.4b
                  "met_montagem": " - montagem", "met_ligacoes": " - bases e ligações", "met_conjuntos": " - conjuntos",      # MET.22

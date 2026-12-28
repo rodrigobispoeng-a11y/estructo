@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-TIPO_MACICA, TIPO_TRELICADA, TIPO_NERVURADA, TIPO_ALVEOLAR, TIPO_PI = "Maciça", "Treliçada", "Nervurada", "Alveolar", "Painel π"
+TIPO_MACICA, TIPO_TRELICADA, TIPO_NERVURADA, TIPO_ALVEOLAR, TIPO_PI, TIPO_PROTENDIDA = "Maciça", "Treliçada", "Nervurada", "Alveolar", "Painel π", "Protendida"
 
 
 def _razao(num, den) -> float | None:
@@ -143,7 +143,8 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
         geo = dict(h=float(pa.h), vao_x=float(pa.vao_x), vao_y=float(pa.vao_y), lam=float(pa.lam),
                    uma_direcao=bool(pa.uma_direcao))
     tr, nv = getattr(lp, "trelicada", None), getattr(lp, "nervurada", None)
-    tipo = TIPO_TRELICADA if tr is not None else TIPO_NERVURADA if nv is not None else TIPO_MACICA
+    tipo = TIPO_TRELICADA if tr is not None else TIPO_NERVURADA if nv is not None else \
+        TIPO_PROTENDIDA if getattr(lp, "passiva_rpus", None) is not None else TIPO_MACICA
     if getattr(lp, "alveolar", None) is not None:
         return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, TIPO_ALVEOLAR, h=lp.altura_alveolar, erro=lp.erro,
                           avisos=tuple(lp.avisos), alveolar=lp.alveolar)
@@ -188,6 +189,9 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
                                            bool(dd.ok), d=float(dd.d)))
                 if dd.negativo is not None:
                     arm.append(_camada(dd.negativo, pa, f"{nome}, negativo em {direcao}"))
+                for n in dd.negativos_pilar:                 # um por pilar (D-504) ou por faixa (D-4330)
+                    trecho = f"{'y' if direcao == 'x' else 'x'} = {n.faixa[0]:.2f} a {n.faixa[1]:.2f} m".replace(".", ",")
+                    arm.append(_camada(n.negativo, pa, f"{nome}, {n.pilar}, negativo em {direcao}, {trecho}"))
         mesa = getattr(nv, "mesa_dim", None)
         if mesa is not None:
             from estructo.lajes import nervurada as nvm
@@ -196,7 +200,11 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
                                        float(mesa.as_calc), float(mesa.as_min), float(area),
                                        mesa.tela or "—", bool(mesa.ok), d=float(mesa.d)))
     from estructo.lajes.macica_recortada import parte_da_camada
-    arm += [_camada(c, parte_da_camada(lp, c).painel) for c in lp.dimensionamento.camadas]
+    if getattr(lp, "passiva_rpus", None) is not None:                    # VI.10e9
+        from estructo.lajes.memoria import nome_da_passiva
+        arm += [_camada(c, pa, f"{nome_da_passiva(c)}, {c.direcao}") for c in lp.dimensionamento.camadas]
+    else:
+        arm += [_camada(c, parte_da_camada(lp, c).painel) for c in lp.dimensionamento.camadas]
     return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, tipo, armaduras=tuple(arm), avisos=tuple(lp.avisos), **geo)
 
 

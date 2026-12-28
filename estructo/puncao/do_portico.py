@@ -23,6 +23,7 @@ from estructo.fundacoes.blocos import cargas as cb
 
 CRITERIO = "puncao_esforcos_do_portico"
 ATRIBUTO = "_puncao_do_portico"          # no Projeto: {id do edifício: (chave do modelo, {planta: {pilar: [...]}})}
+DAS_ETAPAS = "_puncao_das_etapas"         # PRE.10b: {id do edifício: {planta: {pilar: [`EsforcoPilar`]}}}, com a chave do outro
 SEM_PORTICO = ("esforços da punção pela grelha do pavimento, sem os do pórtico espacial neste pilar; no Modelo VI os "
                "momentos da grelha costumam ser menores que os do pórtico (D-2739)")
 
@@ -70,11 +71,29 @@ def reacao_do_pilar(resultado, pontas, centro) -> tuple[float, float, float]:
     return f, mx, my
 
 
+def modelos_do_elu(projeto, edificio, portico) -> list[tuple]:
+    """[(sufixo do nome, snapshot, resultados, combinações de ELU)] dos pórticos que valem no dimensionamento, com os casos
+    horizontais × 0,95·γz (15.7.2): o principal, ou o das transições enrijecidas no lugar dele, e o VTN. Também das lajes
+    (`lajes.do_portico`)."""
+    from estructo.vigas import processamento as pv
+    from estructo.vigas import segunda_ordem as so
+    snap, resultados, combs, _avisos = portico
+    combs = [c for c in combs if c.finalidade == cb.ELU]
+    fatores = so.do_projeto(projeto, edificio, portico)
+    auxiliares = so.dos_auxiliares(projeto, edificio, portico) if fatores else {}
+    modelos = [("", snap, resultados, fatores)]
+    enrijecido, vtn = getattr(portico, "enrijecido", None), getattr(portico, "vtn", None)
+    if enrijecido is not None:
+        extra = (" (transição enrijecida)", *enrijecido, (auxiliares or {}).get("enrijecido", fatores))
+        modelos = [*modelos, extra] if pv._elastico_com_transicao(projeto, edificio) else [extra]
+    if vtn is not None:
+        modelos.append((" (VTN)", *vtn, (auxiliares or {}).get("vtn", fatores)))
+    return [(sufixo, s, res, so.majorar(snap, combs, fat) if fat else combs) for sufixo, s, res, fat in modelos]
+
+
 def calcular(projeto, edificio, portico) -> dict:
     """{planta: {pilar: [(combinação de ELU, F, Mx, My)]}} dos pilares candidatos à punção sem viga chegando."""
     from estructo.puncao import do_modelo as dm
-    from estructo.vigas import processamento as pv
-    from estructo.vigas import segunda_ordem as so
     centros: dict = {}
     for pav in edificio.pavimentos:
         for p in dm.pilares_candidatos(edificio, pav) if pav.lajes and vale(projeto, edificio, pav.id) else ():
@@ -87,21 +106,9 @@ def calcular(projeto, edificio, portico) -> dict:
                 continue
     if not centros:
         return {}
-    snap, resultados, combs, _avisos = portico
-    combs = [c for c in combs if c.finalidade == cb.ELU]
-    fatores = so.do_projeto(projeto, edificio, portico)
-    auxiliares = so.dos_auxiliares(projeto, edificio, portico) if fatores else {}
-    modelos = [("", snap, resultados, fatores)]
-    enrijecido, vtn = getattr(portico, "enrijecido", None), getattr(portico, "vtn", None)
-    if enrijecido is not None:
-        extra = (" (transição enrijecida)", *enrijecido, (auxiliares or {}).get("enrijecido", fatores))
-        modelos = [*modelos, extra] if pv._elastico_com_transicao(projeto, edificio) else [extra]
-    if vtn is not None:
-        modelos.append((" (VTN)", *vtn, (auxiliares or {}).get("vtn", fatores)))
     varias = {pid: len({i.indice for i in edificio.instancias_de(pid)}) > 1 for pid, _p in centros}
     saida: dict = {}
-    for sufixo, s, res, fat in modelos:
-        majoradas = so.majorar(snap, combs, fat) if fat else combs
+    for sufixo, s, res, majoradas in modelos_do_elu(projeto, edificio, portico):
         for (planta, ocorrencia, pilar), pontas in _pontas(s, {p for _pid, p in centros}).items():
             centro = centros.get((planta, pilar))
             if centro is None:
@@ -128,6 +135,9 @@ def guardar(projeto, edificio, portico) -> dict | None:
         dados = calcular(projeto, edificio, portico) if portico is not None else None
     except Exception:                    # noqa: BLE001 (a punção fica na grelha, avisada)
         dados = None
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    projeto.__dict__[DAS_ETAPAS] = {**(projeto.__dict__.get(DAS_ETAPAS) or {}),
+                                    edificio.id: ec.na_puncao(portico) if portico is not None else None}
     todos = dict(projeto.__dict__.get(ATRIBUTO) or {})
     todos[edificio.id] = (eg.chave_do_portico(projeto, edificio), dados)
     projeto.__dict__[ATRIBUTO] = todos
@@ -135,7 +145,9 @@ def guardar(projeto, edificio, portico) -> dict | None:
 
 
 def vale_no_edificio(projeto, edificio) -> bool:
-    return any(p.lajes and vale(projeto, edificio, p.id) for p in edificio.pavimentos)
+    """Alguma planta com laje lê o pórtico: a do Modelo VI e, no pré-moldado, a de qualquer modelo com etapas de montagem."""
+    from estructo.aplicacoes.etapas_no_calculo import tem_etapas
+    return any(p.lajes and (vale(projeto, edificio, p.id) or tem_etapas(edificio)) for p in edificio.pavimentos)
 
 
 def em_dia(projeto, edificio) -> bool:
@@ -163,4 +175,14 @@ def garantir(projeto, edificio) -> dict | None:
 def da_planta(projeto, edificio, pavimento_id: str) -> dict | None:
     """{pilar: [(combinação, F, Mx, My)]} da planta; None sem o pórtico. Só chamar com `vale`."""
     dados = garantir(projeto, edificio)
+    return None if dados is None else dados.get(pavimento_id, {})
+
+
+def das_etapas_na_planta(projeto, edificio, pavimento_id: str) -> dict | None:
+    """PRE.10b (D-3616): {pilar: [`EsforcoPilar`]} das etapas de montagem na planta; {} sem etapas e None quando o pórtico não resolve."""
+    from estructo.aplicacoes.etapas_no_calculo import tem_etapas
+    if not tem_etapas(edificio) or not vale_no_edificio(projeto, edificio):
+        return {}
+    garantir(projeto, edificio)
+    dados = (projeto.__dict__.get(DAS_ETAPAS) or {}).get(edificio.id)
     return None if dados is None else dados.get(pavimento_id, {})

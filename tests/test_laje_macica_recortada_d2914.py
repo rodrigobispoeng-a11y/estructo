@@ -36,7 +36,7 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import macica_recortada as mr
 from estructo.lajes import painel as pn
 from estructo.lajes import processamento as lpr
-from estructo.modelo import Edificio, NivelAuxiliar, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, NivelAuxiliar, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from tests.test_grelha_pavimento import _pilar
 
@@ -168,8 +168,10 @@ def test_retangulo_pela_recortada_igual_ao_painel(monkeypatch):
 
 def test_faixa_biapoiada_com_o_lado_livre_inclinado():
     proj, ed, cob = _caso([(0.0, 0.0), (3.0, -0.10), (3.0, 1.20), (0.0, 1.20)], com_viga=[1, 3])
+    # D-4172: com 70 % do contorno livre a regra do TQS a trata como balanço (12 cm, γn = 1,35); o oráculo é o da biapoiada, sem o γn
+    proj.criterios.append(Criterio("lajes_balanco_fracao_livre", 1.0, "edifício", ed.id))
     lp = _processar(proj, ed, cob)
-    assert lp.erro is None
+    assert lp.erro is None and lp.gama_n == 1.0
     # menos que a barra biapoiada pelo giro que a viga de borda prende; o pico da linha, até 15 % acima da média
     assert 0.80 * 9.45 <= lp.momentos.positivo["x"] <= 1.15 * 9.45
     papeis = {p.papel for p in lp.armacao.posicoes}
@@ -409,3 +411,65 @@ def test_momento_que_nao_cabe_recusa_a_laje_inteira():
     """Na mesma laje com 12 cm o momento do canto não cabe com armadura simples: sai a recusa, sem armadura pela metade."""
     lp = _processar(*_caso(ABA_CURTA, h=0.12))
     assert "não cabe" in lp.erro and lp.armacao is None and not lp.partes
+
+
+def _perna(b):
+    return [(0.0, 0.0), (6.0, 0.0), (6.0, b), (b, b), (b, 5.0), (0.0, 5.0)]
+
+
+LADO_CURTO = [(0.0, 0.0), (6.0, 0.0), (6.0, 0.8), (1.6, 0.8), (1.6, 5.0), (0.6, 5.0), (0.6, 0.5), (0.0, 0.5)]      # y1 do canto só até x = 0,60
+
+
+@pytest.mark.parametrize("d2463", [False, True], ids=["padrão antigo", "padrão do produto"])
+@pytest.mark.parametrize("contorno", [_perna(0.7), _perna(0.8), _perna(0.9), LADO_CURTO], ids=["0,70", "0,80", "0,90", "lado curto"])
+def test_barra_de_canto_fica_dentro_da_perna_estreita(contorno, d2463):
+    """D-4176: a região do canto (ℓx/5 = 1,00 m, com o ℓx da laje inteira) é maior que a perna de 0,80 m, e a barra de canto passava do
+    contorno. Toda barra de cima fica no contorno até a face de fora das vigas."""
+    from shapely.geometry import LineString, Polygon
+    from estructo import criterios as cr
+    proj, ed, cob = _caso(contorno, h=0.12)
+    if d2463:
+        proj.criterios += [Criterio(chave, d.padrao, "edifício", ed.id) for chave, d in cr.PADROES_NOVOS_D2463.items()]
+    proj.criterios += [Criterio(chave, valor, "edifício", ed.id) for chave, valor in (
+        ("lajes_canto_armadura", True), ("lajes_negativo_de_borda", False))]     # sem o negativo de borda, o canto precisa de barras
+    lp = _processar(proj, ed, cob)
+    assert lp.erro is None, lp.erro
+    fora = Polygon(mr.contorno_externo(lp)).buffer(-0.020)      # as barras param a um cobrimento da face
+    de_canto = [f for p in lp.armacao.posicoes if p.papel == "armadura de canto" for f in p.faixas]
+    assert de_canto
+    for f in de_canto:
+        k = 0 if f.direcao == "x" else 1
+        a, b = sorted((f.eixo[0][k], f.eixo[-1][k]))
+        n = f.quantidade
+        for t, u0, u1 in f.barras or [(f.inicio[1 - k] + (f.fim[1 - k] - f.inicio[1 - k]) * i / max(n - 1, 1), a, b) for i in range(n)]:
+            pts = [(u0, t), (u1, t)] if k == 0 else [(t, u0), (t, u1)]
+            assert LineString(pts).within(fora), (f.chave, f.direcao, pts)
+
+
+ANEL_COM_CORTE = [(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0), (0.0, 0.0), (0.8, 0.8), (0.8, 5.2), (5.2, 5.2), (5.2, 0.8), (0.8, 0.8)]
+
+
+def test_o_canto_no_corte_do_anel_nao_perde_a_regiao():
+    """D-4176: a laje em anel vem com um corte que liga o contorno de fora ao de dentro (o mesmo segmento nos dois sentidos). Ali o concreto
+    é contínuo: a barra que sai do lado de baixo na linha x = 0,40 cruza o corte e vai até o lado de cima, e não até o corte."""
+    proj, ed, cob = _caso(ANEL_COM_CORTE, h=0.12)
+    laje = cob.lajes[0]
+    c = mr.contorno(cob, laje, lambda v: 0.03, 0.025)
+    baixo = next(q for q in c.lados if q.a[1] == q.b[1] == 0.0)
+    assert mr._limites_do_lado(c, baixo, "y", 0.0)(0.40)[2] < 0.8      # para junto do corte
+    assert mr._sem_o_corte(c, baixo, "y")(0.40)[2] > 5.9
+    assert mr._sem_o_corte(c, baixo, "y")(3.0)[2] < 0.95        # fora do corte, a perna acaba no lado de dentro
+
+
+def test_com_uma_barra_na_regiao_a_distribuicao_tambem_para_na_perna():
+    """D-4176: com uma só barra de negativo de borda cruzando a região, a faixa própria do canto também fica dentro dela. Perna de 32 cm entre
+    eixos (face de fora em x = 4,58): nenhuma barra em y a menos de 3 cm da face."""
+    from estructo import criterios as cr
+    proj, ed, cob = _caso([(0.0, 0.0), (5.0, 0.0), (5.0, 4.5), (4.68, 4.5), (4.68, 3.0), (0.0, 3.0)], h=0.15, carga=10.0)
+    proj.criterios += [Criterio(chave, d.padrao, "edifício", ed.id) for chave, d in cr.PADROES_NOVOS_D2463.items()]
+    proj.criterios += [Criterio(chave, True, "edifício", ed.id) for chave in ("lajes_canto_armadura", "lajes_negativo_de_borda")]
+    lp = _processar(proj, ed, cob)
+    assert lp.erro is None, lp.erro
+    ts = [t for p in lp.armacao.posicoes if p.papel == "armadura de canto" for f in p.faixas if f.direcao == "y" and f.chave == "canto x1y1"
+          for t in ([q[0] for q in f.barras] or [f.inicio[0], f.fim[0]])]
+    assert ts and min(ts) >= 4.58 + 0.03

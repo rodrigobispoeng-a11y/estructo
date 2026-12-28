@@ -24,6 +24,16 @@ def _propriedade(tamanho: int, cor):
     return tp
 
 
+def imagem_do_texto(tr, tp, texto: str, dpi: int):
+    """A imagem RGBA do texto, de baixo para cima, sem a sobra em volta."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from vtkmodules.vtkCommonDataModel import vtkImageData
+    img, dims = vtkImageData(), [0, 0]
+    tr.RenderString(tp, texto, img, dims, dpi)
+    nx, ny, _ = img.GetDimensions()
+    return vtk_to_numpy(img.GetPointData().GetScalars()).reshape(ny, nx, -1)[:dims[1], :dims[0]].copy()
+
+
 def _imagem(tp, texto: str, dpi: int):
     """A imagem RGBA (linhas de baixo para cima) do texto como o VTK a desenha, ou None se a caixa não começa em 0, 0."""
     from vtkmodules.util.numpy_support import vtk_to_numpy

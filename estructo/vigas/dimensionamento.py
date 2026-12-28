@@ -530,7 +530,7 @@ def leituras_vsd(env, v, pontos: int, h: float | None = None, internos: tuple[bo
     dentro = no_a + [p for p in amostras if a + 1e-9 < p[0] < b - 1e-9] + no_b
     if len(dentro) < 2:
         return [max(abs(vx), abs(vn)) for _, vx, vn in dentro] or [0.0]
-    xs = [p[0] for p in dentro]
+    xs, v_maximos, v_minimos = zip(*dentro)
     x_ini, x_fim = xs[0], xs[-1]
 
     face_a = v.apoio_esq.s1 if v.apoio_esq is not None else -math.inf
@@ -560,8 +560,8 @@ def leituras_vsd(env, v, pontos: int, h: float | None = None, internos: tuple[bo
         elif x > x_fim:
             vx, vn = _ponta(x, x_fim, dir_, dir2)
         else:
-            x = min(max(x, x_ini + 1e-9), x_fim - 1e-9) if x_fim > x_ini else x
-            vx, vn = _interp(env.x, env.v_max, x), _interp(env.x, env.v_min, x)
+            # no salto de uma carga concentrada valem os dois lados, senão a leitura dependeria do sentido da viga
+            vx, vn = max(_valores(xs, v_maximos, x)), min(_valores(xs, v_minimos, x))
         lidas.append((vx, vn))
     if h is not None and any(internos):
         eixo_a, eixo_b = pontas_de_leitura(v)
@@ -994,6 +994,11 @@ def _vao_do_lado(entrada: VigaEntrada, apoio, rotulo: str):
     return None
 
 
+# D-4450 (VI.11j13): «fi,pe - fi do estribo por ponto da viga» = 2.50 cm no RELDTFNG do TQS V25 onde VSd > VRd2 (vão já
+# reprovado, VIG-03). Só no negativo de cada lado do apoio: no positivo o RELDTFPS segue com o estribo adotado
+PHI_ESTRIBO_BIELA_ESGOTADA_TQS = 25.0           # mm
+
+
 def _phi_estribo_do_trecho(c) -> float:
     """VI.11y (D-2320): a bitola (mm) do estribo do vão (a maior entre o estribo do vão, os das faixas e dos subtrechos),
     como a «Bit» das linhas de cisalhamento do RELGER do TQS."""
@@ -1022,7 +1027,9 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
 
     `ponto_l12` (VI.11c2o, D-2423): o lado fica com o maior negativo entre o eixo efetivo e o ponto a L/12 dele (o 2º
     dos 13 pontos da VGESFS, L entre os eixos efetivos do vão), como o RELGER do TQS no «Diagrama M[-] não usual»
-    (geometria especial, Piso 1, V1 vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8; M[-] = 3,1 tf·m, As 2,34 cm²)."""
+    (geometria especial, Piso 1, V1 vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8; M[-] = 3,1 tf·m, As 2,34 cm²).
+    O balanço segue a mesma leitura (D-4288): o pilar largo que pega a viga antes da face deixa o maior negativo fora do
+    eixo efetivo (OBRA-6, Cobertura, V208 no P3: ponto 0 −7,4 tf·m, ponto 1 −24,1; o RELGER arma com M[-] = 24,10)."""
     lados: dict[str, list[tuple[str, float, float]]] = {}
     xs, ms = list(env.x), list(env.m_min)
     if len(xs) < 2:
@@ -1046,7 +1053,7 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
             # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
             # pilar: cada lado lê o seu limite (TQS, obra-padrão Piso 2, V5 no P7: −3,655 × −5,384 tf·m)
             md = _interp_x(xs, ms, sp, "dir" if nome_lado == "dir." else "esq")
-            if ponto_l12 and fim - ini > TOL and not v.balanco:
+            if ponto_l12 and fim - ini > TOL:                             # D-4288: no balanço também
                 s12 = ini + (fim - ini) / 12.0 if nome_lado == "dir." else fim - (fim - ini) / 12.0
                 md12 = _interp_x(xs, ms, s12)
                 if md12 < md:
@@ -1869,6 +1876,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
     avisos_cortante, avisos = avisos, avisos_flexao
     phi_t_vao = {}
+    esmagados = {c.vao for c in cortes if not c.cortante.bielas_ok}      # D-4450
     if par.estribo_do_vao_d:
         phi_t_vao = {c.vao: _phi_estribo_do_trecho(c) for c in cortes}
         if par.s_minimo_estribo_d > par.s_minimo_estribo + 1e-9:
@@ -1950,6 +1958,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         par_d = par if inf is None else replace(par, mesa_inf=(bw + inf[0], inf[1]))
         if phi_t_vao:                                                    # VI.11y (D-2320)
             phi_t = _phi_estribo_da_secao(entrada, s, v_lado, phi_t_vao)
+            if do_lado and v_lado is not None and v_lado.indice in esmagados:
+                phi_t = PHI_ESTRIBO_BIELA_ESGOTADA_TQS
             if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
                 par_d = replace(par_d, phi_estribo=phi_t)
         return bw, h, bf, hf, mesa, par_d, lim

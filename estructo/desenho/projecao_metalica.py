@@ -52,6 +52,16 @@ def projecao_no_ponto(doc, p: Ponto, folga_mm: float = LONGE_DA_VISTA_MM) -> dic
     return vs[n] if d <= folga_mm * doc.escala / 1000.0 else None
 
 
+def mostrado(doc) -> tuple[float, float]:
+    """(quanto da peça comprida aparece, o comprimento dela), mm; zeros no desenho sem vista ao longo da peça."""
+    saida = (0.0, 0.0)
+    for v in projecoes(doc):
+        s = sorted(x for _c, x in v["passos"])
+        if len(s) > 1 and s[-1] - s[0] > saida[1] + 1e-6:
+            saida = (sum(b - a for a, b in zip(s[::2], s[1::2])), s[-1] - s[0])
+    return saida
+
+
 def _por_passos(pares, x: float, fora: float) -> float:
     """Linear entre os pares; antes do primeiro e depois do último, com a inclinação `fora`."""
     if x <= pares[0][0]:
@@ -153,8 +163,12 @@ def da_vista(doc, nome: str) -> list[str]:
     """Os ids do que anda com a vista: o que foi gerado para ela e o que se desenhou à mão mais perto dela do que das outras."""
     do_objeto, vistas = vista_do_objeto(doc), _com_desenho(doc.aplicacao or {})
     gerados = set((doc.aplicacao or {}).get("objetos") or ()) | set(do_objeto)
-    saida, folga = [], LONGE_DA_VISTA_MM * doc.escala / 1000.0
+    saida, folga, escritos = [], LONGE_DA_VISTA_MM * doc.escala / 1000.0, (doc.aplicacao or {}).get("textos_das_vistas") or {}
     for o in doc.objetos:
+        if o.id in escritos:                                 # MET.30d: o título e a escala que as propriedades da vista escreveram
+            if escritos[o.id] == nome:
+                saida.append(o.id)
+            continue
         if o.id in gerados:
             if do_objeto.get(o.id) == nome:
                 saida.append(o.id)
@@ -232,22 +246,24 @@ def com_as_vistas_vivas(doc, dif: cd.DiferencaDocumento) -> cd.DiferencaDocument
 
 # --- a escala -----------------------------------------------------------------------------------------------------------
 def definir_escala(doc, denominador) -> cd.DiferencaDocumento:
-    """`comandos_documento.definir_escala` com o «ESCALA 1:n» das vistas criadas no editor: a ampliação delas fica, a escala muda junto."""
+    """`comandos_documento.definir_escala` com o «ESCALA 1:n» das vistas criadas no editor e das que têm escala própria (MET.30d): a
+    ampliação delas fica, a escala muda junto."""
     dif = cd.definir_escala(doc, denominador)
-    cs = criadas(doc)
-    if not cs or not dif.propriedades or dif.propriedades[0][1] == dif.propriedades[0][2]:
+    ampliadas = (doc.aplicacao or {}).get("ampliadas") or {}
+    if not (criadas(doc) or ampliadas) or not dif.propriedades or dif.propriedades[0][1] == dif.propriedades[0][2]:
         return dif
     n, k = dif.propriedades[0][2], {v["nome"]: float(v["k"]) for v in projecoes(doc)}
     antes, depois = copy.deepcopy(doc.aplicacao), copy.deepcopy(doc.aplicacao)
     feitos, objetos = {e.id: e for e in dif.alterados}, {o.id: o for o in doc.objetos}
-    for c in depois["criadas"]:
-        k_da_vista = k.get(CRIADA + c["id"])
+    do_editor = [(CRIADA + c["id"], c, c["objetos"]) for c in depois.get("criadas") or ()]
+    for nome, c, ids in [*do_editor, *((n, {}, da_vista(doc, n)) for n in ampliadas)]:
+        k_da_vista = k.get(nome)
         if not k_da_vista:
             continue
         velho, novo = f"ESCALA 1:{escrever(doc.escala / k_da_vista)}", f"ESCALA 1:{escrever(n / k_da_vista)}"
         if "escala" in c:
             c["escala"] = escala_inteira(n / k_da_vista)
-        for i in c["objetos"]:
+        for i in ids:
             o = objetos.get(i)
             if o is not None and o.anotacao is not None and o.anotacao.texto == velho:
                 d = copy.deepcopy(feitos[i].depois if i in feitos else o)
@@ -260,9 +276,38 @@ def escala_inteira(e: float) -> int | float:
     return round(e) if abs(e - round(e)) < 1e-6 * e else round(e, 9)
 
 
-def mover_vista(doc, nome: str, dx: float, dy: float) -> cd.DiferencaDocumento:
+def vinculadas(doc, nome: str) -> list[str]:
+    """MET.30f: a vista e as que mostram a mesma peça ao lado dela (a de cima, a de frente e a outra mesa), da primeira à última do desenho. A escala
+    e a posição ao longo da peça são as mesmas em todas; o corte e a vista criada no editor andam sozinhos."""
+    vivas = [v for v in _com_desenho(doc.aplicacao or {}) if v["eixo"] and "plano" not in v and not v["nome"].startswith(CRIADA)]
+    esta = next((v for v in vivas if v["nome"] == nome), None)
+    if esta is None:
+        return [nome]
+    juntas = [v for v in vivas if v["eixo"] == esta["eixo"]]
+    return [v["nome"] for v in sorted(juntas, key=lambda v: v["caixa"][0] if v["eixo"] == "y" else -v["caixa"][3])]
+
+
+def mover_com_as_vinculadas(doc, nome: str, dx: float, dy: float) -> cd.DiferencaDocumento:
+    """MET.30f: a vista noutro lugar; ao longo da peça, as vinculadas vão junto."""
+    nomes = vinculadas(doc, nome)
+    if len(nomes) < 2:
+        return mover_vista(doc, nome, dx, dy)
+    caixas = {v["nome"]: v["caixa"] for v in projecoes(doc)}
+    em_pe = next(v["eixo"] for v in projecoes(doc) if v["nome"] == nome) == "y"
+    dela, novo, alterados = {n: da_vista(doc, n) for n in nomes}, copy.deepcopy(doc), []
+    for n in nomes:
+        x, y = (dx, dy) if n == nome else (0.0, dy + caixas[nome][3] - caixas[n][3]) if em_pe else (dx + caixas[nome][0] - caixas[n][0], 0.0)
+        if x or y:
+            dif = mover_vista(novo, n, x, y, dela[n])
+            cd.aplicar(novo, dif)
+            alterados += dif.alterados
+    return cd.DiferencaDocumento("Mover vista", doc.id, alterados=tuple(alterados),
+                                 propriedades=(("aplicacao", copy.deepcopy(doc.aplicacao), copy.deepcopy(novo.aplicacao)),))
+
+
+def mover_vista(doc, nome: str, dx: float, dy: float, ids: list[str] | None = None) -> cd.DiferencaDocumento:
     """A vista inteira noutro lugar, com as cotas e as marcas dela. O refazer do modelo a põe de novo nesse lugar."""
-    ids = da_vista(doc, nome)
+    ids = da_vista(doc, nome) if ids is None else ids
     if not ids:
         raise cd.ComandoRecusado("clique numa vista da peça")
     dif = cd.mover(doc, ids, dx, dy)
@@ -281,6 +326,9 @@ def mover_vista(doc, nome: str, dx: float, dy: float) -> cd.DiferencaDocumento:
             for campo in ("linha", "centro"):
                 if campo in c:
                     c[campo] = [[round(q[0] + dx, 6), round(q[1] + dy, 6)] for q in c[campo]]
+    if nome in (depois.get("ampliadas") or {}):              # MET.30d: as âncoras dos textos dela vão junto
+        k, da_folha, ancoras = depois["ampliadas"][nome]
+        depois["ampliadas"] = {**depois["ampliadas"], nome: [k, da_folha, {i: [round(x + dx, 7), round(y + dy, 7)] for i, (x, y) in ancoras.items()}]}
     if not nome.startswith(CRIADA):
         x, y = (depois.get("deslocadas") or {}).get(nome, (0.0, 0.0))
         depois["deslocadas"] = {**(depois.get("deslocadas") or {}), nome: [round(x + dx, 6), round(y + dy, 6)]}

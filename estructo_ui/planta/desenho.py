@@ -16,6 +16,7 @@ from PySide6.QtGui import QBrush
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QFont
 from PySide6.QtGui import QFontMetricsF
+from PySide6.QtGui import QLinearGradient
 from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QPen
 from PySide6.QtGui import QPolygonF
@@ -470,7 +471,7 @@ class DesenhoPlantaMixin:
         # ficam na cena com os itens delas; só as que mudaram (e o que vem depois das figuras) são refeitas
         contexto = self._contexto_das_partes()
         partes = getattr(self, "_partes", None)
-        if partes is not None and (contexto is None or partes["contexto"] != contexto):
+        if partes is not None and (contexto is None or partes["contexto"] != contexto and not self._so_mudaram_os_layers(partes["contexto"], contexto)):
             partes = None
         cena = self.cena
         gravar = isinstance(cena, CenaPlanta)
@@ -699,9 +700,16 @@ class DesenhoPlantaMixin:
                 # que leu (`_partes_lidas`) e fica se elas saem iguais (OBRA-7: OK dos parâmetros refazia ~1.900)
                 self.estilo_plotagem_escolhido,
                 None if modelo is None else repr(modelo),
-                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False), self._chave_dos_layers(),
+                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
                 un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
-                self._fonte_base().toString())
+                self._fonte_base().toString(), self._chave_dos_layers())
+
+    def _so_mudaram_os_layers(self, antes: tuple, agora: tuple) -> bool:
+        """MT.2e: os layers só escolhem as figuras que aparecem e as que ficam mais claras; as que continuam à vista ficam na cena."""
+        if antes[:-1] != agora[:-1]:
+            return False
+        self._voltar_dos_bloqueados()
+        return True
 
     def _valor_da_figura(self, f: pl.Figura, apoios_iguais: bool):
         """O que decide os itens da figura além do contexto; None: refeita sempre (a cortina lê o último cálculo)."""
@@ -2670,13 +2678,35 @@ class DesenhoPlantaMixin:
         fundo = self.fundo_pintado()
         return _misturar(fundo, QColor("#FFFFFF" if fundo.lightnessF() < 0.5 else "#000000"), 0.7)
 
-    def _pintar_do_mapa(self, item, tipo: str, cor: str) -> None:
+    def _pintar_do_mapa(self, item, tipo: str, cor) -> None:
+        """`cor`: "#RRGGBB" ou, no elemento com trechos em lotes diferentes (AS.8c), ((caixa em m, cor) de cada um)."""
+        if not isinstance(cor, str):
+            if len(cor) > 1:
+                item.setBrush(QBrush(self._em_faixas(cor)))
+                return
+            cor = cor[0][1]
+            if not cor:                              # a classe dele está desligada
+                return
         cheio = QColor(cor)
         if tipo in ("Pilar", "Viga"):                # opacos: o pilar esconde as linhas das vigas que chegam nele
             cheio = _misturar(self.fundo_pintado(), cheio, 0.9 if tipo == "Pilar" else 0.65)
         else:
             cheio.setAlpha(100)
         item.setBrush(QBrush(cheio))
+
+    def _em_faixas(self, trechos) -> QLinearGradient:
+        """Cada vão da viga na cor dele, com a troca no meio do apoio."""
+        meios = [QPointF((c[0] + c[3]) / 2, (c[1] + c[4]) / 2) for c, _cor in trechos]
+        saida, d = QLinearGradient(meios[0], meios[-1]), meios[-1] - meios[0]
+        n = QPointF.dotProduct(d, d) or 1.0
+        em = [(QPointF.dotProduct(m - meios[0], d) / n, (abs(d.x()) * (c[3] - c[0]) + abs(d.y()) * (c[4] - c[1])) / 2 / n) for m, (c, _cor) in zip(meios, trechos)]
+        trocas = [min(1.0, max(0.0, (a + b + u - v) / 2)) for (a, b), (u, v) in zip(em, em[1:])]
+        fundo = self.fundo_pintado()
+        for (_c, cor), a, b in zip(trechos, (0.0, *(t + 1e-6 for t in trocas)), (*trocas, 1.0)):
+            cheio = _misturar(fundo, QColor(cor), 0.65) if cor else QColor(Qt.GlobalColor.transparent)
+            saida.setColorAt(min(1.0, a), cheio)
+            saida.setColorAt(b, cheio)
+        return saida
 
     def _assinatura_do_estilo(self) -> tuple:
         """O que, além da seleção, decide o estilo dos itens: os próprios itens (refeitos a cada redesenho), cores,
@@ -2706,6 +2736,7 @@ class DesenhoPlantaMixin:
 
     def _aplicar_escala(self, escala: float) -> None:
         super()._aplicar_escala(escala)
+        self._por_a_cota_direta()
         # IU.F131: com o zoom longe, as lajes em que cubetas vizinhas dividiriam pixel se soltam (e se juntam de volta)
         if cubetas_juntas.na_escala(getattr(self, "cena", None), abs(self._escala)):
             self._cubetas_em_dia()

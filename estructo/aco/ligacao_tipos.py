@@ -724,6 +724,11 @@ def _enrijecer_a_alma(p: Parametros, g: Ligacao, nome: str, z0: float) -> None:
     g.soldas += soldas
 
 
+def segura_o_empenamento(tipo: str, s: SecaoAco) -> bool:
+    """Se a ligação prende as mesas da barra de seção aberta: o empenamento do resto dela chega ali (D-4374). Presa só pela alma, as mesas empenam livres."""
+    return s.forma in ("I", "U") and tipo in (TOPO, SOLDADA, CHAPAS_DE_MESA, EMENDA_TOPO, EMENDA_TALAS, JOELHO, CUMEEIRA, BASE)
+
+
 def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float, minimo: float = 0.0) -> None:
     """A viga de x0 até uma altura e meia depois do nó, ou até `minimo`, com os esforços aplicados na `distancia`. A altura da seção é a que ela tem em `face`."""
     _livrar_as_mesas(p, x0, face)
@@ -746,7 +751,7 @@ def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float, minimo: fl
             raise LigacaoInvalida(f"no caso «{caso}» a viga leva força para o lado (Vy ou Mz), que iria para o travamento sem conferência: desmarque «Travada contra a torção»")
     cg = (s.xg - s.b / 2) * Y if s.forma == "U" else 0 * Y         # a força corre no centro de gravidade do U (D-3521)
     centro = cg + _no_centroide(s) * Z
-    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X + centro, esforcos=dict(p.casos), guia=FORA_DO_PLANO if travada else ())
+    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X + centro, esforcos=dict(p.casos), guia=FORA_DO_PLANO if travada else (), segue=segura_o_empenamento(p.tipo, s) and not travada)
     g.extremos.append(replace(e, origem=e.origem + face * X + centro))
 
 
@@ -1403,6 +1408,9 @@ def montar(p: Parametros) -> Ligacao:
                 ASSENTO: ligacao_assento().montar_assento, SOBRE: ligacao_assento().montar_sobre,
                 CRUZAMENTO: ligacao_contravento().montar_cruzamento, CONTORNO: ligacao_contravento().montar_contorno}[p.tipo]
     _com_o_contravento(p, g, montador)
+    if p.tipo in (*EMENDAS, CUMEEIRA):                      # a emenda fica na origem, e a outra barra está presa
+        de_la = next(abs(float(x.origem @ x.eixos[0])) for x in g.extremos if x.preso)
+        g.extremos = [replace(x, emenda=(abs(float(x.origem @ x.eixos[0])), de_la)) if x.segue else x for x in g.extremos]
     if p.viga is not None:
         ut.marcar(p, g)
     if p.outra is not None and p.tipo != JOELHO:
@@ -2356,7 +2364,8 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     casos = {k: np.array(v, float) for k, v in p.casos.items()}
     for no in p.nos:
         _no_na_base(p, g, no, [q for q in pecas if q.barra == p.pilar.nome], cg, casos)
-    g.extremos.append(lm.Extremo(p.pilar.nome, alto, EIXOS_DA_BASE, False, cg, {k: tuple(map(float, v)) for k, v in casos.items()}))
+    g.extremos.append(lm.Extremo(p.pilar.nome, alto, EIXOS_DA_BASE, False, cg, {k: tuple(map(float, v)) for k, v in casos.items()},
+                                segue=segura_o_empenamento(p.tipo, s)))
 
 
 NO_DO_PE = "Chapa do contraventamento"

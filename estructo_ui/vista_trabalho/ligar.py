@@ -190,6 +190,12 @@ class ModoLigar:
             else:
                 self.avisar(f"{self._falta()}." if self.copia is None and self._falta() else self.painel_ligacao.resumo.text() or "Escolha as peças antes.")
             return True
+        if self.modelo is not None and self.modelo.da_estrutura and not self.modelo.por_pontos:                    # AS.11b3: o guarda-corpo
+            if self.painel.botao_aplicar.isEnabled():
+                self.aplicar_macro()
+            else:
+                self.avisar(self.painel.resumo.text() or f"{self.modelo.passos[0].texto}.")
+            return True
         if self.quadro.ferramenta != qd.SELECIONAR:
             return False
         if self.ligacao is not None and self.painel_ligacao.botao_aplicar.isEnabled():

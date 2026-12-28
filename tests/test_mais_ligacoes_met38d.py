@@ -13,7 +13,7 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo_ui.vista_trabalho import figura_da_ligacao as fg
 
-COM_MACRO = [m for m in ct.MODELOS if not m.por_pontos]
+COM_MACRO = [m for m in ct.MODELOS if not m.da_estrutura]          # as escadas e o guarda-corpo: test_escadas_na_biblioteca_as11b.py; o rodapé dele na placa, AS.11n
 
 
 def ligar(ident, perfil=None, monkeypatch=None, **valores):

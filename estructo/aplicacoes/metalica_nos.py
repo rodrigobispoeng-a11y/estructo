@@ -14,6 +14,7 @@ import numpy as np
 
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
@@ -49,6 +50,7 @@ class _Forma:
     quadros: list                # [(x, y)] em planta, em que a comparação começa
     pontos: dict                 # {rótulo: (n, 4)}: x, y, z em mm da origem do nó, nos eixos do edifício, e a espessura da chapa na medida de `IGUAL`
     perto: dict                  # {rótulo: quais contam; os outros ficam na beira de `EM_VOLTA` e só servem de par}
+    guardada: tuple | None = None            # MT.2h: a de `_FORMAS`, de que esta é
 
 
 def _eixo_junto(v: mc.Peca, p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -78,6 +80,10 @@ def _vizinhos(lados: tuple) -> tuple[np.ndarray, np.ndarray]:
 
 def _cantos(c) -> np.ndarray:
     """Os vértices do corpo, sem os que ficam no meio de uma aresta reta."""
+    return c.da_geometria("_cantos", _contar_cantos)
+
+
+def _contar_cantos(c) -> np.ndarray:
     if not c.faces:
         return np.zeros((0, 3))
     p = np.vstack(c.faces)
@@ -106,10 +112,14 @@ def _area(f: list) -> float:
 
 def _espessura(c) -> float:
     """Entre as duas faces maiores; da chapa dobrada, a que o arquivo diz."""
+    t, dita = c.da_geometria("_entre_as_maiores", _entre_as_maiores), float(getattr(c.dados, "espessura", 0.0) or 0.0)
+    return dita if 0.0 < dita < t / 1.5 else t
+
+
+def _entre_as_maiores(c) -> float:
     f = max(c.faces, key=lambda f: _area(f.tolist()))
     n = vs.normal(f)
-    t, dita = float(np.ptp(np.vstack(c.faces) @ n)), float(getattr(c.dados, "espessura", 0.0) or 0.0)
-    return dita if 0.0 < dita < t / 1.5 else t
+    return float(np.ptp(np.vstack(c.faces) @ n))
 
 
 def _da_peca(v: mc.Peca) -> tuple:
@@ -157,7 +167,34 @@ def _origem(n: mc.No) -> np.ndarray:
     return np.array([o[0], o[1], n.apoio.topo]) if n.tipo == mc.NO_POSTE else o
 
 
+_FORMAS, _COMPARADAS = Guardados(1 << 12), Guardados(1 << 13)            # MT.2h
+
+
 def _forma(n: mc.No) -> _Forma:
+    """MT.2h: o nó em que nada mudou de um comando para o outro tem a forma guardada."""
+    pecas = (n.apoio, *n.vigas)
+    vivos = mc.moldes(pecas)
+    if vivos is None:
+        return _contar_forma(n)
+
+    def do_parafuso(b) -> tuple:
+        return type(b).__name__, b.nome, b.comprimento, b.classe, b.mm, b.p.tobytes(), b.d.tobytes()
+
+    def da_peca(v: mc.Peca) -> tuple:
+        return v.elemento, v.perfil, v.s0, v.s1, v.R.tobytes(), v.T.tobytes(), len(v.corpos), *(getattr(c.dados, "marca", "") for c in v.corpos)
+    if any(isinstance(b, mc.SoldaDaBarra) for b in n.parafusos):
+        return _contar_forma(n)
+    chave = (n.tipo, n.funcao, n.ponto.tobytes(), n.de_outros, tuple(map(do_parafuso, n.parafusos)), tuple(map(do_parafuso, n.na_alma)),
+             tuple(map(da_peca, pecas)), tuple(map(id, vivos)))
+
+    def fazer() -> tuple:
+        f = _contar_forma(n)
+        return f.chave, f.quadros, f.pontos, f.perto
+    guardada = _FORMAS(chave, fazer, vivos)
+    return _Forma(n, *guardada, guardada)
+
+
+def _contar_forma(n: mc.No) -> _Forma:
     pontos: dict[tuple, list] = defaultdict(list)
     meio = _origem(n)
     for b in n.todos:
@@ -276,6 +313,12 @@ def comparar(a: _Forma, b: _Forma) -> int:
     """1: a mesma ligação; -1: a espelhada; 0: outra."""
     if a.chave != b.chave:
         return 0
+    if a.guardada is None or b.guardada is None:
+        return _comparar(a, b)
+    return _COMPARADAS((id(a.guardada), id(b.guardada)), lambda: _comparar(a, b), (a.guardada, b.guardada))
+
+
+def _comparar(a: _Forma, b: _Forma) -> int:
     x, y = a.quadros[0]
     vazio, nenhum = np.zeros((0, 4)), np.zeros(0, bool)
     nomes = {**a.pontos, **b.pontos}

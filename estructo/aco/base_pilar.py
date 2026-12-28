@@ -128,6 +128,7 @@ class Base:
     pilar: float = 0.0                                      # mm, altura do perfil, para a distância à mesa
     ancoragem: anc.Ancoragem | None = None                  # a de todos os chumbadores
     mesa: tuple[float, float] | None = None                 # mm, largura e espessura da mesa do pilar
+    tf: float = 0.0                                         # mm, a mesa mais grossa do pilar
     dx: float = 0.0                                         # mm, do centro da placa ao do bloco
     dy: float = 0.0
     vizinhas: tuple[tuple[AoLado, ...], ...] = ()           # as bases ao lado, em cada nó que usa este detalhe
@@ -166,6 +167,14 @@ class Base:
     def do_bloco(self, pos: np.ndarray) -> np.ndarray:
         """mm, do centro do bloco, de posições a partir do centro da placa."""
         return pos - np.array([self.dx, self.dy])
+
+    def ate_a_mesa(self, x: float, y: float) -> tuple[float, float] | None:
+        """mm, do chumbador em (|x|, |y|) ao ponto mais próximo da mesa: na direção da alma e ao lado da ponta. Nada no que fica entre os planos das mesas,
+        interno como na base tipo 2 da Figura 21, que só cota o a1 na direção da alma, com o chumbador na frente da mesa (hipótese da D-3756)."""
+        fora = x - self.pilar / 2
+        if self.pilar <= 0 or fora <= -self.tf:
+            return None
+        return max(fora, 0.0), max(y - self.mesa[0] / 2, 0.0) if self.mesa else 0.0
 
     def rigidez_do_concreto(self, fy: float) -> float:
         """kN/m³: k13 da EN 1993-1-8 (Tabela 6.11), Ecm·√A/1,275, por unidade de área. A é a área efetiva do T de uma mesa comprimida (6.2.5),
@@ -275,8 +284,9 @@ def disposicoes(b: Base) -> list[tuple[str, Conferencia]]:
         dist = [float(np.linalg.norm(pos[i] - pos[j])) for j in range(len(pos)) if j != i]
         r += [(c.nome, minimo("Distância à borda da placa", borda, q.a1)), (c.nome, minimo("Distância à face do bloco", min(b.bx / 2 - no_bloco[i][0], b.by / 2 - no_bloco[i][1]), q.a3)),
               (c.nome, minimo("Embutimento no concreto", c.embutimento, q.h1))]
-        if x > b.pilar / 2 > 0:                              # chumbador externo, base tipo 1 da Figura 21
-            r.append((c.nome, minimo("Distância à mesa do pilar", x - b.pilar / 2, q.a1)))
+        if (mesa := b.ate_a_mesa(x, y)) is not None:
+            r.append((c.nome, Conferencia("Distância à mesa do pilar", "Tabela 18", math.hypot(*mesa), q.a1, "mm", False, (
+                Passo("Na direção da alma", mesa[0], "mm"), Passo("Ao lado da ponta da mesa", mesa[1], "mm")) if mesa[1] else ())))
         if dist:
             r.append((c.nome, minimo("Distância entre chumbadores", min(dist), q.a2)))
         if (d := anc.ate_a_vizinha(b, pos[i])) is not None:  # o plano do meio vale como a face do bloco de cada uma

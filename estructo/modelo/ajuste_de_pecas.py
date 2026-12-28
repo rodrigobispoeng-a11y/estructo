@@ -467,7 +467,8 @@ def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
         if espelho:
             ps.virar(x)
     elif isinstance(x, ps.ParafusosMetalicos):
-        x.lugares, x.direcao = [ponto(p) for p in x.lugares], vetor(x.direcao)
+        x.lugares = [ponto(p) for p in x.lugares]
+        x.girar_direcoes(vetor)
     elif isinstance(x, lgm.LigacaoMetalica):
         lgm._nos_pontos(x, ponto, vetor)  # noqa: SLF001
 
@@ -740,7 +741,7 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         pts = [a.local(p) for p in x.lugares]
         anda = _anda(np.mean(pts, axis=0), a, b, medir)
         x.lugares = [_t(b.o + b.R @ (p + anda)) for p in pts]
-        x.direcao = _t(b.R @ (np.array(x.direcao) @ a.R))
+        x.girar_direcoes(lambda d: _t(b.R @ (np.array(d) @ a.R)))
     else:
         p, q = (a.local(e) for e in (x.inicio, x.fim))
         anda = _anda(min((p, q), key=lambda e: math.hypot(e[1], e[2])), a, b, medir)

@@ -40,6 +40,8 @@ ACO, PERNA = "ASTM A36", 0.005
 MESA_SEM_CONTA = "A flexão da mesa ou da parede de quem recebe a chapa não é verificada em tubo redondo, perfil girado, U de alma para baixo ou pilar: confira à parte."
 NA_EMENDA = "Na cumeeira e nas emendas a conta supõe as vigas ou os banzos soldados um no outro embaixo da chapa."
 ENTRE = "O pilar está de lado para a parede: a chapa entra entre as mesas dele, até a alma, e a solda da alma fica a favor da segurança."
+ALEM_DA_PONTA_NO_TUBO = "uma das chapas do tubo cairia além da ponta da viga ou do banzo: prolongue-o"
+TUBO_NA_EMENDA = "as duas chapas do tubo cairiam em vigas diferentes: afaste a terça da cumeeira ou da emenda"
 SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a chapa ganha nervura antes de engrossar
 NERVURAS = {0.060: 0.0063, 0.080: 0.0063, 0.120: 0.008, 0.150: 0.0095}       # m: comprimento e espessura, no limite de esbeltez da NBR 8800
 TORCAO = "Torção da viga entre os apoios"
@@ -98,8 +100,13 @@ class _NoDeApoio:
     def mais_alta(self, espessura: float) -> float:
         """m a mais da solda à terça, com a alma dela fora do esquadro da viga ou na cumeeira: a borda da mesa que encosta primeiro levanta a terça,
         e o pé da chapa, nas costas da alma, fica mais embaixo (D-3325)."""
-        metade = self.costas
-        return max(0.0, max(0.0, *(-r * metade for r in self.rampa)) + self.rampa[0] * (metade + espessura / 2))
+        metade, dos_lados = self.costas, self.rampa if self.tubo else self.rampa[:1]
+        return max(0.0, max(0.0, *(-r * metade for r in self.rampa)) + max(dos_lados) * (metade + espessura / 2))
+
+    @property
+    def tubo(self) -> bool:
+        """A terça de tubo, entre duas chapas (D-4072)."""
+        return self.pontas[0].tubo
 
 
 @dataclass
@@ -158,7 +165,7 @@ class _Leitor:
     def nos(self) -> list[_NoDeApoio]:
         saida, vistos = [], set()
         for p in self.v.pecas:
-            if p.tipo not in ve.NAS_TELHAS or pf.perfil(p.perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+            if p.tipo not in ve.NAS_TELHAS or pf.perfil(p.perfil).familia not in pf.NA_CHAPA_DO_SUPORTE:
                 continue
             for b in p.barras:
                 for no in (self.j.raiz(b.no_i), self.j.raiz(b.no_j)):
@@ -226,7 +233,10 @@ class _Leitor:
         mesmas = [b for b in apoios if self.j.funcao(b) == self.j.funcao(viga)]          # na cumeeira e na emenda a chapa pode cair em qualquer uma
         s, aco = (None, None) if entre else min((self._viga(b, altura) for b in mesmas), key=lambda q: math.inf if q[0] is None else q[0].tf * q[0].tw)
         mesas, faces = [self._mesa(b, altura) for b in mesmas], () if entre else tuple(dict.fromkeys(self._face(b, altura) for b in mesmas))
-        if not parede and len({b.origem[0].elemento_id for b in mesmas}) > 1:
+        emendadas = len({b.origem[0].elemento_id for b in mesmas}) > 1
+        if emendadas and any(q.tubo for q in pontas):
+            raise NaoPrevisto(TUBO_NA_EMENDA)
+        if not parede and emendadas:
             avisos = (*avisos, NA_EMENDA)
         return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
                           (x, largura, altura), avisos, viga.origem[0].elemento_id, min((m for m in mesas if m), default=0.0), faces,
@@ -534,8 +544,10 @@ def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0
         raise NaoPrevisto("a nervura não tem onde se apoiar no pilar de lado para a parede")
     chapa, forcas = _chapa(n, espessura, folga, nervura), (n.forcas[:, :, q] for q in range(3))
     atras, adiante = n.ate_a_ponta[0] - n.costas - espessura, n.ate_a_ponta[1] + n.costas
-    if atras < 0:
-        raise NaoPrevisto("a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado")
+    if n.tubo:                                                      # a segunda chapa, do outro lado
+        adiante -= 2 * n.costas + espessura
+    if min(atras, adiante) < 0:
+        raise NaoPrevisto(ALEM_DA_PONTA_NO_TUBO if n.tubo else "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado")
     faces = [f for f in n.faces if f is not None]
     return st.verificar(chapa, _pontas(n, nervura, chapa.perna), *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa, faces, atras, adiante, n.entre,
                         n.trecho is not None, n.so_na_terca)
@@ -668,7 +680,7 @@ def _da_torcao(barras: tuple[str, ...], solta: str, quais, leitor: _Leitor) -> V
 def _na_parede(s):
     """O mesmo resultado, com os nomes da longarina e do pilar."""
     diz = lgm.na_parede
-    return replace(s, tipo=ve.SUPORTE_DA_LONGARINA, motivo=diz(s.motivo), avisos=tuple(diz(a).replace("Chapa de pé", "Chapa deitada") for a in s.avisos),
+    return replace(s, tipo=ve.SUPORTE_DA_LONGARINA, motivo=diz(s.motivo), avisos=tuple(diz(a).replace("Chapa de pé", "Chapa deitada").replace("Duas chapas de pé, uma de cada lado", "Duas chapas deitadas, uma em cima e outra embaixo") for a in s.avisos),
                    verificacoes=tuple(replace(q, nome=diz(q.nome), modo=diz(q.modo), passos=tuple(replace(x, simbolo=diz(x.simbolo)) for x in q.passos)) for q in s.verificacoes),
                    detalhe=replace(s.detalhe, tipo=lgm.SUPORTE_DA_LONGARINA) if s.detalhe else None)
 
@@ -676,7 +688,8 @@ def _na_parede(s):
 def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> _Conta:
     lista = [t for nome, t in CHAPAS_DO_SUPORTE if escolha in (CHAPA_AUTOMATICA, nome)]
     de_lado = any(isinstance(n, _NoDeApoio) and n.entre for n in g.nos)                   # ali a nervura não tem onde se apoiar
-    opcoes = _opcoes(lista, leitor.nervura, sempre := leitor.sempre and not de_lado)
+    tubo = any(isinstance(n, _NoDeApoio) and n.tubo for n in g.nos)                       # e ali são duas chapas, sem nervura
+    opcoes = _opcoes(lista, leitor.nervura and not tubo, sempre := leitor.sempre and not de_lado and not tubo)
     if sempre:                                                      # começa da nervura em que cabe o chanfro que está no 3D
         chanfro = max((max(n.chanfros[0] or 0.0, n.chanfros[2]) for n in g.nos if isinstance(n, _NoDeApoio)), default=0.0)
         opcoes = [q for q in opcoes if q[1] >= chanfro + st.SOBRA - 1e-9] or opcoes
@@ -772,7 +785,8 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
     parafuso = next(nome for nome, x in DIAMETROS if abs(x - d.diametro) < 1e-9)
     por_terca = f"{d.no_suporte} parafuso{'s' if d.no_suporte > 1 else ''} {d.classe} de {parafuso}" + (
         " em cada terça" if len(nos[0].pontas) > 1 else " de cada lado da nervura" if s.nervura and not s.nervura.x else "")
-    avisos = [f"Chapa de pé soldada na viga, com {1000 * (leitor.folga + max(x.afastada for x in nos)):.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
+    chapas = "Duas chapas de pé, uma de cada lado do tubo, soldadas na viga" if nos[0].tubo else "Chapa de pé soldada na viga"
+    avisos = [f"{chapas}, com {1000 * (leitor.folga + max(x.afastada for x in nos)):.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
               f"Suporte mais solicitado: {' e '.join(e.nome for e in n.tercas)}."]
     if any(0 < x.mesa < s.largura - 1e-6 for x in nos):
         avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")
@@ -787,7 +801,7 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
         avisos.append(f"O cálculo ficou sem nervura: ao importar, sai a nervura com chanfro que está no 3D em {_lugares(com)}.")
     if s.nervura is None and (com := [x for x in nos if x.central_no_3d and not x.com_chanfro]):
         avisos.append(f"O cálculo ficou sem nervura: ao importar, sai a nervura central que está no 3D em {_lugares(com)}. O critério «{NERVURA_CENTRAL_SEMPRE}» a mantém.")
-    chapa = f"Chapa {mm} mm"
+    chapa = f"{'Duas chapas' if nos[0].tubo else 'Chapa'} {mm} mm"
     if s.nervura is not None:
         medidas = f"{1000 * s.nervura.comprimento:.0f} × {1000 * s.nervura.espessura:.1f} mm".replace(".", ",")
         chapa += f" com nervura{'s' if s.nervura.x else ''} de {medidas}"

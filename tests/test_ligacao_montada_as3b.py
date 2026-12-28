@@ -124,6 +124,15 @@ def test_no_mesmo_no_de_outra_obra_sai_igual(g):
     assert x.nome == "LM1" and x.pecas == [n.e.pilares[0].id, n.e.pavimentos[1].vigas[0].id]
 
 
+@pytest.mark.parametrize("atravessa", (True, False))
+def test_o_parafuso_que_atravessa_o_tubo_continua_atravessando(g, atravessa):
+    """MET.9x: guardado e posto noutra obra, o grupo segue apertando as duas paredes; o comum segue comum."""
+    g.pf.atravessa = atravessa
+    d, n = guardada(g), de_mesa()
+    [x] = repetir(n, d, n.e.pilares[0], n.e.pavimentos[1].vigas[0])
+    assert [q.atravessa for q in n.e.parafusos_metalicos if q.id in x.criadas.values()] == [atravessa]
+
+
 def test_na_outra_ponta_gira_meia_volta_e_nao_espelha(g):
     """No P3, em x = 12, a chapa fica do outro lado e o console, que estava em +y (2,9 + 40 mm), passa a −y. A face de cima dele continua no eixo da viga."""
     n = de_mesa()

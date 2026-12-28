@@ -17,13 +17,15 @@ from estructo.aco.ligacao_emendas import Emenda
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
 from estructo.aco.ligacao_mesas import Mesas
 from estructo.aco.ligacao_portico import Portico
+from estructo.aco.ligacao_reforcos import Reforcos
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "cone_outro", "livres", "cortes",
-             "contra", "assento", "emenda", "vizinhas", "nos", "cantos_vivos")
+             "contra", "assento", "reforcos", "chave_cruz", "emenda", "vizinhas", "nos", "cantos_vivos")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name not in ("barra", "redonda"))
+DA_CAIXA = ("etapa", "faces", "nas_mesas", "recuo")
 
 
 def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0, reta: str = lt.CIMA, sobe: float = 0.0) -> lt.Barra:
@@ -84,10 +86,16 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
                           for x in p.diagonais]
     if p.assento is not None:
         d["assento"] = asdict(p.assento)
+    if p.reforcos:
+        d["reforcos"] = asdict(p.reforcos)
+    if p.tipo == lt.BASE and p.chave_cruz:
+        d["chave_cruz"] = True
     if p.emenda is not None:
         d["emenda"] = asdict(p.emenda)
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
+    if p.emenda is not None:                         # só quando mudados: a assinatura das emendas já guardadas não muda
+        d["emenda"] = {k: v for k, v in d["emenda"].items() if k not in DA_CAIXA or v != getattr(Emenda, k)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
     for campo in ("bloco_dx", "bloco_dy"):          # os que nasceram depois só vão ao arquivo com valor: o resultado das antigas continua valendo
         if not d[campo]:
@@ -148,6 +156,10 @@ def ler(d: dict) -> lt.Parametros:
         if q := d.get("assento"):
             campos = {f.name for f in fields(Assento)}
             v["assento"] = Assento(**{k: x for k, x in q.items() if k in campos})
+        if q := d.get("reforcos"):
+            campos = {f.name for f in fields(Reforcos)}
+            v["reforcos"] = Reforcos(**{k: x for k, x in q.items() if k in campos})
+        v["chave_cruz"] = bool(d.get("chave_cruz"))
         if q := d.get("emenda"):
             campos = {f.name for f in fields(Emenda)}
             v["emenda"] = Emenda(**{k: x for k, x in q.items() if k in campos})
@@ -178,6 +190,8 @@ def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
     if casos:
         if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
             d["enrijecedores"] = 0.0
+        if d.get("reforcos"):                        # o mesmo, atrás da alma da viga
+            d["reforcos"]["atras"] = 0.0
         d["outra"] = {**copy.deepcopy({k: v for k, v in d.items() if k not in ("livres", "cortes", "mesa_de_baixo", "outra_espelhada", "fim_do_pilar")}), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
 
 

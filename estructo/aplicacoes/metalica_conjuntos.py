@@ -1252,6 +1252,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
+    if getattr(peca, "contraflecha", 0.0):                                    # AS.9l; NBR 8800:2024, 10.2.1
+        notas.append(f"CONTRAFLECHA DE {_mm(peca.contraflecha)} mm NO MEIO DO VÃO, PARA CIMA.")
     if d.simples:
         notas.append("Uma ponta cortada pela ligação; a outra no eixo, a definir com a ligação dela." if d.uma_ponta else
                      "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
@@ -1489,6 +1491,17 @@ def _arcos(contorno) -> tuple[list[tuple], list[tuple]]:
     return arcos, [p for i, p in enumerate(contorno) if i not in fora]
 
 
+def _do_raio(contorno, meio, raio: float) -> str:
+    """O raio do arco. O que entra na chapa e é o de um tubo redondo do catálogo sai com o dele: os décimos de milímetro dos cantos dão meio milímetro para mais ou para menos (MET.25u)."""
+    from shapely.geometry import Point, Polygon
+    if Polygon(contorno).convex_hull.exterior.distance(Point(meio)) > 1.0:
+        do_tubo = min((p.h / 2 for p in pf.catalogo().values() if p.forma == "TC"), key=lambda r: abs(r - raio), default=0.0)
+        if abs(do_tubo - raio) <= RAIO_DO_TUBO:
+            return f"R{_mm(round(do_tubo, 1))}"
+    return f"R{raio:.0f}"
+
+
+RAIO_DO_TUBO = 0.5                             # mm
 CURVA_MM = 60.0                                # mm de papel do arco da chapa calandrada
 
 
@@ -1557,7 +1570,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
     for meio, raio in arcos:
-        mv.chamada_livre(f, oc, [f"R{raio:.0f}"], f.p(meio))
+        mv.chamada_livre(f, oc, [_do_raio(c.contorno, meio, raio)], f.p(meio))
     for r in rodas:
         _roda(f, oc, r, sozinha=redonda is not None and len(centros) == 0)
     if redonda is not None:
@@ -1587,7 +1600,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         f.em(0.0, 0.0)
     depois = len(f.objetos)
     curvada = f" (desenvolvida, raio externo {_mm(curva)})" if curva else " (desenvolvida)" if dobra or getattr(c, "dobras", ()) else ""
-    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}{curvada}"
+    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {c.espessura_escrita}{curvada}"
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
     inteira = [[0, da_dobra], [depois, len(f.objetos)]]
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),

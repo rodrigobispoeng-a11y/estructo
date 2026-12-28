@@ -93,9 +93,7 @@ def _na_parede(v, x: _No, qual: int, f: _Forcas) -> tuple[list[tuple], list[str]
     p, faixas, medidas = x.pilar, [], {}
     for k in (1, -1):
         c = x.mesas[k]
-        reta = cc.no_plano(p.real, c)[1]
-        s, _y, z = p.local(reta.origem + np.array([(0.0, *q) for q in reta.secao]) @ c.R.T).T
-        na_face = z[np.abs(_y) < abs(na._na_face(p, float(_y.mean()))) + 1e-4]                                    # noqa: SLF001
+        na_face = p.local(cc.quinas(c, p.real))[:, 2]
         b, t = float(np.ptp(na_face)), c.s1 - c.s0
         medidas[k] = b, t
         P = f.F[k] @ p.R[:, 1]
@@ -186,6 +184,4 @@ def sem_o_da_folga(v, a, b, grupos):
 
 def _sozinha(v, a, b):
     """A chapa em pé, sem as das mesas, que só encosta na curva do tubo pelo plano que o tangencia."""
-    if cc.no_plano(a, b, False) is None or (achado := sm.Verificador._encosto(a, b)) and achado[0][0].quina is None:  # noqa: SLF001
-        return None
-    return sm.SEM_CONTA, EM_PE_SOZINHA
+    return None if cc.no_plano(a, b, False) is None else (sm.SEM_CONTA, EM_PE_SOZINHA)

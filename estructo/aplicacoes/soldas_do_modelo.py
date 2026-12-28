@@ -451,12 +451,10 @@ class Verificador:
             achado = Verificador._encosto(qa, qb)
             if achado and all(abs(float(r.normal @ tubo.R[:, 0])) < 0.3 for r in achado[0]):
                 return achado
-        if (par := cc.no_plano(a, b)) and (achado := Verificador._encosto(*par)):          # a chapa recortada na curva (D-4390)
+        # a chapa recortada na curva (D-4390) e a em pé, que ora dá numa faceta do tubo do desenho, ora na quina entre duas (D-4391)
+        if (par := cc.no_plano(a, b) or cc.no_plano(a, b, False)) and (achado := Verificador._encosto(*par)):
             return achado
-        achado = Verificador._encosto(a, b)          # sobre a ponta do tubo, a solda dá a volta nele, redondo
-        if (achado is None or achado[0][0].quina is not None) and (par := cc.no_plano(a, b, False)):      # a em pé, que dá na quina entre duas facetas
-            return Verificador._encosto(*par) or achado
-        return achado
+        return Verificador._encosto(a, b)            # sobre a ponta do tubo, a solda dá a volta nele, redondo
 
     @staticmethod
     def _encosto(a, b):

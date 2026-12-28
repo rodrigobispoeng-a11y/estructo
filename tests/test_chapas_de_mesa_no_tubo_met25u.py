@@ -226,6 +226,25 @@ def test_vigas_dos_dois_lados_e_de_traves():
         assert nome and _conta(x, FLEXAO).rd == pytest.approx(fator * (dos_dois if outras == (180.0,) else _parede(fy)), rel=1e-3)
 
 
+@pytest.mark.parametrize("y", [0.0002, -0.004, 0.010, -0.016])
+def test_ate_5_por_cento_fora_do_eixo_a_conta_e_a_mesma(y):
+    """Os cordões se medem na corda da curva, um pouco inclinada: a 16 mm do eixo, entre √(161,9² − 98,5²) e √(161,9² − 66,5²), 166,1 mm em 165."""
+    g, p, (b,) = _ligar(y=y)
+    fundos = [math.sqrt(R ** 2 - (1000 * y + lado * B / 2) ** 2) for lado in (1, -1)]
+    v = _verificador_falso(g, {b.id: _momento(20.0)})
+    for nome in ("CM1", "CM2"):
+        x = _solda(v, g, "P", nome)
+        assert (_conta(x, FLEXAO).sd, _conta(x, FLEXAO).rd) == (pytest.approx(20 / BRACO, rel=1e-3), pytest.approx(_parede(_acos(v, g, p)[0]), rel=1e-3))
+        assert x.situacao == sm.ATENDE and x.comprimento == pytest.approx(2 * math.hypot(B, fundos[0] - fundos[1]), abs=0.1)
+
+
+@pytest.mark.parametrize("graus, y, pilar", [(109.5, 0.0, REDONDO), (109.5, 0.004, "TC 273,00 × 12,50"), (153.3, 0.004, "TC 219,10 × 8,00")])
+def test_a_chapa_da_alma_tem_os_dois_cordoes_em_qualquer_direcao(graus, y, pilar):
+    g, _p, (b,) = _ligar(graus, y=y, pilar=pilar)
+    x = _solda(_verificador_falso(g, {b.id: ([0.0, 0.0, -40.0], [0.0, 0.0, 0.0])}), g, "P", "CA")
+    assert x.situacao == sm.ATENDE and x.comprimento == pytest.approx(2 * np.ptp(_pontos(_chapas(g)["CA"])[:, 2]), abs=0.5)
+
+
 def test_a_viga_fora_do_eixo_nao_sai_atende():
     g, _p, (b,) = _ligar(y=0.030)
     x = _solda(_verificador_falso(g, {b.id: _momento(20.0)}), g, "P", "CM1")
@@ -244,13 +263,13 @@ def test_sem_uma_das_chapas_nao_ha_conta():
 
 def test_a_chapa_simples_sozinha_no_tubo_redondo():
     """Ela se solda no plano que tangencia o tubo, em qualquer direção da viga; a parede do tubo com a chapa em pé ainda não se confere."""
-    for graus in (0.0, 30.0, 77.0):
+    for graus in (0.0, 3.0, 3.75, 10.6, 30.0, 77.0):                      # as facetas do tubo do desenho estão a 3,75° + 7,5°·k
         g, p, (b,) = _ligar(graus)
         for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
             getattr(g.e, nome).clear()
         cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.SIMPLES, [p.id, b.id], {})))
         [x] = _verificador_falso(g, {b.id: _momento(0.0, 0.0, -40.0)}).todas_as_soldas()
-        assert x.situacao == sm.SEM_CONTA and x.comprimento > 200 and x.motivo == mt.EM_PE_SOZINHA
+        assert x.situacao == sm.SEM_CONTA and x.comprimento == pytest.approx(2000 * np.ptp([q[1] for q in g.e.chapas_metalicas[0].contorno]), abs=1) and x.motivo == mt.EM_PE_SOZINHA
 
 
 # --- o desenho e a fábrica ----------------------------------------------------------------------------------------------

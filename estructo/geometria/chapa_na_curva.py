@@ -87,6 +87,12 @@ def sai(chapa, tubo) -> np.ndarray | None:
     return None if achada is None else tubo.R[:, 1:] @ achada[0]
 
 
+def quinas(chapa, tubo) -> np.ndarray:
+    """As duas pontas da curva da chapa de través, no edifício."""
+    _d, ks, _raio_ = _achada(chapa, tubo, True)
+    return tubo.origem + _no_tubo(chapa, tubo)[[ks[0], ks[-1]]] @ tubo.R.T
+
+
 def no_plano(a, b, de_traves: bool = True):
     """(a, b) com o tubo pelo plano que o tangencia e a chapa com a borda reta nele; None se não são um tubo redondo e uma chapa soldada assim."""
     for tubo, chapa in ((a, b), (b, a)):

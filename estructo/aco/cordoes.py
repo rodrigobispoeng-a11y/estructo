@@ -355,9 +355,9 @@ def grupos(a, b, lados: str) -> list[Grupo]:
             dentro = r.ponto((p + q) / 2 + 0.001 * _para_dentro(r.poligono, p, q))
             return [Cordao(r.ponto(p + desvio), r.ponto(q + desvio), r.normal, parede, (_fundo(a, dentro, r.normal), _fundo(b, dentro, r.normal)), not estreita,
                            r.abertura, menor * math.tan(math.radians(r.abertura)))]
+        if lados == ps.UM_LADO and (fechado or any(p.vazio for p in (a, b))):
+            raise SemConta("solda de um lado só em perfil fechado ou redondo")
         if lados == ps.CONTORNO or fechado:
-            if lados == ps.UM_LADO:
-                raise SemConta("solda de um lado só em perfil fechado ou redondo")
             for op in opcoes:
                 for k in range(len(retas)):
                     op += cordao(k, finas[k] / 2)

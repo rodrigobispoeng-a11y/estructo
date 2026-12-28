@@ -2,7 +2,8 @@
 
 Escolhida a figura, a linha de comando pede os perfis um a um, na ordem dos números dela, recusa o que não serve ao passo e o último clique cria. Os
 modelos e os passos são de `aplicacoes.catalogo_ligacoes`; a ligação se monta e se muda como as outras macros. As favoritas e os padrões do usuário
-(MET.38c) vêm de `padroes_ligacao_tela`. A escada (AS.11b) pede pontos, na planta ou numa vista de lado, e se cria como as outras macros da estrutura.
+(MET.38c) vêm de `padroes_ligacao_tela`. A escada (AS.11b) pede pontos, na planta ou numa vista de lado, e se cria como as outras macros da estrutura; o
+guarda-corpo (AS.11b3) pede as peças em que se apoia, e o Enter o cria.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLabel, QLineEdit, QListWidget,
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import padroes_de_ligacao as pl
+from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.unidades import formatar_numero
@@ -49,7 +51,6 @@ def figura_do_padrao(p: pl.Padrao) -> str:
     """A ligação com os valores do padrão, em PNG base64; vazia, se eles não cabem no exemplo da figura."""
     from dataclasses import replace
 
-    from estructo.modelo import comandos as cm
     from estructo_ui.vista_trabalho.figura_da_ligacao import desenhar
     try:
         imagem = desenhar(replace(ct.POR_ID[p.modelo], valores=p.valores))
@@ -316,7 +317,7 @@ class ModoCategorias:
             self.usar("selecionar")
             self.calculadoraPedida.emit(m.calculadora)
             return
-        if m.por_pontos:
+        if m.da_estrutura:
             self._usar_escada(m)
             return
         if m.tipo == lgm.ENRIJECEDORES and not self.em_3d:       # vai no ponto clicado, que só o 3D dá (MET.36b)
@@ -330,6 +331,8 @@ class ModoCategorias:
     # --- as escadas (AS.11b) ------------------------------------------------------------------------------------------
     def _usar_escada(self, m: ct.Modelo) -> None:
         """A ferramenta da macro com os valores da figura. Do 3D, ela leva à última vista plana."""
+        if not m.por_pontos:
+            self.selecao = frozenset()                           # começa sem peça
         self.usar(m.tipo)
         self.modelo, self.ultima_ligacao = m, m.id
         if m.id not in self.categorias.por_id:
@@ -338,6 +341,7 @@ class ModoCategorias:
         self.categorias.ir_para(m.id)
         self._altura_da_escada()
         self._dizer_o_ponto()
+        self._dizer_o_apoio()
         self.quadro.setFocus()
 
     def _altura_da_escada(self) -> None:
@@ -365,6 +369,26 @@ class ModoCategorias:
         depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
         nivel = f" Ela sobe do nível desta planta ({formatar_numero(self.vista.origem[2] + 0.0, 2)} m) a altura do painel." if planta and not k else ""
         self.instruir(f"{m.titulo} ({k + 1} de {len(passos)}): {self.recusado + ' ' if self.recusado else ''}{passos[k]}.{depois}{nivel} Esc {'larga o ponto' if k else 'sai'}.")
+
+    def _nome_da_peca(self, ident: str) -> str:
+        """O nome de qualquer peça que a vista deixa clicar: de aço, de concreto ou um grupo de parafusos."""
+        return cm.localizar(self.edificio, ident)[3].nome
+
+    def _dizer_o_apoio(self) -> None:
+        """A linha de instrução do guarda-corpo: a peça que falta ou as que ele já tem, e o que o impede."""
+        m = self.modelo
+        if m is None or not m.da_estrutura or m.por_pontos or self.em_3d:
+            return
+        falta, do_clique = f"{m.passos[0].texto}. Esc sai.", self.recusado
+        if self.selecao:
+            piso = self._piso_de(self.selecao)
+            nomes = [piso.nome] if piso is not None else sorted(map(self._nome_da_peca, self.selecao))
+            serve = self.painel.botao_aplicar.isEnabled()
+            if not serve:
+                self.recusado = self.recusado or self.painel.resumo.text()
+            falta = f"{'Em ' + ', '.join(nomes) if len(nomes) <= 3 else f'Em {len(nomes)} peças'}. {m.mais}. {'Enter cria. ' if serve else ''}Esc sai."
+        self.instruir(f"{m.titulo}: {self.recusado + ' ' if self.recusado else ''}{falta}")
+        self.recusado = do_clique                                # o motivo do painel se relê a cada valor mudado
 
     # --- os padrões do usuário (MET.38c) ------------------------------------------------------------------------------
     def _modelo_do_painel(self) -> ct.Modelo:
@@ -410,8 +434,9 @@ class ModoCategorias:
         if self.modelo is not None and self.modelo.id == p.na_biblioteca:
             self.modelo = padroes.modelo(p.na_biblioteca)
             self._painel_do_padrao().titulo.setText(self.modelo.titulo)
-            if self.modelo.por_pontos:
+            if self.modelo.da_estrutura:
                 self._dizer_o_ponto()
+                self._dizer_o_apoio()
             else:
                 self._atualizar_ligacao()
         self.abas.setCurrentWidget(self.categorias)

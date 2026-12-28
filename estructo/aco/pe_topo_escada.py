@@ -201,15 +201,17 @@ def topo_no_aco(f, zs: list[float], alto: float, borda: float, da_alma: float, d
 
 def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float, comprimento: float, do_eixo: float, perna: float, fw: float, d: float,
                      embutimento: float, bloco: tuple[float, float, float], fck: float, aco: Aco, vies: float = 0.0,
-                     torcao: float = 0.0) -> list[Conferencia]:
+                     torcao: float = 0.0, momento: float | None = None, tubo: tuple[float, float] | None = None) -> list[Conferencia]:
     """A chapa chumbada na face da viga. `furos`: (altura, de través) do centro da chapa; `larg`: a da longarina; `comprimento` da solda; `do_eixo`:
     da face da viga ao eixo dela, onde o pórtico tem a articulação: o momento até lá puxa a fila de cima ou a de baixo. `f`: (normal à face, ao longo dela, para cima).
     `vies`, rad: da longarina com a normal da face: a articulação fica de lado e a força vertical torce a chapa no plano dela (D-3727). `torcao`: kN·m que a
-    longarina central traz nesse plano (D-4347)."""
+    longarina central traz nesse plano (D-4347). `momento`, kN·m: o que puxa uma das filas, no lugar do da força vertical até o eixo; `tubo`: de onde a onde ele encosta na
+    chapa, na altura, do centro dela: o chumbador acima ou abaixo dele fica mais longe da parede (D-4447)."""
     fx, fy, fz = (float(x) for x in f)
     base, nomes = _base(furos, lados, t, bloco, fck, 0.0, d, embutimento)
+    base.em_viga = True
     n, z, saida = len(furos), max(q[0] for q in furos) - min(q[0] for q in furos), []
-    m = abs(fz) * do_eixo / 1e3
+    m = abs(fz) * do_eixo / 1e3 if momento is None else abs(momento)
     v, torce = math.hypot(fy, fz), abs(fz) * do_eixo * abs(math.tan(vies)) / 1e3 + torcao
     polar = sum(a * a + b * b for a, b in nomes.values())
     for lado, sinal in ((1.0, 1.0), (-1.0, 1.0), *(((1.0, -1.0), (-1.0, -1.0)) if torce else ())):
@@ -220,6 +222,8 @@ def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float
         saida += _do_grupo("Chumbadores do topo", base, e)
     ft = max(ns.values())
     b = min(abs(q[1]) for q in furos) - larg / 2
+    if tubo is not None:
+        b = math.hypot(b, max(0.0, *(max(tubo[0] - q[0], q[0] - tubo[1]) for q in furos)))
     saida.append(placa_rigida("Flexão da chapa do topo", t, b, min(1.75 * b, lados[0] / 2 - z / 2) + min(1.75 * b, z / 2), d, ft, aco.fu))
     q = 1000 * math.hypot(v, fx) / comprimento + 6e6 * math.hypot(m, torce) / comprimento ** 2
     return [*saida, cordao("Solda da chapa do topo", q, perna, fw, Passo("F", math.hypot(v, fx), "kN"), Passo("M", m, "kN·m"), *((Passo("torção", torce, "kN·m"),) if torce else ()), Passo("comprimento", comprimento, "mm"))]

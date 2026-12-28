@@ -283,6 +283,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25k Resistência da solda da mesa inclinada da mísula no pilar, na chapa de ligação e na mesa da viga (NBR 8800, 6.2.5; D-3928 e D-3929)
 - [x] MET.25l Resistência das soldas da alma da mísula na mesa dela, na viga e no pilar ou na chapa de ligação (NBR 8800, 6.2.5; D-4000)
 - [x] MET.25m Ponta da mesa da mísula em bisel, rente ao pilar ou à chapa: opção do joelho e da cumeeira, no 3D, na solda, na prancha da chapa, no CNC e no IFC (D-4001)
+- [x] MET.25n [validação] Viga com mísula na alma do pilar, no eixo de menor inércia: a macro «Viga soldada» lança a mísula, e a aba «Soldas» verifica a solda da mesa, a flexão da alma e o enrijecedor por trás (D-4002)
+- [x] MET.25o [validação] Viga sem mísula soldada direto na alma do pilar: a aba «Soldas» verifica a flexão e a punção da alma, a largura efetiva da mesa e o enrijecedor por trás (D-4003)
+- [x] MET.25p [validação] Viga ou mísula por chapa de topo na alma do pilar: a aba «Soldas» verifica a alma puxada pelos parafusos e empurrada pela mesa, e o enrijecedor por trás (D-4004)
+- [x] MET.25q Viga por chapa de topo soldada na alma do pilar, sem parafusos: opção na macro, e a aba «Soldas» verifica a alma, a chapa e os filetes junto da mesa que puxa (D-4005)
+- [x] MET.25r Parede do pilar de tubo retangular com a viga soldada nela (direto, com mísula ou por chapa de topo soldada): flexão com a compressão do pilar, punção e largura efetiva da mesa (D-4006)
+- [x] MET.25s [validação] Chapa de topo parafusada na parede do pilar de tubo, viga no tubo redondo, viga de tubo ou Ue na alma do pilar e mísula dos dois lados na viga muito inclinada (D-4007 a D-4009)
+- [x] MET.25t [validação] Ponta da viga I, H, U ou Ue recortada na curva do pilar de tubo redondo: 3D, prancha com o raio e o fundo, arquivo de CNC e cordões da solda (D-4008)
+- [ ] MET.25u Chapas de ligação nas mesas da viga, recortadas na curva do pilar de tubo redondo
 - [x] MET.41 [validação] Símbolo + da solda no centro de gravidade do conjunto, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças. Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel

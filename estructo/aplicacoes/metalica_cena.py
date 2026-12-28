@@ -846,6 +846,8 @@ def _nos_de_barra(cena: Cena) -> list[No]:
         if apoio is not None and not terca(apoio) and any(map(terca, barras)):          # a viga de cobertura também é barra, e é quem recebe
             barras = [p for p in barras if terca(p)]
         for v in barras:
+            if apoio is not None and apoio.elemento == fb.BARRA and abs(float(b.d @ apoio.R[:, 0])) > 0.3 and apoio.elemento_id not in cena.requadros and not terca(v):
+                continue                                     # a chapa de topo da viga lançada como barra, não uma chapa de nó nem um suporte de terça (MET.25s)
             if apoio is not None and v is not apoio and apoio.elemento_id not in cena.do_piso:
                 soltos[id(apoio)].append((b, apoio, v))
     saida = []

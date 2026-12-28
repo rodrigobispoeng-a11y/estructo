@@ -691,7 +691,7 @@ def cargas(barra) -> dict[str, float]:
     """kN de cada caso: o peso do perfil, com os transpasses, e as cargas por metro da barra."""
     n = bm.desenvolvimento(barra)
     peso = sum(aco.peso_por_metro(p) * (b - a) for a, b, p in bm.pecas_da_linha(barra))
-    return {"PP": peso, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
+    return {"PP": 0.0 if barra.sem_peso_proprio else peso, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
 
 
 def cargas_dos_nos(edificio, snap) -> list[ct.CargaNodal]:

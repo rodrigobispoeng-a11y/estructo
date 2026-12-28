@@ -660,7 +660,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         barras = vp.armacao.barras
         if getattr(v, "armadura_tqs", None):          # as do TQS vêm sem o MRd por barra: sem a marca «resistiam 0,00»
             barras = [replace(b, mrd_barra=1e-3) if b.papel == am.PRINCIPAL and b.mrd_barra <= 0 else b for b in barras]
-        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(barras, vp.dimensionamento, par_arm))
+        vp.avisos += list(vp.dimensionamento.avisos) + list(am.cobertura(barras, vp.dimensionamento, par_arm, final=True))
         if barras is vp.armacao.barras:               # no desenho do TQS a falta fica só no aviso (a ponta dele é a referência)
             vp.sem_barra = am.sem_barra(barras, vp.dimensionamento, par_arm)
             vp.falta_no_apoio = am.falta_no_apoio(barras, vp.dimensionamento)

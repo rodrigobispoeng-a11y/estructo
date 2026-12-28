@@ -70,6 +70,7 @@ CATEGORIAS = {
     "VigaAlavanca": ("vigas alavanca", "viga alavanca", "a"), "Muro": ("muros", "muro", "o"),
     "Abertura": ("aberturas", "abertura", "a"), "FechamentoBordo": ("bordos", "bordo", "o"),
     "BarraMetalica": ("barras metálicas", "barra metálica", "a"), "NoMetalico": ("nós", "nó", "o"),
+    "CargaDePlano": ("cargas em plano", "carga em plano", "a"),
     "LigacaoMetalica": ("ligações metálicas", "ligação metálica", "a"),
     "LigacaoDeProjeto": ("ligações dimensionadas", "ligação dimensionada", "a"),
     "ChapaMetalica": ("chapas metálicas", "chapa metálica", "a"), "ParafusosMetalicos": ("grupos de parafusos", "grupo de parafusos", "o"),

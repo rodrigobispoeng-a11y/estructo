@@ -101,6 +101,7 @@ LARGURA_BRILHO_CORTE_TRIMBLE = 5.0
 RECUO_BRILHO_CORTE_TRIMBLE = 200.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
+LARGURA_CAIXA = 1.6                   # px: a caixa da ligação (MET.40)
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
 # pré-seleção (Eng. Rodrigo, 27/11/2026: «ao aproximar o mouse de uma barra no 3D, gere o brilho de pré-seleção»): o
 # elemento sob o cursor fica com a cor dele clareada em direção ao branco, contorno claro e mais grosso, na frente
@@ -306,6 +307,7 @@ class RendererVTK:
         self.ren_sobre = None                    # G.2: camada por cima da cena (silhueta da seleção)
         self._contorno_selecao = None
         self._brilho_selecao = None
+        self._caixas = None                      # MET.40: ator das caixas das ligações escolhidas
         self.detalhe_bim = False                 # estilo «Detalhe BIM» (30/11/2026): cores vivas e sombra no chão
         self.fundo_bim = ((1.0, 1.0, 1.0), None)  # 01/12/2026: branco liso por padrão; o painel Detalhe BIM troca
         self._atores_sombra: list = []
@@ -555,6 +557,25 @@ class RendererVTK:
     def definir_selecao(self, ids: frozenset[str]) -> None:
         self.selecao = frozenset(ids)
         self._selecao_suja = True
+
+    def definir_caixas(self, linhas, cor: tuple) -> None:
+        """MET.40: as arestas, [(a, b)], das caixas das ligações escolhidas, na camada de cima: não tapam o clique nas peças."""
+        if self._caixas is not None:
+            self.ren_sobre.RemoveActor(self._caixas)
+            self._caixas = None
+        if not linhas or self.camada_de_cima() is None:
+            return
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        m = vtkPolyDataMapper()
+        m.SetInputData(_poly(np.array(linhas, float).reshape(-1, 3), np.arange(2 * len(linhas)).reshape(-1, 2), "linhas"))
+        self._caixas = vtkActor()
+        self._caixas.SetMapper(m)
+        self._caixas.PickableOff()
+        pr = self._caixas.GetProperty()
+        pr.LightingOff()
+        pr.SetColor(*cor)
+        pr.SetLineWidth(LARGURA_CAIXA)
+        self.ren_sobre.AddActor(self._caixas)
 
     def definir_cor_do_conjunto(self, cor: tuple | None) -> None:
         """MET.26: a cor da seleção enquanto ela é um conjunto de fábrica inteiro; None volta à de sempre."""
@@ -856,6 +877,14 @@ class RendererVTK:
         self.ren.WorldToDisplay()
         x, y, _ = self.ren.GetDisplayPoint()
         return x, y
+
+    def pontos_na_tela(self, pontos) -> np.ndarray:
+        """`ponto_na_tela` de muitos pontos (n × 3) de uma vez; atrás do olho, NaN."""
+        m = self.ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(self.ren.GetTiledAspectRatio(), -1.0, 1.0)
+        m = np.array([[m.GetElement(i, k) for k in range(4)] for i in range(4)])
+        q = np.asarray(pontos, float).reshape(-1, 3) @ m[:, :3].T + m[:, 3]
+        w = np.where(q[:, 3:] > 1e-9, q[:, 3:], np.nan)
+        return (q[:, :2] / w + 1.0) / 2.0 * self.ren.GetSize() + self.ren.GetOrigin()
 
     def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA, peca: bool = False) -> str | None:
         """Elemento sob o pixel (x, y) da janela (origem embaixo à esquerda, como no VTK), pelo buffer de IDs

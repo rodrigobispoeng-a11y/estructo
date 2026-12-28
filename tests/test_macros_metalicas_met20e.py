@@ -435,3 +435,35 @@ def test_terca_inteira_partida_num_no_dela_nao_e_emenda():
     _por(e, cj.COBERTURA, base=base)
     _por(e, cj.MAOS, base=base, cada=2)
     assert not [q.nome for q in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if q.motivo == ve.EMENDADA]
+
+
+@pytest.mark.parametrize("mudanca, ys", [({"quantidade": 4}, [0.0, 5.0, 10.0, 15.0]), ({"afastamento": 4.0}, [0.0, 4.0, 8.0]), ({"quantidade": 2}, [0.0, 5.0])])
+def test_tercas_correntes_e_maos_seguem_o_numero_e_o_passo_das_tesouras(mudanca, ys):
+    """As macros se apoiam na primeira tesoura, que não muda: antes, elas ficavam nos pórticos antigos."""
+    _p, e = _galpao()
+    t = _tesoura(e, quantidade=3)
+    superiores = [i for k, i in t.barras.items() if k.startswith("1|BS")]
+    tercas = _por(e, cj.TERCAS, base=superiores)
+    macros = [tercas, _por(e, cj.COBERTURA, base=superiores, vaos=cj.TODOS), _por(e, cj.CORRENTES, base=tercas.barras.values()), _por(e, cj.MAOS, base=superiores)]
+    cm.aplicar(e, cj.lancar(e, replace(t, parametros={**t.parametros, **mudanca})))
+    terca, cobertura, corrente, mao = (_das(e, next(c for c in e.conjuntos_metalicos if c.id == m.id)).values() for m in macros)
+    for barras in (terca, cobertura):
+        assert sorted({round(p[1], 3) for b in barras for p in (b.inicio, b.fim)}) == ys
+    assert sorted({round(b.inicio[1], 3) for b in corrente if b.inicio[1] == b.fim[1]}) == [(a + b) / 2 for a, b in zip(ys, ys[1:])]
+    assert sorted({round(b.fim[1], 3) for b in mao}) == ys
+
+
+def test_uma_tesoura_so_nao_sustenta_as_tercas():
+    _p, e, t, tr = _com_tercas()
+    with pytest.raises(cm.ComandoRecusado, match=f"{tr.nome}: as terças precisam de dois pórticos"):
+        cj.lancar(e, replace(t, parametros={**t.parametros, "quantidade": 1}))
+
+
+def test_de_uma_para_varias_tesouras_as_barras_da_primeira_continuam_as_mesmas():
+    _p, e = _galpao()
+    t = _tesoura(e, quantidade=1)
+    ids = set(t.barras.values())
+    for n in (3, 1):
+        cm.aplicar(e, cj.lancar(e, replace(e.conjuntos_metalicos[0], parametros={**t.parametros, "quantidade": n})))
+        t = e.conjuntos_metalicos[0]
+        assert ids <= set(t.barras.values()) and len(e.barras_metalicas) == n * len(ids)

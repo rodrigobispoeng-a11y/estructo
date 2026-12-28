@@ -98,7 +98,13 @@ def _na_face(obra, outra: str, q, ponta, fora):
     Z = gl._uni(Z if Z @ q.R[:, 2] > 0 else -Z)  # noqa: SLF001
     Y = gl._uni(q.R[:, 1] - (q.R[:, 1] @ n) * n)  # noqa: SLF001
     em_pe = abs(float(w.R[:, 0] @ Z)) >= abs(float(w.R[:, 0] @ Y))
-    return gl._Encontro(q, w, face, n, Y, Z, float(-fora @ Z) / cos, cos, ponta + 0.005 * fora, em_pe)  # noqa: SLF001
+    e = gl._Encontro(q, w, face, n, Y, Z, float(-fora @ Z) / cos, cos, ponta + 0.005 * fora, em_pe)  # noqa: SLF001
+    if q.secao1:
+        gl._abrir(e)                                         # noqa: SLF001
+    if w.secao1:
+        p = pf.perfil(q.nome)
+        e.apoio, e.w = w, gl._apoio_no_lugar(w, e.o, (p.h if em_pe else p.b) / cos / 2000)  # noqa: SLF001
+    return e
 
 
 def _na_ponta_do_arco(obra, peca: str, outra: str, e, fim, sentido: float):
@@ -137,14 +143,15 @@ def _reto(obra, v: dict, f) -> None:
     _cortavel(obra, peca)
     for e in encontros(obra, peca, outra):
         p, w, fora = pf.perfil(e.q.nome), pf.perfil(e.w.nome), -_eixo(e)
-        folga = v["folga"] + _da_curva(obra, outra, e, e.q.secao, fora)
+        alta = p.h                                           # os níveis do recorte contam na maior altura do perfil; a mesa os leva à de cada seção
+        if e.mesas:
+            p = gl._com_altura(e.q.nome, 2000 * _meia(e, e.o))                    # noqa: SLF001
+        folga = v["folga"] + _da_curva(obra, outra, e, _secao_em(e, e.o), fora)
         if v["boca"] and peca in obra.arcos and w.forma == "TC" and p.forma in ("TC", "TR"):
             f.avisar("A ponta do tubo curvo sai plana: a boca de lobo é só do tubo reto (D-3466).")
         elif v["boca"] and v["angulo"] != lm.NO_ESQUADRO and w.forma == "TC" and p.forma in ("TC", "TR"):
             _boca(obra, peca, outra, e, p, w, folga, f)
             continue
-        pontos = [(u * e.q.R[:, 1] + b * e.q.R[:, 2]) for u, b in e.q.secao]                       # m, do eixo a cada quina da seção
-        corre = 1000 * max(float(-(x @ e.X)) for x in pontos)                                    # mm que a quina mais avançada passa do eixo
         aba = gl._extensao(e.w, e, e.X)[1]  # noqa: SLF001
         aba = aba if aba > 1.0 else 0.0
         cima = baixo = 0.0
@@ -165,26 +172,59 @@ def _reto(obra, v: dict, f) -> None:
             raise LigacaoInvalida("os recortes tiram quase toda a alma: pare o perfil antes das mesas")
         x = folga + (aba if onde == lm.ANTES_DAS_MESAS else 0.0)
         if v["angulo"] == lm.NO_ESQUADRO:
-            x += corre
-
-        def no_eixo(x, e=e, fora=fora):
-            return e.o - fora * (x / e.cos / 1000.0)
-        ponto = no_eixo(x)
+            x += _corre(e, x)
+        ponto = _no_eixo(e, x)
         _alcanca(obra, peca, ponto)
         f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
         # o recorte acaba depois da mesa da outra também na quina mais avançada da largura
         de_lado = 1000 * max(float(-(u * (e.q.R[:, 1] @ e.X))) for u, _b in e.q.secao)
         f.auto["recorte_comprimento"] = gl._acima(aba + de_lado + gl.FOLGA_DO_RECORTE) if cima or baixo else 0.0  # noqa: SLF001
         ate = f.auto["recorte_comprimento"] if v["recorte_comprimento"] is None else v["recorte_comprimento"]
-        for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
+        for tira, para in ((cima, 1.0), (baixo, -1.0)):
             if tira and ate > x + 0.5:
                 sen = -float(e.q.R[:, 2] @ e.X)              # a seção pende para o apoio: a quina de cima chega antes do eixo (D-4371)
-                fim = no_eixo(cr.fim_do_recorte(ate, sen / math.sqrt(1.0 - sen * sen), v0, v1))
+                fim = _no_eixo(e, _fim(e, ate, sen / math.sqrt(1.0 - sen * sen), tira, para))
+                v0, v1 = sorted((para * (alta / 2 - tira), para * alta / 2))
                 f.recortes.append((peca, gl._t(ponto), gl._t(fim), v0 / 1000, v1 / 1000, 0.0))  # noqa: SLF001
-                fundo = (v0 if v0 > 0 else v1) / 1000 * e.q.R[:, 2]      # na prévia, o canto do recorte na alma e a borda dele
-                borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
-                f.linhas += [(gl._t(ponto + fundo), gl._t(fim + fundo)), (gl._t(fim + fundo), gl._t(fim + borda))]  # noqa: SLF001
+                fundo = [q + para * (_meia(e, q) - tira / 1000) * e.q.R[:, 2] for q in (ponto, fim)]      # na prévia, o canto do recorte na alma e a borda dele
+                f.linhas += [(gl._t(fundo[0]), gl._t(fundo[1])), (gl._t(fundo[1]), gl._t(fim + para * _meia(e, fim) * e.q.R[:, 2]))]  # noqa: SLF001
         f.linhas += _contorno(e.q, ponto, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
+
+
+def _no_eixo(e, x: float) -> np.ndarray:
+    """O ponto da linha do meio da peça a `x` mm da face. A da altura variável não é a linha lançada (D-4372)."""
+    if not e.mesas:
+        return e.o + _eixo(e) * (x / e.cos / 1000.0)
+    a, b = (gl._meio_em(e.q, s) for s in (e.q.s0, e.q.s1))   # noqa: SLF001
+    return a + float((e.o + x / 1000 * e.X - a) @ e.X) / float((b - a) @ e.X) * (b - a)
+
+
+def _meia(e, ponto) -> float:
+    """m: a meia altura da peça na seção que passa em `ponto`."""
+    baixo, cima = gl._faces_em(e.q, float(e.q.local(ponto)[0]))  # noqa: SLF001
+    return (cima - baixo) / 2
+
+
+def _secao_em(e, ponto):
+    """m: o contorno da seção que passa em `ponto`, com o meio da altura na origem."""
+    return pf.contorno(gl._com_altura(e.q.nome, 2000 * _meia(e, ponto))) if e.mesas else e.q.secao  # noqa: SLF001
+
+
+def _corre(e, x: float) -> float:
+    """mm que a quina mais avançada da ponta no esquadro passa da linha do meio, com o corte a `x` mm dela."""
+    corre = 0.0
+    for _ in range(4 if e.mesas else 1):                     # na altura variável, a seção muda com o lugar do corte
+        corre = 1000 * max(float(-((u * e.q.R[:, 1] + b * e.q.R[:, 2]) @ e.X)) for u, b in _secao_em(e, _no_eixo(e, x + corre)))
+    return corre
+
+
+def _fim(e, ate: float, tan: float, tira: float, para: float) -> float:
+    """`cr.fim_do_recorte` com a altura que a peça tem onde o recorte acaba; `para`: ±1, a mesa de cima ou a de baixo."""
+    fim = ate
+    for _ in range(4 if e.mesas else 1):
+        meia = 1000 * _meia(e, _no_eixo(e, fim))
+        fim = cr.fim_do_recorte(ate, tan, para * (meia - tira), para * meia)
+    return fim
 
 
 def _boca(obra, peca: str, outra: str, e, p, w, folga: float, f) -> None:
@@ -294,11 +334,10 @@ def _encontro_de_retas(p, d, q, e) -> np.ndarray:
 
 def _contorno(q, ponto, n) -> list:
     """O contorno da seção no plano do corte, para a prévia: [(ponto, ponto)]."""
-    x = q.R[:, 0]
     pts = []
-    for u, b in q.secao:
-        w = u * q.R[:, 1] + b * q.R[:, 2]
-        pts.append(gl._t(ponto + w - float(w @ n) / float(x @ n) * x))  # noqa: SLF001
+    for (u0, b0), (u1, b1) in zip(q.secao, q.secao1 or q.secao):             # cada aresta da peça, da seção de uma ponta à da outra
+        a, b = (q.origem + s * q.R[:, 0] + u * q.R[:, 1] + v * q.R[:, 2] for s, u, v in ((q.s0, u0, b0), (q.s1, u1, b1)))
+        pts.append(gl._t(a + float((ponto - a) @ n) / float((b - a) @ n) * (b - a)))  # noqa: SLF001
     return list(zip(pts, [*pts[1:], pts[0]]))
 
 

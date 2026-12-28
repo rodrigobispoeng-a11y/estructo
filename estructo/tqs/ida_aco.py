@@ -74,6 +74,10 @@ def completar(edificio, projeto, plantas: list[dict], pilares: list[dict], aviso
     if caixas:
         avisos.append(f"{_lista(caixas)}: a ponte só lança perfis I de mesas iguais e U como aço em vigas e pilares; vai a caixa de concreto com as medidas de "
                       "fora do perfil. Corrija a seção no TQS antes de usar os resultados")
+    com_carga = [x.nome for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas)) if x.cargas_3d]           # MET.35
+    if com_carga or edificio.cargas_de_plano:
+        avisos.append(f"{_lista([*com_carga, *(c.nome for c in edificio.cargas_de_plano)])}: as cargas lançadas na estrutura 3D (em barra e em plano) "
+                      "não vão ao TQS. Lance-as lá antes de comparar os resultados")
     if em_u:
         avisos.append(f"{_lista(em_u)}: pilar em U vai ao TQS com a alma no ponto do pilar, onde as vigas chegam, até "
                       + f"{max(em_u.values()):.1f}".replace(".", ",") + " cm fora da posição do Estructo; na volta ele retorna ao lugar")

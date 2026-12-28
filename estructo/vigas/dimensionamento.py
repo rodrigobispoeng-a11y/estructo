@@ -1170,8 +1170,9 @@ def secao_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float]:
 
 
 def secao_na_face(entrada: VigaEntrada, apoio, rotulo: str) -> tuple[float, float]:
-    """D-4451: (bw, h) que a viga tem na face do apoio do lado do `rotulo` («Apoio X (esq.)» ou «(dir.)»)."""
-    return entrada.secao(apoio.s0 - 1e-6 if rotulo.endswith("(esq.)") else apoio.s1 + 1e-6)
+    """D-4451: (bw, h) que a viga tem na face do apoio do lado do `rotulo` («Apoio X (esq.)» ou «(dir.)»), a efetiva se há
+    um degrau perto (14.6.2.3, D-4453)."""
+    return entrada.secao_efetiva(apoio.s0 - 1e-6 if rotulo.endswith("(esq.)") else apoio.s1 + 1e-6)
 
 
 def mesa_flexao(entrada: VigaEntrada, s: float, apoio) -> tuple[float, float, float] | None:
@@ -2047,6 +2048,19 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             par_d = replace(par_d, bitola_d=bitola_apoio[id(apoio)])
         return vizinho, bw, h, bf, hf, mesa, par_d, lim, _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
 
+    def _na_face(rotulo, s, md, apoio):
+        """D-4453: a flexão com a seção que resiste na face. Se o degrau ao lado deixa tão pouco concreto comum que nem há conta, a
+        face fica com a seção do vão e um aviso; a cobertura reprova o degrau (`armacao.sem_barra`)."""
+        try:
+            return _calcular(rotulo, s, md, apoio, True, na_face=True)[-1]
+        except fx.ErroEntrada:
+            h = secao_na_face(entrada, apoio, rotulo)[1]
+            if h >= entrada.menor_altura - 1e-6:
+                raise
+            avisos.append(f"{rotulo}: com o degrau ao lado, só {_virg(h * CM)} cm de concreto comum resistem na face, menos que a flexão "
+                          "exige (14.6.2.3). Afaste o degrau do apoio ou aumente a altura.")
+            return _calcular(rotulo, s, md, apoio, True)[-1]
+
     apoios_flexao, faces = [], []                                       # D-4451
     for rotulo, s, md, apoio, do_lado in secoes:
         # D-3153: na viga invertida, o apoio é calculado com a seção de cada vão vizinho, e fica a maior As
@@ -2082,7 +2096,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 # D-4451: na face, a largura e a altura dali (podem mudar no meio do vão), a mesa do vão (D-2314, como o TQS) e o estribo adotado (sem o de 25 mm da D-4450)
                 outra = max(abs(a - b) for a, b in zip(secao_na_face(entrada, apoio, rotulo), entrada.secao_vao(v))) > 1e-6
                 if outra or v.indice in esmagados:
-                    sec = SecaoFlexao(rotulo, s, md, lim, _calcular(rotulo, s, md, apoio, True, na_face=True)[-1])
+                    sec = SecaoFlexao(rotulo, s, md, lim, _na_face(rotulo, s, md, apoio))
                 faces.append((apoio, sec))
             continue
         flexao.append(sec)
@@ -2096,7 +2110,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             for rotulo, s, md in por_nome.get(apoio.nome, ()):
                 if _vao_do_lado(entrada, apoio, rotulo) is not None:
                     faces.append((apoio, SecaoFlexao(rotulo, s, md, lim_.get(f"Apoio {apoio.nome}"),
-                                                     _calcular(rotulo, s, md, apoio, True, na_face=True)[-1])))
+                                                     _na_face(rotulo, s, md, apoio))))
     flexao, lados = _minima_do_apoio_sem_negativo(entrada, par, flexao, lados)
     _f, novas = _minima_do_apoio_sem_negativo(entrada, par, flexao, [y for _ap, y in faces])
     faces = [(ap, y) for (ap, _y), y in zip(faces, novas)]

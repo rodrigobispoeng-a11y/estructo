@@ -15,6 +15,7 @@ from itertools import combinations, pairwise, product
 import numpy as np
 
 from estructo.aco import biblioteca as bb
+from estructo.bim import peso_das_chapas as pc
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
@@ -50,7 +51,7 @@ class BarraLida:
     trechos: list = field(default_factory=list)       # [(direção da altura da seção, do meio da caixa ao centro da área)], idem
     cantos: bool = False                              # AS.2m: os pontos do meio são cantos soldados, e não os de um arco
     curta: bool = False                               # AS.2m: sozinha é ligação; só vale se continua outra igual
-    chapas: float = 0.0                               # AS.2m, kg: as da peça toda, na primeira barra dela, quando são mais que ligação
+    chapas: list = field(default_factory=list)        # AS.2p: [`peso_das_chapas.ChapaLida`] da peça toda, na primeira barra dela, quando são mais que ligação
 
 
 def funcao(nome: str) -> str:
@@ -546,10 +547,14 @@ def criar(edificio, lidas: list[BarraLida]) -> list[str]:
             x.inverter()
     _Ligador(edificio, linhas).ligar()
     firmes, n = _firmes(linhas), 0
+    das_pecas: dict[int, list] = {}                          # {peça: [(barra ou None, pontas do perfil em m)]}
     for k, x in enumerate(linhas):
+        dela = das_pecas.setdefault(id(x.lida.lugar), [])
         if k not in firmes:
+            dela += [(None, np.array(t) / 1000.0) for t in pairwise(x.real)]
             continue
         barras = _barras(x)
+        dela += zip(barras, (np.array(t) / 1000.0 for t in pairwise(x.real)))
         for b in barras:
             n += 1
             b.nome = f"{bm.PREFIXO}{n}"
@@ -562,11 +567,13 @@ def criar(edificio, lidas: list[BarraLida]) -> list[str]:
     if no_ar := _pes_no_ar([x for k, x in enumerate(linhas) if k in firmes]):
         avisos.append("o arquivo não traz o que segura o pé destas peças, que fica solto no pórtico; se ele se apoia no chão, lance um nó com apoio: "
                       + _ate_doze(no_ar) + ".")
-    com_chapas = [x for x in lidas if x.chapas and x.lugar.elemento_id]
-    if com_chapas:
-        nomes = [f"{x.marca} ({x.chapas:.0f} kg)" for x in sorted(com_chapas, key=lambda x: _natural(x.marca))]
-        avisos.append("os degraus e as outras chapas soldadas destas peças não entram como carga; lance nas barras delas o peso das chapas e a sobrecarga: "
-                      + _ate_doze(nomes) + ".")
+    sem_barra = 0.0
+    for x in lidas:
+        if x.chapas and x.lugar.elemento_id:
+            R, T = x.lugar.R, np.array(x.lugar.origem, float)
+            sem_barra += pc.lancar([(c.kn, (R @ np.array(c.centro) + T) / 1000.0, (np.array(c.apoios) @ R.T + T) / 1000.0, np.array(c.cobre) / 1000.0) for c in x.chapas], das_pecas[id(x.lugar)])
+    if sem_barra:
+        avisos.append(f"{sem_barra / pc.KN_POR_KG:.0f} kg de chapas soldadas estão em perfis que não se ligam à estrutura e não entraram como carga.")
     return avisos
 
 

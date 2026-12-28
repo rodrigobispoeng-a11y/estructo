@@ -11,6 +11,7 @@ import numpy as np
 
 from estructo.aco import laje_mista as lm
 from estructo.aco.materiais import E
+from estructo.concreto import ancoragem as anc
 from estructo.modelo.catalogo_steel_deck import DadosDeck
 from estructo.modelo.produtos_fechamento import Produto
 from estructo.unidades import formatar_numero as num
@@ -88,7 +89,7 @@ def puncao(c: Carga, d: DadosDeck, ht: float, tc: float, fck: float, transversal
     df = ht - d.cg / 1000
     d1 = (df + tc) / 2 * 1000
     rho = min(math.sqrt(d.area / 1000 / (df * 1000) * transversal * 100 / 1000 / (tc * 1000)), 0.02)
-    tau = max(0.13 * min(1 + math.sqrt(200 / d1), 2.0) * (100 * rho * fck) ** (1 / 3), 0.30 * 0.21 * fck ** (2 / 3) / lm.GAMA_C)
+    tau = max(0.13 * min(1 + math.sqrt(200 / d1), 2.0) * (100 * rho * fck) ** (1 / 3), 0.30 * anc.fctd(fck, lm.GAMA_C))
     return perimetro_critico(c, df, tc) * d1 * tau
 
 

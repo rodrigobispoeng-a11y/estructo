@@ -14,6 +14,7 @@ from estructo.aco import viga_mista as vm
 from estructo.aco import viga_mista_continua as vmc
 from estructo.aco.materiais import GAMA_A1, Aco, E
 from estructo.aco.secoes import SecaoAco
+from estructo.concreto import ancoragem as anc
 
 BITOLAS, PASSOS = (8.0, 10.0, 12.5), (0.20, 0.175, 0.15, 0.125, 0.10)
 ALCANCE = 0.25                                            # do vão, para cada lado do pilar
@@ -307,7 +308,7 @@ def cdist(x, m, vao: float, distribuida: bool, mais: float = 1.0) -> float:
 
 def ancoragem(phi: float, fck: float) -> float:
     """m: o comprimento básico da barra nervurada em boa aderência, CA-50 (NBR 6118:2023, 9.3.2.1 e 9.4.2.4)."""
-    return max(phi / 4000 * vm.FSD / (2.25 * 0.7 * 0.3 * fck ** (2 / 3) / 1.4), 25 * phi / 1000)
+    return anc.lb(fck, phi) / 1000
 
 
 def porque_nao(s: SecaoAco, aco: Aco, b: NaViga) -> str:

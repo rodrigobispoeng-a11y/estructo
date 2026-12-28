@@ -265,10 +265,11 @@ def _nas_pontas(v) -> list[float]:
 
 def test_a_torcao_do_empenamento_chega_as_ligacoes():
     """No meio do vão, a ponta presa leva T/2 + B/L, com o B da fórmula fechada; no balanço, o apoio leva o torque inteiro e a ponta solta não tem ligação."""
-    v, _r = _resolver(*_modelo())
+    v, r = _resolver(*_modelo())
     a, L, t = _a(secao(W)), 6.0, 1.25 * 62.0 * 9.80665 / 1000.0 * 9.0 * BRACO
     leva = t * (0.5 + (0.5 - math.sinh(3.0 / a) / math.sinh(L / a)) / (1 / math.tanh(L / a) / a - 1 / L) / L)
     assert _nas_pontas(v) == [pytest.approx(leva, abs=0.03)] * 4          # a viga são duas peças, uma de cada lado do pilar
+    assert sum(a.startswith("As ligações das pontas seguram torção") for x in r.perfis if x.nome.startswith("V1") for a in x.avisos) == 2
     v, _r = _resolver(*_modelo(vao=4.0, balanco=1.5, x=5.5))
     assert max(_nas_pontas(v)) == pytest.approx(t, abs=0.03)
 

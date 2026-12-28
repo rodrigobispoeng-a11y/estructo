@@ -515,3 +515,18 @@ def test_pela_vista_de_trabalho(qtbot):
     assert x.largura == pytest.approx(3.0)
     w.apagar_macro()
     assert not ac.do_edificio(e) and len([b for b in e.barras_metalicas if b.funcao == bm.BARROTE]) == 0
+
+
+@pytest.mark.parametrize("onde", ["B1", "T1"])
+def test_guarda_corpo_na_peca_do_contorno_nao_derruba_a_verificacao(onde):
+    """A força no corrimão triplica as combinações das peças que a recebem; as torções do contorno do vão acompanham."""
+    from tests.test_ligacao_requadro_as9u import _verificador
+    p, e, _t, c = _com_vao()
+    sem = _verificador(p, e)
+    peca = _das(e, c)[onde].id
+    _por(e, cj.GUARDA_CORPO, base=[peca])
+    v = _verificador(p, e)
+    assert v._da_escada and v.resultado().perfis and len(v.resultado().perfis) >= len(sem.resultado().perfis)
+    k = next(k for k, q in enumerate(v.pecas) if q.elemento.id == peca)
+    assert [v.nomes_com_succao[q] for q in v.quais_da_succao(k)] == v._nomes_da(k) and len(v.esforcos_com_succao(k)) == len(v.nomes_com_succao)
+    assert v.esforcos_com_succao(k)[v.quais_da_succao(k)] == pytest.approx(v._esforcos(k))

@@ -117,7 +117,7 @@ def test_quando_nao_segura_o_apoio_leva_a_torcao(monkeypatch):
         a, onde = (a, onde) if onde <= a else (comp - a, comp - onde)
         return math.sinh(w * (comp - a)) * math.sinh(w * onde) / (w * math.sinh(w * comp))
     esperado = sum(t.max() * vlasov(f * comp, x[meio]) for t, f in zip(torques, (1 / 6, 1 / 2, 5 / 6)))
-    direta, _mx = dos_vaos.na_peca(k, v.pecas[k], x, len(v._nomes_da(k)))[0]
+    direta, _mx = dos_vaos.na_peca(k, v.pecas[k], x, np.arange(len(v._nomes_da(k))))[0]
     assert esperado * 0.999 <= direta[0][:, meio].max() <= 1.5 * esperado
 
 
@@ -174,7 +174,7 @@ def test_o_barrote_leva_a_succao_local_das_tercas():
     v = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
     k = next(i for i, q in enumerate(v.pecas) if q.elemento.id == _das(e, c)["B1"].id)
     todas = len(v._nomes) + len(v._nomes_locais)
-    (_direta, mx), _notas = v.torcao_dos_vaos.na_peca(k, v.pecas[k], v._estacoes[k][1], len(v._nomes_da(k)))
+    (_direta, mx), _notas = v.torcao_dos_vaos.na_peca(k, v.pecas[k], v._estacoes[k][1], np.arange(len(v._nomes_da(k))))
     assert len(v._nomes_da(k)) == len(v._esforcos(k)) == len(mx) == todas > len(v._nomes)
     assert mx.max() > 1.2 * mx[:len(v._nomes)].max()
     linha = next(q for q in v.peca(k).verificacoes if q.nome == ve.MX)
@@ -189,7 +189,7 @@ def test_o_barrote_que_segura_a_terca_ainda_lhe_entrega_a_torcao_dele(monkeypatc
     solto = dos_vaos.na_ponta(q)
     assert r.ligacoes_a_ver and id(q) in dos_vaos.seguram and solto.max() > 0.005
     apoio = next(k for k, p in enumerate(v.pecas) if p.elemento.id == q.apoio.id and _tem(v, k, q.ponto))
-    _direta, mx = dos_vaos.na_peca(apoio, v.pecas[apoio], v._estacoes[apoio][1], len(v._nomes_da(apoio)))[0]
+    _direta, mx = dos_vaos.na_peca(apoio, v.pecas[apoio], v._estacoes[apoio][1], np.arange(len(v._nomes_da(apoio))))[0]
     assert mx == pytest.approx(sum(dos_vaos.na_ponta(z) for z in dos_vaos._no_apoio[q.apoio.id])[:len(mx)]) and mx.max() > 0.005
     da_ligacao = dos_vaos.leitor.verificar(q, 0.00475, solto, dos_vaos.torque(q))[1]
     aba = max(y.aproveitamento for x in r.ligacoes for y in x.verificacoes if y.nome == lr.ABA_DA_PECA)

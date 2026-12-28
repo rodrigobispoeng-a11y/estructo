@@ -1296,10 +1296,12 @@ def _emparelhadas(delas: list[dict]) -> list[tuple[str, list]]:
             try:
                 opcoes.append([((), _na_combinacao(dela, nome, vez))])
             except StopIteration:
-                outras = por.get((base, vez)) or por.get((base, 0))
+                sem_soma = base.removesuffix(next((x for x in sorted(SOMAS, key=len, reverse=True) if base.endswith(x)), ""))      # a outra não recebe a escada, o guarda-corpo ou a sucção local
+                exatas = por.get((base, vez)) or por.get((base, 0))
+                outras = exatas or next((q for b in dict.fromkeys((sem_soma, sem_soma.removesuffix(ve.LOCAL))) for v in (vez, 0) if (q := por.get((b, v)))), None)
                 if not outras:
                     raise
-                if any(set(s) > set(sentidos) for _q, s in outras):
+                if exatas and any(set(s) > set(sentidos) for _q, s in exatas):         # os nomes da outra já trazem este par
                     break
                 opcoes.append([(s, dela[q]) for q, s in outras])
         else:

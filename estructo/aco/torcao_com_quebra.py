@@ -282,11 +282,15 @@ def da_viga(v, ks: list[int]) -> Eixo | None:
     rumo = np.asarray(j.direcao(barras[0]), float)
 
     def no_eixo(b, no: str, offset: str | None) -> np.ndarray:
-        """O pilar encostado no lado da viga põe o nó no eixo dele (D-4165): vale o ponto da barra, e não o do nó."""
+        """O pilar encostado no lado da viga põe o nó no eixo dele (D-4165): vale o ponto do eixo da barra, e não o do nó."""
         fora, direcao = np.zeros(3) if offset is None else np.asarray(v.snap.offset(offset).vetor, float), np.asarray(j.direcao(b), float)
         return np.asarray(j.xyz[no], float) + fora - (fora @ direcao) * direcao
 
-    pontas = [(no_eixo(b, b.no_i, b.offset_i), no_eixo(b, b.no_j, b.offset_j)) for b in barras]
+    pontas = [[no_eixo(b, b.no_i, b.offset_i), no_eixo(b, b.no_j, b.offset_j)] for b in barras]
+    for antes, depois, a, b in zip(pontas, pontas[1:], barras, barras[1:]):                    # no canto, o encontro dos dois eixos
+        u, w, falta = np.asarray(j.direcao(a), float)[:2], np.asarray(j.direcao(b), float)[:2], (depois[0] - antes[1])[:2]
+        if np.linalg.norm(falta) > 1e-6 and j.raiz(a.no_j) == j.raiz(b.no_i) and abs(giro := u[0] * w[1] - u[1] * w[0]) > RETA:
+            antes[1] = depois[0] = antes[1] + (falta[0] * w[1] - falta[1] * w[0]) / giro * np.asarray(j.direcao(a), float)
     pontos = np.array([q for par in pontas for q in par])
     if (np.abs(np.cross(pontos - pontos[0], rumo)[:, 2]) <= FORA_DA_RETA).all():
         return None

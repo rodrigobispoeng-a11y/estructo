@@ -102,25 +102,25 @@ class DosVaos:
         borda = self._v.na_borda
         return self.na_ponta(q) + (borda.na_ponta(q.peca.id, q.perfis[0], q.ponto) if borda else 0.0)
 
-    def na_peca(self, k: int, p, x: np.ndarray, quantas: int) -> tuple[tuple[np.ndarray, np.ndarray] | None, list[str]]:
+    def na_peca(self, k: int, p, x: np.ndarray, quais: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray] | None, list[str]]:
         """((bimomento, T de Saint-Venant, T do empenamento) × combinação × estação e o momento Mx por combinação, majorados e em módulo) da peça `k` com o perfil de `p`,
-        ou None; e as notas do que não tem conta. `quantas`: as combinações da peça."""
+        ou None; e as notas do que não tem conta. `quais`: as combinações da peça nas dos encontros."""
         if (outro := self._com_o_perfil(p)) is not self:
-            return outro.na_peca(k, p, x, quantas)
+            return outro.na_peca(k, p, x, quais)
         ident = p.elemento.id
         notas = [f"A torção que a ligação de {', '.join(nomes)} causa nesta peça não é verificada: {motivo}." for motivo, nomes in self._sem_conta.get(ident, {}).items()]
         # a ponta em que a ligação segura o giro do apoio põe esse momento na peça
-        momento = sum((self.torque(q)[:quantas] for q in self._da_peca.get(ident, ()) if id(q) in self.seguram), np.zeros(quantas))
+        momento = sum((self.torque(q)[quais] for q in self._da_peca.get(ident, ()) if id(q) in self.seguram), np.zeros(len(quais)))
         # e o barrote, a torção dele
-        momento = momento + sum((self.na_ponta(q)[:quantas] for q in self._no_apoio.get(ident, ())), np.zeros(quantas))
+        momento = momento + sum((self.na_ponta(q)[quais] for q in self._no_apoio.get(ident, ())), np.zeros(len(quais)))
         if not (chegam := self._soltos(ident)):
-            return ((np.zeros((3, quantas, len(x))), momento) if momento.any() else None), notas
+            return ((np.zeros((3, len(quais), len(x))), momento) if momento.any() else None), notas
         try:
             influencias = self._por_torque(k, p, x)
         except NaoPrevisto as motivo:
             raise NaoPrevisto(f"torção das peças do contorno do vão: {motivo}") from None
         # cada torque com os vínculos que mais o pioram: a soma nunca é menor que a da conta com todos juntos
-        direta = sum(np.einsum("c,qe->qce", self.torque(q)[:quantas], i) for q, i in zip(chegam, influencias, strict=True))
+        direta = sum(np.einsum("c,qe->qce", self.torque(q)[quais], i) for q, i in zip(chegam, influencias, strict=True))
         return (direta, momento), notas
 
     def _por_torque(self, k: int, p, x: np.ndarray) -> list[np.ndarray]:

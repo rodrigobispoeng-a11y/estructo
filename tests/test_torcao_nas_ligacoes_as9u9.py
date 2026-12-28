@@ -180,3 +180,51 @@ def test_a_ligacao_calculada_sem_a_torcao_deixa_de_valer():
     assert velha.entrada["tipo"] == lt.CHAPA_SIMPLES and lj.nova(com, [x]).entrada["tipo"] == lt.TOPO
     nova = lj.reler(com, velha)
     assert nova.resultado["assinatura"] != lgp.assinatura(nova.entrada)
+
+
+# --- a borda junto com o resto (junção de 28/12/2026) ------------------------------------------------------------------
+@pytest.mark.parametrize("perfil", ["W 410 × 38,8", "TQ 150 × 3,75"])
+def test_na_peca_a_torcao_do_portico_soma_se_a_da_borda(perfil):
+    """As duas torcem a mesma seção: a conta da borda recebe a torção dela mais a do pórtico, combinação por combinação."""
+    p, e, a = _piso(**GUARDA)
+    v = _verificador(p, e)
+    k = _k(v, _das(e, a)["T1"].id)
+    q, aco, _fator = v._com(k, perfil)
+    borda = v._da_calha(k, q, aco)[0].direta
+    n, m = v._do_portico(k)[..., 3].shape
+    da_estatica = np.full((n, m), 2.0)
+    if perfil.startswith("TQ"):
+        v._do_portico = lambda i, antes=v._do_portico: antes(i) if i != k else np.concatenate([antes(i)[..., :3], da_estatica[..., None], antes(i)[..., 4:]], axis=2)
+        esperada = [0.0, 2.0, 0.0]
+    else:                                                    # as três partes da conta do pórtico (D-4240), postas à mão
+        esperada = [0.3, 2.0, 0.7]
+        v._torcao = lambda _k, _p: tuple(np.full((n, m), z) for z in esperada)
+    mais = v._da_calha(k, q, aco)[0].direta - borda
+    assert mais == pytest.approx(np.broadcast_to(np.array(esperada)[:, None, None], mais.shape))
+
+
+def test_a_borda_de_uma_viga_com_a_escada_da_outra_se_emparelham():
+    """Uma peça separa os sentidos da borda; a outra, os da força de quem sobe na escada. Cada combinação da escada vai com os dois sentidos da borda."""
+    from estructo.aco import verificacao_edificio as ve
+    um = {("ELU1", 0): 1, ("ELU1" + ve.SOMA, 0): 2, ("ELU1" + ve.SOMA, 1): 3}
+    outro = {("ELU1, borda do vão tracionando", 0): 10, ("ELU1, borda do vão comprimindo", 0): 20}
+    pares = {tuple(v) for _n, v in lp._emparelhadas([um, outro])}
+    assert pares >= {(1, 10), (1, 20), (2, 10), (2, 20), (3, 10), (3, 20)}
+
+
+def test_pilar_encostado_por_fora_do_canto_nao_cria_outra_quebra():
+    """O pilar a 0,20 m do canto põe o nó fora da viga: os eixos dos dois trechos continuam a se encontrar no canto, com a quebra de 0,5 rad e 3 + 3 m."""
+    from types import SimpleNamespace as Ns
+    canto, fora, giro = np.array([3.0, 0.0, 0.0]), np.array([0.05, -0.19, 0.0]), 0.5
+    fim = canto + 3.0 * np.array([math.cos(giro), math.sin(giro), 0.0])
+    barras = [Ns(id="a", no_i="0", no_j="1", offset_i=None, offset_j="o"), Ns(id="b", no_i="1", no_j="2", offset_i="o", offset_j=None)]
+    rumos = {"a": np.array([1.0, 0.0, 0.0]), "b": np.array([math.cos(giro), math.sin(giro), 0.0])}
+    v = Ns(pecas=[Ns(barras=barras)], snap=Ns(offset=lambda _o: Ns(vetor=tuple(-fora))),
+           _juncoes=Ns(xyz={"0": (0.0, 0.0, 0.0), "1": tuple(canto + fora), "2": tuple(fim)}, direcao=lambda b: rumos[b.id], raiz=lambda n: n))
+    from estructo.analitico import combinacoes as cm
+    antes, cm._comprimento = cm._comprimento, lambda _s, _b: 3.0
+    try:
+        eixo = tq.da_viga(v, [0])
+    finally:
+        cm._comprimento = antes
+    assert eixo.comprimento == pytest.approx(6.0) and eixo.quebras == [(pytest.approx(3.0), pytest.approx(giro))]

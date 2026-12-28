@@ -115,7 +115,7 @@ class _Leitor:
             raise NaoPrevisto("a ponta da peça tem momento e a ligação é articulada: articule a ponta da barra")
         peca, apoio = (j.elementos[q.origem[0].elemento_id] for q in (b, do_apoio))
         cima = em_pe if em_pe[2] >= 0 else -em_pe
-        return Encontro(peca, apoio, esf[:, :3], [*v._nomes, *v._nomes_locais], tuple(secoes), tuple(acos),
+        return Encontro(peca, apoio, esf[:, :3], v.nomes_com_succao, tuple(secoes), tuple(acos),
                          float(sai @ largura) > 0,                                       # a alma do U fica do lado contrário ao da largura
                          round(float((np.array(bm.deslocamento(peca)) - bm.deslocamento(apoio)) @ cima), 4), self.nos[no], tuple(perfis))
 

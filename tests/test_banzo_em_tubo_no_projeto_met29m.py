@@ -74,7 +74,7 @@ def _esforcos(perfil: str, antes, depois):
     e.da_peca, e._prontos = defaultdict(list, {"b": [0]}), {}
     barras = [SimpleNamespace(id="b1", no_i=0, no_j=1), SimpleNamespace(id="b2", no_i=1, no_j=2)]
     ests = [SimpleNamespace(barra=b, x=x) for b in ("b1", "b2") for x in (0.0, 1.0)]
-    e.v = SimpleNamespace(pecas=[SimpleNamespace(barras=barras)], _estacoes=[(ests,)], _esforcos=lambda _k: np.array([[antes, antes, depois, depois]], float))
+    e.v = SimpleNamespace(pecas=[SimpleNamespace(barras=barras)], _estacoes=[(ests,)], esforcos_nas_ligacoes=lambda _k: (np.array([[antes, antes, depois, depois]], float), ["ELU1"]))
     x = lp.Lugar(("b", "d"), lgp.TRELICA, (0.0, 0.0, 1.0), ("", perfil), barras=(lp.BarraDoNo(D48, 0.0),))
     return e, x
 

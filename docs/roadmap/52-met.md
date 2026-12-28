@@ -411,7 +411,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
 - [ ] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)
 - [ ] MET.39c Cabo de aço no catálogo dos tirantes flexíveis
-- [ ] MET.39d Reações das fundações e placas de base com os tirantes frouxos (D-4301)
 - [x] MET.37 Folhas metálicas pelo projeto de exemplo e pelo manual do SENAI, um elemento de cada vez (pedido do Eng. Rodrigo, 26/12/2026): viga, pilar,
   conjunto, tesoura com banzos em U, chapa, chumbador, contraventamento, base e plantas aprovados; faltam o ok das elevações e da perspectiva (D-3830)
 - [ ] MET.37b Terça, escada e telhas nas folhas pelo exemplo e pelo manual, depois dos ramos do suporte da terça, da escada e do telhamento

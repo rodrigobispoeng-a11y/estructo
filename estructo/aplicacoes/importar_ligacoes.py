@@ -559,6 +559,8 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
             novas.append(lgm.LigacaoMetalica(m.nome if m is not None and m.tipo == tipo else nomes[-1], tipo, list(q.pecas), dict(v)))
             if m is not None:
                 novas[-1].id, novas[-1].revisao, novas[-1].criadas = m.id, m.revisao, dict(m.criadas)
+                if q.macro == m.id:                          # o detalhe refeito vale no lugar espelhado como valia (D-4245)
+                    lgm.com_o_espelho_de(novas[-1], m)
             dono[novas[-1].id] = (x, k)
     if not novas:
         return r

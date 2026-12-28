@@ -5,7 +5,7 @@ As fórmulas rodam no Tekla, na folha de cada peça moldada:
 
 - a posição é o número do nome da barra («N7» dá 7), que é o que o Estructo grava ao enviar; sem esse nome, a posição do Tekla (D-4480);
 - o comprimento de cada barra arredonda ao cm antes de multiplicar, como a tabela do Estructo;
-- o peso é o da bitola nominal (NBR 7480) com as perdas do resumo do Estructo.
+- o peso é o da barra lisa do diâmetro que o Tekla tem no catálogo (7.850 kg/m³, NBR 7480), com as perdas do resumo do Estructo.
 """
 from __future__ import annotations
 
@@ -17,11 +17,26 @@ from estructo.tekla.template_listas import _Modelo
 
 FERROS = "ESTRUCTO_Ferros"
 NOME_DA_PECA = 'GetValue("MAINPART.NAME")'
-ACO = 'mid(GetValue("GRADE"),find(GetValue("GRADE"),"-")+1,2)+"A"'                      # «CA-50» do Tekla, «50A» na prancha
+
+
+def _se(condicao: str, sim: str, nao: str) -> str:
+    return f"if ({condicao}) then\\n  {sim}\\nelse\\n  {nao}\\nendif"
+
+
+def _tem(texto: str) -> str:
+    return f'find(GetValue("GRADE"),"{texto}")>=0'
+
+
+# «CA-50», «CA50» ou «CA-50-A» no Tekla, «50A» na prancha; outro aço sai com o nome dele
+ACO = _se(_tem("CA") + " && " + _tem("50"), '"50A"', _se(_tem("CA") + " && " + _tem("60"), '"60A"', 'GetValue("GRADE")'))
+ORDEM_DO_ACO = _se(_tem("60"), "0", "1")                       # o CA-60, das bitolas finas, vem antes, como no resumo da prancha
 
 
 def _pelo_nome(sim: str, nao: str) -> str:
-    return f'if (find(GetValue("NAME"),"N")==0 && length(GetValue("NAME"))<5) then\\n  {sim}\\nelse\\n  {nao}\\nendif'
+    """`sim` quando o nome da barra é «N» e um número de até três algarismos."""
+    nome = 'GetValue("NAME")'
+    algarismo = [f'find("0123456789",mid({nome},{i},1))>=0' for i in ("1", f"length({nome})-1")]
+    return _se(" && ".join([f'find({nome},"N")==0', f"length({nome})>1", f"length({nome})<5", *algarismo]), sim, nao)
 
 
 POSICAO = _pelo_nome('mid(GetValue("NAME"),1,3)', 'GetValue("REBAR_POS")')
@@ -62,7 +77,7 @@ def _ordem(m: _Modelo, nome: str, formula: str, tipo: str) -> str:
 def _peso_total(m: _Modelo) -> list[str]:
     y, h, avanco = round(ta.TITULO_MM - ta.BASE_TITULO_MM, 2), ta.TEXTO_GRANDE_MM, ta.LARGURA_CARACTERE * ta.TEXTO_GRANDE_MM
     x, xv = ta.X_PESO_TOTAL, ta.X_PESO_TOTAL_VALOR
-    return [m.texto(x, y, "Peso Total", h), m.campo("PT_ACO", x + 21 * avanco, y, ACO, largura=15, altura=h, alinhar="RIGHT"),
+    return [_ordem(m, "PT_ORDEM", ORDEM_DO_ACO, "inteiro"), m.texto(x, y, "Peso Total", h), m.campo("PT_ACO", x + 21 * avanco, y, ACO, largura=15, altura=h, alinhar="RIGHT"),
             m.texto(round(x + 22 * avanco, 2), y, "=", h),
             m.campo("PT_PESO", xv + 8 * avanco, y, PESO, "kg inteiro", 20, h, soma="SUM", alinhar="RIGHT"),
             m.texto(round(xv + 9 * avanco, 2), y, "kgf", h)]

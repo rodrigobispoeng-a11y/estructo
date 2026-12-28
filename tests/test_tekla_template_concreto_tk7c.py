@@ -13,7 +13,7 @@ from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.tekla import template_concreto as tc
 from estructo.tekla import template_desenho as td
 from estructo.tekla import template_ferros as tf
-from tests.test_tekla_template_tk7 import COTA, _peca, _vista
+from tests.test_tekla_template_tk7 import COTA, _vista
 from tests.test_tekla_template_tk7 import _desenho as _desenho_metalico
 
 DIM_XML = """<rule name="x"><settings><dimPropertiesHorizontal>x</dimPropertiesHorizontal>
@@ -111,7 +111,7 @@ def test_armadura_como_na_prancha(ambiente, tmp_path):
             xml = a.valor(f"vrm.ContentString{k}")
             assert _marca(xml) == "[41] [35] ø [37] C=[40]"
             assert re.search(r'subType="40"><Format font="RomanD" unit="2"', xml) and re.search(r'>Ã¸<Format font="ISOCPEUR"', xml)
-    assert _marca(_ler(tmp_path, "ESTRUCTO_ESTRIBO.rdim").valor("PrefixMark.ContentString4")) == "[35] C/[92]"
+    assert _marca(_ler(tmp_path, "ESTRUCTO_ESTRIBO.rdim").valor("PrefixMark.ContentString4")) == "[35] C/[45]"
     gd = _ler(tmp_path, "ESTRUCTO_FORMAS.gd")                          # a fôrma não tem armadura
     assert (gd.valor("drebar.BarAttr.visibility"), gd.valor("drebar_mark.create")) == ("1", "0")
 
@@ -119,8 +119,9 @@ def test_armadura_como_na_prancha(ambiente, tmp_path):
 def test_titulos_com_4_mm_e_escalas_da_prancha(ambiente, tmp_path):
     tc.gerar(ambiente, tmp_path)
     viga, corte = _ler(tmp_path, "ESTRUCTO_VIGA.vi"), _ler(tmp_path, "ESTRUCTO_VIGA_CORTE.vi")
-    for xml in (viga.valor("vpm.ContentString1"), corte.valor("ViewLabelMarkA1.ContentString")):
-        assert set(re.findall(r'color="(\d+)" height="([\d.]+)"', xml)) == {("162", "4.000")}
+    # «V1» com 4 mm na pena de título; «Corte A» com 3,4 mm na pena de texto, como na folha das vigas
+    for xml, cor, altura in ((viga.valor("vpm.ContentString1"), "162", "4.000"), (corte.valor("ViewLabelMarkA1.ContentString"), "153", "3.400")):
+        assert set(re.findall(r'color="(\d+)" height="([\d.]+)"', xml)) == {(cor, altura)}
     assert (viga.valor("vpm.create"), corte.valor("vpm.create")) == ("1", "0")
     assert (viga.valor("view_scale"), corte.valor("view_scale")) == ("50.000000", "25.000000")
     assert _ler(tmp_path, "ESTRUCTO_FORMAS.gd").valor("dgrid.text_height") == "4.000000"
@@ -154,6 +155,10 @@ def test_layers_do_escritorio_no_dwg(ambiente, tmp_path):
         assert set(layers) <= existem and len(layers) == len(objetos)
         assert objetos[-1] == "DrawingObject" and "DrawingObject" not in objetos[:-1]      # a geral por último, senão pega tudo
         assert "<Preferences />" in xml
+    onde = {objeto: layer for objeto, _parte, layer in tc.LAYERS[tc.ARMACAO]}
+    # como na folha das vigas: barra no lugar em FERROLONG, barra rebatida (linhas) em FERRO, cotas, chamadas e «Corte A» em TEXTARM
+    assert [onde[k] for k in ("ReinforcementBase", "GraphicObject", "DimensionBase", "MarkBase", "ViewLabel")] == \
+        ["FERROLONG", "FERRO", "TEXTARM", "TEXTARM", "TEXTARM"]
 
 
 # --- tabela de ferros ------------------------------------------------------------------------------------------------------------
@@ -180,7 +185,7 @@ def _montar(valores):
                         t = k["string"].strip('"')
                         meio, y = float(k["x1"]) + largura_do_texto(t, h) / 2, float(k["y1"])
                     else:
-                        t = linha[k["name"].strip('"')]
+                        t = linha.get(k["name"].strip('"'), "")
                         x, y = map(float, k["location"].strip("()").split(","))
                         campo = float(k["length"]) * h * 0.848
                         w = largura_do_texto(t, h)
@@ -226,9 +231,10 @@ def test_tabela_igual_a_do_estructo():
 def _calcular(formula, **campos):
     """As funções do Tekla usadas nas fórmulas: `find` conta do zero e dá -1 sem achar; `round` arredonda ao múltiplo."""
     formula = formula.replace("\\n", " ")
-    m = re.fullmatch(r"if \((.*)\) then\s+(.*?)\s+else\s+(.*?)\s+endif", formula)
-    if m:
-        formula = f"({m[2]}) if ({m[1].replace('&&', ' and ')}) else ({m[3]})"
+    while " endif" in formula:                                         # de dentro para fora
+        formula = re.sub(r"if \(((?:(?!\bif \().)*?)\) then\s+((?:(?!\bif \().)*?)\s+else\s+((?:(?!\bif \().)*?)\s+endif",
+                         lambda m: f"(({m[2]}) if_ ({m[1].replace('&&', ' and ')}) else_ ({m[3]}))", formula)
+    formula = formula.replace("if_", "if").replace("else_", "else")
     return eval(formula, {"GetValue": lambda c: campos[c.replace(".", "__")], "find": lambda t, p: t.find(p), "length": len, "pow": pow,
                           "mid": lambda t, i, n: t[i:i + n], "round": lambda v, p: math.floor(v / p + 0.5) * p})
 
@@ -243,10 +249,29 @@ def test_formulas_da_tabela():
 
 
 @pytest.mark.parametrize("nome, do_tekla, sai, algarismos", [
-    ("N7", "N71", "7", 1), ("N12", "N121", "12", 2), ("ARMADURA", "4", "4", 1), ("NEGATIVO", "10", "10", 2)])
+    ("N7", "N71", "7", 1), ("N12", "N121", "12", 2), ("ARMADURA", "4", "4", 1), ("NEGATIVO", "10", "10", 2),
+    ("NEG", "5", "5", 1), ("NERV", "6", "6", 1), ("N1A", "8", "8", 1), ("N", "9", "9", 1)])
 def test_posicao_pelo_nome_da_barra(nome, do_tekla, sai, algarismos):
     assert _calcular(tf.POSICAO, NAME=nome, REBAR_POS=do_tekla) == sai
     assert _calcular(tf.ALGARISMOS, NAME=nome, REBAR_POS=do_tekla) == algarismos
+
+
+@pytest.mark.parametrize("no_tekla, sai, ordem", [("CA-50", "50A", 1), ("CA50", "50A", 1), ("CA-50-A", "50A", 1), ("CA-60", "60A", 0),
+                                                  ("CA60", "60A", 0), ("CA-25", "CA-25", 1), ("Undefined", "Undefined", 1), ("CP150RB", "CP150RB", 1)])
+def test_aco_da_barra(no_tekla, sai, ordem):
+    assert _calcular(tf.ACO, GRADE=no_tekla) == sai
+    assert _calcular(tf.ORDEM_DO_ACO, GRADE=no_tekla) == ordem          # o Tekla põe em ordem crescente: 60A antes de 50A
+
+
+def test_linha_do_peso_total():
+    """A faixa do peso total: a ordem é o primeiro campo, e os textos começam e acabam onde a prancha os põe."""
+    fila = next(c for _t, c in _blocos(tf.tabela(), 4) if 'name = "PESO_TOTAL"' in c)
+    assert re.findall(r'name = "(PT_\w+)"', fila) == ["PT_ORDEM", "PT_ACO", "PT_PESO"]
+    _tr, textos = _montar({"PESO_TOTAL": [{"PT_ACO": "60A", "PT_PESO": "3"}]})
+    faixa = {t: (meio - largura_do_texto(t, h) / 2, meio + largura_do_texto(t, h) / 2) for t, meio, _y, h in textos[-5:]}
+    # campo de largura fixa da prancha: letra de 0,78 x 2,5 = 1,95 mm; «60A» acaba em 2,93 + 21 x 1,95 = 43,88, e o peso, em 76,57 + 8 x 1,95 = 92,17
+    assert (faixa["Peso Total"][0], faixa["60A"][1], faixa["3"][1]) == (pytest.approx(2.93, abs=0.01), pytest.approx(43.88, abs=0.02),
+                                                                       pytest.approx(92.17, abs=0.02))
 
 
 def test_leia_me_cita_o_que_a_pasta_tem(ambiente, tmp_path):

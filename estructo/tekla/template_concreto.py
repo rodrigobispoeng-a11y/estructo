@@ -24,6 +24,8 @@ VIGA, VIGA_CORTE, PILAR, PILAR_CORTE, NIVEIS = (f"{td.NOME}_{x}" for x in ("VIGA
 FORMAS, FUNDACAO, ARMACAO = (f"{td.NOME}_{x}" for x in ("FORMAS", "FUNDACAO", "ARMACAO"))
 FERRO_LONGO, ESTRIBO = f"{td.NOME}_BARRA", f"{td.NOME}_ESTRIBO"
 
+TITULO_DO_CORTE_MM = round(10 * vd.T_CORTE, 1)                             # «Corte A», em pena de texto
+
 CENTIMETRO, INTEIRO, UM_INTEIRO = 2, 0, 1
 VISIVEL, ESCONDIDA = 0, 1
 UMA_LINHA, CHEIA = 0, 2                  # no arquivo, `ReinforcementRepresentationTypes` menos 1
@@ -34,8 +36,8 @@ FRENTE, CORTE = "1", "7"
 SEM_MOLDURA, CIRCULO = 0, 4
 
 # elementos da marca da armadura (`subType`) e a letra: o ø da RomanD sai sem a barra no PDF
-NOME_DA_PECA, NOME_DA_BARRA, BITOLA, COMPRIMENTO, QUANTIDADE, ESPACAMENTO, ESPACAMENTO_PEDIDO = 25, 35, 37, 40, 41, 45, 92
-EM_CM = {COMPRIMENTO, ESPACAMENTO, ESPACAMENTO_PEDIDO}
+NOME_DA_PECA, NOME_DA_BARRA, BITOLA, COMPRIMENTO, QUANTIDADE, ESPACAMENTO = 25, 35, 37, 40, 41, 45
+EM_CM = {COMPRIMENTO, ESPACAMENTO}
 DIAMETRO = "ø"
 JUNTO = object()                         # tira o espaço que o Tekla põe entre dois pedaços da marca
 
@@ -43,11 +45,16 @@ DIFERENCAS = (
     "o carimbo é o do ambiente do Tekla",
     "o título da viga e do pilar traz só o nome; as medidas da seção ficam nas cotas do corte",
     "o Tekla marca cada barra ou grupo no próprio lugar; a barra rebatida e a distribuição dos estribos são postas à mão",
-    "o estribo aparece uma vez na elevação, no meio do grupo",
+    "de cada grupo aparece uma barra só na elevação, a do meio, também nas longitudinais",
+    "no corte a chamada é a completa (2 N1 ø 10 C=225), e as barras cortadas saem com a bitola real, na cor do estribo",
+    "com peças iguais, a chamada conta as barras de uma peça e a tabela conta as de todas",
+    "o grupo de barras de comprimento variável entra na tabela numa linha só",
+    "o pilar tem as cotas de nível da base e do topo, sem as do nível das vigas",
     "o corte sai sem a hachura do concreto",
     "a viga e o pilar vizinhos aparecem só pelo contorno, sem a linha de quebra",
     "a linha de chamada da cota começa a 1 mm da peça também na armação (na prancha, 2 mm)",
-    "no DWG as layers têm o nome do escritório; a cor é a do objeto no Tekla",
+    "no DWG o Tekla separa por tipo de objeto: o título da peça sai na TEXTARM, e pilares, lajes e sapatas saem na layer das vigas",
+    "no DWG a cor é a do objeto no Tekla",
 )
 
 
@@ -72,7 +79,7 @@ def chamada(*partes, cor: int = PRETO, altura: float = TEXTO_MM) -> str:
 
 
 BARRA = (QUANTIDADE, NOME_DA_BARRA, DIAMETRO, BITOLA, "C=", JUNTO, COMPRIMENTO)             # «2 N1 ø 10 C=225»
-FAIXA = (NOME_DA_BARRA, "C/", JUNTO, ESPACAMENTO_PEDIDO)                                    # «N3 C/22»
+FAIXA = (NOME_DA_BARRA, "C/", JUNTO, ESPACAMENTO)                                           # «N3 C/22»
 
 
 def _cotas(a: Atributos, estilo: estilos_cota.EstiloCota, p: str = "") -> None:
@@ -116,7 +123,7 @@ def _titulo_da_peca(a: Atributos, p: str, aparece: bool) -> None:
 
 
 def _rotulos(a: Atributos, corte: bool) -> None:
-    textos = ([td.conteudo("Corte", " ", td.NOME_DO_CORTE, cor=TITULO, altura=TITULO_DETALHE_MM)] if corte else []) + \
+    textos = ([td.conteudo("Corte", " ", td.NOME_DO_CORTE, altura=TITULO_DO_CORTE_MM)] if corte else []) + \
         [td.conteudo("ESCALA", " ", td.ESCALA)]
     for k in range(1, 6):
         texto = textos[k - 1] if k <= len(textos) else ""
@@ -157,7 +164,7 @@ def _armacao(a: Atributos, nome: str, elevacao: str, corte: str) -> None:
     _titulo_da_peca(a, "dpm", True)
     _armadura(a, "drebar", "drmark", False)
     a.por("dc.SectionMark.ViewLabelMarkA1.ContentString",
-          td.conteudo("Corte", " ", ("NAME", 81), cor=TITULO, altura=TITULO_DETALHE_MM))
+          td.conteudo("Corte", " ", ("NAME", 81), altura=TITULO_DO_CORTE_MM))
     a.por("dc.SectionMark.ViewLabelMarkA2.ContentString", td.conteudo("ESCALA", " ", td.ESCALA))
     a.por("dc.SectionMark.ViewLabelMarkSymbolColor", SEM_IMPRIMIR)
 
@@ -222,7 +229,8 @@ def _dim_xml(xml: str, nome: str, cota: str) -> str:
 def rebatida(xml: str) -> str:
     """As opções da barra rebatida, com a marca do Estructo e as medidas de cada trecho. Itens da marca: 5 quantidade, 0 nome,
     15 texto, 2 bitola, 23 sem espaço, 4 comprimento (em cm)."""
-    trocas = {"LineColor": "2", "mark1Items": f"5.0;;;0;;;15.{DIAMETRO};;;2;;;15.C=;;;23;;;4.2.0.0.0", "textMark1": NOME,
+    trocas = {"LineColor": "2",                                            # vermelha, a cor 160: ferro, 0,4 mm
+              "mark1Items": f"5.0;;;0;;;15.{DIAMETRO};;;2;;;15.C=;;;23;;;4.2.0.0.0", "textMark1": NOME,
               "SegCreate": "0", "SegUnits": "2", "SegTextProp": NOME}
     for chave, valor in trocas.items():
         xml, n = re.subn(rf"<{chave}>[^<]*</{chave}>", f"<{chave}>{valor}</{chave}>", xml)
@@ -233,7 +241,8 @@ def rebatida(xml: str) -> str:
 
 # objeto do desenho do Tekla, parte dele (`GroupingStyle`) e a layer do escritório; vale a primeira linha que serve
 LAYERS = {
-    ARMACAO: (("ReinforcementBase", "All", "FERRO"), ("DimensionBase", "All", "TEXTARM"), ("ViewLabel", "All", "TITULOS"),
+    ARMACAO: (("ReinforcementBase", "All", "FERROLONG"), ("DimensionBase", "All", "TEXTARM"), ("ViewLabel", "All", "TEXTARM"),
+              ("GraphicObject", "All", "FERRO"), ("Text", "All", "TEXTARM"),           # a barra rebatida é feita de linhas e textos
               ("SectionMarkBase", "All", "INDICACAO"), ("MarkBase", "All", "TEXTARM"), ("Part", "SectionFills", "HACHURA"),
               ("Part", "Fills", "HACHURA"), ("Part", "All", "TEXTARM"), ("DrawingObject", "All", "0")),
     FORMAS: (("GridLine", "Text", "TITEIXOS"), ("GridLine", "All", "EIXOS"), ("DimensionBase", "All", "COTAS"),
@@ -324,7 +333,7 @@ Use primeiro num modelo de teste. Nada aqui vai na pasta do ambiente do Tekla.
    - XS_BASE_LINE_WIDTH = {td.LINHA_BASE_MM} (a caneta 2 imprime 0,2 mm)
    Feche e abra o modelo se mudar alguma.
 3. Nomes. O desenho usa o nome da peça (V1, P1) e o nome da barra (N1, N2, ...).
-   - Modelo enviado pelo Estructo: os nomes já vão certos.
+   - Vigas e pilares enviados pelo Estructo: os nomes já vão certos. Nas lajes, o nome da barra vai com a face («N3 positiva»).
    - Modelo feito no Tekla: ponha V1, P1 no nome da peça e N1, N2 no nome de cada barra. Barra sem esse nome entra na tabela com o
      número de posição do Tekla, e a chamada mostra o nome que ela tiver.
 4. Armação de viga: numere, crie o desenho de unidade moldada e carregue {VIGA} nas propriedades.
@@ -334,11 +343,11 @@ Use primeiro num modelo de teste. Nada aqui vai na pasta do ambiente do Tekla.
    - barra rebatida: no comando de barra rebatida com marca, carregue {FERRO_LONGO}, ou {ESTRIBO} para a forma do estribo;
    - distribuição dos estribos: na linha de cota do grupo de armaduras, carregue {ESTRIBO}.
 8. Impressão em PDF: carregue {td.NOME}_A1.
-9. DWG: na exportação de desenhos, carregue {ARMACAO} nas folhas de armação e {FORMAS} nas de fôrmas. As layers saem com os nomes do
-   escritório.
+9. DWG: na exportação de desenhos, carregue {ARMACAO} nas folhas de armação e {FORMAS} nas de fôrmas. Os nomes das layers são os
+   do escritório.
 
 As fontes {td.FONTE} e {td.FONTE_DOS_FUROS} vêm com o AutoCAD. Sem elas no Windows, o Tekla troca a letra.
-O peso da tabela usa a bitola nominal e inclui {f"{100 * tf.fe.PERDAS_PADRAO:g}".replace(".", ",")} % de perdas, como no Estructo.
+O peso da tabela usa o diâmetro do catálogo de barras do Tekla e inclui {f"{100 * tf.fe.PERDAS_PADRAO:g}".replace(".", ",")} % de perdas, como no Estructo.
 
 O QUE SAI DIFERENTE DA PRANCHA DO ESTRUCTO
 {diferencas}

@@ -28,7 +28,7 @@ PASSO = 0.01                     # do arredondamento da arrumação, em m na alt
 ACIMA_DO_PE = 1.0                # m, até onde a chapa de nó desce à placa de base (`nos_tipicos`)
 NO_EIXO = 0.10                   # m, da ponta da barra ao eixo do pilar
 EM_VOLTA = 1.0                   # m, das pontas das barras: o que pode receber ou apertar a chapa de nó
-DIFERENTES = "os contraventamentos não chegam iguais a todos os nós, e a chapa de nó deles ficou fora da conta: separe os nós diferentes"
+DIFERENTES = "os contraventamentos não chegam iguais a todos os nós, e a chapa de nó deles ficou fora da conta: atualize os esforços e, se continuar, separe os nós diferentes"
 
 
 @dataclass
@@ -65,7 +65,13 @@ def arrumacao(edificio, x) -> tuple:
 
 def parecidas(a: tuple, b: tuple) -> bool:
     """As duas arrumações são a mesma, a menos do arredondamento: 5 mm no vão não podem separar os pés por caírem de lados diferentes dele."""
-    return len(a) == len(b) and all(p[0] == q[0] and max(abs(c - d) for c, d in zip(p[1:], q[1:])) < 1.5 * PASSO for p, q in zip(a, b))
+    faltam = list(b)
+    for p in a:
+        par = next((q for q in faltam if p[0] == q[0] and max(abs(c - d) for c, d in zip(p[1:], q[1:])) < 1.5 * PASSO), None)
+        if par is None:
+            return False
+        faltam.remove(par)                           # não pela ordem: o arredondamento também a muda
+    return not faltam
 
 
 def _recorte(edificio, x, barras):

@@ -1363,15 +1363,16 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
     """Os lugares de mesmo tipo e mesmos perfis, juntos enquanto nenhum fica mais que `tolerancia` abaixo da envoltória do grupo. Sem pórtico, só pelos
     perfis. As vigas dos dois lados do apoio ficam sempre juntas, na mesma conta (D-3262), também com perfis ou níveis diferentes (D-3266)."""
     itens, arrumacoes, como_e = {}, [], {}            # as arrumações de contraventamento já vistas, e a de cada pé
-    ja_vista = lambda como: next((q for q in arrumacoes if nb.parecidas(q, como)), None)  # noqa: E731
+    ja_vista = lambda x, como: next((q for perfil, q in arrumacoes if perfil == (x.perfis, x.medidas) and nb.parecidas(q, como)), None)  # noqa: E731
     for x in dos:
         if x.calculavel:
             if como := nb.arrumacao(edificio, x):
-                vista = ja_vista(como)
-                if vista is None and _gira(x) and (vista := ja_vista(nb.arrumacao(edificio, girado(x)))) is not None:
+                vista = ja_vista(x, como)
+                if vista is None and _gira(x) and (vista := ja_vista(x, nb.arrumacao(edificio, girado(x)))) is not None:
                     x = girado(x)                    # o pé espelhado, girado, é o mesmo (D-3759)
                 if vista is None:
-                    arrumacoes.append(vista := como)
+                    vista = como
+                    arrumacoes.append(((x.perfis, x.medidas), como))
                 como_e[x.pecas] = vista
             d = esforcos.no_lugar(x) if esforcos is not None else None
             if x.no == lgp.TRELICA:

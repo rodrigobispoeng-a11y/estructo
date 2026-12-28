@@ -160,3 +160,82 @@ def test_o_arredondamento_nao_separa():
     b.fim = (b.fim[0] - 0.005, *b.fim[1:])
     assert nb.arrumacao(e, p1) != nb.arrumacao(e, p4)
     assert len(lp.agrupar(e, p, [p1, p4], None)) == 1
+
+
+def _com_vizinha():
+    """Um P7 a 1,00 m do P2, para −Y, na mesma sapata, que é descentrada; o P1 na sapata dele. A alma dos pilares está em X."""
+    from estructo.modelo import elementos as el
+    from tests.test_base_na_fundacao_met20k import _sapata
+    p, e = galpao()
+    por = {q.nome: q for q in e.pilares}
+    p7 = copy.deepcopy(por["P3"])
+    p7.id, p7.nome, p7.x, p7.y = el.Pilar(nome="x").id, "P7", 6.0, -1.0
+    e.pilares.append(p7)
+    ret = lambda x: [(x, -1.5), (1.0, -1.5), (1.0, 1.2), (x, 1.2)]  # noqa: E731
+    _sapata(e, por["P2"].id, p7.id, origem=(6.0, -0.5), contorno=ret(-1.2), h=0.8)
+    _sapata(e, por["P1"].id, origem=(0.0, 0.0), contorno=ret(-1.0), h=0.8)
+    return p, e
+
+
+def _vizinhas(x) -> list:
+    return [(v["nome"], v["x"], v["y"], v["giro"]) for no in x.entrada.get("vizinhas", []) for v in no]
+
+
+def test_a_base_vizinha_e_as_margens_giram_com_o_pe():
+    """No P2 como está, a vizinha fica 1,00 m para um lado; girado, fica 1,00 m para o outro, com meia-volta entre os eixos, e as margens do concreto trocam de lado. Os
+    grupos sugeridos, a ligação criada e a relida dizem o mesmo, e nada sai como desatualizado."""
+    p, e = _com_vizinha()
+    lida = _leitura(p, e)
+    p2, = _bases(lida, "P2")
+    sozinha, juntas = _vizinhas(lj.nova(lida, [p2])), lj.nova(lida, _bases(lida, "P1", "P2"))
+    [(nome, x, y, giro)], [virada] = sozinha, _vizinhas(juntas)
+    assert nome == "P7" and math.hypot(x, y) == pytest.approx(1000.0) and giro == 0.0
+    assert virada == ("P7", pytest.approx(-x), pytest.approx(-y), 180.0)
+    a, b, c, d = p2.concreto.margens
+    assert lp.girado(p2).concreto.margens == (b, a, d, c) and (a != b or c != d)
+    sugeridas = [q for q in lj.sugerir_grupos(lida)[0] if q.no == lgp.BASE]
+    com_p2 = next(q for q in sugeridas if "P2" in _nomes(e, q))
+    assert _nomes(e, com_p2)["P2"] and _vizinhas(com_p2) == [virada]
+    e.ligacoes_projeto[:] = sugeridas
+    lida = _leitura(p, e)
+    for q in sugeridas:
+        q.origem, q.resultado = lgp.DIGITADOS, {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(q.entrada)}
+        assert il.situacao(e, q, projeto=p).nome == il.PRONTA and _vizinhas(lj.reler(lida, q)) == _vizinhas(q)
+
+
+def test_a_vizinha_girada_de_outra_ligacao():
+    """O P2 girado, em ligação própria, com os furos 40 mm fora do centro: o P7 os vê onde os veria com a mesma peça escrita sem giro."""
+    p, e = _com_vizinha()
+    lida = _leitura(p, e)
+    p2, = _bases(lida, "P2")
+    fica, do_p2 = lj.separar(lida, lj.nova(lida, _bases(lida, "P1", "P2")), [p2.pecas])
+    do_p7 = lj.nova(lida, _bases(lida, "P7"))
+    furos = [(x + 40.0, y) for x, y in do_p2.entrada["furos"]["posicoes"]]
+    do_p2.entrada["furos"]["posicoes"] = [list(q) for q in furos]
+    sem_giro = copy.deepcopy(do_p2)
+    nb.girar(sem_giro.entrada)
+    sem_giro.lugares[0].girada, sem_giro.entrada["furos"]["posicoes"] = False, [[-x, -y] for x, y in furos]
+    vistas = []
+    for q in (do_p2, sem_giro):
+        e.ligacoes_projeto[:] = [fica, q, do_p7]
+        r = gd.ler(lj.reler(_leitura(p, e), do_p7).entrada)
+        vistas.append(sorted(map(tuple, np.round(r.vizinhas[0][0].no_lugar(r).chumbadores, 3).tolist())))
+    assert do_p2.lugares[0].girada and vistas[0] == vistas[1]
+
+
+def test_o_pilar_que_nao_gira_nao_atrapalha_os_outros():
+    """Com o P2 em U, que vem antes, o P5 continua a entrar girado com o P1 e o P4."""
+    p, e = galpao()
+    for lc in next(q for q in e.pilares if q.nome == "P2").lances:
+        lc.perfil = "U 200 × 50 × 3,00"
+    nomes = {q.id: q.nome for q in e.pilares}
+    grupos = lp.agrupar(e, p, _bases(_leitura(p, e), "P2", "P1", "P4", "P5"), None)
+    assert sorted([(nomes[y.pecas[0]], y.girada) for y in g.lugares] for g in grupos) == [[("P1", False), ("P4", False), ("P5", True)], [("P2", False)]]
+
+
+def test_duas_barras_no_pe_e_o_arredondamento():
+    """A ordem das barras na arrumação muda com 0,01 numa direção; as duas continuam parecidas. Outra direção ou outro perfil, não."""
+    a = (("T", 0.0, -0.01, 0.8, 0.6), ("T", 0.0, 0.0, -0.8, 0.6))
+    b = (("T", 0.0, 0.0, -0.8, 0.6), ("T", 0.0, 0.0, 0.8, 0.6))
+    assert nb.parecidas(a, b) and nb.parecidas(b, a)
+    assert not nb.parecidas(a, b[:1]) and not nb.parecidas(a, (b[0], b[0])) and not nb.parecidas(a, (b[0], ("L", *b[1][1:])))

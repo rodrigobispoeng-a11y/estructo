@@ -281,7 +281,9 @@ def _novas_do_grupo(leitura: Leitura, g: lp.Grupo) -> list[lgp.LigacaoDeProjeto]
     if g.no != lgp.BASE or "nos" in x.entrada or len(g.lugares) == 1:
         return [x]
     partes = nb.separados(leitura.projeto, leitura.edificio, _lugares_de(leitura, x), gd.ler(x.entrada))
-    return [x] if len(partes) == 1 else [nova(leitura, xs, g.tipo) for xs in partes]
+    if len(partes) == 1:
+        return [x]
+    return [nova(leitura, [lp.girado(q) for q in xs] if xs[0].girada else xs, g.tipo) for xs in partes]           # o detalhe é o do primeiro, como ele está no modelo
 
 
 def sugerir_grupos(leitura: Leitura, tolerancia: float = lp.SEMELHANTES) -> tuple[list[lgp.LigacaoDeProjeto], list[str]]:
@@ -299,9 +301,8 @@ def sugerir_grupos(leitura: Leitura, tolerancia: float = lp.SEMELHANTES) -> tupl
             x.nome = f"{lgp.PREFIXO}{k}"
             usados.add(x.nome)
             novas.append(x)
-    todos = leitura.por_pecas()
     for x in (x for x in novas if x.no == lgp.BASE):             # agora com o detalhe de partida de todas
-        bv.por_na_entrada(x.entrada, bv.do_detalhe(leitura.edificio, [todos[tuple(q.pecas)] for q in x.lugares], leitura.lugares, [*fixas, *novas]))
+        bv.por_na_entrada(x.entrada, bv.do_detalhe(leitura.edificio, _lugares_de(leitura, x), leitura.lugares, [*fixas, *novas]))
     return novas, [x.id for x in saem]
 
 

@@ -29,8 +29,8 @@ def _detalhe(y, ligacoes) -> tuple[tuple, tuple]:
     """(placa, chumbadores) da base `y`."""
     x = next((x for x in ligacoes if any(tuple(q.pecas) == y.pecas for q in x.lugares)), None)
     if x is not None:
-        e = x.entrada
-        return (float(e["placa_x"]), float(e["placa_y"])), tuple((float(a), float(b)) for a, b in e["furos"]["posicoes"])
+        e, giro = x.entrada, -1.0 if next(q.girada for q in x.lugares if tuple(q.pecas) == y.pecas) else 1.0          # nos eixos dela no modelo (D-3759)
+        return (float(e["placa_x"]), float(e["placa_y"])), tuple((giro * float(a) + 0.0, giro * float(b) + 0.0) for a, b in e["furos"]["posicoes"])
     p = cb.sugerir(lt.sugerir(lt.BASE, None, y.barra(1, ACO)), y.concreto)
     return (p.placa_x, p.placa_y), tuple(p.furos.posicoes)
 

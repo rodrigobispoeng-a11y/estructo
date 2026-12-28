@@ -13,17 +13,18 @@ TEXTO_MM, TITULO_MM, LINHA_MM = 2.0, 4.0, 5.0
 LARGURA_MM, LARGURA_NA_A4_MM = 188.0, 175.0        # a A4 do ambiente Brasil reserva 175 mm
 LETRA = 0.9                              # largura média da letra Romans em relação à altura
 
-# coluna: título, largura, fórmula, tipo ("texto", "inteiro", "mm", "kg") e se soma ao juntar linhas iguais
+# coluna: título, largura, fórmula, tipo ("texto", "inteiro", "mm", "kg") e como soma ao juntar linhas iguais
+# (CLOSESUM na conta com o número de conjuntos, como a lista de material do ambiente Brasil; SUM na dos parafusos, como o relatório dele)
 _TOTAL = 'GetValue("NUMBER")*GetValue("ASSEMBLY.MODEL_TOTAL")'
-PECAS = (("MARCA", 16, 'GetValue("PART_POS")', "texto", False), ("QUANT.", 16, _TOTAL, "inteiro", False),
-         ("PEÇA", 32, 'GetValue("NAME")', "texto", False), ("PERFIL", 48, 'GetValue("PROFILE")', "texto", False),
-         ("COMPRIMENTO (mm)", 34, 'GetValue("LENGTH")', "mm", False), ("kg/un.", 20, 'GetValue("WEIGHT_NET")', "kg", False),
-         ("kg", 22, f'{_TOTAL}*GetValue("WEIGHT_NET")', "kg", False))
-CHAPAS = (*PECAS[:2], ("CHAPA", 52, 'GetValue("PROFILE")', "texto", False), ("AÇO", 34, 'GetValue("MATERIAL")', "texto", False),
+PECAS = (("MARCA", 16, 'GetValue("PART_POS")', "texto", "NONE"), ("QUANT.", 16, _TOTAL, "inteiro", "CLOSESUM"),
+         ("PEÇA", 32, 'GetValue("NAME")', "texto", "NONE"), ("PERFIL", 48, 'GetValue("PROFILE")', "texto", "NONE"),
+         ("COMPRIMENTO (mm)", 34, 'GetValue("LENGTH")', "mm", "NONE"), ("kg/un.", 20, 'GetValue("WEIGHT_NET")', "kg", "NONE"),
+         ("kg", 22, f'{_TOTAL}*GetValue("WEIGHT_NET")', "kg", "CLOSESUM"))
+CHAPAS = (*PECAS[:2], ("CHAPA", 52, 'GetValue("PROFILE")', "texto", "NONE"), ("AÇO", 34, 'GetValue("MATERIAL")', "texto", "NONE"),
           *PECAS[5:])
-PARAFUSOS = (("ITEM", 48, 'GetValue("BOLT_SHORT_NAME")', "texto", False), ("DIÂMETRO", 20, 'GetValue("DIAMETER")', "mm", False),
-             ("COMPRIMENTO", 26, 'GetValue("LENGTH")', "mm", False), ("AÇO", 30, 'GetValue("MATERIAL")', "texto", False),
-             ("QUANT.", 16, 'GetValue("NUMBER")', "inteiro", True))
+PARAFUSOS = (("ITEM", 48, 'GetValue("BOLT_SHORT_NAME")', "texto", "NONE"), ("DIÂMETRO", 20, 'GetValue("DIAMETER")', "mm", "NONE"),
+             ("COMPRIMENTO", 26, 'GetValue("LENGTH")', "mm", "NONE"), ("AÇO", 30, 'GetValue("MATERIAL")', "texto", "NONE"),
+             ("QUANT.", 16, _TOTAL, "inteiro", "SUM"))
 
 
 class _Modelo:
@@ -43,7 +44,7 @@ class _Modelo:
         return self.bloco("text", [], x1=x, y1=y, x2=x, y2=y, string=f'"{texto}"', fontname=f'"{FONTE}"', fontcolor=cor, fonttype=2,
                           fontsize=altura, fontratio=1, fontslant=0, fontstyle=0, angle=0, justify=alinhar, pen=-1)
 
-    def campo(self, nome, x, y, formula, tipo="texto", largura=20.0, altura=TEXTO_MM, cor=PRETO, soma=False, alinhar="CENTERED") -> str:
+    def campo(self, nome, x, y, formula, tipo="texto", largura=20.0, altura=TEXTO_MM, cor=PRETO, soma="NONE", alinhar="CENTERED") -> str:
         dado, classe, casas, unidade = {"texto": ("STRING", "", 0, ""), "inteiro": ("INTEGER", "", 0, ""),
                                         "mm": ("DOUBLE", "Length", 0, "mm"), "kg": ("DOUBLE", "Weight", 2, "kg")}[tipo]
         extra = {"unit": f'"{unidade}"'} if unidade else {}
@@ -52,7 +53,7 @@ class _Modelo:
                           **{"class": f'"{classe}"'}, cacheable="TRUE", justify=alinhar, visibility="TRUE", angle=0,
                           length=max(3, int(largura / (altura * LETRA))), decimals=casas, sortdirection="ASCENDING",
                           fontname=f'"{FONTE}"', fontcolor=cor, fonttype=2, fontsize=altura, fontratio=1, fontstyle=0, fontslant=0, pen=-1,
-                          oncombine="SUM" if soma else "NONE", **extra)
+                          oncombine=soma, **extra)
 
     def fila(self, nome, corpo, altura=LINHA_MM, conteudo="", regra="", junta=False) -> str:
         return self.bloco("row", corpo, nome, height=altura, visibility="TRUE", usecolumns="FALSE", rule=f'"{regra}"',
@@ -80,7 +81,7 @@ class _Modelo:
 
     def titulo(self, conteudo: str, marca: str, principal: str) -> str:
         """«6X [VG1] W 200 × 15,0» e, embaixo, o aço, a escala e o peso, como nas pranchas."""
-        x1, x2, y1, y2, r = 14.0, 34.0, 5.5, 12.5, 1.5
+        x1, x2, y1, y2, r = 14.0, 40.0, 5.5, 12.5, 1.5
         b = 0.41421356                                                 # um quarto de volta, no sentido anti-horário
         moldura = [self.linha(x1 + r, y1, x2 - r, y1, TITULO), self.linha(x2 - r, y1, x2, y1 + r, TITULO, b),
                    self.linha(x2, y1 + r, x2, y2 - r, TITULO), self.linha(x2, y2 - r, x2 - r, y2, TITULO, b),
@@ -89,7 +90,7 @@ class _Modelo:
         return self.fila("TITULO", [
             self.campo("T_QUANT", 8.5, 7, 'GetValue("MODEL_TOTAL")', "inteiro", 9, TITULO_MM, TITULO, alinhar="RIGHT"),
             self.texto(9, 7, "X", TITULO_MM, TITULO), *moldura,
-            self.campo("T_MARCA", (x1 + x2) / 2, 7, f'GetValue("{marca}")', largura=20, altura=TITULO_MM, cor=TITULO),
+            self.campo("T_MARCA", (x1 + x2) / 2, 7, f'GetValue("{marca}")', largura=30, altura=TITULO_MM, cor=TITULO),
             self.campo("T_PERFIL", x2 + 2, 7, f'GetValue("{principal}PROFILE")', largura=90, altura=2.8, alinhar="LEFT"),
             self.texto(0, 1.5, "Aço"), self.campo("T_ACO", 7, 1.5, f'GetValue("{principal}MATERIAL")', largura=40, alinhar="LEFT"),
             self.texto(50, 1.5, "Esc.:"), self.campo("T_ESCALA", 59, 1.5, 'GetValue("SCALE1")', largura=14, alinhar="LEFT"),

@@ -1,7 +1,7 @@
 """Template de desenho do Tekla (TK.7). O ambiente é sintético: nenhum arquivo da Trimble entra no repositório.
 
-Oráculos à mão: a pena é a espessura sobre 0,01 mm (0,20 -> 20; 0,59 -> 59); o tique do Tekla vai de -0,6 a 0,6 por
-unidade, então 1,5 mm de tique pedem 1,5 / 1,2 = 1,25; a linha de cota fica a 4 x 2 mm = 8 mm.
+Oráculos à mão: a pena é a espessura sobre 0,01 mm (0,20 -> 20; 0,59 -> 59); o tique do Tekla vai de (-0,6; -0,6) a
+(0,6; 0,6) por unidade, um traço de raiz(1,2² + 1,2²) = 1,697, e o do Estructo tem 1,5 mm de comprimento: 1,5 / 1,697 = 0,883883; a linha de cota fica a 4 x 2 mm = 8 mm.
 """
 import re
 
@@ -35,7 +35,7 @@ def _vista():
 
 def _desenho(vista, vizinha, com_vistas=True):
     cota = "\n".join("dd." + x for x in COTA.split("\n")) + "\ndd.DimensionLinesSpacing 10.000000\ndd.dim_type_x 1"
-    corte = "\n".join(f'dc.SectionMark.ViewLabelMarkA{k}.ContentString ""' for k in (1, 2))
+    corte = "\n".join(f'dc.SectionMark.ViewLabelMarkA{k}.ContentString "<Element name="NAME" value="" subType="81">"' for k in (1, 2))
     vistas = '\ndv.aDrawingViews "1,1,,a,7,1,,b,16,0,,c3d,"' if com_vistas else ""
     return f"""encoding 1252\nin_file "x"\nout_file "x"\ndescription "ç"\nStyleName "x"\ndl.layout "x"\ndl.view_scales "2"\ndl.cut_scales "2"
 {vista}.main_scale 1.000000\ndc.cut_scale 1.000000{vistas}\n{cota}\n{_peca('dp')}\n{_peca(vizinha)}\nds.draw_as 5\n{_marca('dpm')}\n{corte}
@@ -84,7 +84,7 @@ def test_cota_do_estilo_aprovado(ambiente, tmp_path):
         a = _ler(tmp_path, nome)
         v = {k: a.valor(p + k) for k in ("dim_text_height", "dim_arrow_shape", "dim_arrow_height", "dim_arrow_width", "dim_units",
                                          "dim_format", "dim_precision", "dim_text_on_line", "FontName", "dim_line_colour", "dim_background_mask")}
-        assert v == {"dim_text_height": "2.000000", "dim_arrow_shape": "1", "dim_arrow_height": "1.250000", "dim_arrow_width": "1.250000",
+        assert v == {"dim_text_height": "2.000000", "dim_arrow_shape": "1", "dim_arrow_height": "0.883883", "dim_arrow_width": "0.883883",
                      "dim_units": "1", "dim_format": "1", "dim_precision": "10", "dim_text_on_line": "0", "FontName": '"Romans"',
                      "dim_line_colour": "153", "dim_background_mask": "150"}
     assert _ler(tmp_path, "ESTRUCTO.dim").valor("DimLineSpacing") == "8.000000"
@@ -101,8 +101,10 @@ def test_vistas_ligadas_entre_si(ambiente, tmp_path):
     for nome, chave, fim in (("ESTRUCTO_CONJUNTO.ad", "dl.layout", ".lay"), ("ESTRUCTO_CHAPA.wd", "dl.layout", ".lay"),
                              ("ESTRUCTO_CONJUNTO.adcd", "aStraightDimensionsAttributeName", ".dim"),
                              ("ESTRUCTO_CHAPA.wdcd", "aAngleDimensionsAttributeName", ".dim"),
-                             ("ESTRUCTO_CORTE.vi", "ViewDimensioning.in_file", ".adcd"), ("ESTRUCTO_CORTE_CHAPA.vi", "ViewDimensioning.in_file", ".wdcd")):
-        assert (tmp_path / "attributes" / (_ler(tmp_path, nome).valor(chave).strip('"') + fim)).is_file()
+                             ("ESTRUCTO_CORTE.vi", "ViewDimensioning.aDimensioningPlugins", ".adcd"),
+                             ("ESTRUCTO_CORTE_CHAPA.vi", "ViewDimensioning.aDimensioningPlugins", ".wdcd")):
+        citado = _ler(tmp_path, nome).valor(chave).strip('",').removeprefix("albl_General,")
+        assert (tmp_path / "attributes" / (citado + fim)).is_file()
 
 
 def test_pecas_marcas_e_titulos(ambiente, tmp_path):
@@ -113,10 +115,13 @@ def test_pecas_marcas_e_titulos(ambiente, tmp_path):
     assert re.findall(r'name="(\w+)"', a.valor("vpm.ContentString1")) == ["PART_POS"]
     assert 'height="2.000"' in a.valor("vpm.ContentString1") and a.valor("vpm.frame_type") == "0"
     titulo = a.valor("ViewLabelMarkA1.ContentString")
-    assert "CORTE<" in titulo and titulo.count('name="NAME"') == 2 and set(re.findall(r'height="([\d.]+)"', titulo)) == {"4.000"}
+    assert "CORTE<" in titulo and titulo.count('name="NAME"') == 2 and set(re.findall(r'height="([\d.]+)"', titulo)) == {"2.800"}
     assert "CORTE" not in _ler(tmp_path, "ESTRUCTO_CONJUNTO.vi").valor("ViewLabelMarkA1.ContentString")
     gd = _ler(tmp_path, "ESTRUCTO_MONTAGEM.gd")
     assert re.findall(r'name="(\w+)"', gd.valor("dpm.ContentString1")) == ["ASSEMBLY_POS", "PROFILE"]
+    assert gd.valor("dpm.ContentString2") == '""'                      # a chapa soldada não repete a marca do conjunto
+    assert set(re.findall(r'name="NAME"[^>]*subType="(\d+)"', gd.valor("dc.SectionMark.ViewLabelMarkA1.ContentString"))) == {"81"}
+    assert a.valor("vwel.create") == "3"
     assert gd.valor("dgrid.text_height") == "4.000000"
     assert a.valor("xmax") == "6970.700000"                            # o que não é do estilo fica como no Tekla
 
@@ -157,3 +162,16 @@ def test_listas_com_as_colunas_da_prancha():
         assert len(nomes) == len(set(nomes)) > 10
         for soma in re.findall(r'Total\(\\"(\w+)\\"\)', texto):         # o total cita um campo que existe
             assert f'name = "{soma}";' in texto
+
+
+def test_quantidades_vezes_o_numero_de_conjuntos():
+    """6 conjuntos com 8 parafusos e 2 chapas iguais de 3,92 kg: 48 parafusos, 12 chapas e 47,04 kg."""
+    def conta(formula):
+        for campo, v in (("NUMBER", 1), ("ASSEMBLY.MODEL_TOTAL", 6), ("WEIGHT_NET", 3.92)):
+            formula = formula.replace(f'GetValue("{campo}")', str(v))
+        return eval(formula, {})                                       # um objeto por vez; o Tekla soma os iguais
+    q = {c[0]: c for c in tl.CHAPAS}
+    assert (8 * conta(tl.PARAFUSOS[-1][2]), 2 * conta(q["QUANT."][2])) == (48, 12)
+    assert 2 * conta(q["kg"][2]) == pytest.approx(47.04)
+    texto = tl.listas()[tl.LISTAS]
+    assert (texto.count("oncombine = CLOSESUM;"), texto.count("oncombine = SUM;")) == (4, 1)

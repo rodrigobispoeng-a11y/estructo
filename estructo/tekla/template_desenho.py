@@ -10,6 +10,7 @@ Drawing` 2025. O que as fontes não confirmam está em `A_CONFERIR` e sai no LEI
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,7 @@ from estructo.tekla import template_listas as tl
 
 NOME = "ESTRUCTO"
 FONTE = "Romans"
-TEXTO_MM = mf.sd.TEXTO_MM
+TEXTO_MM, TITULO_DO_CORTE_MM = mf.sd.TEXTO_MM, mf.SUBTITULO_MM
 ESPESSURA_HACHURA_MM = 0.13
 LINHA_BASE_MM = 0.01                     # XS_BASE_LINE_WIDTH de fábrica: a caneta 20 imprime 0,20 mm
 
@@ -35,6 +36,7 @@ CONTINUA, TRACEJADA, TRACO_PONTO = 1, 2, 4
 CONTORNO, EXATO = 1, 8
 SIMBOLO_POR_DIAMETRO = 8
 RELATIVA, RELATIVA_E_ACUMULADA = 1, 3
+SOLDA_FABRICA_E_OBRA = 3                 # sem enumeração pública: é o valor das vistas de conjunto do ambiente
 MILIMETRO, UMA_CASA_SE_HOUVER, UM_DECIMO = 1, 1, 10
 TIQUE_A_45 = 1                           # `dimension_arrows.sym`, símbolo 1: traço de (-0,6; -0,6) a (0,6; 0,6)
 MEIO_TIQUE_DO_TEKLA = 0.6
@@ -44,6 +46,9 @@ A_CONFERIR = (
     "cota do eixo X com a corrente e a acumulada juntas",
     "marca de peça sem moldura e a chamada dela",
     "símbolo de cada diâmetro de furo, que é o do ambiente Brasil e não o quadro do escritório",
+    "solda de fábrica desenhada nas vistas",
+    "quantidade e peso das peças iguais somados numa linha, e parafusos vezes o número de conjuntos",
+    "escala do título, que o Tekla tira da maior escala da folha",
     "lugar da lista na folha: ela tem 188 mm e a do ambiente Brasil tem 175 mm",
     "folga de 1 mm e sobra de 1,8 mm da linha de chamada (opções avançadas do modelo)",
 )
@@ -124,7 +129,7 @@ def _de_todos(a: Atributos) -> None:
 
 def _cotas(a: Atributos, p: str = "") -> None:
     e = estilos_cota.DETALHE
-    tamanho = e.simbolo_mm / (2 * MEIO_TIQUE_DO_TEKLA)
+    tamanho = e.simbolo_mm / (2 * MEIO_TIQUE_DO_TEKLA * math.sqrt(2))   # `simbolo_mm` é o comprimento do traço a 45°
     linha = mf.COTA_1 * TEXTO_MM                                       # o passo das linhas de cota da prancha
     for chave, valor in (("dim_type", RELATIVA), ("dim_units", MILIMETRO), ("dim_format", UMA_CASA_SE_HOUVER),
                          ("dim_precision", UM_DECIMO), ("dim_text_on_line", 0), ("dim_arrow_shape", TIQUE_A_45),
@@ -147,17 +152,17 @@ def _pecas(a: Atributos, peca: str, vizinha: str, parafuso: str) -> None:
     a.por(f"{parafuso}.draw_as", SIMBOLO_POR_DIAMETRO)
 
 
-def _marcas(a: Atributos, p: str, *partes) -> None:
-    """Marca em texto sobre a chamada, sem moldura."""
+def _marcas(a: Atributos, p: str, *partes, secundarias: bool = True) -> None:
+    """Marca em texto sobre a chamada, sem moldura. O conteúdo 1 é o da peça principal, e o 2, o das secundárias."""
     a.por(f"{p}.create", 1)
     a.por(f"{p}.frame_type", 0)
     a.por(f"{p}.height", TEXTO_MM)
-    for k in "12":
-        a.por(f"{p}.ContentString{k}", conteudo(*partes))
+    a.por(f"{p}.ContentString1", conteudo(*partes))
+    a.por(f"{p}.ContentString2", conteudo(*partes) if secundarias else "")
 
 
 def _titulo_da_vista(a: Atributos, corte: bool) -> None:
-    rotulos = ([conteudo("CORTE", " ", NOME_DO_CORTE, "-", NOME_DO_CORTE, altura=TITULO_DETALHE_MM)] if corte else []) + \
+    rotulos = ([conteudo("CORTE", " ", NOME_DO_CORTE, "-", NOME_DO_CORTE, altura=TITULO_DO_CORTE_MM)] if corte else []) + \
         [conteudo("ESCALA", " ", ESCALA)]
     for k in range(1, 6):
         texto = rotulos[k - 1] if k <= len(rotulos) else ""
@@ -166,9 +171,11 @@ def _titulo_da_vista(a: Atributos, corte: bool) -> None:
 
 
 def _titulo_do_corte(a: Atributos) -> None:
-    """O título do corte pedido na folha: o mesmo dos cortes automáticos (ali o nome do corte é o `subType` 25)."""
-    nome, p = ("NAME", 25), "dc.SectionMark.ViewLabelMarkA"
-    a.por(f"{p}1.ContentString", conteudo("CORTE", " ", nome, "-", nome, altura=TITULO_DETALHE_MM))
+    """O título do corte pedido na folha: o mesmo dos cortes automáticos (o código do nome é o da base)."""
+    p = "dc.SectionMark.ViewLabelMarkA"
+    codigo = re.search(r'name="NAME"[^>]*subType="(\d+)"', a.valor(f"{p}1.ContentString"))
+    nome = ("NAME", int(codigo[1]) if codigo else 25)
+    a.por(f"{p}1.ContentString", conteudo("CORTE", " ", nome, "-", nome, altura=TITULO_DO_CORTE_MM))
     a.por(f"{p}2.ContentString", conteudo("ESCALA", " ", ESCALA))
 
 
@@ -179,7 +186,7 @@ def _vista(a: Atributos, nome: str, regra: str, corte: bool, escala: float) -> N
     _pecas(a, "vp", "vnp", "vs")
     _marcas(a, "vpm", POSICAO)
     a.por("vsm.create", 0)                                             # os parafusos vão na lista
-    a.por("vwel.create", 1)
+    a.por("vwel.create", SOLDA_FABRICA_E_OBRA)
     _titulo_da_vista(a, corte)
     a.por("ViewDimensioning.in_file", regra)
     a.por("ViewDimensioning.aDimensioningPlugins", f",albl_General,{regra},")
@@ -212,7 +219,7 @@ def _montagem(a: Atributos, nome: str, folha: str) -> None:
     a.por("dview.main_scale", float(100))
     _cotas(a, "dd.")
     _pecas(a, "dp", "dnpart", "ds")
-    _marcas(a, "dpm", CONJUNTO, " ", PERFIL)
+    _marcas(a, "dpm", CONJUNTO, " ", PERFIL, secundarias=False)
     _titulo_do_corte(a)
     a.por("dgrid.line_type", TRACO_PONTO)
     a.por("dgrid.text_height", TITULO_DETALHE_MM)                      # a letra do eixo

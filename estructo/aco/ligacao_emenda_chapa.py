@@ -6,10 +6,11 @@ A emenda de duas cantoneiras (componente 152) tem a chapa entre as abas encostad
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
+from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacao_emendas as em
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
@@ -20,11 +21,15 @@ from estructo.aco.ligacao_tipos import X, Y, Z
 L_MEIO = "l_meio"                                           # em `Emenda.barra`, à parte de `DA_CANTONEIRA` até a calculadora a oferecer (MET.14l2d)
 DIVISORIA, NO_MEIO, NAS_LIVRES = "Chapa divisória", "Chapa no meio", "Chapa nas abas livres"
 LADOS = ((1, "esq."), (-1, "dir."))
+SECAO_LIQUIDA, CHAPA_TRACIONADA = "Seção líquida da barra", "Tração na chapa da emenda"
+MENOR_DIVISORIA = 6.0                                       # mm
 SOBRA = 1.0                                                 # mm, quanto a divisória pode ficar para dentro da face do pilar
 
 
 # ------------------------------------------------------------------------------------------------ a chapa divisória
 def conferir_divisoria(p: lt.Parametros, q: em.Emenda) -> None:
+    if q.divisoria < MENOR_DIVISORIA:
+        raise LigacaoInvalida(f"a chapa divisória tem de ter pelo menos {MENOR_DIVISORIA:.0f} mm")
     if not q.encostadas:
         raise LigacaoInvalida("com a chapa divisória as pontas dos pilares se encostam nela: marque «Pontas encostadas»")
     if q.mesas != em.FORA:
@@ -109,12 +114,53 @@ def sugerir_divisoria(p: lt.Parametros) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ duas cantoneiras com chapa no meio
+@dataclass
+class SecoesLiquidas:
+    """A ruptura à tração, que o limite de deformação da malha não cobre: a das duas cantoneiras (5.2.2 b) e a das chapas (6.5.3)."""
+    barra: lt.Barra
+    na_livre: bool
+    paredes: tuple[str, ...] = ()
+
+    def verificar(self, g: Ligacao, c: lm.ResultadoCaso) -> list[tuple[str, str, lig.Conferencia]]:
+        b, s = self.barra, self.barra.secao
+        n = next(float(x.esforcos[c.caso][0]) for x in g.extremos if x.barra == b.nome)
+        if n <= 0:
+            return []
+        deste = [q for q in g.parafusos if q.centro[0] > 0]
+        do_meio = [q for q in deste if NO_MEIO in q.pecas]
+        fura = max(q.d + q.folga for q in deste) + cn.ALEM_DO_FURO
+        # a força passa à barra pelo plano entre ela e a chapa: cada cantoneira é uma das duas barras fictícias de 5.2.5 c)
+        lc, area = 1000 * float(np.ptp([q.centro[0] for q in do_meio])), 2e6 * s.area
+        ec, ligada = 1000 * s.xg, 2e6 * s.h * s.tw
+        ct = 1.0 if self.na_livre else max(1 - ec / lc if lc > 0 else 0.0, ligada / area)
+        liquida = area - (4 if self.na_livre else 2) * fura * 1000 * s.tw
+        r = [("Perfis", f"{b.nome} aba na chapa, {lado}", lig.Conferencia(SECAO_LIQUIDA, "5.2.5", n, ct * liquida * b.aco.fu / cn.GAMA_A2 / 1e3, passos=(
+            lig.Passo("An", liquida, "mm²"), lig.Passo("ec", ec, "mm"), lig.Passo("ℓc", lc, "mm"), lig.Passo("Ct", ct, "", "5.2.5"), lig.Passo("fu", b.aco.fu, "MPa"))))
+             for _, lado in lt.COSTAS]
+        for nome, furos in ((NO_MEIO, 1), (NAS_LIVRES, 2)):
+            if nome == NAS_LIVRES and not self.na_livre:
+                continue
+            q = g.peca(nome)
+            leva = abs(sum(float(c.parafusos[x.nome].no_furo[nome][0]) for x in deste if nome in x.pecas))
+            t, larg = 1000 * q.t, 1000 * float(max(np.ptp(q.poligonos[0], axis=0)[1:]))
+            bruta = larg * t
+            ae = min((larg - furos * fura) * t, 0.85 * bruta)
+            r.append(("Chapas", nome, lig.Conferencia(CHAPA_TRACIONADA, "6.5.3", leva, min(bruta * q.aco.fy / cn.GAMA_A1, ae * q.aco.fu / cn.GAMA_A2) / 1e3, passos=(
+                lig.Passo("Ag", bruta, "mm²"), lig.Passo("Ae", ae, "mm²"), lig.Passo("fy", q.aco.fy, "MPa"), lig.Passo("fu", q.aco.fu, "MPa")))))
+        return r
+
+    def disposicoes(self, g: Ligacao) -> list:
+        return []
+
+
 def montar_duas(p: lt.Parametros, g: Ligacao, q: em.Emenda) -> None:
     """`furos` (x, da quina à linha) nas abas encostadas na chapa e `furos_mesa`, iguais, nas livres. A força é a das duas cantoneiras, no centro de gravidade do par."""
     b, s = p.viga, p.viga.secao
     la = replace(b, nome=f"{b.nome}{lt.OUTRO}")
     if not p.furos.posicoes:
         raise LigacaoInvalida("a chapa no meio das cantoneiras não tem parafusos")
+    if not q.na_livre and len({x for x, _ in p.furos.posicoes}) < 2:
+        raise LigacaoInvalida("a chapa no meio das cantoneiras pede pelo menos dois parafusos de cada lado: com um só ela gira")
     if p.folga < 1:
         raise LigacaoInvalida("deixe pelo menos 1 mm entre as pontas da cantoneira")
     if q.na_livre and not p.furos_mesa.posicoes:
@@ -143,18 +189,21 @@ def montar_duas(p: lt.Parametros, g: Ligacao, q: em.Emenda) -> None:
     casos = {c: (float(v[0]), 0.0, 0.0, 0.0, 0.0, 0.0) for c, v in p.casos.items()}
     g.extremos += [lm.Extremo(b.nome, fim * X, np.eye(3), False, np.zeros(3), casos, lt.FORA_DO_PLANO), lm.Extremo(la.nome, -fim * X, np.diag([-1.0, -1.0, 1.0]), True)]
     g.mede_rigidez = False
+    g.da_norma.append(SecoesLiquidas(b, q.na_livre))
 
 
 def sugerir_duas(p: lt.Parametros, d_max: float) -> lt.Parametros:
     """A chapa do meio centrada no eixo do par, para não fletir no vão entre as pontas, e com a área das duas cantoneiras. Com a das abas livres por cima, ela acaba na quina."""
     q, s = p.emenda, p.viga.secao
     aba, t = 1000 * min(s.h, s.b), 1000 * s.tw
+    util = 5 * math.floor(aba / 5 + 1e-9) if q.na_livre else aba                            # onde acaba a chapa do meio
     for d in (22.2, 19.05, 15.9, 12.7):
         linha = 5 * round(max(0.55 * aba, t + 0.866 * d + 2) / 5 + 0.2)
-        if (d == 12.7 or d <= min(d_max, aba / 4 + 0.1)) and linha + lig.borda_minima(d) <= aba:
+        if (d == 12.7 or d <= min(d_max, aba / 4 + 0.1)) and linha + lig.borda_minima(d) <= util:
             break
     else:
-        raise LigacaoInvalida(f"a aba da {s.nome} é pequena demais para parafuso: emende-a com solda")
+        outra = "emende-as sem a chapa nas abas livres ou " if q.na_livre else ""
+        raise LigacaoInvalida(f"a aba da {s.nome} é pequena demais para parafuso: {outra}{'emende-as ' if not outra else ''}com solda")
     borda, entre = em.acima(1.75 * d), em.acima(3 * d if not q.na_livre else 3.5 * d)
     xs = [borda + i * entre for i in range(2 if q.na_livre else 3)]
     p.folga = 10.0

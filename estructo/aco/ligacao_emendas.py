@@ -91,6 +91,8 @@ def montar_pilar(p: lt.Parametros, g: Ligacao) -> None:
     q = _do(p)
     if p.viga.nome == p.pilar.nome:
         raise LigacaoInvalida("os dois pilares da emenda têm o mesmo nome")
+    if q.divisoria and (q.como != TALAS or do_tubo().e_tubo(p.viga)):
+        raise LigacaoInvalida("a chapa divisória é da emenda de perfis I com talas nas mesas")
     if any(map(do_tubo().e_tubo, (p.viga, p.pilar))):
         if not all(map(do_tubo().e_tubo, (p.viga, p.pilar))):
             raise LigacaoInvalida("a emenda é entre dois perfis I ou entre dois tubos retangulares")
@@ -306,6 +308,8 @@ def sugerir(tipo: str, viga: lt.Barra, pilar: lt.Barra | None, modelo: Emenda | 
     p = lt.Parametros(tipo=tipo, viga=viga, pilar=pilar if tipo == lt.EMENDA_PILAR else None, emenda=replace(modelo or Emenda()))
     if tipo == lt.EMENDA_L:
         return _sugerir_cantoneira(p, d_max)
+    if p.emenda.como != TALAS or do_tubo().e_tubo(viga):
+        p.emenda.divisoria = 0.0
     if do_tubo().e_tubo(viga) and do_tubo().e_tubo(pilar):
         return do_tubo().sugerir(p, d_max)
     return (_sugerir_talas if p.emenda.como == TALAS else _sugerir_chapas)(p, d_max)

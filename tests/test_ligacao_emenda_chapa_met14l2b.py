@@ -41,11 +41,10 @@ def _reprovadas(p: lt.Parametros) -> list[str]:
 
 
 # --- a geometria ----------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("cima,baixo", [("W 250 × 73,0", ""), ("W 310 × 38,7", "W 310 × 52,0"), ("W 310 × 52,0", "W 360 × 44,6"), ("W 610 × 125,0", ""), (PEQUENO, "W 150 × 37,1")])
-@pytest.mark.parametrize("alinhado", [em.EIXO, em.DIREITA])
+@pytest.mark.parametrize("cima,baixo,alinhado", [
+    *((c, b, a) for c, b in (("W 250 × 73,0", ""), ("W 310 × 38,7", "W 310 × 52,0"), ("W 610 × 125,0", ""), (PEQUENO, "W 150 × 37,1")) for a in (em.EIXO, em.DIREITA)),
+    ("W 310 × 52,0", "W 360 × 44,6", em.EIXO)])
 def test_a_medida_de_partida_com_divisoria_monta_e_cumpre_as_distancias(cima, baixo, alinhado):
-    if (cima, alinhado) == ("W 310 × 52,0", em.DIREITA):
-        pytest.skip("35 mm de calço num lado só: recusada, no teste das recusas")
     assert _reprovadas(_pilar(cima, baixo, alinhado=alinhado)) == []
 
 
@@ -69,7 +68,8 @@ def test_a_divisoria_afasta_as_pontas_pela_espessura_dela():
     (lambda p: setattr(p.emenda, "alma", False), "precisa das cantoneiras"), (lambda p: setattr(p, "placa_x", 200.0), "não cabe entre as talas"),
     (lambda p: setattr(p, "placa_y", 100.0), "cobrir as pontas"), (lambda p: setattr(p, "altura_chapa", 140.0), "parte reta"),
     (lambda p: setattr(p.emenda, "gabarito", 150.0), "não cabem na aba"), (lambda p: setattr(p.emenda, "gabarito", 30.0), "dobra da cantoneira"),
-    (lambda p: setattr(p, "largura_chapa", 12.0), "dobro da espessura")])
+    (lambda p: setattr(p, "largura_chapa", 12.0), "dobro da espessura"), (lambda p: setattr(p.emenda, "divisoria", -5.0), "pelo menos 6 mm"),
+    (lambda p: setattr(p.emenda, "como", em.CHAPAS), "com talas nas mesas")])
 def test_o_que_a_divisoria_recusa(mexe, texto):
     p = _pilar()
     mexe(p)
@@ -91,6 +91,24 @@ def test_o_que_as_duas_cantoneiras_recusam(mexe, texto):
     mexe(p)
     with pytest.raises(lm.LigacaoInvalida, match=texto):
         lt.montar(p)
+
+
+def test_a_chapa_no_meio_pede_dois_parafusos_de_cada_lado():
+    p = _duas()
+    p.furos.posicoes = p.furos.posicoes[:1]
+    with pytest.raises(lm.LigacaoInvalida, match="pelo menos dois parafusos"):
+        lt.montar(p)
+
+
+def test_a_aba_de_44_mm_so_se_emenda_sem_a_chapa_de_cima():
+    """Linha a 25 mm da quina e 19 de borda mínima somam 44 mm: cabem na aba de 44,45, não na chapa do meio, que com a de cima acaba a 40."""
+    assert _reprovadas(_duas('L 1.3/4" × 3/16"')) == []
+    with pytest.raises(lm.LigacaoInvalida, match="sem a chapa nas abas livres"):
+        _duas('L 1.3/4" × 3/16"', na_livre=True)
+
+
+def test_as_chapas_de_topo_nao_levam_divisoria():
+    assert _pilar(como=em.CHAPAS).emenda.divisoria == 0.0
 
 
 # --- a divisória ----------------------------------------------------------------------------------------------------------
@@ -138,21 +156,24 @@ def test_o_momento_comprime_uma_mesa_na_chapa_e_puxa_a_tala_da_outra(divisoria):
 
 
 def test_o_cortante_passa_pelas_cantoneiras_e_pelas_talas():
-    """Vz = 40 kN sem compressão: em cima da chapa, as duas abas da alma dão à divisória pelos parafusos D o mesmo que dão à de baixo. A resultante das forças nos furos do
-    pilar de cima, nas mesas e na alma, com o que as mesas encostam nas talas, fecha 40 kN; os D levam uma parte, nunca mais que o total."""
+    """Vz = 40 kN sem compressão. Cada par de cantoneiras só troca força nessa direção pelos parafusos: o que a alma de cima dá a ele nos A vai à divisória nos D e, embaixo,
+    faz o caminho contrário. As talas, presas às mesas, levam o resto por flexão, e por isso os D levam menos que os 40 kN."""
     r = _calcular(_pilar(casos={"V": (0.0, 0.0, 40.0, 0.0, 0.0, 0.0)}))
     c, g = r.casos[0], r.ligacao
-    nos_d = np.array([sum(c.parafusos[b.nome].no_furo[f"Aba na divisória, {onde}, {lado}"] for b in g.parafusos for lado in ("esq.", "dir.")
-                          if b.nome[0] == "D" and f"Aba na divisória, {onde}, {lado}" in b.pecas) for onde in ("em cima", "embaixo")])
-    assert nos_d[0] == pytest.approx(-nos_d[1], abs=0.5)
-    assert 4.0 < abs(nos_d[0][0]) < 40.0 and abs(nos_d[0][1]) < 0.5 and r.ok
+
+    def nas(aba: str, onde: str) -> np.ndarray:
+        return sum(f for b in g.parafusos for n, f in c.parafusos[b.nome].no_furo.items() if n.startswith(f"Aba {aba}, {onde}"))
+    cima, baixo = (nas("na alma", onde) for onde in ("em cima", "embaixo"))
+    assert nas("na divisória", "em cima")[0] == pytest.approx(-cima[0], rel=0.02)
+    assert nas("na divisória", "embaixo")[0] == pytest.approx(-baixo[0], rel=0.02) and cima[0] == pytest.approx(-baixo[0], rel=0.02)
+    assert 4.0 < abs(cima[0]) < 40.0 and abs(cima[1]) < 0.5 and r.ok
 
 
-@pytest.mark.parametrize("t,de,ate", [(25.0, 100.0, 200.0), (6.3, 0.0, 56.0)])
+@pytest.mark.parametrize("t,de,ate", [(25.0, 100.0, 200.0), (6.3, 14.0, 56.0)])
 def test_as_mesas_desencontradas_fletem_a_chapa(t, de, ate):
     """W 310 × 52,0 sobre W 360 × 44,6: o meio da mesa de cima fica a 317/2 − 13,2/2 = 151,9 mm do eixo e o da de baixo a 352/2 − 9,8/2 = 171,1: 19 mm. Para ir de uma à
-    outra, a força flete a tira de 171 mm da chapa, que, com uma charneira em cada mesa, leva até 2·Mpl/0,019. De 6,3 mm: Mpl = 171·6,3²/4·345/1,1 = 0,53 kN·m, 56 kN; o
-    resto dos 600 kN tem de descer pela alma. De 25 mm: 8,4 kN·m e 880 kN, que não limitam: a mesa de baixo leva mais de metade dos 200 kN da de cima."""
+    outra, a força flete a tira de 171 mm da chapa, que, com uma charneira em cada mesa, leva até 2·Mpl/0,019. De 6,3 mm: Mpl = 171·6,3²/4·345/1,1 = 0,53 kN·m, 56 kN, dos
+    quais ela usa pelo menos um quarto; o resto dos 600 kN tem de descer pela alma. De 25 mm: 8,4 kN·m e 880 kN, que não limitam: a mesa de baixo leva mais de metade dos 200 kN da de cima."""
     r = _calcular(_pilar("W 310 × 52,0", "W 360 × 44,6", {"C": (-600.0, 0.0, 0.0, 0.0, 0.0, 0.0)}, t))
     c = r.casos[0].encostos
     assert all(de < c[f"Contato, embaixo, mesa {lado}"] < ate for lado in ("direita", "esquerda"))
@@ -199,6 +220,37 @@ def test_a_chapa_das_abas_livres_divide_a_forca():
     meio, livres = (sum(v for k, v in planos.items() if k[0] == q) for q in "ML")
     assert 2 * meio + livres == pytest.approx(200.0, rel=0.03)
     assert all(v == pytest.approx(25.0, rel=0.15) for v in planos.values())
+    # presas pelas duas abas, Ct = 1 e um furo em cada aba: An = 2·1148 − 4·7,94·23,05 = 1.564 mm²; Rd = 1564·400/1,35 = 463 kN
+    assert list(_da_norma(r, ec.SECAO_LIQUIDA).values()) == pytest.approx([463.4] * 2, rel=0.005)
+    leva = {v.elemento: v.conferencia.sd for v in r.verificacoes if v.conferencia.titulo == ec.CHAPA_TRACIONADA}
+    assert sum(leva.values()) == pytest.approx(200.0, rel=0.02) and set(leva) == {ec.NO_MEIO, ec.NAS_LIVRES}
+
+
+def _da_norma(r: lm.Resultado, titulo: str) -> dict[str, float]:
+    return {v.elemento: v.conferencia.rd for v in r.verificacoes if v.conferencia.titulo == titulo}
+
+
+def test_a_secao_liquida_das_cantoneiras_reprova_o_que_a_malha_quase_passa():
+    """Duas L 3" × 5/16" (1.148 mm² cada, xg = 22 mm) em A572 Gr. 50, com 6 parafusos de 19,05 a cada 60 mm: An = 2·1148 − 2·7,94·(19,05 + 2 + 2) = 1.930 mm²,
+    ℓc = 300 mm, Ct = 1 − 22/300 = 0,927 (5.2.5 c) e Nt,Rd = 0,927·1930·450/1,35 = 596 kN. Com 650 kN não atende, e a malha ainda leva mais de 99 % da carga."""
+    p = _duas(casos={"T": (650.0,)})
+    p.viga.aco, p.t_chapa, p.furos.classe = ACO, 31.5, "ASTM A490"
+    p.furos.posicoes = [(35.0 + 60 * i, p.furos.posicoes[0][1]) for i in range(6)]
+    r = _calcular(p)
+    rd = _da_norma(r, ec.SECAO_LIQUIDA)
+    assert len(rd) == 2 and list(rd.values()) == pytest.approx([596.0] * 2, rel=0.01)
+    assert not r.ok and r.casos[0].fator > 0.99
+
+
+def test_as_chapas_tracionadas_se_conferem_no_furo():
+    """Sem a chapa de cima, a do meio leva os 200 kN: 120 × 19 mm em A36: Ag = 2.280 mm², Ae = (120 − 23,05)·19 = 1.842, abaixo de 0,85·Ag = 1.938; Rd = min(2280·250/1,1;
+    1842·400/1,35) = min(518; 546) = 518 kN. Na compressão nada disso se confere."""
+    p = _duas(casos={"T": (200.0,), "C": (-200.0,)})
+    p.aco_chapa, p.t_chapa = A36, 19.0
+    v = [v for v in _calcular(p).verificacoes if v.conferencia.titulo in (ec.CHAPA_TRACIONADA, ec.SECAO_LIQUIDA)]
+    assert {x.caso for x in v} == {"T"}
+    da_chapa = next(x.conferencia for x in v if x.elemento == ec.NO_MEIO)
+    assert da_chapa.sd == pytest.approx(200.0, rel=0.01) and da_chapa.rd == pytest.approx(518.2, rel=0.001)
 
 
 # --- arquivo --------------------------------------------------------------------------------------------------------------

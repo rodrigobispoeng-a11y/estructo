@@ -24,7 +24,7 @@ NO_PLANO = 1e-6                  # m
 NO_EIXO = 5.0                    # mm
 NA_ALMA = 1.0                    # mm: a chapa encosta na alma
 PEGA = 60.0                      # mm: o parafuso atravessa a alma e o que está preso nela
-RESISTENCIA = "A resistência do perfil com a abertura não é calculada aqui: confira a flexão e o cortante na seção dela."
+RESISTENCIA = "A resistência do perfil na abertura sai na verificação dos perfis de aço, com o pórtico processado."
 
 
 def raio_sugerido(tw: float, largura: float, altura: float) -> float:

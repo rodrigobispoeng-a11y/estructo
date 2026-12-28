@@ -1256,13 +1256,13 @@ class CalculadoraLigacaoMetalica(QWidget):
         return {"solda_na_viga": cant and self.solda_na_viga.isChecked(), "solda_no_apoio": cant and self.solda_no_apoio.isChecked()}
 
     def _tem_parafusos(self) -> bool:
-        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE, lt.CONTORNO) and not self._solda_direta() and not self._com_tubos() and not all(self._soldadas().values())
+        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE, lt.CONTORNO) and not self._solda_direta() and (not self._com_tubos() or self._banzo_parafusado()) and not all(self._soldadas().values())
 
     def _tem_soldas(self) -> bool:
         t = self.tipo.currentData()
         if t in (lt.ASSENTO, lt.SOBRE):
             return self._com_solda_no_assento()
-        return self._com_contravento() or any(self._soldadas().values()) if t == lt.CANTONEIRAS else t not in (lt.EMENDA_TALAS, lt.CRUZAMENTO) and not (self._banzo_parafusado() or self._banzo_t())
+        return self._com_contravento() or any(self._soldadas().values()) if t == lt.CANTONEIRAS else t not in (lt.EMENDA_TALAS, lt.CRUZAMENTO) and (self._com_tubos() or not (self._banzo_parafusado() or self._banzo_t()))
 
     @staticmethod
     def _por_perfil(c: QComboBox, nome: str) -> None:
@@ -1383,7 +1383,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not (trelica or cruza or volta or sobre))
         self.abas.setTabVisible(self.abas.indexOf(self.pagina_rigidez), not (trelica or cruza or volta or sobre))
         self.ver_forcas.setText("Forças nos chumbadores" if base else "Forças nos parafusos")
-        self.ver_forcas.setVisible(not tubos)
+        self.ver_forcas.setVisible(not tubos or duplo)
         for g, sim in ((vl.PARAFUSOS, algum or self._tem_parafusos()), (vl.SOLDAS, algum or self._tem_soldas()), (vl.CHUMBADORES, base), (vl.CONCRETO, base)):
             self.abas.setTabVisible(self.abas.indexOf(self._tabelas[g]), sim)
         if self.qual == PRESSAO and not base:

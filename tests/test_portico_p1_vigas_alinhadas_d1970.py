@@ -20,6 +20,7 @@ tracionando embaixo): V7 M = −P(x + L); V8 m₁ = L − x (X₁ = força em B 
 ligação, o corpo livre (lado de N) leva todas as cargas: M = −P(x + L), m₁ = x − L, m₂ = −1, x ∈ [−a, 0].
     f₁₁ = ∫₀ᴸ (L − x)²/EI + ∫₋ₐ⁰ (x − L)²/EI_f      f₁₂ = ∫₀ᴸ (L − x)/EI − ∫₋ₐ⁰ (x − L)/EI_f
     f₂₂ = L/EI + a/EI_f      Δ₁ = −∫₋ₐ⁰ P(x + L)(x − L)/EI_f      Δ₂ = ∫₋ₐ⁰ P(x + L)/EI_f
+    (com a V8 começando a g do centro do pilar, D-4454, as integrais dela vão de g a L)
     f·X = −Δ;  δ_A = ∫₋ᴸ⁰ P(x + L)²/EI + ∫₋ₐ⁰ M_total·(x + L)·(−1)/EI_f, M_total = M + X₁m₁ + X₂m₂.
 Com uma ligação por viga (critério 0) a V8 não ajuda: δ_A = P·L³/(3EI) + ∫₋ₐ⁰ P(x + L)²/EI_f.
 """
@@ -45,7 +46,7 @@ def _integral(p, a, b):
     return q(b) - q(a)
 
 
-def _snap(alinhadas: float, v8: str = "V8"):
+def _snap(alinhadas: float, v8: str = "V8", folga: tuple = (0.0, 0.0)):
     base = _pilar_isolado()
     sec = base.secoes[0]
     i_viga = sec.iy
@@ -62,26 +63,29 @@ def _snap(alinhadas: float, v8: str = "V8"):
                        offset_i=None, offset_j=None, modificadores=mods,
                        origem=(replace(org, elemento_id=elemento, motivo="trecho_viga"),))
 
-    barras = (viga("BV7", "A", "C", "V7", None, mola), viga("BV8", "C", "B", v8, mola, None))
+    # D-4454: a V8 começa a `folga` (ao longo, para o lado) do centro do pilar
+    off = (ct.Offset("OV8", "C", (*folga, 0.0), "eixo_pilar", (*folga, 3.0), "ligacao_viga_pilar"),) if any(folga) else ()
+    barras = (viga("BV7", "A", "C", "V7", None, mola),
+              replace(viga("BV8", "C", "B", v8, mola, None), offset_i="OV8" if off else None))
     vinc = tuple(ct.Vinculo(f"VI{n}", n, TODOS, (), "", False, ()) for n in ("C", "B"))
     par = tuple(p for p in base.parametros if p.chave not in ("portico_p1_vigas_alinhadas", "portico_p1_perpendicular"))
     par += (ct.Parametro("portico_p1_vigas_alinhadas", alinhadas, "teste"),)
     # o oráculo é o da ligação ao longo da viga (nó N em x = −a); a perpendicular (D-1935) tem o seu teste
     par += (ct.Parametro("portico_p1_perpendicular", 0.0, "teste"),)
-    s = replace(base, nos=nos, barras=barras, offsets=(), vinculos=vinc, parametros=par,
+    s = replace(base, nos=nos, barras=barras, offsets=off, vinculos=vinc, parametros=par,
                 casos=(ct.CasoAnalise("T", "ELS"),), cargas=(), cargas_concentradas=(),
                 cargas_nodais=(ct.CargaNodal("Q", "T", "A", (0.0, 0.0, -P), (0.0, 0.0, 0.0), ()),))
     return ct.com_hash(s), i_viga, i_f
 
 
-def _flecha_dividida(i_viga, i_f):
+def _flecha_dividida(i_viga, i_f, g=0.0):
     ei, ef = E_POR * i_viga, E_POR * i_f
     x = Pol([0.0, 1.0])
     m_p = -P * (x + L)
     m1_v8, m1_l = L - x, x - L
-    f11 = _integral(m1_v8 ** 2, 0, L) / ei + _integral(m1_l ** 2, -A, 0) / ef
-    f12 = _integral(m1_v8, 0, L) / ei - _integral(m1_l, -A, 0) / ef
-    f22 = L / ei + A / ef
+    f11 = _integral(m1_v8 ** 2, g, L) / ei + _integral(m1_l ** 2, -A, 0) / ef
+    f12 = _integral(m1_v8, g, L) / ei - _integral(m1_l, -A, 0) / ef
+    f22 = (L - g) / ei + A / ef
     d1 = _integral(m_p * m1_l, -A, 0) / ef
     d2 = -_integral(m_p, -A, 0) / ef
     det = f11 * f22 - f12 ** 2
@@ -107,6 +111,33 @@ def test_criterio_zero_uma_ligacao_por_viga():
     r = ss.resolver_snapshot(s, "T")
     assert -r.deslocamentos["A"][2] == pytest.approx(_flecha_separada(i_viga, i_f), rel=1e-9)
     assert _flecha_separada(i_viga, i_f) > 1.2 * _flecha_dividida(i_viga, i_f)    # o caso separa as duas regras
+
+
+def test_folga_de_milimetros_ao_longo_do_eixo_divide_a_ligacao():
+    """D-4454 (OBRA-6, V208 e V209 no P7 da Cobertura): pontas a 5 mm uma da outra, uma só P1; a V8 vai de 5 mm a L."""
+    s, i_viga, i_f = _snap(1.0, folga=(0.005, 0.0))
+    r = ss.resolver_snapshot(s, "T")
+    assert -r.deslocamentos["A"][2] == pytest.approx(_flecha_dividida(i_viga, i_f, 0.005), rel=1e-9)
+
+
+def test_folga_de_milimetros_com_a_ligacao_perpendicular():
+    """D-4454 com a P1 perpendicular (D-1935, o padrão): encurtar a V8 em 5 mm só a enrijece um pouco; com uma P1 por viga a flecha seria
+    várias vezes maior."""
+    def flecha(folga):
+        s, *_ = _snap(1.0, folga=folga)
+        par = tuple(ct.Parametro(x.chave, 1.0, "teste") if x.chave == "portico_p1_perpendicular" else x for x in s.parametros)
+        return -ss.resolver_snapshot(ct.com_hash(replace(s, parametros=par)), "T").deslocamentos["A"][2]
+    junta, com_folga, separada = flecha((0.0, 0.0)), flecha((0.005, 0.0)), flecha((0.035, 0.0))
+    assert 0.98 * junta < com_folga < junta
+    assert separada > 2.0 * junta
+
+
+@pytest.mark.parametrize("folga", [(0.035, 0.0), (0.0, 0.005)])
+def test_folga_maior_ou_para_o_lado_uma_ligacao_por_viga(folga):
+    """D-4454: a 35 mm ao longo do eixo (P201 da mesma obra), ou 5 mm para o lado (eixos diferentes), cada viga tem a sua P1."""
+    s, i_viga, i_f = _snap(1.0, folga=folga)
+    r = ss.resolver_snapshot(s, "T")
+    assert -r.deslocamentos["A"][2] == pytest.approx(_flecha_separada(i_viga, i_f), rel=1e-9)
 
 
 def test_igual_a_viga_continua_da_d997():

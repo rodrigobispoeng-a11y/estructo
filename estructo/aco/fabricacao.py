@@ -1551,6 +1551,13 @@ def pernas_dos_criterios(c: Conjunto) -> list[tuple[Chapa, float]]:
     return [(q.chapa.forma, lg.perna_minima(min(q.chapa.t, p.tf if q.prefixo in (BASE, DE_TOPO, ENRIJECEDOR) else p.tw))) for q in c.partes]
 
 
+def nome_na_lista(x) -> str:
+    """Pilar, viga, terça, escada, treliça: o que a peça é, nas listas."""
+    if x.elemento == BARRA:
+        return x.funcao or "Barra"
+    return x.geometria.nome if isinstance(x, px.Exata) else x.elemento
+
+
 def funcao(x) -> str:
     """A função que dá o prefixo da marca (`numeracao.DA_FUNCAO`)."""
     if x.elemento == TRELICA:

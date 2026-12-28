@@ -14,6 +14,7 @@ from estructo.modelo.elementos import Abertura, Laje, NervuraLaje, PainelLaje, V
 @pytest.fixture
 def obra():
     """Quatro vãos de 7 × 5 m, com vigas de um vão só."""
+    al._DISTRIBUIDOS.limpar()                    # outro teste pode ter guardado as mesmas lajes, e aqui se contam as distribuídas
     from tests.test_peca_pre_moldada_pre4 import portico
     projeto, e = portico(xs=(0.0, 7.0))
     pav = e.pavimentos[1]

@@ -30,11 +30,13 @@ _DO_PORTICO = ("sobra_cima", "sobra_baixo", "sobra_lado")
 PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLES: ("largura", "altura"), lm.CANTONEIRAS: ("altura",), lm.BASE: ("largura", "comprimento"),
             lm.TALAS: ("largura", "altura", "na_mesa", "colunas", "posicao"), lm.NO: ("largura", "altura", "quantidade", "cobre"),
             lm.ENRIJECEDORES: ("largura", "altura", "posicao"), lm.JOELHO: _DO_PORTICO, lm.CUMEEIRA: _DO_PORTICO,
+            lm.MESAS: ("largura_cima", "largura_baixo", "comprimento", "largura", "altura"), lm.EM_VOLTA: ("solda_primeira", "solda_segunda"),
             lm.REFORCO: ("alem_cima", "alem_baixo")}              # a largura vai de mesa a mesa do pilar
 NA_ALMA = (lm.SIMPLES, lm.CANTONEIRAS)                         # as linhas se contam na altura da chapa, livre na alma
 NA_ALTURA = {"sobra_cima", "sobra_baixo", "altura"}           # mudam a altura em que cabem as linhas de parafusos
 CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
-             lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",)}
+             lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",), lm.MESAS: ("na_mesa", "linhas"),
+             lm.CRUZAMENTO: ("na_primeira", "na_segunda"), lm.EM_VOLTA: ("quantidade",)}
 ROTULOS = {"linhas": "Linhas", "colunas": "Colunas", "na_mesa": "Na mesa", "na_largura": "Na largura", "no_comprimento": "No comprimento",
            "quantidade": "Por barra"}
 

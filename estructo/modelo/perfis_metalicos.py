@@ -43,11 +43,14 @@ import re
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
+from estructo.modelo import cabos
+
 U_LAMINADO, U_DOBRADO, UE_DOBRADO = "U laminado Gerdau", "U simples dobrado", "U enrijecido dobrado (Ue)"
 W_HP, CANTONEIRA = "W e HP Gerdau", "Cantoneira Gerdau"
 SOLDADO = {"CS": "CS soldado", "CVS": "CVS soldado", "VS": "VS soldado"}
 TUBO_RETANGULAR, TUBO_CIRCULAR = "Tubo quadrado e retangular", "Tubo circular"
 REDONDA = "Barra redonda"                       # maciça, com rosca nas pontas: só tirante (MET.39)
+CABO = "Cabo de aço"                            # 6×19 com alma de aço, com laço e grampos nas pontas: só tirante (MET.39c, `modelo.cabos`)
 FAMILIAS = (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP, CANTONEIRA)            # as que as listas dos paramétricos oferecem
 CHAPAS_DA_DUPLA = (6.3, 8.0, 9.5, 12.5)         # mm: a espessura da chapa de nó entre as duas cantoneiras
 
@@ -66,12 +69,12 @@ SO_PROPRIAS = (I_MONO, T_LAMINADO, T_SOLDADO)
 SOLDADOS = (*SOLDADO.values(), I_MONO, T_SOLDADO, VARIAVEL)                          # de chapas
 DOBRADOS = (U_DOBRADO, UE_DOBRADO, CAIXAO_U, CAIXAO_UE)                     # a verificação é da NBR 14762
 FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), *DUPLO_U.values(), PAR_EM_U, CAIXAO_U, CAIXAO_UE,
-                   VARIAVEL, *SO_PROPRIAS, REDONDA)
+                   VARIAVEL, *SO_PROPRIAS, REDONDA, CABO)
 FECHADAS = ("TR", "TC", "2U", "2Ue")            # as formas com vazio
 DE_COSTAS = ("2L", "2UC")                       # dois perfis soltos, com a chapa entre as costas
 DO_PAR = {"2L": ("dupla cantoneira", "das duas cantoneiras"), "2UC": ("um par de U pelas costas", "dos dois U")}        # como as mensagens os chamam
 SO_DE_BARRA = {"2L": "a dupla cantoneira só se lança", "2UC": "os dois U pelas costas só se lançam", "2LU": "as duas cantoneiras em U só se lançam",
-               "R": "a barra redonda só se lança"}
+               "R": "a barra redonda e o cabo de aço só se lançam"}
 LARGURA_DO_PAR = 144.0                          # mm, por dentro do U 150 de 3 mm, o banzo padrão da tesoura: a que as listas oferecem
 
 # bitola, massa (kg/m), d, bf, tw, tf (mm), área (cm²)
@@ -506,13 +509,29 @@ def de_fabrica() -> dict[str, Perfil]:
         lista += [Perfil(f"TC {_v(d)} × {_v(t)}", TUBO_CIRCULAR, "TC", _n(d), _n(d), _n(t), _n(t), _n(m))
                   for t, m in zip(pares[::2], pares[1::2])]
     redondas = [Perfil(f"Ø {n}", REDONDA, "R", d, d, d, d, round(0.00785 * math.pi * d ** 2 / 4, 2), area=math.pi * d ** 2 / 400) for d, n in DIAMETROS_REDONDOS.items()]
-    return {p.nome: p for p in (*lista, *compostos(lista), *redondas)}
+    dos_cabos = [Perfil(f"Cabo {cabos.medida(d)} mm", CABO, "R", d, d, d, d, round(cabos.massa(d), 3), area=cabos.area(d) / 100) for d in cabos.DIAMETROS]
+    return {p.nome: p for p in (*lista, *compostos(lista), *redondas, *dos_cabos)}
 
 
 def flexivel(nome: str) -> bool:
     """A barra que não resiste a compressão nem a flexão: só trabalha esticada."""
     p = catalogo().get(nome)
-    return p is not None and p.familia == REDONDA
+    return p is not None and p.familia in (REDONDA, CABO)
+
+
+def do_cabo(nome: str) -> float:
+    """MET.39c: o diâmetro (mm) do cabo de aço; 0 nos outros perfis."""
+    p = catalogo().get(nome)
+    return p.h if p is not None and p.familia == CABO else 0.0
+
+
+def o_flexivel(nome: str) -> str:
+    """Como as mensagens chamam o tirante deste perfil."""
+    return "o cabo de aço" if do_cabo(nome) else "a barra redonda"
+
+
+def so_esticado(nome: str) -> str:
+    return f"{o_flexivel(nome)} só trabalha {'esticado' if do_cabo(nome) else 'esticada'}"
 
 
 def compostos(lista) -> list[Perfil]:

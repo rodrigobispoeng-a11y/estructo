@@ -72,7 +72,7 @@ CATEGORIAS_DE_FABRICA = (
     ("Soldados", (("Colunas CS", (pf.SOLDADO["CS"],)), ("Vigas-coluna CVS", (pf.SOLDADO["CVS"],)), ("Vigas VS", (pf.SOLDADO["VS"],)))),
     ("Dobrados a frio", (("U simples", (pf.U_DOBRADO,)), ("U enrijecido (Ue)", (pf.UE_DOBRADO,)))),
     ("Tubos", (("Quadrados e retangulares", (pf.TUBO_RETANGULAR,)), ("Circulares", (pf.TUBO_CIRCULAR,)))),
-    ("Barras redondas", (("Tirantes", (pf.REDONDA,)),)),
+    ("Tirantes flexíveis", (("Barras redondas", (pf.REDONDA,)), ("Cabos de aço", (pf.CABO,)))),
     ("Compostos", (("Dupla cantoneira", tuple(pf.DUPLA_CANTONEIRA.values())), ("Duas cantoneiras em U", (pf.PAR_EM_U,)),
                    ("Dois U pelas costas", tuple(pf.DUPLO_U.values())),
                    ("Caixão de dois U", (pf.CAIXAO_U,)),
@@ -212,6 +212,8 @@ def perfil(d: PerfilProprio) -> pf.Perfil:
 
 def de_catalogo(p: pf.Perfil, nome: str, categoria: str = CATEGORIA_PADRAO) -> PerfilProprio:
     """Cópia de um perfil do catálogo para o usuário editar. ValueError nos compostos, que saem sozinhos dos perfis de que são feitos."""
+    if p.familia == pf.CABO:                                 # MET.39c: só os diâmetros com terminais de catálogo
+        raise ValueError("o cabo de aço não tem cópia: os terminais dele são os dos diâmetros do catálogo")
     tipo = next((n for n, t in TIPOS.items() if (t.familia or None) == p.familia), I_SOLDADO if p.familia in pf.SOLDADO.values() else "")
     if not tipo:
         raise ValueError("a dupla cantoneira e o caixão saem dos perfis de que são feitos: copie um deles")

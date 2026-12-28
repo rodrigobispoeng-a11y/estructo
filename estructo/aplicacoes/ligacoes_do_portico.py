@@ -715,7 +715,8 @@ def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
         u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
         encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma not in ("L", "TR") else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
         tubo, como = forma in lt.TUBOS, {"U": "a alma encostar", "L": "a aba encostar", "TR": "duas faces do tubo ficarem paralelas"}
-        erro = f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
+        erro = f"{q.nome}: o cabo de aço se prende pelos terminais dele na chapa de nó do modelo, sem calculadora" if pf.do_cabo(q.nome) else \
+            f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
             "" if abs(encosta @ Y) > math.cos(TORTA) or forma == "TC" else \
             f"{q.nome}: gire o perfil para {como.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem'} {'à' if tubo else 'na'} chapa de nó"
         # a quina da cantoneira está em −v; as da dupla, em +v

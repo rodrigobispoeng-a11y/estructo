@@ -634,7 +634,7 @@ ESTICADAS = {(COBERTURA, "perfil"), (VERTICAL, "perfil"), (CORRENTES, "perfil"),
 
 def conferir(tipo: str, parametros: dict) -> dict:
     """Os parâmetros completos com os padrões; `ConjuntoInvalido` com o motivo."""
-    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo, flexivel
+    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo, flexivel, so_esticado
     if tipo not in PARAMETROS:
         raise ConjuntoInvalido(f"macro desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
@@ -649,7 +649,7 @@ def conferir(tipo: str, parametros: dict) -> dict:
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
         if p.perfil and flexivel(x) and (tipo, p.chave) not in ESTICADAS:
-            raise ConjuntoInvalido(f"{p.rotulo}: a barra redonda só trabalha esticada; escolha outra série")
+            raise ConjuntoInvalido(f"{p.rotulo}: {so_esticado(x)}; escolha outra série")
         if p.perfil and catalogo()[x].alturas:
             raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:

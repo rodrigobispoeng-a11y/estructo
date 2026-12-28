@@ -1,4 +1,5 @@
-"""O desenho do esticador do tirante de barra redonda, montado, e a nota da rosca de cada pedaço da barra (MET.39b). Sem Qt."""
+"""O desenho do esticador do tirante de barra redonda, montado, e a nota da rosca de cada pedaço da barra (MET.39b); e o das peças compradas do cabo de
+aço, com a nota do comprimento de corte dele (MET.39c). Sem Qt."""
 from __future__ import annotations
 
 import math
@@ -20,7 +21,9 @@ from estructo.aplicacoes.metalica_folha import (
     _Folha,
     _mm,
 )
+from estructo.modelo import cabos
 from estructo.modelo import esticadores as es
+from estructo.modelo import perfis_metalicos as pf
 
 ESCALA = 5
 FILA_MM = 7.0
@@ -31,6 +34,8 @@ KN_POR_LBF = 4.4482216e-3
 
 def esticador(o, c, marca: str, ordem: int, nome: str, cabecalho):
     """De frente, com as duas barras na posição de montagem: metade da abertura livre entre elas, para apertar e para soltar."""
+    if c.esticador in cabos.pecas():
+        return _do_cabo(o, c, marca, ordem, nome, cabecalho)
     q = es.ESTICADORES[c.esticador]
     f, oc = _Folha(o.escala(nome, 0) or ESCALA), mv.Ocupado()
     mm, meio, w, r = f.mm, q.comprimento / 2, q.largura / 2, q.janela / 2
@@ -73,6 +78,54 @@ def esticador(o, c, marca: str, ordem: int, nome: str, cabecalho):
         f.texto(N_QUADRO, t, (x0, y0 - (4.0 + 3.6 * k) * mm), alinhar="esquerda")
     cabecalho(f, fb.Marca(marca, None, [None] * o.f.quantas[c]), f"Esticador Ø {c.esticador}", f"Aço {c.aco} / Esc.: 1:{f.escala} / {_dec(c.peso)} kg/pç", x0, y1 + 13.0 * mm)
     return _documento(f, nome, CHAPAS, 2000 + ordem, marca=marca, quantidade=o.f.quantas[c], peso=round(c.peso, 3), escala_gerada=f.escala)
+
+
+def _do_cabo(o, c, marca: str, ordem: int, nome: str, cabecalho):
+    """A peça comprada do terminal do cabo, no plano dela, com as medidas de montagem."""
+    q, d = cabos.pecas()[c.esticador], cabos.da_peca(c.esticador)
+    t = cabos.TERMINAIS[d]
+    f, oc = _Folha(o.escala(nome, 0) or ESCALA), mv.Ocupado()
+    f.em(0.0, 0.0)
+    f.anel(N_CHAPA, list(q.contorno))
+    for x, y, w, comprido, _giro in q.oblongos:
+        r = w / 2
+        f.anel(N_CHAPA, [(x + s * (comprido / 2 - r + r * math.cos(a)), y + s * r * math.sin(a)) for s in (1.0, -1.0) for a in np.linspace(-math.pi / 2, math.pi / 2, 13)])
+    x0, x1 = min(p[0] for p in q.contorno), max(p[0] for p in q.contorno)
+    y0 = min(p[1] for p in q.contorno)
+    mv.reta_tracejada(f, N_EIXO, (x0 - 4 * f.escala, 0.0), (x1 + 4 * f.escala, 0.0), mv.EIXO_LONGO)
+    n = cabos.medida(d)
+    if q.prefixo == cabos.ESTICADOR:
+        p = t.esticador
+        filas = [(0.0, p.montado)]
+        notas = [f"Comprar pronto, forjado, de garfo e olhal, com carga de trabalho de pelo menos {_dec(p.carga, 1)} kN (fator 5 até a ruptura).",
+                 f"Montar com metade da abertura de {p.abertura:.0f} mm; travar com arame ou contraporca depois de esticar."]
+    elif q.prefixo == cabos.MANILHA:
+        p = t.manilha
+        filas = [(0.0, p.fundo)]
+        notas = [f"Comprar pronta, forjada, com pino, porca e contrapino, com carga de trabalho de pelo menos {_dec(p.carga, 1)} kN (fator 6 até a ruptura)."]
+    else:
+        p = t.laco
+        filas = [(0.0, p.comprido, x1), (0.0, x1)]
+        notas = [f"Sapatilho pesado e {p.grampos} grampos forjados para cabo de {n} mm, a distâncias iguais, com a base no ramo de carga e o U na ponta morta.",
+                 f"Apertar com {_mm(p.torque)} N.m e reapertar depois da primeira carga. Gasta {cabos.cabo_no_laco(d):.0f} mm de cabo, já contados no peso."]
+    mm, baixo = f.mm, f.p((0.0, y0))[1]
+    for k, xs in enumerate(filas, 1):
+        nas = {f.p((x, 0.0))[0]: x for x in xs}
+        mv.corrente(f, list(nas), baixo - k * FILA_MM * mm, pes=dict.fromkeys(nas, baixo), oc=oc, medidas=nas)
+    caixa = f.caixa()
+    for k, texto in enumerate(notas):
+        f.texto(N_QUADRO, texto, (caixa[0], caixa[1] - (4.0 + 3.6 * k) * mm), alinhar="esquerda")
+    cabecalho(f, fb.Marca(marca, None, [None] * o.f.quantas[c]), q.nome, f"{c.aco} / Esc.: 1:{f.escala} / {_dec(c.peso)} kg/pç", caixa[0], caixa[3] + 13.0 * mm)
+    return _documento(f, nome, CHAPAS, 2000 + ordem, marca=marca, quantidade=o.f.quantas[c], peso=round(c.peso, 3), escala_gerada=f.escala)
+
+
+def nota_do_cabo(perfil: str, comprimento: float) -> str:
+    """O corte do cabo: o trecho entre os laços, que a prancha mede, e o que cada laço gasta. Vazia nos outros perfis."""
+    d = pf.do_cabo(perfil)
+    if not d:
+        return ""
+    gasta = cabos.cabo_no_laco(d)
+    return f"Cortar o cabo com {comprimento + 2 * gasta:.0f} mm: o trecho entre os laços e mais {gasta:.0f} mm em cada um. Conferir na obra antes de cortar."
 
 
 def _meio(peca) -> np.ndarray:

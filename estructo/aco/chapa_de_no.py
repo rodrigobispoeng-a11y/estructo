@@ -66,6 +66,18 @@ class Redonda:
 
 
 @dataclass(frozen=True)
+class Olhal:
+    """A chapa de olhal do cabo de aço (MET.39c, D-4305): parafusada na chapa de nó e, do outro lado, com o pino do terminal."""
+    nariz: float                         # mm, a largura no pino
+    t: float
+    ponta: float                         # do centro do pino ao fim dela
+    pino: float
+    furo: float
+    aco: Aco
+    barra: float                         # kN, o que o cabo resiste
+
+
+@dataclass(frozen=True)
 class Chapa:
     contorno: tuple                      # [(x, y)] mm
     t: float
@@ -84,7 +96,7 @@ class Ponta:
     furos: int = 0
     tubo: Tubo | None = None
     parafusada: Parafusada | None = None
-    redonda: Redonda | None = None
+    redonda: Redonda | Olhal | None = None
 
 
 def _corte(c: Chapa, p: Ponta) -> tuple[float, float]:
@@ -187,7 +199,7 @@ def da_barra(c: Chapa, p: Ponta, traciona: float, comprime: float) -> list[lg.Co
         if p.redonda:
             return [*saida, lg.corte(cada, q.d, q.classe), lg.contato(cada, livre, q.d, fino[0], fino[1].fu),
                     _com_nome(lg.rasgamento_em_bloco(traciona, corre * q.aba, (corre - (p.furos - 0.5) * fura) * q.aba, max(0.0, q.lateral - fura / 2) * q.aba,
-                                                     q.aco.fy, q.aco.fu), "Rasgamento da chapa de ponta"), *_da_redonda(p.redonda, fura, traciona)]
+                                                     q.aco.fy, q.aco.fu), "Rasgamento da chapa de ponta"), *(_do_olhal(p.redonda, traciona) if isinstance(p.redonda, Olhal) else _da_redonda(p.redonda, fura, traciona))]
         saida += [lg.corte(cada, q.d, q.classe), lg.contato(cada, livre, q.d, fino[0], fino[1].fu),
                   _com_nome(lg.rasgamento_em_bloco(traciona, corre * q.aba, (corre - (p.furos - 0.5) * fura) * q.aba, max(0.0, q.lateral - fura / 2) * q.aba,
                                                    q.aco.fy, q.aco.fu), "Rasgamento da aba"),
@@ -206,6 +218,19 @@ def _da_redonda(q: Redonda, furo: float, n: float) -> list[lg.Conferencia]:
     corte = 2 * q.cordao * q.t
     return [chapa, _com_nome(solda, "Solda da barra na chapa de ponta, um dos quatro cordões"),
             cisalhamento("Chapa de ponta junto da solda da barra", n, corte, corte, q.aco)]
+
+
+def _do_olhal(q: Olhal, n: float) -> list[lg.Conferencia]:
+    """5.2.6: a chapa ligada por pino. A largura efetiva fica no que as duas bordas têm: a do lado do furo e a da ponta, dividida por 1,33."""
+    a = q.ponta - q.furo / 2
+    bef = min(2 * q.t + 16.0, (q.nariz - q.furo) / 2, a / 1.33)
+    asf, bruta = 2 * q.t * (a + q.pino / 2), q.nariz * q.t
+    comuns = (Passo("t", q.t, "mm"), Passo("dp", q.pino, "mm"), Passo("fy", q.aco.fy, "MPa"), Passo("fu", q.aco.fu, "MPa"))
+    return [lg.Conferencia(nome, item, n, rd / 1e3, passos=(*passos, *comuns)) for nome, item, rd, passos in (
+        ("Chapa de olhal, escoamento", "5.2.6", bruta * q.aco.fy / GAMA_A1, (Passo("Ag", bruta, "mm²"),)),
+        ("Chapa de olhal, ruptura no pino", "5.2.6", 2 * q.t * bef * q.aco.fu / GAMA_A2, (Passo("bef", bef, "mm"), Passo("a", a, "mm"))),
+        ("Chapa de olhal, rasgamento na ponta", "5.2.6", 0.60 * asf * q.aco.fu / GAMA_A2, (Passo("Asf", asf, "mm²"), Passo("a", a, "mm"))),
+        ("Chapa de olhal, pressão do pino", "6.6.2", 1.8 * q.pino * q.t * q.aco.fy / GAMA_A2, ()))]
 
 
 def _secao_furada(q: Parafusada, comprimento: float, n: float) -> lg.Conferencia:

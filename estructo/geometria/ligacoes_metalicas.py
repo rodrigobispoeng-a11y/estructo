@@ -16,6 +16,7 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.geometria import canto_do_recorte as cr
 from estructo.geometria import medidas_redondas
+from estructo.modelo import cabos
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -30,6 +31,7 @@ ACERTO = 10.0                    # mm: o desencontro das duas pontas da viga inc
 QUEBRA_NA_TALA = 0.005           # m/m: a mesma da calculadora (D-3695)
 TOCO = 0.10                      # m: a sobra da viga além do apoio não é ponta que se ligue
 ABERTURA_MINIMA = math.radians(12.0)
+CANTO_DO_OLHAL = 5.0             # mm: da borda da chapa de nó ao começo do estreitamento da chapa de olhal
 FOLGA_DA_REDONDA = 2.0           # mm: quanto o rasgo da chapa de ponta passa do diâmetro da barra
 RASGO = 3.0                      # mm: quanto o rasgo do tubo passa da espessura da chapa
 CONTATO_MINIMO = 15.0            # mm, da face plana da barra que encosta na chapa
@@ -80,7 +82,8 @@ class PontaNaChapa:
     largura: float               # da face encostada na chapa, ou do tubo
     furos: int = 0
     borda: float = 0.0           # do último furo à ponta da barra e à borda da chapa
-    chapa: str = ""              # MET.39b: em `Feito.chapas`, a de ponta em que a barra redonda se solda
+    chapa: str = ""              # MET.39b: em `Feito.chapas`, a de ponta em que a barra redonda se solda ou a de olhal do cabo
+    pino: float = 0.0            # MET.39c: o diâmetro do pino do terminal do cabo, na chapa de olhal
 
 
 @dataclass(frozen=True)
@@ -1622,7 +1625,7 @@ class _Barra:
     desce: float = 0.0           # mm, na direção W: leva o centro de gravidade à linha lançada
     quina: int = 0               # da cantoneira, no sentido de W ou contra ele
     t: float = 0.0
-    redonda: object = None       # MET.39b: `ligacao_contravento.PontaDaRedonda`, a chapa de ponta que encosta no lugar da barra
+    redonda: object = None       # MET.39b: `ligacao_contravento.PontaDaRedonda`, a chapa de ponta que encosta no lugar da barra; no cabo, `cabos.Olhal`
 
 
 def _face_do_apoio(q, O, G, N, w0: float) -> float:
@@ -1834,6 +1837,22 @@ def _chapa_de_ponta(f: Feito, chave: str, b: _Barra, origem, ao_longo, atraves, 
     f.chapa(chave, origem, ao_longo, atraves, [(0.0, -m), (fim, -m), (fim, -w), (rasgo, -w), (rasgo, w), (fim, w), (fim, m), (0.0, m)], b.redonda.t, aco)
 
 
+def _terminal_do_cabo(f: Feito, chave: str, qual: str, b: _Barra, origem, ao_longo, N, cobre: float, aco: str) -> float:
+    """A chapa de olhal, de `origem` para fora da chapa de nó, e as peças compradas que o pino prende nela. Devolve onde o cabo sai do laço, em mm de `origem`."""
+    q, atraves = b.redonda, np.cross(N, ao_longo)
+    monta = cabos.na_ponta(pf.do_cabo(b.q.nome), cabos.fica_embaixo(float(ao_longo[2]), b.ponta))
+    m, n, pino = q.largura / 2, q.nariz / 2, cobre + q.fora
+    ombro = cobre + CANTO_DO_OLHAL
+    f.chapa(chave, origem, ao_longo, atraves, [(0.0, -m), (ombro, -m), (ombro + m - n, -n), (pino + q.ponta, -n), (pino + q.ponta, n), (ombro + m - n, n), (ombro, m), (0.0, m)],
+            q.t, aco, furos=[(pino, 0.0, monta.furo)])
+    for nome, x, no_plano in monta.pecas:
+        p = cabos.pecas()[nome]
+        k = f"{p.prefixo}{qual}"
+        f.chapa(k, origem + (pino + x) / 1000.0 * ao_longo, ao_longo, atraves if no_plano else N, p.contorno, p.grossura, p.aco)
+        f.chapas[k].oblongos, f.chapas[k].esticador = [(x / 1000, y / 1000, *resto) for x, y, *resto in p.oblongos], nome
+    return pino + monta.fim
+
+
 def _das_minhas(obra, v, chave: str, rotulo: str, minimo: float, barras) -> list:
     """O valor de cada uma das `barras` desta chapa, dado na ordem das peças da ligação."""
     todas = [i for i in obra.x.pecas[1:] if obra.tipo(i) == ps.BARRA]
@@ -1900,7 +1919,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
 
-    from estructo.aco.ligacao_contravento import ponta_usual
+    from estructo.aco.ligacao_contravento import ponta_do_flexivel
     X, desvio = _uni(np.cross(Y, N)), v["desvio"]
     if X @ a < 0:                                            # a do outro lado do perfil: o deslocamento é para o mesmo lado das duas
         X, N, desvio = -X, -N, -desvio
@@ -1926,9 +1945,9 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         centro = 1000 * float((p - O) @ N)
         if forma == "R":
             if soldada:
-                raise LigacaoInvalida(f"{obra.nome(i)} é barra redonda: parafuse a chapa de ponta dela na chapa de nó")
+                raise LigacaoInvalida(f"{obra.nome(i)} é {'cabo de aço: parafuse a chapa de olhal dele' if pf.do_cabo(q.nome) else 'barra redonda: parafuse a chapa de ponta dela'} na chapa de nó")
             # MET.39b (D-4303): quem encosta na chapa de nó é a chapa de ponta dela, com o eixo da barra no meio da espessura
-            ponta = ponta_usual(pf.perfil(q.nome).b)
+            ponta = ponta_do_flexivel(q.nome)
             meia = ponta.largura / 2
             lado = int(math.copysign(1.0, float(obra.lados[i] @ N))) if i in obra.lados else {lm.FRENTE: 1, lm.ATRAS: -1}.get(v["lado"], igual if obra.tipica else igual * _para_que_lado_cai(N, dentro))
             barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (-meia, meia), (-meia, meia), lado, desvio + lado * (t + ponta.t) / 2 - centro, ponta.largura, redonda=ponta))
@@ -2005,9 +2024,12 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         if soldada:
             f.auto["cobre"] = max(f.auto.get("cobre", 0.0), _acima(max(60.0, 1.5 * b.largura)))
             cobre = v["cobre"] or _acima(max(60.0, 1.5 * b.largura))
-        na_ponta = _comeco_da_redonda(cobre) + b.redonda.solda_comprimento if b.redonda else cobre
+        cabo = pf.do_cabo(b.q.nome)
+        na_ponta = _comeco_da_redonda(cobre) + b.redonda.solda_comprimento if b.redonda and not cabo else cobre
+        if cabo:                                             # os terminais das duas pontas
+            na_ponta += sum(cabos.na_ponta(cabo, baixo).fim for baixo in (True, False)) + 2 * b.redonda.fora + cobre + b.t
         if 1000 * (b.q.s1 - b.q.s0) < b.t + na_ponta + 20.0:
-            raise LigacaoInvalida(f"{obra.nome(b.ident)} é curta demais para esta chapa")
+            raise LigacaoInvalida(f"{obra.nome(b.ident)} é {'curto demais para os terminais do cabo' if cabo else 'curta demais para esta chapa'}")
         rente = lg.borda_do_tubo(v["perna"] or 0.0) if pf.perfil(b.q.nome).forma in pf.FECHADAS else 0.0
         lo, hi = (b.ws[0] - rente, b.ws[1] + rente) if v["forma"] == lm.ENVOLVE else (b.contato[0] - v["margem"], b.contato[1] + v["margem"])
         cantos = [b.E + x * b.D + y * b.W for x in (b.t, b.t + cobre) for y in (lo, hi)]
@@ -2045,7 +2067,11 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         comeca = b.t                                         # onde a barra é cortada
         dentro3 = b.D[0] * X + b.D[1] * Y
         ponta3 = b.q.origem + (b.q.s1 if b.ponta else b.q.s0) * b.q.R[:, 0]
-        if b.redonda:
+        if cabo:                                             # MET.39c (D-4305)
+            chave = f"CP{barras.index(b) + 1}{s}"
+            nas_pontas[-1] = replace(nas_pontas[-1], chapa=chave, pino=cabos.na_ponta(cabo, cabos.fica_embaixo(float(dentro3[2]), b.ponta)).pino)
+            comeca += _terminal_do_cabo(f, chave, f"{barras.index(b) + 1}{s}", b, ponta3 + (b.t * dentro3 + b.desvio * N) / 1000.0, dentro3, N, cobre, v["aco"])
+        elif b.redonda:
             comeca += _comeco_da_redonda(cobre)
             chave = f"CP{barras.index(b) + 1}{s}"
             nas_pontas[-1] = replace(nas_pontas[-1], chapa=chave)

@@ -16,6 +16,7 @@ from itertools import pairwise
 import numpy as np
 
 from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import cabos
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
@@ -143,7 +144,7 @@ class ChapaExata:
 
     @property
     def pintura(self) -> float:
-        return 0.0 if self.madeira else 2 * self.area * 1e-6
+        return 0.0 if self.madeira or self.esticador.startswith(cabos.PREFIXOS) else 2 * self.area * 1e-6
 
 
 def chapa(parte: pd.ParteDetalhada) -> ChapaExata:

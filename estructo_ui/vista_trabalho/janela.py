@@ -266,7 +266,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
                                        "pavimento vira viga, e o resto vira barra. A dupla cantoneira, os dois U e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, e afrouxa quando "
-                                           "seria comprimida; a função passa a Contraventamento. A barra redonda é sempre assim.")
+                                           "seria comprimida; a função passa a Contraventamento. A barra redonda e o cabo de aço são sempre assim.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
         self.acao_medidas = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")      # AS.4b
         self.acao_medidas.clicked.connect(self.editar_medidas)
@@ -327,7 +327,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.campos["perfil"].escolhaAlterada.emit(nome)
 
     def _mostrar_extremos(self, _nome=None) -> None:
-        """MET.39: a barra redonda só trabalha à tração; os extremos e a função dizem isso antes do lançamento."""
+        """MET.39: a barra redonda e o cabo só trabalham à tração; os extremos e a função dizem isso antes do lançamento."""
         flexivel = pf.flexivel(self.campos["perfil"].valor())
         if flexivel:
             self.campos["extremos"].definir_valor(SO_TRACAO)

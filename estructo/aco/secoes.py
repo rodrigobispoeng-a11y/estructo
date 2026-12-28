@@ -21,7 +21,9 @@ import math
 from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 
+from estructo.aco.materiais import E
 from estructo.aco.parede_fina import principais, propriedades_linha_media
+from estructo.modelo import cabos
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.perfis_metalicos import Perfil, raio_de_concordancia
 
@@ -322,6 +324,8 @@ def de_perfil(p: Perfil) -> SecaoAco:
         s = secao_tubo_retangular(h, b, tw)
     elif p.forma == "TC":
         s = secao_tubo_circular(h, tw)
+    elif p.familia == pf.CABO:                               # D-4304: o pórtico tem um E só, e a área menor dá o E·A do cabo
+        s, area = secao_redonda(h), area * cabos.E_DO_CABO / E
     elif p.forma == "R":
         s = secao_redonda(h)
     elif p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO):

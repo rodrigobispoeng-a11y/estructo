@@ -551,7 +551,7 @@ def acrescentar(edificio, ids, cargas):
 
 def _nas_pecas(edificio, ids, novas, descricao: str):
     from estructo.modelo import comandos as cm
-    from estructo.modelo.perfis_metalicos import flexivel
+    from estructo.modelo.perfis_metalicos import flexivel, o_flexivel
     pecas, alterados, ids = objetos(edificio), [], list(dict.fromkeys(ids))
     if not ids:
         raise cm.ComandoRecusado("escolha as peças que recebem a carga")
@@ -563,7 +563,7 @@ def _nas_pecas(edificio, ids, novas, descricao: str):
         if texto:
             raise cm.ComandoRecusado(texto)
         if cargas and flexivel(getattr(pecas[ident], "perfil", "")):          # MET.39
-            raise cm.ComandoRecusado(f"{pecas[ident].nome}: a barra redonda não recebe carga no vão, porque não resiste à flexão")
+            raise cm.ComandoRecusado(f"{pecas[ident].nome}: {o_flexivel(pecas[ident].perfil)} não recebe carga no vão, porque não resiste à flexão")
         if cargas != pecas[ident].cargas_3d:
             alterados += cm.alterar(edificio, ident, cargas_3d=copy.deepcopy(cargas)).alterados
     if not alterados:

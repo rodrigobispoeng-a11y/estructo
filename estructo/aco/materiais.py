@@ -49,6 +49,8 @@ ACOS = tuple(Aco(*a) for a in (
     ("NBR 5004 Q-45", 450, 550), ("NBR 7008 ZAR 250", 250, 360), ("NBR 7008 ZAR 280", 280, 380), ("NBR 7008 ZAR 320", 320, 390),
     ("NBR 7008 ZAR 345", 345, 430), ("NBR 7008 ZAR 400", 400, 450)))
 _POR_NOME = {a.nome: a for a in ACOS}
+# MET.39c: a classe dos arames do cabo; fora das listas dos outros perfis. Quem a usa é a carga de ruptura do cabo, e não fy e fu
+DOS_CABOS = {f"NBR ISO 2408 6×19 AACI {r}": Aco(f"NBR ISO 2408 6×19 AACI {r}", r, r) for r in (1770, 1960)}
 _PROPRIOS: dict[str, Aco] = {}                              # BP.1: os do escritório e os do projeto; só `aco.biblioteca` muda
 
 
@@ -80,7 +82,7 @@ class NomesDosAcos(Sequence):
 
 
 def aco(nome: str) -> Aco:
-    a = _POR_NOME.get(nome) or _PROPRIOS.get(nome)
+    a = _POR_NOME.get(nome) or DOS_CABOS.get(nome) or _PROPRIOS.get(nome)
     if a is None:
         from estructo.modelo import perfis_metalicos
         perfis_metalicos.catalogo()                         # no processo de trabalho, é ele que traz os próprios

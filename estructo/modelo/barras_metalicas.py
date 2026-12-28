@@ -87,22 +87,24 @@ class BarraMetalica:
 
 
 def do_tirante(perfil: str) -> dict:
-    """O que o perfil escolhido impõe à barra: a barra redonda é rotulada nas pontas e só trabalha à tração. Vazio nos outros."""
+    """O que o perfil escolhido impõe à barra: a redonda e o cabo de aço são rotulados nas pontas e só trabalham à tração. Vazio nos outros."""
     from estructo.modelo.perfis_metalicos import flexivel
     return {"so_tracao": True, "articulada_inicio": True, "articulada_fim": True} if flexivel(perfil) else {}
 
 
 def erro_do_tirante(b: BarraMetalica) -> str:
-    """Por que a barra redonda não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    """Por que o tirante flexível não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    from estructo.modelo.perfis_metalicos import do_cabo, o_flexivel, so_esticado
     exige = do_tirante(b.perfil)
     if not exige:
         return ""
+    quem = o_flexivel(b.perfil)
     if b.funcao not in FLEXIVEIS:
-        return f"a barra redonda só trabalha esticada: a função dela é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
+        return f"{so_esticado(b.perfil)}: a função {'dele' if do_cabo(b.perfil) else 'dela'} é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
     if any(getattr(b, c) != v for c, v in exige.items()):
-        return "a barra redonda só trabalha à tração, rotulada nas duas pontas."
+        return f"{quem} só trabalha à tração, {'rotulado' if do_cabo(b.perfil) else 'rotulada'} nas duas pontas."
     if b.carga_permanente or b.carga_variavel or b.cargas_3d:
-        return "a barra redonda não recebe carga no vão: ela não resiste à flexão."
+        return f"{quem} não recebe carga no vão, porque não resiste à flexão."
     return ""
 
 

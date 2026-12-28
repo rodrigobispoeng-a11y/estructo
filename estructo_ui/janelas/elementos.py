@@ -2435,7 +2435,7 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (flexível)", True)),
-                    ajuda="A barra afrouxa quando seria comprimida, como o tirante. A barra redonda é sempre assim"),
+                    ajuda="A barra afrouxa quando seria comprimida, como o tirante. A barra redonda e o cabo de aço são sempre assim"),
         *_propriedades_da_flambagem(pilar=bool(objetos) and all(o.get("funcao") in fl.EM_PE for o in objetos))))
 
 

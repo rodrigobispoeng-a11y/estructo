@@ -1240,6 +1240,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                      "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     if rosca := met.nota_da_rosca(o, marca):
         notas.append(rosca)
+    if corte := met.nota_do_cabo(peca.perfil, peca.comprimento):
+        notas.append(corte)
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
     if d.curva is not None:
         notas.append(_nota_da_curva(peca))

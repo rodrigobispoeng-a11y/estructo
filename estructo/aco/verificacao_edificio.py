@@ -18,6 +18,7 @@ from estructo import criterios as cr
 from estructo import resultados_grupos as rgp
 from estructo.aco import altura_variavel as av
 from estructo.aco import barras as ba
+from estructo.aco import cabo
 from estructo.aco import dobrados as do
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import monossimetricas as mono
@@ -78,7 +79,7 @@ AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra
 TUBOS = (pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR)
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
-                   pf.REDONDA: "metalicas_perfil_redondo",
+                   pf.REDONDA: "metalicas_perfil_redondo", pf.CABO: "metalicas_perfil_cabo",
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U)},
@@ -1383,21 +1384,29 @@ def _do_esticador(perfil: str) -> ba.Resistencia:
         ba.Passo("Carga de trabalho", cv.CARGA_DO_ESTICADOR[d] * 4.4482216e-3, "kN"), ba.Passo("Conversão para a resistência de cálculo", 1.5)))
 
 
+DO_CABO = ("Cabo de aço verificado pela EN 1993-1-11, porque a NBR 8800 não dá a resistência dele: 80 % da carga de ruptura mínima, pelo laço com grampos, "
+           "dividida por 1,5. Conta com o cabo esticado pelo esticador; a força dessa montagem não está somada (D-4300 e D-4304).")
+
+
 def _verificar_redonda(p: _Peca, aco: Aco, nomes: list[str], esf: np.ndarray) -> tuple[_Pior, list[str]]:
-    """O tirante de barra redonda (MET.39): só tração, na barra e na rosca das pontas. A esbeltez não se limita na barra montada esticada (5.2.8)."""
+    """O tirante de barra redonda (MET.39) ou de cabo: só tração, na barra e na rosca das pontas. A esbeltez não se limita na barra montada esticada (5.2.8)."""
     if not getattr(p.elemento, "so_tracao", False):
-        raise ba.NaoPrevisto("a barra redonda só trabalha à tração: marque «Só à tração» nos extremos dela")
+        raise ba.NaoPrevisto(f"{pf.o_flexivel(p.perfil)} só trabalha à tração: marque «Só à tração» nos extremos")
     if len(p.barras) > 1:
-        raise ba.NaoPrevisto("há outra peça ligada no meio da barra redonda, que não resiste à flexão: lance um tirante de cada lado dela")
+        raise ba.NaoPrevisto("há outra peça ligada no meio do tirante flexível, que não resiste à flexão: lance um tirante de cada lado dela")
     if p.carga_no_vao:                                          # MET.35: a carga em plano que alguém mandou para o tirante
-        raise ba.NaoPrevisto("há carga no vão da barra redonda, que não resiste à flexão: tire o tirante das peças que recebem a carga")
+        raise ba.NaoPrevisto("há carga no vão do tirante flexível, que não resiste à flexão: tire o tirante das peças que recebem a carga")
     pior, n = _Pior(), esf[..., 0].mean(axis=1)
     if n.min() < -SEM_COMPRESSAO:
         c = int(n.argmin())
         pior.por("Compressão", -n[c], 0.0, "kN", nomes[c], "O tirante flexível não resiste à compressão, e sem ele a estrutura não se sustenta", None, "5.3")
-    r = ba.tracao_rosqueada(secao(p.perfil), aco)
     puxa = esf[..., 0].max(axis=1)                               # na ponta de cima, com o peso dela
     c = int(puxa.argmax())
+    if pf.do_cabo(p.perfil):                                     # MET.39c
+        for nome, r in {"Tração": cabo.tracao(p.perfil, aco), **cabo.terminais(p.perfil)}.items():
+            pior.por(nome, max(float(puxa[c]), 0.0), r.rd, "kN", nomes[c], r.modo, None, "EN 1993-1-11, 6.2" if nome == "Tração" else "", r.passos)
+        return pior, [DO_CABO]
+    r = ba.tracao_rosqueada(secao(p.perfil), aco)
     pior.por("Tração", max(float(puxa[c]), 0.0), r.rd, "kN", nomes[c], r.modo, None, "5.2.7", r.passos)
     notas = ["Conta com a barra montada esticada, " + ("pelo esticador" if p.esticador else "e o desenho não traz como ela se aperta: detalhe à parte")
              + "; a força dessa montagem não está somada (D-4300)."]
@@ -1920,7 +1929,7 @@ class Verificador:
         nomes = {p.elemento.id: p.elemento.nome for p in self.pecas}
         if t.presos:
             self.avisos.append(f"Tirante flexível que ficaria comprimido e sem o qual a estrutura não se sustenta: {_lista([nomes[t.ids[k]] for k in sorted(t.presos)])}. "
-                               "São verificados também à compressão, a que a barra redonda não resiste. Feche o X, ponha outro tirante no sentido contrário ou use "
+                               "São verificados também à compressão, a que a barra redonda e o cabo não resistem. Feche o X, ponha outro tirante no sentido contrário ou use "
                                "um perfil que trabalhe à compressão.")
         if t.frouxos and (mais := tf.maior_acrescimo(t.resultados, self.ultimas)) >= REACAO_QUE_MUDA:
             self.avisos.append(f"Tirantes que afrouxam em alguma combinação: {_lista([nomes[t.ids[k]] for k in sorted(t.frouxos)])}. Os perfis e as ligações contam com eles "
@@ -2452,7 +2461,9 @@ class Verificador:
         if k not in self._travamento.exigido:
             return {}, []
         dobrado = pf.perfil(p.perfil).familia in pf.DOBRADOS
-        if pf.flexivel(p.perfil):                            # MET.39
+        if pf.do_cabo(p.perfil):                             # MET.39c
+            rds = {"T": cabo.resistencia(p.perfil, aco), "C": "o cabo de aço não resiste à compressão"}
+        elif pf.flexivel(p.perfil):                          # MET.39
             rosca, esticador = ba.tracao_rosqueada(secao(p.perfil), aco), _do_esticador(p.perfil)
             rds = {"T": esticador if p.esticador and esticador.rd < rosca.rd else rosca, "C": "a barra redonda não resiste à compressão"}
         else:

@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import Ligacao, LigacaoInvalida, Peca, Solda
 from estructo.aco.ligacao_tipos import X, Y, Z
 from estructo.aco.materiais import GAMA_A1
 from estructo.aco.secoes import SecaoAco, secao
+from estructo.modelo import cabos
 from estructo.modelo import perfis_metalicos as pf
 
 COM_CONTRAVENTO = (lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.SOLDADA, lt.TOPO, lt.BASE)
@@ -526,6 +527,12 @@ def em_pe(g: Ligacao) -> Ligacao:
 
 
 # ------------------------------------------------------------------------------------------------ medidas usuais
+def ponta_do_flexivel(perfil: str) -> PontaDaRedonda | cabos.Olhal:
+    """A chapa parafusada na chapa de nó: a de ponta da barra redonda ou a de olhal do cabo (MET.39c). As duas têm `largura` e `t`."""
+    d = pf.do_cabo(perfil)
+    return cabos.TERMINAIS[d].olhal if d else ponta_usual(pf.perfil(perfil).b)
+
+
 def ponta_usual(d: float) -> PontaDaRedonda:
     """Para a redonda de `d` mm: cordões que resistem à barra e chapa com a área dela."""
     t = lt._chapa(max(8.0, d / 2))

@@ -1,7 +1,7 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import CLASSES, DIAMETROS, NomesDosAcos
+from estructo.aco.materiais import CLASSES, DIAMETROS, DOS_CABOS, NomesDosAcos
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
@@ -52,7 +52,7 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
     "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
     "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD"),
-    "esticador": ("esticadores dos tirantes", "ES")}
+    "esticador": ("esticadores dos tirantes", "ES"), "manilha": ("manilhas dos cabos", "MA"), "laco": ("laços dos cabos, com sapatilho e grampos", "LC")}
 
 
 def _prefixo(chave: str, quais: str, padrao: str) -> DefinicaoCriterio:
@@ -66,6 +66,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_soldado", "perfis soldados", "ASTM A572 Gr. 50"),
     _aco("metalicas_perfil_tubo", "tubos", "ASTM A500 Gr. B"),
     _aco("metalicas_perfil_redondo", "barras redondas dos tirantes", "ASTM A36"),
+    DefinicaoCriterio("metalicas_perfil_cabo", "Metálicas: classe dos cabos de aço dos tirantes", _G, tuple(DOS_CABOS)[0], 0.0, 0.0, "adimensional",
+                      "D-4304", _ESC, _DIM, tipo="escolha", opcoes=tuple(DOS_CABOS)),
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
     DefinicaoCriterio("metalicas_tubo_fabricacao", "Metálicas: fabricação dos tubos, para a flambagem", _G, TUBO_A_FRIO, 0.0, 0.0, "adimensional",
                       "D-4420 (NBR 16239:2013, 5.2)", _ESC, _DIM, tipo="escolha", opcoes=(TUBO_A_FRIO, TUBO_ALIVIADO)),

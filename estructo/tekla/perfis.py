@@ -11,6 +11,7 @@ from estructo.modelo import perfis_metalicos as pm
 
 FORMA_DO_TEKLA = {"I": "I", "L": "L", "U": "U", "C": "Ue", "M": "TR", "RO": "TC", "T": "T", "RU": "R"}       # PROFILE_TYPE (códigos da DSTV)
 FORMA_DO_CATALOGO = {"I": "I", "L": "L", "U": "U", "C": "U", "CC": "Ue", "P": "TR", "PD": "TC", "T": "T", "D": "R"}   # ProfileItemTypeEnum
+NORMA_DO_CABO = "ISO 2408"
 TOL_MEDIDA, TOL_CHAPA = 1.0, 0.35          # mm: o mesmo perfil nas tabelas dos dois programas (arredondamento de catálogo)
 MEDIDAS = ("height", "width", "web_thickness", "flange_thickness")
 
@@ -108,7 +109,9 @@ def forma_da_peca(peca: dict, item: dict | None = None) -> str:
 def perfil_do_estructo(peca: dict, item: dict | None = None) -> tuple[str, bool]:
     """(nome no catálogo do Estructo, é o mesmo perfil). Sem igual, o mais parecido da mesma forma; ("", False) sem forma."""
     forma = forma_da_peca(peca, item)
-    candidatos = [p for p in pm.catalogo().values() if p.forma == forma and p.familia in pm.FAMILIAS_DE_ACO]
+    # MET.39c: o cabo e a barra redonda vão ao Tekla como o mesmo «D13»; quem os separa na volta é o material
+    cabo = NORMA_DO_CABO in (peca.get("material") or "")
+    candidatos = [p for p in pm.catalogo().values() if p.forma == forma and p.familia in pm.FAMILIAS_DE_ACO and (forma != "R" or (p.familia == pm.CABO) == cabo)]
     if not candidatos:
         return "", False
     nome = peca.get("perfil") or ""

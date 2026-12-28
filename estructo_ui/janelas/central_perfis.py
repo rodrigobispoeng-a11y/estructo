@@ -553,7 +553,7 @@ class CentralDePerfis(QDialog):
                             else p.familia if not p.categoria else f"{PROJETO}, {p.familia}" if p.nome in so_projeto
                             else f"{ESCRITORIO}, {p.categoria}")
         fabrica = [x for x in sel if pode_tirar_de_uso(x)]
-        self.copiar.setEnabled(len(sel) == 1 and (bool(p.categoria) or bool(fabrica)))
+        self.copiar.setEnabled(len(sel) == 1 and p.familia != pf.CABO and (bool(p.categoria) or bool(fabrica)))
         self.editar.setEnabled(len(sel) == 1 and p.nome in no_escritorio)
         self.apagar.setEnabled(bool(sel) and all(x.nome in no_escritorio for x in sel))
         self.trazer.setVisible(bool(so_projeto))

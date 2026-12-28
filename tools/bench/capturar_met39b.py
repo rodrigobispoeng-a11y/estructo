@@ -9,7 +9,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(RAIZ), str(RAIZ / "tools" / "bench"), str(RAIZ / "tests")]
-PERFIL = 'Ø 3/4"'
+PERFIL, PREFIXO = 'Ø 3/4"', "met39b"                # outro roteiro os troca (`capturar_met39c`)
+VISTAS = ()
 
 
 def obra():
@@ -35,7 +36,7 @@ def folhas(pasta: Path) -> None:
     for k, f in enumerate(e.folhas, 1):
         saida_folha.exportar_pdf(p, e, f, tmp / "f.pdf", p.criterios_pranchas)
         print(k, f.titulo)
-        png(tmp / "f.pdf", pasta / f"met39b-folha-{k:02d}.png", 110)
+        png(tmp / "f.pdf", pasta / f"{PREFIXO}-folha-{k:02d}.png", 110)
 
 
 def main(pasta: Path, quais: list[str]) -> None:
@@ -78,9 +79,11 @@ def no_3d(app, pasta: Path) -> None:
     esperar(lambda: not v.cena.carga_pendente() and v.cena.por_elemento)
     j.pecas_exatas.alternar("pecas", True)
     esperar(lambda: v.cena.detalhe is not None)
-    centro = next(iter(fb.nos_da_fabricacao(e, p.criterios).esticadas.values()))[0]
-    vistas = (("geral", (3.0, 0.0, 2.0), 3.2), ("no-do-pe", (0.25, 0.0, 0.2), 0.4), ("esticador", tuple(x / 1000 for x in centro), 0.35),
-              ("cruzamento", (3.0, 0.0, 2.0), 0.35))
+    vistas = VISTAS
+    if not vistas:
+        centro = next(iter(fb.nos_da_fabricacao(e, p.criterios).esticadas.values()))[0]
+        vistas = (("geral", (3.0, 0.0, 2.0), 3.2), ("no-do-pe", (0.25, 0.0, 0.2), 0.4), ("esticador", tuple(x / 1000 for x in centro), 0.35),
+                  ("cruzamento", (3.0, 0.0, 2.0), 0.35))
     for nome, alvo, meia in vistas:
         x, y, z = alvo
         v.renderer.definir_camera(Camera(alvo=alvo, posicao=(x + 1.2 * meia, y - 2.6 * meia, z + 0.9 * meia), escala_ortogonal=meia))
@@ -88,7 +91,7 @@ def no_3d(app, pasta: Path) -> None:
         QTest.qWait(1000)
         v.desenhar_agora()
         QTest.qWait(300)
-        app.primaryScreen().grabWindow(v.winId()).save(str(pasta / f"met39b-3d-{nome}.png"))
+        app.primaryScreen().grabWindow(v.winId()).save(str(pasta / f"{PREFIXO}-3d-{nome}.png"))
 
 
 if __name__ == "__main__":

@@ -402,7 +402,9 @@ def _rasgos_no_trecho(x, t, R) -> tuple:
 
 
 def perimetro(nome: str) -> float:
-    """m, o contorno de fora da seção; na dupla cantoneira, o das duas."""
+    """m, o contorno de fora da seção; na dupla cantoneira, o das duas. O cabo é galvanizado e não se pinta."""
+    if pf.do_cabo(nome):
+        return 0.0
     return perimetro_da_secao(pf.na_altura(pf.perfil(nome), 0.5))
 
 
@@ -1411,8 +1413,11 @@ class _Montador:
                                  + ", ".join(curtos[:6]) + (f" e mais {len(curtos) - 6}" if len(curtos) > 6 else "")
                                  + ". A verificação conta com a barra esticada: detalhe à parte como ela se aperta.")
         if juntas := sorted(set(self.tipicos.redondas_juntas)) if self.tipicos is not None else []:
-            self.f.avisos.append("tirantes de barra redonda que se atravessam no cruzamento: " + ", ".join(juntas[:6])
+            self.f.avisos.append("tirantes flexíveis que se atravessam no cruzamento: " + ", ".join(juntas[:6])
                                  + (f" e mais {len(juntas) - 6}" if len(juntas) > 6 else "") + ". Ponha um de cada lado das chapas de nó, com espessura para isso, ou detalhe o cruzamento à parte.")
+        if juntas := sorted(set(self.tipicos.terminais_no_cruzamento)) if self.tipicos is not None else []:
+            self.f.avisos.append("cabos que se cruzam no esticador ou no laço de um deles: " + ", ".join(juntas[:6])
+                                 + (f" e mais {len(juntas) - 6}" if len(juntas) > 6 else "") + ". As peças podem se encostar: use barra redonda ou detalhe o cruzamento à parte.")
         outras = dict.fromkeys(m.peca.funcao for m in self.f.barras if m.peca.eixo_a_eixo and not {p.nome for p in m.pecas} <= set(sem_no))
         if outras:
             self.f.avisos.append("saem com o comprimento de eixo a eixo, sem a ligação das pontas: " + ", ".join(sorted(x or "Barra" for x in outras)) + ".")

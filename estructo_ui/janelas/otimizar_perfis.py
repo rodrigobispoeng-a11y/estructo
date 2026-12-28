@@ -18,7 +18,7 @@ from estructo_ui.tema.qt import pintar
 COLUNAS = ("Peças", "Tipo", "Perfil de agora", "Aprov.", "Perfil proposto", "Aprov.", "Massa agora (kg)", "Massa proposta (kg)", "Observação")
 LETRAS_DOS_NOMES = 42
 NOTA = ("A proposta fica na família do perfil de agora e refaz o pórtico a cada troca. O deslocamento lateral do edifício e as ligações não "
-        "entram na escolha: confira a Estabilidade global depois de processar.")
+        "entram na escolha. Depois de processar, confira a Estabilidade global, as soldas lançadas e a alma dos pilares.")
 
 
 def _nomes(nomes) -> str:

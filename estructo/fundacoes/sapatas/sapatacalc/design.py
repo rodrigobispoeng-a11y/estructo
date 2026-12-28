@@ -583,7 +583,7 @@ def cortante_laje(VSd, bw, d, rho1, mat):
 def cortante_viga(VSd, bw, d, mat):
     """17.4.2.2, modelo I, flexão simples: VRd2, Vc0 e estribos verticais (90°). Não é usada nas
     sapatas (que não levam estribos detalhados): o cortante é sempre o da laje, 19.4.1."""
-    av2 = 1-mat.fck/250
+    av2 = rules.alfa_v2(mat.fck)
     vrd2 = .27*av2*mat.fcd*bw*d
     vc = .6*rules.fctd(mat.fck, mat.gamma_c)*1000*bw*d
     fywd = min(mat.fyd, 435e3)
@@ -711,7 +711,7 @@ def puncao(carga, campo, d, B, L, mat, rho, contorno, regiao_raio, poligono=None
     ky, kx = rules.coef_k(p.bx/p.by), rules.coef_k(p.by/p.bx)
     t = F/(u*d)+(ky*abs(carga.My)/(wpx*d) if wpx > 0 else 0)+(kx*abs(carga.Mx)/(wpy*d) if wpy > 0 else 0)
     if contorno == 'C':
-        trd = .27*(1-mat.fck/250)*mat.fcd
+        trd = .27*rules.alfa_v2(mat.fck)*mat.fcd
     else:
         dcm = d*100
         ke = min(2., 1+sqrt(20/dcm))
@@ -926,7 +926,7 @@ def estribos_laje(VSd, bw, d, h, mat, phi_t, cover):
     ou 0,3d ≤ 20 cm; entre ramos ≤ d ≤ 80 cm ou 0,6d ≤ 35 cm), aplicados à laje a favor da
     segurança. Ramos distribuídos na largura bw (menos os cobrimentos), em número par: estribos
     fechados de dois ramos lado a lado. Unidades: kN, m; Asw/s em m²/m."""
-    av2 = 1-mat.fck/250
+    av2 = rules.alfa_v2(mat.fck)
     vrd2 = .27*av2*mat.fcd*bw*d
     vc = .6*rules.fctd(mat.fck, mat.gamma_c)*1000*bw*d
     fywd = fywd_laje(h, mat)

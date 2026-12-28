@@ -15,6 +15,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import curvar_perfis as cp
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from tests.test_macros_de_ligacao_met28 import chapa, fazer, furos, galpao
 from tests.test_vistas_de_trabalho_met20c import W
 
@@ -49,7 +50,7 @@ def test_viga_curva_soldada_termina_no_plano_da_face(g):
     x, _y = fazer(g, lgm.VIGA_SOLDADA, g.arco, g.p1), fazer(g, lgm.VIGA_SOLDADA, g.arco, g.e.pilares[3])
     s, v = _vertices(g)
     pontas = v[np.abs(v[:, 1] - FACE) < 1e-6]
-    n = len(v) // 17
+    n = len(pf.contorno(pf.perfil(W)))
     assert v[:, 1].min() == pytest.approx(FACE, abs=1e-6) and v[:, 1].max() == pytest.approx(5.0 - FACE, abs=1e-6) and len(pontas) == n
     # cada fibra segue no círculo dela: a mesa de cima, a h/2 do eixo, chega à face em R + h/2; a de baixo, em R − h/2
     assert pontas[:, 2].max() == pytest.approx(_no_circulo(FACE, R + 0.155)[0], abs=1e-6)
@@ -122,6 +123,15 @@ def test_na_fabricacao_o_comprimento_e_o_da_reta_que_se_calandra(g):
     assert not m.peca.eixo_a_eixo
 
 
+def test_cantoneiras_no_arco_deitado_na_alma(g):
+    """Os furos da viga ficam na tangente que chega à face do pilar, como na chapa simples."""
+    x, = fazer(g, lgm.CANTONEIRAS, g.arco, g.p1)
+    furos = np.array(next(p for p in g.e.parafusos_metalicos if p.id == x.criadas["PF"]).lugares)
+    _z, tan = _no_circulo(FACE)
+    assert len(furos) >= 2 and np.ptp(furos[:, 1]) < 1e-6 and furos[0, 1] > FACE + 0.01
+    assert float(furos[:, 2].mean()) == pytest.approx(_z + (furos[0, 1] - FACE) * tan, abs=0.02)
+
+
 def test_o_que_ainda_nao_ha(g):
     with pytest.raises(lgm.LigacaoInvalida, match="D-3506"):
         gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.TOPO, pecas=[g.vc.id, g.arco.id]))
@@ -130,6 +140,8 @@ def test_o_que_ainda_nao_ha(g):
     g.arco.curva_para, g.arco.flecha = bm.DIREITA, 0.02                                            # em planta a alma acompanha a curva
     with pytest.raises(lgm.LigacaoInvalida, match="alma plana"):
         gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.SIMPLES, pecas=[g.arco.id, g.p1.id]))
+    with pytest.raises(lgm.LigacaoInvalida, match="cantoneiras pedem alma plana"):
+        gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.CANTONEIRAS, pecas=[g.arco.id, g.p1.id]))
 
 
 def test_curvar_a_barra_ligada_refaz_a_ligacao(g):
@@ -220,3 +232,25 @@ def test_a_barra_reta_volta_ao_arco(g):
         p = c.centro + (c.raio + w) * (math.sin(a) * np.array([1.0, 0.0, 0.0]) + math.cos(a) * n) + lado * l_
         q, d = c.na_reta(p, math.cos(a) * n + math.sin(a) * np.array([1.0, 0.0, 0.0]))
         assert q[0] == pytest.approx(s * np.array([1.0, 0.0, 0.0]) + w * n + lado * l_, abs=1e-6) and d[0] == pytest.approx(n)
+
+
+def test_ligar_por_cliques_na_barra_curva(g):
+    """MET.36: o número da ordem dos cliques fica no arco, e não na corda, e o arco oferece só as ligações que aceita."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QPointF
+
+    from estructo.aplicacoes import ligar_pecas as lp
+    from estructo.aplicacoes import vista_de_trabalho as av
+    from estructo_ui.vista_trabalho.ligar import onde_clicou
+    b = bm.BarraMetalica("VC9", inicio=(20.0, 0.0, 3.0), fim=(26.0, 0.0, 3.0), perfil=W, flecha=1.0)
+    r = bm.BarraMetalica("B9", inicio=(26.0, 0.0, 3.0), fim=(26.0, 4.0, 3.0), perfil=W)
+    g.e.barras_metalicas += [b, r]
+    peca = next(p for p in av.pecas(g.e) if p.id == b.id)
+    quadro = SimpleNamespace(conteudo=SimpleNamespace(pecas=[SimpleNamespace(peca=peca)]),
+                             editor=SimpleNamespace(na_tela=lambda p: QPointF(100 * p[0], -100 * p[2])))
+    assert onde_clicou(quadro, b.id, None) == pytest.approx((23.0, 0.0, 4.0))
+    # triângulo 3-4-5: o centro está em (23; −1) e o clique, a 6 m dele, cai no raio de 5 m
+    x, _y, z = onde_clicou(quadro, b.id, QPointF(100 * (23 + 6 * 0.28), -100 * (-1 + 6 * 0.96)))
+    assert (x, z) == pytest.approx((23 + 5 * 0.28, -1 + 5 * 0.96), abs=0.02)
+    assert not {lgm.NO, lgm.TALAS} & set(lp.servem(g.e, [b.id, r.id]))

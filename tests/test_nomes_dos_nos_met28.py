@@ -1,6 +1,6 @@
 """MET.28: o nome dos nós da estrutura metálica.
 
-Oráculos contados à mão. Galpão (`capturar_met21b`): eixos 1 a 3 por A e B, vigas em dois níveis, 3 × 2 × 2 = 12 nós; os do eixo 2 recebem
+Oráculos contados à mão, só com os nós das vigas; os dos contraventamentos estão em `test_chapas_de_no_met22b`. Galpão (`capturar_met21b`): eixos 1 a 3 por A e B, vigas em dois níveis, 3 × 2 × 2 = 12 nós; os do eixo 2 recebem
 duas vigas longitudinais (4) e os dos eixos 1 e 3 uma só (8). A chapa simples fica sempre do mesmo lado da alma da viga; por isso o canto
 1-A é o 3-B girado de meia-volta, e o 1-B é o 3-A: 4 e 4. Galpão de tesouras: 8 pilares, 4 de ponta com uma viga e 4 do meio com duas."""
 import copy
@@ -29,13 +29,13 @@ from tools.bench.capturar_met21b import galpao
 
 @pytest.fixture(scope="module")
 def cena():
-    p, e = galpao()
+    p, e = galpao(contraventado=False)
     return mc.montar(e, fb.fabricacao(e, p.criterios), fb.regras(e, p.criterios))
 
 
 @pytest.fixture(scope="module")
 def desenhos():
-    p, e = galpao()
+    p, e = galpao(contraventado=False)
     cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
     return {d.nome: d for d in e.documentos}
 
@@ -82,7 +82,8 @@ def test_nos_do_galpao_contados_a_mao(cena):
 def test_nos_do_galpao_de_tesouras():
     p, e, *_ = _completo()
     c = mc.montar(e, fb.fabricacao(e, p.criterios), fb.regras(e, p.criterios))
-    assert [(t.nome, t.quantidade, len(t.nos[0].vigas)) for t in mn.tipos(mc.nos(c))] == [("DET. 01", 4, 1), ("DET. 02", 4, 2)]
+    assert [(t.nome, t.quantidade, len(t.nos[0].vigas)) for t in mn.tipos(n for n in mc.nos(c) if n.tipo not in mc.DAS_BARRAS)] == [
+        ("DET. 01", 4, 1), ("DET. 02", 4, 2)]                # os dos contraventamentos, em `test_chapas_de_no_met22b`
 
 
 @pytest.mark.parametrize("graus", [15.0, 90.0, 137.0, 180.0])
@@ -200,7 +201,7 @@ def test_base_com_a_placa_mais_grossa_e_outra(cena):
 @pytest.fixture(scope="module")
 def viga_em_viga():
     """O galpão com uma viga secundária W 200 na longitudinal, apoiada nas vigas dos eixos 1, 2 e 3."""
-    p, e = galpao()
+    p, e = galpao(contraventado=False)
     c = next(x for x in e.pavimentos if x.nome == "Cobertura")
     c.vigas.append(el.Viga(nome="V9", pontos=[(0.0, 2.5), (12.0, 2.5)], perfil="W 200 × 15,0", apoios=[v.id for v in c.vigas]))
     return mc.montar(e, fb.fabricacao(e, p.criterios), fb.regras(e, p.criterios))
@@ -261,7 +262,7 @@ def test_quadro_soma_os_nos_da_obra(desenhos):
 
 def test_parafuso_desenhado_com_o_comprimento_da_lista():
     """Chapa de topo de 16 mm na mesa de 13,2: pega de 29,2 mm e 2 1/2" na lista e no desenho; a cabeça encosta na face de fora."""
-    p, e = galpao()
+    p, e = galpao(contraventado=False)
     f = fb.fabricacao(e, p.criterios)
     c = mc.montar(e, f, fb.regras(e, p.criterios))
     da_mesa = [b for b in c.parafusos if any(abs(float(p.R[:, 0] @ b.d)) > 0.9 for p in b.pecas if p.elemento == pd.VIGA)]

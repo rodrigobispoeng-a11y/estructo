@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 
 from estructo import memoria as me
+from estructo.concreto import memoria_alca
 from estructo.modelo.pre_moldado import fck_do_pilar, fck_final_da_peca
 from estructo.pilares.dimensionamento import com_o_desaprumo_da_peca
 from estructo.unidades import KN_POR_TF
@@ -472,6 +473,7 @@ def secao_da_peca(peca) -> me.Secao:
         blocos.append(me.Verificacao(f"Flexão no {v.fase.nome}", v.msd / KN_POR_TF, v.mrd / KN_POR_TF, "tf·m", "NBR 9062:2017 5.3.2", _situacao(v.atende),
                                      combinacao=f"altura {v.face}, fck = {_br(v.fase.fck, 0)} MPa", expressao="MSd ≤ MRd; σs ≤ limite",
                                      calculo=f"MSd = {_tf(v.msd)} ≤ MRd = {_tf(v.mrd)} tf·m; σs = {_br(v.sigma, 0)} ≤ {_br(v.limite, 0)} MPa"))
+    blocos += memoria_alca.blocos(peca.alca, peca.sem_alca)
     if m is not None:
         blocos.append(_da_montagem(m, d))
     blocos += _das_ligacoes(peca)

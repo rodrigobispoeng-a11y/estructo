@@ -45,7 +45,8 @@ def conferir_parafuso(f: Forcas, d: float, classe: str, aba: float, t: float, fo
     """Um parafuso no meio da aba e da chapa. `d`, `aba`, `t` (da cantoneira) e `folga` (a chapa) em mm."""
     c, menor = lg.classe(classe), min(aba, CHAPA) / 2
     ft, k = f.tracao(aba), por_chapa_espessa(folga)
-    corte, juntos = lg.corte(f.corte, d, c), lg.combinados(ft, f.corte / k, d, c)
+    pega = 0.0 if protendido else 2 * t + folga
+    corte, juntos = lg.corte(f.corte, d, c, pega=pega), lg.combinados(ft, f.corte / k, d, c, pega=pega)
     if k < 1:
         corte = replace(corte, rd=k * corte.rd, passos=(*corte.passos, Passo("redução pela chapa", k)))
     lf = menor - (d + 1.5) / 2
@@ -68,7 +69,7 @@ def conferir_solda(f: Forcas, perna: float, eletrodo: str, aba: float, t: float,
     lateral = abs(f.lateral) / (2 * lw) + abs(f.mx) / (h * lw) + 3 * abs(f.mz) / lw ** 2
     atravessada = math.hypot(vertical, lateral)
     total = math.hypot(ao_longo, atravessada)
-    filete = lg.filete(total, 1000.0, perna / math.sqrt(2), math.degrees(math.atan2(atravessada, ao_longo)), lg.ELETRODOS[eletrodo])
+    filete = lg.filete(total, 1000.0, perna / math.sqrt(2), math.degrees(math.atan2(atravessada, ao_longo)), lg.fw_do_eletrodo(eletrodo))
     pecas = [("Aba junto da solda", t, aco.fy)]
     if folga > 0:
         pecas.append(("Chapa junto da solda", folga, 250.0))

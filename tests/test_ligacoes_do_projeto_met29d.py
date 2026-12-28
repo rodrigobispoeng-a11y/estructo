@@ -341,12 +341,13 @@ def test_viga_em_viga_com_o_recorte_da_calculadora():
     assert not importar(g).fora and il.situacao(g.e, x := do_projeto(g, x.id)).nome == il.NO_3D
     m = macro(g, x)
     assert (m.parametros["recorte_cima"], m.parametros["recorte_baixo"], m.parametros["recorte_comprimento"]) == (20.0, 0.0, 90.0)
+    assert p.recorte_raio == m.parametros["recorte_raio"] == 10.0
     assert lados(chapa(g, m)) == (p.largura_chapa, p.altura_chapa) and len(parafusos(g)) == len(p.furos.posicoes)
     # na viga, a contar da face da alma (2,9 mm do eixo): começa a 10, com o topo 20 mm mais baixo, e a mesa volta a 90
     from estructo.geometria.solidos_metalicos import das_vigas
     v = np.array([q for s in das_vigas(g.e, {lugar.pecas[0]})[lugar.pecas[0]] for q in s.vertices])
     topo = v[:, 2].max()
-    assert v[:, 1].min() == pytest.approx(0.0129, abs=1e-4) and v[v[:, 1] < 0.0925][:, 2].max() == pytest.approx(topo - 0.020, abs=1e-4)
+    assert v[:, 1].min() == pytest.approx(0.0129, abs=1e-4) and v[v[:, 1] < 0.0925 - p.recorte_raio / 1000][:, 2].max() == pytest.approx(topo - 0.020, abs=1e-4)
     assert v[np.isclose(v[:, 2], topo)][:, 1].min() == pytest.approx(0.0929, abs=1e-4)
 
 

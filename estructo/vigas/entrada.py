@@ -361,6 +361,35 @@ class VigaEntrada:
         (b0, h0), (b1, h1) = self.secao(ap.s0 - 1e-6), self.secao(ap.s1 + 1e-6)
         return min(b0, b1), min(h0, h1)
 
+    @property
+    def menor_altura(self) -> float:
+        """m, a menor altura entre as seções da viga."""
+        return min((h for _s, _b, h in self.secoes), default=self.h)
+
+    def faces_efetivas(self, s: float) -> tuple[float, float, float]:
+        """D-4453: (b, topo, fundo) em m do concreto que resiste na abscissa s, o topo e o fundo medidos para baixo do topo
+        mais alto da viga. Junto de uma mudança brusca fora dos apoios só resiste o concreto comum aos dois lados, que abre
+        1:2 em cada face a partir do degrau (14.6.2.3, Figura 14.4): com o topo e o fundo descendo juntos, o comum é menor
+        que qualquer das duas alturas. Na mudança dentro de um apoio, o pilar ou a viga de apoio completam o concreto
+        (HIPÓTESE, D-4453). Largura: 1:2 na soma das duas faces (HIPÓTESE CONSERVADORA)."""
+        def faces(x: float) -> tuple[float, float, float]:
+            b_, h_ = self.secao(x)
+            return b_, self.desnivel(x), self.desnivel(x) + h_
+
+        b, topo, fundo = faces(s)
+        for c in sorted({x for x, *_r in self.secoes[1:]} | {x for x, _d in self.desniveis[1:]}):
+            if any(ap.s0 - 1e-3 <= c <= ap.s1 + 1e-3 for ap in self.apoios):
+                continue
+            (b0, t0, f0), (b1, t1, f1) = faces(c - 1e-6), faces(c + 1e-6)
+            abre = 0.5 * abs(s - c)
+            b, topo, fundo = min(b, min(b0, b1) + abre), max(topo, max(t0, t1) - abre), min(fundo, min(f0, f1) + abre)
+        return b, topo, fundo
+
+    def secao_efetiva(self, s: float) -> tuple[float, float]:
+        """D-4453: (b, h) em m que resistem na abscissa s, das `faces_efetivas`."""
+        b, topo, fundo = self.faces_efetivas(s)
+        return b, max(0.0, fundo - topo)
+
     def subtrechos(self, v) -> list[tuple[float, float, float, float]]:
         """(s0, s1, b, h) dos trechos do vão `v` entre as mudanças de seção que caem dentro dele (fora de apoio); sem
         mudança, um trecho só com a seção do vão (exemplo V40 do escritório, 18/11/2026: a largura muda no meio do vão
@@ -877,11 +906,13 @@ def _faixa_no_eixo(eixo: Sequence[Ponto], s0: float, s1: float, meia: float = 1e
 
 
 def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None,
-                    continuam: list | None = None) -> VigaEntrada:
+                    continuam: list | None = None, soltas: tuple[float, bool] | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
     vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30). `figuras`: as de `figuras_ativas` do
-    mesmo pavimento, já calculadas (PG.23), e `continuam` os `_pilares_que_continuam` delas; sem elas, calculadas aqui."""
+    mesmo pavimento, já calculadas (PG.23), e `continuam` os `_pilares_que_continuam` delas; sem elas, calculadas aqui.
+    `soltas` (D-3917, `vigas.processamento.regra_das_vigas_soltas`): (folga, desenhado) com que a análise solta as vigas que se cruzam; a que
+    ela soltou não entra como apoio, declarada ou proposta. None: entram todas."""
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pavimento is None:
         raise ErroEntradaViga("Pavimento não encontrado.")
@@ -907,18 +938,30 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     fig = next((f for f in figuras if f.tipo == "Viga" and f.elemento_id == viga_id), None)
     por_id = {v.id: v for v in pavimento.vigas}
     vigas = []
+    fora = set()
+    if soltas is not None:
+        from estructo.analitico.pilares_nascendo import apoia_a_planta
+        from estructo.analitico.portico import passa_solta
+        pilar_de = {p.id: p for p in edificio.pilares}
+        da_planta = [(f, f.contorno_abaixo or f.contornos[0]) for f in figuras if f.tipo == "Pilar" and f.contornos and f.elemento_id in pilar_de]
+        apoiam = [c for f, c in da_planta
+                  if apoia_a_planta(edificio, pavimento, pilar_de[f.elemento_id], f.situacao == "nasce", f.situacao == "morre")]
+        nos_encontros = [q for tipo, q, _a in fig.apoios if tipo == "viga"] if fig is not None else []
+        fora = {v.nome for v in pavimento.vigas if v.id != viga.id and len(v.pontos) > 1
+                and (v.id in (viga.apoios or ()) or any(_encosta(v.pontos, q) for q in nos_encontros))
+                and passa_solta(viga, v, soltas[1], soltas[0], [c for _f, c in da_planta], apoiam)}
     if fig is not None:
         for tipo, ponto, angulo in fig.apoios:
             if tipo != "viga":
                 continue
             outra = next((v for v in pavimento.vigas if v.id != viga_id and len(v.pontos) > 1
                           and _encosta(v.pontos, ponto)), None)
-            if outra is not None:
+            if outra is not None and outra.nome not in fora:
                 vigas.append((por_id[outra.id].nome, ponto, outra.b, angulo))
     # D-1694 nas protendidas; CAL.3 (D-1738, 11/12/2026) em todas: a viga escolhida como apoio no LDF sob um pilar que
     # só nasce ali (V107/V116 da OBRA-2 na V802, sob o P102) ficava fora e a viga virava balanço de 6,4 m com o
     # positivo de 270 kN·m em reforço; o pórtico já apoiava a viga ali
-    vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
+    vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, fora | {n for n, *_ in vigas})
     vigas += _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, {n for n, *_ in vigas})  # D-2562
     declarados = _pilares_alem_da_ponta(edificio, viga, pilares)
     no_corpo = []

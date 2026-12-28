@@ -177,7 +177,7 @@ def entrada_do_lance(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar
     fck = opcoes.fck_calculo(fck_do_pilar(edificio, pilar, pav))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
     if fck_final_da_peca(edificio, pilar, "Pilar") is not None:
-        opcoes = com_o_desaprumo_da_peca(opcoes, comprimento, min(b, h))
+        opcoes = com_o_desaprumo_da_peca(opcoes, max([comprimento, *(e.do_lance[0] for e in es if e.do_lance)]), min(b, h))
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
@@ -211,11 +211,17 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                            restricao=restricao)
     d, la, geo_pilar, geo_lance, giro, es = ent.dados, ent.lance, ent.geo_pilar, ent.geo_lance, ent.giro, ent.es
     comprimento, secao = d.comprimento, la.secao
-    localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
-    demandas = ()
-    if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
-        demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
-                                       d.opcoes, secao.concreto.fck)
+    # PRE.10: a dispensa da 15.9.2 depende do comprimento, e as combinações de uma etapa de montagem podem ter outro
+    por_medida: dict = {}
+    for e in es:
+        por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
+    localizados, demandas = None, ()
+    for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
+        localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
+        if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
+            demandas += demandas_das_faixas(geo_pilar, geo_lance, do_grupo, localizados, secao.concreto.fcd, ell, d.opcoes,
+                                            secao.concreto.fck)
+    if demandas:
         d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
@@ -527,6 +533,20 @@ def dimensionar_pilares(edificio, esforcos: list[EsforcoPilar], *, opcoes=None,
     return saida
 
 
+def _mapas_de_lances(projeto, edificio, esforcos) -> dict[str, dict]:
+    """{pilar: {lance que atravessa um nível sem travamento: o lance do grupo}}, só dos pilares que têm algum."""
+    from estructo.modelo import travamento_pilar as tp
+    pilares = {p.id: p for p in edificio.pilares}
+    mapas = {pid: tp.mapa_de_lances(edificio, pilares[pid], tp.unir_ligado(projeto, edificio, pilares[pid]))
+             for pid in {e.pilar for e in esforcos} if pid in pilares}
+    return {pid: m for pid, m in mapas.items() if m}
+
+
+def lances_unidos(projeto, edificio, esforcos) -> dict[tuple[str, str], tuple[str, str]]:
+    """{(pilar, lance): (pilar, lance do grupo)} do que `unir_lances_sem_travamento` une."""
+    return {(pid, lance): (pid, alvo) for pid, m in _mapas_de_lances(projeto, edificio, esforcos).items() for lance, alvo in m.items()}
+
+
 def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) -> list[EsforcoPilar]:
     """EO.5 (Eng. Rodrigo, 07/12/2026, D-1360): os esforços dos lances que atravessam um nível sem viga nem laje
     (`modelo.travamento_pilar`) passam a ser de um lance só, o de cima do grupo (D-590). No lance contínuo: a base é a
@@ -537,15 +557,7 @@ def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) 
     ruído numérico do pórtico em relação à reta ligaria a «carga no vão», αb = 1 da 15.8.2, sem carga nenhuma).
     Intermediárias que os lances já tinham (rebaixo, nível auxiliar) continuam; o motor aceita uma por combinação: a de
     maior momento resultante, CONSERVADOR (D-1361). Sem nenhum grupo, a lista volta igual."""
-    from estructo.modelo import travamento_pilar as tp
-    pilares = {p.id: p for p in edificio.pilares}
-    mapas = {}
-    for pid in {e.pilar for e in esforcos}:
-        p = pilares.get(pid)
-        if p is not None:
-            m = tp.mapa_de_lances(edificio, p, tp.unir_ligado(projeto, edificio, p))
-            if m:
-                mapas[pid] = m
+    mapas = _mapas_de_lances(projeto, edificio, esforcos)
     if not mapas:
         return list(esforcos)
     grupos: dict = {}

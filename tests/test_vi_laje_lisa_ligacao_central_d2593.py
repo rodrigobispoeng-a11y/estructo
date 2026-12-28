@@ -26,7 +26,8 @@ SOMA = 2.0 / 3.0
 E30, E35 = (0.8 + 0.2 * 30 / 80) * 5600 * math.sqrt(30), (0.8 + 0.2 * 35 / 80) * 5600 * math.sqrt(35)
 
 
-def _vi(ligado=1.0, viga_no_pilar=False, giro=0.0, lados=(0.40, 0.65), tangente=0.0):   # 0: a P1 com o módulo do pórtico
+def _vi(ligado=1.0, viga_no_pilar=False, giro=0.0, lados=(0.40, 0.65), tangente=0.0,
+        lados_do_pilar=1.0):   # 0: a P1 com o módulo do pórtico
     ed = Edificio("D-2593", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"),
                                                       Pavimento("Piso 1", 3.0, 3.0, "Tipo"),
                                                       Pavimento("Piso 2", 6.0, 3.0, "Cobertura")])
@@ -54,6 +55,7 @@ def _vi(ligado=1.0, viga_no_pilar=False, giro=0.0, lados=(0.40, 0.65), tangente=
     proj = Projeto(edificios=[ed])
     proj.criterios = [Criterio("portico_vi_laje_lisa_no_central", ligado, "edifício", ed.id),
                       Criterio("G11_apoio_elastico_continuo", 0.0, "edifício", ed.id),
+                      Criterio("portico_vi_laje_lisa_lados_do_pilar", lados_do_pilar, "edifício", ed.id),
                       Criterio("portico_vi_p1_modulo_tangente", tangente, "edifício", ed.id)]
     vi = modelo_vi.incorporar_lajes(proj, ed, portico.gerar(proj, ed))
     return vi, {n.id: n for n in vi.nos}
@@ -105,8 +107,9 @@ def test_ligacao_perpendicular_ao_rigido_da_ultima_linha_y():
     assert v[0] < 0.0                                                  # como o TQS: (−0,099; 0,015) no P6
 
 
-@pytest.mark.parametrize("caso", [{"ligado": 0.0}, {"viga_no_pilar": True}, {"giro": 30.0}])
+@pytest.mark.parametrize("caso", [{"ligado": 0.0}, {"viga_no_pilar": True}, {"giro": 30.0, "lados_do_pilar": 0.0}])
 def test_fora_da_regra_as_faces_seguem_rigidas_ao_pilar(caso):
+    # o pilar girado entrou na regra com a D-3991, medido na OBRA-6 (`test_vi_laje_lisa_lados_do_pilar_d3991`)
     vi, nos = _vi(**caso)
     assert not _ligacoes(vi)
     assert all(any(o.motivo == "pilar" for o in nos[n].origem) for n in _elos_no_centro(vi, nos))

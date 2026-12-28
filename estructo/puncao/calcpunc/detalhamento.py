@@ -68,11 +68,6 @@ def _uma_casa(v: float) -> str:
     return f"{v:.1f}".replace(".", ",")
 
 
-def _fmt2(v: float) -> str:
-    """Duas casas, vírgula decimal e ponto nos milhares: 1.234,56."""
-    return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
 def _arred(x: float) -> float:
     """Medida de peça: para cima, em cm inteiros (com tolerância). Uma medida não finita
     (critério absurdo) é recusada com ValueError."""
@@ -1219,11 +1214,6 @@ class _FaceL:
     def da_quina(self, a: float) -> float:
         """t do ponto a `a` da quina reentrante (só nas faces da reentrância)."""
         return a if self.inicio_reentrante else self.comprimento - a
-
-    @property
-    def para_fora_da_quina(self) -> tuple[float, float]:
-        """Direção ao longo da face, saindo da quina reentrante."""
-        return (self.ux, self.uy) if self.inicio_reentrante else (-self.ux, -self.uy)
 
 
 @dataclass(frozen=True)

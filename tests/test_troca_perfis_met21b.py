@@ -94,7 +94,7 @@ def test_peca_sem_verificacao_e_familia_que_nao_atende_ficam_como_estao():
 
 def test_peca_fora_da_escolha_que_deixa_de_atender_e_avisada():
     from types import SimpleNamespace as NS
-    peca = lambda i, nome: NS(elemento_id=i, nome=nome, banzos=())
+    peca = lambda i, nome: NS(elemento_id=i, nome=nome, banzos=(), barras=(i,))
     aviso, = tp._deixam_de_atender(NS(reprovados=[peca("a", "V1")]), NS(reprovados=[peca("a", "V1"), peca("b", "V2"), peca("c", "P1")]), {"c"})      # noqa: SLF001
     assert "V2" in aviso and "V1" not in aviso and "P1" not in aviso
 
@@ -267,3 +267,10 @@ def test_cartao_do_pilar_de_concreto_e_aco_mostra_o_pior():
     ctx = NS(grupos=[NS(chave="outro", elementos=[concreto])], resultado=NS(metalicas=v))
     cartao = rde.do_elemento(ctx, ident)
     assert cartao.situacao == pior and any(x.rotulo == "Perfil" for x in cartao.linhas)
+
+
+def test_avisa_o_pilar_trelicado_mesmo_sem_outra_peca_reprovada():
+    from types import SimpleNamespace as NS
+    mastro = NS(elemento_id="q", nome="PT1", banzos=("a", "b"), barras=())
+    aviso, = tp._deixam_de_atender(NS(reprovados=[]), NS(reprovados=[mastro]), {"x"})
+    assert "PT1" in aviso

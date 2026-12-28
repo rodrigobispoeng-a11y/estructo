@@ -9,6 +9,7 @@ import pytest
 
 from estructo.analitico import cargas, grelha, portico
 from estructo.analitico.solver import snapshot as ss
+from estructo.modelo import Criterio
 from estructo.modelo import elementos as el
 
 from test_pilar_compatibilizacao_d3133 import COMUM, _predio
@@ -16,8 +17,10 @@ from test_pilar_compatibilizacao_d3133 import COMUM, _predio
 TIRANTE = el.TRABALHO_PILAR[3]
 
 
-def _com_carga(trabalho, ponto=(4.0, 0.0)):
+def _com_carga(trabalho, ponto=(4.0, 0.0), no_no=0.0):
+    """`no_no` = 0: a carga na barra da viga; no nó do pé (D-3914), `test_pontual_no_no_do_pe_d3914`."""
     proj, ed, pavs = _predio(trabalho)
+    proj.criterios.append(Criterio("cargas_pontual_no_no_do_pe", no_no, "edifício", ed.id))
     pavs[1].cargas_pontuais.append(el.CargaPontual(pontos=[ponto], permanente=[0.0, 0.0, 40.0, 0.0, 0.0],
                                                    variavel=[0.0] * 5, nome="PC-C1"))
     return proj, ed, pavs

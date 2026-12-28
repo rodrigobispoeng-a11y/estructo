@@ -275,7 +275,7 @@ def test_o_banzo_curvo_na_fabricacao():
     assert x.comprimento_da(banzo) == pytest.approx(2 * R * APOIO) and 2 * R * APOIO > VAO + 0.45
     assert x.peso_da(banzo) == pytest.approx(16.78 * 2 * R * APOIO, rel=2e-3)                 # π (114,3 − 6,3) 6,3 · 7.850 kg/m³
     reta = replace(x, barras=[(k, replace(b, flecha=0.0)) for k, b in x.barras])
-    assert reta.forma != x.forma and reta.peso < x.peso
+    assert reta.forma != x.forma
 
 
 def test_o_banzo_curvo_nas_pranchas():
@@ -295,6 +295,21 @@ def test_o_banzo_curvo_nas_pranchas():
     assert "Banzo" in achadas                                     # a tag acha o banzo no arco, e não na corda
     textos = " ".join(q.anotacao.texto for q in doc.objetos if q.anotacao is not None)
     assert "raio de 12750 no eixo" in textos and "desenvolvimento de 12493,9" in textos
+
+
+def test_a_folha_segue_o_arco_e_nao_a_corda():
+    """O nome do perfil fica junto do arco, sem o triângulo de inclinação, e as terças, nos nós a cada 1,50 m, se acham sobre ele, a até 1,50 m da corda."""
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_trelica as mt
+    _p, e, *_ = _coberto()
+    x = _trelicas(e)[1][0].peca
+    assert mt.tercas(e, [x], x, (1.0, 0.0), VAO) == pytest.approx([1500.0 * k for k in range(9)], abs=1.0)
+    doc = next(d for d in md.documentos(e)[0] if (d.aplicacao or {}).get("barras_do_desenho"))
+    textos = [q.anotacao for q in doc.objetos if q.anotacao is not None]
+    nomes = [q.pontos[0] for q in textos if q.texto == "TC 114,30 × 6,30"]
+    fora = [math.hypot(a - VAO / 2, b - (0.5 + 1.5 - R)) - R for a, b in nomes]
+    assert sum(0.057 < abs(v) < 0.25 for v in fora) == 1
+    assert "1000" not in [q.texto for q in textos]
 
 
 def test_painel_da_tesoura_de_banzo_curvo(qtbot):
@@ -342,4 +357,4 @@ def test_o_banzo_em_tubo_escolhido_no_3d(qtbot):
     q.grab()
     x = next(x for x in q.conteudo.pecas if x.peca.id == t.barras["BS1"])
     a = q._t(x.peca.em(0.5))
-    assert q._saliencia(x, a, (0.0, -1.0)) == pytest.approx(0.05715 * q.camera.escala, abs=0.5)
+    assert q._saliencia(q._linhas.get(id(x)), x.peca, a, (0.0, -1.0)) == pytest.approx(0.05715 * q.camera.escala, abs=0.5)

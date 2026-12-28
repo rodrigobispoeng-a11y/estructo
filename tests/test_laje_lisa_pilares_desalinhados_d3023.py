@@ -1,5 +1,5 @@
 """VI.11e6f (D-3023): negativo da laje lisa com pilares desalinhados sem faixas em dobro. Oráculos: a fila e os limites das faixas à mão, pelas
-coordenadas dos pilares do EST-OP-LAJES-PUN; e o momento da grelha lido estação por estação, sem passar pelo código das faixas."""
+coordenadas dos pilares do EST-OP-LAJES-PUN; e o momento das barras lido estação por estação, sem passar pelo código das faixas."""
 from __future__ import annotations
 
 import pytest
@@ -7,9 +7,11 @@ import pytest
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import do_portico as ldp
 from estructo.lajes import esforcos as es
 from estructo.lajes import lisa as ls
 from estructo.lajes import processamento as pr
+from estructo.modelo import Criterio
 from estructo.vigas import processamento as vp
 from tools import obra_padrao_puncao_tqs as obra
 
@@ -61,15 +63,26 @@ def piso(request, lajes_padrao_tqs_d2463):
     proj = obra.projeto_puncao()
     ed = proj.edificios[0]
     pav = next(p for p in ed.pavimentos if p.nome == request.param)
-    (lp,) = pr.processar_pavimento(proj, ed, pav.id).lajes.values()
+    grelha = vp.resolver_grelha(proj, ed, pav.id)
+    (lp,) = pr.processar_pavimento(proj, ed, pav.id, proc=grelha).lajes.values()
     assert not lp.erro
-    return lp, vp.resolver_grelha(proj, ed, pav.id)
+    return lp, ldp.com_o_portico(proj, ed, pav.id, grelha)[0]           # D-3944: os esforços com que ela se dimensiona
 
 
-def test_nenhuma_faixa_em_dobro(piso):
+@pytest.mark.parametrize("nome", list(obra.LAJES))
+@pytest.mark.parametrize("pelo_portico", [False, True])
+def test_nenhuma_faixa_em_dobro(nome, pelo_portico, lajes_padrao_tqs_d2463):
     """No trecho comum das larguras, duas faixas da mesma direção só se encostam pelas pontas: menos de 0,15 m, a folga do comprimento padrão
-    (6 m entre pilares a 6 m). Antes, até 4,00 m."""
-    faixas = piso[0].faixas_pilar
+    (6 m entre pilares a 6 m). Antes, até 4,00 m. Com os esforços do pórtico (D-3944) o P12 do Piso 2 pede 3,07 m, e o comprimento padrão
+    seguinte é 4,00 m: aí a conta é sobre o comprimento necessário, sem o arredondamento de usina."""
+    proj = obra.projeto_puncao()
+    ed = proj.edificios[0]
+    proj.criterios.append(Criterio("lajes_negativo_submultiplo_usina", False, "edifício", ed.id) if pelo_portico
+                          else Criterio(ldp.CRITERIO, False, "edifício", ed.id))
+    pav = next(p for p in ed.pavimentos if p.nome == nome)
+    (lp,) = pr.processar_pavimento(proj, ed, pav.id).lajes.values()
+    faixas = lp.faixas_pilar
+    assert len(faixas) > 20
     for i, a in enumerate(faixas):
         for b in faixas[i + 1:]:
             if a.direcao == b.direcao and min(a.t1, b.t1) - max(a.t0, b.t0) > 1e-3:

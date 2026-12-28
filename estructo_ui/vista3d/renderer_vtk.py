@@ -8,6 +8,7 @@ mappers. Acabamento das capturas da I.2: luz da câmera, MSAA e oclusão ambient
 """
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -18,6 +19,7 @@ from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPAC
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
 from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_LIGACAO, WIREFRAME,
                                EstiloVisualizacao, pintura)
+from estructo.geometria.pecas_de_aco import TIPO_CHAPA
 from estructo.geometria.solidos import COR_ACO
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
@@ -57,7 +59,8 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
-AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
+PECA_SOLTA = "Peça do IFC"                                       # `metalica_soltas.TIPO`
+AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos", "Furos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
 PECAS_POR_LOTE = 100
 LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
 DIFUSA_TRIMBLE = 0.484
@@ -98,6 +101,7 @@ LARGURA_BRILHO_CORTE_TRIMBLE = 5.0
 RECUO_BRILHO_CORTE_TRIMBLE = 200.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
+LARGURA_CAIXA = 1.6                   # px: a caixa da ligação (MET.40)
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
 # pré-seleção (Eng. Rodrigo, 27/11/2026: «ao aproximar o mouse de uma barra no 3D, gere o brilho de pré-seleção»): o
 # elemento sob o cursor fica com a cor dele clareada em direção ao branco, contorno claro e mais grosso, na frente
@@ -173,7 +177,9 @@ class Lote:
     opacidades: tuple = (1.0, 1.0)           # (face, aresta) antes do estilo de exibição
     sem_faces: bool = False                  # wireframe
     linhas_coloridas: bool = False           # há cor por linha: a do wireframe e a de quando há faces
+    localizador: object = None               # vtkStaticCellLocator das faces (`ponto_na_superficie` sem a folga)
     plano: object = None                     # o plano do corte, no lote da seção cortada
+    longe: bool = False                      # os parafusos menores que um ponto da tela não se desenham (`_parafusos_de_longe`)
 
 
 def _normais_por_vertice(poly):
@@ -211,6 +217,14 @@ def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
     return poly
 
 
+TIPO_DOS_PARAFUSOS, CABECA_DO_PARAFUSO = "Parafusos", 0.03          # m: a do parafuso de 3/4
+
+
+def cor_propria(p) -> tuple | None:
+    """MET.22f: a das chapas e dos parafusos, na frente da cor do layer do elemento de que fazem parte."""
+    return getattr(p, "cor_propria", None)
+
+
 class RendererVTK:
     """Implementa o protocolo `Renderer` da `estructo.cena3d` sobre um `vtkRenderer`."""
 
@@ -232,7 +246,7 @@ class RendererVTK:
         self.ren.AddLight(luz)
         import weakref
         eu = weakref.ref(self)                    # sem ciclo renderer VTK ↔ objeto Python
-        self.ren.AddObserver("StartEvent", lambda *_: eu() is not None and eu()._corte_de_frente())
+        self.ren.AddObserver("StartEvent", lambda *_: eu() is not None and (eu()._corte_de_frente(), eu()._parafusos_de_longe()))
         if ssao:
             self.ren.UseSSAOOn()
             self.ren.SetSSAORadius(0.6)
@@ -265,6 +279,7 @@ class RendererVTK:
         # uma ocorrência do pavimento, 28/11/2026); None = todos
         self.filtro_transparente = None
         self.transparentes: frozenset[str] = frozenset()
+        self.chapas_no_mapa = False             # AS.8c: no mapa por lote a chapa tem a cor da peça em que é soldada
         self.no_mapa = False                    # MET.21c: com o mapa ligado a aresta da barra de aço não cobre a cor dela
         self.apagados: frozenset[str] = frozenset()     # R.12: sem cor no mapa do aproveitamento (vulto fora do clique)
         self.cores: dict[str, tuple] = {}
@@ -293,6 +308,7 @@ class RendererVTK:
         self.ren_sobre = None                    # G.2: camada por cima da cena (silhueta da seleção)
         self._contorno_selecao = None
         self._brilho_selecao = None
+        self._caixas = None                      # MET.40: ator das caixas das ligações escolhidas
         self.detalhe_bim = False                 # estilo «Detalhe BIM» (30/11/2026): cores vivas e sombra no chão
         self.fundo_bim = ((1.0, 1.0, 1.0), None)  # 01/12/2026: branco liso por padrão; o painel Detalhe BIM troca
         self._atores_sombra: list = []
@@ -396,6 +412,11 @@ class RendererVTK:
         if not ligado:
             self.definir_sombra(())
             self.definir_realista(self.realista)
+            if self.aparencia_trimble and not self.realista:       # a luz dela, e não a única da vista comum
+                self.definir_aparencia_trimble(True)
+            for lote in self._todos_os_lotes():
+                lote.sujo = True
+            self._transparente_sujo = True
             self._aplicar_fundo()
             return
         from estructo.geometria.sombra import direcao_sol
@@ -538,6 +559,25 @@ class RendererVTK:
         self.selecao = frozenset(ids)
         self._selecao_suja = True
 
+    def definir_caixas(self, linhas, cor: tuple) -> None:
+        """MET.40: as arestas, [(a, b)], das caixas das ligações escolhidas, na camada de cima: não tapam o clique nas peças."""
+        if self._caixas is not None:
+            self.ren_sobre.RemoveActor(self._caixas)
+            self._caixas = None
+        if not linhas or self.camada_de_cima() is None:
+            return
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        m = vtkPolyDataMapper()
+        m.SetInputData(_poly(np.array(linhas, float).reshape(-1, 3), np.arange(2 * len(linhas)).reshape(-1, 2), "linhas"))
+        self._caixas = vtkActor()
+        self._caixas.SetMapper(m)
+        self._caixas.PickableOff()
+        pr = self._caixas.GetProperty()
+        pr.LightingOff()
+        pr.SetColor(*cor)
+        pr.SetLineWidth(LARGURA_CAIXA)
+        self.ren_sobre.AddActor(self._caixas)
+
     def definir_cor_do_conjunto(self, cor: tuple | None) -> None:
         """MET.26: a cor da seleção enquanto ela é um conjunto de fábrica inteiro; None volta à de sempre."""
         if cor != self.cor_conjunto:
@@ -620,6 +660,7 @@ class RendererVTK:
                 lote.sujo = True
             self._aplicar_estado(lote)
         self._transparente_sujo = True
+        self._selecao_suja = self._selecao_suja or bool(tipos)       # a seleção tinge a cor do tipo
         self._corte_sujo = True
         self._textura = None
         self._aplicar_fundo()
@@ -631,8 +672,14 @@ class RendererVTK:
         for lote in self.lotes.values():
             if any(na_chave(p, mudaram) for p in lote.prismas.values()):
                 lote.sujo = True
-        if {elemento_da_chave(i) for i in self.transparentes} & {elemento_da_chave(i) for i in mudaram}:
+        if not mudaram:
+            return
+        # os lotes com cópia das peças: o transparente (também pelo material e pela transparência dos modelos), o do vulto e o da
+        # seleção, que tinge a cor da peça; sem isto, ficavam com a cor antiga
+        if any(na_chave(p, mudaram) for lote in (self.lote_transparente, self.lote_contexto) for p in lote.prismas.values()):
             self._transparente_sujo = True
+        if any(na_chave(p, mudaram) for p in self.lote_selecao.prismas.values()):
+            self._selecao_suja = True
 
     def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str],
                              opacidades: dict[str, float] | None = None) -> None:
@@ -709,7 +756,7 @@ class RendererVTK:
             face, aresta = 1.0, 1.0
         base_face, base_aresta = lote.opacidades
         lote.sem_faces = not face
-        visivel = self.estados.get(lote.chave[0], NORMAL) != OCULTO
+        visivel = self.estados.get(lote.chave[0], NORMAL) != OCULTO and not lote.longe
         lote.solido.SetVisibility(bool(visivel and face))
         lote.solido.GetProperty().SetOpacity(base_face * (face or 1.0))
         if lote.linhas is not None:
@@ -774,28 +821,50 @@ class RendererVTK:
         largura, altura = self.ren.GetSize() if self.janela is not None else (0, 0)
         return largura / altura if largura > 1 and altura > 1 else None
 
-    def ponto_na_superficie(self, x: int, y: int):
+    def ponto_na_superficie(self, x: int, y: int, com_folga: bool = True):
         """Medição 3D (10/11/2026): (ponto, normal da face, vértices do triângulo) sob o pixel, nas faces dos
-        elementos e das seções cortadas; None no vazio."""
+        elementos e das seções cortadas; None no vazio. Sem `com_folga` (MET.40b), só a face bem debaixo do pixel, pelo índice das faces: 0,4 ms
+        em vez de 40 a 90 em 600 mil faces; com ela, vale também a que passa a alguns pontos da tela."""
+        from vtkmodules.vtkCommonDataModel import vtkStaticCellLocator
         from vtkmodules.vtkRenderingCore import vtkCellPicker
         if self.janela is None:
             return None
         self.atualizar()
         picker = vtkCellPicker()
-        picker.SetTolerance(0.0005)
+        picker.SetTolerance(0.0005 if com_folga else 1e-6)
         picker.PickFromListOn()
         with self._com_as_faces():
             for lote in (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
                          *self.lotes_corte):
                 if lote.solido is not None and lote.solido.GetVisibility():
                     picker.AddPickList(lote.solido)
-            acertou = picker.Pick(x, y, 0.0, self.ren)
+                    if not com_folga:
+                        if lote.localizador is None:
+                            lote.localizador = vtkStaticCellLocator()
+                        lote.localizador.SetDataSet(lote.solido.GetMapper().GetInput())
+                        lote.localizador.BuildLocator()          # só refaz se as faces mudaram
+                        picker.AddLocator(lote.localizador)
+            soltas = self._soltas_a_medir()                      # AS.2g: fora do clique, mas a medida vale nelas
+            for ator in soltas:
+                ator.PickableOn()
+            try:
+                acertou = picker.Pick(x, y, 0.0, self.ren)
+            finally:
+                for ator in soltas:
+                    ator.PickableOff()
         if not acertou or picker.GetCellId() < 0:
             return None
         celula = picker.GetDataSet().GetCell(picker.GetCellId())
         pts = celula.GetPoints()
         vertices = [tuple(pts.GetPoint(i)) for i in range(pts.GetNumberOfPoints())]
         return tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal()), vertices
+
+    def _soltas_a_medir(self) -> list:
+        lotes = [x for x in self.lotes.values() if x.chave[1] == PECA_SOLTA and self.estados.get(x.chave[0], NORMAL) == NORMAL]
+        contexto = self.lote_contexto                            # transparentes; o vulto e o concreto da armadura seguem fora da medida
+        if not (self.apagados or self.fantasma) and all(p.tipo == PECA_SOLTA for p in contexto.prismas.values()):
+            lotes.append(contexto)
+        return [x.solido for x in lotes if x.solido is not None]
 
     def raio_no_pixel(self, x: int, y: int):
         """N.2b: (origem, direção) do raio de visão pelo pixel (do plano próximo ao distante da câmera)."""
@@ -817,6 +886,14 @@ class RendererVTK:
         self.ren.WorldToDisplay()
         x, y, _ = self.ren.GetDisplayPoint()
         return x, y
+
+    def pontos_na_tela(self, pontos) -> np.ndarray:
+        """`ponto_na_tela` de muitos pontos (n × 3) de uma vez; atrás do olho, NaN."""
+        m = self.ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(self.ren.GetTiledAspectRatio(), -1.0, 1.0)
+        m = np.array([[m.GetElement(i, k) for k in range(4)] for i in range(4)])
+        q = np.asarray(pontos, float).reshape(-1, 3) @ m[:, :3].T + m[:, 3]
+        w = np.where(q[:, 3:] > 1e-9, q[:, 3:], np.nan)
+        return (q[:, :2] / w + 1.0) / 2.0 * self.ren.GetSize() + self.ren.GetOrigin()
 
     def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA, peca: bool = False) -> str | None:
         """Elemento sob o pixel (x, y) da janela (origem embaixo à esquerda, como no VTK), pelo buffer de IDs
@@ -1295,8 +1372,8 @@ class RendererVTK:
             # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
             # objeto de volumetria (N.2): a cor do material de aparência quando o usuário não pintou o elemento
             tabela = np.array([self.cor_transparente if transparente and self.cor_transparente is not None
-                               else valor_da_chave(p, self.cores, getattr(p, "cor", None)
-                                                   or (self.estilo.cor(p.tipo) if transparente else cor))
+                               else self._cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None)
+                                                                      or (self.estilo.cor(p.tipo) if transparente else cor))
                                for p in prismas], dtype=np.float64)
             if transparente:
                 alfa = [self._alfa(p) for p in prismas]
@@ -1352,7 +1429,7 @@ class RendererVTK:
         lote.linhas_coloridas = not realce and not curvos and len(m.arestas) > 0 and any(na_chave(p, self.cores) for p in prismas)
         if lote.linhas_coloridas:                 # IU.EX2: sem as faces, a cor do elemento; com elas, só o aço, mais escuro
             padrao = cor if self.escuro else cor_aresta
-            cores = [valor_da_chave(p, self.cores) for p in prismas]
+            cores = [self._cor_propria(p) or valor_da_chave(p, self.cores) for p in prismas]
             tabelas = {"cor": [c or padrao for c in cores],
                        "cor_com_faces": [tuple(FATOR_ARESTA_DO_ACO * x for x in c) if c and getattr(p, "cor", None) == COR_ACO else cor_aresta
                                          for c, p in zip(cores, prismas)]}
@@ -1416,7 +1493,7 @@ class RendererVTK:
         prismas = list(sel.prismas.values())
         if poly is None or not prismas or sel.celulas is None:
             return
-        base = np.array([valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
+        base = np.array([self._cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
                          for p in prismas], dtype=np.float64)
         tabela = np.clip(base * np.array(TINTA_SELECAO), 0.0, 1.0)
         rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[sel.celulas] * 255).astype(np.uint8)), deep=True)
@@ -1514,8 +1591,8 @@ class RendererVTK:
             todos = [p for p in todos if not na_chave(p, self.apagados)]
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
-        for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),
-                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha]
+        for lote, prismas in ((self.lote_transparente, [p for p in todos if not self._sem_escolha(p.tipo)]),
+                              (self.lote_contexto, [p for p in todos if self._sem_escolha(p.tipo)]
                                + fantasmas)):
             lote.prismas = {p.id: p for p in prismas}
             self._montar(lote, COR_PADRAO, prismas=prismas)
@@ -1552,20 +1629,52 @@ class RendererVTK:
             rgb.Modified()
             poly.Modified()
 
+    def _sem_escolha(self, tipo: str) -> bool:
+        return tipo == PECA_SOLTA or tipo in self.tipos_sem_escolha              # AS.2g: a peça solta não é elemento
+
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:
             return
         estado = self.estados.get(lote.chave[0], NORMAL)
-        lote.linhas.SetVisibility(estado != OCULTO)
+        lote.linhas.SetVisibility(estado != OCULTO and not lote.longe)
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
-        lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
+        lote.solido.SetPickable(not esmaecido and not self._sem_escolha(lote.chave[1]))
         lote.opacidades = ((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
                            * self.opacidade_modelos,
                            OPACIDADE_ARESTA_NO_MAPA if self.no_mapa and lote.chave[1] == TIPO_DA_BARRA else 1.0)
         self._pintar(lote)
 
-    def definir_no_mapa(self, ligado: bool) -> None:
+    def _parafusos_de_longe(self) -> None:
+        """MET.22f: a cada quadro, tira os parafusos que ficariam menores que um ponto da tela. Numa obra com 4.700 deles são 9 em cada 10
+        triângulos da vista inteira."""
+        lotes = [x for x in self.lotes.values() if x.chave[1] == TIPO_DOS_PARAFUSOS and x.solido is not None]
+        if not lotes:
+            return
+        cam = self.ren.GetActiveCamera()
+        olho = np.asarray(cam.GetPosition(), dtype=np.float64)
+        altura = max(1, self.ren.GetSize()[1])
+        for x in lotes:
+            c = np.asarray(x.solido.GetBounds(), dtype=np.float64)
+            distancia = float(np.linalg.norm(np.maximum(np.maximum(c[::2] - olho, olho - c[1::2]), 0.0)))
+            alcance = 2 * cam.GetParallelScale() if cam.GetParallelProjection() else 2 * distancia * math.tan(math.radians(cam.GetViewAngle()) / 2)
+            longe = self.exibicao != SO_LIGACOES and alcance / altura > CABECA_DO_PARAFUSO
+            if longe != x.longe:
+                x.longe = longe
+                self._aplicar_estado(x)
+
+    def _cor_propria(self, p) -> tuple | None:
+        """A de `cor_propria`; no mapa por lote a chapa perde a dela, porque sai da fábrica com a peça (os parafusos e o grout, não)."""
+        if self.chapas_no_mapa and p.tipo == TIPO_CHAPA and not p.id.endswith(":grout") and na_chave(p, self.cores):
+            return None
+        return cor_propria(p)
+
+    def definir_no_mapa(self, ligado: bool, chapas: bool = False) -> None:
+        if chapas != self.chapas_no_mapa:
+            self.chapas_no_mapa = chapas
+            for lote in self.lotes.values():
+                lote.sujo = lote.sujo or lote.chave[1] == TIPO_CHAPA
+            self._transparente_sujo = self._selecao_suja = True
         if ligado != self.no_mapa:
             self.no_mapa = ligado
             for lote in self.lotes.values():
@@ -1680,7 +1789,8 @@ class RendererVTK:
         if not planos:
             return
         # só os opacos: tipo com transparência pelo estilo e elemento transparente mostram só o corte (D-29)
-        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
+        # as peças do IFC (AS.2g) são cortadas sem a face cheia: a parede delas tem poucos milímetros
+        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL and lote.chave[1] != PECA_SOLTA
                    and self.estilo.opacidade(lote.chave[1]) >= 1.0 and pintura(self.exibicao, lote.chave[1])[0] >= 1.0
                    for p in self._desenhados(lote)]
         est = self.estilo.corte

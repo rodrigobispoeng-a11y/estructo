@@ -174,15 +174,23 @@ def _da_grelha(por_caso: dict, combs) -> dict:
 
 
 def _do_radier(projeto, edificio, pav, laje, portico, combs, furos, criterio) -> CampoRadier:
+    from estructo.aco import tirantes_na_fundacao as tn
     from estructo.analitico.grelha import MOTIVO_BASE_ELASTICA
     from estructo.fundacoes import radier as ra
     from estructo.geometria import poligonos as pg
     from estructo.modelo import desnivel_do_nivel
     snap, resultados = portico[:2]
-    if edificio.modelo_estrutural != "VI":
+    if edificio.modelo_estrutural == "VI":
+        resultados, combs, _mapa = tn.no_portico(edificio, snap, resultados, combs)              # MET.39d
+    else:
         from estructo.vigas import processamento as vp
+        from estructo.analitico import carga_concentrada_piso as ccp
+        nas = ccp.nas_da_transicao(edificio, portico)
         proc = vp.resolver_grelha(projeto, edificio, pav.id, portico=portico)
         snap, resultados = proc.snapshot, proc.resultados
+        if nas is not None:
+            snap, da_forca = ccp.na_grelha(projeto, edificio, pav.id, snap, nas)
+            resultados = {**resultados, **da_forca}
     ids = [v.no for v in snap.vinculos if any(o.motivo == MOTIVO_BASE_ELASTICA and o.elemento_id == laje.id for o in v.origem)]
     if not ids or not combs:
         raise ValueError("sem molas do solo no modelo")
@@ -247,7 +255,7 @@ def _estacas_do_radier(projeto, edificio, pav, laje, z: float, snap, resultados,
 
 def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
     """`portico`: o `PorticoResolvido`; `combinacoes`: as que a bacia usa. A fundação que não fecha sai em `fora`, com o motivo."""
-    from estructo.analitico import combinacoes as cm
+    from estructo.aco import tirantes_na_fundacao as tn
     from estructo.analitico import molas_blocos as mbl
     from estructo.criterios import valor_efetivo
     from estructo.fundacoes import radier, recalques
@@ -261,7 +269,7 @@ def do_edificio(projeto, edificio, portico, combinacoes) -> Rasas:
     criterio = mbl.SONDAGENS[round(float(valor_efetivo("portico_molas_sondagens", projeto.criterios, edificio.norma, edificio=edificio.id).valor))]
     if combs and any(getattr(pav, "sapatas", ()) for pav in edificio.pavimentos):
         tipos = tipos_dos_casos(portico[0])
-        acoes = cm.acoes_na_fundacao(portico[0], portico[1], combs)
+        acoes = tn.acoes(edificio, portico[0], portico[1], combs)
         for pav in edificio.pavimentos:
             notas = []
             alavancas = {c.nome: recalques._alavancas(edificio, pav, acoes[c.nome], notas) for c in combs} if getattr(pav, "sapatas", ()) else {}

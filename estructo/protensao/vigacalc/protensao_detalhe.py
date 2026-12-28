@@ -274,17 +274,6 @@ class DetalheCabos:
     padrao_inicio: list[str] = field(default_factory=list)
     padrao_fim: list[str] = field(default_factory=list)
 
-    def ordenadas_nos_eixos(self) -> list[tuple[float, list[float]]]:
-        """D57: em cada eixo, a ordenada de cada camada, de cima para baixo (prancha 006, cotas
-        abaixo da viga); onde as camadas estão juntas no cabo médio, um valor só."""
-        out = []
-        for x, media in self.eixos:
-            ords = sorted({round(c.ordenada(x), 1) for c in self.camadas}, reverse=True)
-            if len(ords) == 1:
-                ords = [media]          # camadas juntas: vale a ordenada escrita pelo TQS
-            out.append((x, ords))
-        return out
-
 
 def _ordenada(perfil, x: float) -> float:
     for (xa, ya), (xb, yb) in zip(perfil, perfil[1:]):

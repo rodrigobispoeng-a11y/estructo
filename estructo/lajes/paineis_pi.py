@@ -63,6 +63,14 @@ class PecaPi:
         return self.posicao.nome
 
     @property
+    def conectores(self) -> jp.Postos | None:
+        """Os das mesas, já fora dos recortes; None sem conector que sirva."""
+        c = self.armado.conector if self.armado is not None else None
+        if c is None or c.espacamento <= 0.0:
+            return None
+        return jp.nas_bordas(self.posicao.planta, c, self.posicao.comprimento, ((0.0, 1.0), (self.posicao.largura, -1.0)))
+
+    @property
     def motivo(self) -> str:
         """De quando nenhum painel dela se verifica."""
         return next((p.motivo for _laje, p in self.paineis if p.motivo), "") if self.armado is None and not self.falha else ""
@@ -295,6 +303,8 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
             sem_alca[f"{peca.nome} ({peca.armado.sem_alca})"] = None
         if peca.armado and peca.armado.conector and peca.armado.conector.espacamento <= 0.0:
             sem_conector[peca.nome] = None
+        elif (postos := peca.conectores) is not None and not postos.ok:
+            sem_conector[f"{peca.nome} (junto do recorte ou do furo)"] = None
     saida = []
     if fora:
         saida.append(("PRE-40", f"painéis π NÃO VERIFICADOS: {_nomes(list(fora))}."))
@@ -341,16 +351,16 @@ def texto_do_conector(armado: pp.PainelArmado) -> str:
 def linhas_da_memoria(peca: PecaPi) -> list[str]:
     a = peca.armado
     d, reacao = a.dados, pp.reacao_em_servico(a.dados)
-    linhas = [f"painel de {_n(d.comprimento)} m × {_n(d.secao.largura * 100, 0)} cm, altura de {_n(d.secao.altura * 100, 1)} cm mais capa de "
-              f"{_n(d.capa * 100, 1)} cm; vão entre os meios dos apoios = {_n(d.vao)} m; apoio de {_n(d.apoio * 100, 1)} cm",
-              f"concreto: C{_n(d.fck, 0)} no painel ({_n(d.fck_saque, 1)} MPa no saque e {_n(d.fck_levantamento, 1)} MPa no içamento) e "
-              f"C{_n(d.fck_capa, 0)} na capa; cobrimento de {_n(d.cobrimento * 1000, 0)} mm",
+    linhas = [f"painel de {_n(d.comprimento)} m × {_n(d.secao.largura * 100, 0)} cm, altura de {_n(d.secao.altura * 100, 1)} cm, "
+              + (f"mais capa de {_n(d.capa * 100, 1)} cm" if d.capa > 0.0 else "sem capa") + f"; vão entre os meios dos apoios = {_n(d.vao)} m; apoio de {_n(d.apoio * 100, 1)} cm",
+              f"concreto: C{_n(d.fck, 0)} no painel ({_n(d.fck_saque, 1)} MPa no saque e {_n(d.fck_levantamento, 1)} MPa no içamento)"
+              + (f" e C{_n(d.fck_capa, 0)} na capa" if d.capa > 0.0 else "") + f"; cobrimento de {_n(d.cobrimento * 1000, 0)} mm",
               "; ".join(f"{onde[0].lower()}{onde[1:]}: {o_que}" for onde, o_que in armadura(a))]
     linhas += [f"{c.nome}: {_n(c.solicitante)} ≤ {_n(c.resistente)} {c.unidade}{f' ({c.obs})' if c.obs else ''}, {100 * c.razao:.0f} %"
                if c.ok else f"{c.nome}: {_n(c.solicitante)} > {_n(c.resistente)} {c.unidade} NÃO ATENDE" for c in a.conferencias]
     return [*linhas, f"reação em serviço de {_n(reacao, 1)} kN em cada nervura; {_n(a.alca_kn, 1)} kN em cada uma das quatro alças, a "
                      f"{_n(d.distancia_da_alca)} m das pontas",
-            *_da_alca(a), *_do_conector(a),
+            *_da_alca(a), *_do_conector(a), *_dos_postos(peca),
             f"contraflecha na fôrma: {_n(peca.contraflecha * 100, 1)} cm" if peca.contraflecha > 0.0 else "sem contraflecha na fôrma"]
 
 
@@ -371,6 +381,15 @@ def _do_conector(a: pp.PainelArmado) -> list[str]:
         return [f"conector entre as mesas: {_n(x.v)} kN/m {antes}, e cada um leva {_n(x.rd_vertical)} kN: não serve"]
     return [f"conector entre as mesas: {texto_do_conector(a)}, a {_n(x.espacamento)} m no máximo; {_n(x.v)} kN/m {antes}, {_n(x.vd)} ≤ "
             f"{_n(x.rd_vertical)} kN no mais carregado; ao longo da junta, {_n(x.rd_horizontal, 1)} kN em cada um"]
+
+
+def _dos_postos(peca: PecaPi) -> list[str]:
+    postos = peca.conectores
+    if postos is None or not postos.mudou:
+        return []
+    rd = peca.armado.conector.rd_vertical
+    return [f"conectores fora do recorte ou do furo: {len(postos.lugares)} no painel; o mais carregado leva {_n(postos.leva)} {'≤' if postos.ok else '>'} {_n(rd)} kN"
+            + ("" if postos.ok else " NÃO ATENDE")]
 
 
 def _n(v: float, casas: int = 2) -> str:

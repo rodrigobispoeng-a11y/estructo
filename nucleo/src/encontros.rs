@@ -443,7 +443,7 @@ fn cmp_ordem(a: &Q, b: &Q) -> Ordering {
 /// `encontros.ganha`
 fn ganha(q: &Q, p: &Q) -> bool {
     if q.b.elemento == p.b.elemento || q.tipo() == "Volumetria" || p.tipo() == "Volumetria" || q.tipo() == "Muro"
-        || p.tipo() == "Muro"
+        || p.tipo() == "Muro" || q.tipo() == "Fechamento" || p.tipo() == "Fechamento"
     {
         return false;
     }

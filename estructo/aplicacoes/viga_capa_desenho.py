@@ -22,7 +22,6 @@ from estructo.vigas import capa_negativa as cn
 APLICACAO = "viga_capa"
 DO_APOIO_AO_CORTE = 0.60            # m, da face do pilar ao símbolo do corte, livre do nome do pilar
 ENTRE_NOTAS = 0.36                  # cm de papel
-COTA_DA_SECAO = 0.45                # cm de papel, da face da seção à linha de cota
 
 
 def documentos(edificio, armadas) -> list[dd.DocumentoDesenho]:

@@ -86,6 +86,30 @@ def _regiao(painel, canto, a: float) -> dict:
     return reg
 
 
+def _dentro_do_contorno(reg: dict, canto, limites: dict) -> dict:
+    """D-4176: a região do canto da laje recortada até o outro lado do contorno, na linha a 5 cm do canto (a perna da laje pode ser
+    mais estreita que a região). `limites`: direção → (linha t → (_, menor, maior, _), onde as barras têm de parar, ou None na linha que
+    não sai da viga do canto)."""
+    novo = {}
+    for d, lado_t in (("x", canto[1]), ("y", canto[0])):
+        t0, t1 = reg["y" if d == "x" else "x"]
+        lim = limites[d](t0 + 0.05 if lado_t.endswith("0") else t1 - 0.05)
+        novo[d] = reg[d] if lim is None else (max(reg[d][0], lim[1] + 0.01), min(reg[d][1], lim[2] - 0.01))
+    return novo
+
+
+def _na_viga(limites, faixa_t: tuple, do_canto_1: bool) -> tuple:
+    """A largura da região, a partir do canto, em que as barras saem da viga dele: o lado do canto pode acabar antes (D-4176)."""
+    t0, t1 = faixa_t
+    n = max(int(round((t1 - t0) / 0.01)), 1)
+    k = 0
+    while k < n and limites((t1 - (k + 1) * 0.01) if do_canto_1 else (t0 + (k + 1) * 0.01)) is not None:
+        k += 1
+    if k == n:
+        return faixa_t
+    return (t1 - k * 0.01, t1) if do_canto_1 else (t0, t0 + k * 0.01)
+
+
 def existentes(posicoes, direcao: str, reg: dict) -> list[tuple[float, float]]:
     """(coordenada transversal, área cm²) das barras de cima na `direcao` que atravessam a região inteira."""
     outra = "y" if direcao == "x" else "x"
@@ -100,9 +124,9 @@ def existentes(posicoes, direcao: str, reg: dict) -> list[tuple[float, float]]:
             if d != direcao:
                 continue
             a, b = _vao_da_barra(f, d)
-            if a > u0 + TOL or b < u1 - TOL:
-                continue
-            achadas += [(t, _area(pos.bitola)) for t in posicoes_na_faixa(f, d) if t0 - TOL <= t <= t1 + TOL]
+            barras = [(t, min(p, q), max(p, q)) for t, p, q in f.barras] or [(t, a, b) for t in posicoes_na_faixa(f, d)]
+            achadas += [(t, _area(pos.bitola)) for t, p, q in barras
+                        if t0 - TOL <= t <= t1 + TOL and p <= u0 + TOL and q >= u1 - TOL]
     return sorted(achadas)
 
 
@@ -166,26 +190,37 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
     aco = "CA-60" if fyk >= 600 else "CA-50"
     novas = []
     por_canto: dict = {}
+    limites = getattr(lp, "limites", None)
+    regioes = {}
     for canto in cantos:
         if any(set(canto) <= set(lados_na_viga(painel, f)) for f in painel.furos):
             avisos.append(f"canto {canto[0]}/{canto[1]}: o furo ocupa o canto, sem armadura de canto (D-2732)")
             continue
         req, a, fr, origem = regra[canto]
-        reg = _regiao(painel, canto, a)
+        reg = regioes[canto] = _regiao(painel, canto, a) if limites is None else _dentro_do_contorno(_regiao(painel, canto, a), canto, limites)
+        if min(u1 - u0 for u0, u1 in reg.values()) < 0.10:
+            avisos.append(f"canto {canto[0]}/{canto[1]}: menos de 10 cm até o outro lado da laje, sem armadura de canto (D-4176)")
+            continue
         for d, lado in (("x", canto[0]), ("y", canto[1])):
             outra = "y" if d == "x" else "x"
-            ex = existentes(arm.posicoes, d, reg)
-            tem = sum(ar for _t, ar in ex) / a
+            lado_t = canto[1] if d == "x" else canto[0]
+            t0, t1 = reg[outra] if limites is None else _na_viga(limites[d], reg[outra], lado_t.endswith("1"))
+            larga = t1 - t0
+            if larga < 0.10:
+                avisos.append(f"canto {canto[0]}/{canto[1]}: a viga acaba a menos de 10 cm do canto, sem armadura de canto em {d} (D-4176)")
+                continue
+            ex = existentes(arm.posicoes, d, {d: reg[d], outra: (t0, t1)})
+            tem = sum(ar for _t, ar in ex) / larga
             if tem >= req - 1e-6:
                 continue
-            t0, t1 = reg[outra]
-            lado_t = canto[1] if d == "x" else canto[0]
             if lado_t.endswith("1"):               # o canto fica em t1: espelhado, a busca começa por lá
                 ex_ord, reg_t = [(2 * t1 - t, ar) for t, ar in ex], (t1, 2 * t1 - t0)
             else:
                 ex_ord, reg_t = ex, (t0, t1)
             phi0 = _bitola_do_negativo(arm.posicoes, d, lado, bitolas)
-            phi, ts, atende = _novas_posicoes(sorted(ex_ord), reg_t, req - tem, a, bitolas, phi0, s_max)
+            phi, ts, atende = _novas_posicoes(sorted(ex_ord), reg_t, req - tem, larga, bitolas, phi0, s_max)
+            if limites is not None and len(ex) < 2 and ts and ts[-1] > reg_t[1] - TOL:   # D-4176: nenhuma barra além da região cortada
+                ts = [ts[0] + i * (reg_t[1] - ts[0]) / max(len(ts) - 1, 1) for i in range(len(ts))]
             if lado_t.endswith("1"):
                 ts = sorted(2 * t1 - t for t in ts)
             if not ts:
@@ -208,6 +243,9 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
                 pb = pa + reta / 100
             else:
                 pa = pb - reta / 100
+            barras = [(t, pa, pb) for t in ts]
+            if limites is not None:                # D-4176: a barra não passa do outro lado do contorno
+                barras = [(t, max(pa, menor), min(pb, maior)) for t in ts for _d, menor, maior, _t in [limites[d](t) or (0.0, pa, pb, None)]]
             # a barra representativa: a mais longe do canto (a chamada do lado da viga paralela cabe entre as duas)
             tm = max(ts, key=lambda t: abs(t - (t1 if lado_t.endswith("1") else t0)))
 
@@ -216,14 +254,18 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
             um = 0.5 * (pa + pb)
             faixa = am.Faixa([pt(pa, tm), pt(pb, tm)], pt(um, ts[0]), pt(um, ts[-1]), len(ts), lado, d,
                              chave=f"canto {canto[0]}{canto[1]}", parcial=True)
+            if any(q[1:] != (pa, pb) for q in barras):
+                from estructo.lajes.macica_recortada import _na_faixa
+                faixa, reta = _na_faixa(d, barras, 0.5, 0.5, faixa.chave, lado)
+                tm = faixa.eixo[0][1 if d == "x" else 0]
             faixa.canto = canto
             por_canto.setdefault(canto, {})[d] = (faixa, tm)
             s = round(ts[1] - ts[0], 3) if len(ts) > 1 else s_max
             novas.append(am.PosicaoLaje(0, PAPEL_CANTO, dm.SUPERIOR, d, phi, s, [dobra_v, reta, dobra_l],
                                         [faixa]))
-            total_cm2_m = tem + len(ts) * _area(phi) / a
+            total_cm2_m = tem + len(ts) * _area(phi) / larga
             aviso = (f"canto {canto[0]}/{canto[1]}: armadura de canto em {d} (em cima) {len(ts)} ø {_phi(phi)} C="
-                     f"{dobra_v + reta + dobra_l}, {_br(total_cm2_m)} cm²/m na região de {a * 100:.0f} cm "
+                     f"{dobra_v + reta + dobra_l}, {_br(total_cm2_m)} cm²/m na região de {_medida({**reg, outra: (t0, t1)})} cm "
                      f"para {_br(req)} cm²/m = {_br(fr)} × As+ ({origem})")
             if not atende:
                 aviso += " — NÃO atende: não cabem mais barras entre as existentes"
@@ -232,7 +274,7 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
     for canto, fs in por_canto.items():
         for d, (faixa, _tm) in fs.items():
             outra = "y" if d == "x" else "x"
-            u0, u1 = _regiao(painel, canto, regra[canto][1])[d]
+            u0, u1 = regioes[canto][d]
             faixa.cruza = fs[outra][1] if outra in fs else (u0 if canto[0 if d == "x" else 1].endswith("0") else u1)
     for furo in painel.furos:                      # D-2732: a barra de canto também para no furo
         novas = furos.interromper(novas, painel, furo, cobrimento, painel, int(dobra_viga_cm))[0]
@@ -247,6 +289,11 @@ def armar(lp, fck: float, fyk: float, fracao: float = FRACAO_AS, extensao: float
         p.marca = len(arm.posicoes) + 1
         arm.posicoes.append(p)
     return avisos
+
+
+def _medida(reg: dict) -> str:
+    x, y = (f"{(b - a) * 100:.0f}" for a, b in (reg["x"], reg["y"]))
+    return x if x == y else f"{x} x {y}"
 
 
 def _br(v: float) -> str:

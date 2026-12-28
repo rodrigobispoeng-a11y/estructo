@@ -279,8 +279,8 @@ class Modelo:
             marcas += [a, b]
             finos.append((a - h, b + h, min(passo, d.apoio_p / 4)))
         if d.apoio and self.apoios:
-            if s.forma in ("L", "TC", "2L"):
-                raise NaoPrevisto("cantoneira e tubo circular apoiados pela mesa: ligue a aba ou a parede no apoio")
+            if s.forma in ("L", "T", "TC", "2L"):
+                raise NaoPrevisto("cantoneira, T e tubo circular apoiados pela mesa: ligue a aba, a alma ou a parede no apoio")
             for x in self.apoios:
                 marcas += [x - d.apoio / 2, x + d.apoio / 2]
                 finos.append((x - d.apoio / 2 - h, x + d.apoio / 2 + h, min(passo, d.apoio / 4)))
@@ -907,7 +907,7 @@ class Modelo:
             for x, ks, c in trechos:
                 fl, ft, fv, mo = (abs(float(v)) for v in q[junta, ks].sum(axis=0) / c)
                 casos.append(Solda(titulo, nome, x, fl, fv, ft, mo, cx.conferir_solda(s.forma, 1000 * s.tw, 1000 * s.raio, self.aco, fl, ft, fv, mo,
-                                                                                        lg.ELETRODOS[self.op.eletrodo])))
+                                                                                        lg.fw_do_eletrodo(self.op.eletrodo))))
             saida.append(max(casos, key=lambda k: k.pela_forca))
         return saida
 
@@ -918,7 +918,7 @@ class Modelo:
             return self.soldas_do_caixao(nome, self.forcas_na_junta(u))
         if not (s.forma == "I" and s.soldado and op.perna > 0):
             return []
-        a, fw, tw = op.perna / math.sqrt(2), lg.ELETRODOS[op.eletrodo], 1000 * s.tw
+        a, fw, tw = op.perna / math.sqrt(2), lg.fw_do_eletrodo(op.eletrodo), 1000 * s.tw
         x = self.malha.x
         saida = []
         for mesa, q in self.forcas_na_solda(u).items():
@@ -1125,7 +1125,7 @@ def _estimativa(c: Combinacao, fy: float) -> float:
 
 def _avisos(m: Modelo) -> list[str]:
     a = list(m.malha.avisos)
-    if m.secao.forma == "I" and not m.secao.soldado:
+    if m.secao.forma in ("I", "T") and not m.secao.soldado:
         a.append("Perfil laminado sem os raios entre a alma e a mesa, a favor da segurança na torção.")
     d, s = m.d, m.secao
     virgula = lambda v, casas=2: f"{v:.{casas}f}".replace(".", ",")          # noqa: E731

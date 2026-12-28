@@ -100,9 +100,8 @@ def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict):
             f.prim(pd.N_ALCA, "Círculo", [(x, eixo)], raio=pd.ALCA_MM * f.mm)
     _secao(f, peca, secao, base - 5.0 * f.t, escala / da_secao)
     if peca.armado is not None:
-        for y, para_dentro in ((0.0, 1.0), (posicao.largura, -1.0)):
-            for x in _conectores(peca):
-                _conector_em_planta(f, x, y, para_dentro, 1.0, peca.armado.conector.ancoragem)
+        for x, y, para_dentro in peca.conectores.lugares if peca.conectores is not None else ():
+            _conector_em_planta(f, x, y, para_dentro, 1.0, peca.armado.conector.ancoragem)
         _detalhes(f, peca, secao, escala / da_secao)
     pd._quadro(f, pad._grupo(posicao), pavimentos, _notas_da_forma(peca, secao), x0=0.0)
     nome = posicao.secao.nome.replace("π", "DUPLO T")                       # a letra dos desenhos não tem π
@@ -122,13 +121,11 @@ def _conectores(peca: lpi.PecaPi) -> list[float]:
 
 def _conector_em_planta(f, x: float, y: float, para_dentro: float, k: float, perna: float) -> None:
     """A cantoneira na borda da mesa em `y` e as duas pernas a 45°; `k` amplia o conector em volta de (`x`, `y`)."""
-    meia, aba, espessura = jp.CANTONEIRA[0] / 2, jp.CANTONEIRA[1], jp.CANTONEIRA[2]
+    meia, aba = jp.CANTONEIRA[0] / 2, jp.CANTONEIRA[1]
     f.prim(N_CONECTOR, "Polilinha", [(x - meia * k, y), (x + meia * k, y), (x + meia * k, y + para_dentro * aba * k),
                                      (x - meia * k, y + para_dentro * aba * k)], fechada=True)
-    alcance, dx = perna * math.sqrt(0.5), meia - 0.03
-    for lado in (-1.0, 1.0):
-        f.prim(N_CONECTOR, "Linha", [(x + lado * dx * k, y + para_dentro * espessura * k),
-                                     (x + lado * (dx + alcance) * k, y + para_dentro * (espessura + alcance) * k)])
+    for pontas in jp.pernas(0.0, 0.0, para_dentro, perna):
+        f.prim(N_CONECTOR, "Linha", [(x + u * k, y + v * k) for u, v in pontas])
 
 
 def _detalhes(f, peca: lpi.PecaPi, secao: secao_pi.SecaoPi, k: float) -> None:
@@ -147,7 +144,7 @@ def _titulo(f, texto: str, meio: float, topo: float) -> None:
 
 def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: float, topo: float, k: float) -> float:
     """Devolve a direita dele."""
-    t, h, r, meia = f.t, secao.altura, a.raio + a.phi / 2000.0, a.abertura / 2
+    t, h, meia = f.t, secao.altura, a.abertura / 2
     alem = 0.10
     largura = 2 * (meia + a.perna + alem)
     x0 += (pd.COTA_1 + 2.0) * t
@@ -158,13 +155,8 @@ def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: fl
     for y in (0.0, h - secao.mesa, h, *((h + capa,) if capa > 0.0 else ())):
         f.prim(pd.N_AUXILIAR if y in (h - secao.mesa, h + capa) and y != h else N_SECAO, "Linha", [p(-largura / 2, y), p(largura / 2, y)])
     fundo, alto = h - a.desce, h + ai.FORA
-    for s in (-1.0, 1.0):                                          # do alto do laço ao gancho
-        arco = [(s * meia * math.cos(q), alto - meia + meia * math.sin(q)) for q in _angulos(math.pi / 2, 0.0)]
-        dobra = [(s * (meia + r - r * math.cos(q)), fundo + r - r * math.sin(q)) for q in _angulos(0.0, math.pi / 2)]
-        fim = meia + a.perna
-        gancho = [(s * (fim + r * math.sin(q)), fundo + r - r * math.cos(q)) for q in _angulos(0.0, math.pi)]
-        ponta = (s * (fim - 0.002 * a.phi), fundo + 2 * r)
-        f.prim(pd.N_ALCA, "Polilinha", [p(*q) for q in (*arco, *dobra, *gancho, ponta)])
+    for s in (-1.0, 1.0):
+        f.prim(pd.N_ALCA, "Polilinha", [p(x, h + y) for x, y in ai.metade(a, s)])
     f.cota(p(-largura / 2, fundo), p(-largura / 2, h), (-1.0, 0.0), pd.COTA_1 * t, a.desce)
     f.cota(p(-largura / 2, h), p(-largura / 2, alto), (-1.0, 0.0), pd.COTA_1 * t, ai.FORA)
     for s in (-1.0, 1.0):
@@ -172,10 +164,6 @@ def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: fl
     _titulo(f, f"ALÇA {ALCAS}X", meio, topo)
     f.texto(N_COTA, f"ø{lpi._n(a.phi, 1)} A36 C={math.ceil(a.comprimento * 100 - 1e-6)}", p(0.0, 0.0)[:1] + (y0 - (pd.COTA_1 + 2.4) * t,))
     return x0 + largura * k
-
-
-def _angulos(de: float, ate: float, n: int = 12) -> list[float]:
-    return [de + (ate - de) * i / n for i in range(n + 1)]
 
 
 def _detalhe_do_conector(f, c: jp.Conector, mesa: float, x0: float, topo: float, k: float) -> None:
@@ -250,7 +238,7 @@ def _secao(f, peca: lpi.PecaPi, secao: secao_pi.SecaoPi, topo: float, k: float) 
 def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi) -> list[str]:
     posicao = peca.posicao
     notas = [f"Nervuras de {pd._cm(secao.b_baixo)} cm embaixo e {pd._cm(secao.b_cima)} cm junto da mesa.",
-             f"Capa de {pd._cm(peca.capa)} cm concretada no local, fora do volume e do peso do painel."]
+             pad.nota_da_capa([peca.capa])]
     corte = posicao.secao.largura - posicao.largura
     if corte > 1e-3:
         notas.append(f"Fôrma de {pd._cm(posicao.secao.largura)} cm com a mesa fechada em {pd._cm(posicao.largura)} cm, igual dos dois lados.")
@@ -293,7 +281,17 @@ def _notas_do_conector(peca: lpi.PecaPi) -> list[str]:
         return " × ".join(lpi._n(m * 1000, 0) for m in medidas)
     return [f"Conectores das mesas: {lpi.texto_do_conector(peca.armado)}, soldados na cantoneira A36 L{lpi._n(jp.CANTONEIRA[1] * 1000, 0)} × {lpi._n(jp.CANTONEIRA[2] * 1000, 0)} de {pd._cm(jp.CANTONEIRA[0])} cm;",
             f"o primeiro a {pd._cm(jp.DA_PONTA)} cm da ponta e os outros a cada {lpi._n((xs[1] - xs[0]) * 100, 1)} cm. Solda de cada barra para {pal.kgf(jp.FORCA_DA_PERNA)} kgf.",
-            f"Na obra, chapa A36 de {chapa(jp.CHAPINHA)} mm com filete E70 de {lpi._n(jp.SOLDA * 1000, 0)} mm nas duas bordas compridas, sobre as cantoneiras."]
+            f"Na obra, chapa A36 de {chapa(jp.CHAPINHA)} mm com filete E70 de {lpi._n(jp.SOLDA * 1000, 0)} mm nas duas bordas compridas, sobre as cantoneiras.", *_no_recorte(peca, xs)]
+
+
+def _no_recorte(peca: lpi.PecaPi, xs) -> list[str]:
+    postos, c = peca.conectores, peca.posicao.comprimento
+    if not postos.mudou:
+        return []
+    fora = sorted({round(min(x, c - x), 3) for x, _y, _d in postos.lugares if min(abs(x - v) for v in xs) > 1e-6})
+    onde = f" Os que mudam de lugar ficam a {' e '.join(pd._cm(v) for v in fora)} cm da ponta mais perto." if fora else ""
+    falta = "" if postos.ok else " CONECTOR SOBRECARREGADO JUNTO DELE: NÃO ATENDE."
+    return [f"Junto do recorte ou do furo, seguir a planta: {len(postos.lugares)} conectores no painel.{onde}{falta}"]
 
 
 def _a_esquerda(d, objetos, f, k: float) -> None:

@@ -28,7 +28,7 @@ def _documentos() -> dict:
     painel = next(d for d in ppd.documentos(e) if d.nome == "LP2")
     capa = tv._capas(detalhar.gerar(*tv._engastada(), ("vigas",))[0])[0]
     consolos = {d.nome: d for d in cm.documentos(*tc.pre_moldado_continuo((0.0, 8.0, 16.0), 16.0, tc.DOIS_VAOS), {})[0]}
-    return {"painel-pi": (painel, {"peca": (None, 1.0), "ponta": ((0.5, 0.625, 0.35), 5.0)}),
+    return {"painel-pi": (painel, {"peca": (None, 1.0), "ponta": ((0.5, 0.625, 0.35), 5.0), "alca": ((1.3, 0.625, 0.5), 1.0), "conector": ((0.42, 0.1, 0.58), 1.3)}),
             "capa": (capa, {"peca": (None, 1.0), "apoio": ((5.78, 0.15, 0.55), 6.0)}),
             "consolo": (consolos["C1=C4"], {"peca": (None, 1.0)}), "consolos-opostos": (consolos["C2=C3"], {"peca": (None, 1.0)})}
 

@@ -12,9 +12,10 @@ import weakref
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QListWidgetItem, QToolBar, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QLabel, QListWidgetItem, QToolBar, QVBoxLayout
 
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista3d.lista_com_marca import ListaComMarca
 
 
 class PainelCaixas(QFrame):
@@ -54,11 +55,11 @@ class PainelCaixas(QFrame):
             a.triggered.connect(funcao)
             self.acoes[chave] = a
         col.addWidget(self.ferramentas)
-        self.lista = QListWidget()
+        self.lista = ListaComMarca()
         self.lista.setObjectName("tc_lista_caixas")
         self.lista.setFrameShape(QFrame.Shape.NoFrame)
-        self.lista.itemClicked.connect(lambda item: self.janela.ligar_caixa(item.data(self.ID)))
-        self.lista.itemDoubleClicked.connect(lambda item: self.janela.pedir_renomear_caixa(item.data(self.ID)))
+        self.lista.linhaClicada.connect(lambda item: self.janela.ligar_caixa(item.data(self.ID)))
+        self.lista.linhaDuploClicada.connect(lambda item: self.janela.pedir_renomear_caixa(item.data(self.ID)))
         self.lista.itemChanged.connect(self._marca_mudou)
         self.lista.currentItemChanged.connect(lambda *_: self._atualizar_botoes())
         col.addWidget(self.lista, 1)

@@ -2068,7 +2068,7 @@ Perguntas de produto ainda abertas no PLANEJAMENTO (seção 21): tipo de acesso 
 - A laje do lado é procurada na perpendicular pelo meio da barra (laje em L ou abertura fora do meio não mudam a aba;
   abertura no meio tira a aba da barra toda). Laje que não encosta na viga (desnível dos topos ≥ espessura): sem aba,
   com aviso. Espessura ≥ h: sem aba, com aviso.
-- "Máxima": sem o limite 0,1·a. "Fixa": `mesa_largura` total, a sobra sobre bw repartida igualmente entre os lados com
+- "Máxima": sem o limite 0,1·a (no padrão do TQS, sem o limite pela laje, é 0,1·a: D-3950). "Fixa": `mesa_largura` total, a sobra sobre bw repartida igualmente entre os lados com
   laje.
 - Espessura da aba: a da laje do lado, com o topo da aba no topo da viga (DFS e rebaixo da laje não deslocam a aba).
   Laje nervurada ou treliçada ao lado: sem aba, com aviso.

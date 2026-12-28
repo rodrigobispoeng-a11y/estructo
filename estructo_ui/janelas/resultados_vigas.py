@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from estructo import unidades as un
 from estructo.vigas import processamento as vp
+from estructo_ui.textos_tela import nas_unidades_da_tela
 
 COLUNAS = vp.COLUNAS_RESULTADOS
 
@@ -45,9 +46,11 @@ class JanelaResultadosVigas(QDialog):
         col.addWidget(self.tabela, 1)
         col.addWidget(QLabel("Avisos do cálculo"))
         self.avisos = QListWidget()
+        for a in proc.avisos:
+            self.avisos.addItem(nas_unidades_da_tela(a))
         for vp in proc.vigas.values():
             for a in vp.avisos:
-                self.avisos.addItem(f"{vp.nome}: {a}")
+                self.avisos.addItem(nas_unidades_da_tela(f"{vp.nome}: {a}"))
         col.addWidget(self.avisos)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)

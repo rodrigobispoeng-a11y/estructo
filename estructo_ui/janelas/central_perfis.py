@@ -1,4 +1,4 @@
-"""BP.1: central de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026): a biblioteca padrão por categorias, os perfis e os aços do
+"""BP.1: central de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026): a biblioteca padrão por categorias, os perfis e os materiais do
 escritório e as propriedades com que o cálculo trabalha. As regras são de `estructo.aco.biblioteca`; aqui só a tela.
 
 Cada mudança grava na hora no arquivo da biblioteca, lido de novo antes: outra máquina pode ter gravado nele.
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from estructo.aco import biblioteca as bb
 from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import formatar_numero
+from estructo_ui.janelas.central_fechamentos import PainelFechamentos
 from estructo_ui.janelas.central_materiais import PainelMateriais
 from estructo_ui.janelas.croqui_perfil_metalico import CroquiPerfil
 from estructo_ui.tema import CORES
@@ -25,11 +26,12 @@ from estructo_ui.tema.qt import pintar
 FABRICA, ESCRITORIO, PROJETO = "Biblioteca padrão", "Biblioteca do escritório", "Do projeto aberto"
 PAPEL = Qt.ItemDataRole.UserRole
 FILTRO = f"Perfis e materiais (*{bb.EXTENSAO})"
-_USO, _NOME, _MEDIDAS = 0, 1, ("h", "b", "tw", "tf", "enrijecedor")
-_TITULO = {"h": "d\nmm", "b": "b\nmm", "tw": "tw\nmm", "tf": "tf\nmm", "enrijecedor": "D\nmm"}
+_USO, _NOME, _MEDIDAS = 0, 1, ("h", "b", "tw", "tf", "b_inf", "tf_inf", "enrijecedor")
+_DE_BAIXO = {"b_inf": 0, "tf_inf": 1}
+_TITULO = {"h": "d\nmm", "b": "b\nmm", "tw": "tw\nmm", "tf": "tf\nmm", "b_inf": "bi\nmm", "tf_inf": "tfi\nmm", "enrijecedor": "D\nmm"}
 _LARGURA = {"Massa": 58, "A": 56, "Ix": 74, "Iy": 66}
-_DICA = {"h": "Altura ou diâmetro", "b": "Largura", "tw": "Espessura da alma, da chapa ou da parede", "tf": "Espessura da mesa",
-         "enrijecedor": "Enrijecedor de borda"}
+_DICA = {"h": "Altura ou diâmetro", "b": "Largura", "tw": "Espessura da alma, da chapa ou da parede", "tf": "Espessura da mesa", "b_inf": "Largura da mesa de baixo",
+         "tf_inf": "Espessura da mesa de baixo", "enrijecedor": "Enrijecedor de borda"}
 
 
 class ModeloPerfis(QAbstractTableModel):
@@ -46,8 +48,9 @@ class ModeloPerfis(QAbstractTableModel):
         self.beginResetModel()
         self.perfis, self._props = list(perfis), {}
         formas = {p.forma for p in perfis}
-        fora = ({"tf"} if formas <= {"L", "TC", "TR", "Ue", "2L", "2Ue", "2U"} or {p.familia for p in perfis} <= set(pf.DOBRADOS) else set()) \
-            | (set() if formas & {"Ue", "2Ue"} else {"enrijecedor"}) | ({"b"} if formas == {"TC"} else set())
+        fora = ({"tf"} if formas <= {"L", "TC", "TR", "Ue", "2L", "2Ue", "2U"} or {p.familia for p in perfis} <= set(pf.DOBRADOS) else {"tw", "tf"} if formas == {"R"} else set()) \
+            | (set() if formas & {"Ue", "2Ue"} else {"enrijecedor"}) | ({"b"} if formas <= {"TC", "R"} else set()) \
+            | (set() if any(p.mesas for p in perfis) else set(_DE_BAIXO))
         self.medidas = [m for m in _MEDIDAS if m not in fora]
         self.colunas = ["", "Perfil", "Massa\nkg/m", *(_TITULO[m] for m in self.medidas), "A\ncm²", "Ix\ncm⁴", "Wx\ncm³", "Zx\ncm³",
                         "Iy\ncm⁴", "Wy\ncm³"]
@@ -61,7 +64,10 @@ class ModeloPerfis(QAbstractTableModel):
 
     def valor(self, p: pf.Perfil, c: int) -> tuple[float, int]:
         if 3 <= c < 3 + len(self.medidas):
-            return getattr(p, self.medidas[c - 3]), -1
+            m = self.medidas[c - 3]
+            if m in _DE_BAIXO:
+                return pf.mesas_do_i(p)[1][_DE_BAIXO[m]] if p.forma == "I" else 0.0, -1
+            return pf.mesas_do_i(p)[0][m == "tf"] if p.mesas and m in ("b", "tf") else getattr(p, m), -1
         if p.nome not in self._props:
             self._props[p.nome] = {s: (v, casas) for s, v, _u, casas in bb.propriedades(p)}
         return self._props[p.nome][self.colunas[c].split("\n")[0]]
@@ -98,7 +104,7 @@ class ModeloPerfis(QAbstractTableModel):
         return None
 
     def flags(self, i):
-        marca = i.column() == _USO and pode_tirar_de_uso(self.perfis[i.row()])
+        marca = i.column() == _USO and bb.pode_tirar_de_uso(self.perfis[i.row()])
         return super().flags(i) | (Qt.ItemFlag.ItemIsUserCheckable if marca else Qt.ItemFlag.NoItemFlags)
 
     def setData(self, i, valor, papel=Qt.ItemDataRole.EditRole):  # noqa: N802
@@ -121,10 +127,6 @@ class ModeloPerfis(QAbstractTableModel):
     def repintar(self) -> None:
         if self.perfis:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.perfis) - 1, len(self.colunas) - 1))
-
-
-def pode_tirar_de_uso(p: pf.Perfil) -> bool:
-    return not p.categoria and p.nome == pf.nome_do_componente(p)
 
 
 class TabelaPropriedades(QTableWidget):
@@ -202,8 +204,8 @@ class JanelaPerfil(QDialog):
         self.mesa.setToolTip("Face de dentro da mesa: 16,67 % no padrão americano, 8 % na UPN até 300 mm e 5 % acima, paralela na UPE")
         form.addRow("Mesa", self.mesa)
         self.medidas: dict[str, QDoubleSpinBox] = {}
-        for campo, unidade in (("h", "mm"), ("b", "mm"), ("enrijecedor", "mm"), ("tw", "mm"), ("tf", "mm"), ("raio", "mm"), ("area", "cm²"),
-                               ("massa", "kg/m")):
+        for campo, unidade in (("h", "mm"), ("b", "mm"), ("enrijecedor", "mm"), ("tw", "mm"), ("tf", "mm"), ("b_inf", "mm"),
+                               ("tf_inf", "mm"), ("raio", "mm"), ("area", "cm²"), ("massa", "kg/m")):
             c = self.medidas[campo] = QDoubleSpinBox()
             c.setObjectName(f"perfil_{campo}")
             c.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))
@@ -256,10 +258,13 @@ class JanelaPerfil(QDialog):
 
     def _trocar_tipo(self) -> None:
         t = bb.TIPOS[self.tipo.currentText()]
-        rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Aba em pé" if t.forma == "L" else "Altura",
+        rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Diâmetro" if t.forma == "R" else "Aba em pé" if t.forma == "L" else "Altura",
                    "b": "Aba deitada" if t.forma == "L" else "Largura",
                    "enrijecedor": "Enrijecedor", "tw": "Espessura da alma" if "tf" in t.medidas else "Espessura", "tf": "Espessura da mesa",
+                   "b_inf": "Largura da mesa de baixo", "tf_inf": "Espessura da mesa de baixo",
                    "raio": "Raio entre alma e mesa" if t.forma != "L" else "Raio entre as abas", "area": "Área publicada", "massa": "Massa publicada"}
+        if "b_inf" in t.medidas:
+            rotulos |= {"b": "Largura da mesa de cima", "tf": "Espessura da mesa de cima"}
         self.form.setRowVisible(self.mesa, t.familia == pf.U_LAMINADO)
         for campo, c in self.medidas.items():
             opcional = campo in t.opcionais
@@ -314,10 +319,12 @@ class CentralDePerfis(QDialog):
         self.abas.addTab(self._aba_perfis(), "Perfis")
         self.materiais = PainelMateriais(self, abrir_materiais)
         self.abas.addTab(self.materiais, "Materiais")
+        self.fechamentos = PainelFechamentos(self)
+        self.abas.addTab(self.fechamentos, "Telhas e painéis")
         coluna.addWidget(self.abas, 1)
         rodape = QHBoxLayout()
         self.importar = QPushButton("Importar…")
-        self.importar.setToolTip("Traz os perfis e os aços de um arquivo de biblioteca; os de nome já existente ficam como estão")
+        self.importar.setToolTip("Traz os perfis, os materiais, as telhas e os painéis de um arquivo de biblioteca; os de nome já existente ficam como estão")
         self.importar.clicked.connect(lambda: self.importar_arquivo())
         self.exportar = QPushButton("Exportar…")
         self.exportar.setToolTip("Grava uma cópia da biblioteca do escritório para levar a outra máquina")
@@ -440,14 +447,10 @@ class CentralDePerfis(QDialog):
     def mudar(self, fazer) -> bool:
         """`fazer(biblioteca)` sobre a versão atual do arquivo, que é gravada e passa a valer."""
         try:
-            b = bb.abrir(self.caminho)
-            fazer(b)
-            bb.gravar(b, self.caminho)
+            bb.mudar(self.caminho, fazer)
         except (ValueError, OSError) as erro:
             QMessageBox.warning(self, "Perfis e materiais", f"Não foi possível gravar a biblioteca do escritório:\n{erro}")
             return False
-        bb.fixar()
-        bb.usar(b)
         self.mudou = True
         self.aviso.setText("")
         return True
@@ -491,6 +494,7 @@ class CentralDePerfis(QDialog):
         if perfil:
             self.selecionar(perfil)
         self.materiais.recarregar()
+        self.fechamentos.recarregar()
 
     def onde(self) -> tuple[str, str]:
         item = self.arvore.currentItem()
@@ -544,8 +548,8 @@ class CentralDePerfis(QDialog):
         self.origem.setText("" if p is None else f"{p.familia}, tabela publicada" if not p.categoria and p.nome == pf.nome_do_componente(p)
                             else p.familia if not p.categoria else f"{PROJETO}, {p.familia}" if p.nome in so_projeto
                             else f"{ESCRITORIO}, {p.categoria}")
-        fabrica = [x for x in sel if pode_tirar_de_uso(x)]
-        self.copiar.setEnabled(len(sel) == 1 and (bool(p.categoria) or bool(fabrica)))
+        fabrica = [x for x in sel if bb.pode_tirar_de_uso(x)]
+        self.copiar.setEnabled(len(sel) == 1 and p.familia != pf.CABO and (bool(p.categoria) or bool(fabrica)))
         self.editar.setEnabled(len(sel) == 1 and p.nome in no_escritorio)
         self.apagar.setEnabled(bool(sel) and all(x.nome in no_escritorio for x in sel))
         self.trazer.setVisible(bool(so_projeto))
@@ -558,7 +562,7 @@ class CentralDePerfis(QDialog):
     # --- uso ------------------------------------------------------------------------------------------------------
     def marcar_uso(self, nomes: list[str], em_uso: bool) -> bool:
         def fazer(b: bb.Biblioteca) -> None:
-            b.fora_de_uso = sorted(set(b.fora_de_uso) - set(nomes) if em_uso else {*b.fora_de_uso, *nomes})
+            b.fora_de_uso = bb.com_uso(b.fora_de_uso, nomes, em_uso)
         feito = self.mudar(fazer)
         if feito:
             self.modelo.repintar()
@@ -568,7 +572,7 @@ class CentralDePerfis(QDialog):
         return feito
 
     def alternar_uso(self) -> None:
-        sel = [p for p in self.selecionados() if pode_tirar_de_uso(p)]
+        sel = [p for p in self.selecionados() if bb.pode_tirar_de_uso(p)]
         self.marcar_uso([p.nome for p in sel], all(map(pf.fora_de_uso, sel)))
 
     # --- categorias -----------------------------------------------------------------------------------------------

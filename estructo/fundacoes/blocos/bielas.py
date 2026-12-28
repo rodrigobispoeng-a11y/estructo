@@ -60,8 +60,8 @@ ACO = ("tirante", "superior", "arranque", "suspensao")     # barras de aço (EA 
 
 
 def alpha_v2(fck: float) -> float:
-    """NBR 6118:2023, 22.3.2 (com 17.4.2.2): αv2 = 1 − fck/250, fck em MPa."""
-    return 1.0 - fck / 250.0
+    """NBR 6118:2023, 22.3.2 (com 17.4.2.2): αv2 = 1 − fck/250, fck em MPa, o da classe (D-2434; TensLimP do BLOCO.LST)."""
+    return 1.0 - mt.fck_da_classe(fck) / 250.0
 
 
 def limites_nos(fck: float, gama_c: float = GAMA_C) -> dict:
@@ -398,11 +398,11 @@ def _forca_equivalente(bloco: Bloco, carga: Carregamento, pid: str, e) -> float:
 
 def recuo_no_tqs(bloco: Bloco) -> tuple[float, float]:
     """Fração do lado do pilar (em x, em y) do eixo dele ao nó da biela no MBT do TQS: 1/4 com duas colunas de estacas na
-    direção; 1/3 com três, nos blocos de 2 a 6 estacas em grade (D-2447: a coluna de fora leva 1/3 da carga e o nó fica no
-    centro do terço de fora do pilar, ap/2 − ap/6). Fora disso, 1/4."""
+    direção; 1/3 com três, nos blocos de 6 estacas em grade 3 × 2 (D-2447: a coluna de fora leva 1/3 da carga e o nó fica no
+    centro do terço de fora do pilar, ap/2 − ap/6). Fora disso, 1/4, também nas três estacas em linha (D-3860)."""
     n = len(bloco.estacas)
     nx, ny = len({round(e.x, 4) for e in bloco.estacas}), len({round(e.y, 4) for e in bloco.estacas})
-    grade = 2 <= n <= 6 and nx * ny == n
+    grade = n <= 6 and nx * ny == n and min(nx, ny) > 1
     return (1 / 3 if grade and nx == 3 else 0.25), (1 / 3 if grade and ny == 3 else 0.25)
 
 
@@ -463,7 +463,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
     def braco(x):
         return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
-    lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
+    lim = 0.85 * alpha_v2(bloco.fck) * fcd
     x_max = 0.5 * bloco.altura
     lado_x = lado_y = math.inf
     if largura_no > 0:

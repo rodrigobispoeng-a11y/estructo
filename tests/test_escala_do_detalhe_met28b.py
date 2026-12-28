@@ -23,7 +23,7 @@ from tools.bench.capturar_met21b import galpao
 
 @pytest.fixture(scope="module")
 def pronta():
-    p, e = galpao()
+    p, e = galpao(contraventado=False)
     cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
     return p
 
@@ -104,6 +104,17 @@ def test_o_detalhe_ampliado_nao_sai_da_folha_nem_cobre_os_vizinhos(obra, nome, n
     v = next(x for x in e.vistas_folha if x.documento_id == _doc(e, nome).id)
     folha = next(f for f in e.folhas if f.id == v.folha_id)
     assert not fl.conflitos_da_folha(e, folha, p.criterios_pranchas)
+
+
+def test_sem_lugar_na_folha_cheia_a_folha_avisa():
+    """Com os detalhes dos contraventamentos na mesma folha, o ampliado não cabe: fica no centro dele e a folha acusa."""
+    p, e = galpao()
+    cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
+    _nas_folhas(p, e)
+    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, "Detalhe 03").id, 3, p.criterios_pranchas))
+    v = next(x for x in e.vistas_folha if x.documento_id == _doc(e, "Detalhe 03").id)
+    folha = next(f for f in e.folhas if f.id == v.folha_id)
+    assert any("Detalhe 03" in c for c in fl.conflitos_da_folha(e, folha, p.criterios_pranchas))
 
 
 def test_copia_salva_com_outro_nome_nao_manda_no_tipico(obra):

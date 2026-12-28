@@ -231,10 +231,11 @@ def _secoes_do_flexivel(projeto, edificio, pavimento, bloco) -> list | None:
     """As seções dos pilares (m, no edifício), na ordem do bloco, se ele é flexível pelo critério `portico_bloco_das_estacas` (D-2880); None no rígido."""
     from estructo.criterios import valor_efetivo
     from estructo.modelo import blocos as mb
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
     escolha = str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor)
     if len(bloco.estacas) < 2 or escolha == "rígido":
         return None
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     secoes = [mb.secao_no_bloco(edificio, por_id[i], pavimento.id, bloco) for i in bloco.pilares if i in por_id]
     if escolha != "flexível" and float(bloco.altura) >= mb.altura_rigida(
             bloco.estacas, [[mb.para_local(bloco, q) for q in s] for s in secoes], list(bloco.contorno)) - 1e-9:
@@ -444,20 +445,24 @@ def modelo_com_fatores(projeto, edificio, snapshot, modelo: str):
     return ct.com_hash(replace(snapshot, vinculos=tuple(vinculos))), fundacoes, sapatas
 
 
-def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, tuple[dict, dict]]:
+def deslocamentos_das_fundacoes(projeto, edificio, portico) -> dict[str, tuple[dict, dict, dict]]:
     """{modelo: ({id do bloco: (`FundacaoDiscretizada`, {caso: os deslocamentos dos nós dela, seis por nó})}, {id da sapata: (`SapataNoPortico`, {caso: n × 6 de todos
-    os nós da malha})})} nos modelos de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de
+    os nós da malha})}, {combinação: parcelas} das que têm tirantes que afrouxam (MET.39d), com os casos deles)} nos modelos de molas mínimas e máximas, cada um com o pórtico inteiro resolvido. Com os fatores dos dois iguais, só o de
     mínimas; iguais aos do pórtico, não resolve nada."""
+    from estructo.aco import tirantes_na_fundacao as tn
     from estructo.analitico import combinacoes as cm
     snap, resultados = portico[:2]
     saida = {}
     for modelo in (MINIMO, MAXIMO) if fatores(projeto, edificio, MINIMO) != fatores(projeto, edificio, MAXIMO) else (MINIMO,):
         outro, fundacoes, sapatas = modelo_com_fatores(projeto, edificio, snap, modelo)
         res = resultados if outro is snap else cm.resolver_casos(outro) if fundacoes or sapatas else {}
+        combs = [c for c in portico[2] if all(k in res for k, _g in c.parcelas)]
+        res, novas, _mapa = tn.no_portico(edificio, outro, res, combs)
         saida[modelo] = ({bloco: (f, {caso: nos_do_apoio(snap, i, r.deslocamentos) for caso, r in res.items()})
                           for bloco, (i, f) in fundacoes.items()},
                          {ident: (s, {caso: s.malha.deslocamentos([r.deslocamentos[snap.vinculos[i].no] for i in s.indices]) for caso, r in res.items()})
-                          for ident, s in sapatas.items()})
+                          for ident, s in sapatas.items()},
+                         {c.nome: n.parcelas for c, n in zip(combs, novas) if n.parcelas != c.parcelas})
     return saida
 
 
@@ -468,12 +473,13 @@ def envoltoria_das_estacas(projeto, edificio, portico, combinacoes=None) -> dict
     from estructo.fundacoes.interacao import discretizada as dz
     combinacoes = list(portico[2] if combinacoes is None else combinacoes)
     por_estaca: dict[str, list[list]] = {}
-    for blocos, _sapatas in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
+    for blocos, _sapatas, com_tirantes in deslocamentos_das_fundacoes(projeto, edificio, portico).values():
         for bloco, (f, por_caso) in blocos.items():
             for c in combinacoes:
-                if any(caso not in por_caso for caso, _g in c.parcelas):
+                parcelas = com_tirantes.get(c.nome, c.parcelas)
+                if any(caso not in por_caso for caso, _g in parcelas):
                     continue
-                u = sum(g * por_caso[caso] for caso, g in c.parcelas)
+                u = sum(g * por_caso[caso] for caso, g in parcelas)
                 for n, e in enumerate(f.subestrutura.esforcos(u)):
                     por_estaca.setdefault(bloco, [[] for _ in f.subestrutura.estacas])[n].append(e)
     return {bloco: [dz.envoltoria(casos) for casos in estacas] for bloco, estacas in por_estaca.items()}
@@ -534,25 +540,46 @@ def no_ponto(k: np.ndarray, angulo: float, d: tuple[float, float, float]) -> np.
     return t.T @ r @ k @ r.T @ t
 
 
-def aplicar(gerador) -> None:
-    """Troca a base dos critérios pelas molas do bloco nos vínculos do pórtico (depois do apoio único, D-1964)."""
+def com_pilar_metalico(edificio) -> set[str]:
+    """Os ids das fundações com pilar treliçado, barra «Pilar» ou montante: o apoio deles só existe depois das barras de aço (D-3550)."""
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    pilares = pilares_da_fundacao(edificio)
+    metalicos = set() if pilares is edificio.pilares else {p.id for p in pilares} - {p.id for p in edificio.pilares}
+    return {f.id for pav in edificio.pavimentos if metalicos for lista in ("blocos", "sapatas", "tubuloes") for f in getattr(pav, lista, ()) or ()
+            if metalicos.intersection(f.pilares)}
+
+
+def da_vez(gerador, fundacoes, metalicos) -> list:
+    """As `fundacoes`, por nome, desta passada: sem `metalicos`, as só de pilares da planta; com eles, as outras."""
+    return sorted((f for f in fundacoes or () if (f.id in gerador.fundacoes_metalicas) == (metalicos is not None)), key=lambda f: (f.nome, f.id))
+
+
+def apoios_por_pilar(gerador, motivos) -> dict[str, set[int]]:
+    """{pilar: os índices dos vínculos com uma origem dele por um dos `motivos`}."""
+    saida: dict[str, set[int]] = {}
+    for i, v in enumerate(gerador.vinculos):
+        for o in v.origem:
+            if o.motivo in motivos:
+                saida.setdefault(o.elemento_id, set()).add(i)
+    return saida
+
+
+def aplicar(gerador, metalicos: dict | None = None) -> None:
+    """Troca a base dos critérios pelas molas do bloco nos vínculos do pórtico (depois do apoio único, D-1964). `metalicos`: {id: o pilar metálico da
+    fundação}, na segunda passada, com as barras de aço já apoiadas."""
     from estructo.analitico import molas_sapatas, molas_tubuloes
     from estructo.fundacoes import molas as fm
     from estructo.modelo import blocos as mb
     modelo = round(gerador.p("portico_molas_dos_blocos"))
     if modelo == NAO:
         return
-    pilares = {p.id: p for p in gerador.ed.pilares}
-    por_pilar = {}
-    for i, v in enumerate(gerador.vinculos):
-        for o in v.origem:
-            if o.motivo in ("base_pilar", "base_bloco"):
-                por_pilar.setdefault(o.elemento_id, set()).add(i)
-    molas_tubuloes.aplicar(gerador, modelo, pilares, por_pilar)
-    molas_sapatas.aplicar(gerador, modelo, pilares, por_pilar)
+    pilares = {**{p.id: p for p in gerador.ed.pilares}, **(metalicos or {})}
+    por_pilar = apoios_por_pilar(gerador, ("base_pilar", "base_bloco", ct.BASE_TRELICADO))
+    molas_tubuloes.aplicar(gerador, modelo, pilares, por_pilar, metalicos)
+    molas_sapatas.aplicar(gerador, modelo, pilares, por_pilar, metalicos)
     memoria = gerador.memoria_das_molas
     for pav in gerador.ed.pavimentos:
-        for b in sorted(getattr(pav, "blocos", ()) or (), key=lambda x: (x.nome, x.id)):
+        for b in da_vez(gerador, getattr(pav, "blocos", ()), metalicos):
             membros = sorted((pilares[i] for i in b.pilares if i in pilares), key=lambda p: (p.nome, p.id))
             if not membros:
                 continue

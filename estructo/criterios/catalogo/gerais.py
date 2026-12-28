@@ -96,6 +96,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("análise global (esforços)", "dimensionamento de lajes",
                                                    "dimensionamento de vigas", "dimensionamento de pilares",
                                                    "dimensionamento de sapatas")),
+    # D-3914 (VI.11j5, 26/12/2026)
+    DefinicaoCriterio("cargas_pontual_no_no_do_pe",
+                      "Cargas: no pórtico, a carga pontual da viga no pé do pilar que nasce nela é força no nó (1 = sim, como o TQS; 0 = na ponta "
+                      "da barra da viga)",
+                      "Cargas", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3914: FOR0001.POR e .RSX do TQS V25 da OBRA-9)", ("escritório", "edifício"), _GLOBAL),
     # D-378 (rodada R1 da ponte TQS × Estructo, 29/11/2026): área das cargas distribuídas da laje, como o TQS
     DefinicaoCriterio("cargas_area_laje", "Cargas distribuídas da laje: área em que se aplicam", "Cargas",
                       "Entre as faces das vigas e pilares (TQS)", 0.0, 0.0, "adimensional",
@@ -118,6 +124,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
 
 # Categorias da Central em que cada critério aparece (sem entrada: só «Gerais»).
 ELEMENTOS: dict[str, tuple[str, ...]] = {
+    "cargas_pontual_no_no_do_pe": ("Análise", "Vigas"),
     "gama_c": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
     "gama_s": ("Gerais", "Vigas", "Pilares", "Lajes", "Fundações"),
     "gama_f": ("Gerais", "Análise"),

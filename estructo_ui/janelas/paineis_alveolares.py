@@ -313,7 +313,8 @@ class JanelaPaineis(QDialog):
         linha.addStretch(1)
         caixa.addLayout(linha)
         dados = QFormLayout()
-        self.capa = CampoNumerico("dimensao_secao", capa, minimo=al.CAPA_MINIMA)
+        self.capa = CampoNumerico("dimensao_secao", capa, minimo=0.0)
+        self.capa.setToolTip("Zero: laje sem capa. Com capa, 3 cm ou mais")
         self.direcao = QComboBox()
         self.direcao.addItems(DIRECOES)
         self.angulo = CampoNumerico("angulo", 0.0)
@@ -327,7 +328,7 @@ class JanelaPaineis(QDialog):
         self.lado = QComboBox()
         self.lado.addItems(LADOS)
         self.lado.setCurrentIndex(list(LADOS.values()).index(self._criterios.lado))
-        dados.addRow("Capa concretada no local", self.capa)
+        dados.addRow("Capa concretada no local (0 = sem capa)", self.capa)
         dados.addRow("Direção dos painéis", self.direcao)
         dados.addRow("Ângulo com o eixo x", self.angulo)
         dados.addRow("Apoio do painel na viga", self.ate)
@@ -407,7 +408,8 @@ class JanelaPaineis(QDialog):
         textos = [self._avisos] if self._avisos else []
         if s is not None:
             peso = al.peso_do_painel(s, GAMA)
-            textos.insert(0, f"Peso próprio: painel {_kgf(peso)} + capa {_kgf(GAMA * capa)} = {_kgf(peso + GAMA * capa)} kgf/m². "
+            textos.insert(0, (f"Peso próprio: painel {_kgf(peso)} + capa {_kgf(GAMA * capa)} = {_kgf(peso + GAMA * capa)} kgf/m². " if capa else
+                              f"Peso próprio: painel {_kgf(peso)} kgf/m², sem capa. ") +
                              f"Laje com {_cm(s.altura + capa)} cm.")
             if self.pi:
                 textos.insert(1, "Concreto armado: o programa calcula as barras, os estribos e as telas de cada painel depois de distribuir.")
@@ -424,7 +426,7 @@ class JanelaPaineis(QDialog):
         self.tabela_do_fabricante.clear()
         self.tabela_do_fabricante.addItem(SEM_TABELA, None)
         for t in opcoes:
-            self.tabela_do_fabricante.addItem(f"{ta.nome_da_tabela(t)}, capa de {_cm(t.capa)} cm", t)
+            self.tabela_do_fabricante.addItem(f"{ta.nome_da_tabela(t)}, " + (f"capa de {_cm(t.capa)} cm" if t.capa else "sem capa"), t)
         dele = next((k for k, t in enumerate(opcoes, 1) if s.fabricante and s.fabricante.casefold() in t.fabricante.casefold()), 0)
         self.tabela_do_fabricante.setCurrentIndex(next((k for k, t in enumerate(opcoes, 1) if t is atual), dele))
         self.tabela_do_fabricante.blockSignals(False)
@@ -483,7 +485,7 @@ class JanelaPaineis(QDialog):
     def escolha(self) -> tuple | None:
         from dataclasses import replace
         s, capa = self.secao_escolhida(), self.capa.valor()
-        if s is None or not capa:
+        if s is None or capa is None:
             return None
         angulo = {MENOR_VAO: None, HORIZONTAL: 0.0, VERTICAL: 90.0}.get(self.direcao.currentText(),
                                                                        math.degrees(self.angulo.valor() or 0.0))
@@ -496,6 +498,9 @@ class JanelaPaineis(QDialog):
             self.aviso.setText("Escolha a seção e informe a capa.")
             return
         secao, capa, _angulo, _criterios, tabela, armacao = self.escolha()
+        if 0.0 < capa < al.CAPA_MINIMA - 1e-9:
+            self.aviso.setText("A capa tem no mínimo 3 cm. Para a laje sem capa, use zero.")
+            return
         try:
             al.conferir_tabela(tabela, secao, capa, armacao)
         except ValueError as recusa:

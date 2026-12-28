@@ -2376,7 +2376,7 @@ class Verificador:
         if onde[0] > onde[1]:
             vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=_ao_contrario(vao.obra, p.L))
         s, esf = secao(p.perfil), self._esforcos(k)
-        if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        if pf.perfil(p.perfil).familia in pf.DOBRADOS:
             return None, "o perfil é dobrado"
         if self._sob_concreto(p):
             return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
@@ -2828,7 +2828,7 @@ class Verificador:
         """(aço, kN) da peça à compressão sem flambagem global, só com a local."""
         p, aco, _f = self._com(k, "")
         curto = 0.001
-        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO), curto, curto, curto)["C"]).rd
+        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in pf.DOBRADOS, curto, curto, curto)["C"]).rd
 
     def destravada_ate(self, ks: list[int], comprimento: float, passo: float) -> float:
         """m: o maior comprimento destravado, uma fração inteira de `comprimento`, com que todas as peças `ks` ainda resistem, com Cb = 1 e sem

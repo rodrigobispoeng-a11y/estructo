@@ -2221,7 +2221,7 @@ def _notas(r: lm.Resultado) -> list[str]:
     g = r.ligacao
     n = ["Medidas em milímetros."]
     if g.soldas:
-        eletrodos = sorted({next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
+        eletrodos = sorted({g.eletrodos.get(s.fw) or next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
         n.append("Soldas em filete pela AWS A2.4, com a perna em mm; eletrodo " + " e ".join(eletrodos) + ".")
         if any(_de_aba(g, s) and " na viga, " not in s.nome for s in g.soldas):
             n.append("Aba da cantoneira no apoio: solda só na ponta, sem contornar em cima nem embaixo.")
@@ -2267,6 +2267,8 @@ def _notas(r: lm.Resultado) -> list[str]:
         a = g.base.ancoragem
         if a is not None and a.tipo == anc.GANCHO:
             n.append(f"Gancho do chumbador com {_num(a.pino)} mm de diâmetro interno na dobra; o embutimento vai até o fundo dela.")
+        elif a is not None and anc.proprio(a.aco.nome) is not None:
+            n.append(f"Chumbador: {a.aco.nome}.")
     if any(q.folhas[0].dobra for q in posicoes(g)):
         n.append("Chapa dobrada: desenhada aberta, com os comprimentos no plano médio dela.")
     if any(p.nome.startswith("Enrijecedor") and len(p.poligonos[0]) == 4 for p in g.pecas):

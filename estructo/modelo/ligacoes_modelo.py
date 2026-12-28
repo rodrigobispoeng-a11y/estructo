@@ -14,7 +14,9 @@ import itertools
 import math
 from dataclasses import dataclass, field, replace
 
-from estructo.aco.materiais import NomesDosAcos
+from estructo.aco.materiais import CHUMBADORES as DOS_CHUMBADORES
+from estructo.aco.materiais import PARAFUSOS as DOS_PARAFUSOS
+from estructo.aco.materiais import NomesDosAcos, NomesDosMeios
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
 from estructo.modelo.elementos import _novo_id
@@ -62,9 +64,9 @@ NO_ANGULO, NO_ESQUADRO = "No ângulo da face", "No esquadro da peça"
 NA_CANTONEIRA, NO_CONSOLE, NA_CHAPA = "Cantoneira", "Console de chapas, com nervura", "Chapa grossa"          # MET.14k3
 TRAVA_PARAFUSADA, TRAVA_SOLDADA, SEM_TRAVA = "Cantoneira parafusada", "Cantoneira soldada nas pontas", "Sem trava"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
-CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
+CLASSES = NomesDosMeios(DOS_PARAFUSOS, ("ASTM A325", "ASTM A490", "ASTM A307"))
 DO_CATALOGO = "Do catálogo"
-CLASSES_DE_CHUMBADOR = ("ASTM A36", "ASTM A193 B7", "ASTM A572 Gr. 50", "ASTM A307", "SAE 1020", "CA-50", DO_CATALOGO)
+CLASSES_DE_CHUMBADOR = NomesDosMeios(DOS_CHUMBADORES, ("ASTM A36", "ASTM A193 B7", "ASTM A572 Gr. 50", "ASTM A307", "SAE 1020", "CA-50", DO_CATALOGO))
 
 
 COSSENO_DO_CORTE = 0.3           # entre a normal do corte e o eixo da peça: daí para menos o corte sai no esquadro
@@ -302,7 +304,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("desvio_y", "Deslocar no comprimento", 0.0, -2000.0, 2000.0),
         Parametro("chumbador", "Tipo", ps.GANCHO, opcoes=ps.CHUMBADORES, grupo="Chumbadores"),
         Parametro("diametro", "Diâmetro", '1"', opcoes=DIAMETROS, grupo="Chumbadores"),
-        Parametro("classe", "Aço", AUTOMATICO, opcoes=(AUTOMATICO, *CLASSES_DE_CHUMBADOR), grupo="Chumbadores",
+        Parametro("classe", "Aço", AUTOMATICO, opcoes=NomesDosMeios(DOS_CHUMBADORES, (AUTOMATICO, *CLASSES_DE_CHUMBADOR.de_fabrica)), grupo="Chumbadores",
                   ajuda="Automático: ASTM A193 B7 no químico, o do catálogo no parabolt e ASTM A36 nos outros."),
         _mm("embutimento", "Embutimento", None, 40.0, 3000.0, grupo="Chumbadores", ajuda="Da face do concreto ao fundo do chumbador."),
         _conta("na_largura", "Na largura", 2, 10), _conta("no_comprimento", "No comprimento", 2, 10, ajuda="Os do meio ficam só no contorno."),

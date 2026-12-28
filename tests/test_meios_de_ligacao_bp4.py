@@ -254,7 +254,7 @@ def test_eletrodo_proprio_na_ligacao_guardada_e_na_nota():
     from estructo.aplicacoes import importar_ligacoes as il
     _com(*TODOS)
     p = replace(_da_base(GANCHO), fw=500.0, eletrodo=ELETRODO.nome)
-    assert gd.ler(gd.guardar(p)).eletrodo == ELETRODO.nome and lt.montar(p).eletrodo == ELETRODO.nome
+    assert gd.ler(gd.guardar(p)).eletrodo == ELETRODO.nome and lt.montar(p).eletrodos == {500.0: ELETRODO.nome}
     with pytest.raises(il.NaoVaiAo3D, match="E70"):
         il.parametros(p)
 
@@ -424,3 +424,22 @@ def test_perfil_do_arquivo_lido_entra_sem_tirar_os_meios_do_projeto():
     bb.usar(bb.Biblioteca())
     bb.acrescentar([bb.PerfilProprio("I do arquivo", bb.I_SOLDADO, h=300, b=150, tw=6.3, tf=9.5)])
     assert "I do arquivo" in pf.catalogo() and lig.classe(PARAFUSO.nome).fub == 1000
+
+
+def test_eletrodo_e_classe_proprios_de_um_dos_lados_ficam_so_nele(qtbot):
+    """Vigas dos dois lados do pilar: trocar de lado na tela não perde o eletrodo de cada um, e a nota do desenho o diz."""
+    from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
+    _com(ELETRODO, PARAFUSO)
+    c = CalculadoraLigacaoMetalica()
+    qtbot.addWidget(c)
+    c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))
+    c.dois_lados.setChecked(True)
+    c.trocar_lado(True)
+    c.eletrodo.setCurrentIndex(c.eletrodo.findData(ELETRODO.nome))
+    p = c.dados()
+    assert (p.fw, p.eletrodo, p.outra.fw, p.outra.eletrodo) == (485, "", 500, ELETRODO.nome)
+    assert lt.montar(p).eletrodos == {500: ELETRODO.nome}
+    for outro in (False, True):
+        c.trocar_lado(outro)
+        assert c.dados() == p and c.eletrodo.currentData() == (ELETRODO.nome if outro else "E70")
+    assert c.contra.classe.findText(PARAFUSO.nome) >= 0

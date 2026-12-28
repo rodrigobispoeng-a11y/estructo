@@ -240,6 +240,10 @@ def _escolher(w: QComboBox, dado) -> None:
     w.blockSignals(False)
 
 
+def _nome_do_eletrodo(p: lt.Parametros) -> str:
+    return p.eletrodo or next((n for n, fw in lig.ELETRODOS.items() if fw == p.fw), "")
+
+
 class CalculadoraLigacaoMetalica(QWidget):
     vai_calcular = Signal()
     calculada = Signal(object)                                # o resultado
@@ -1415,6 +1419,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                 w.addItem(rotulo, nome)
             w.setCurrentIndex(max(w.findData(atual), 0))
             w.blockSignals(False)
+        if hasattr(self, "contra"):
+            self.contra.listar_classes(self.classe)
 
     def changeEvent(self, evento) -> None:  # noqa: N802
         """Ao voltar para a janela, entra o que se criou na Central."""
@@ -1725,11 +1731,11 @@ class CalculadoraLigacaoMetalica(QWidget):
             self.viga.addItem(p.viga.secao.nome)
         self.viga.blockSignals(False)
         for w, i in ((self.viga, self.viga.findText(p.viga.secao.nome)), (self.aco_viga, self.aco_viga.findData(p.viga.aco.nome)),
-                     (self.aco_chapa, self.aco_chapa.findData(p.aco_chapa.nome)), (self.aperto, self.aperto.findData(p.furos.atrito)),
-                     (self.eletrodo, self.eletrodo.findData(p.fw))):
+                     (self.aco_chapa, self.aco_chapa.findData(p.aco_chapa.nome)), (self.aperto, self.aperto.findData(p.furos.atrito))):
             w.blockSignals(True)
             w.setCurrentIndex(max(i, 0))
             w.blockSignals(False)
+        self._listar_meios(eletrodo=_nome_do_eletrodo(p))
         self._abrir_barra(p.viga, self.viga, *self._da_viga)
         self._abrir_o_outro_lado(p)
         if p.portico is not None and self._trocando:
@@ -1841,7 +1847,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             p = lt.sugerir_outra(replace(lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra(), mesa_de_baixo=self._na_de_baixo(), mesas=self._modelo_das_mesas()), casos=casos, **self._soldadas()), la.viga, la.desnivel)
             nova, deste = p.outra, replace(p, outra=None)
         # as medidas são novas; os materiais e o aperto continuam os que se escolheram para ela
-        self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito),
+        self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, eletrodo=la.eletrodo, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito),
                            furos_mesa=replace(nova.furos_mesa, atrito=la.furos_mesa.atrito))
         return deste
 
@@ -1871,7 +1877,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             except lm.LigacaoInvalida:
                 p = po.sugerir_outra(um, la.viga, la.desnivel if la.tipo == lt.JOELHO else 0.0, dela.angulo, dela)
             nova, deste = p.outra, replace(p, outra=None)
-        self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito))
+        self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, eletrodo=la.eletrodo, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito))
         return deste
 
     def _ao_lado_da_outra(self, la: lt.Parametros, viga: lt.Barra) -> tuple[lt.Parametros, lt.Parametros]:
@@ -2000,7 +2006,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         _escolher(self.apoio, p.apoio)
         self._listar_perfis()
         self.mesa_de_baixo.setChecked(p.mesa_de_baixo)
-        eletrodo = p.eletrodo or next((n for n, fw in lig.ELETRODOS.items() if fw == p.fw), "")
+        eletrodo = _nome_do_eletrodo(p)
         self._listar_meios(eletrodo=eletrodo)
         if p.tipo == lt.TRELICA:
             self._abrir_barras(p)

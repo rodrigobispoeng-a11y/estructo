@@ -15,6 +15,7 @@ o motivo de não ter sido dimensionada). `avisos_de_vigas` traduz isso no format
   - VIG-10 região do furo que não resiste pelo modelo de dois banzos (13.2.5.1, V.6c4b1);
   - VIG-11 furo que corta a armadura longitudinal da viga (13.2.5.1 d, V.6c4b2);
   - VIG-13 trecho com momento e nenhuma barra na face tracionada (18.3.2.3.1, D-2707);
+  - VIG-14 lado de apoio com menos armadura de cima que a pedida na face (17.2.2, 17.3.5.2.1, D-4451);
 - AVISO (serve, mas pede atenção): VIG-06, os avisos do dimensionamento, das flechas e da fissuração, juntos numa linha por viga,
   sem os que já saíram como ERRO; VIG-12, a armadura de cima da viga pré-moldada diferente da usada na calculadora da
   ligação com o pilar (NBR 9062, PRE.6c).
@@ -43,6 +44,7 @@ class ResultadoVigaEdificio:
     fissuracao: FissuracaoViga | None = None
     vibracao: VibracaoViga | None = None
     sem_barra: tuple[str, ...] = ()   # trechos com momento e nenhuma barra (`armacao.sem_barra`, D-2707)
+    falta_no_apoio: tuple[str, ...] = ()       # lados de apoio com menos aço em cima que o pedido (`armacao.falta_no_apoio`, D-4451)
     ligacao: tuple[str, ...] = ()     # PRE.6c: a armadura de cima não é a da ligação calculada
 
 
@@ -126,6 +128,9 @@ def avisos_de_vigas(projeto, edificio, resultados) -> list[av.Aviso]:
             if r.sem_barra:
                 novo("VIG-13", av.ERRO, "trecho sem barra na face tracionada (18.3.2.3.1): " + "; ".join(r.sem_barra)
                      + ": detalhe à mão as barras do trecho, use outra bitola ou aumente a seção.")
+            if r.falta_no_apoio:
+                novo("VIG-14", av.ERRO, "armadura de cima menor que a pedida na face do apoio (17.2.2, 17.3.5.2.1): "
+                     + "; ".join(r.falta_no_apoio) + ". Aumente as barras do apoio.")
             textos += [a for a in d.avisos if not any(m in a for m in ja_erro)]
         excedidas = [f for f in r.flechas if not f.ok]
         if excedidas:

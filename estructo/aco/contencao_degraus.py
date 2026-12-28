@@ -21,6 +21,7 @@ from estructo.modelo import pecas_soldadas as ps
 GAMA_R = 1.35                            # 4.12.2.2 e 4.12.3.3
 POISSON = 0.3
 DO_PAR = 0.70                            # do momento crítico do par, para a 2ª ordem não contar (AASHTO LRFD, 6.10.3.4.2)
+SOLTO = 1e-6                             # kN·m/rad: a prancha de madeira não segura o giro em torno da vertical, com os furos perto da ponta dela (D-4345)
 DA_BORDA = 45.0                          # do parafuso à borda da chapa lateral (`macros_escada._prender_degraus`)
 FAIXA = 0.01695                          # flecha da faixa apoiada nas duas bordas com força no meio: 0,01695·P·h²/D (Timoshenko e Woinowsky-Krieger, 1959)
 
@@ -41,11 +42,19 @@ class Degrau:
     grade: str = ""
     fechado: bool = False                # as frentes soldadas à chapa lateral ou à longarina
     perna: float = 0.0                   # dos filetes dele; zero: a mínima
+    # AS.11c: com cantoneiras, `lateral` é a espessura delas e a aba na alma faz as vezes da chapa lateral (D-4343)
+    gabarito: float = 0.0                # da quina da cantoneira aos furos das duas abas
+    aba: float = 0.0
+    no_piso: tuple[str, float] = ("", 0.0)                   # (classe do parafuso do piso, kN que o piso aguenta num deles); vazio na grade, soldada
+    fmd: float = 0.0                     # MPa, a resistência de cálculo da prancha de madeira à flexão
+    pino: float = 0.0                    # kN de cálculo de um parafuso ao longo das fibras dela
+    relativa: float = 1.0                # módulo de elasticidade do piso sobre o do aço: menor que 1 na madeira
+    aperto: float = 1.0                  # o que a rigidez da ligação varia com a folga e o aperto dos parafusos
 
     @property
     def ate_o_piso(self) -> float:
         """Do parafuso, no meio da altura livre, à face de baixo do piso e, igual, à borda de baixo da chapa lateral."""
-        return (self.frente - self.piso) / 2
+        return self.gabarito or (self.frente - self.piso) / 2
 
     @property
     def faixa(self) -> float:
@@ -72,10 +81,11 @@ def rigidez_da_ligacao(d: Degrau) -> float:
     segunda parcela: as portantes chegam em pé."""
     e, mole = E / 1000, 0.0
     if d.lateral:
-        mole += d.ate_o_piso / (e * 2 * d.faixa * d.lateral ** 3 / 12)
+        # na cantoneira, também a aba parafusada no piso; na grade ela é soldada nas portantes
+        mole += (2 if d.gabarito and not d.grade else 1) * d.ate_o_piso / (e * 2 * d.faixa * d.lateral ** 3 / 12)
     if not d.grade:
-        mole += (d.largura / 8) / (e * d.largura * d.piso ** 3 / 12)
-    return 1 / mole / 1000 if mole else math.inf
+        mole += (d.largura / 8) / (d.relativa * e * d.largura * d.piso ** 3 / 12)
+    return d.aperto / mole / 1000 if mole else math.inf
 
 
 def rigidez_do_degrau(d: Degrau) -> float:
@@ -95,10 +105,12 @@ def corte_da_grade(grade: str, largura: float) -> float:
 def rigidez_de_lado(d: Degrau, h: float, tw: float) -> float:
     """kN·m/rad em cada ponta, no plano do piso, com os dois giros no mesmo sentido: o degrau em curvatura dupla e a alma da longarina, `h` × `tw`,
     empurrada num parafuso e puxada no outro, com a chapa lateral e o piso que levam a força até ele."""
+    if d.fmd:
+        return SOLTO
     if d.grade:
         degrau = d.vao * corte_da_grade(d.grade, d.largura) / 2
     else:
-        degrau = 6 * E * 1000 * d.piso * d.largura ** 3 / 12 * 1e-12 / d.vao
+        degrau = 6 * d.relativa * E * 1000 * d.piso * d.largura ** 3 / 12 * 1e-12 / d.vao
     return 1 / (1 / degrau + 1 / mola_de_lado(d, h, tw))
 
 
@@ -124,6 +136,8 @@ def com_os_vizinhos(braco: float, h: float, passo: float, inclina: float, antes:
 
 def mola_de_lado(d: Degrau, h: float, tw: float, na_alma: float = FAIXA) -> float:
     """kN·m/rad: a alma da longarina, a lateral e o piso, sem o degrau, contra o giro em torno da vertical. `na_alma`: a flecha dela, em vezes P·h²/D."""
+    if d.fmd:
+        return SOLTO
     e = E / 1000
     placa = e * tw ** 3 / (12 * (1 - POISSON ** 2))
     braco = d.entre or 2 * d.largura / 3
@@ -131,8 +145,8 @@ def mola_de_lado(d: Degrau, h: float, tw: float, na_alma: float = FAIXA) -> floa
     if d.lateral and not d.fechado:
         mole += d.ate_o_piso ** 3 / (3 * e * d.faixa * d.lateral ** 3 / 12)
         if not d.grade:
-            mole += d.ate_o_piso ** 2 * (d.largura / 8) / (e * d.faixa * d.piso ** 3 / 12)
-    return braco ** 2 / (2 * mole) / 1000
+            mole += d.ate_o_piso ** 2 * (d.largura / 8) / (d.relativa * e * d.faixa * d.piso ** 3 / 12)
+    return d.aperto * braco ** 2 / (2 * mole) / 1000
 
 
 def alma_empurrada(h: float, tw: float, largura: float = 0.0) -> float:
@@ -182,11 +196,15 @@ def faixas_da_lateral(d: Degrau, fy: float) -> list[tuple[float, float, float, f
     return [(d.faixa / z * no_piso, d.faixa, z, d.piso, no_piso), (alta / a * (mp(d.lateral) + na_frente), alta, a, d.t, na_frente)]
 
 
-def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0, local: tuple[float, float] = (0.0, 0.0)) -> list[Conferencia]:
+def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0, local: tuple[float, float] = (0.0, 0.0),
+               axial: float = 0.0) -> list[Conferencia]:
     """`m` e `de_lado`: kN·m numa ponta do degrau, em torno do eixo da longarina e do eixo vertical. O pior sentido de `m` é o que afasta a parte de
     baixo: só a chapa lateral e o piso trabalham; as frentes contam quando `fechado`. `reacao`: kN do degrau, que
     chega junto com o momento dela e vai inteira à borda da frente, a favor da segurança. `local`: o que se soma aos dois momentos por rigidez, e não por
-    equilíbrio: as chapas, escoando, o aliviam, e só o parafuso e a solda o levam."""
+    equilíbrio: as chapas, escoando, o aliviam, e só o parafuso e a solda o levam. `axial`: kN ao longo do degrau, contada na ligação com cantoneiras."""
+    if d.gabarito:
+        from estructo.aco.degraus_da_escada import da_cantoneira
+        return da_cantoneira(d, m, de_lado, aco, tw, fy_alma, reacao * (0.5 + d.largura / 2 / d.entre), reacao, local, axial)
     fy, fw, saida = aco.fy / GAMA_A1 / 1000, eletrodo("E70XX"), []
     passos = (Passo("M", m, "kN·m"), Passo("M de lado", de_lado, "kN·m"), Passo("V", reacao, "kN"))
     m, de_lado = 1000 * m, 1000 * de_lado
@@ -269,7 +287,7 @@ def conferir(par: Par, d: Degrau, reacao: float, aco: Aco) -> list[Conferencia]:
     # --- flexão: contenção de torção
     mbr, torce = 0.024 * par.m * par.comprimento / (par.degraus * lb), reacao * fora_do_centro(s)
     if math.isfinite(corte):
-        for c in da_ligacao(d, mbr + torce, corte * par.passo / 2, aco, tw, par.fy, reacao):
+        for c in da_ligacao(d, mbr + torce, 0.0 if d.fmd else corte * par.passo / 2, aco, tw, par.fy, reacao):
             saida.append(replace(c, passos=(*comuns, Passo("Mbr", mbr, "kN·m", "4.12.3.6"), Passo("da reação fora do centro", torce, "kN·m"), *c.passos)))
     st, ssec = 2.4 * GAMA_R * par.comprimento * par.m ** 2 / (par.degraus * e * s.iy), rigidez_da_alma(ho, tw)
     saida.append(Conferencia("Rigidez à torção", "4.12.3.6", st / (1 - st / ssec) if st < ssec else math.inf, rigidez_do_degrau(d), "kN·m/rad", passos=(

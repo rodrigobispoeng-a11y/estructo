@@ -130,6 +130,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
     nomes = nm.fixar(edificio, torres, ligacoes, bases, do_zero)                     # AS.2b
     mn.nomear(cena, ligacoes)
     o.escalas = ms.escolhidas(edificio, ligacoes, bases, nomes.numerada)
+    o.interrupcoes = ms.interrupcoes(edificio.documentos)
     lugares = mk.lugares(edificio, ligacoes, bases)
     return Obra(o, niveis, torres, ligacoes, bases, lugares, lv.verificacoes(edificio, criterios, lugares, modelo), nomes)
 
@@ -147,6 +148,12 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
     """(os desenhos da estrutura metálica, na ordem das folhas, avisos). `escolha` None: a estrutura inteira, com as vistas marcadas para
     emitir. `limites`: {conjunto de peças: espaços livres, em mm, da folha escolhida} (`folhas_metalicas.limites`). `modelo`: a chave do pórtico de agora.
     `norte`: o do projeto (rad, a partir de Y, horário), para o esquema de localização dos pilares."""
+    from estructo.geometria import pecas_de_aco as pa
+    with pa.lendo(edificio):                         # MT.1: as chapas, os furos e as pegas lidos uma vez para todos os desenhos
+        return _documentos(edificio, criterios, escolha, limites, modelo, norte)
+
+
+def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     f = fb.fabricacao(edificio, criterios)
     obra = montar(edificio, criterios, f, modelo)
     if obra is None:
@@ -391,7 +398,7 @@ def desenho_da_peca(edificio, criterios, doc):
     ms.escolher(o, doc, mj.nome_do_perfil(m.marca) if simples else m.marca)
     novo = mj.conjunto(o, m, marcas.index(m), _cabecalho, _escalas(edificio, criterios), limites.get(CONJUNTOS), simples=simples)
     ms.marcar([novo], o, (), ())
-    return novo, vp.na_fabricacao(o, m.marca, simples)
+    return novo, vp.com_a_interrupcao(vp.na_fabricacao(o, m.marca, simples), doc)
 
 
 # --- conjuntos --------------------------------------------------------------------------------------------------------
@@ -761,14 +768,17 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
                     f"PERFIS {_dec(soma)} kg; PINTURA {_dec(area)} m²")
     fundo_dos_perfis = y2
     # chapas
-    linhas, das_chapas, das_faces = [], 0.0, 0.0
+    linhas, das_chapas, das_faces, das_pranchas = [], 0.0, 0.0, 0.0
     for c, marca in fab.chapas.items():
         n = fab.quantas[c]
-        das_chapas, das_faces = das_chapas + n * c.peso, das_faces + n * c.pintura
+        if c.madeira:                                        # AS.11c
+            das_pranchas += n * c.peso
+        else:
+            das_chapas, das_faces = das_chapas + n * c.peso, das_faces + n * c.pintura
         linhas.append([marca, str(n), c.texto("Ch "), c.aco, _dec(c.peso), _dec(n * c.peso)])
     if linhas:
         _d, y2 = _em_colunas(f, *((d2 + entre, 0.0) if separa else (x2, y2 - 9.0 * mm)), "LISTA DE CHAPAS", (("MARCA", 16), ("QUANT.", 16), ("CHAPA", 52), ("AÇO", 34), ("kg/un.", 20), ("kg", 22)), linhas,
-                         f"CHAPAS {_dec(das_chapas)} kg; PINTURA {_dec(das_faces)} m²")
+                         f"CHAPAS {_dec(das_chapas)} kg; PINTURA {_dec(das_faces)} m²" + (f"; MADEIRA {_dec(das_pranchas)} kg" if das_pranchas else ""))
     # parafusos e furos
     x3 = max(d2, f.caixa()[2]) + entre
     topo = 0.0

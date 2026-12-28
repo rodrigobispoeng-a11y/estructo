@@ -45,6 +45,8 @@ FOLGA_NO_NO = 10.0               # mm, entre a barra e os perfis do nó
 MEDIDAS = 5.0                    # mm, de que as medidas da chapa são múltiplos
 FOLGA = 0.005                    # m, de cada chapa ao plano que separa duas vizinhas, e do pé dela à ponta do perfil
 ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interferência
+PE_NA_BASE = 40.0                # mm, o menor pé da chapa de nó entre o pilar e o chumbador
+CHANFROS = (30.0, 20.0, 10.0, 0.0)           # mm, no canto do recorte em volta do chumbador
 PE_DO_PILAR = 0.20               # m, do nó no pé ao topo da chapa de base
 SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
@@ -69,9 +71,10 @@ class Tipicos:
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
 
-def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
+def completar(edificio, r, cobertos, trelicas, aco_do_perfil, bases=None) -> Tipicos:
     """`r`: `fabricacao.Regras`; `cobertos`: os elementos já detalhados num arquivo; `trelicas`: [[barra]] de cada tesoura ou pilar treliçado;
-    `aco_do_perfil`: perfil → nome do aço, para o pé da chapa soldada numa borda só."""
+    `aco_do_perfil`: perfil → nome do aço, para o pé da chapa soldada numa borda só; `bases`: pilar → a `ligacoes_metalicas.Base`
+    que vale no lugar da lançada ou da dos critérios."""
     saida = Tipicos(edificio)
     nas_trelicas = {b.id for bs in trelicas for b in bs}
     cat = pf.catalogo()
@@ -81,7 +84,7 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
     novo = copy.copy(edificio)
     for campo in (*ps.CAMPOS, "barras_metalicas", "ligacoes_metalicas"):
         setattr(novo, campo, list(getattr(edificio, campo)))
-    m = _Montagem(novo, edificio, r, cobertos, saida)
+    m = _Montagem(novo, edificio, r, cobertos, saida, bases or {})
     m.contraventar(soltas)
     m.calcar(soltas)
     for bs in trelicas:
@@ -104,7 +107,8 @@ def _meia_largura(perfil: str) -> float:
 
 
 class _Montagem:
-    def __init__(self, novo, original, r, cobertos, saida: Tipicos) -> None:
+    def __init__(self, novo, original, r, cobertos, saida: Tipicos, bases: dict) -> None:
+        self.bases = bases
         self.e, self.r, self.cobertos, self.saida = novo, r, cobertos, saida
         self.tipo = {i: t for i, (t, _p) in ps.pecas(original).items()}
         self.funcao = {b.id: b.funcao for b in original.barras_metalicas}
@@ -120,6 +124,7 @@ class _Montagem:
         self.soltas: list[tuple] = []                        # [(barra, ponta)] da treliça, sem ligação
         self.pares_em_x: list[tuple] = []                    # [(barra, barra)] dos contraventamentos
         self.dos_nos: list[tuple] = []                       # [(apoio, ponto, dividido, Feito)] das chapas dos contraventamentos
+        self.recortadas: set[tuple] = set()                  # (id() do Feito, chave) das chapas recortadas em volta do chumbador
 
     # -- contraventamentos
     def _apoios(self, b, ponta) -> list[tuple]:
@@ -243,7 +248,7 @@ class _Montagem:
         q = next((x[2] for x in apoios if self.tipo[x[2].id] == ps.PILAR), None)
         if q is None or para[2] <= 0:
             return p
-        topo = bn.do_pilar(self.e, self.r, self.de[q.id]).topo
+        topo = self._base(self.de[q.id]).topo
         return np.array([p[0], p[1], topo]) if 0 < topo - p[2] < PE_DO_PILAR else p
 
     def calcar(self, barras) -> None:
@@ -359,12 +364,64 @@ class _Montagem:
         if motivo not in (DESCE, NO_CHUMBADOR):
             return motivo
         # MET.22b5: soldada também na chapa de base, com a barra mais acima até passar dos chumbadores
-        base = bn.do_pilar(self.e, self.r, self.de[apoio])
+        base = self._base(self.de[apoio])
         for folga in bn.FOLGAS:
             motivo = self._uma_chapa(apoio, barras, vigas, p, dividido, replace(base, folga=float(folga)))
             if motivo != NO_CHUMBADOR:
                 return motivo
-        return motivo
+        # MET.20r: com chumbador no plano dela, por cima das pontas deles, e entre eles e o pilar ela desce até a chapa de base (D-3559)
+        acima = replace(base, topo=base.topo + (base.alto + bn.LIVRE) / 1000, chumbadores=(), solda=False)
+        if self._uma_chapa(apoio, barras, vigas, p, dividido, acima):
+            return NO_CHUMBADOR
+        feito = self.pares[-1][1]
+        for k in range(len(feito.nos)):                      # uma chapa de cada lado do pilar
+            self._descer_ate_a_base(apoio, base, feito, k)
+        return ""
+
+    def _descer_ate_a_base(self, apoio: str, base, feito, qual: int) -> None:
+        """O pé que a chapa de nó presa só no pilar ganha entre ele e o chumbador, soldado também na chapa de base: o mais largo que não bate, com o canto do
+        recorte chanfrado. Sem lugar para o pé mínimo, ela fica como estava."""
+        from shapely.geometry import Polygon
+        no = feito.nos[qual]
+        if no.apoios[0][0] != apoio or len(no.apoios) > 1:                 # com a viga no canto, a chapa já tem duas bordas presas
+            return
+        c = feito.chapas[no.chave]
+        sobe, fora, face = np.array([c.u[2], c.v[2]]), np.array(no.apoios[0][1], float), no.apoios[0][2]
+        if abs(float(np.linalg.norm(sobe)) - 1.0) > 1e-6 or abs(float(sobe @ fora)) > 1e-6:
+            return
+        antes = c.contorno
+        casco = np.array([(1000 * float(np.dot(q, fora)), 1000 * float(np.dot(q, sobe))) for q in antes])               # mm: da chapa para fora do pilar e para cima
+        chao, baixo = 1000 * (base.topo - c.origem[2]), float(casco[:, 1].min())
+        no_fundo = casco[np.abs(casco[:, 1] - baixo) < 0.05, 0]
+        if len(no_fundo) < 2 or no_fundo.min() > face + 0.05 or baixo <= chao:
+            return
+        para = fora[0] * np.array(c.u) + fora[1] * np.array(c.v)
+        limite = min(base.alcance(c.origem, para) - gl.DA_BORDA_DA_BASE, float(no_fundo.max()))
+
+        def no_plano(q) -> list:
+            pontos = [(round(float(a), 7), round(float(b), 7)) for a, b in (np.array(q.exterior.coords[:-1]) / 1000) @ np.array([fora, sobe])]
+            return pontos if Polygon(pontos).exterior.is_ccw else pontos[::-1]
+        for largura in np.arange(MEDIDAS * math.floor((limite - face) / MEDIDAS + 1e-6), PE_NA_BASE - 1e-6, -MEDIDAS):
+            for chanfro in CHANFROS:
+                x = face + float(largura)
+                if x + chanfro > no_fundo.max() or baixo - chanfro < chao:
+                    continue
+                pe = Polygon([(face, chao), (x, chao), (x, baixo - chanfro), (x + chanfro, baixo), (x + chanfro, baixo + 1.0), (face, baixo + 1.0)])
+                junta = Polygon(casco).union(pe).simplify(0.02)
+                if junta.geom_type != "Polygon" or junta.interiors:
+                    continue
+                # a parte que já existia passa por cima da ponta do chumbador; ao lado dele, só o pé
+                if bn.bate(base, self.e, gl.Feito(chapas={no.chave: replace(c, contorno=no_plano(pe))})):
+                    continue
+                c.contorno = no_plano(junta)
+                if not self._vizinhas(feito):
+                    feito.nos[qual] = replace(no, apoios=(*no.apoios, (gl.NA_BASE, tuple(sobe), chao)), na_base=(tuple(fora), limite))
+                    self.recortadas.add((id(feito), no.chave))
+                    if base.chapa:                           # a dos critérios já é do conjunto do pilar
+                        k = next(k for k, s in feito.soldas.items() if s.principal == apoio and no.chave in s.secundarias)
+                        feito.soldas[f"SP{no.chave[2:]}"] = replace(feito.soldas[k], nome=f"SP{no.chave[2:]}", id=ps._novo_id(), principal=base.chapa)
+                    return
+        c.contorno = antes
 
     def _uma_chapa(self, apoio: str, barras, vigas, p, dividido: bool, base) -> str:
         tubo = any(pf.perfil(b.perfil).forma in TUBOS for b in barras)
@@ -413,9 +470,11 @@ class _Montagem:
         perfis = {q.id: q.nome for q in self.prismas}
         for apoio, p, dividido, feito in self.dos_nos:
             for no in feito.nos:
-                if len(no.apoios) != 1:
-                    continue
                 c = feito.chapas[no.chave]
+                if len(no.apoios) != 1:
+                    if (id(feito), no.chave) in self.recortadas:
+                        self._subir_o_topo(apoio, p, dividido, feito, no, perfis, aco_do_perfil)
+                    continue
                 contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
                 onde = vc.apoios_da_chapa(no, contorno)
                 if len(onde) != 1:
@@ -426,6 +485,39 @@ class _Montagem:
                 pe = cn.pe_maior(chapa, pontas, [b.eixo for b in no.barras], self._livre(apoio, p, dividido, feito, c, onde[0][1], [b.ident for b in no.barras]))
                 if pe is not None:
                     c.contorno = _com_o_pe(c.contorno, pe)
+
+    def _subir_o_topo(self, apoio: str, p, dividido: bool, feito, no, perfis, aco_do_perfil) -> None:
+        """Na chapa recortada em volta do chumbador, a solda no pilar sobe de 5 em 5 mm até a altura acima do recorte aguentar a força mínima da ligação. Como o eixo da
+        barra passa embaixo, é o outro lado da D-3406. Se nem assim aguenta, fica a altura em que ela trabalha menos."""
+        from estructo.aco import verificacao_chapas_de_no as vc
+        c = feito.chapas[no.chave]
+        antes, (sobe, face) = c.contorno, (np.array(no.apoios[1][1], float), no.apoios[0][2])
+        na_face = [k for k, q in enumerate(antes) if abs(1000 * float(np.dot(q, no.apoios[0][1])) - face) < 0.05]
+        k = max(na_face, key=lambda i: float(np.dot(antes[i], sobe)))
+        perto, serve, menor = None, antes, math.inf
+        for passo in range(int(PE_MAXIMO / cn.PASSO_DO_PE) + 1):
+            novo = [tuple(round(float(a), 7) for a in np.array(q) + passo * cn.PASSO_DO_PE / 1000 * sobe) if i == k else q for i, q in enumerate(antes)]
+            contorno = tuple((1000 * x, 1000 * y) for x, y in novo)
+            c.contorno = novo
+            if passo:
+                if perto is None:
+                    c.contorno = _com_o_pe(antes, [1000 * (np.array(antes[k]) + PE_MAXIMO / 1000 * sobe)])
+                    perto = self._em_volta(c, antes, {apoio, *(b.ident for b in no.barras)})
+                    c.contorno = novo
+                no_perfil = any(x.s0 + FOLGA <= float(x.local(c.ponto(*novo[k]))[0]) <= x.s1 - FOLGA for x in self.de[apoio])
+                bate = any(_convexos_se_atravessam(_da_chapa(c), q) for q in perto) or self._vizinhas(feito) or \
+                    dividido and (not self._separar(feito, self.de[apoio][0].R[:, 0], p) or c.contorno != novo)
+                if not no_perfil or bate:
+                    break
+            chapa = vc.da_conta(perfis, feito, no, contorno, vc.apoios_da_chapa(no, contorno))
+            pontas = [vc.ponta_na_conta(b, perfis[b.ident], buscar_aco(aco_do_perfil(perfis[b.ident])), chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
+                      for j, b in enumerate(no.barras, 1)]
+            uso = cn.uso_da_minima(chapa, pontas, [b.eixo for b in no.barras])
+            if uso < menor - 1e-9:
+                serve, menor = novo, uso
+            if uso <= 1.0:
+                break
+        c.contorno = serve
 
     def _livre(self, apoio: str, p, dividido: bool, feito, c, pe, barras) -> tuple[float, float]:
         """mm que o pé pode crescer além de cada ponta sem bater em nada nem passar de 5 mm da ponta do perfil: a mesma folga da cumeeira, para
@@ -499,12 +591,15 @@ class _Montagem:
         _s, eu, ev = (np.array(q) for q in bm.eixos_locais(b.inicio, b.fim, b.angulo))
         return max(abs(u * float(eu @ d) + v * float(ev @ d)) for u, v in pf.contorno(pf.perfil(b.perfil)))
 
+    def _base(self, pilar) -> gl.Base:
+        return self.bases.get(pilar[0].id) or bn.do_pilar(self.e, self.r, pilar)
+
     def _acima_da_base(self, pilar, feito, p, base=None) -> str:
         """No pé do pilar a chapa de nó para em cima da chapa de base."""
         pe = min(float(q.origem[2]) + q.s0 for q in pilar)
         if p[2] > pe + 1.0:
             return ""
-        base = base or bn.do_pilar(self.e, self.r, pilar)
+        base = base or self._base(pilar)
         limite = base.topo
         d = max((_diametro(g.diametro) for g in feito.parafusos.values()), default=0.0)
         folga = 0.0 if feito.parafusos else bn.FOLGAS[0] / 1000.0 - 1e-6                # o tubo soldado na obra pede espaço embaixo
@@ -835,7 +930,7 @@ def _com_o_pe(contorno, pe) -> list:
 
 
 def _se_atravessam(a, b) -> bool:
-    """Duas chapas planas de contorno convexo ocupam o mesmo lugar."""
+    """Duas chapas planas de contorno convexo ocupam o mesmo lugar. A recortada em volta do chumbador entra pelo casco dela, a favor da segurança."""
     return _convexos_se_atravessam(_da_chapa(a), _da_chapa(b))
 
 

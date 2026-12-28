@@ -30,7 +30,7 @@ def janela(pasta: str) -> None:
     s = pav.sapatas[0]
     [p], [secao] = sm.secoes_no_sistema_da_sapata(g.e, pav.id, s)
     d = DialogoSapata(sm.parametros_da_sapata(g.e, pav.id, s) | {"afastamento": None}, pilares=[(p.nome, secao)], editar=s.nome, metalico=True,
-                      da_placa=lambda lado: sm.afastamento_da_divisa(g.e, pav.id, s, "Divisa", lado, None))
+                      da_placa=lambda lado: sm.afastamento_da_divisa(g.e, pav.id, s, True, lado, None))
     d.show()
     app.processEvents()
     d.grab().save(str(Path(pasta) / "MET.20s-janela.png"))

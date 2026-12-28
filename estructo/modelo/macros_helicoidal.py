@@ -574,7 +574,7 @@ def _em_boca_de_lobo(saida: _Barras, chave: str, ponta: int, o, eixo, raio: floa
     fora = x if ponta else -x
     o = np.asarray(o, float) + float((fim - o) @ eixo) * eixo
     try:
-        fim = fim + float(bl.recuos(p, bl.adensada(contorno(p)), fim, largura, altura, fora, (o, eixo, raio)).max()) * fora
+        fim = fim + float(bl.recuos(p, bl.adensada(contorno(p), p.forma), fim, largura, altura, fora, (o, eixo, raio)).max()) * fora
     except bl.ForaDoTubo:
         face = fora - (fora @ eixo) * eixo
         face = face / np.linalg.norm(face)

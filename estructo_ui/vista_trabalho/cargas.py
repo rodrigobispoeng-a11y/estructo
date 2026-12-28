@@ -5,8 +5,6 @@ O modelo só muda pelos comandos de `modelo.cargas_3d` e `modelo.nos_metalicos`.
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton, QVBoxLayout,
@@ -284,12 +282,6 @@ class CartaoDaBarra(_Cartao):
         self.mudou.emit()
 
     def carga(self) -> c3.CargaNaBarra:
-        c = self._digitada()
-        if replace(self.original, origem="") == c:           # D-4470: a do IFC que não muda continua dele
-            c.origem = self.original.origem
-        return c
-
-    def _digitada(self) -> c3.CargaNaBarra:
         tipo, direcao = self.tipo.valor(), self.direcao.valor()
         c = c3.CargaNaBarra(tipo, self._do_valor.valor() or 0.0, direcao=direcao, giro=self.original.giro if direcao == self.original.direcao else 0.0,
                             **self.do_caso())

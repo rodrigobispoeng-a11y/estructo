@@ -6,6 +6,7 @@ import copy
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from test_barras_do_ifc_as2i import U150, U200, X, Y, _ler, _peca, _pilares, _resolver, _revisar, _u
 from test_ifc_advance_as2e import _Advance, _gravar
@@ -15,6 +16,7 @@ from estructo.bim import peso_das_chapas as pc
 from estructo.modelo import Obra, Projeto
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import comandos as cm
+from estructo.modelo import perfis_metalicos as pf
 
 KN_MM3 = 77.0e-9                                                        # o peso do aço da NBR 8800, o mesmo do peso próprio das barras
 DEGRAU = 280.0 * LARGURA * 6.0 * KN_MM3
@@ -22,7 +24,7 @@ CHAPAS = "chapas soldadas"
 
 
 def _do_arquivo(b) -> list:
-    return [c for c in b.cargas_3d if c.origem == c3.DO_IFC]
+    return [c for c in b.cargas_3d if c.natureza == "Permanente"]
 
 
 def _peso_e_centro(b) -> tuple[float, tuple]:
@@ -110,7 +112,7 @@ def test_a_peca_so_com_chapas_de_ligacao_nao_ganha_carga(tmp_path):
 
 
 def test_o_concreto_da_bandeja_pesa_como_concreto(tmp_path):
-    """25 kN/m³ da NBR 6120, com o peso do aço tirado da massa: 2.500 kg/m³ × 77/7.850."""
+    """25 kN/m³ da NBR 6120."""
     from ifc_metalico_sintetico import _ret
     a = _Advance()
     _pilares(a, *((x, y) for x in (0.0, 6000.0) for y in (0.0, 1200.0)))
@@ -119,7 +121,7 @@ def test_o_concreto_da_bandeja_pesa_como_concreto(tmp_path):
     ps.append(a.produto("IfcPlate", "SLAB", [a.extrudar(a.secao(None, _ret(*lados[:2])), lados[2])], (2000.0, 600.0, 3075.0), (0.0, 0.0, 1.0), X, material="C25"))
     _soldar(a, "Q1", ps)
     e, _avisos = _ler(a, tmp_path)
-    assert sum(_peso_e_centro(b)[0] for b in e.barras_metalicas) == pytest.approx(math.prod(lados) * 2500e-9 * 77.0 / 7850, rel=2e-3)
+    assert sum(_peso_e_centro(b)[0] for b in e.barras_metalicas) == pytest.approx(math.prod(lados) * 25e-9, rel=2e-3)
 
 
 def test_o_piso_do_patamar_e_uma_faixa_do_tamanho_dele(tmp_path):
@@ -143,6 +145,27 @@ def test_degraus_e_espelhos_no_mesmo_passo_viram_uma_faixa():
     centro = (0.2 * 1.5 + 0.1 * 1.6) / 0.3
     assert c.tipo == c3.FAIXA and c.valor == pytest.approx(1.5 / 1.25, abs=1e-3)
     assert (c.inicio, c.fim) == pytest.approx((centro - 0.625, centro + 0.625), abs=1e-3)
+
+
+def test_dois_lances_de_degraus_iguais_sao_duas_faixas():
+    cargas = [(x + 0.25 * k, 0.2) for x in (0.5, 5.0) for k in range(3)]
+    a, b = pc.em_faixas(cargas, 6.0)
+    assert [(c.inicio, c.fim) for c in (a, b)] == [pytest.approx((0.375, 1.125)), pytest.approx((4.875, 5.625))] and a.valor == b.valor == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("n", [7, 19, 20, 22, 40])
+@pytest.mark.parametrize("ruido", [0.0, 1e-6])
+def test_nenhum_degrau_da_serie_e_miudo(n, ruido):
+    c, = pc.em_faixas([(0.5 + 0.25 * k, 0.2 * (1 + ruido * (k * 7 % 5))) for k in range(n)], 12.0)
+    assert (c.inicio + c.fim) / 2 == pytest.approx(0.5 + 0.25 * (n - 1) / 2, abs=1e-3) and c.valor * (c.fim - c.inicio) == pytest.approx(0.2 * n, rel=1e-3)
+
+
+@pytest.mark.parametrize("desvio", [0.0, 0.003, 0.02])
+def test_tres_longarinas_quase_alinhadas_dividem_por_igual(desvio):
+    """A chapa centrada em três apoios iguais a 1,2 m: um terço em cada, mesmo com o do meio alguns milímetros fora da reta dos outros."""
+    apoios = np.array([(0.0, 0.0, 3.0), (desvio, 1.2, 3.0), (0.0, 2.4, 3.0)])
+    assert pc.partes(np.array([0.05, 1.2, 3.0]), apoios) == pytest.approx([1 / 3] * 3, abs=1e-6)
+    assert pc.partes(np.array([0.05, 1.5, 3.0]), apoios) == pytest.approx([1 / 3 - 0.125, 1 / 3, 1 / 3 + 0.125], abs=2e-3)      # 0,3 × 1,2 / (2 × 1,2²)
 
 
 def test_a_faixa_nao_passa_da_ponta_da_barra():
@@ -211,7 +234,7 @@ def test_a_carga_mudada_pelo_usuario_ou_que_nao_estava_fica_e_sai_no_aviso(tmp_p
     """O edifício lido antes desta carga existir, em que o usuário já pode ter lançado o peso, e o degrau de grade que ele corrigiu."""
     e, _avisos = _ler(_escada_de(6.0), tmp_path)
     for b in e.barras_metalicas:
-        b.cargas_3d = [replace(c, valor=0.3, origem="") for c in b.cargas_3d if b is _inclinada(e, 0.0)]
+        b.cargas_3d = [replace(c, valor=0.3) for c in b.cargas_3d if b is _inclinada(e, 0.0)]
     antes = copy.deepcopy([b.cargas_3d for b in e.barras_metalicas])
     r, h = _atualizar(e, tmp_path, _escada_de(8.0))
     assert [b.cargas_3d for b in h.projeto.edificios[0].barras_metalicas] == antes
@@ -225,12 +248,60 @@ def test_os_degraus_que_saem_do_arquivo_levam_a_carga(tmp_path):
     assert len(h.projeto.edificios[0].barras_metalicas) == 4 and not any(b.cargas_3d for b in h.projeto.edificios[0].barras_metalicas)
 
 
-def test_a_janela_de_cargas_guarda_a_origem_da_que_nao_muda(qapp):
-    from estructo.aplicacoes import cargas_em_3d as c3d
-    from estructo.modelo import Edificio
-    from estructo_ui.vista_trabalho.cargas import CartaoDaBarra
-    c = c3.CargaNaBarra(c3.FAIXA, 0.3881, inicio=0.0923, fim=2.2462, origem=c3.DO_IFC)
-    cartao = CartaoDaBarra(c3d.casos(Edificio("E")), c)
-    assert cartao.carga() == c
-    cartao.fim.definir_valor(2.0)
-    assert cartao.carga().origem == ""
+@pytest.mark.parametrize("como", ["muda", "apaga"])
+def test_uma_das_cargas_mudada_no_programa_nao_volta_nem_dobra(tmp_path, como):
+    """Na barra com duas cargas do arquivo, mexer numa deixa as duas por conta do usuário: a leitura seguinte não põe a dela por cima."""
+    def monta(t, x=5000.0):
+        a = _Advance()
+        _duas_travessas(a, [((1000.0, 1200.0, 25.0), (2000.0, 600.0, 3075.0)), ((300.0, 1200.0, t), (x, 600.0, 3070.0))])
+        return a
+    e, _avisos = _ler(monta(12.0), tmp_path)
+    for b in e.barras_metalicas:
+        faixa, outra = b.cargas_3d
+        b.cargas_3d = [replace(faixa, valor=0.5), outra] if como == "muda" else [outra]
+    antes = copy.deepcopy([b.cargas_3d for b in e.barras_metalicas])
+    r, h = _atualizar(e, tmp_path, monta(12.0))
+    assert [b.cargas_3d for b in h.projeto.edificios[0].barras_metalicas] == antes and not any(CHAPAS in x for x in r.avisos)
+    r, h = _atualizar(h.projeto.edificios[0], tmp_path, monta(16.0))
+    assert [b.cargas_3d for b in h.projeto.edificios[0].barras_metalicas] == antes and any("não foi lançado" in x for x in r.avisos)
+
+
+def test_a_barra_com_o_perfil_trocado_no_programa_ganha_o_peso_novo(tmp_path):
+    e, _avisos = _ler(_escada_de(6.0), tmp_path)
+    b = _inclinada(e, 0.0)
+    b.perfil = "U 150 × 50 × 2,65" if "U 150 × 50 × 2,65" in pf.catalogo() else "W 200 x 15,0"
+    _r, h = _atualizar(e, tmp_path, _escada_de(12.0))
+    nova = _inclinada(h.projeto.edificios[0], 0.0)
+    assert nova.perfil == b.perfil and _peso_e_centro(nova)[0] == pytest.approx(DEGRAUS * DEGRAU, rel=1e-3)          # o dobro da metade
+
+
+def test_os_degraus_que_o_arquivo_ganha_entram_na_barra_que_nao_tinha(tmp_path):
+    e, _avisos = _ler(_escada_de(6.0, degraus=0), tmp_path)
+    _r, h = _atualizar(e, tmp_path, _escada_de(6.0))
+    assert _peso_e_centro(_inclinada(h.projeto.edificios[0], 0.0))[0] == pytest.approx(DEGRAUS * DEGRAU / 2, rel=1e-3)
+
+
+def test_o_edificio_lido_pela_versao_anterior_fica_sem_a_carga_e_avisa(tmp_path):
+    e, _avisos = _ler(_escada_de(6.0), tmp_path)
+    e.detalhamentos_metalicos[0].peso_das_chapas = None
+    for b in e.barras_metalicas:
+        b.cargas_3d = []
+    r, h = _atualizar(e, tmp_path, _escada_de(6.0))
+    assert not any(b.cargas_3d for b in h.projeto.edificios[0].barras_metalicas)
+    assert any("não foi lançado" in x and "ES1 (111 kg)" in x for x in r.avisos)
+    assert h.projeto.edificios[0].detalhamentos_metalicos[0].peso_das_chapas
+
+
+def test_o_registro_do_peso_vai_no_arquivo_e_na_copia_do_edificio(tmp_path):
+    from estructo.modelo import arquivo
+    from estructo.modelo import elementos as el
+    e, _avisos = _ler(_escada_de(6.0), tmp_path)
+    caminho = tmp_path / "p.estr"
+    arquivo.salvar(Projeto(obra=Obra("T"), edificios=[e]), caminho)
+    lido = arquivo.abrir(caminho).edificios[0]
+    r = _revisar(lido, str(tmp_path / "advance.ifc"))
+    assert not r.muda and not any(CHAPAS in x for x in r.avisos)
+    copia = copy.deepcopy(e)
+    el.religar_elementos(copia, {p.id: p.id for p in copia.pavimentos})
+    d, = copia.detalhamentos_metalicos
+    assert set(d.peso_das_chapas) == {b.id for b in copia.barras_metalicas if b.cargas_3d} and not set(d.peso_das_chapas) & {b.id for b in e.barras_metalicas}

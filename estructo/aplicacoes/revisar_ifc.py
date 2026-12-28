@@ -472,6 +472,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     for x in novas.lugares:
         x.elemento_id, *outros = [trocas.get(i, i) for i in x.elementos] or [""]
         x.outros = tuple(outros)
+    depois.peso_das_chapas = {trocas.get(i, i): x for i, x in depois.peso_das_chapas.items()}
     depois.id, depois.nome, depois.revisao, depois.subiu = antes.id, antes.nome, antes.revisao, round(original.subiu + dz, 3)
     mudancas = _mudancas(velhas, novas, pares, antes)
     r = Revisao(edificio, novo, antes, depois, set(trocas.values()), pd.vencidos(edificio, antes), mudancas, avisos)
@@ -576,7 +577,7 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
     saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
     if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))
-                  or any(c.origem != c3.DO_IFC for c in aqui[i][1].cargas_3d)}:
+                  or pc.sem_as_do_arquivo(aqui[i][1].cargas_3d, (antes.peso_das_chapas or {}).get(i, [])) != []}:
         r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
     sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
     if sem_pilar:
@@ -586,18 +587,24 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
 
 
-def _peso_novo(r: Revisao, era, novo) -> bool:
-    """D-4470: a barra que continua troca o peso das chapas do arquivo anterior pelo do novo. A sem ele, ou com ele mudado à mão, fica como está."""
-    return novo.id in r.continuam - r.mantidos and bool(pc.do_arquivo(era)) and not pc.as_mesmas(pc.do_arquivo(era), pc.do_arquivo(novo))
+def _cargas_com_o_peso(r: Revisao, era, ident: str) -> list | None:
+    """D-4470: as cargas da barra que continua, com o peso das chapas do arquivo novo no lugar do anterior; None quando ficam como estão."""
+    lidas, novas = (r.antes.peso_das_chapas or {}).get(ident, []), r.depois.peso_das_chapas.get(ident, [])
+    if r.antes.peso_das_chapas is None or pc.iguais(lidas, novas) or (dele := pc.sem_as_do_arquivo(era.cargas_3d, lidas)) is None:
+        return None
+    return [*dele, *(c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in novas)]
 
 
 def _avisar_do_peso(r: Revisao, aqui: dict) -> None:
-    """O aviso da leitura fala de todas as barras; na revisão, só das que ganham ou trocam a carga e das que ficam sem ela."""
-    barras = {b.id: b for b in r.lida.barras_metalicas}
-    if (da_leitura := pc.aviso(r.depois, barras)) in r.avisos:
+    """O aviso da leitura fala de todas as barras; na revisão, só das que ganham ou trocam a carga e das que ficam sem a do arquivo."""
+    if (da_leitura := pc.aviso(r.depois, r.depois.peso_das_chapas)) in r.avisos:
         r.avisos.remove(da_leitura)
-    mudam = {i: b for i, b in barras.items() if i not in r.continuam or i in aqui and _peso_novo(r, aqui[i][1], b)}
-    faltam = {i: b for i, b in barras.items() if i in r.continuam and i in aqui and not pc.do_arquivo(aqui[i][1])}
+    antes, mudam, faltam = r.antes.peso_das_chapas, set(), set()
+    for i in {*r.depois.peso_das_chapas, *(antes or {})}:
+        if i not in r.continuam or i in aqui and _cargas_com_o_peso(r, aqui[i][1], i) is not None:
+            mudam.add(i)
+        elif i in aqui and (antes is None or not pc.iguais(antes.get(i, []), r.depois.peso_das_chapas.get(i, []))):
+            faltam.add(i)
     r.avisos += [x for x in (pc.aviso(r.depois, mudam), pc.aviso_do_que_falta(r.depois, faltam)) if x]
 
 
@@ -704,9 +711,8 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
     livres = (nome for n in count(1) if (nome := f"{bm.PREFIXO}{n}") not in usados)
     refeitas = set()
     for novo in r.lida.barras_metalicas:
-        if novo.id in daqui and _peso_novo(r, daqui[novo.id], novo):
-            era = daqui[novo.id]
-            era.cargas_3d = [*(c for c in era.cargas_3d if c.origem != c3.DO_IFC), *copy.deepcopy(pc.do_arquivo(novo))]
+        if novo.id in r.continuam and novo.id in daqui and (cargas := _cargas_com_o_peso(r, daqui[novo.id], novo.id)) is not None:
+            daqui[novo.id].cargas_3d = cargas
         if novo.id not in r.continuam:
             copia.barras_metalicas.append(replace(novo, nome=next(livres)))
         elif novo.id in aqui and novo.id in r.refazem:

@@ -14,7 +14,9 @@ import numpy as np
 from estructo.aco.materiais import MASSA_ESPECIFICA, PESO_ESPECIFICO
 from estructo.modelo import cargas_3d as c3
 
-KN_POR_KG = PESO_ESPECIFICO / MASSA_ESPECIFICA               # o mesmo do peso próprio das barras
+KN_POR_KG = PESO_ESPECIFICO / MASSA_ESPECIFICA               # o do peso próprio das barras, para dizer o peso em kg
+ACO, CONCRETO = PESO_ESPECIFICO * 1e-9, 25.0e-9              # kN/mm³; o concreto simples e armado da NBR 6120
+ALINHADOS = 0.10                                             # da largura do conjunto de apoios ao comprimento dele: abaixo, estão numa reta só
 EM_PE = math.sin(math.radians(10.0))                         # da vertical: a barra mais em pé que isto tem a abscissa medida ao longo dela
 MESMO_LUGAR, MESMO_PASSO = 0.005, 0.010                      # m
 MESMO_PESO = 0.02                                            # entre chapas iguais
@@ -26,7 +28,7 @@ NA_SERIE = 3                                                 # chapas, no mínim
 @dataclass
 class ChapaLida:
     """Nos eixos da peça, em mm."""
-    kg: float
+    kn: float
     centro: tuple
     apoios: list = field(default_factory=list)               # o ponto de cada perfil, no eixo dele, em que ela se apoia
     cobre: list = field(default_factory=list)                # e quanto do perfil ela cobre
@@ -42,30 +44,35 @@ def abscissa(a: np.ndarray, b: np.ndarray, q: np.ndarray) -> np.ndarray:
 
 
 def partes(centro: np.ndarray, apoios: np.ndarray) -> np.ndarray:
-    """A parte do peso em cada apoio da placa rígida, em planta. O que ela levantaria não puxa para cima: os outros ficam com tudo."""
+    """A parte do peso em cada apoio da placa rígida, em planta; os quase numa reta valem como numa reta. O que ela levantaria não puxa para cima: os outros ficam com tudo."""
     p = apoios[:, :2] - apoios[:, :2].mean(0)
-    r = 1.0 / len(p) + p @ np.linalg.pinv(p.T @ p, rcond=1e-6) @ (centro[:2] - apoios[:, :2].mean(0))
+    r = 1.0 / len(p) + p @ np.linalg.pinv(p.T @ p, rcond=ALINHADOS ** 2) @ (centro[:2] - apoios[:, :2].mean(0))
     r = np.maximum(r, 0.0)
     return r / r.sum()
 
 
-def lancar(chapas: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]], barras: list[tuple]) -> None:
-    """Põe em cada barra a carga das chapas da peça. `chapas`: [(kg, centro, apoios, quanto cobre em cada um)]; `barras`: [(barra ou None, pontas do perfil)], tudo em metros no
-    edifício. O perfil sem barra, que não se liga à estrutura, fica com a parte dele."""
+def lancar(chapas: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]], barras: list[tuple]) -> float:
+    """Põe em cada barra a carga das chapas da peça. `chapas`: [(kN, centro, apoios, quanto cobre em cada um)]; `barras`: [(barra ou None, pontas do perfil)], tudo em metros no
+    edifício. Devolve os kN do
+    perfil sem barra, que não se liga à estrutura."""
     na_barra: dict[int, list] = {}
-    for kg, centro, apoios, cobre in chapas:
+    fora_das_barras = 0.0
+    for kn, centro, apoios, cobre in chapas:
         r = partes(centro, apoios)
         fora = (centro - r @ apoios) * (1.0, 1.0, 0.0)       # o espelho na borda do degrau: ao longo da barra, o peso fica onde a chapa está
         for parte, q, n in zip(r, apoios, cobre):
             k = min(range(len(barras)), key=lambda k: _longe(barras[k][1], q))
             if parte > 0.0:
-                na_barra.setdefault(k, []).append((q + fora, float(parte * kg * KN_POR_KG), float(n)))
+                na_barra.setdefault(k, []).append((q + fora, float(parte * kn), float(n)))
     for k, cargas in na_barra.items():
         b = barras[k][0]
-        if b is not None:
+        if b is None:
+            fora_das_barras += sum(x[1] for x in cargas)
+        else:
             a, c = np.array(b.inicio), np.array(b.fim)
             dela = [(min(max(float(abscissa(a, c, q)), 0.0), b.comprimento), kn, n) for q, kn, n in cargas]
             b.cargas_3d += em_faixas([x[:2] for x in dela if x[2] <= LARGA], b.comprimento, [x for x in dela if x[2] > LARGA])
+    return fora_das_barras
 
 
 def _longe(pontas: np.ndarray, q: np.ndarray) -> float:
@@ -75,30 +82,36 @@ def _longe(pontas: np.ndarray, q: np.ndarray) -> float:
 
 def em_faixas(cargas: list[tuple[float, float]], comprimento: float, largas: list[tuple[float, float, float]] = ()) -> list[c3.CargaNaBarra]:
     """[(m, kN)] das chapas numa barra → as cargas dela, com o mesmo peso. `largas`: [(m, kN, quanto ela cobre da barra)]."""
-    total, limite, somadas = sum(x[1] for x in (*cargas, *largas)), 0.0, 0.0
+    total, somadas = sum(x[1] for x in (*cargas, *largas)), 0.0
     if total <= 0.0:
         return []
-    ficam = sorted(cargas, key=lambda c: (c[1], c[0]))
-    while ficam and (limite := limite + ficam[0][1]) <= MIUDAS * total:
-        somadas += ficam.pop(0)[1]
+    grupos = sorted(_iguais(sorted(cargas, key=lambda c: (c[1], c[0]))), key=lambda g: sum(w for _s, w in g))
+    while grupos and somadas + (w := sum(x[1] for x in grupos[0])) <= MIUDAS * total:      # as iguais juntas: tirar um degrau da série mudaria o centro
+        somadas += w
+        grupos.pop(0)
     fator = total / (total - somadas)
-    series: dict[tuple, list] = {}                           # {(quantas, passo): [(centro, kN)]}: degraus e espelhos juntos
+    series: list[tuple[int, float, list]] = []               # [(quantas, passo, [(centro, kN)])]: degraus e espelhos juntos
     soltas: list[tuple[float, float]] = []
-    for grupo in _iguais(ficam):
+    for grupo in sorted(grupos, key=lambda g: g[0][1]):
         for serie in _no_passo(grupo):
             n, passo = len(serie), (serie[-1][0] - serie[0][0]) / max(len(serie) - 1, 1)
             if n < NA_SERIE:
                 soltas += serie
                 continue
-            chave = next((k for k in series if k[0] == n and abs(k[1] - passo) < MESMO_PASSO), (n, passo))
-            series.setdefault(chave, []).append((sum(s for s, _w in serie) / n, sum(w for _s, w in serie)))
+            s, w = sum(s for s, _w in serie) / n, sum(w for _s, w in serie)
+            for m, outro, xs in series:
+                if m == n and abs(outro - passo) < MESMO_PASSO and abs(xs[0][0] - s) < passo:
+                    xs.append((s, w))
+                    break
+            else:
+                series.append((n, passo, [(s, w)]))
     saida = []
-    for (n, passo), xs in series.items():
+    for n, passo, xs in series:
         w = sum(x[1] for x in xs)
         s = sum(x[0] * x[1] for x in xs) / w
         saida.append(_faixa(s, fator * w, n * passo, comprimento))
     saida += [_faixa(s, fator * w, n, comprimento) for s, w, n in largas]
-    saida += [c3.CargaNaBarra(c3.CONCENTRADA, round(fator * w, 4), inicio=round(s, 4) + 0.0, origem=c3.DO_IFC) for s, w in _juntas(soltas)]
+    saida += [c3.CargaNaBarra(c3.CONCENTRADA, round(fator * w, 4), inicio=round(s, 4) + 0.0) for s, w in _juntas(soltas)]
     return sorted(saida, key=lambda c: (c.inicio, c.tipo))
 
 
@@ -106,8 +119,8 @@ def _faixa(s: float, w: float, cobre: float, comprimento: float) -> c3.CargaNaBa
     """`w` kN em volta de `s`, sem passar das pontas da barra: perto delas a faixa encurta dos dois lados e o centro fica."""
     meia = min(cobre / 2, s, comprimento - s)
     if 2 * meia < MESMO_PASSO:                               # a chapa que só passa da ponta do perfil
-        return c3.CargaNaBarra(c3.CONCENTRADA, round(w, 4), inicio=round(s, 4) + 0.0, origem=c3.DO_IFC)
-    return c3.CargaNaBarra(c3.FAIXA, round(w / (2 * meia), 4), inicio=round(s - meia, 4) + 0.0, fim=round(s + meia, 4), origem=c3.DO_IFC)
+        return c3.CargaNaBarra(c3.CONCENTRADA, round(w, 4), inicio=round(s, 4) + 0.0)
+    return c3.CargaNaBarra(c3.FAIXA, round(w / (2 * meia), 4), inicio=round(s - meia, 4) + 0.0, fim=round(s + meia, 4))
 
 
 def _iguais(cargas: list) -> list[list]:
@@ -147,41 +160,58 @@ def _juntas(cargas: list) -> list[tuple[float, float]]:
     return saida
 
 
-# --- o que está nas barras -------------------------------------------------------------------------------------------------------
-def do_arquivo(barra) -> list[c3.CargaNaBarra]:
-    return [c for c in barra.cargas_3d if c.origem == c3.DO_IFC]
+# --- o que a leitura pôs nas barras ----------------------------------------------------------------------------------------------
+def registro(barras) -> dict[str, list]:
+    """Do edifício recém-lido, em que as cargas das barras são só estas: o que o detalhamento guarda para a revisão do arquivo."""
+    return {b.id: [(c.tipo, c.valor, c.inicio, c.fim) for c in b.cargas_3d] for b in barras if b.cargas_3d}
 
 
-def as_mesmas(a: list[c3.CargaNaBarra], b: list[c3.CargaNaBarra]) -> bool:
-    """As cargas de duas leituras, sem o arredondamento do arquivo."""
-    return len(a) == len(b) and all(
-        x.tipo == y.tipo and abs(x.valor - y.valor) <= 0.005 * abs(y.valor) + 1e-4 and abs(x.inicio - y.inicio) < 0.003 and abs((x.fim or 0.0) - (y.fim or 0.0)) < 0.003
-        for x, y in zip(a, b))
+def _a_mesma(c: c3.CargaNaBarra, r) -> bool:
+    """Sem o arredondamento do arquivo e o das unidades da tela."""
+    tipo, valor, inicio, fim = r
+    return (c.tipo, c.direcao, c.natureza, c.caso) == (tipo, c3.VERTICAL, c3.NATUREZAS_CARGA[0], "") and not c.projetada and (c.fim is None) == (fim is None) and \
+        abs(c.valor - valor) <= 0.005 * valor + 1e-4 and abs(c.inicio - inicio) < 0.003 and abs((c.fim or 0.0) - (fim or 0.0)) < 0.003
 
 
-def aviso(detalhamento, barras: dict) -> str:
-    """O peso que as chapas põem em `barras` ({id: barra}), por peça; vazio sem nenhum."""
-    texto = _por_peca(detalhamento, barras)
+def sem_as_do_arquivo(cargas: list, lidas: list) -> list | None:
+    """As cargas da barra que não são as `lidas`; None se alguma destas foi mudada ou apagada no programa: aí o peso é do usuário."""
+    sobram = list(cargas)
+    for r in lidas:
+        k = next((k for k, c in enumerate(sobram) if _a_mesma(c, r)), None)
+        if k is None:
+            return None
+        sobram.pop(k)
+    return sobram
+
+
+def iguais(a: list, b: list) -> bool:
+    """Dois registros da mesma barra."""
+    return sem_as_do_arquivo([c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in a], b) == []
+
+
+def aviso(detalhamento, ids) -> str:
+    """O peso que as chapas põem nas barras `ids`, por peça; vazio sem nenhum."""
+    texto = _por_peca(detalhamento, ids)
     return texto and ("o peso dos degraus e das outras chapas soldadas entrou como carga permanente nas barras destas peças: " + texto +
                       ". A sobrecarga não vem no arquivo: lance-a nas barras. Se o degrau é de grade e o arquivo o traz maciço, corrija o peso.")
 
 
-def aviso_do_que_falta(detalhamento, barras: dict) -> str:
-    """Na revisão: as barras que já estavam no edifício sem a carga do arquivo, ou com ela mudada à mão."""
-    texto = _por_peca(detalhamento, barras)
-    return texto and ("o peso dos degraus e das outras chapas soldadas não foi lançado nas barras que já estavam no edifício sem ele, ou em que ele foi mudado "
-                      "no programa; confira a carga destas peças: " + texto + ".")
+def aviso_do_que_falta(detalhamento, ids) -> str:
+    """Na revisão: as barras que ficam com o que têm, porque foram lidas sem o peso ou porque ele foi mudado no programa."""
+    texto = _por_peca(detalhamento, ids)
+    return texto and ("o peso dos degraus e das outras chapas soldadas no arquivo não foi lançado nas barras que já estavam no edifício sem ele, ou em que ele foi "
+                      "mudado no programa; confira a carga destas peças: " + texto + ".")
 
 
-def _por_peca(detalhamento, barras: dict) -> str:
+def _por_peca(detalhamento, ids) -> str:
+    from estructo.bim.barras_do_ifc import _ate_doze
     from estructo.bim.leitura_aco_ifc import _natural
     nomes = []
     for p in detalhamento.pecas:
         for x in p.lugares:
-            kn = sum(c3.total(c, barras[i].comprimento, ()) for i in x.elementos if i in barras for c in do_arquivo(barras[i]))
+            kn = sum(v * (1.0 if f is None else f - i) for e in x.elementos if e in ids for _t, v, i, f in detalhamento.peso_das_chapas.get(e, ()))
             if kn:
                 nomes.append((_natural(p.marca), f"{p.marca} ({kn / KN_POR_KG:.0f} kg)"))
-    from estructo.bim.barras_do_ifc import _ate_doze
     return _ate_doze([n for _m, n in sorted(nomes)])
 
 
@@ -209,9 +239,9 @@ def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> li
         faltam = [k for k in faltam if k not in achados]
     saida = []
     for c, x in zip(chapas, apoios):
-        kg, centro = solido(c)
+        kn, centro = solido(c)
         x = x or [(centro, 0.0)]
-        saida.append(ChapaLida(kg, centro, *map(list, zip(*x))))            # solta das outras no arquivo: vai ao perfil mais perto
+        saida.append(ChapaLida(kn, centro, *map(list, zip(*x))))            # solta das outras no arquivo: vai ao perfil mais perto
     return saida
 
 

@@ -36,7 +36,7 @@ DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\
 DE_CONCRETO = re.compile(r"^\s*(C\s?\d{2}(/\d{2,3})?\b|FCK|CONCRE)", re.IGNORECASE)
 SEM_PERFIL = "o arquivo não tem perfis de aço com marca ou seção reconhecida."
 REFERENCIA = 300.0                   # mm: o objeto genérico sem marca nem aço, mais grosso que isto, é o modelo de outra disciplina
-ACO_KG_MM3, CONCRETO_KG_MM3 = 7.85e-6, 2.5e-6
+ACO_KG_MM3 = 7.85e-6
 RETO = math.cos(math.radians(0.5))
 NA_SECAO = 1.5                       # mm: entre a medida do corpo e a do nome do perfil
 ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
@@ -941,19 +941,18 @@ def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, prop
     if all(x.curta for x in saida) and len(saida) < 2:
         return []
     if len(perfis) > 1:
-        do_perfil = sum(_volume(c) for c in perfis)
         chapas = [c for c in g if not _e_perfil(c)]
-        if sum(map(_volume, chapas)) > bi.SO_LIGACAO * do_perfil:
+        if sum(_peso(c)[0] for c in chapas) > bi.SO_LIGACAO * sum(_peso(c)[0] for c in perfis):
             usados = {id(c) for c, _eixo in com_eixo}
-            saida[0].chapas = [pc.ChapaLida(x.kg, tuple(((x.centro - origem) @ P).tolist()), [tuple(((q - origem) @ P).tolist()) for q in x.apoios], x.cobre)
-                               for x in pc.ler(chapas, com_eixo, [c for c in perfis if id(c) not in usados], _encostam, _massa)]
+            saida[0].chapas = [pc.ChapaLida(x.kn, tuple(((x.centro - origem) @ P).tolist()), [tuple(((q - origem) @ P).tolist()) for q in x.apoios], x.cobre)
+                               for x in pc.ler(chapas, com_eixo, [c for c in perfis if id(c) not in usados], _encostam, _peso)]
     return saida
 
 
-def _massa(c: _Corpo) -> tuple[float, np.ndarray]:
-    """(kg, centro no edifício). O concreto do degrau em bandeja tem o peso dele; o resto é aço."""
+def _peso(c: _Corpo) -> tuple[float, np.ndarray]:
+    """(kN, centro no edifício). O concreto do degrau em bandeja tem o peso dele; o resto é aço."""
     volume, centro = _solido(c)
-    return volume * (CONCRETO_KG_MM3 if DE_CONCRETO.match(str(c.prop(ACO) or "")) else ACO_KG_MM3), c.R @ centro + c.T
+    return volume * (pc.CONCRETO if DE_CONCRETO.match(str(c.prop(ACO) or "")) else pc.ACO), c.R @ centro + c.T
 
 
 def _volume(c: _Corpo) -> float:
@@ -1127,7 +1126,8 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     no_ar = _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     bb.acrescentar(lida.perfis)
     avisos = [*lida.avisos, *([no_ar] if no_ar else []), *bi.criar(e, lida.barras)]
-    if peso := pc.aviso(d, {b.id: b for b in e.barras_metalicas}):
+    d.peso_das_chapas = pc.registro(e.barras_metalicas)
+    if peso := pc.aviso(d, d.peso_das_chapas):
         avisos.append(peso)
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}
     e.detalhamentos_metalicos = [d]

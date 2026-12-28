@@ -766,7 +766,14 @@ def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco
         contorno = _livre_da_concordancia(x, g, origem, u, v, contorno, chanfro)
     lados = list(zip(contorno, (*contorno[1:], contorno[0])))
     dos_lados = [(next(k for k, (a, b) in enumerate(lados) if max(abs(a[eixo] - onde), abs(b[eixo] - onde)) < 0.05), round(graus, 6)) for eixo, onde, graus in biseis]
-    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco, biseis=dos_lados + _da_diagonal(x, g, origem, u, v, contorno, float(np.cross(u, v) @ n)))
+    da_diagonal, passam = _da_diagonal(x, g, origem, u, v, contorno, float(np.cross(u, v) @ n)), {}
+    for k, graus in da_diagonal:
+        if abs(graus) > ps.BISEL_MAXIMO:                       # o bisel não existe: a ponta fica no esquadro, recuada até só a quina tocar a face
+            passam[k] = 500.0 * x.t * math.tan(math.radians(abs(graus)))
+    if passam:
+        contorno = _recuado(contorno, passam)
+        f.avisar(f"A ponta da diagonal ficou no esquadro: o bisel vai até {ps.BISEL_MAXIMO:.0f}°.")
+    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco, biseis=dos_lados + [b for b in da_diagonal if b[0] not in passam])
     return origem, u, v, contorno
 
 
@@ -788,6 +795,16 @@ def _livre_da_concordancia(x: mef.Peca, g: mef.Ligacao, origem, u, v, contorno, 
             corta.append(tuple(round(float(c), 3) for c in np.array(q) + (chanfro / math.cos(angulo) if na_alma else chanfro) * _uni(np.subtract(contorno[outro], q))))
         saida += corta
     return saida
+
+
+def _recuado(contorno, quanto: dict[int, float]) -> list[tuple[float, float]]:
+    """O contorno, no sentido anti-horário, com cada lado de `quanto` (lado: mm) andado para dentro."""
+    saida = [np.array(q, float) for q in contorno]
+    for k, r in quanto.items():
+        d = _uni(np.subtract(contorno[(k + 1) % len(contorno)], contorno[k]))
+        for i in (k, (k + 1) % len(contorno)):
+            saida[i] += r * np.array([-d[1], d[0]])
+    return [tuple(round(float(c), 3) for c in q) for q in saida]
 
 
 def _da_diagonal(x: mef.Peca, g: mef.Ligacao, origem, u, v, contorno, frente: float) -> list[tuple[int, float]]:

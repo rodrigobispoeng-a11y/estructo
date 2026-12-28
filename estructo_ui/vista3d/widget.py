@@ -1529,7 +1529,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             atual = None
         escondidos = self.cena.escondidos() if achadas else frozenset()
         achadas = [c for c in achadas if not c.pecas or any(self.cena.existe(i) and not self.cena._escondido(i, escondidos) for i in c.pecas)]  # noqa: SLF001
-        sob = self.renderer.ponto_na_superficie(x, y) if achadas else None
+        sob = self.renderer.ponto_na_superficie(x, y, com_folga=False) if achadas else None
         self.apontada = next((c for c in achadas if c.perto(sob[0], PERTO_DA_LIGACAO)), atual) if sob is not None else atual
         if self._desenhar_caixas():
             self.renderer.desenhar()

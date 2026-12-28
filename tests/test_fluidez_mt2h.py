@@ -83,7 +83,9 @@ def test_primeiro_quadro_da_laje_de_paineis(qtbot, obra, monkeypatch, so_titulo)
     dif = al.alterar(e, [laje.id], **({"capa": 0.08} if so_titulo else {"angulo": laje.nervura.angulo + 90.0}))
     h.executar(dif)
     vista.aplicar(dif)
-    assert vista._etapa2_pendente and not titulo.isVisible() and vista.rotulos[laje.id].isVisible()
+    assert vista._etapa2_pendente and titulo.isVisible() is so_titulo and vista.rotulos[laje.id].isVisible()
+    if so_titulo:                                                                  # MT.2i: o mesmo título, com a espessura nova
+        assert vista.rotulos[laje.id] is titulo and vista.rotulos_dim[laje.id][0].text().endswith("+8")
     assert contorno.isVisible() is so_titulo                                      # com a direção nova, a laje inteira é outra
     qtbot.waitUntil(lambda: not vista._etapa2_pendente, timeout=3000)
     _igual_a_inteira(vista)
@@ -200,9 +202,9 @@ def test_pilar_e_viga_do_ponto_pela_caixa(predio, monkeypatch):
     assert com[1] == [longa((x, y, 3900.0), 3500.0, 4000.0) for x, y in pontos] and any(com[1]) and None in com[1]
 
 
-def test_o_que_a_laje_toca_nao_segura_as_arvores_antigas():
-    """Cada posição da viga faz uma árvore nova: só as últimas ficam na memória."""
-    assert al._PERTO.maximo <= al._ARVORES.maximo
+def test_o_que_a_laje_toca_nao_segura_os_contornos_antigos():
+    """Cada posição da viga faz uma leitura nova, que guarda o que cada laje toca (MT.2i): só as últimas ficam na memória."""
+    assert al._OBSTACULOS.maximo <= 1 << 6 and not hasattr(al, "_PERTO")
 
 
 def test_a_lista_vazia_repetida_continua_uma_so_na_copia():

@@ -401,3 +401,28 @@ def test_o_mesmo_lugar_contado_da_outra_ponta(posicao, ocupada):
     g.h.executar(lgm.lancar(g.e, [x]))
     novas, fora = li.copias(g.e, g.e.ligacoes_metalicas[1], [g.v3.id])
     assert (len(novas), len(fora)) == ((0, 1) if ocupada else (1, 0))
+
+
+NOVAS = {
+    "mesas da viga": lambda m: (g := m.cena(), m.fazer(g, lgm.MESAS, g.C1, g.V1, **m.NAS_MESAS, largura_cima=130.0, largura_baixo=200.0))[0],
+    "mesas da viga do pavimento": lambda m: (g := galpao(), setattr(g.p1, "angulo", math.pi / 2), m.fazer(g, lgm.MESAS, g.p1, g.v1))[0],
+    "X com chapa": lambda m: (g := m.painel(), m.fazer(g, lgm.CRUZAMENTO, g.D1, g.D2, **m.NO_MEIO))[0],
+    "X com um parafuso": lambda m: (g := m.painel(), m.fazer(g, lgm.CRUZAMENTO, g.D1, g.D2, como=lgm.UM_PARAFUSO, gabarito_primeira=45.0,
+                                                             gabarito_segunda=45.0))[0],
+    "em volta do pilar": lambda m: (g := m.vao(), m.fazer(g, lgm.EM_VOLTA, g.C[0], g.V[0], g.V[3], g.D[0], **m.NO_CANTO))[0]}
+
+
+def _todos(pontos: dict) -> dict:
+    return {"chapas": np.concatenate([p for k, p in pontos.items() if k[:2] != "PF"] or [np.empty((0, 3))]), "parafusos": np.concatenate([p for k, p in pontos.items() if k[:2] == "PF"])}
+
+
+@pytest.mark.parametrize("reta, refletir", PLANOS, ids=["x", "y", "diagonal"])
+@pytest.mark.parametrize("qual", NOVAS)
+def test_as_da_calculadora_no_reflexo(qual, reta, refletir):
+    """A figura toda, sem olhar o nome de cada grupo: no X, os dois lados da barra interrompida trocam de nome no espelho."""
+    from tests import test_macros_da_calculadora_met38b as m
+    g = NOVAS[qual](m)
+    alvo = _todos(_pontos(g.e, g.e.ligacoes_metalicas[0], refletir))
+    ids = [o.id for o in (*g.e.barras_metalicas, *g.e.pilares, *(v for p in g.e.pavimentos for v in p.vigas), *g.e.ligacoes_metalicas)]
+    g.h.executar(cm.espelhar(g.e, ids, *reta, apagar_originais=True))
+    _iguais(alvo, _todos(_pontos(g.e, _refeita(g, g.e.ligacoes_metalicas[0]))))

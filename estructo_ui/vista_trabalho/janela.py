@@ -76,7 +76,6 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
-    calculadoraPedida = Signal(str)              # MET.38: o tipo dela, nas ligações da biblioteca que ainda não têm macro
     rotulosMudaram = Signal(bool)                # MET.27
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
@@ -268,7 +267,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
                                        "pavimento vira viga, e o resto vira barra. A dupla cantoneira, os dois U e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, e afrouxa quando "
-                                           "seria comprimida; a função passa a Contraventamento. A barra redonda é sempre assim.")
+                                           "seria comprimida; a função passa a Contraventamento. A barra redonda e o cabo de aço são sempre assim.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
         self.acao_medidas = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")      # AS.4b
         self.acao_medidas.clicked.connect(self.editar_medidas)
@@ -329,7 +328,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.campos["perfil"].escolhaAlterada.emit(nome)
 
     def _mostrar_extremos(self, _nome=None) -> None:
-        """MET.39: a barra redonda só trabalha à tração; os extremos e a função dizem isso antes do lançamento."""
+        """MET.39: a barra redonda e o cabo só trabalham à tração; os extremos e a função dizem isso antes do lançamento."""
         flexivel = pf.flexivel(self.campos["perfil"].valor())
         if flexivel:
             self.campos["extremos"].definir_valor(SO_TRACAO)
@@ -473,6 +472,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self._mostrar(enquadrar=True)
         self._altura_da_escada()
         self._dizer_o_ponto()
+        self._dizer_o_apoio()
 
     def _mostrar(self, enquadrar: bool = False, so_layers: bool = False) -> None:
         if not so_layers:
@@ -515,6 +515,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
                 if pai.child(k).data(0, PAPEL).id == self.vista.id:
                     self.arvore.setCurrentItem(pai.child(k))
         self.definir_selecao(self.selecao)
+        if self.modelo is not None and self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:      # AS.11b3: a peça escolhida pode ter saído do modelo
+            self._atualizar_previa()
         self._reler_ajuste()
 
     def _mostrar_fora(self, ligado: bool) -> None:
@@ -692,9 +694,9 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     @staticmethod
     def _tracos(feitas) -> list:
-        """As pontas das barras ou, no piso, que não tem nenhuma, o contorno das peças dele."""
+        """As pontas das barras (a curva, em trechos) ou, no piso, que não tem nenhuma, o contorno das peças dele."""
         if feitas and getattr(feitas, "feito", None) is None or feitas and not any(c.grade or c.xadrez for c in feitas.feito.chapas.values()):
-            return [(b.inicio, b.fim) for b in feitas.values()]
+            return [(b.inicio, b.fim) for b in cj.em_retas(feitas.values())]
         return [(c.ponto(*a), c.ponto(*b)) for c in feitas.feito.chapas.values() if c.grade or c.xadrez for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
 
     def _previa_do_traco(self, a, b) -> list:
@@ -736,6 +738,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.quadro.previa, self.posicao.previa = previa, previa if todas is None else todas
         self.quadro.update()
         self.posicao.update()
+        self._dizer_o_apoio()
 
     def _lancar_macro(self, conjunto) -> bool:
         try:
@@ -1264,7 +1267,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self.soldando:                                                    # MET.41
             self._pecas_da_solda({ident} if ident else set())
             return
-        if self.modelo is not None and ident and not somando:
+        if self.modelo is not None and not self.modelo.da_estrutura and ident and not somando:
             self._clique_do_modelo(ident)
             return
         if self.tipo_da_ligacao:
@@ -1276,7 +1279,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})
-            if ident and not do_clique:
+            self.recusado = ""
+            if ident and not do_clique and self.modelo is not None:                                   # AS.11b3
+                self.recusado = f"{self._nome_da_peca(ident)} não recebe guarda-corpo."
+            elif ident and not do_clique:
                 self.avisar(mc.ESCOLHA.get(self.tipo_da_macro, "Escolha banzos superiores ou vigas de cobertura."))
             antes = self.selecao
             if do_clique and self.tipo_da_macro == cj.GUARDA_CORPO and self._piso_de(do_clique) is not self._piso_de(antes):

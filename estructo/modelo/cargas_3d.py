@@ -410,6 +410,22 @@ def invertidas(cargas: list, comprimento: float) -> list:
     return saida
 
 
+def nos_eixos_novos(cargas: list, antes, depois, comprimento: float | None) -> list:
+    """AS.2q: as mesmas cargas, no mesmo lugar e no mesmo sentido, com os eixos locais da barra de `antes` para `depois`; `comprimento`: o da barra que
+    passou a começar na outra ponta, None na que começa na mesma. O U que troca de ponta fica de cabeça para baixo e a cantoneira gira 90°: a carga da largura pode passar a ser a da altura."""
+    saida = copy.deepcopy(cargas)
+    for c in saida:
+        if c.direcao in LOCAIS:
+            v = vetor(c, antes)
+            no_eixo = {d: _escalar(v, vetor(replace(c, direcao=d), depois)) for d in LOCAIS}
+            c.direcao = max(LOCAIS, key=lambda d: round(abs(no_eixo[d]), 6))
+            sinal = math.copysign(1.0, no_eixo[c.direcao])
+            c.valor, c.valor_fim = sinal * c.valor, sinal * c.valor_fim
+        if comprimento is not None:
+            _inverter(c, comprimento)
+    return saida
+
+
 def transladar(c: CargaDePlano, dx: float, dy: float, dz: float = 0.0) -> None:
     c.pontos = [(p[0] + dx, p[1] + dy, p[2] + dz) for p in c.pontos]
 
@@ -551,7 +567,7 @@ def acrescentar(edificio, ids, cargas):
 
 def _nas_pecas(edificio, ids, novas, descricao: str):
     from estructo.modelo import comandos as cm
-    from estructo.modelo.perfis_metalicos import flexivel
+    from estructo.modelo.perfis_metalicos import flexivel, o_flexivel
     pecas, alterados, ids = objetos(edificio), [], list(dict.fromkeys(ids))
     if not ids:
         raise cm.ComandoRecusado("escolha as peças que recebem a carga")
@@ -563,7 +579,7 @@ def _nas_pecas(edificio, ids, novas, descricao: str):
         if texto:
             raise cm.ComandoRecusado(texto)
         if cargas and flexivel(getattr(pecas[ident], "perfil", "")):          # MET.39
-            raise cm.ComandoRecusado(f"{pecas[ident].nome}: a barra redonda não recebe carga no vão, porque não resiste à flexão")
+            raise cm.ComandoRecusado(f"{pecas[ident].nome}: {o_flexivel(pecas[ident].perfil)} não recebe carga no vão, porque não resiste à flexão")
         if cargas != pecas[ident].cargas_3d:
             alterados += cm.alterar(edificio, ident, cargas_3d=copy.deepcopy(cargas)).alterados
     if not alterados:

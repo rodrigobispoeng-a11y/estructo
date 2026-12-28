@@ -412,7 +412,9 @@ def _rasgos_no_trecho(x, t, R) -> tuple:
 
 
 def perimetro(nome: str) -> float:
-    """m, o contorno de fora da seção; na dupla cantoneira, o das duas."""
+    """m, o contorno de fora da seção; na dupla cantoneira, o das duas. O cabo é galvanizado e não se pinta."""
+    if pf.do_cabo(nome):
+        return 0.0
     return perimetro_da_secao(pf.na_altura(pf.perfil(nome), 0.5))
 
 
@@ -454,7 +456,9 @@ class Trelica:
 
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
-        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))),
+        def curva(b):                                        # AS.4o: vazia na barra reta, que guarda a assinatura de antes
+            return tuple(dist(p) for p in (bm.ponto_em(b, bm.desenvolvimento(b) / 2),)) if b.flecha else ()
+        return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))) + curva(b),
                                                   tuple(c._chave()[4:6] + c._chave()[-4:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
                 tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
                              for c in self.chapas)))
@@ -1282,9 +1286,9 @@ class _Montador:
         from estructo.geometria.solidos_metalicos import pontas_cortadas, trechos_da_barra
         x = self.ligadas.get(b.id)
         if b.flecha:                                         # AS.4c
+            solta = x is None or not all(cortada or self._ponta_livre(b, k) for k, cortada in enumerate(pontas_cortadas(b, x)))
             curva, origem = da_barra(b, x)
             s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
-            solta = x is None or not all(cortada or self._ponta_livre(b, k) for k, cortada in enumerate(pontas_cortadas(b, x)))
             return [Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, eixo_a_eixo=solta, origem=origem, curva=curva)]
         return [self._cortado(BARRA, b, t, x, b.angulo, b.funcao) for t in trechos_da_barra(b, x)]
 
@@ -1439,8 +1443,11 @@ class _Montador:
                                  + ", ".join(curtos[:6]) + (f" e mais {len(curtos) - 6}" if len(curtos) > 6 else "")
                                  + ". A verificação conta com a barra esticada: detalhe à parte como ela se aperta.")
         if juntas := sorted(set(self.tipicos.redondas_juntas)) if self.tipicos is not None else []:
-            self.f.avisos.append("tirantes de barra redonda que se atravessam no cruzamento: " + ", ".join(juntas[:6])
+            self.f.avisos.append("tirantes flexíveis que se atravessam no cruzamento: " + ", ".join(juntas[:6])
                                  + (f" e mais {len(juntas) - 6}" if len(juntas) > 6 else "") + ". Ponha um de cada lado das chapas de nó, com espessura para isso, ou detalhe o cruzamento à parte.")
+        if juntas := sorted(set(self.tipicos.terminais_no_cruzamento)) if self.tipicos is not None else []:
+            self.f.avisos.append("cabos que se cruzam no esticador ou no laço de um deles: " + ", ".join(juntas[:6])
+                                 + (f" e mais {len(juntas) - 6}" if len(juntas) > 6 else "") + ". As peças podem se encostar: use barra redonda ou detalhe o cruzamento à parte.")
         outras = dict.fromkeys(m.peca.funcao for m in self.f.barras if m.peca.eixo_a_eixo and not {p.nome for p in m.pecas} <= set(sem_no))
         if outras:
             self.f.avisos.append("saem com o comprimento de eixo a eixo, sem a ligação das pontas: " + ", ".join(sorted(x or "Barra" for x in outras)) + ".")
@@ -1544,6 +1551,13 @@ def pernas_dos_criterios(c: Conjunto) -> list[tuple[Chapa, float]]:
     """(forma, mm): a perna mínima de cada chapa que os critérios montam na peça, pela NBR 8800:2024, 6.2.6.2.1."""
     p = _p(c.perfil)
     return [(q.chapa.forma, lg.perna_minima(min(q.chapa.t, p.tf if q.prefixo in (BASE, DE_TOPO, ENRIJECEDOR) else p.tw))) for q in c.partes]
+
+
+def nome_na_lista(x) -> str:
+    """Pilar, viga, terça, escada, treliça: o que a peça é, nas listas."""
+    if x.elemento == BARRA:
+        return x.funcao or "Barra"
+    return x.geometria.nome if isinstance(x, px.Exata) else x.elemento
 
 
 def funcao(x) -> str:

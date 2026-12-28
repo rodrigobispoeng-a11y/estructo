@@ -7,6 +7,6 @@
   viga do pavimento.
 - A espelhada leva o lado e a posição ao ser copiada, importada de novo da calculadora ou relida do Tekla, e a alça da posição prende nos mesmos lugares.
 - Testes: cada canto de chapa e cada parafuso contra o reflexo feito à mão, em três eixos de espelho, na cópia, no plano deitado, na escrava e na barra curva.
-  São 349; o Tekla é o simulado dos testes, não o real.
+  São 364; o Tekla é o simulado dos testes, não o real.
 
 Conferir: ligação espelhada antes desta correção, ao ser refeita; ela não tem o lado guardado.

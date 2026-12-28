@@ -111,12 +111,16 @@ def _agrupar(edificio, verificar: bool = False) -> tuple[list[PosicaoPainel], di
             lidas = [(k, x, lpa.verificar(edificio, pav.id, x, k) if verificar and not al.e_laje_pi(x) else None)
                      for k, x in lidas if al.e_de_paineis(x)]
             pi = al.e_laje_pi(laje)
-            com_secao = [(k, x.nervura, _da_secao(x.nervura.painel), v) for k, x, v in lidas]          # a tupla da seção sai uma vez por laje
-            for vez, i, q, n, secao, v in ((k, i, q, n, s, v) for k, n, s, v in com_secao for i, q in enumerate(n.paineis)):
-                chave, planta, cortes = _forma(q, n.angulo, secao)
+            da_laje = []                             # o que é da laje sai uma vez por repetição, não por painel
+            for k, x, v in (y for y in lidas if y[1].nervura.paineis):
+                n = x.nervura
                 da_tabela = (nome_da_tabela(n.tabela), n.armacao) if n.tabela is not None else ("", "")
+                minima = al.menor_largura_do_pi(n.painel) if pi else al.criterios_guardados(n).recorte_minimo
+                da_laje.append((k, n, _da_secao(n.painel), v, da_tabela, round(n.capa, 4), minima))
+            for vez, i, q, n, secao, v, da_tabela, capa, minima in ((k, i, q, n, *resto) for k, n, *resto in da_laje for i, q in enumerate(n.paineis)):
+                chave, planta, cortes = _forma(q, n.angulo, secao)
                 # a armação faz do painel outra peça de fábrica; no π, também a capa, que muda o cálculo dele
-                chave = (*chave, *da_tabela, round(n.capa, 4) if pi else None)
+                chave = (*chave, *da_tabela, capa if pi else None)
                 p = achadas.get(chave)
                 if p is None:
                     nome = f"{'LP' if pi else 'LA'}{sum(x.pi == pi for x in achadas.values()) + 1}"
@@ -127,8 +131,8 @@ def _agrupar(edificio, verificar: bool = False) -> tuple[list[PosicaoPainel], di
                     p.ocorrencias.append((pav.id, vez, laje.id, i))
                 if v is not None:
                     p.verificacoes.append((laje.nome, v.motivo, None if v.motivo else v.paineis[i]))
-                p.capas.add(round(n.capa, 4))
-                p.largura_minima = max(p.largura_minima, al.menor_largura_do_pi(n.painel) if pi else al.criterios_guardados(n).recorte_minimo)
+                p.capas.add(capa)
+                p.largura_minima = max(p.largura_minima, minima)
                 if vez == 1:
                     dela.append(p.nome)
     return list(achadas.values()), por_pavimento
@@ -148,8 +152,19 @@ def _da_secao(s: SecaoPainel) -> tuple:
 
 
 def _forma(q, angulo: float, secao: tuple) -> tuple:
-    """(chave, planta, cortes) do painel; o girado de 180° é o mesmo, se a seção é simétrica. `secao`: a `_da_secao`."""
+    """(chave, planta, cortes) do painel; o girado de 180° é o mesmo, se a seção é simétrica. `secao`: a `_da_secao`.
+
+    MT.2i: o painel retangular só depende dos lados dele, já arredondados; o comando que muda um vão muda dezenas de painéis para uma ou duas formas."""
+    reto = al._anel_reto(q.contorno) if angulo in al.RETOS and not q.furos else None
+    if reto is not None:
+        x0, y0, x1, y1 = al._girado_reto(reto, angulo)
+        return _forma_do_reto(round(x1 - x0, CASAS), round(y1 - y0, CASAS), q.corte_0, q.corte_1, secao)
     return _forma_guardada(_tupla(q.contorno), tuple(map(_tupla, q.furos)), q.corte_0, q.corte_1, angulo, secao)
+
+
+@lru_cache(maxsize=4096)
+def _forma_do_reto(largura: float, comprimento: float, corte_0, corte_1, da_secao) -> tuple:
+    return _forma_guardada(((0.0, 0.0), (0.0, comprimento), (largura, comprimento), (largura, 0.0)), (), corte_0, corte_1, 0.0, da_secao)
 
 
 @lru_cache(maxsize=20000)

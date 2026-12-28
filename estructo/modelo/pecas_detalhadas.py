@@ -6,6 +6,7 @@ geometria só, nos eixos dela, e um lugar no edifício para cada uma. Tudo em mm
 """
 from __future__ import annotations
 
+import ast
 import math
 from dataclasses import dataclass, field
 
@@ -97,7 +98,6 @@ class DetalhamentoMetalico:
     subiu: float = 0.0                                  # m: a cota do zero do arquivo no edifício (AS.2d)
     # AS.2p: id da barra → [(tipo, valor, início, fim)] do peso das chapas que a leitura do arquivo pôs nela; None: lido antes de ela pôr
     peso_das_chapas: dict[str, list] | None = None
-    sentido_das_barras: dict[str, tuple] = field(default_factory=dict)    # do começo ao fim de cada barra dessas peças, nos eixos do arquivo
     peso_do_usuario: list[str] = field(default_factory=list)              # as barras em que ele foi mudado no programa: a revisão do arquivo não mexe
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
@@ -109,6 +109,7 @@ def construir_detalhamento(dados: dict, construir) -> DetalhamentoMetalico:
                                                 "lugares": [construir(LugarDaPeca, {k: tuple(v) if isinstance(v, list) else v for k, v in x.items()}, "peca")
                                                             for x in p.get("lugares", ())]}, "peca") for p in dados.get("pecas", ())]
     dados["parafusos"] = [construir(ParafusoDetalhado, p, "parafuso") for p in dados.get("parafusos", ())]
+    dados = {c: v for c, v in dados.items() if c != "sentido_das_barras"}          # gravado só pela AS.2p; o sentido sai das assinaturas (AS.2q)
     return construir(DetalhamentoMetalico, dados, "detalhamento")
 
 
@@ -181,10 +182,39 @@ def girar(d: DetalhamentoMetalico, centro, angulo: float) -> None:
         q.lugares = [(*ponto(x[:3]), *(v for k in range(3, len(x), 3) for v in dire(x[k:k + 3]))) for x in q.lugares]
 
 
-def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalico, novos: dict) -> None:
-    """Os elementos andaram junto com o detalhe (`novos`: {id: elemento já no lugar novo}): o que valia continua valendo."""
+def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalico, novos: dict, levar) -> None:
+    """Os elementos andaram junto com o detalhe (`novos`: {id: elemento já no lugar novo}): o que valia continua valendo. A do elemento mudado ou apagado
+    no programa anda com o edifício (`levar`: função que move um elemento), para a revisão do arquivo ainda ver que só o programa mudou (AS.2r)."""
     fora = vencidos(edificio, antes)
-    depois.assinaturas = {i: assinatura(edificio, novos[i]) if i in novos and i not in fora else a for i, a in antes.assinaturas.items()}
+    aqui = elementos(edificio)
+    depois.assinaturas = {i: assinatura(edificio, novos[i]) if i in novos and i not in fora else _levada(a, levar, aqui.get(i)) for i, a in antes.assinaturas.items()}
+
+
+def _levada(texto: str, levar, atual=None) -> str:
+    """A assinatura do elemento como ele era, no lugar novo. O que a barra `atual` ainda tem igual vai sem o arredondamento da assinatura: a barra
+    0,3 mm fora de prumo viraria de prumo, e o giro dela no edifício é outro."""
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import elementos as el
+    x = ast.literal_eval(texto)
+    if x[0] == BARRA:
+        campos = dict(zip(bm.POSICAO, x[5])) if len(x[5]) >= len(bm.POSICAO) else {}
+        campos |= dict(zip(bm.CURVA, x[5][len(campos):]))
+        inicio, fim, angulo = x[2:5]
+        if hasattr(atual, "inicio"):
+            if all(round(c, 3) == v for y, z in ((atual.inicio, inicio), (atual.fim, fim)) for c, v in zip(y[:2], z)):     # as duas pontas ou nenhuma: o prumo é delas
+                inicio, fim = (*atual.inicio[:2], inicio[2]), (*atual.fim[:2], fim[2])
+            if round(atual.angulo, 4) == angulo:
+                angulo = atual.angulo
+        b = bm.BarraMetalica(perfil=x[1], inicio=inicio, fim=fim, angulo=angulo, **campos)
+        levar(b)
+        return assinatura(None, b)
+    if isinstance(x[0], str):
+        v = el.Viga(pontos=list(x[1]))
+        levar(v)
+        return repr((x[0], [tuple(round(c, 3) for c in p) for p in v.pontos], *x[2:]))
+    p = el.Pilar(x=x[0], y=x[1], angulo=x[2])
+    levar(p)
+    return repr((round(p.x, 3), round(p.y, 3), round(p.angulo, 4), *x[3:]))
 
 
 def vencidos(edificio, detalhamento) -> set[str]:

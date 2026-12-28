@@ -22,6 +22,7 @@ from estructo.aco.secoes import secao
 from estructo.aco.suporte_terca import NA_TERCA
 from estructo.criterios.catalogo.metalicas import ENRIJECER_SEMPRE, SEM_ENRIJECEDOR
 from estructo.modelo import perfis_metalicos as pf
+from estructo.unidades import formatar_numero
 
 ACO = "ASTM A36"
 ASSENTA = 0.009                                  # m/m: até meio grau entre a mesa da terça e a da viga
@@ -107,8 +108,8 @@ def verificar(n, enrijecida: str, leitor) -> dict[str, Verificacao]:
     s, gira = montar(n, enrijecida, leitor), n.trecho is not None
 
     def conta(na_terca: bool, a_forca_fica: bool = True) -> dict[str, Verificacao]:
-        return {**tv.verificar(s, *(n.forcas[:, :, q] for q in range(3)), n.nomes, tv.NoApoio(tuple(q.reserva for q in n.pontas), n.na_ponta, na_terca, a_forca_fica, 1000 * min(n.ate_a_ponta))),
-                **n.furadas}
+        no = tv.NoApoio(tuple(q.reserva for q in n.pontas), n.na_ponta, na_terca, a_forca_fica, 1000 * min(n.ate_a_ponta), tuple(1000 * x for x in n.vizinhas))
+        return {**tv.verificar(s, *(n.forcas[:, :, q] for q in range(3)), n.nomes, no, n.da_calha), **n.furadas}
     r = conta(gira)
     if _maior(r) <= 1.0 or n.so_na_terca and NA_TERCA in r:
         return r
@@ -172,6 +173,10 @@ def mostrar(nome: str, enrijecida: str, nos: list, contas: list[dict], leitor, t
     elif enrijecida != tv.SEM:
         avisos.append(f"Chapas {ACO} de {p.assento.enrijecedor:.1f} mm dos dois lados da alma da terça".replace(".", ",") +
                       (f" e de {p.enrijecedores:.1f} mm na viga, embaixo dela.".replace(".", ",", 1) if enrijecida == tv.NAS_DUAS else ", em cima da viga."))
+    if (maior := max((float(x.da_calha.max()) for x in nos if x.da_calha is not None), default=0.0)) > 0.005:
+        avisos.append(f"A calha do beiral pesa fora do eixo da terça: a alma ou o enrijecedor dela, os parafusos e as mesas levam também esse momento, de até {formatar_numero(maior, 2)} kN·m.")
+        if tv.MESA_DA_TERCA in pior and not pior[tv.MESA_DA_TERCA].ok and any(x.simbolo == "M da calha" for x in pior[tv.MESA_DA_TERCA].passos):
+            avisos.append("A mesa da terça não aguenta os parafusos puxados, com o momento da calha na conta. Use um perfil de mesa mais grossa ou prenda o suporte da calha também na parede.")
     avisos += dict.fromkeys((*sem_torcao, *(a for x in nos for a in x.avisos)))
     ids = tuple(dict.fromkeys(e.id for x in (n, *nos) for e in x.tercas))
     return dict(nome=nome, ids=ids, chapa=ligacao, quantos=len(nos), verificacoes=tuple(verificacoes), avisos=tuple(avisos),

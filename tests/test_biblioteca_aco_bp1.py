@@ -63,9 +63,9 @@ def test_serie_do_soldado_pela_proporcao(h, b, serie):
 
 
 def test_copia_de_todo_perfil_de_fabrica_da_as_mesmas_propriedades():
-    """Menos o U laminado, cujas propriedades publicadas o próprio não tem (teste seguinte)."""
+    """Menos o U laminado, cujas propriedades publicadas o próprio não tem (teste seguinte), e o cabo de aço, que não se copia (MET.39c)."""
     for nome, p in pf.de_fabrica().items():
-        if p.forma.startswith("2"):
+        if p.forma.startswith("2") or p.familia == pf.CABO:
             continue
         q = bb.perfil(bb.de_catalogo(p, "Cópia"))
         a, b = sc.de_perfil(p), sc.de_perfil(q)

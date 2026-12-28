@@ -3,6 +3,7 @@
 A ligação é a «viga sobre o apoio» da calculadora (MET.14k), com as medidas de `ligacao_assento.sugerir`: a que se verifica é a que vai ao 3D. A terça que passa
 pelo apoio, ou que acaba nele sozinha, leva duas filas de parafusos, uma de cada lado da alma da viga; das duas terças que se encontram ali, cada uma leva uma.
 A força ao longo da viga entra pela telha, na mesa de cima da terça, e a tomba: quem resiste é a alma da terça dobrada para fora do plano ou, com enrijecedor, ele.
+O momento da calha do beiral, em torno do eixo da terça, soma-se a esse tombamento (D-4075).
 
 Forças em kN como em `suporte_terca`: `p` perpendicular à viga, para baixo positiva; `t` ao longo da viga; `a` ao longo da terça. As contas são em mm e MPa.
 """
@@ -109,14 +110,34 @@ def alma_ao_tombar(s: SecaoAco, aco: Aco, contato: float, lados: Sequence[float]
     return largura * (1000 * s.tw) ** 2 / 4 * aco.fy / GAMA_A1 / 1e3, largura
 
 
-def alma_da_viga_ao_dobrar(s: SecaoAco, aco: Aco, largura: float, ate_a_ponta: float) -> float:
+def _torcao_da_mesa(b: float, t: float, aco: Aco) -> float:
+    """kN·mm: a torção plástica da mesa de `b` × `t` mm, que leva para o apoio o momento do pé da alma ao lado dele."""
+    return aco.fy / math.sqrt(3) * b * t * t / 2 / GAMA_A1 / 1e3
+
+
+def alma_da_terca_ao_tombar(s: SecaoAco, aco: Aco, apoiada: float, lados: Sequence[float]) -> tuple[float, float]:
+    """(kN·mm, mm): como `alma_ao_tombar`, mas fora do apoio a mesa de baixo está solta, e a alma de cada lado só trabalha até o que essa mesa aguenta torcida.
+    O momento pode chegar todo por um lado do apoio, e dali entra nele a 45°. Sem esses limites a conta passava do colapso da casca (D-4075)."""
+    por_mm = alma_ao_tombar(s, aco, 1.0, ())[0]
+    b, t = (1000 * x for x in lt._mesas(s)[1])  # noqa: SLF001
+    cabe = _torcao_da_mesa(b, t, aco) / por_mm
+    return alma_ao_tombar(s, aco, min(apoiada, 1000 * s.h), [min(x, cabe) for x in lados])
+
+
+def alma_da_viga_ao_dobrar(s: SecaoAco, aco: Aco, largura: float, ate_a_ponta: float, vizinhas: tuple[float, float] = (math.inf, math.inf)) -> float:
     """kN·mm que a mesa da viga recebe em torno do eixo dela, com a terça de `largura` mm. A alma embaixo da terça se dobra e a mesa, torcida, leva o resto para
-    os dois lados, ou para um só perto da ponta; a alma toda não passa da largura a 45°. As vigas esbeltas da casca chegaram a essa soma (D-4073)."""
+    os dois lados, ou para um só perto da ponta; a alma toda não passa da largura a 45°, nem do meio do caminho às terças vizinhas,
+    a `vizinhas` mm desta (D-4074). As vigas esbeltas da casca chegaram a essa soma (D-4073)."""
     b, t = (1000 * x for x in lt._mesas(s)[0])  # noqa: SLF001
     ponta, h = max(0.0, ate_a_ponta - largura / 2), 1000 * s.h
-    da_mesa = aco.fy / math.sqrt(3) * b * t * t / 2 / GAMA_A1 / 1e3
-    a_45, _largura = alma_ao_tombar(s, aco, largura, (h, ponta))
-    return min(a_45, alma_ao_tombar(s, aco, largura, ())[0] + da_mesa * (2 if ponta >= h else 1))
+    da_mesa = _torcao_da_mesa(b, t, aco)
+    embaixo, alma = alma_ao_tombar(s, aco, largura, ())[0], alma_ao_tombar(s, aco, 1.0, ())[0]
+    v, w = (max(0.0, x - largura / 2) for x in vizinhas)
+
+    def soma(um: float, outro: float) -> float:                     # `um`: até a vizinha do lado sem ponta; `outro`: do lado dela
+        lados = min(h, um), min(ponta, outro)
+        return min(alma_ao_tombar(s, aco, largura, lados)[0], embaixo + min(da_mesa, alma * lados[0]) + (min(da_mesa, alma * lados[1]) if ponta >= h else 0.0))
+    return min(soma(v, w), soma(w, v))                              # não se sabe de que lado está a ponta: vale a pior das duas arrumações
 
 
 def alma_apertada(s: SecaoAco, aco: Aco, ln, na_ponta: bool):
@@ -159,6 +180,7 @@ class NoApoio:
     na_terca: bool = True                                   # o momento em torno do eixo da viga fica na terça que passa; senão torce a viga
     a_forca_fica: bool = True                               # quando torce: o momento da força `a` até a mesa de baixo fica na terça; senão, passa pelos parafusos
     ate_a_ponta: float = math.inf                           # mm, do eixo da terça à ponta mais próxima da viga
+    vizinhas: tuple[float, float] = (math.inf, math.inf)    # mm, do eixo da terça ao meio do caminho até as vizinhas na mesma viga
 
 
 def torque(s: Apoiada, p, a) -> np.ndarray:
@@ -202,12 +224,13 @@ def _contato(s: Apoiada, p):
     return contato(m, p, tw, (b - tw) / 2, max(0.0, (q.assento.entre_vigas - tw) / 2) if s.duas else 0.0, s.duas)
 
 
-def verificar(s: Apoiada, p, t, a, nomes: Sequence[str], no: NoApoio) -> dict[str, Verificacao]:
-    """O pior caso de cada verificação. `p`, `t`, `a`: combinação × terça, uma ou duas."""
+def verificar(s: Apoiada, p, t, a, nomes: Sequence[str], no: NoApoio, da_calha=None) -> dict[str, Verificacao]:
+    """O pior caso de cada verificação. `p`, `t`, `a`: combinação × terça, uma ou duas. `da_calha`: idem, kN·m em torno do eixo da terça, do peso da calha presa ao lado dela (D-4075)."""
     q, pior = s.parametros, _Pior()
     terca, viga, d, furo = q.viga.secao, q.pilar.secao, q.furos.d, q.furos.d + q.furos.folga
     pontas = 2 if s.duas else 1
-    p, t, a = (np.asarray(v, float).reshape(len(nomes), pontas) for v in (p, t, a))
+    p, t, a, calha = (np.asarray(v, float).reshape(len(nomes), pontas) for v in (p, t, a, np.zeros((len(nomes), pontas)) if da_calha is None else da_calha))
+    calha = np.abs(calha) * 1e3                                                                      # kN·mm
 
     def anotar(nome: str, sd, rd, unidade: str, item: str, modo: str = "", passos=lambda k: ()) -> None:
         sd = np.asarray(sd, float)
@@ -235,19 +258,21 @@ def verificar(s: Apoiada, p, t, a, nomes: Sequence[str], no: NoApoio) -> dict[st
                    lambda k, usado=usado, mrd=mrd, m=ate_a_mesa, j=j: (
                        Passo("Força ao longo da terça", float(a[k, j]), "kN"), Passo("M até a mesa de baixo", float(m[k]) / 1e3, "kN·m"),
                        Passo("Aproveitamento da terça", usado, ""), Passo("Mrd da terça", mrd, "kN·m")))
-        _uma(s, no, np.abs(t[:, j]), p[:, j], np.abs(a[:, j]), pares[:, j], anotar)
+        _uma(s, no, np.abs(t[:, j]), p[:, j], np.abs(a[:, j]), pares[:, j], calha[:, j], anotar)
     # a viga recebe a soma das terças e o que os parafusos puxados apertam do outro lado
-    aperta = np.maximum(p, 0.0).sum(axis=1) + np.abs(t).sum(axis=1) * 1000 * terca.h / s.y + pares.sum(axis=1)
+    aperta = np.maximum(p, 0.0).sum(axis=1) + (np.abs(t) * 1000 * terca.h + calha).sum(axis=1) / s.y + pares.sum(axis=1)
     na_viga = np.abs(na_viga)
     if s.enrijecida != NAS_DUAS:
         ln = min(1000 * (terca.tw + 5 * terca.tf), 1000 * terca.b)
         rd = float(alma_apertada(viga, q.pilar.aco, ln, no.na_ponta))
         anotar(ALMA_DA_VIGA, aperta, rd, "kN", "8800, 5.7.3 e 5.7.4", "Escoamento ou enrugamento da alma", lambda k: (
             Passo("Força perpendicular à viga", float(p[k].sum()), "kN"), Passo("Largura do contato", ln, "mm")))
-        mrd = alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta)
+        mrd = alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta, no.vizinhas)
+        governa = mrd < alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta) - 1e-6
+        perto = (Passo("Da terça ao meio do caminho até a vizinha mais próxima", min(no.vizinhas), "mm"),) if governa else ()
         anotar(TOMBA_A_VIGA, np.where(na_viga > 1.0, na_viga / mrd + aperta / rd, 0.0), 1.0, "", "D-4073", "Flexão da alma para fora do plano", lambda k: (
             Passo("M que a terça põe na mesa da viga", float(na_viga[k]) / 1e3, "kN·m"),
-            Passo("Mrd da alma com a torção da mesa", mrd / 1e3, "kN·m"), Passo("Força na alma", float(aperta[k]), "kN"), Passo("Frd da alma apertada", rd, "kN")))
+            Passo("Mrd da alma com a torção da mesa", mrd / 1e3, "kN·m"), Passo("Força na alma", float(aperta[k]), "kN"), Passo("Frd da alma apertada", rd, "kN"), *perto))
     else:
         t_en, larg = q.enrijecedores, 500 * (viga.b - viga.tw)
         rd = _coluna(viga, q.pilar.aco, t_en, larg, q.aco_chapa, 12 if no.na_ponta else 25)
@@ -262,8 +287,8 @@ def verificar(s: Apoiada, p, t, a, nomes: Sequence[str], no: NoApoio) -> dict[st
     return pior.itens
 
 
-def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
-    """As contas de cada terça. `par`: kN, de `_par`."""
+def _uma(s: Apoiada, no: NoApoio, t, p, a, par, calha, anotar) -> None:
+    """As contas de cada terça. `par`: kN, de `_par`; `calha`: kN·mm."""
     q = s.parametros
     terca, viga, d, furo, filas = q.viga.secao, q.pilar.secao, q.furos.d, q.furos.d + q.furos.folga, s.filas
     aco_t, aco_v, classe = q.viga.aco, q.pilar.aco, lg.classe(q.furos.classe)
@@ -272,8 +297,10 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
     twt, twv = 1000 * terca.tw, 1000 * viga.tw
     acaba = s.duas or not q.assento.segue
     ponta = (s.x - q.assento.entre_vigas / 2 if s.duas else q.assento.sobra - s.x) if acaba else math.inf          # da fila à ponta da terça
+    # o torque da calha chega ao apoio como um par de forças de lado nas mesas: a de cima desce pela alma, a de baixo a equilibra, e os parafusos não levam corte (D-4075)
+    da_calha = lambda k: (Passo("M da calha", float(calha[k]) / 1e3, "kN·m"),) if calha[k] > 1e-3 else ()  # noqa: E731
     # parafusos: a reação de quem tomba fica perto da alma, e o braço é da coluna puxada até ela (D-4073)
-    tomba, sobe = t * h, np.maximum(-p, 0.0)
+    tomba, sobe = t * h + calha, np.maximum(-p, 0.0)
     puxa = sobe / n + tomba / s.y / filas + par / 2
     corta = np.hypot(t, a) / n
     uma = lambda f: (lg.tracao(1.0, d, classe) if f else lg.corte(1.0, d, classe, pega=tt + tv)).rd  # noqa: E731
@@ -281,7 +308,7 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
     sobra = ftrd * np.sqrt(np.maximum(1 - (corta / fvrd) ** 2, 1e-12))                                   # 6.3.3.4
     anotar(PARAFUSOS, np.sqrt((puxa / ftrd) ** 2 + (corta / fvrd) ** 2), 1.0, "", "8800, 6.3.3.4", "Tração e corte no parafuso", lambda k: (
         Passo("Tração em cada parafuso", float(puxa[k]), "kN"), Passo("Ft,rd", ftrd, "kN"), Passo("Corte em cada parafuso", float(corta[k]), "kN"),
-        Passo("Fv,rd", fvrd, "kN"), Passo("Braço dos parafusos", s.y, "mm")))
+        Passo("Fv,rd", fvrd, "kN"), Passo("Braço dos parafusos", s.y, "mm"), *da_calha(k)))
     # as mesas, com a alavanca
     entre = 2 * s.x if filas == 2 else math.inf
     for nome, esp, aco, b, borda, fora, dentro in (
@@ -290,7 +317,7 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
         largura = min(fora, 1.75 * b) + min(dentro / 2, 1.75 * b)
         rd = tracao_na_mesa(esp, aco.fy, b, borda, largura, d, furo, sobra)
         anotar(nome, puxa, rd, "kN", "8800, 6.3.5.4", "Flexão da mesa com a alavanca", lambda k, b=b, largura=largura, borda=borda: (
-            Passo("b", b, "mm"), Passo("a", borda, "mm"), Passo("Largura tributária", largura, "mm"), Passo("Tração em cada parafuso", float(puxa[k]), "kN")))
+            Passo("b", b, "mm"), Passo("a", borda, "mm"), Passo("Largura tributária", largura, "mm"), Passo("Tração em cada parafuso", float(puxa[k]), "kN"), *da_calha(k)))
     # contato dos furos: a menor distância livre, em qualquer direção da força
     livre_t = min(bt / 2 - s.y, ponta, 2 * s.y - furo / 2, entre - furo / 2) - furo / 2
     livre_v = min(bv / 2 - s.x, no.ate_a_ponta - s.y, 2 * s.x - furo / 2, 2 * s.y - furo / 2) - furo / 2
@@ -307,11 +334,11 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
         anotar(ALMA_DA_TERCA, desce, rd, "kN", "8800, 5.7.3 e 5.7.4", "Escoamento ou enrugamento da alma", lambda k: (
             Passo("Largura do contato", float(ln[k]), "mm"),))
         apoiada = (bv - q.assento.entre_vigas) / 2 if s.duas else bv
-        lados = (0.0, h) if s.duas else (h, h) if q.assento.segue else (max(0.0, q.assento.sobra - bv / 2), h)
-        mrd, largura = alma_ao_tombar(terca, aco_t, apoiada, lados)
+        lados = (0.0, h) if s.duas else (h, h) if q.assento.segue else (0.0, h)          # o toco além do apoio, sem carga, não conta
+        mrd, largura = alma_da_terca_ao_tombar(terca, aco_t, apoiada, lados)
         # quem empurra para baixo sai do prumo com a mesa de cima (Anexo C, C.2.3), mesmo sem força atravessada
         empurra = np.maximum(p, 0.0)
-        tomba = np.maximum(tomba, NOCIONAL * empurra * h)
+        tomba = np.maximum(t, NOCIONAL * empurra) * h + calha
         rigidez = 3 * E * largura * twt ** 3 / 12 / h ** 3 / 1e3                          # kN/mm, da alma em balanço
         critica = RS * rigidez * h
         b2 = 1 / np.maximum(1 - empurra / critica, 1e-9)
@@ -319,7 +346,7 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
         anotar(TOMBA, np.where(tomba > 1e-9, uso, 0.0), 1.0, "", "D-4073 e 8800, C.2.3", "Flexão da alma para fora do plano", lambda k: (
             Passo("Força ao longo da viga", float(t[k]), "kN"), Passo("M no pé da alma", float(tomba[k]) / 1e3, "kN·m"), Passo("B2", float(b2[k]), ""),
             Passo("Largura da alma que trabalha", largura, "mm"), Passo("Mrd da alma", mrd / 1e3, "kN·m"),
-            Passo("Força perpendicular à viga", float(p[k]), "kN"), Passo("Frd da alma apertada", float(rd[k]), "kN")))
+            Passo("Força perpendicular à viga", float(p[k]), "kN"), Passo("Frd da alma apertada", float(rd[k]), "kN"), *da_calha(k)))
         return
     esp, larg = q.assento.enrijecedor, 500 * (min(b for b, _ in lt._mesas(terca)) - terca.tw)  # noqa: SLF001
     nrd = _coluna(terca, aco_t, esp, larg, q.aco_chapa, 12 if na_ponta else 25)
@@ -330,7 +357,7 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
         raise NaoPrevisto("o enrijecedor da terça é fino demais (NBR 8800, 5.7.9.5)")
     anotar(ENRIJECEDOR, desce / nrd + tomba / mrd, 1.0, "", "8800, 5.7.9.4 e 5.4.2", "Compressão e flexão dos dois enrijecedores", lambda k: (
         Passo("Espessura", esp, "mm"), Passo("Força perpendicular à viga", float(p[k]), "kN"), Passo("Nrd", nrd, "kN"),
-        Passo("M do tombamento", float(tomba[k]) / 1e3, "kN·m"), Passo("Mrd", mrd / 1e3, "kN·m")))
+        Passo("M do tombamento", float(tomba[k]) / 1e3, "kN·m"), Passo("Mrd", mrd / 1e3, "kN·m"), *da_calha(k)))
     # na mesa de baixo, quatro cordões do chanfro à borda, com o tombamento e o que a alma não leva sozinha (5.7.9.3); na alma, quatro em toda a altura
     reto = larg - q.chanfro
     meio = z - reto / 2
@@ -338,7 +365,7 @@ def _uma(s: Apoiada, no: NoApoio, t, p, a, par, anotar) -> None:
     na_alma = tomba / (2 * meio) / (2 * (h - 2 * tt - 2 * q.chanfro))
     metal, chapa = 0.6 * q.fw * q.solda_alma / lg.GAMA_W2 / 1e3, 0.6 * q.aco_chapa.fy * esp / GAMA_A1 / 2 / 1e3
     anotar(SOLDA, 1e3 * np.maximum(na_mesa, na_alma), 1e3 * min(metal, chapa), "kN/m", "8800, 6.2.5", "Metal da solda" if metal <= chapa else "Chapa junto da solda", lambda k: (
-        Passo("Garganta", q.solda_alma, "mm"), Passo("Cordão na mesa", reto, "mm"), Passo("Na mesa de baixo", 1e3 * float(na_mesa[k]), "kN/m"), Passo("Na alma", 1e3 * float(na_alma[k]), "kN/m")))
+        Passo("Garganta", q.solda_alma, "mm"), Passo("Cordão na mesa", reto, "mm"), Passo("Na mesa de baixo", 1e3 * float(na_mesa[k]), "kN/m"), Passo("Na alma", 1e3 * float(na_alma[k]), "kN/m"), *da_calha(k)))
 
 
 def _coluna(s: SecaoAco, aco: Aco, t: float, larg: float, chapa: Aco, quantas: int) -> float:

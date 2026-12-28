@@ -1126,7 +1126,7 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     no_ar = _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     bb.acrescentar(lida.perfis)
     avisos = [*lida.avisos, *([no_ar] if no_ar else []), *bi.criar(e, lida.barras)]
-    d.peso_das_chapas = pc.registro(e.barras_metalicas)
+    d.peso_das_chapas, d.sentido_das_barras = pc.registro(e.barras_metalicas), pc.sentidos(d, e.barras_metalicas)
     if peso := pc.aviso(d, d.peso_das_chapas):
         avisos.append(peso)
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}

@@ -343,3 +343,16 @@ def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path, muda_no_programa, t)
     for b in h.projeto.edificios[0].barras_metalicas:
         kn, centro = _peso_e_centro(b)
         assert centro[0] == pytest.approx(-1.0, abs=5e-3) and kn == pytest.approx(300.0 * 1200.0 * t * KN_MM3 / 2, rel=2e-3)
+
+
+@pytest.mark.parametrize("t", [12.0, 16.0])
+def test_a_barra_girada_sozinha_no_programa_fica_com_a_carga_no_mesmo_lugar_dela(tmp_path, t):
+    """O usuário dá meia volta só nas barras: a carga continua a 1 m do começo de cada uma, que o arquivo não mudou."""
+    e, _avisos = _ler(_assimetricas(), tmp_path)
+    for b in e.barras_metalicas:
+        assert b.cargas_3d[0].inicio == pytest.approx(1.0, abs=5e-3)
+        b.inicio, b.fim = b.fim, b.inicio
+    _r, h = _atualizar(e, tmp_path, _assimetricas(t))
+    for b in h.projeto.edificios[0].barras_metalicas:
+        c, = b.cargas_3d
+        assert c.inicio == pytest.approx(1.0, abs=5e-3) and c.valor == pytest.approx(300.0 * 1200.0 * t * KN_MM3 / 2, rel=2e-3)

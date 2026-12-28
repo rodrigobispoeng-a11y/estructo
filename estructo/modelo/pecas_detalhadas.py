@@ -97,6 +97,7 @@ class DetalhamentoMetalico:
     subiu: float = 0.0                                  # m: a cota do zero do arquivo no edifício (AS.2d)
     # AS.2p: id da barra → [(tipo, valor, início, fim)] do peso das chapas que a leitura do arquivo pôs nela; None: lido antes de ela pôr
     peso_das_chapas: dict[str, list] | None = None
+    sentido_das_barras: dict[str, tuple] = field(default_factory=dict)    # do começo ao fim de cada barra dessas peças, nos eixos do arquivo
     peso_do_usuario: list[str] = field(default_factory=list)              # as barras em que ele foi mudado no programa: a revisão do arquivo não mexe
     revisao: int = 0
     id: str = field(default_factory=_novo_id)

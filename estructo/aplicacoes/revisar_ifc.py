@@ -448,7 +448,8 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     numerar = _numerar_antes(edificio, criterios)
     guardada = numerar[0].objeto if numerar else mf.da(edificio)
     do_programa = [m for m in guardada.marcas if m.classe in (mf.PECA, mf.CHAPA)] if guardada is not None else []
-    lida = la.dar_marcas(_mover(crua, onde or encaixe(edificio, crua)), original, {m.marca for m in do_programa})
+    onde = onde or encaixe(edificio, crua)
+    lida = la.dar_marcas(_mover(crua, onde), original, {m.marca for m in do_programa})
     niveis = sorted((replace(p, cota=round(cotas[p.id], 3)) for p in edificio.pavimentos), key=lambda p: p.cota)
     novo, avisos = la.montar(lida, edificio.nome, nivel=dz, niveis=niveis)
     depois = novo.detalhamentos_metalicos[0]
@@ -509,7 +510,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
                   and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
-    _registrar_o_peso(r, aqui)
+    _registrar_o_peso(r, aqui, onde.angulo)
     _avisar_do_peso(r, aqui)
     return r
 
@@ -590,14 +591,18 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
 
 
-def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
+def _registrar_o_peso(r: Revisao, aqui: dict, angulo: float) -> None:
     """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário."""
     antes, depois = r.antes.peso_das_chapas, r.depois
     novas = {b.id: b for b in r.lida.barras_metalicas}
+    depois.sentido_das_barras = pc.sentidos(depois, novas.values(), angulo)
     for i in sorted(r.continuam & set(aqui) & set(novas)):
         era, b, dela = aqui[i][1], novas[i], depois.peso_das_chapas.get(i, [])
-        if dela and i not in r.refazem and math.dist(era.inicio, b.inicio) + math.dist(era.fim, b.fim) > math.dist(era.inicio, b.fim) + math.dist(era.fim, b.inicio):
-            depois.peso_das_chapas[i] = pc.da_outra_ponta(dela, b.comprimento)               # o edifício girou no programa e a barra ficou no sentido em que estava
+        lido, agora = r.antes.sentido_das_barras.get(i), depois.sentido_das_barras.get(i)
+        if lido and agora and i not in r.refazem and sum(p * q for p, q in zip(lido, agora)) < 0.0:      # o edifício girou no programa e a barra ficou como era
+            depois.sentido_das_barras[i] = tuple(-v + 0.0 for v in agora)
+            if dela:
+                depois.peso_das_chapas[i] = pc.da_outra_ponta(dela, b.comprimento)
         if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
             depois.peso_do_usuario.append(i)
 

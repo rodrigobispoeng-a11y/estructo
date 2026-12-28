@@ -2236,6 +2236,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         d.id = _novo_id()
         d.assinaturas = {novos[i]: a for i, a in d.assinaturas.items() if i in novos}
         d.peso_do_usuario = [novos[i] for i in d.peso_do_usuario if i in novos]
+        d.sentido_das_barras = {novos[i]: a for i, a in d.sentido_das_barras.items() if i in novos}
         if d.peso_das_chapas:
             d.peso_das_chapas = {novos[i]: a for i, a in d.peso_das_chapas.items() if i in novos}
         for lugar in (x for p in d.pecas for x in p.lugares):

@@ -165,6 +165,17 @@ def registro(barras) -> dict[str, list]:
     return {b.id: [(c.tipo, c.valor, c.inicio, c.fim) for c in b.cargas_3d] for b in barras if b.cargas_3d}
 
 
+def sentidos(detalhamento, barras, angulo: float = 0.0) -> dict[str, tuple]:
+    """{id: do começo ao fim} das barras das peças de vários perfis, nos eixos do arquivo, que o edifício girou de `angulo`: a leitura seguinte pode dar a
+    mesma barra a partir da outra ponta."""
+    por, c, s = {b.id: b for b in barras}, math.cos(angulo), math.sin(angulo)
+    saida = {}
+    for i in (i for p in detalhamento.pecas for x in p.lugares if len(x.elementos) > 1 for i in x.elementos if i in por):
+        x, y, z = (q - p for p, q in zip(por[i].inicio, por[i].fim))
+        saida[i] = tuple(round(v, 3) + 0.0 for v in (c * x + s * y, c * y - s * x, z))
+    return saida
+
+
 def _a_mesma(c: c3.CargaNaBarra, r) -> bool:
     """Sem o arredondamento do arquivo e o das unidades da tela."""
     tipo, valor, inicio, fim = r

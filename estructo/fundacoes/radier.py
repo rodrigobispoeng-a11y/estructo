@@ -880,11 +880,13 @@ def do_edificio(projeto, edificio, portico=None, alvos=None, erros: dict | None 
 def ler_do_portico(projeto, edificio, portico, alvos, grelha=None) -> tuple[dict, list[str]]:
     """({id da laje: `Leitura` ou o ValueError dela}, avisos da 2ª ordem) dos `alvos`. `grelha(pavimento)`: a da planta no Modelo IV, no lugar da
     grelha do modelo (as etapas de montagem)."""
+    from estructo.aco import tirantes_na_fundacao as tn                                         # MET.39d
     from estructo.analitico import combinacoes as cm
     from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.vigas import processamento as vp
     snap, resultados, combs = portico[:3]
     mapa, resultados, avisos2 = pm.segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=portico)
+    resultados, combs, mapa = tn.no_portico(edificio, snap, resultados, combs, mapa)
     esforcos = defaultdict(list)
     elu = [c for c in combs if c.finalidade == cb.ELU]
     base: dict = {}

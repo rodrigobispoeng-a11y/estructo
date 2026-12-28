@@ -516,6 +516,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
                 if pai.child(k).data(0, PAPEL).id == self.vista.id:
                     self.arvore.setCurrentItem(pai.child(k))
         self.definir_selecao(self.selecao)
+        if self.modelo is not None and self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:      # AS.11b3: a peça escolhida pode ter saído do modelo
+            self._atualizar_previa()
         self._reler_ajuste()
 
     def _mostrar_fora(self, ligado: bool) -> None:
@@ -1280,7 +1282,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             do_clique = self._barras_de_apoio({ident})
             self.recusado = ""
             if ident and not do_clique and self.modelo is not None:                                   # AS.11b3
-                self.recusado = f"{ps.pecas(self.edificio)[ident][1].nome} não recebe guarda-corpo."
+                self.recusado = f"{self._nome_da_peca(ident)} não recebe guarda-corpo."
             elif ident and not do_clique:
                 self.avisar(mc.ESCOLHA.get(self.tipo_da_macro, "Escolha banzos superiores ou vigas de cobertura."))
             antes = self.selecao

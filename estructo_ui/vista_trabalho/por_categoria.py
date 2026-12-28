@@ -17,9 +17,9 @@ from PySide6.QtWidgets import QAbstractItemView, QLabel, QLineEdit, QListWidget,
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import padroes_de_ligacao as pl
+from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lgm
-from estructo.modelo import pecas_soldadas as ps
 from estructo.unidades import formatar_numero
 from estructo_ui.padroes_ligacao_tela import PadroesDeLigacao
 from estructo_ui.tema import CORES
@@ -51,7 +51,6 @@ def figura_do_padrao(p: pl.Padrao) -> str:
     """A ligação com os valores do padrão, em PNG base64; vazia, se eles não cabem no exemplo da figura."""
     from dataclasses import replace
 
-    from estructo.modelo import comandos as cm
     from estructo_ui.vista_trabalho.figura_da_ligacao import desenhar
     try:
         imagem = desenhar(replace(ct.POR_ID[p.modelo], valores=p.valores))
@@ -333,7 +332,7 @@ class ModoCategorias:
     def _usar_escada(self, m: ct.Modelo) -> None:
         """A ferramenta da macro com os valores da figura. Do 3D, ela leva à última vista plana."""
         if not m.por_pontos:
-            self.selecao = frozenset()                           # a ordem é a dos cliques
+            self.selecao = frozenset()                           # começa sem peça
         self.usar(m.tipo)
         self.modelo, self.ultima_ligacao = m, m.id
         if m.id not in self.categorias.por_id:
@@ -371,6 +370,10 @@ class ModoCategorias:
         nivel = f" Ela sobe do nível desta planta ({formatar_numero(self.vista.origem[2] + 0.0, 2)} m) a altura do painel." if planta and not k else ""
         self.instruir(f"{m.titulo} ({k + 1} de {len(passos)}): {self.recusado + ' ' if self.recusado else ''}{passos[k]}.{depois}{nivel} Esc {'larga o ponto' if k else 'sai'}.")
 
+    def _nome_da_peca(self, ident: str) -> str:
+        """O nome de qualquer peça que a vista deixa clicar: de aço, de concreto ou um grupo de parafusos."""
+        return cm.localizar(self.edificio, ident)[3].nome
+
     def _dizer_o_apoio(self) -> None:
         """A linha de instrução do guarda-corpo: a peça que falta ou as que ele já tem, e o que o impede."""
         m = self.modelo
@@ -378,8 +381,8 @@ class ModoCategorias:
             return
         falta, do_clique = f"{m.passos[0].texto}. Esc sai.", self.recusado
         if self.selecao:
-            piso, todas = self._piso_de(self.selecao), ps.pecas(self.edificio)
-            nomes = [piso.nome] if piso is not None else sorted(todas[i][1].nome for i in self.selecao)
+            piso = self._piso_de(self.selecao)
+            nomes = [piso.nome] if piso is not None else sorted(map(self._nome_da_peca, self.selecao))
             serve = self.painel.botao_aplicar.isEnabled()
             if not serve:
                 self.recusado = self.recusado or self.painel.resumo.text()

@@ -345,6 +345,44 @@ def test_guarda_corpo_na_troca_de_vista_e_no_3d(abrir):
     assert not v.em_3d and v.modelo is NA_VIGA
 
 
+def test_guarda_corpo_na_viga_de_concreto_e_recusa_do_pilar_de_concreto(qtbot):
+    from estructo_ui.vista_trabalho.janela import JanelaVistaTrabalho
+    from test_piso_metalico_as6 import _mezanino
+    p, e = _mezanino()
+    viga, pilar = e.pavimentos[1].vigas[0], e.pilares[0]
+    viga.perfil, viga.b, viga.h, pilar.lances[0].perfil = "", 0.30, 0.40, ""
+    h = cm.Historico(p)
+    v = JanelaVistaTrabalho(p, e, lambda d: h.executar(d) or True)
+    qtbot.addWidget(v)
+    v.abrir_vista(next(x for x in v.vistas if x.grupo == vt.PLANTA and abs(x.origem[2] - 3.0) < 0.3))
+    v.usar(NA_VIGA.id)
+    v._peca_clicada(pilar.id, False)
+    assert "P1 não recebe guarda-corpo." in v.rotulo_instrucao.text() and not v.selecao
+    v._peca_clicada(viga.id, False)
+    assert "Em V1. " in v.rotulo_instrucao.text() and "Enter cria." in v.rotulo_instrucao.text()
+    enter(v)
+    assert [c.base for c in e.conjuntos_metalicos] == [[viga.id]]
+
+
+def test_guarda_corpo_recusa_o_parafuso(abrir):
+    e, v = abrir(NO_LADO)
+    v.usar(NO_LADO.id)
+    grupo = next(x.peca for x in v.quadro.conteudo.pecas if x.peca.tipo == "Parafusos")
+    v._peca_clicada(grupo.id, False)
+    assert f"{grupo.nome} não recebe guarda-corpo." in v.rotulo_instrucao.text() and not v.selecao
+
+
+def test_guarda_corpo_volta_a_pedir_a_peca_quando_ela_e_apagada(abrir):
+    e, v = abrir(NA_VIGA)
+    v.usar(NA_VIGA.id)
+    v._peca_clicada(e.barras_metalicas[0].id, False)
+    assert "Enter cria" in v.rotulo_instrucao.text()
+    e.barras_metalicas.clear()
+    v.recarregar()
+    assert "Enter cria" not in v.rotulo_instrucao.text() and "Clique na longarina" in v.rotulo_instrucao.text()
+    assert not v.quadro.previa and not v.painel.botao_aplicar.isEnabled()
+
+
 def test_padrao_do_guarda_corpo_nao_guarda_o_lado():
     p = pl.do_painel(NA_VIGA, {**NA_VIGA.parametros(), "altura": 1.3, "lado": "À direita"}, "Da casa", pl.proximo_codigo((), ct.ESCADAS))
     volta = pl.como_modelo(p)

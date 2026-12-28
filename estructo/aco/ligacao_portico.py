@@ -242,7 +242,7 @@ def _barra_que_chega(p: Parametros, g: Ligacao, c: _Chega, na: str, extremo: dic
     g.pecas += [Peca(f"{nome} {mesas[0]}", [_faixa(ini_s, fim_s, k * bs / 2 * Y) for k in (1, -1)], ts, c.barra.aco, PERFIL, nome),
                 Peca(f"{nome} {mesas[1]}", [_faixa(ini_i, fim_i, k * bi / 2 * Y) for k in (1, -1)], ti, c.barra.aco, PERFIL, nome),
                 Peca(f"{nome} alma", [np.array([ini_i, fim_i, fim_s, ini_s])], s.tw, c.barra.aco, PERFIL, nome)]
-    g.extremos.append(lm.Extremo(nome, c.no_centroide(a1), np.array([c.u, Y, c.n]), **extremo))
+    g.extremos.append(lm.Extremo(nome, c.no_centroide(a1), np.array([c.u, Y, c.n]), segue=not extremo.get("preso") and lt.segura_o_empenamento(p.tipo, s), **extremo))
     _soldar_ponta(p, g, c.barra, na, ini_i, ini_s, mesas, prefixo)
     for k in _lados(q):
         _misula(p, g, c, k, na, prefixo)
@@ -700,7 +700,8 @@ def montar(p: Parametros, g: Ligacao) -> None:
     # a viga passa por cima: o eixo dela é o −Z daqui, e os esforços entram sobre a face de dentro do pilar
     r, z = _Recebe(porta), c.z(c.xf, _fora(c.barra.secao)[3]) - distancia
     cima, dentro = r.eixos
-    g.extremos.append(lm.Extremo(porta.nome, pontas[0].origem, np.array([-cima, -Y, -dentro]), False, r.meio(z) * X + z * Z + r.ate_o_centroide, dict(p.casos)))
+    g.extremos.append(lm.Extremo(porta.nome, pontas[0].origem, np.array([-cima, -Y, -dentro]), False, r.meio(z) * X + z * Z + r.ate_o_centroide, dict(p.casos),
+                                segue=lt.segura_o_empenamento(p.tipo, porta.secao)))
     _levar(g, np.array([math.sin(fi) * X - math.cos(fi) * Z, -Y, -math.cos(fi) * X - math.sin(fi) * Z]))
 
 

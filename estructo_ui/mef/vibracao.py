@@ -71,6 +71,7 @@ class PaginaVibracao(Pagina):
         self._relogio.setInterval(33)
         self._relogio.timeout.connect(janela.redesenhar_modo)
         self._inicio = 0.0
+        self.quantos.valueChanged.connect(janela.quantos_modos_mudou)
         self.lista.itemSelectionChanged.connect(janela.redesenhar_modo)
         self.ampliar.valueChanged.connect(lambda *_: janela.redesenhar_modo())
         for w in (self.cores, self.malha, self.indeformada):

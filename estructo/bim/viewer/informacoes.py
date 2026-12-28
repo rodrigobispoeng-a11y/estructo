@@ -78,6 +78,9 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
         return f"{tipo}: {_dimensoes(caixa)}"
     if tipo == "Chapa metálica":                           # MET.25
         return f"Chapa de aço {obj.descricao} mm, {obj.aco}"
+    if tipo == "Furos":                                    # AS.7d
+        n = len(obj.lugares)
+        return f"{n} furo{'s' if n > 1 else ''} de {obj.furo:g} mm".replace(".", ",")
     if tipo == "Parafusos":
         n = len(obj.lugares)
         return f"{n} parafuso{'s' if n > 1 else ''} ø{obj.diametro}, {obj.classe}"
@@ -190,9 +193,10 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
         if repeticoes > 1 and not perfil and tipo != "Fechamento":
             linhas_q.append((f"Concreto nos {repeticoes} pavimentos", f"{_n(concreto * repeticoes, 3)} m³"))
         if tipo == "Fechamento":                               # AS.9a: telhas e painéis
-            linhas_q = [("Chapas", str(len(chapas := [p for p in uma if not p.arremate]))), ("Área", f"{_n(sum(p.area for p in chapas))} m²"),
+            linhas_q = [("Chapas", str(len(chapas := [p for p in uma if not p.arremate and not p.pinos]))), ("Área", f"{_n(sum(p.area for p in chapas))} m²"),
                         ("Massa", f"{_n(sum(p.massa for p in chapas), 0)} kg"),
-                        *([("Arremates", f"{_n(sum(p.massa for p in uma if p.arremate), 0)} kg")] if len(chapas) < len(uma) else ())]
+                        *([("Arremates", f"{_n(sum(p.massa for p in uma if p.arremate), 0)} kg")] if any(p.arremate for p in uma) else ()),
+                        *([("Pinos", f"{sum(p.pinos for p in uma)} ({_n(sum(p.massa for p in uma if p.pinos), 1)} kg)")] if any(p.pinos for p in uma) else ())]
         fck = 0.0 if tipo == "Fechamento" else _fck(edificio, obj, tipo, pav)
         material = [("Produto", p0.produto)] if tipo == "Fechamento" else [("Perfil de aço", perfil)] if perfil else [("Concreto", f"C{fck:g} (fck {fck:g} MPa)")] if fck > 0 else []
         cobrimento = getattr(obj, "cobrimento", None) if obj is not None and not perfil else None

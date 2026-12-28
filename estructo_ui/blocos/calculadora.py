@@ -16,14 +16,14 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget,
+    QComboBox, QFormLayout, QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget)
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
-from estructo.unidades import ler_numero
 from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiBloco
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
@@ -31,26 +31,20 @@ from estructo_ui.blocos.vista3d_bloco import desenho_adiado
 from estructo_ui.blocos.visualizador import AVISO_TQS, DETALHE_TQS, VisualizadorBloco
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import ATUALIZADO
+from estructo_ui.ferramenta_isolada import campo_numero as _numero
 from estructo_ui.ferramenta_isolada import (
     CabecalhoFerramenta, FaixaAviso, SecaoRecolhivel, aplicar_estilo, botao_principal)
+from estructo_ui.sapatas.lancamento import CampoGrandeza
 from estructo_ui.tema.qt import icone_claro
 
 CASOS = (("G", cg.PERMANENTE, None), ("Q", cg.VARIAVEL, None), ("Vento 0°", cg.VENTO, 0.0),
          ("Vento 90°", cg.VENTO, 90.0))
-COLUNAS = ("N", "Mx", "My", "Vx", "Vy")
-UNIDADE_COLUNA = {"N": "kN", "Mx": "kNm", "My": "kNm", "Vx": "kN", "Vy": "kN"}
-PADRAO_CASOS = {"G": (1100.0, 0.0, 30.0, 0.0, 0.0), "Q": (400.0, 0.0, 10.0, 0.0, 0.0),
-                "Vento 0°": (0.0, 0.0, 90.0, 25.0, 0.0), "Vento 90°": (0.0, -90.0, 0.0, 0.0, 25.0)}
-
-
-def _numero(minimo, maximo, valor, casas=2, sufixo="") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setRange(minimo, maximo)
-    s.setDecimals(casas)
-    s.setValue(valor)
-    if sufixo:
-        s.setSuffix(f" {sufixo}")
-    return s
+COLUNAS = (("N", "forca"), ("Mx", "momento"), ("My", "momento"), ("Vx", "forca"), ("Vy", "forca"))
+# Valores de abertura em tf e tf·m. O pilar abre comprimido em todas as combinações: tracionado, o detalhe pediria as
+# barras dele (Q.5d3), que a calculadora isolada não tem. Vento com G favorável (1,0·G + 1,4·V, N = 110):
+# My = 3 + 1,4·4 = 8,6 < N·bx/6 = 11,0 e Mx = 1,4·4 = 5,6 < N·by/6 = 7,3
+PADRAO_CASOS = {"G": (110.0, 0.0, 3.0, 0.0, 0.0), "Q": (40.0, 0.0, 1.0, 0.0, 0.0),
+                "Vento 0°": (0.0, 0.0, 4.0, 2.5, 0.0), "Vento 90°": (0.0, -4.0, 0.0, 0.0, 2.5)}
 
 
 class CalculadoraBloco(QWidget):
@@ -70,8 +64,8 @@ class CalculadoraBloco(QWidget):
         self.n.currentIndexChanged.connect(self._arranjos)
         self.diametro = _numero(0.2, 2.0, 0.40, 2, "m")
         self.fator = _numero(2.0, 6.0, crit.espacamento_min_d, 2, "× D")
-        self.adm_c = _numero(0.0, 1e5, 900.0, 0, "kN")
-        self.adm_t = _numero(0.0, 1e5, 150.0, 0, "kN")
+        self.adm_c = CampoGrandeza("forca", 0.0, 1e5, 90 * un.KN_POR_TF, 1.0)
+        self.adm_t = CampoGrandeza("forca", 0.0, 1e5, 15 * un.KN_POR_TF, 1.0)
         self.altura = _numero(0.3, 5.0, 1.10, 2, "m")
         self.embutimento = _numero(0.0, 0.3, 0.05, 2, "m")
         # Q.4d (D-700): solo sobre o topo do bloco; o γ vem dos critérios (blocos_gama_solo)
@@ -166,14 +160,21 @@ class CalculadoraBloco(QWidget):
         explica = QLabel("Esforços <b>característicos</b> no topo do bloco, por caso; o domínio gera as combinações "
                          "de ELU e de serviço.")
         explica.setWordWrap(True)
+        self.unidades = {g: un.unidade_de_apresentacao(g) for g in ("forca", "momento")}
         self.tabela = QTableWidget(len(CASOS), len(COLUNAS))
         self.tabela.setVerticalHeaderLabels([c[0] for c in CASOS])
-        self.tabela.setHorizontalHeaderLabels([f"{c}\n({UNIDADE_COLUNA[c]})" for c in COLUNAS])
+        self.tabela.setHorizontalHeaderLabels([f"{c}\n({self.unidades[g]})" for c, g in COLUNAS])
         self.tabela.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         for i, (nome, _, _) in enumerate(CASOS):
-            for j, val in enumerate(PADRAO_CASOS[nome]):
-                self.tabela.setItem(i, j, QTableWidgetItem(f"{val:g}"))
-        self.tabela.setFixedHeight(172)
+            for j, ((_, grandeza), val) in enumerate(zip(COLUNAS, PADRAO_CASOS[nome])):
+                interna = val * un.KN_POR_TF
+                texto = f"{un.de_interna(interna, grandeza, self.unidades[grandeza]):.2f}".rstrip("0").rstrip(".")
+                item = QTableWidgetItem(texto.replace(".", ","))
+                item.setData(Qt.ItemDataRole.UserRole, (item.text(), interna))         # valor exato (kN)
+                self.tabela.setItem(i, j, item)
+        self.tabela.setStyleSheet("QTableWidget::item, QHeaderView::section { padding: 2px; }")   # «112,35» cabe na coluna
+        self.tabela.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.tabela.setFixedHeight(172)                                                        # os quatro casos à vista
         nota = QLabel("Convenção (eixos do bloco): N > 0 compressão; My > 0 comprime +x; Mx > 0 comprime −y.")
         nota.setWordWrap(True)
         nota.setObjectName("textoSecundario")
@@ -220,12 +221,17 @@ class CalculadoraBloco(QWidget):
         saida = []
         for i, (nome, tipo, direcao) in enumerate(CASOS):
             vals = []
-            for j in range(len(COLUNAS)):
+            for j, (campo, grandeza) in enumerate(COLUNAS):
                 item = self.tabela.item(i, j)
+                guardado = item.data(Qt.ItemDataRole.UserRole) if item else None
+                if guardado and guardado[0] == item.text():
+                    vals.append(guardado[1])                   # não editado: o valor exato, sem o arredondamento
+                    continue
                 try:
-                    vals.append(ler_numero((item.text() if item else "") or "0"))
+                    v = un.ler_numero((item.text() if item else "") or "0")
                 except ValueError as erro:
-                    raise ValueError(f"{nome}, {COLUNAS[j]}: número inválido") from erro
+                    raise ValueError(f"{nome}, {campo}: número inválido") from erro
+                vals.append(un.para_interna(v, grandeza, self.unidades[grandeza]))
             if not any(vals):
                 continue
             N, Mx, My, Vx, Vy = vals
@@ -241,8 +247,8 @@ class CalculadoraBloco(QWidget):
         return ar.bloco_padrao(self.arranjo.currentData(), self.diametro.value(), self.altura.value(), self.bx.value(),
                                self.by.value(), fator=self.fator.value(), folga=parametros().folga_borda,
                                embutimento=self.embutimento.value(), fck=self.fck.value(),
-                               cobrimento=self.cobrimento.value(), adm_compressao=self.adm_c.value() or None,
-                               adm_tracao=self.adm_t.value() or None)
+                               cobrimento=self.cobrimento.value(), adm_compressao=self.adm_c.interna() or None,
+                               adm_tracao=self.adm_t.interna() or None)
 
     def calcular(self) -> None:
         arranjo = self.arranjo.currentData()

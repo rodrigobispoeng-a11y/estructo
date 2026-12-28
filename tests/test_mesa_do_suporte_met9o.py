@@ -71,10 +71,13 @@ def test_entra_na_verificacao_do_suporte():
 
 
 def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: float, p_kN: float, malha: float = 0.0125,
-             ponta: float | None = None, no_plano: float = 0.0) -> float:
+             ponta: float | None = None, no_plano: float = 0.0, outra: float | None = None, passo: float = 0.0) -> float:
     """O fator de (M, P) e do momento `no_plano` da chapa (kN·m) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
-    chapa sem andar de lado nem girar no plano dela, como na terça; com `no_plano`, solto. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
-    trecho, alto, et = 0.5, 0.10, 200.0
+    chapa sem andar de lado nem girar no plano dela, como na terça; com `no_plano`, solto. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura;
+    `outra`: da chapa a uma segunda, igual e com os mesmos esforços (MET.9x); `passo`: a chapa se repete a cada tantos metros, com os mesmos esforços, e o perfil
+    vai de um meio do vão ao outro. Ali o momento `no_plano` sai pelo pé da alma ou, no tubo, pelo fluxo de cisalhamento da torção (MET.9z)."""
+    trecho, alto, et = passo or 0.5, 0.10, 200.0
+    na_ponta = (False, True, False, True, False, True) if passo else mo.ENGASTE           # no meio do vão, só o que a simetria pede
     duro = mo.aco()
     duro.nome = "Rígido"
     m = mo.Modelo(tipo=mo.ESPACIAL, materiais=[mo.aco(), duro], secoes=[], casos=[mo.Caso("Q")], malha=mo.Malha(malha),
@@ -83,7 +86,8 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
     larg = min(larg, bordas[1] - bordas[0])
     xs = sorted({round(x, 5) for x in (*bordas, -larg / 2, larg / 2, *nervuras, *a.almas)})
     fim = trecho / 2 if ponta is None else ponta
-    ys = sorted({-trecho / 2, 0.0, comp, fim})
+    ys = sorted({-trecho / 2, 0.0, comp, fim, *([outra] if outra else [])})
+    chapas = [0.0, *([outra] if outra else [])]
     for y0, y1 in zip(ys, ys[1:]):
         for x0, x1 in zip(xs, xs[1:]):
             for z in (0.0, -h):
@@ -92,7 +96,8 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
             m.nova_area([(x, y0, -h), (x, y1, -h), (x, y1, 0), (x, y0, 0)], "alma")
     na_chapa = [x for x in xs if abs(x) <= larg / 2 + 1e-6]
     for x0, x1 in zip(na_chapa, na_chapa[1:]):
-        m.nova_area([(x0, 0, 0), (x1, 0, 0), (x1, 0, alto), (x0, 0, alto)], "chapa")
+        for y in chapas:
+            m.nova_area([(x0, y, 0), (x1, y, 0), (x1, y, alto), (x0, y, alto)], "chapa")
     for x in nervuras:
         m.nova_area([(x, 0, 0), (x, comp, 0), (x, comp, alto), (x, 0, alto)], "chapa")
 
@@ -101,16 +106,29 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
     for y in (-trecho / 2, *([fim] if ponta is None else [])):
         for x0, x1 in zip(xs, xs[1:]):
             for z in (0.0, -h):
-                presa((x0, y, z), (x1, y, z), mo.ENGASTE)
+                presa((x0, y, z), (x1, y, z), na_ponta)
         for x in a.almas:
-            presa((x, y, -h), (x, y, 0), mo.ENGASTE)
+            presa((x, y, -h), (x, y, 0), na_ponta)
+    if passo and len(a.almas) == 1:
+        for y0, y1 in zip(ys, ys[1:]):
+            presa((a.almas[0], y0, -h), (a.almas[0], y1, -h), mo.ENGASTE)
+    elif passo:
+        largo = a.almas[1] - a.almas[0]
+        fluxo = no_plano / (2 * largo * h) / passo                                       # Bredt, por metro de tubo
+        for x, z in ((x, z) for x in a.almas for z in (0.0, -h)):
+            forca = (math.copysign(fluxo * largo / 2, -z - h / 2), 0.0, math.copysign(fluxo * h / 2, x))
+            for y0, y1 in zip(ys, ys[1:]):
+                m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em((x, y0, z)), m.ponto_em((x, y1, z)), forca, forca))
+        for x, gl in zip(a.almas, ((True, False, True, False, False, False), (False, False, True, False, False, False))):
+            next(q for q in m.pontos if q.id == m.ponto_em((x, ys[0], -h))).vinculo = gl      # as forças já se equilibram
     def q(x):
         return 0.0, m_kNm / alto / larg, -p_kN / larg - 12 * no_plano / larg ** 3 * x
     for x0, x1 in zip(na_chapa, na_chapa[1:]):
-        p0, p1 = (x0, 0, alto), (x1, 0, alto)
-        if not no_plano:
-            presa(p0, p1, (True, False, False, False, True, True))
-        m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q(x0), q(x1)))
+        for y in chapas:
+            p0, p1 = (x0, y, alto), (x1, y, alto)
+            if not no_plano:
+                presa(p0, p1, (True, False, False, False, True, True))
+            m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q(x0), q(x1)))
     return nl.calcular(m, "Q", {"Aço": pl.AcoPlastico(a.fy, et)}, ate=4.0, limite=0.05, precisao=0.005).fator
 
 
@@ -187,6 +205,6 @@ def test_na_emenda_a_mesa_mais_fina_nas_duas_ordens():
     usos = []
     for perfis in (("U 200 × 75 × 4,75", "U 200 × 75 × 3,00"), ("U 200 × 75 × 3,00", "U 200 × 75 × 4,75")):
         n = _banzos(perfis)[0]
-        assert {f.espessura for f in n.faces} == {0.003, 0.00475} and n.ate_a_ponta == (math.inf, math.inf)
+        assert {f.espessura for f in n.faces} == {0.003, 0.00475} and n.ate_a_ponta == pytest.approx((3.0, 3.0))
         usos.append(sd._verificar(n, 0.0063, 0.010)[st.FACE].aproveitamento)
     assert usos[0] == pytest.approx(usos[1], rel=0.02)

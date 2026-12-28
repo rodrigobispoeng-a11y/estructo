@@ -101,11 +101,15 @@ class EditorDeCargas(QObject):
 
     # --- onde cada esforço está guardado ------------------------------------------------------------------------------
     def _coluna(self, barra: str, esforco: str) -> int:
-        """Na tabela: a do esforço ou, na treliça, a da barra."""
-        c = self.calc
-        if c.tipo.currentData() == lt.TRELICA:
-            return 1 + [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())].index(barra)  # noqa: SLF001
+        """Na tabela: a do esforço ou a da barra, que vem depois dos seis da viga quando a ligação tem os dois."""
+        if barra in (barras := self._barras()):
+            return 1 + (0 if self.calc.tipo.currentData() in lt.SO_BARRAS else len(cg.ESFORCOS)) + barras.index(barra)
         return 1 + cg.ESFORCOS.index(esforco)
+
+    def _barras(self) -> list[str]:
+        """As da tabela de barras, com a força no eixo delas."""
+        c = self.calc
+        return [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())] if c._com_diagonais() else []  # noqa: SLF001
 
     def _na_tabela(self) -> bool:
         """A tabela tem os esforços de uma viga só; os da outra, com vigas dos dois lados, esperam em `_casos_la`."""
@@ -121,9 +125,7 @@ class EditorDeCargas(QObject):
         return un.formatar_numero(un.de_interna(c._casos_la[self._linha][j - 1], *self._unidade()), 2)  # noqa: SLF001
 
     def _seguinte(self, passo: int) -> tuple[str, str]:
-        c = self.calc
-        if c.tipo.currentData() == lt.TRELICA:
-            barras = [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())]  # noqa: SLF001
+        if self.barra in (barras := self._barras()):
             return barras[(barras.index(self.barra) + passo) % len(barras)], self.esforco
         return self.barra, cg.ESFORCOS[(cg.ESFORCOS.index(self.esforco) + passo) % len(cg.ESFORCOS)]
 
@@ -145,7 +147,7 @@ class EditorDeCargas(QObject):
         self.barra, self.esforco = barra, esforco
         self._antes = self._valor()
         self.calc.vista.destacar(barra, esforco)
-        varias = self.calc.tipo.currentData() == lt.TRELICA or self.calc._dois()  # noqa: SLF001
+        varias = self.calc._com_diagonais() or self.calc._dois()  # noqa: SLF001
         self.campo.abrir(f"{esforco} {barra}" if varias else esforco, self._antes, self._unidade()[1], *self._onde)
 
     def largar(self) -> None:

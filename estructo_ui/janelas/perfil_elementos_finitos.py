@@ -241,7 +241,7 @@ class JanelaPerfilMEF(QWidget):
         self.residual.toggled.connect(lambda *_: marcar_desatualizado(self.estado))
         menor = 1000 * min(secao.tw, *((e for _, e in secao.mesas) if secao.mesas else (secao.tf,)))
         perna = next((float(p) for p in range(3, 20) if lig.conferir_perna(p, menor).ok), 5.0) if self.soldado else lig.perna_minima(menor)
-        self.perna, self.eletrodo = campo_numero(3, 20, perna, 1, "mm"), lista([(f"{k} ({fw:.0f} MPa)", k) for k, fw in lig.ELETRODOS.items()], "E70")
+        self.perna, self.eletrodo = campo_numero(3, 20, perna, 1, "mm"), lista([(f"{k} ({un.formatar_numero(fw, 1 if fw % 1 else 0)} MPa)", k) for k, fw in lig.eletrodos().items()], "E70")
         for w in (self.torta, self.ondulada, self.perna):
             w.valueChanged.connect(lambda *_: marcar_desatualizado(self.estado))
         self.apoio, self.apoio_p = campo_numero(0.0, 500.0, 1000 * d.apoio, 0, "mm"), campo_numero(0.0, 500.0, 1000 * d.apoio_p, 0, "mm")
@@ -532,7 +532,7 @@ class JanelaPerfilMEF(QWidget):
             k = int(np.argmax(dona == i))
             t = min(c.t, 0.02) if c.ligacao else c.t
             pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),), barra="solda" if c.ligacao else ""))
-        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None, raios=raios or {}, redondos=())
+        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None, raios=raios or {}, redondos=(), presas={}, inteiras={})
         return vl.corpos(g, malha.nos, malha.quads[uma], dona[uma], u, escala), dona
 
     def _raios(self) -> dict[str, cc.Curva]:

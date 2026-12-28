@@ -10,8 +10,10 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QScrollArea,
     QToolButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from estructo import mapa_aproveitamento as ma
@@ -27,6 +29,8 @@ DICAS = {
                        "elementos não têm uma razão única e ficam em «Sem aproveitamento».",
     ma.SOLDAS: "As soldas lançadas no modelo, na cor da verificação de cada peça soldada. O 3D mostra os cordões; a planta, a pior solda de "
                "cada peça. Clique num cordão para escolher a peça que ele solda.",
+    ma.LOTE: "O lote de cada peça de aço, o que a fábrica entrega junto. Os lotes são definidos em «Listas e lotes» ou nas Propriedades da peça.",
+    ma.FASE: "A fase da montagem de cada peça de aço. As fases são definidas em «Listas e lotes» ou nas Propriedades da peça.",
     ma.SITUACAO: "A situação de cada elemento no último processamento, a mesma dos Relatórios.",
 }
 
@@ -66,11 +70,16 @@ class LegendaMapa(QFrame):
         fechar.clicked.connect(self.fecharPedido)
         topo.addWidget(fechar)
         coluna.addLayout(topo)
-        self.grade = QGridLayout()
+        corpo = QWidget(objectName="legendaMapaClasses")
+        self.rolagem = QScrollArea(widgetResizable=True, frameShape=QFrame.Shape.NoFrame, horizontalScrollBarPolicy=Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rolagem.setStyleSheet("QScrollArea, QWidget#legendaMapaClasses { background: transparent; }")
+        self.rolagem.setWidget(corpo)
+        self.grade = QGridLayout(corpo)
+        self.grade.setContentsMargins(0, 0, 0, 0)
         self.grade.setHorizontalSpacing(8)
         self.grade.setVerticalSpacing(4)
         self.grade.setColumnStretch(1, 1)
-        coluna.addLayout(self.grade)
+        coluna.addWidget(self.rolagem)
         self.mudou = QLabel(TEXTO_MODELO_MUDOU)
         self.mudou.setWordWrap(True)
         pintar(self.mudou, lambda: f"color:{CORES.ambar};")
@@ -81,8 +90,8 @@ class LegendaMapa(QFrame):
         self.hide()
 
     def oferecer(self, criterios: tuple) -> None:
-        """Os critérios da lista: o das soldas só aparece quando há soldas verificadas."""
-        if self.criterio.count() != len(criterios):
+        """Os critérios da lista: o das soldas só aparece quando há soldas verificadas; os de lote e fase, quando há peças neles."""
+        if tuple((self.criterio.itemData(k), self.criterio.itemText(k)) for k in range(self.criterio.count())) != criterios:
             self.criterio.clear()
             for chave, rotulo in criterios:
                 self.criterio.addItem(rotulo, chave)
@@ -124,6 +133,15 @@ class LegendaMapa(QFrame):
         self.posicionar()
 
     def posicionar(self) -> None:
+        """Mais alta que a vista, a lista das classes rola."""
+        self.grade.activate()
+        lista = self.grade.sizeHint()
+        self.rolagem.setFixedHeight(lista.height())
+        self.layout().activate()
+        resto = self.layout().sizeHint().height() - lista.height()
+        altura = min(lista.height(), max(80, self.area.height() - 2 * MARGEM - resto))
+        self.rolagem.setFixedHeight(altura)
+        self.rolagem.setMinimumWidth(lista.width() + (self.rolagem.verticalScrollBar().sizeHint().width() + 4 if altura < lista.height() else 0))
         self.layout().activate()
         self.adjustSize()
         canto = self.area.mapTo(self.parentWidget(), self.area.rect().topLeft())

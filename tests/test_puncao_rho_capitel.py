@@ -95,8 +95,9 @@ def test_taxas_e_alturas_uteis_pelas_bitolas_reais_a_mao():
 
 # --- no modelo: a laje lisa nervurada com capitel de 2,4 m (L.10n4) --------------------------------------------------
 @pytest.fixture(scope="module")
-def p5():
+def p5(capitel_pelo_medio):
     proj, ed, cob = lisa(cap=1.2)
+    capitel_pelo_medio(proj, ed)
     res, _avisos = pdm.processar_pavimento(proj, ed, cob.id)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     return next(r for r in res if r.nome == "P5"), lp

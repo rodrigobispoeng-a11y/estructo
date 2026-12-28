@@ -211,7 +211,7 @@ def test_o_desenho_da_estrutura_so_se_refaz_quando_ela_muda(janela, qtbot, monke
     w.definir_selecao({e.barras_metalicas[1].id})
     q.grab()
     original = type(q)._pintar_fundo
-    monkeypatch.setattr(type(q), "_pintar_fundo", lambda self: vezes.append(1) or original(self))
+    monkeypatch.setattr(type(q), "_pintar_fundo", lambda self, *a: vezes.append(1) or original(self, *a))
     q.pegar_alca(1)
     for k in range(5):
         q.apontar(QPointF(100 + 20 * k, 200))

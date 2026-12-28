@@ -138,7 +138,7 @@ def test_a_longarina_da_escada_segue_no_pedaco_em_nivel(tmp_path):
         assert _junto(topo, (5.4, y, 2.845)) and pe[0] == pytest.approx(3.0, abs=1e-3)              # nos eixos das duas vigas
         assert pe[2] == pytest.approx(2.845 - 1.5 - 0.150, abs=1e-3)                                # e no topo da de baixo
     kg = DEGRAUS * 280.0 * LARGURA * 6.0 * ACO
-    assert any(f"ES1 ({kg:.0f} kg)" in x and "não entram como carga" in x for x in avisos) and not any("solto" in x for x in avisos)
+    assert any(f"ES1 ({kg:.0f} kg)" in x and "entrou como carga permanente" in x for x in avisos) and not any("solto" in x for x in avisos)
     _resolver(e)
 
 

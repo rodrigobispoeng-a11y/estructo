@@ -14,9 +14,11 @@ from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes_escada as le
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.barras import Passo
+from estructo.aco.escadas import CONCENTRADA
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import E, GAMA_A1, Aco
 from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.pisos import QUADRADO, largura_que_ajuda
 from estructo.aco.secoes import secao
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import macros_escada_giro as eg
@@ -24,6 +26,26 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.macros_escada import peso
 
 PATAMAR = "Patamar de escada"
+
+
+def momento_na_chapa(vao: float, lado: float = QUADRADO, poisson: float = 0.3) -> float:
+    """O momento por metro de largura, dividido pela força, embaixo de um quadrado de `lado` m no meio de uma chapa longa apoiada nas duas travessas, a `vao` m: ela espalha a força
+    nos dois sentidos. Solução de Lévy em série, regime elástico (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, cap. 5)."""
+    soma, c = 0.0, lado / 2
+    for m in range(1, 400, 2):
+        alfa = m * math.pi / vao
+        q = 4 / (m * math.pi) * math.sin(m * math.pi / 2) * math.sin(alfa * c) / lado ** 2
+        some = math.exp(-alfa * c)
+        soma += q / alfa ** 2 * math.sin(m * math.pi / 2) * (1 - (1 + alfa * c / 2) * some + poisson * alfa * c / 2 * some)
+    return soma
+
+
+def do_piso_com_concentrada(vao: float, w: float, fixa: float, por_kn: float, aco: Aco, gamas: dict) -> Verificacao:
+    """D-4446: a força concentrada do degrau no meio do vão, sem a variável distribuída. `fixa`, de cálculo, kN/m²; `por_kn`: momento por metro de largura e por kN."""
+    pd = gamas["gama_variavel"] * CONCENTRADA
+    md, rd = fixa * vao ** 2 / 8 + pd * por_kn, w * aco.fy * 1000 / GAMA_A1
+    return Verificacao("Flexão do piso", md, rd, "kN·m/m", md / rd, "Concentrada de 2,5 kN", "", vao / 2, "5.4.2", (
+        Passo("vão", vao, "m"), Passo("Q", pd, "kN"), Passo("M por metro e por kN", por_kn, "m/m"), Passo("W", w * 1e6, "cm³/m"), Passo("fy", aco.fy, "MPa")))
 
 
 def do_piso(vao: float, vaos: int, w: float, i: float, fixa: float, variavel: float, aco: Aco, gamas: dict) -> list[Verificacao]:
@@ -188,13 +210,15 @@ def _do_patamar(edificio, c, v: dict, g, pecas: dict, barras: dict, aco_do_perfi
         if chapa.grade:
             h, tb, passo, _ligacao = ps.medidas_da_grade(chapa.grade)
             w, i = tb * h ** 2 / 6 * 1000 / passo * 1e-9, tb * h ** 3 / 12 * 1000 / passo * 1e-12
+            por_kn = vao / 4 / largura_que_ajuda({"piso": cj.DE_GRADE, "grade": chapa.grade})        # só as barras embaixo do quadrado (D-3664)
         else:
             t = _piso_do_patamar(v) / 1000
             w, i = t ** 2 / 6, t ** 3 / 12
+            por_kn = momento_na_chapa(vao, min(QUADRADO, vao))
         proprio = peso([chapa]) / (g.comprimento * (g.yb - g.ya))
         fixa = (gamas["gama_peso_proprio"] * proprio + gamas["gama_permanente"] * v["permanente"], proprio + v["permanente"])
-        pronta(chapa.id, "PT", chapa.descricao if chapa.grade else f"Chapa {chapa.descricao}", aco.nome, do_piso(vao, n, w, i, fixa, v["variavel"], aco, gamas))
-        falta("flexão do piso do patamar com força concentrada")
+        pronta(chapa.id, "PT", chapa.descricao if chapa.grade else f"Chapa {chapa.descricao}", aco.nome,
+               [*do_piso(vao, n, w, i, fixa, v["variavel"], aco, gamas), do_piso_com_concentrada(vao, w, fixa[0], por_kn, aco, gamas)])
     if portico is None:
         return saida
     # --- as soldas do quadro

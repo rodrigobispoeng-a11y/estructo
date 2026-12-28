@@ -612,7 +612,7 @@ def acrescentar(perfis: list[PerfilProprio]) -> None:
     """AS.2i: os perfis que um arquivo lido traz e o catálogo não tem. O nome que já existe fica com as medidas dele; o projeto só leva os que usa."""
     novos = {d.nome: d for d in perfis if d.nome not in pf.catalogo()}
     if novos:
-        _mudar_projeto(_PERFIS_DO_PROJETO | novos, _ACOS_DO_PROJETO)
+        _mudar_projeto(_DO_PROJETO | Definicoes(novos))
 
 
 def assumir(projeto) -> None:

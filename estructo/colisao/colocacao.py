@@ -3217,10 +3217,12 @@ def _do_documento(doc, realista: bool, inicio: float | None, pilar: str | None) 
             elif tipo == "viga_peca":                          # os ganchos passam ao largo das barras da capa (D-3882)
                 from estructo.colisao.capa_3d import sobre_a_peca
                 vizinhas = sobre_a_peca(doc.aplicacao["modelo_3d"])
-                abraco = rl.com_o_cobrimento(c.barras, c.hospedeiros) if vizinhas else None
+                # nem descem no cobrimento da aba baixa (PRE.23q)
+                serve = rl.com_o_cobrimento(c.barras, c.hospedeiros, sorted({x for t in doc.aplicacao["modelo_3d"]["trechos"] for x in t[:2]}))
+                abraco = serve if vizinhas else None
             c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
                                      so_livres=c.origem in ("viga_peca", "painel_pi") or tipo == "pilar_lance", serve=serve, vizinhas=vizinhas,
-                                     serve_abraco=abraco)
+                                     serve_abraco=abraco, deitar=tipo == "viga_peca")
         elif realista and tipo == "consolo":                    # como na calculadora de consolo (PRE.12)
             from estructo.colisao import realista as rl
             c.barras = rl.da_peca(c.barras, c.hospedeiros, c.contatos)

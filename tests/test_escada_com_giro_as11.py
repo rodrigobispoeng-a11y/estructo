@@ -74,7 +74,7 @@ def test_escada_em_u_a_mao():
     74 mm: cada lance mede 1,148 m por fora, e o patamar 2 × 1,148 + 0,10 = 2,396 m. O segundo lance tem um degrau no nível do patamar e oito acima: 8 × 0,28 = 2,24 m."""
     _p, e = _mezanino()
     c = _escada(e)
-    g = _resolvida(e, c)
+    g = _resolvida(e, c).viradas[0]
     assert (g.primeiro.n, g.segundo.n) == (10, 9) and g.primeiro.H == pytest.approx(34.0 / 19) and g.primeiro.H + g.segundo.H == pytest.approx(3.4)
     assert (g.comprimento, g.yb - g.ya) == (1.20, pytest.approx(2.396))
     assert g.primeiro.L == pytest.approx(2.52) and g.segundo.L == pytest.approx(2.24) and len(g.segundo.degraus) == 9
@@ -93,7 +93,7 @@ def test_escada_em_l_a_mao(giro, para):
     """O segundo lance sai da lateral do patamar, a 90°, e o eixo dele passa a meio lance do fundo do patamar, menos o lugar da ligação: a chapa de
     9,5 mm fica a 74 − 7,2 − 9,5 = 57,3 mm da borda e tem de livrar as costas da viga do fundo, a 66,04 mm, e 15 mm de solda. 1,20 − 1,148/2 − 0,0237 = 0,602 m da frente."""
     _p, e = _mezanino()
-    g = _resolvida(e, _escada(e, cj.EM_L, giro))
+    g = _resolvida(e, _escada(e, cj.EM_L, giro)).viradas[0]
     assert g.primeiro.d @ g.segundo.d == pytest.approx(0.0) and np.cross(g.primeiro.d, g.segundo.d)[2] == pytest.approx(para)
     assert g.yb - g.ya == pytest.approx(1.148) and g.saida == ("VE" if para > 0 else "VD")
     ao_longo = (g.segundo.O - g.primeiro.O) @ g.primeiro.d
@@ -121,15 +121,15 @@ def test_desliza_ate_a_viga_e_avisa_quando_nao_ha():
     c = _escada(e)
     longe = cj.ConjuntoMetalico("EL9", cj.ESCADA_LU, [(2.4, -0.9, 0.0), (2.4, -4.0, 0.0)], c.u, c.normal, [], dict(c.parametros))
     g, outra = _resolvida(e, c), _resolvida(e, longe)
-    assert outra.andou - g.andou == pytest.approx(0.40) and outra.segundo.ponto(outra.segundo.L, 0, 0)[1] == pytest.approx(g.segundo.ponto(g.segundo.L, 0, 0)[1])
+    assert outra.andou - g.andou == pytest.approx(0.40) and outra.lances[1].ponto(outra.lances[1].L, 0, 0)[1] == pytest.approx(g.lances[1].ponto(g.lances[1].L, 0, 0)[1])
     solta = _resolvida(e, cj.ConjuntoMetalico("EL8", cj.ESCADA_LU, [(2.4, -3.0, 0.0), (2.4, -4.0, 0.0)], c.u, c.normal, [], dict(c.parametros)))
-    assert solta.andou == 0.0 and solta.segundo.apoio is None and "ficou solta" in solta.avisos[0]
+    assert solta.andou == 0.0 and solta.lances[-1].apoio is None and "ficou solta" in solta.avisos[0]
 
 
 def test_chega_numa_viga_de_vies_e_numa_de_concreto():
     """A 10° o canto do último degrau que chega antes encosta na face: ele cresce 1,00·tan 10° = 17,6 cm no outro lado. Na de concreto a chapa vai chumbada na face."""
     _p, e = _mezanino(graus=10.0)
-    g = _resolvida(e, _escada(e))
+    g = _resolvida(e, _escada(e)).viradas[0]
     s = g.segundo
     assert abs(s.tan) == pytest.approx(math.tan(math.radians(10.0)), rel=1e-6) and s.apoio.face == pytest.approx(s.L + 0.5 * abs(s.tan))
     assert abs(s.tras(s.degraus[-1], 0.5) - s.tras(s.degraus[-1], -0.5)) == pytest.approx(math.tan(math.radians(10.0)))
@@ -224,7 +224,7 @@ def test_pilarete_embaixo_das_almas():
     """As paredes de fora do tubo, a 47,6 mm do eixo dele, ficam no meio da alma das duas vigas do canto: U 10\" de 66 mm com alma de 6,1, a 66 − 3,05 = 62,95 mm da borda."""
     _p, e = _mezanino()
     c = _escada(e)
-    g, b = _resolvida(e, c), _pecas(e, c)
+    g, b = _resolvida(e, c).viradas[0], _pecas(e, c)
     viga = secao('U 10" × 22,77')
     for k, x, y in ((1, 0.0, g.ya), (2, 0.0, g.yb), (3, g.comprimento, g.ya), (4, g.comprimento, g.yb)):
         onde = np.array(b[f"P{k}"].inicio) - g.primeiro.O
@@ -386,4 +386,4 @@ def test_dois_cliques_na_planta(qtbot):
     c = e.conjuntos_metalicos[0]
     assert c.pontos[0][1] > c.pontos[1][1] and c.parametros["subida"] == cj.PELA_ALTURA and w.macro.nome == "EL1"
     assert w.painel.titulo.text() == "EL1: escada em L ou U" and not w.painel.botao_soltar.isVisible()
-    assert _resolvida(e, c).segundo.H + _resolvida(e, c).primeiro.H == pytest.approx(3.4)
+    assert sum(s.H for s in _resolvida(e, c).lances) == pytest.approx(3.4)

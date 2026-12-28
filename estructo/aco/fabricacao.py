@@ -74,6 +74,7 @@ class Chapa:
     chanfros: tuple = ()         # cantos chanfrados: 0 embaixo à esquerda, 1 embaixo à direita, 2 em cima à direita, 3 em cima à esquerda
     grade: ClassVar[str] = ""       # AS.5: a chapa das ligações nunca é grade de piso; ver `pecas_exatas.ChapaExata`
     barra: ClassVar[str] = ""       # AS.10: nem barra chata
+    madeira: ClassVar[str] = ""     # AS.11c: nem prancha
     comprada: ClassVar[bool] = False
     rotulo: ClassVar[str] = ""
     texto = px.ChapaExata.texto
@@ -819,11 +820,14 @@ class _Montador:
         self.porque: dict[str, list[str]] = {}              # viga → por que a ligação típica não coube
         self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
+        self.acos: dict[str, str] = {}
         self.pecas_da_vista: list | None = None
         self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
-        return _aco_do_perfil(self.e, self.criterios, perfil)
+        if perfil not in self.acos:
+            self.acos[perfil] = _aco_do_perfil(self.e, self.criterios, perfil)
+        return self.acos[perfil]
 
     # -- pilares
     def ler_pilares(self) -> None:

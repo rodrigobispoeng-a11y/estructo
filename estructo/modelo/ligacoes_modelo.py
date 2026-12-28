@@ -10,6 +10,7 @@ Nada disto entra no cálculo: o pórtico continua com as peças de eixo a eixo, 
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 
@@ -576,11 +577,14 @@ def das_pecas(edificio, ids) -> list[LigacaoMetalica]:
     return [x for x in edificio.ligacoes_metalicas if ids.intersection(x.pecas)]
 
 
+def proximos_nomes(edificio, tipo: str, fora=()):
+    """Os nomes livres do tipo, um atrás do outro."""
+    usados = {x.nome for x in edificio.ligacoes_metalicas} | set(fora)
+    return (nome for k in itertools.count(1) if (nome := f"{PREFIXOS[tipo]}{k}") not in usados)
+
+
 def proximo_nome(edificio, tipo: str, fora=()) -> str:
-    usados, k = {x.nome for x in edificio.ligacoes_metalicas} | set(fora), 1
-    while f"{PREFIXOS[tipo]}{k}" in usados:
-        k += 1
-    return f"{PREFIXOS[tipo]}{k}"
+    return next(proximos_nomes(edificio, tipo, fora))
 
 
 def inteiras(edificio, ids) -> list[str]:
@@ -634,7 +638,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 pares, novas_fora, sem = [], [], {q.id for q in fora}
                 vivas = [x for x in ligacoes if x.id not in sem]
                 escravas = a_refazer(edificio, vivas)
-                aqui = _encostado(_acumulador(edificio, [*vivas, *escravas], soltas))
+                aqui = _por_lugar(_encostado(_acumulador(edificio, [*vivas, *escravas], soltas)), len(vivas) + len(escravas))
                 with muitas(aqui, len(vivas) + len(escravas), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
                     for x in vivas:
                         try:
@@ -775,6 +779,7 @@ def _acumulador(edificio, refeitas=(), fora=None):
     """Cópia para gerar uma ligação depois da outra, sem as peças antigas das que se refazem: o parafuso que vai sair não dispensa o da ligação vizinha.
     As refeitas já contam para a altura a que cada terça sobe (MET.9m). `fora`: as que não entram, com o motivo."""
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
+    novo._por_lugar = None                                    # o de `edificio`, se é outra cópia destas, não vale para esta
     novo.saem = {campo: [o for o in getattr(edificio, campo) if o.id in saem] for campo in ps.CAMPOS}      # a montada à mão olha de que lado estava (AS.3b)
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
@@ -806,6 +811,17 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
         g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
+    if (por_lugar := getattr(edificio, "_por_lugar", None)) is not None:
+        por_lugar.tirar(minhas)
+        por_lugar.por((*feito.parafusos.values(), *feito.chapas.values()))
+
+
+def _por_lugar(edificio, quantas: int):
+    """MT.1: com muitas ligações, cada uma só olha os parafusos e as chapas em volta dela."""
+    from estructo.geometria.ligacoes_metalicas import MUITAS, PorLugar
+    if quantas > MUITAS:
+        edificio._por_lugar = PorLugar(edificio)
+    return edificio
 
 
 def _nomes(nomes) -> str:
@@ -1002,7 +1018,7 @@ def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
 
 def _contas_das_ligacoes(edificio, alvo, quais, fora: dict[str, str]) -> list[tuple]:
     """[(ligação, o que ela gera)] de `quais`, que são de `alvo`, sem as que estão em `fora`: estas ficam com o motivo e sem peças."""
-    pares, edificio_ = [], _acumulador(edificio, alvo, fora)
+    pares, edificio_ = [], _por_lugar(_acumulador(edificio, alvo, fora), len(quais))
     if any(x.tipo == REFORCO for x in quais):                 # ela vai até o corte do pilar
         _com_os_cortes(edificio_, [x for x in alvo if x.tipo in CORTAM_O_PILAR and x.id not in fora])
     for x in quais:

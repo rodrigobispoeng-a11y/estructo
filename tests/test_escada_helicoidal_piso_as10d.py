@@ -346,13 +346,13 @@ def test_escada_mudada_muda_as_forcas():
 # --- 1ª revisão independente ------------------------------------------------------------------------------------------
 def test_nervuras_da_chegada_juntas_na_parede_do_poste():
     """Três nervuras a −15°, 0 e 15°, cada uma com M = 2 kN·m, h = 140 mm e tubo 141,3 × 6,3 de 290 MPa: ΣM = 2 · (1 + 2·cos 15°) = 5,864 kN·m; punção
-    6·M/h² = 1795 N/mm contra 2 · 6,3 · 290/√3/1,1 = 1918 N/mm, os mesmos dois planos de uma nervura só."""
+    6·M/h² = 1795 N/mm contra 2 · 6,3 · 0,6 · 290/1,1 = 1993 N/mm, os mesmos dois planos de uma nervura só."""
     from estructo.aco.secoes import secao
     f = np.zeros((3, 6))
     f[:, 4] = 2.0
-    c = ah.paredes_no_grupo(f, [math.radians(x) for x in (-15, 0, 15)], secao("TC 141,30 × 6,30"), 140.0, 9.5, 290.0, 0.0)
+    c = ah.paredes_no_grupo(f, [math.radians(x) for x in (-15, 0, 15)], secao("TC 141,30 × 6,30"), 140.0, 9.5, aco("ASTM A500 Gr. B"), 0.0)
     puncao = next(q for q in c if q.titulo.startswith("Punção"))
-    assert (puncao.sd, puncao.rd) == (pytest.approx(1795.0, rel=1e-3), pytest.approx(1918.0, rel=1e-3))
+    assert (puncao.sd, puncao.rd) == (pytest.approx(1.795, rel=1e-3), pytest.approx(1.993, rel=1e-3))
 
 
 def test_chegada_larga_reprova_a_parede_fina():

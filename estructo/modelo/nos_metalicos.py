@@ -108,24 +108,35 @@ def validar_no(n: NoMetalico, base: str) -> list:
 
 # --- achar os nós ---------------------------------------------------------------------------------------------------
 class _Grade:
-    """Pontos agrupados a até `MESMO_NO`, sem comparar todos com todos."""
+    """Pontos agrupados a até `MESMO_NO`, sem comparar todos com todos. MT.1: em cubos largos, quase todo ponto só tem o dele para olhar."""
+    LADO = 25 * MESMO_NO
 
     def __init__(self) -> None:
         self.celulas: dict[tuple, list[int]] = {}
         self.pontos: list[Ponto3] = []
+        self.iguais: dict[tuple, int] = {}
 
     def achar(self, p) -> int | None:
-        i, j, k = (math.floor(c / MESMO_NO) for c in p)
-        perto = [q for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1) for q in self.celulas.get((i + a, j + b, k + c), ())]
-        melhor = min(perto, key=lambda q: math.dist(self.pontos[q], p), default=None)
-        return melhor if melhor is not None and math.dist(self.pontos[melhor], p) <= MESMO_NO else None
+        if (igual := self.iguais.get(tuple(p))) is not None:             # MT.1: as barras chegam quase todas no mesmo ponto exato
+            return igual
+        faixas = []
+        for c in p:
+            a, b = math.floor((c - 1.01 * MESMO_NO) / self.LADO), math.floor((c + 1.01 * MESMO_NO) / self.LADO)
+            faixas.append((a,) if a == b else (a, b))
+        perto = [(d, q) for a in faixas[0] for b in faixas[1] for c in faixas[2] for q in self.celulas.get((a, b, c), ())
+                 if (d := math.dist(self.pontos[q], p)) <= MESMO_NO]
+        if len(perto) < 2:
+            return perto[0][1] if perto else None
+        # à mesma distância fica o do cubo de `MESMO_NO` mais para trás, e nele o mais antigo
+        return min(perto, key=lambda x: (x[0], tuple(math.floor(c / MESMO_NO) for c in self.pontos[x[1]]), x[1]))[1]
 
     def por(self, p) -> int:
         k = self.achar(p)
         if k is None:
             k = len(self.pontos)
             self.pontos.append(tuple(p))
-            self.celulas.setdefault(tuple(math.floor(c / MESMO_NO) for c in p), []).append(k)
+            self.iguais[tuple(p)] = k
+            self.celulas.setdefault(tuple(math.floor(c / self.LADO) for c in p), []).append(k)
         return k
 
 
@@ -139,23 +150,26 @@ def nos(edificio, pecas=None) -> list[NoVisto]:
     guardados = {}
     for n in edificio.nos_metalicos:
         guardados.setdefault(grade.por(n.ponto), n)
+    iguais = grade.iguais
     for x in pecas:
         for p in (x.a, x.b):
-            ids = chegam.setdefault(grade.por(p), [])
+            k = iguais.get(p)
+            ids = chegam.setdefault(grade.por(p) if k is None else k, [])
             if x.id not in ids:
                 ids.append(x.id)
     usados, k = {n.nome for n in edificio.nos_metalicos}, 0
-    ordem = sorted(range(len(grade.pontos)), key=lambda i: tuple(round(grade.pontos[i][c], 3) for c in (2, 1, 0)))
+    chaves = [(round(z, 3), round(y, 3), round(x, 3)) for x, y, z in grade.pontos]
+    ordem = sorted(range(len(chaves)), key=chaves.__getitem__)
     nomes = {}
     for i in ordem:
         if i in guardados:
             nomes[i] = guardados[i].nome
             continue
         k += 1
-        while f"{PREFIXO}{k}" in usados:
+        while (nome := f"{PREFIXO}{k}") in usados:
             k += 1
-        nomes[i] = f"{PREFIXO}{k}"
-    return [NoVisto(nomes[i], tuple(c + 0.0 for c in grade.pontos[i]), tuple(chegam.get(i, ())), guardados.get(i)) for i in ordem]
+        nomes[i] = nome
+    return [NoVisto(nomes[i], (grade.pontos[i][0] + 0.0, grade.pontos[i][1] + 0.0, grade.pontos[i][2] + 0.0), tuple(chegam.get(i, ())), guardados.get(i)) for i in ordem]
 
 
 def no_em(edificio, ponto, vistos=None) -> NoVisto | None:

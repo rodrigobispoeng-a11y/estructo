@@ -342,4 +342,4 @@ def test_o_banzo_em_tubo_escolhido_no_3d(qtbot):
     q.grab()
     x = next(x for x in q.conteudo.pecas if x.peca.id == t.barras["BS1"])
     a = q._t(x.peca.em(0.5))
-    assert q._saliencia(x, a, (0.0, -1.0)) == pytest.approx(0.05715 * q.camera.escala, abs=0.5)
+    assert q._saliencia(q._linhas.get(id(x)), x.peca, a, (0.0, -1.0)) == pytest.approx(0.05715 * q.camera.escala, abs=0.5)

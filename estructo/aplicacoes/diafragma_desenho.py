@@ -175,7 +175,12 @@ class _Desenho:
     def _das_pontas(self) -> list[Ferro]:
         """PRE.23n: as barras das juntas numa ponta da laje: todas desenhadas, e a do meio leva a chamada, no vão."""
         saida = []
-        for deles in self._pontas_iguais(lambda b: (b.laje_id, *(round(q, 3) for q in _direcao(b.a, b.b)))):
+        for deles in self._pontas_iguais(lambda b: (b.peca != "", b.laje_id, *(round(q, 3) for q in _direcao(b.a, b.b)))):
+            if deles[0].peca:                                     # PRE.23u: já vêm no painel, na prancha dele: só as linhas
+                for b in deles:
+                    for p, q in zip(b.pontos, b.pontos[1:]):
+                        self.f.prim(ld.N_FERRO, "Linha", [p, q])
+                continue
             meio = sorted(deles, key=lambda b: b.a)[len(deles) // 2]
             for b in deles:
                 if b is not meio:
@@ -212,7 +217,7 @@ class _Desenho:
     def _pontas_iguais(self, extra=lambda _b: ()) -> list[list]:
         saida: dict = {}
         for b in self.arm.pontas:
-            saida.setdefault((b.phi, b.na_junta, b.na_cinta, bool(b.gancho), *extra(b)), []).append(b)
+            saida.setdefault((b.phi, b.na_junta, b.na_cinta, bool(b.gancho), b.n, *extra(b)), []).append(b)
         return list(saida.values())
 
     def _esperas(self) -> None:
@@ -444,7 +449,9 @@ class _Desenho:
         if a.bordas:
             notas.append("Barras da cinta retas, de pilar a pilar, no meio da altura, dentro dos estribos que saem da viga. Nos pilares do meio de cada lado, as da ligação emendam "
                          "nelas; o traspasse já conta a distância entre umas e outras.")
-        if a.pontas:
+        if any(b.peca for b in a.pontas):
+            notas.append("Ponta dos painéis DUPLO T: esperas que já vêm na mesa, na prancha de cada painel e fora da tabela desta. Ficam na cinta, por cima das barras dela.")
+        if any(not b.peca for b in a.pontas):
             notas.append("Ponta dos painéis: uma barra em cada junta, no meio da altura" + ("; o gancho fica deitado na cinta, por cima das barras dela." if any(b.gancho for b in a.pontas) else "."))
         return notas
 
@@ -568,6 +575,8 @@ class _Desenho:
     def _ponta_do_painel(self, deles, x: float, topo: float) -> float:
         """PRE.23n: o corte pela junta entre painéis, com a barra; na borda, com o gancho rebatido."""
         f, k, mm, t, b, alto = self.f, self.k, self.mm, self.f.t, deles[0], self.arm.capa
+        if b.peca:
+            return self._ponta_do_pi(deles, x, topo)
         numero, gancho = self.marca(b.phi, b.comprimento), bool(b.gancho)
         y = self._titulo(f"{'PONTA DOS PAINÉIS' if gancho else 'APOIO DO MEIO'}: N{numero}", x, topo)
         u = _direcao(b.a, b.b)
@@ -597,6 +606,35 @@ class _Desenho:
             textos.append(f"gancho de {math.dist(b.b, b.gancho) * 100:.0f} cm deitado na cinta")
         for i, texto in enumerate(textos):
             td._txt(f.objetos, sd.N_COTA, texto, (x + x1 + fora * k) / 2, yt - i * NOTA_MM * mm, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
+        return x1 + fora * k
+
+    def _ponta_do_pi(self, deles, x: float, topo: float) -> float:
+        """PRE.23u: o corte pela ponta do painel π, com a barra que sai da mesa e acaba na cinta."""
+        from estructo.geometria import secao_pi
+        f, k, mm, t, b, alto = self.f, self.k, self.mm, self.f.t, deles[0], self.arm.capa
+        nomes = sorted({q.peca for q in deles}, key=_em_ordem)
+        y = self._titulo("PONTA DO DUPLO T: " + ", ".join(pd.lista_de_nomes(nomes)), x, topo)
+        laje = next(q for q in self.pav.lajes if q.id == b.laje_id)
+        mesa, u = secao_pi.ler(laje.nervura.painel.contorno).mesa, _direcao(b.a, b.b)
+        ponta = [b.a[i] + u[i] * b.na_junta for i in (0, 1)]
+        cinta = b.na_cinta + da.COBRIMENTO
+        entra = max(self._largura_da_viga([ponta[i] + u[i] * b.na_cinta / 2.0 for i in (0, 1)], u) - cinta, 0.0)
+        fora = max(b.na_junta + 0.10, entra + 0.12)
+        x1 = x + cinta * k
+        fundo = self._viga_e_cinta(x, x1, (x, x1 + entra * k), y)
+        self._painel_no_corte(x1, 1.0, fora, y)
+        td._tracejado(f.objetos, pd.N_AUXILIAR, (x1, y - mesa * k), (x1 + fora * k, y - mesa * k), TRACO_MM * mm, VAZIO_MM * mm)  # noqa: SLF001
+        meio, ini, fim = y - mesa / 2.0 * k, x1 - b.na_cinta * k, x1 + b.na_junta * k
+        f.prim(ld.N_FERRO, "Linha", [(ini, meio), (fim, meio)])
+        if b.gancho:
+            self._barra_cortada((ini, meio), b.phi)
+        for p, q in ((ini, x1), (x1, fim)):
+            self._cota((p, y), (q, y), (0.0, 1.0), 2.5 * t, (q - p) / k)
+        self._cota((x, y - alto * k), (x, y), (-1.0, 0.0), 2.5 * t, alto)
+        textos = [f"{b.n} ø {texto_bitola(b.phi)} C={math.ceil(b.comprimento * 100 - 1e-6)} por ponta, já no painel",
+                  *([f"gancho de {math.dist(b.b, b.gancho) * 100:.0f} cm deitado na cinta"] if b.gancho else [])]
+        for i, texto in enumerate(textos):
+            td._txt(f.objetos, sd.N_COTA, texto, (x + x1 + fora * k) / 2, fundo - 6.0 * mm - i * NOTA_MM * mm, TEXTO_MM, "c", mm=mm)  # noqa: SLF001
         return x1 + fora * k
 
     def _corte_da_viga(self, vigas, x: float, topo: float) -> float:

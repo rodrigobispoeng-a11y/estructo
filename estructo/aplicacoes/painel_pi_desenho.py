@@ -20,11 +20,13 @@ from estructo.aplicacoes.sapata_desenho import N_COTA, N_SECAO, N_TITULO
 from estructo.colisao import painel_pi_3d as p3
 from estructo.concreto import alca_icamento as ai
 from estructo.desenho import documento as dd
-from estructo.desenho.ferro_desenho import FORMATO_TQS
+from estructo.desenho.ferro_desenho import FORMATO_TQS, Ferro
 from estructo.geometria import secao_pi
+from estructo.lajes import diafragma_armadura as da
 from estructo.lajes import junta_pi as jp
 from estructo.lajes import painel_pi as pp
 from estructo.lajes import paineis_pi as lpi
+from estructo.lajes import ponta_pi
 from estructo.modelo import pecas_alveolares as pal
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.normas import pre_moldados_9062 as nb
@@ -42,7 +44,8 @@ NIVEIS = ((N_SECAO, "Peça"), (pd.N_AUXILIAR, "Nervuras encobertas e capa"), (pd
           (N_TELA, "Telas"), (pd.N_DADOS, "Quadro da peça"), (pd.N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
 
 
-def documentos(edificio, criterios=()) -> list[dd.DocumentoDesenho]:
+def documentos(edificio, criterios=(), esperas=None) -> list[dd.DocumentoDesenho]:
+    """`esperas`: {nome da peça: `ponta_pi.Esperas`}, as da laje sem capa."""
     pecas = lpi.pecas(edificio, criterios)
     if not pecas:
         return []
@@ -53,13 +56,13 @@ def documentos(edificio, criterios=()) -> list[dd.DocumentoDesenho]:
         return round(pc._criterio("pre_moldados_" + chave, edificio, criterios))
     escalas = criterio("alveolar_escala"), criterio("escala_secao"), criterio("escala_armadura"), criterio("escala_armadura_secao")
     com_estribos = pc._criterio("pre_moldados_estribos_na_elevacao", edificio, criterios) >= 0.5
-    return [_documento(p, escalas, com_estribos, pavimentos, k) for k, p in enumerate(pecas)]
+    return [_documento(p, escalas, com_estribos, pavimentos, k, (esperas or {}).get(p.nome)) for k, p in enumerate(pecas)]
 
 
-def _documento(peca: lpi.PecaPi, escalas, com_estribos: bool, pavimentos: dict, ordem: int) -> dd.DocumentoDesenho:
+def _documento(peca: lpi.PecaPi, escalas, com_estribos: bool, pavimentos: dict, ordem: int, esperas=None) -> dd.DocumentoDesenho:
     posicao, armado = peca.posicao, peca.armado
     escala, da_secao, E, S = escalas
-    f = _forma(peca, escala, da_secao, pavimentos)
+    f = _forma(peca, escala, da_secao, pavimentos, esperas)
     objetos, niveis = list(f.objetos), list(NIVEIS)
     comum = {"tipo": APLICACAO, "peca": peca.nome, "marca": peca.nome, "titulo": peca.nome, "pecas": [peca.nome],
              "lajes": sorted({laje_id for _pav, _vez, laje_id, _i in posicao.ocorrencias}), "quantidade": posicao.quantidade,
@@ -69,7 +72,7 @@ def _documento(peca: lpi.PecaPi, escalas, com_estribos: bool, pavimentos: dict, 
         doc = dd.DocumentoDesenho(tipo=pd.TIPO, nome=peca.nome, escala=escala, niveis=[dd.NivelDesenho(*x) for x in niveis], objetos=objetos)
     else:
         d = pdt._Det(E, S, pdt.ESTILOS[pdt.MODELO_LANCE])
-        modelo_3d = _armadura(d, peca, com_estribos)
+        modelo_3d = _armadura(d, peca, com_estribos, esperas)
         _a_esquerda(d, objetos, f, E / escala)
         proprios = {n for n, _t in niveis}
         niveis += [x for x in pdt.NIVEIS if x[0] not in proprios]
@@ -86,7 +89,7 @@ def _documento(peca: lpi.PecaPi, escalas, com_estribos: bool, pavimentos: dict, 
 
 
 # --- fôrma ---------------------------------------------------------------------------------------------------------------
-def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict):
+def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict, esperas=None):
     posicao, f = peca.posicao, sd._Folha(escala)
     secao = secao_pi.ler(posicao.secao.contorno).cortada(posicao.largura)
     c, alca = posicao.comprimento, _alca(peca)
@@ -102,8 +105,9 @@ def _forma(peca: lpi.PecaPi, escala: int, da_secao: int, pavimentos: dict):
     if peca.armado is not None:
         for x, y, para_dentro in peca.conectores.lugares if peca.conectores is not None else ():
             _conector_em_planta(f, x, y, para_dentro, 1.0, peca.armado.conector.ancoragem)
+        _esperas_em_planta(f, posicao, esperas)
         _detalhes(f, peca, secao, escala / da_secao)
-    pd._quadro(f, pad._grupo(posicao), pavimentos, _notas_da_forma(peca, secao), x0=0.0)
+    pd._quadro(f, pad._grupo(posicao), pavimentos, _notas_da_forma(peca, secao, esperas), x0=0.0)
     nome = posicao.secao.nome.replace("π", "DUPLO T")                       # a letra dos desenhos não tem π
     if peca.armado is None:
         pad._titulo(f, replace(posicao, secao=replace(posicao.secao, nome=nome)), escala, da_secao)
@@ -235,7 +239,7 @@ def _secao(f, peca: lpi.PecaPi, secao: secao_pi.SecaoPi, topo: float, k: float) 
         f.prim(N_TELA, "Linha", [(FORA_DA_TELA * k, y0 + y * k), ((b - FORA_DA_TELA) * k, y0 + y * k)])
 
 
-def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi) -> list[str]:
+def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi, esperas=None) -> list[str]:
     posicao = peca.posicao
     notas = [f"Nervuras de {pd._cm(secao.b_baixo)} cm embaixo e {pd._cm(secao.b_cima)} cm junto da mesa.",
              pad.nota_da_capa([peca.capa])]
@@ -247,7 +251,7 @@ def _notas_da_forma(peca: lpi.PecaPi, secao: secao_pi.SecaoPi) -> list[str]:
     a, m = peca.armado, peca.armado.mesa
     comprimento, largura = posicao.comprimento - 2 * FORA_DA_TELA, posicao.largura - 2 * FORA_DA_TELA
     notas += [f"Quatro alças, a {pd._cm(_alca(peca))} cm das pontas, sobre as nervuras; {pal.kgf(a.alca_kn)} kgf em cada uma.",
-              *_notas_do_icamento(a), *_notas_do_conector(peca),
+              *_notas_do_icamento(a), *_notas_do_conector(peca), *_notas_das_esperas(esperas),
               f"Tela da mesa: {m.tela}, {pd._cm(largura)} × {pd._cm(comprimento)} cm, no meio dos {pd._cm(secao.mesa)} cm da mesa."]
     if m.tela_capa:
         notas.append(f"Tela da capa, no local: {m.tela_capa}, em cima, com cobrimento de {pd._cm(a.dados.cobrimento_capa)} cm.")
@@ -282,6 +286,31 @@ def _notas_do_conector(peca: lpi.PecaPi) -> list[str]:
     return [f"Conectores das mesas: {lpi.texto_do_conector(peca.armado)}, soldados na cantoneira A36 L{lpi._n(jp.CANTONEIRA[1] * 1000, 0)} × {lpi._n(jp.CANTONEIRA[2] * 1000, 0)} de {pd._cm(jp.CANTONEIRA[0])} cm;",
             f"o primeiro a {pd._cm(jp.DA_PONTA)} cm da ponta e os outros a cada {lpi._n((xs[1] - xs[0]) * 100, 1)} cm. Solda de cada barra para {pal.kgf(jp.FORCA_DA_PERNA)} kgf.",
             f"Na obra, chapa A36 de {chapa(jp.CHAPINHA)} mm com filete E70 de {lpi._n(jp.SOLDA * 1000, 0)} mm nas duas bordas compridas, sobre as cantoneiras.", *_no_recorte(peca, xs)]
+
+
+def _esperas_em_planta(f, posicao, esperas) -> None:
+    """PRE.23u: as barras que saem da mesa nas duas pontas, com o gancho deitado."""
+    if esperas is None or esperas.motivo:
+        return
+    for lado, x in ((-1.0, 0.0), (1.0, posicao.comprimento)):
+        for lugar in esperas.lugares:
+            y = lugar - lado * ponta_pi.DESVIO
+            fim = x + lado * esperas.na_cinta
+            f.prim(N_TELA, "Polilinha", [(x - lado * esperas.na_mesa, y), (fim, y), *([(fim, y - lado * esperas.dobra)] if esperas.dobra else [])])
+
+
+def _notas_das_esperas(esperas) -> list[str]:
+    if esperas is None:
+        return []
+    if esperas.motivo:
+        return [f"BARRAS DAS PONTAS DA MESA NÃO DETALHADAS: {esperas.motivo}."]
+    ys = [round(y, 3) for y in esperas.lugares]
+
+    def nos(sinal):
+        return " e ".join(", ".join(pd._cm(y + sinal * ponta_pi.DESVIO) for y in ys).rsplit(", ", 1))
+    return [f"Esperas em cada ponta: {esperas.n} ø {lpi._n(ponta_pi.PHI, 0)} CA-50, no meio da mesa, {pd._cm(esperas.na_mesa)} cm nela e {pd._cm(esperas.na_cinta)} cm para fora"
+            + (", com gancho deitado;" if esperas.dobra else ";"),
+            f"da borda de baixo da planta, a {nos(1.0)} cm na ponta esquerda e a {nos(-1.0)} cm na direita."]
 
 
 def _no_recorte(peca: lpi.PecaPi, xs) -> list[str]:
@@ -339,7 +368,7 @@ class _Nervura(vpd._Prancha):
             self.k = da_elevacao
 
 
-def _armadura(d, peca: lpi.PecaPi, com_estribos: bool) -> dict:
+def _armadura(d, peca: lpi.PecaPi, com_estribos: bool, esperas=None) -> dict:
     """Devolve os dados de «Ferros em 3D»."""
     a = peca.armado
     nervura = _Nervura(d, a, com_estribos)
@@ -347,8 +376,29 @@ def _armadura(d, peca: lpi.PecaPi, com_estribos: bool) -> dict:
     modelo_3d = p3.dados(nervura, NERVURAS, peca, secao_pi.ler(peca.posicao.secao.contorno).cortada(peca.posicao.largura), FORA_DA_TELA)
     titulo = next(o.anotacao for o in d.objetos if o.nivel == pdt.N_TITULO)
     d.texto(pdt.N_INDICACAO, f"ARMADURA DE CADA NERVURA (ESCALA 1:{d.E}, SEÇÕES E PONTAS 1:{d.S})", (0.0, titulo.pontos[0][1] / d.m), vpd.SUB)
+    _espera_extraida(d, nervura, esperas)
     _notas(d, a)
     return modelo_3d
+
+
+def _espera_extraida(d, nervura, x) -> None:
+    """PRE.23u: a barra da ponta da mesa, com a quantidade das duas pontas."""
+    if x is None or x.motivo:
+        return
+    reta, dobra = x.na_mesa + x.na_cinta, math.ceil((x.dobra + ponta_pi.PHI / 2000.0) * 100 - 1e-6) if x.dobra else 0
+    pos = nervura.pos(ponta_pi.PHI, math.ceil(x.comprimento * 100 - 1e-6), "espera", x.na_mesa, x.na_cinta, dobra)
+    y = pdt.caixa_de(d.objetos, d.m)[1] / d.m - 1.0
+    d.texto(pdt.N_INDICACAO, "ESPERAS DAS PONTAS DA MESA (PLANTA)", (0.0, y), vpd.SUB)
+    k = 100.0 / d.S
+    x1, yy = reta * k, y - 0.7 - x.dobra * k
+    with d.no_conjunto(f"N{pos.numero}"):
+        pontos = [(0.0, yy), (x1, yy), *([(x1, yy + x.dobra * k)] if dobra else [])]
+        arcos = [[1, da.RAIO_DA_DOBRA * ponta_pi.PHI / 1000.0 * k]] if dobra else []
+        d.ferro(Ferro(pontos=pontos, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=2 * x.n, tipo="reto", comprimento_cm=pos.comprimento, arcos=arcos))
+        d.texto(pdt.N_TEXTOS, f"{math.ceil((reta + (ponta_pi.PHI / 2000.0 if dobra else 0.0)) * 100 - 1e-6)}", (x1 / 2, yy + 0.08), vpd.T)
+        if dobra:
+            d.texto(pdt.N_TEXTOS, str(dobra), (x1 + 0.1, yy + x.dobra * k / 2 - vpd.T / 2), vpd.T)
+        d.palavras(pdt.N_TEXTOS, [str(2 * x.n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi), f"C={pos.comprimento}"], (0.0, yy - 0.09 - vpd.T), vpd.T)
 
 
 def _notas(d, a: pp.PainelArmado) -> None:

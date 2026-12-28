@@ -147,6 +147,8 @@ class BarraDaPonta:
     na_junta: float                  # m, da ponta do painel para dentro dela
     na_cinta: float                  # m, de concreto entre as pontas ou, com gancho, da ponta ao fim da barra
     gancho: tuple = ()
+    peca: str = ""                   # PRE.23u: do painel π, a barra que já vem na mesa dele
+    n: int = 0                       # quantas em cada ponta dele
 
     @property
     def pontos(self) -> list:
@@ -190,7 +192,9 @@ def do_edificio(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -
     for d in diafragmas or ():
         por_pav.setdefault(d.pavimento_id, []).append(d)
     from estructo.lajes import diafragma_cinta as dc
-    return [(_do_piso if capa else dc.do_piso)(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) for pav in edificio.pavimentos
+    from estructo.lajes import ponta_pi
+    esperas = ponta_pi.do_edificio(projeto, edificio, diafragmas)
+    return [_do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) if capa else dc.do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}, esperas) for pav in edificio.pavimentos
             if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)
             and (capa := com_capa(pav)) is not None]
 

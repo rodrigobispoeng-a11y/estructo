@@ -6,7 +6,8 @@ A cinta é o concreto entre as pontas dos painéis, da altura deles, e o pilar a
   de través entre umas e outras (EN 1992-1-1:2004, 8.7.2(3));
 - outros pilares: a ligação de sempre, com as barras ancoradas na cinta;
 - ponta dos painéis alveolares: uma barra em cada junta grauteada. A força da junta passa para a cinta por atrito-cisalhamento, As = v·b/(µ·fyd), com b, a
-  largura do painel, e µ = 0,6 da face lisa (NBR 9062:2017, 7.3). Reta até a junta em frente ou com gancho deitado na cinta.
+  largura do painel, e µ = 0,6 da face lisa (NBR 9062:2017, 7.3). Reta até a junta em frente ou com gancho deitado na cinta;
+- ponta dos painéis π: barras que já vêm na mesa deles (`ponta_pi`, D-4212).
 
 Unidades: m, kN e MPa; bitola em mm; área em cm².
 """
@@ -21,6 +22,7 @@ from shapely.ops import unary_union
 from estructo.concreto import ancoragem as anc
 from estructo.lajes import diafragma_armadura as da
 from estructo.lajes import diafragma_pre as dg
+from estructo.lajes import ponta_pi
 from estructo.modelo import alveolares as al
 
 BITOLAS = (10.0, 12.5, 16.0)
@@ -32,7 +34,7 @@ VAO_MINIMO = 0.10                    # m, de barra entre dois pilares
 MAIOR_VIGA = 1.5                     # m, entre as pontas de painéis em frente
 
 
-def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
+def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPiso:
     piso, valem = dg.Piso(edificio, pav, 1), [d for d in lista if not d.motivo]
     outros = [dg.Piso(edificio, pav, k) for k in sorted({d.ocorrencia for d in lista} - {1})]
     if any(x.tudo.symmetric_difference(piso.tudo).area > da.MESMA_LAJE for x in outros):
@@ -72,8 +74,9 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
     if baixas:
         avisos.append(f"{', '.join(baixas)}: no modelo, a parte concretada no local é mais baixa que a cinta de {altura * 100:.0f} cm. O topo da peça tem de ficar no "
                       "fundo dos painéis")
-    if any(al.e_laje_pi(x) for x in piso.lajes):
-        avisos.append("a ponta do painel π não tem junta grauteada para uma barra: preveja chapas soldadas à viga, para a força da junta; elas não estão neste desenho")
+    da_pi, falta = ponta_pi.no_piso(edificio, pav, piso, esperas)
+    pontas += da_pi
+    faltas += falta
     porque: dict[str, list] = {}
     for x in ligacoes:
         if x.motivo:

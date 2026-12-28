@@ -134,8 +134,8 @@ def _armadura(a: Atributos, barra: str, marca: str, corte: bool) -> None:
 def _titulo_da_peca(a: Atributos, p: str, aparece: bool) -> None:
     a.por(f"{p}.create", int(aparece))
     a.por(f"{p}.frame_type", SEM_MOLDURA)
-    # a linha em branco levanta o título: o Tekla o encosta na peça, por cima das chamadas dos ferros
-    a.por(f"{p}.ContentString1", chamada(NOME_DA_PECA, OUTRA_LINHA, " ", cor=TITULO, altura=TITULO_DETALHE_MM))
+    # as linhas em branco levantam o título: o Tekla o encosta na peça, por cima das chamadas dos ferros
+    a.por(f"{p}.ContentString1", chamada(NOME_DA_PECA, OUTRA_LINHA, " ", OUTRA_LINHA, " ", cor=TITULO, altura=TITULO_DETALHE_MM))
     a.por(f"{p}.ContentString2", "")
 
 

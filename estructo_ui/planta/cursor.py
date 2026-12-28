@@ -1140,6 +1140,9 @@ class CursorSnapsMixin:
             # J.3g (revisor m1): na elipse, a distância digitada depois do eixo é o outro semi-eixo
             (cx, cy), (ex, ey) = self.cliques_forma
             a = math.hypot(ex - cx, ey - cy)
+            if a <= 1e-9:                                   # dois cliques no mesmo ponto: não há eixo
+                self.cursorMudou.emit("Elipse: o fim do eixo está sobre o centro; U tira o último ponto")
+                return False
             ponto = (cx - (ey - cy) / a * entrada[1], cy + (ex - cx) / a * entrada[1])
             self.ponto_cursor, self.ultimo_snap = ponto, None
             self.ponto_escolhido(ponto)

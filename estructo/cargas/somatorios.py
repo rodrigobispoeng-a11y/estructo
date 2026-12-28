@@ -29,18 +29,22 @@ variável ("Variável"). Hipóteses em DUVIDAS D-57:
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
 from estructo.aco.materiais import PESO_ESPECIFICO as PESO_DO_ACO
 from estructo.geometria import poligonos as pg
+from estructo.modelo import cargas_da_calha
 from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.modelo.barras_metalicas import comprimento_de_perfil, pavimento_da_barra, pavimento_da_cota
+from estructo.cargas import escadas_helicoidais, guarda_corpos, pisos_metalicos
+from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota, pecas_da_linha
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo.nos_metalicos import NoMetalico
 
 CASOS = ("PP", "Permanente", "Variável")
@@ -164,16 +168,30 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     for pilar_id, v in sorted(volumes["Aco"].items()):                                  # MET.20b2: os lances em perfil
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    if edificio.conjuntos_metalicos:                                                     # AS.10: a escada marinheiro presa no pilar
+        memo = {} if memo is None else memo
+        if (do_aco := memo.get("guarda_corpos")) is None:
+            do_aco = memo["guarda_corpos"] = guarda_corpos.pesos(edificio)               # uma vez por leitura
+        for pilar in edificio.pilares if do_aco else ():
+            if q := guarda_corpos.nos_lances(edificio, pilar, do_aco.get(pilar.id, 0.0)).get((pavimento_id, ocorrencia)):
+                s.parcelas.append(Parcela("Permanente", pilar.id, pilar.nome, "peso da escada marinheiro", q, 1.0, q))
     if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
+        from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
+        dos_guarda_corpos = memo["guarda_corpos"] if edificio.conjuntos_metalicos else {}                             # AS.5
         for barra in edificio.barras_metalicas:
-            if pavimento_da_barra(edificio, barra) == pavimento_id:
+            if barra.funcao not in FORA_DO_PORTICO and pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
+                _guarda_corpo(barra, dos_guarda_corpos, s)
+        for viga in pav.vigas:
+            _guarda_corpo(viga, dos_guarda_corpos, s)
         _steel_deck((c for c in csd.nas_barras(edificio, gama) if pavimento_da_barra(edificio, _da_barra(edificio, c)) == pavimento_id), s)
+        _calhas(edificio, pavimento_id, s)
         for no in edificio.nos_metalicos:                                                # MET.20g
             if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
                 for c in no.cargas:
                     if c.fz:
                         s.parcelas.append(Parcela(_caso(edificio, c), no.id, no.nome, "carga no nó", c.fz, 1.0, c.fz))
+    _nas_pecas(edificio, pavimento_id, ocorrencia, s)                                    # MET.35
     aberturas: dict[str, list] = {}
     for a in pav.aberturas:
         ra = pt.ler(a, pavimento_id, ocorrencia)
@@ -217,7 +235,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
             if r.nervura.peso_enchimento > 0 and v_vazio > 0:
                 s.parcelas.append(Parcela("PP", laje.id, r.nome, "peso próprio do enchimento dos vazios",
                                           r.nervura.peso_enchimento, v_vazio, r.nervura.peso_enchimento * v_vazio))
-        elif r.tipo == el.ALVEOLAR and r.nervura is not None and r.nervura.paineis:
+        elif r.tipo in el.LAJES_DE_PAINEIS and r.nervura is not None and r.nervura.paineis:
             v -= _vazios_dos_paineis(r.nervura, obstaculos)
             descricao = f"peso próprio de {len(r.nervura.paineis)} painéis, da capa e das faixas concretadas no local"
         elif r.tipo != "Maciça":
@@ -279,6 +297,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
     _steel_deck(csd.nas_vigas(edificio, pavimento_id, ocorrencia, gama), s)
+    _pisos_metalicos(edificio, pav, ocorrencia, s)
     _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio, escada_na_area_inclinada(projeto, edificio))
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
@@ -293,6 +312,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _coberturas(edificio, pav, s)
     _reservatorios(edificio, pav, s)
     _piscinas(projeto, edificio, pav, s)
+    _helicoidais(edificio, pavimento_id, ocorrencia, s)
     _marcar_casos(edificio, s)
     return s
 
@@ -312,10 +332,85 @@ def _steel_deck(cargas, s: Somatorio) -> None:
                                           q * comp, f"steel_deck:{k}:{c.x0:.4f}:{c.x1:.4f}"))
 
 
+def _calhas(edificio, pavimento_id: str, s: Somatorio) -> None:
+    """AS.9p (D-3900): o aço e a água da calha cheia, de cada suporte à terça do beiral."""
+    for k, c in enumerate(cargas_da_calha.do_edificio(edificio)[0]):
+        if pavimento_da_barra(edificio, c.barra) == pavimento_id:
+            for caso, texto, f in (("Permanente", "calha e suporte", c.permanente), ("Variável", "água da calha cheia", c.variavel)):
+                s.parcelas.append(Parcela(caso, c.barra.id, c.barra.nome, f"{c.macro}: {texto}", f, 1.0, f, f"calha:{k}"))
+
+
+def _nas_pecas(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> None:
+    """MET.35: a parte vertical das cargas lançadas nas peças e em planos. Com `parte`, porque vão ao pórtico pela posição."""
+    com = {x.id: x for x in c3.com_carga(edificio)}
+    for caminho in c3.caminhos(edificio) if com else ():
+        peca = com.get(caminho.id)
+        if peca is None:
+            continue
+        if caminho.tipo == "Viga":
+            meu = (caminho.pavimento_id, caminho.ocorrencia) == (pavimento_id, ocorrencia)
+        else:
+            topo = max(p[2] for t in caminho.trechos for p in (t.a, t.b))
+            meu = ocorrencia == 1 and pavimento_da_cota(edificio, topo) == pavimento_id
+        for c in peca.cargas_3d if meu else ():
+            kn = 0.0
+            for k, t in enumerate(caminho.trechos):
+                v = c3.vetor(c, caminho.eixos(k))
+                if c.tipo == c3.CONCENTRADA:
+                    kn += -v[2] * c.valor if t.s0 <= c.inicio and (c.inicio < t.s1 or k == len(caminho.trechos) - 1 and c.inicio <= t.s1 + c3.PLANO) else 0.0
+                elif c.tipo != c3.MOMENTO:
+                    pedacos = (c3._recortado(q, t.s0, t.s1) for q in c3.trechos(c, caminho.comprimento))  # noqa: SLF001
+                    kn += -v[2] * c3.fator_projetado(c, t.eixo) * sum((q[1] + q[3]) / 2 * (q[2] - q[0]) for q in pedacos if q is not None)
+            if abs(kn) > 1e-9:
+                s.parcelas.append(Parcela(_caso(edificio, c), peca.id, peca.nome, f"carga {c.tipo.lower()} na peça", kn, 1.0, kn, "peca"))
+    for c in edificio.cargas_de_plano if ocorrencia == 1 else ():
+        area = c3.area(c.pontos)
+        q = -c3.vetor_do_plano(c)[2] * c.valor * c3.fator_do_plano(c)
+        if abs(q) > 1e-9 and pavimento_da_cota(edificio, max(p[2] for p in c.pontos)) == pavimento_id:
+            s.parcelas.append(Parcela(_caso(edificio, c), c.id, c.nome, "carga em plano", q, area, q * area, "plano"))
+
+
+def _guarda_corpo(apoio, pesos: dict[str, float], s: Somatorio) -> None:
+    if q := pesos.get(apoio.id):
+        s.parcelas.append(Parcela("Permanente", apoio.id, apoio.nome, "peso do guarda-corpo ou da escada marinheiro", q, 1.0, q))
+
+
+def _pisos_metalicos(edificio, pav, ocorrencia: int, s: Somatorio) -> None:
+    """AS.6 (D-3663): a carga de cada piso de grade ou de chapa nas vigas e nas barras em que ele assenta. Vai aos modelos no trecho que cada
+    peça ocupa (`parte`), não no elemento inteiro."""
+    cargas = pisos_metalicos.cargas(edificio)
+    if not cargas:
+        return
+    donos = {v.id: v for v in pav.vigas}
+    if ocorrencia == 1:
+        donos.update((b.id, b) for b in edificio.barras_metalicas if pavimento_da_barra(edificio, b) == pav.id)
+    for (macro, ident), grupo in _agrupar(cargas, lambda c: (c.macro, c.id)):
+        grupo = [c for c in grupo if c.ocorrencia == ocorrencia]
+        if ident not in donos or not grupo:
+            continue
+        for caso in pisos_metalicos.CASOS:
+            total, metros = sum(c.total(caso) for c in grupo), sum(c.comprimento for c in grupo)
+            if total:
+                s.parcelas.append(Parcela(caso, ident, donos[ident].nome, f"piso {macro}" + (", com o peso dele" if caso == "Permanente" else ""), total / metros, metros,
+                                          total, "piso"))
+
+
+def _agrupar(itens, chave) -> list[tuple]:
+    grupos: dict = {}
+    for x in itens:
+        grupos.setdefault(chave(x), []).append(x)
+    return list(grupos.items())
+
+
 def _barra_metalica(barra, s: Somatorio) -> None:
     from estructo.aco.secoes import secao
-    v, comp = secao(barra.perfil).area * comprimento_de_perfil(barra), barra.comprimento
-    s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {barra.perfil}", PESO_DO_ACO, v, PESO_DO_ACO * v))
+    from estructo.modelo.barras_metalicas import desenvolvimento
+    comp, metros = desenvolvimento(barra), defaultdict(float)
+    for a, b, nome in pecas_da_linha(barra):
+        metros[nome] += b - a
+    for nome in sorted(metros, key=lambda n: n != barra.perfil) if not barra.sem_peso_proprio else ():                 # MET.9k: na terça, o dos vãos extremos à parte
+        v = secao(nome).area * metros[nome]
+        s.parcelas.append(Parcela("PP", barra.id, barra.nome, f"peso próprio do perfil {nome}", PESO_DO_ACO, v, PESO_DO_ACO * v))
     for caso, q in (("Permanente", barra.carga_permanente), ("Variável", barra.carga_variavel)):
         if q:
             s.parcelas.append(Parcela(caso, barra.id, barra.nome, "carga por metro da barra", q, comp, q * comp))
@@ -337,6 +432,18 @@ def _piscinas(projeto, edificio, pav, s: Somatorio) -> None:
                                           "piscina"))
 
 
+def _helicoidais(edificio, pavimento_id: str, ocorrencia: int, s: Somatorio) -> None:
+    """AS.10d (D-3719): o que o pé e a chegada da escada helicoidal de aço põem nesta planta."""
+    if not escadas_helicoidais.macros(edificio):
+        return
+    f = escadas_helicoidais.forcas(edificio)
+    lista = list(f.por_planta.get((pavimento_id, ocorrencia), ()))
+    if ocorrencia == 1:
+        lista += [c for b in edificio.barras_metalicas if b.id in f.nas_barras and pavimento_da_barra(edificio, b) == pavimento_id for c in f.nas_barras[b.id]]
+    for c, natureza, q in escadas_helicoidais.totais(lista):
+        s.parcelas.append(Parcela(nome_do_caso(edificio, "", natureza), c.id, c.nome, f"escada helicoidal: {c.descricao}", q, 1.0, q, "escada helicoidal"))
+
+
 def _caso(edificio, carga) -> str:
     """D-469: o caso da parcela: o do usuário (pelo nome) ou o padrão da natureza."""
     if edificio is None or not getattr(carga, "caso", ""):
@@ -350,7 +457,7 @@ def _marcar_casos(edificio, s: Somatorio) -> None:
     from estructo.modelo.casos_carga import caso_da_carga, cargas_do_edificio
     nomes = {}
     for _onde, dono, c in cargas_do_edificio(edificio):
-        if getattr(c, "caso", "") and not isinstance(dono, NoMetalico):           # a do nó não tem descrição lançada
+        if getattr(c, "caso", "") and not isinstance(dono, NoMetalico) and not isinstance(c, (c3.CargaNaBarra, c3.CargaDePlano)):       # estas não têm descrição lançada
             nomes[id(c)] = caso_da_carga(edificio, c).nome
     if not nomes:
         return
@@ -621,9 +728,22 @@ def _vazios_dos_paineis(n, obstaculos: list) -> float:
     tirou o resto. A junta entre painéis conta vazia, como no peso da seção do fabricante (D-3082)."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
+    vigas = unary_union([Polygon(o).buffer(0) for o in obstaculos])
+    if not n.painel.alveolos:                                # PRE.23: o corte do π tira só a mesa; as nervuras ficam
+        saida = 0.0
+        for q in n.paineis:
+            largura = q.corte_1 - q.corte_0
+            saida += Polygon(q.contorno, q.furos).difference(vigas).area * (n.painel.altura - _area_cortada(n.painel, q) / largura)
+        return saida
     paineis = unary_union([Polygon(q.contorno, q.furos) for q in n.paineis])
-    fora = paineis.difference(unary_union([Polygon(o).buffer(0) for o in obstaculos]))
+    fora = paineis.difference(vigas)
     return fora.area * (n.painel.altura - n.painel.area / n.painel.largura)
+
+
+def _area_cortada(secao, q) -> float:
+    """m² da seção do painel entre os cortes dele."""
+    from shapely.geometry import Polygon, box
+    return Polygon(secao.contorno).buffer(0).intersection(box(q.corte_0, -1.0, q.corte_1, secao.altura + 1.0)).area
 
 
 def _base_do_vazio(n, vazio) -> list[tuple[float, float]]:

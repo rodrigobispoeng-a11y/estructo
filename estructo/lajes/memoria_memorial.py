@@ -27,6 +27,7 @@ from estructo.memoria import numero_br as _br
 NORMA = "NBR 6118:2023"
 KN_POR_TF = 9.80665
 CATEGORIA = "Lajes"
+ORIGEM_DO_PI = "NBR 9062:2017 e NBR 6118:2023; D-3340 a D-3343"
 
 
 def _tf(kn: float, casas: int = 2) -> str:
@@ -75,8 +76,29 @@ def _origem(item: ml.ItemMemoria) -> list[str]:
 
 
 def _macica(lp, itens) -> list[me.Secao]:
-    return [_secao_da_camada(it, cam)
-            for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
+    secoes = [_secao_da_camada(it, cam)
+              for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
+    c = getattr(lp, "cortante", None)
+    if c is not None:                                            # D-4174
+        secoes.append(me.Secao("Força cortante", [me.Verificacao(
+            "Cortante por metro (sem armadura transversal)", c.v / KN_POR_TF, c.vrd1 / KN_POR_TF, "tf/m", f"{NORMA}, 19.4.1",
+            _situacao(c.ok), combinacao=c.combinacao, expressao="VSd ≤ VRd1",
+            calculo=f"d = {_br(c.d * 100, 1)} cm, ρ1 = 0: VSd = {_tf(c.v)} tf/m {'≤' if c.ok else '>'} VRd1 = {_tf(c.vrd1)} tf/m")]))
+    return secoes
+
+
+def _protendida(lp) -> list[me.Secao]:
+    """VI.10e9: a passiva da protendida numa tabela, uma linha por barra; o que não cabe sai como verificação."""
+    linhas = [[ml.nome_da_passiva(c), c.direcao, _br(c.d * 100, 1),
+               _br(c.as_calc), _br(c.as_min), f"Ø{_phi(c.bitola)} c/{_br(c.espacamento * 100, 0)}", _br(c.as_efetiva), _situacao(c.ok)]
+              for c in lp.dimensionamento.camadas]
+    pior = max(lp.dimensionamento.camadas, key=lambda c: (c.nao_coube, c.as_necessaria / max(c.as_efetiva, 1e-9)))
+    return [me.Secao("Armadura passiva", [
+        me.Verificacao("Passiva mais solicitada", pior.as_necessaria, pior.as_efetiva, "cm²/m", f"{NORMA}, 17.2.2, 19.3.3.2 e 20.3.2.6",
+                       _situacao(pior.ok), combinacao="ELU", expressao="As,ef ≥ máx(As,calc; As,mín)",
+                       calculo=f"{linhas[lp.dimensionamento.camadas.index(pior)][0]}, barras em {pior.direcao}"
+                                + ("; o momento não cabe na seção com armadura simples" if pior.nao_coube else "")),
+        me.Tabela(["Armadura", "Barras em", "d (cm)", "As,calc (cm²/m)", "As,mín (cm²/m)", "Adotado", "As,ef (cm²/m)", "Situação"], linhas)])]
 
 
 def _trelicada(lp, itens) -> list[me.Secao]:
@@ -244,12 +266,39 @@ def _alveolar(lp) -> me.Secao:
     return me.Secao("Painéis alveolares", blocos + [me.Aviso(t[:1].upper() + t[1:] + ".") for t in dict.fromkeys(avisos)])
 
 
+def _do_pi(lp) -> list[me.Secao]:
+    """PRE.23: as verificações de cada peça da laje."""
+    from estructo.lajes import paineis_pi as lpi
+    secoes = []
+    for peca in lp.pi.pecas:
+        meus = [p for p in lp.pi.paineis if p.peca is peca]
+        motivos = list(dict.fromkeys(p.motivo for p in meus if p.motivo))
+        titulo = f"Painel π {peca.nome} ({len(meus)} na laje)"
+        blocos = [me.Verificacao("Painel", None, None, "", "D-3345", me.NAO_VERIFICADO, observacao=m) for m in motivos]
+        if peca.falha:
+            blocos.append(me.Aviso(f"Não atende: {peca.falha}."))
+        elif peca.armado is not None and any(not p.motivo for p in meus):
+            d = peca.armado.dados
+            blocos.append(me.Paragrafo(f"Vão de {_br(d.vao)} m, apoio de {_br(d.apoio * 100, 1)} cm, laje de {_br(lp.altura_alveolar * 100, 1)} cm "
+                                       "com a capa. " + ". ".join(f"{onde}: {o_que}" for onde, o_que in lpi.armadura(peca.armado)) + "."))
+            blocos += [me.Verificacao(c.nome, c.solicitante, c.resistente, c.unidade, ORIGEM_DO_PI, _situacao(c.ok), observacao=c.obs)
+                       for c in peca.armado.conferencias]
+            if peca.contraflecha > 0.0:
+                blocos.append(me.Aviso(f"Contraflecha de {_br(peca.contraflecha * 100, 1)} cm na fôrma."))
+        secoes.append(me.Secao(titulo, blocos))
+    return secoes
+
+
 def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: dict | None = None) -> me.Memoria:
     nome = f"Laje {lp.nome}" + (f" ({pavimento})" if pavimento else "")
     m = me.Memoria(lp.laje_id, nome, CATEGORIA, pavimento_id)
     if getattr(lp, "alveolar", None) is not None and lp.alveolar.paineis:
         m.secoes.append(_alveolar(lp))
         m.pendencias += sorted({f"painel não verificado: {p.motivo}" for p in lp.alveolar.paineis if p.motivo})
+        return m
+    if getattr(lp, "pi", None) is not None and lp.pi.paineis:
+        m.secoes += _do_pi(lp)
+        m.pendencias += sorted({f"painel não verificado: {p.motivo}" for p in lp.pi.paineis if p.motivo})
         return m
     if lp.dimensionamento is None:
         motivo = texto_do_motor(str(lp.erro or "sem dimensionamento"))
@@ -264,6 +313,8 @@ def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: d
         m.secoes += _trelicada(lp, itens)
     elif getattr(lp, "nervurada", None) is not None:
         m.secoes += _nervurada(lp, itens)
+    elif getattr(lp, "passiva_rpus", None) is not None:
+        m.secoes += _protendida(lp)
     else:
         m.secoes += _macica(lp, itens)
     m.secoes[0].blocos += [me.Aviso(texto_do_motor(str(a), True)) for a in lp.avisos]

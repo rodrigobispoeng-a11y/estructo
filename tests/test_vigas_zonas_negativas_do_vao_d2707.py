@@ -128,7 +128,7 @@ def test_o_aviso_usa_os_criterios_da_armacao(monkeypatch):
     from test_fatia_viga_grelha import caso
     proj, ed, ter, v = caso(q=20.0)
     usados, original = [], am.cobertura
-    monkeypatch.setattr(am, "cobertura", lambda barras, res, par=None: usados.append(par) or original(barras, res, par))
+    monkeypatch.setattr(am, "cobertura", lambda barras, res, par=None, **k: usados.append(par) or original(barras, res, par, **k))
     assert pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id].ok
     assert usados[-1] == pr.parametros_armacao(proj, ed, v)       # as anteriores são as de dentro do `armar_viga`
 

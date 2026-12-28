@@ -26,6 +26,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from estructo.colisao.barra3d import ACO_LISO
+
 # --- forma da barra (D-1640: valores típicos, só aparência) ---------------------------------------------------------
 PASSO = 0.70                   # espaçamento das nervuras transversais / ø (NBR 7480: faixa da norma para CA-50)
 ALTURA_TRANSVERSAL = 0.075     # altura da nervura transversal / ø
@@ -326,7 +328,7 @@ class Nervuras:
         self._caixas = None            # (ids, centros, raios, phis) das barras, pelas caixas dos sólidos lisos
 
     def definir(self, barras) -> None:
-        novas = {b.id: b for b in barras if getattr(b, "uso", "") != "cordoalha"}
+        novas = {b.id: b for b in barras if getattr(b, "uso", "") != "cordoalha" and getattr(b, "aco", "") != ACO_LISO}
         if novas.keys() != self.barras.keys() or any(novas[k] is not self.barras[k] for k in novas):
             iguais = {k for k in novas if novas[k] is self.barras.get(k)}
             self._malhas = {k: v for k, v in self._malhas.items() if k[0] in iguais}

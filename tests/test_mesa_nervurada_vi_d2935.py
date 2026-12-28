@@ -77,7 +77,7 @@ def _v6_entre_macicas(modelo, tipo_de_mesa, **inercia):
 @pytest.mark.parametrize("mesa", ["Padrão da norma", "Máxima"])
 def test_largura_maxima_entre_duas_macicas(modelo, mesa):
     """V6 20 × 50 entre maciças de 12 cm, «INE 30»: abas 0,05 + 0,05. À mão: A1 = 0,100, A2 = 0,012, I = 2,08333E-3 + 0,1·0,12³/12 +
-    0,0012/0,112·0,19² = 2,48452E-3. A «Máxima» não tem limite próprio (aba infinita) e fica com a mesma largura."""
+    0,0012/0,112·0,19² = 2,48452E-3. A «Máxima» parte da mesma mesa calculada (D-3950) e fica com a mesma largura."""
     assert _v6_entre_macicas(modelo, mesa, mesa_max=30.0) == pytest.approx(2.48452e-3, rel=1e-5)
 
 

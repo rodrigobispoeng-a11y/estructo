@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import itertools
 import math
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 
@@ -273,9 +274,12 @@ def _fatores_por_nome(combs, tipos: dict, gama: float) -> dict[str, float]:
     return f if any(f.values()) else dict.fromkeys(f, gama)
 
 
+_POSICAO = re.compile(r" com carga concentrada em .*? a -?[\d.]+,\d\d m(?: \((?:posição|ocorrência) \d+\))*")        # o que `_por_extenso` escreve
+
+
 def sem_a_posicao(combinacao: str) -> str:
-    """O nome da combinação sem a posição da carga concentrada, para quem procura a combinação do pórtico."""
-    return combinacao.partition(" com carga concentrada ")[0]
+    """O nome da combinação sem a posição da carga concentrada, para quem procura a combinação do pórtico. O da etapa de montagem fica."""
+    return _POSICAO.sub("", combinacao)
 
 
 def dos_outros(portico) -> dict[str, ct.AnalysisSnapshot]:

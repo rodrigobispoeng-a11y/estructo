@@ -295,9 +295,13 @@ class DialogoDadosCabos(QDialog):
         botoes.accepted.connect(self.accept)
         botoes.rejected.connect(self.reject)
         form.addRow(botoes)
+        self._origem = {k: (v, getattr(c, k)) for k, v in self._lidos().items()}      # (mostrado, exato)
 
     def valores(self) -> dict:
-        """Campos do `CaboLaje` em unidades internas (kN, mm)."""
+        """Campos do `CaboLaje` em unidades internas (kN, mm); o que ninguém mudou volta exato."""
+        return {k: self._origem[k][1] if self._origem[k][0] == v else v for k, v in self._lidos().items()}
+
+    def _lidos(self) -> dict:
         return {"cordoalhas": int(self.cordoalhas.value()), "forca_p0": float(self._da_tela(self.p0.value())),
                 "bitola": float(self.bitola.currentData()), "alongamento_inicio": round(self.al_ini.value() * 10.0, 2),
                 "alongamento_fim": round(self.al_fim.value() * 10.0, 2), "cotar_cruzamentos": self.cotar.isChecked()}

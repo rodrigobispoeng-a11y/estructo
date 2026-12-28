@@ -21,6 +21,7 @@ from estructo.analitico import contrato as ct
 
 MOTIVOS_PILAR = ("lance_pilar",)      # as lâminas do pilar-parede também têm origem[0] «lance_pilar»
 CONJUNTO = "ELU_vertical"
+TIRANTE = "Só tração (tirante)"       # modo de trabalho do pilar (`modelo.elementos.TRABALHO_PILAR`)
 
 
 def _par(snap, chave, padrao):
@@ -62,10 +63,12 @@ def portico_vtn(snap: ct.AnalysisSnapshot, hash_: str | None = None) -> ct.Analy
     if f is None:
         return None
     _principal, mulaxi = f
+    tirante_sem = _par(snap, "portico_tirante_sem_mulaxi", 0.0) >= 0.5      # D-4080: o tirante já vem com a área × 1
     barras, mudou = [], False
     for b in snap.barras:
         if b.origem and b.origem[0].motivo in MOTIVOS_PILAR:
-            b = replace(b, modificadores=tuple((c, _vertical(b, m, mulaxi) if c == CONJUNTO else m)
+            fator = 1.0 if tirante_sem and b.trabalho == TIRANTE else mulaxi
+            b = replace(b, modificadores=tuple((c, _vertical(b, m, fator) if c == CONJUNTO else m)
                                                for c, m in b.modificadores))
             mudou = True
         barras.append(b)

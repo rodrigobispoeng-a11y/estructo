@@ -123,6 +123,12 @@ class Ligadores:
                                                                                              np.unique(n[n > 8]))) if len(k)]
         return self
 
+    def sem_carga(self) -> "Ligadores":
+        """Os mesmos ligadores para outra análise, sem o que esta deixou neles."""
+        outros = Ligadores()
+        outros._itens, outros.solo = self._itens, self.solo
+        return outros.fechar()
+
     def forca_tentada(self) -> np.ndarray:
         """Como `forca`, na última avaliação, aceita ou não."""
         f = np.zeros((len(self._itens), 3))
@@ -153,6 +159,11 @@ class _Lote:
         self.aceito = np.zeros((n, 5))                          # δp normal, δp1, δp2 e o encruamento de cada uma das duas direções
         self.forca = np.zeros((n, 3))
         self.rigidez_inicial = self.avaliar(np.zeros(int(self.gl.max()) + 1), True)[1]
+
+    def podem(self) -> np.ndarray:
+        """Onde a rigidez pode não ser zero: a direção normal não se mistura com as transversais."""
+        normal, corte = self.b[:, 0] != 0.0, (self.b[:, 1:] != 0.0).any(axis=1)
+        return normal[:, :, None] & normal[:, None, :] | corte[:, :, None] & corte[:, None, :]
 
     def rigidez_do_estado(self) -> np.ndarray:
         """A rigidez elástica do último estado aceito: haste puxada, contato fechado e corte; aberto não segura."""

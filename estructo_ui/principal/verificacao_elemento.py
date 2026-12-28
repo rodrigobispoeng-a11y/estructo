@@ -114,7 +114,7 @@ class VerificacaoElementoMixin:
         if not v.linhas:
             raise SemVerificacao("; ".join(v.motivos))
         janela = JanelaCalculadoraViga(self)
-        janela.mostrar_elemento(v, self.modelo_mudou_depois_do_resultado())
+        janela.mostrar_elemento(v, self.processamento_desatualizado("processamentos_vigas", pav.id))
         return janela
 
     def _verificacao_do_pilar(self, e, _pav, pilar):
@@ -130,7 +130,7 @@ class VerificacaoElementoMixin:
         janela.mostrar_elemento(
             ve.do_pilar(pp, **self._unidades_da_verificacao()),
             lambda la: ve.dados_do_lance(e, pilar, la, self.opcoes_do_pilar(e, pilar, la.lance_id)),
-            self.modelo_mudou_depois_do_resultado())
+            self.processamento_desatualizado("processamentos_pilares", e.id))
         return janela
 
     def _verificacao_da_laje(self, e, pav, laje):
@@ -192,7 +192,7 @@ class VerificacaoElementoMixin:
         janela.mostrar_elemento(
             ve.das_combinacoes(sapata.id, f"Sapata {sapata.nome}", sp.combinacoes, {p.id: p.nome for p in e.pilares},
                                **self._unidades_da_verificacao(), ok=sp.ok, motivos=[sp.erro] if sp.erro else ()),
-            sp, self.modelo_mudou_depois_do_resultado())
+            sp, self.processamento_desatualizado("processamentos_sapatas", e.id))
         return janela
 
     def _verificacao_do_bloco(self, e, pav, bloco):
@@ -211,7 +211,7 @@ class VerificacaoElementoMixin:
         janela.mostrar_elemento(
             ve.das_combinacoes(bloco.id, f"Bloco {bloco.nome}", bp.combinacoes, {p.id: p.nome for p in e.pilares},
                                **self._unidades_da_verificacao(), ok=bp.ok, motivos=[bp.erro] if bp.erro else ()),
-            bp, self.modelo_mudou_depois_do_resultado())
+            bp, self.processamento_desatualizado("processamentos_blocos", e.id))
         return janela
 
     # --- menu do botão direito no 3D ---------------------------------------------------------------------------------

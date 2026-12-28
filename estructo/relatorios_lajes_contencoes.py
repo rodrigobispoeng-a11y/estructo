@@ -140,6 +140,11 @@ def pagina_lajes(ctx) -> str:
                 linhas.append([nome, escape(r.tipo), h, vaos, barra(razao, f"{_pct(razao, 0)} da tabela", largura_texto=96), "—", "—", "—",
                                selo(el.situacao)])
                 continue
+            if r.pi is not None:                                                    # PRE.23
+                razao = r.pi.pior.aproveitamento or 0.0
+                linhas.append([nome, escape(r.tipo), h, vaos, barra(razao, f"{_pct(razao, 0)} no painel", largura_texto=96), "—", "—", "—",
+                               selo(el.situacao)])
+                continue
             md = max((abs(a.md) for a in r.armaduras if a.por_metro), default=None)
             linhas.append([nome, escape(r.tipo), h, vaos, _celula_armadura(r.positivo("x")),
                            _celula_armadura(r.positivo("y")), _celula_armadura(r.negativo),
@@ -195,7 +200,8 @@ def pagina_laje(ctx, laje_id: str) -> str:
     corpo = [f"<h1>Laje {escape(r.nome)}</h1>",
              f"<p class='sub'>{escape(el.local or '')} · {escape(r.tipo)} · {' · '.join(geo)} · {selo(el.situacao)}</p>",
              rr.barra_de_acoes(("3d", laje_id, "Ver em 3D com os apoios"))]
-    if r.alveolar is not None and r.alveolar.paineis:                             # PRE.8b
+    paineis = r.alveolar or r.pi
+    if paineis is not None and paineis.paineis:                                   # PRE.8b e PRE.23
         if r.erro:
             corpo.append(_faixa_vermelha(r.erro))
         corpo.append(_memoria_laje_html(lp, vizinhas))

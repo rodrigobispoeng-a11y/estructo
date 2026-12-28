@@ -9,6 +9,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo.lajes.nervurada import TELAS_Q, area_tela
+from estructo.normas import materiais_6118 as mt
 from estructo.unidades import formatar_numero as num
 
 AUTOMATICA, NENHUMA = "Automática", "Nenhuma"
@@ -30,15 +31,10 @@ def escolher_tela(tc: float) -> str:
     return next((n for n in sorted(TELAS_Q, key=area_tela) if area_tela(n) >= tela_minima(tc) - 1e-9), max(TELAS_Q, key=area_tela))
 
 
-def _fctm(fck: float) -> float:
-    """NBR 6118:2023, 8.2.5."""
-    return 0.3 * fck ** (2 / 3) if fck <= 50 else 2.12 * math.log(1 + 0.11 * fck)
-
-
 def sobre_apoio(hef: float, fck: float, wk: float, phi: float) -> float:
     """N.3.2.1.3 com L.5.2: a armadura toda em cima do apoio, com barras de `phi`."""
     sigma = min(416 * wk ** 0.6 * math.sqrt(fck / phi), FYS)
-    return KC * max(FCT_MINIMO, _fctm(fck)) * hef * 1e6 / 2 / sigma / 100
+    return KC * max(FCT_MINIMO, mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO)) * hef * 1e6 / 2 / sigma / 100
 
 
 def escolher_barras(hef: float, fck: float, wk: float, as_tela: float) -> tuple[float, float]:

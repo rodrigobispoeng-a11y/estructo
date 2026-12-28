@@ -168,6 +168,9 @@ def test_ponte_lanca_o_apoio_e_a_viga_nao_vira_cruzamento():
     (("Subsolo", "Outro", "Térreo", "Tipo", "Cobertura"), [2, 2, 3, 7, 8]),
     (("Outro", "Outro", "Térreo", "Tipo"), [3, 3, 3, 7]),
     (("Fundação", "Térreo", "Outro", "Outro"), [1, 3, 7, 7]),
+    (("Fundação", "Fundação", "Térreo"), [1, 2, 3]),                                    # D-3793
+    (("Fundação", "Subsolo", "Térreo", "Garagem", "Tipo"), [1, 2, 3, 6, 7]),            # D-3793
+    (("Fundação", "Térreo", "Garagem", "Mezanino", "Tipo"), [1, 3, 4, 4, 7]),           # D-3793
 ])
 def test_classe_do_pavimento_sem_classe_nao_quebra_a_ordem(tipos, classes):
     """D-2941: medido no TQS V26: «Outro» como Tipo (7) entre Subsolo e Térreo impede de gravar o edifício; com a classe

@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 from estructo.aco import materiais as aco
+from estructo.aco.secoes import na_altura as secao_na_altura
 from estructo.aco.secoes import secao as secao_de_aco
 from estructo.analitico import contrato as ct
 
@@ -32,15 +33,24 @@ def de_aco(pilar) -> bool:
     return pilar is not None and any(lc.perfil for lc in pilar.lances)
 
 
-def secao(nome: str) -> ct.SecaoAnalitica:
-    """O y local é o x da seção (largura) e o z local, o y dela (altura)."""
-    s = secao_de_aco(nome)
+def secao(nome: str, t: float | None = None) -> ct.SecaoAnalitica:
+    """O y local é o x da seção (largura) e o z local, o y dela (altura). `t`: a fração da barra, na altura variável (AS.4b)."""
+    s = secao_de_aco(nome) if t is None else secao_na_altura(nome, t)
     ang = 0.0
     if s.ixy:
         ang = math.copysign(math.pi / 4, -s.ixy) if abs(s.ix - s.iy) <= 1e-12 * (s.ix + s.iy) else \
             0.5 * math.atan(-2.0 * s.ixy / (s.ix - s.iy))
-    return ct.SecaoAnalitica(ct.id_curto("S", "perfil", nome), FORMA, s.area, s.ix, s.iy, s.ixy, ang, s.j, False,
+    return ct.SecaoAnalitica(ct.id_curto("S", "perfil", nome, *(() if t is None else (t,))), FORMA, s.area, s.ix, s.iy, s.ixy, ang, s.j, False,
                              (("b", ct.arred(s.b)), ("h", ct.arred(s.h))), "catalogo_" + nome)
+
+
+def perfis_juntos(nomes) -> tuple:
+    """Modificadores da barra com a seção do primeiro perfil em que trabalham todos os de `nomes` (D-3320 e D-3323)."""
+    if len(set(nomes)) == 1:
+        return SEM_REDUCAO if len(nomes) == 1 else DOIS_PERFIS
+    todos = [secao_de_aco(n) for n in nomes]
+    fatores = tuple(sum(getattr(s, c) for s in todos) / getattr(todos[0], c) for c in ("area", "ix", "iy", "j"))
+    return tuple((c, fatores) for c, _f in SEM_REDUCAO)
 
 
 def altura_do_centroide(nome: str) -> float:

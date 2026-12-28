@@ -65,6 +65,9 @@ class _Exigido:
     rigidez: tuple | None = None             # (razão, Sbr, parte da diagonal no deslocamento por kN, o resto, combinação, linha)
 
 
+SEM_UMA_MESA = ("T", "2L")                                   # h0 = 2/3 da altura (D-3579)
+
+
 def solicitacao(n, m, h0: float, reversa, trecho: float, contencoes: int | None):
     """(Fbr, Sbr) de um ponto com a compressão `n` e o momento `m`. `contencoes`: None quando a peça continua por outras."""
     cd = np.where(reversa, CD_INFLEXAO, 1.0)
@@ -122,6 +125,8 @@ class Travamento:
         k, v = self._onde[b.id], self.v
         if k not in self._esf:
             esf, n = v._esforcos(k), len(v._nomes)  # noqa: SLF001
+            if k in v._da_escada:  # noqa: SLF001             # as combinações vêm três vezes; aqui, com a escada comprimindo a peça (D-3810)
+                esf = esf[len(esf) // 3:]
             if k in v._acrescimo:  # noqa: SLF001
                 esf = esf[:len(self._nomes)]
             else:                                            # no pilar treliçado, a metade de cima é a mais comprimida
@@ -141,8 +146,8 @@ class Travamento:
         esf = np.concatenate([self._esforcos(b) for b in perto], axis=1)
         n, m, h0, reversa = np.maximum(-esf[..., 0], 0.0).max(axis=1), zeros, 0.0, zeros > 1
         secoes = [secao(self.v.pecas[self._onde[b.id]].perfil) for b in perto]
-        if c.fletida and all(s.forma in ("I", "U", "Ue") for s in secoes):
-            h0, mx = min(s.h - s.tf for s in secoes), esf[..., 4]
+        if c.fletida and all(s.forma in ("I", "U", "Ue", *SEM_UMA_MESA) for s in secoes):
+            h0, mx = min(2 / 3 * s.h if s.forma in SEM_UMA_MESA else s.h - s.tf for s in secoes), esf[..., 4]
             m = np.abs(mx).max(axis=1)
             reversa = np.minimum(mx.max(axis=1), -mx.min(axis=1)) > 0.05 * m + TOL
         pontas = c.x[0] + 1e-6, c.x[-1] - 1e-6
@@ -235,7 +240,11 @@ class Travamento:
         d = self._longe(b, no)
         return d[2] < -DESCE * float(np.linalg.norm(d))
 
-    def _no_sentido(self, linha: _Linha, pedidos: dict, terra, sentido: int) -> None:
+    def _so_puxa(self, b) -> bool:
+        return bool(getattr(self.v.pecas[self._onde[b.id]].elemento, "so_tracao", False))
+
+    def _no_sentido(self, linha: _Linha, pedidos: dict, terra, sentido: int, sem=frozenset()) -> None:
+        """`sem`: as peças da linha que só puxam e ficariam comprimidas neste sentido."""
         j, v, u = self.j, self.v, linha.direcao
         texto = _lista(list(linha.nomes))
         molas = []                                           # (nó, kN/m, barra, cosseno com sinal)
@@ -245,17 +254,17 @@ class Travamento:
             k, d = self._onde[b.id], self._longe(b, no)
             comp = float(np.linalg.norm(d))
             cosseno = float(np.dot(d, u)) / comp
-            if k in v._x and cosseno * sentido > 0:  # noqa: SLF001
-                continue                                     # a que ficaria comprimida não conta (D-3077)
+            if (k in v._x or self._so_puxa(b)) and cosseno * sentido > 0:  # noqa: SLF001
+                continue                                     # a que ficaria comprimida não conta (D-3077, D-4300)
             if abs(cosseno) > 1e-3:
                 molas.append((no, E * 1e3 * secao(v.pecas[k].perfil).area * cosseno ** 2 / comp, b, cosseno))
         apoios = [(n, k) for n, k, _b, _c in molas] + [(n, FIXO) for n in linha.fixos]
         if not apoios:
             self._avisar(f"Linha de travamento sem diagonal que trabalhe num dos sentidos, a que segura {texto}: falta a escora entre os nós do X.")
             return
+        ligadas = [b for b in linha.retas if b.id in self._onde and b.id not in sem]
         retas = [(j.raiz(b.no_i), j.raiz(b.no_j), E * 1e3 * secao(v.pecas[self._onde[b.id]].perfil).area / float(np.linalg.norm(
-            np.subtract(j.xyz[b.no_j], j.xyz[b.no_i])))) for b in linha.retas if b.id in self._onde]
-        ligadas = [b for b in linha.retas if b.id in self._onde]
+            np.subtract(j.xyz[b.no_j], j.xyz[b.no_i])))) for b in ligadas]
         presos = {n for n, _k in apoios}                     # os nós ligados a um apoio por peças de aço
         while mais := {n for r in retas for n in r[:2] if (r[0] in presos) != (r[1] in presos)} - presos:
             presos |= mais
@@ -265,11 +274,15 @@ class Travamento:
             if n in pedidos:
                 forca[k] = pedidos[n].forca * sentido
         soltos = [n for n in nos if n not in presos]
+        desl, nas_retas, nas_molas = fila_de_molas(nos, retas, [*apoios, *((n, FIXO) for n in soltos)], forca)
+        nas_retas = [f * np.sign(float(np.dot(np.subtract(j.xyz[b.no_j], j.xyz[b.no_i]), u))) for b, f in zip(ligadas, nas_retas)]
+        if frouxas := [b for b, f in zip(ligadas, nas_retas) if self._so_puxa(b) and f.min() < -TOL]:     # sai uma por vez, a mais à frente: a de trás passa a puxar
+            frouxa = max(frouxas, key=lambda b: sentido * float(np.dot(np.add(j.xyz[b.no_i], j.xyz[b.no_j]), u)))
+            self._no_sentido(linha, pedidos, terra, sentido, sem | {frouxa.id})
+            return
         if soltos:                                           # peça de concreto ou que falta no meio da linha
             self._avisar(f"Linha de travamento interrompida, a que segura {texto}: do lado sem diagonal a força mínima não foi conferida.")
-        desl, nas_retas, nas_molas = fila_de_molas(nos, retas, [*apoios, *((n, FIXO) for n in soltos)], forca)
         for b, f in zip(ligadas, nas_retas):
-            f = f * np.sign(float(np.dot(np.subtract(j.xyz[b.no_j], j.xyz[b.no_i]), u)))
             self._exigir(b, 1, f, texto)
             self._exigir(b, -1, -f, texto)
         for (_n, _k, b, cosseno), f in zip(molas, nas_molas):       # o nó anda para o lado da outra ponta: encurta

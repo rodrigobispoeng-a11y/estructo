@@ -98,8 +98,9 @@ def lisa_cruz(braco=1.4, meio=0.8, carga=3.0):
 
 
 @pytest.fixture(scope="module")
-def processada():
+def processada(capitel_pelo_medio):
     proj, ed, cob, cruz = lisa_cruz()
+    capitel_pelo_medio(proj, ed)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     return proj, ed, cob, cruz, lp
 

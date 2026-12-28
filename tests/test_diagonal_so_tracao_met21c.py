@@ -99,11 +99,12 @@ def test_a_parcela_da_comprimida_vai_a_outra_e_a_borda():
     assert np.array_equal(v._esforcos(longe), v._lineares(longe))                                # noqa: SLF001
 
 
-def test_sem_par_avisa_e_conta_a_compressao():
+def test_sem_par_afrouxa_no_portico():
+    """MET.39 (D-4300): sem o par, a diagonal é um tirante flexível; as contas estão em `test_tirantes_flexiveis_met39`."""
     p, e = _com_vento()
     a, = _x(e, quais=(0,))
     v = _verificador(p, e)
-    assert any(a.nome in t and "sem par em X" in t for t in v.avisos) and min(_normais(v, a).values()) < 0.0
+    assert not v._x and any(a.nome in t and "afrouxam" in t for t in v.avisos) and 0.0 <= min(_normais(v, a).values()) < 0.1  # noqa: SLF001
 
 
 def test_cantoneira_longa_passa_so_a_tracao():
@@ -144,7 +145,7 @@ def test_peca_ligada_no_meio_do_x_desfaz_o_par():
     a, b = _x(e)
     _barra(e, (3.0, 0.0, 2.0), (3.0, 0.0, 4.0), perfil=TUBO, funcao="Montante")
     v = _verificador(p, e)
-    aviso, = [t for t in v.avisos if "sem par em X" in t]
+    aviso, = [t for t in v.avisos if "outra peça ligada entre as pontas" in t]
     assert a.nome in aviso and b.nome in aviso and not v._x                                    # noqa: SLF001
 
 

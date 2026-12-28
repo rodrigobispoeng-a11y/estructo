@@ -137,7 +137,7 @@ def test_lance_com_cinco_vertices_importa_pelas_pontas_das_sequencias():
     entre 55 e 37). Os vértices de cada nível vêm seguidos: pé = 55 e 44 (primeiro e último do nível baixo, na volta
     do contorno a partir do topo), topo = 47 e 46. Linha de subida do meio de 55–44 ao meio de 47–46:
     pé ((25,90 + 27,10)/2; (12,72196487 + 12,62196487)/2) = (26,50; 12,67196487), topo (26,50; 14,75196487);
-    largura |55–44| = √(1,20² + 0,10²) = 1,204159458 m; desnível 2,74 → 1,376."""
+    largura, a média (D-3872) de |55–44| = √(1,20² + 0,10²) = 1,204159458 m e |47–46| = 1,20 m; desnível 2,74 → 1,376."""
     from estructo.tqs import importar_ldf as il
     nos = {37: (25.835, 12.62196487), 44: (27.1, 12.62196487), 47: (27.1, 14.75196487),
            46: (25.9, 14.75196487), 55: (25.9, 12.72196487)}
@@ -147,7 +147,7 @@ def test_lance_com_cinco_vertices_importa_pelas_pontas_das_sequencias():
     assert not isinstance(e, str), e
     assert e.pontos[0] == pytest.approx((26.5, 12.67196487))
     assert e.pontos[1] == pytest.approx((26.5, 14.75196487))
-    assert e.largura == pytest.approx(1.204159458, rel=1e-9)
+    assert e.largura == pytest.approx((1.204159458 + 1.20) / 2, rel=1e-9)
     assert (e.desnivel_inicio, e.desnivel_fim) == pytest.approx((2.74, 1.376))
     # um nível em dois trechos não importa
     vs2 = [SimpleNamespace(no=n, dfs=d) for n, d in ((37, 2.74), (44, 1.376), (47, 2.74), (46, 1.376), (55, 2.74))]
@@ -159,8 +159,8 @@ def test_lance_com_vertice_de_nivel_intermediario_importa():
     182, 183 (DFS 171), nós do LDF em cm. Antes: «os cantos não estão em dois níveis» e o lance saía com as cargas.
     Sem o 181, os vértices de cada nível vêm seguidos: pé = 138 e 180 (primeiro e último do nível baixo), topo = 182 e
     183. Linha de subida do meio de 138–180, ((29,78777778 + 31,00777778)/2; (50,94441452 + 51,03941452)/2) =
-    (30,39777778; 50,99191452), ao meio de 182–183, (30,39777778; 53,43441452); largura |138–180| = √(1,22² + 0,095²);
-    desnível 3,42 → 1,71."""
+    (30,39777778; 50,99191452), ao meio de 182–183, (30,39777778; 53,43441452); largura, a média (D-3872) de
+    |138–180| = √(1,22² + 0,095²) e |182–183| = 1,22; desnível 3,42 → 1,71."""
     import math
     from estructo.tqs import importar_ldf as il
     nos = {138: (29.78777778, 50.94441452), 128: (31.13277778, 50.94441452), 180: (31.00777778, 51.03941452),
@@ -172,5 +172,19 @@ def test_lance_com_vertice_de_nivel_intermediario_importa():
     assert not isinstance(e, str), e
     assert e.pontos[0] == pytest.approx((30.39777778, 50.99191452))
     assert e.pontos[1] == pytest.approx((30.39777778, 53.43441452))
-    assert e.largura == pytest.approx(math.hypot(1.22, 0.095), rel=1e-9)
+    assert e.largura == pytest.approx((math.hypot(1.22, 0.095) + 1.22) / 2, rel=1e-9)
     assert (e.desnivel_inicio, e.desnivel_fim) == pytest.approx((3.42, 1.71))
+
+
+def test_a_consistencia_aceita_o_patamar_sustentado_pelos_lances():
+    """VI.11k: o C-03 parava o processamento com o patamar que a análise aceita; sem os lances ele segue sem apoio."""
+    from estructo.modelo import consistencia_planta as cp
+    _proj, ed, tipo = _caso()
+    assert not cp.lajes_sem_apoio(ed, tipo)
+    assert not [m for m in cp._ocorrencias(ed) if m.codigo == "C-03"]
+    # com um lance só o patamar fica pendurado na ponta dele, que gira na viga: segue sem apoio
+    tipo.escadas.pop(0)
+    assert cp.lajes_sem_apoio(ed, tipo) == ["L1"]
+    tipo.escadas.clear()
+    assert cp.lajes_sem_apoio(ed, tipo) == ["L1"]
+    assert [m for m in cp._ocorrencias(ed) if m.codigo == "C-03"]         # a memória não guarda a resposta antiga

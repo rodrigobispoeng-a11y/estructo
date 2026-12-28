@@ -5,7 +5,7 @@ import os
 import sys
 
 
-def galpao(apoio, passo=5.0):
+def galpao(apoio, passo=5.0, **valores):
     """12 m de vão, quatro pórticos a cada `passo`, tesouras, terças com o `apoio` dado e linhas de corrente, com vento e sucção local."""
     from estructo.modelo import conjuntos_metalicos as cj
     from tests import test_macros_metalicas_met20d as base
@@ -18,7 +18,7 @@ def galpao(apoio, passo=5.0):
                  diagonal='L 2.1/2" × 1/4"', montante='L 2.1/2" × 1/4"')
     for v in e.pavimentos[-1].vigas:
         v.perfil = "W 200 × 26,6"
-    tercas = _por(e, cj.TERCAS, base=_superiores(t), apoio=apoio)
+    tercas = _por(e, cj.TERCAS, base=_superiores(t), apoio=apoio, **valores)
     _por(e, cj.CORRENTES, base=tercas.barras.values())
     return p, e, tercas
 

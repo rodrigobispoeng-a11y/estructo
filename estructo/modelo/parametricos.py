@@ -239,17 +239,28 @@ def _inteiro(expr, valores, nome: str) -> int:
 
 def _pecas_da_trelica(parte: ParteParametrica, valores: dict[str, float]) -> list[dict[str, Any]]:
     """Campos de cada peça da treliça (N.7): varredura do contorno em elevação na largura da seção. O caminho corre no
-    sentido de −y, então o u da seção cresce com o x local."""
+    sentido de −y, então o u da seção cresce com o x local. Com perfis do catálogo, a seção real corre em pé e as pontas são aparadas."""
     from estructo.modelo import trelicas_cobertura as tc
     if parte.caminho or parte.perfil:
         raise ValueError("a treliça não usa caminho nem perfil")
     dims = {k: medida(v, valores) for k, v in parte.dimensoes.items()}
     if dims.get("geometria", pf.QUADRADO) == pf.REAIS:
-        return [{"tipo": COMPOSTO, "operacao": "União", "nome": p.papel,
+        def em_pe(nome: str, eixo, secao) -> ObjetoVolumetria:                  # MET.33b: a seção real corre em pé, no plano da treliça
+            return ObjetoVolumetria(nome=nome, tipo="Varredura", em_pe=True, caminho=eixo, secao=[(t, -y) for t, y in secao],
+                                    material=parte.material)
+
+        def perfis(p) -> ObjetoVolumetria:
+            corridos = [em_pe(f"Perfil {k}", p.eixo, s) for k, s in enumerate(p.secoes, start=1)]
+            return corridos[0] if len(corridos) == 1 else ObjetoVolumetria(nome="Par", tipo=COMPOSTO, operacao="União", operandos=corridos,
+                                                                           material=parte.material)
+
+        def corte(p) -> ObjetoVolumetria:                                      # as pontas: a chapa larga com o contorno do limite
+            meia = max(abs(y) for s in p.secoes for _, y in s) + 0.01
+            return ObjetoVolumetria(nome="Corte das pontas", tipo="Varredura", secao=p.limite, caminho=[(0.0, meia), (0.0, -meia)],
+                                    material=parte.material)
+        return [{"tipo": COMPOSTO, "operacao": "Interseção", "nome": p.papel,
                  "atributos": {"Peça": p.papel, "Perfil": p.perfil, "Massa (kg)": f"{p.massa:.2f}".replace(".", ",")},
-                 "operandos": [ObjetoVolumetria(nome=f"Chapa {k}", tipo="Varredura", secao=contorno,
-                                                caminho=[(0.0, y1), (0.0, y0)], material=parte.material)
-                               for k, (contorno, y0, y1) in enumerate(p.chapas, start=1)]}
+                 "operandos": [perfis(p), corte(p)]}
                 for p in tc.pecas_reais(parte.secao, dims)]
     return [{"tipo": "Varredura", "nome": papel, "atributos": {"Peça": papel}, "secao": contorno,
              "caminho": [(0.0, lado / 2), (0.0, -lado / 2)]}

@@ -77,7 +77,7 @@ def test_barras_nao_se_tocam_e_ficam_na_chapa():
 
 
 @pytest.mark.parametrize("campos, motivo", (
-    ({"diagonais": []}, "não tem barras"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", PILAR.secao, S275), 0)]}, "abas iguais"),
+    ({"diagonais": []}, "não tem barras"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", PILAR.secao, S275), 0)]}, "cantoneira, perfil U ou tubo"),
     ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 88)]}, "85"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 0)] * 2}, "mesmo nome"),
     ({"diagonais": [lt.Diagonal(lt.Barra(n, L70, S355), 10) for n in "ab"]}, "não cabe"),
     ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 0, 1)]}, "dois parafusos"), ({"diagonais": [lt.Diagonal(lt.Barra("D1", L70, S355), 78)]}, "diminua o ângulo"), ({"ponta": 5.0}, "encosta na borda")))

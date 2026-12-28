@@ -546,14 +546,7 @@ def _viga_da_borda(o, x: al.DaArea):
 def _marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q, lt: float, ls: float, evitar: list[float], junta=None) -> None:
     """A no apoio de dentro, B na ponta das chapas, C na borda ao longo delas e D na viga ao longo delas; em B e C a borda sai à direita, como no desenho do corte."""
     def corte(letra: str, a, b) -> None:
-        a, b = np.array(q(*a)), np.array(q(*b))
-        d = (b - a) / np.linalg.norm(b - a)
-        olha = np.array([-d[1], d[0]])
-        for p, s in ((a, 1.0), (b, -1.0)):
-            f.prim(mv.N_CORTE, "Linha", [tuple(p), tuple(p + s * d * 4.0 * f.mm)])
-            mv.marca_de_vista(f, tuple(p + olha * 4.2 * f.t), tuple(olha), letra)
-            c = p + olha * 3.0 * f.mm
-            oc.caixa(*c - 5.0 * f.mm, *c + 5.0 * f.mm)
+        mv.marca_do_corte(f, oc, q(*a), q(*b), letra)
     meio, fora = 0.35, 0.25
     if (a := _apoio_de_dentro(x)) is not None:
         t = a.t0 + 0.78 * (a.t1 - a.t0)

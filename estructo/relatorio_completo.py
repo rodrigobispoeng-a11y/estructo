@@ -369,7 +369,7 @@ def _tabela_simples(cabecalho: list[str], linhas: list[list[str]], larguras: lis
 
     def lg(j):
         return f" width='{larguras[j]}'" if larguras and j < len(larguras) else ""
-    h = [f"<table class='m' cellspacing='0' width='100%'><tr>"]
+    h = ["<table class='m' cellspacing='0' width='100%'><tr>"]
     h += [f"<th align='{al(j)}'{lg(j)}>{c}</th>" for j, c in enumerate(cabecalho)]
     h.append("</tr>")
     for ln in linhas:

@@ -1,0 +1,78 @@
+"""Capturas da MET.29j (perfis duplos no nó de treliça): xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met29j.py <pasta> [2u].
+
+Com «2u», a tesoura é de dois U laminados pelas costas (MET.29k).
+
+A tesoura dos testes, sem dados de obra, engastada nas pontas e com 6 kN em cada nó de cima. Calcula o nó do meio do banzo inferior; os outros entram no 3D com o
+detalhe sugerido.
+"""
+from __future__ import annotations
+
+import copy
+import sys
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
+
+
+DOIS_U = {"banzo_superior": '2U 6" × 12,20 (8 mm)', "banzo_inferior": '2U 6" × 12,20 (8 mm)', "montante": '2U 3" × 6,10 (8 mm)', "diagonal": '2U 3" × 6,10 (8 mm)'}
+
+
+def main(pasta: str, qual: str = "") -> None:
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    from test_no_de_trelica_duas_pecas_met29j import em_banzo, tesoura
+    app = QApplication.instance() or QApplication([])
+    from estructo.modelo import ligacoes_projeto as lgp
+    from estructo.modelo import nos_metalicos as nm
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.tema.qt import aplicar_tema
+    aplicar_tema(app)
+    saida = Path(pasta)
+    saida.mkdir(parents=True, exist_ok=True)
+
+    def foto(janela, nome: str) -> None:
+        janela.raise_()
+        QTest.qWait(900)
+        app.primaryScreen().grabWindow(janela.winId()).save(str(saida / f"{'met29k' if qual else 'met29j'}-{nome}.png"))
+
+    j, g = JanelaPrincipal(), tesoura(**(DOIS_U if qual else {}))
+    e = g.e
+    de_cima = {tuple(round(c, 3) for c in x.ponto) for x in em_banzo(g) if x.ponto[2] > 6.01}
+    e.nos_metalicos += [nm.NoMetalico(ponto=p, cargas=[nm.CargaNoNo(fz=6.0)]) for p in de_cima]
+    e.nos_metalicos += [nm.NoMetalico(ponto=(x, 0.0, z), vinculo=nm.ENGASTADO) for x in (20.0, 32.0) for z in (6.0, 6.5)]
+    j.definir_projeto(g.projeto)
+    meio = max(em_banzo(g), key=lambda x: len(x.barras))
+    aberta = j.ligacoes.criar([meio])
+    calc = aberta.calc
+    calc.resize(1700, 960)
+    calc.elemento.setValue(30.0)
+    calc.modos.setCurrentIndex(0)
+    calc.escolher_item("barras")
+    foto(calc, "1-calculadora")
+    calc.calcular()
+    foto(calc, "2-tensoes")
+    aberta.importar()
+    foto(calc, "3-no-3d")
+    print(*[(x.nome, len(x.lugares), x.resultado) for x in e.ligacoes_projeto], j.statusBar().currentMessage(), sep="\n")
+    for x in em_banzo(g):
+        if x.pecas != meio.pecas:
+            y = copy.deepcopy(j.ligacoes.criar([x]).x)
+            y.resultado = {"ok": True, "aproveitamento": 0.8, "governa": "Chapa", "assinatura": lgp.assinatura(y.entrada)}
+            j.ligacoes.guardar(y)
+    j.ligacoes.importar()
+    vista = j.abrir_nos_e_barras()
+    vista.resize(1700, 960)
+    vista.acao_rotulos.setChecked(False)
+    q = vista.quadro_3d
+    for nome, onde, giro, escala in (("4-3d-no", (26.0, 0.0, 6.12), 235.0, 1300.0), ("5-3d-tesoura", (26.0, 0.0, 6.5), 250.0, 125.0)):
+        q.olhar(giro, 18.0)
+        q.grab()
+        q._ajustar = False  # noqa: SLF001
+        q.camera.alvo, q.camera.escala = onde, escala
+        foto(vista, nome)
+    j.ligacoes.fechar()
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:3])

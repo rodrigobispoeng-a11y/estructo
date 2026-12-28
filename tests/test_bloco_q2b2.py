@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+from dataclasses import replace
+
 import pytest
 
 from estructo.fundacoes.blocos import arranjos as ar
@@ -316,6 +318,7 @@ def test_editar_bloco_por_dois_cliques(janela_planta):
     (b,) = fund.blocos
     from estructo.modelo import comandos as cm
     cm.aplicar(ed, cm.mover(ed, [b.id], 0.10, 0.0))                # o usuário arrastou o bloco
+    b.estacas = [replace(k, comprimento=12.0) for k in b.estacas]     # lido do TQS ou do Tekla; a janela não mostra
     origem, angulo = b.origem, b.angulo
     vistos = {}
 
@@ -328,6 +331,7 @@ def test_editar_bloco_por_dois_cliques(janela_planta):
     (b2,) = fund.blocos
     assert vistos == {"titulo": "Editar bloco B1", "n": 4, "tipo": None}
     assert b2.id == b.id and len(b2.estacas) == 6 and b2.pilares == [p1.id]
+    assert {k.comprimento for k in b2.estacas} == {12.0}
     assert b2.origem == pytest.approx(origem) and b2.angulo == pytest.approx(angulo)
     assert janela.desfazer_modelo()
     assert len(fund.blocos[0].estacas) == 4

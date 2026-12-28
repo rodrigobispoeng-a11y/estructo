@@ -275,39 +275,47 @@ def _arranjo(n: int, phi: float, largura: float, c: float, phi_t: float, brita: 
 
 
 def _na_mesa_reta(n: int, phi: float, s: Secao, mesa: tuple[float, float], reta: float, c: float, phi_t: float, brita: float) -> list[dt.Arranjo]:
-    """As barras da mesa reta, sem mísula (T e L): a primeira camada na mesa inteira, dentro do estribo dela, e as outras só na alma, dentro do
-    estribo da alma e por cima do da mesa. Na aba, a segunda camada passaria pelo ramo do estribo e ficaria sem o cobrimento (PRE.23s, D-3624).
-    Um arranjo por quantidade de barras na primeira camada, a mais cheia antes."""
-    largura, d, saida = mesa[1] - mesa[0], phi / 10.0, []
-    if c * 100.0 + phi_t / 10.0 + d > (reta - c) * 100.0 - phi_t / 10.0 + 1e-9:
-        return []                                                       # nem a primeira cabe entre os ramos do estribo da mesa
+    """As barras da mesa reta, sem mísula (T e L): na mesa inteira, as camadas que cabem entre os ramos do estribo dela, e as outras só na alma, dentro
+    do estribo da alma e por cima do da mesa. Uma camada larga acima disso passaria pelo ramo do estribo e ficaria sem o cobrimento (PRE.23s, D-3624).
+    Um arranjo por quantidade de barras na mesa, a mais cheia antes."""
+    largura, saida = mesa[1] - mesa[0], []
     for k in range(n, _minimo_de_barras(largura, c) - 1, -1):
         r = _arranjo(k, phi, largura, c, phi_t, brita) if k != n - 1 else None      # nenhuma camada com uma barra só
-        if r is None or r.camadas > 1:
+        if r is None or _camadas_na_mesa(r, reta, c) < r.camadas:
             continue
         if k == n:
-            return [r]
+            saida.append(r)
+            continue
         cima = _arranjo(n - k, phi, s.bw, c, phi_t, brita)
-        if cima is None or 1 + cima.camadas > CAMADAS:
+        if cima is None or r.camadas + cima.camadas > CAMADAS:
             break
         if cima.por_camada[-1] < 2:
             continue
-        sobe = max(d + r.av_min, (reta - c) * 100.0 + d / 2.0 - r.barras[0].prof)
+        ultima = r.barras[-1].prof
+        sobe = max(ultima + phi / 10.0 + r.av_min, (reta - c) * 100.0 + phi / 20.0) - cima.barras[0].prof
         para = (s.alma[0] - mesa[0]) * 100.0
         barras = r.barras + [replace(b, x=b.x + para, prof=b.prof + sobe) for b in cima.barras]
         saida.append(replace(r, n=n, por_camada=r.por_camada + cima.por_camada, barras=barras, ah=min(r.ah, cima.ah)))
     return saida
 
 
-def _ganchos_cabem(r: dt.Arranjo, s: Secao, mesa: tuple[float, float], c: float, em_cima: bool) -> bool:
-    """Os ganchos da primeira camada cabem no concreto e, postos numa ordem, nenhum encontra outra barra? Os da alma sobem por ela."""
-    primeira = [(mesa[0] + b.x / 100.0, s.h - b.prof / 100.0 if em_cima else b.prof / 100.0) for b in r.barras[:r.por_camada[0]]]
-    raio = r.phi / 2000.0
-    if not primeira:
-        return True
-    fins = [[gs.direcoes(s.contorno, u, v, perna_minima(r.phi) / 100.0 - raio, c + raio, 1.0 if u < sum(s.alma) / 2.0 else -1.0, -1.0 if em_cima else 1.0)]
-            for u, v in primeira]
-    return gs.ordem(primeira, fins, diametro_envolvente(r.phi) / 1000.0)[1]
+def _camadas_na_mesa(r: dt.Arranjo, reta: float, c: float) -> int:
+    """Quantas camadas ficam entre os ramos do estribo da mesa reta."""
+    limite = (reta - c) * 100.0 - r.phi_t / 10.0 - r.phi / 20.0 + 1e-9
+    return sum(r.barras[sum(r.por_camada[:k])].prof <= limite for k in range(r.camadas))
+
+
+def _ganchos_cabem(r: dt.Arranjo, s: Secao, mesa: tuple[float, float], reta: float, c: float, em_cima: bool) -> bool:
+    """Os ganchos das camadas da mesa cabem no concreto e, postos numa ordem, nenhum encontra outra barra da camada? Os da alma sobem por ela."""
+    raio, desde = r.phi / 2000.0, 0
+    for k in range(_camadas_na_mesa(r, reta, c)):
+        camada = [(mesa[0] + b.x / 100.0, s.h - b.prof / 100.0 if em_cima else b.prof / 100.0) for b in r.barras[desde:desde + r.por_camada[k]]]
+        desde += r.por_camada[k]
+        fins = [[gs.direcoes(s.contorno, u, v, perna_minima(r.phi) / 100.0 - raio, c + raio, 1.0 if u < sum(s.alma) / 2.0 else -1.0, -1.0 if em_cima else 1.0)]
+                for u, v in camada]
+        if not gs.ordem(camada, fins, diametro_envolvente(r.phi) / 1000.0)[1]:
+            return False
+    return True
 
 
 def _na_mesa(r: dt.Arranjo, altura: float, inteira: float) -> bool:
@@ -383,9 +391,9 @@ def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
     def cabem(r, mesa, altura, misula, em_cima):
         if altura >= s.h - 1e-6 or misula >= 1e-6:                      # só na mesa reta, sem a mísula que dá lugar ao gancho
             return True
-        chave = (em_cima, r.phi, r.por_camada[0])
+        chave = (em_cima, r.phi, *r.por_camada[:_camadas_na_mesa(r, altura, c)])
         if chave not in vistos:
-            vistos[chave] = _ganchos_cabem(r, s, mesa, c, em_cima)
+            vistos[chave] = _ganchos_cabem(r, s, mesa, altura, c, em_cima)
         return vistos[chave]
     de_baixo = [r for r in candidatos(s.baixo, s.h_baixo, s.misula_baixo, BITOLAS_BAIXO) if r.area >= as_min]
     melhor, motivo = None, "as barras de baixo não cabem na seção"
@@ -432,7 +440,7 @@ def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
                 motivo = f"abertura de fissuras maior que {d.wk_lim:.1f} mm"
                 continue
             if not cabem(baixo, s.baixo, s.h_baixo, s.misula_baixo, False):
-                motivo = "os ganchos das barras de baixo não cabem na aba: aumente a largura ou a altura da peça"
+                motivo = "as barras de baixo, com os ganchos, não cabem na aba: aumente a largura ou a altura da peça"
                 continue
             melhor = (cima.area + baixo.area, baixo, cima, mrd, (saque_n, saque_p), wk)
             break

@@ -427,9 +427,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (limite da D-4448)
 - [x] AS.11n [validação] Guarda-corpo e escada helicoidal sem choques: o rodapé se recorta na placa do montante, a travessa da helicoidal sai em boca de lobo e o montante da chegada
   acaba debaixo dos dois corrimãos (D-3818). Pronto com ok visual
-- [ ] AS.11p Restos dos choques do guarda-corpo: lugar para a chave (parafuso de 5/8" da placa em cima da longarina U, faltam de 1,3 a 2,6 mm; chumbadores em viga de concreto, junto do
-  rodapé e das nervuras de fora da helicoidal); no canto, a placa do pano vizinho entra no rodapé; rodapé com a longarina e com outro rodapé nas escadas de patamar, em L e em U; juntar os
-  gabaritos iguais das travessas da helicoidal; levar a boca de lobo da travessa ao Tekla, onde ela segue com o corte reto na geratriz mais comprida
+- [ ] AS.11p [validação] Guarda-corpo sem choques nos cantos em planta, no joelho da escada e na viga de concreto; o corrimão mais baixo segue contínuo no canto (D-3819). Pronto, espera
+  o ok visual
+- [ ] AS.11q Escada em L com o guarda-corpo numa linha só (a viga do patamar fica 28 mm fora da longarina do segundo lance); trecho de rodapé sem montante entre o canto e uma dobra; uma
+  marca e um gabarito para as travessas iguais da helicoidal; boca de lobo da travessa no Tekla
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)

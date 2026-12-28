@@ -9,6 +9,7 @@ distâncias entre as terças são os da inclinação.
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
 
@@ -325,6 +326,15 @@ def escoras_cortadas(edificio, vaos) -> list[str]:
 
 def _e(nomes: list[str]) -> str:
     return " e ".join(filter(None, (", ".join(nomes[:-1]), nomes[-1])))
+
+
+def ao_lancar(edificio, conjunto) -> list[str]:
+    """D-4049: as escoras do contraventamento que esta abertura vai cortar, antes de ela ser lançada ou mudada."""
+    depois = copy.copy(edificio)
+    depois.conjuntos_metalicos = [*(c for c in edificio.conjuntos_metalicos if c.id != conjunto.id), conjunto]
+    do_x = {i for c in edificio.conjuntos_metalicos if c.tipo == cj.COBERTURA for i in c.barras.values()}          # as escoras da macro saem do vão
+    depois.barras_metalicas = [b for b in edificio.barras_metalicas if b.id not in do_x or b.funcao == "Contraventamento"]
+    return escoras_cortadas(depois, [x for x in do_edificio(depois) if x.id == conjunto.id])
 
 
 def avisos(edificio, vaos=None) -> list[str]:

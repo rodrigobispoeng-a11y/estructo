@@ -25,6 +25,7 @@ from estructo.modelo import perfis_metalicos as pf
 if TYPE_CHECKING:
     from estructo.aco.ligacao_assento import Assento
     from estructo.aco.ligacao_contravento import Contravento, PontaDaRedonda
+    from estructo.aco.ligacao_emendas import Emenda
     from estructo.aco.ligacao_livres import Corte, Enrijecedor
     from estructo.aco.ligacao_mesas import Mesas
     from estructo.aco.ligacao_portico import Portico
@@ -40,13 +41,14 @@ CHAPAS_DE_MESA = "chapas_de_mesa"                          # montada em `ligacao
 CRUZAMENTO = "cruzamento"                                   # montado em `ligacao_contravento` (MET.14j, D-3354)
 CONTORNO = "contorno"                                       # idem: a chapa horizontal entre duas vigas, em volta do pilar (MET.14j2, D-4021)
 ASSENTO, SOBRE = "assento", "sobre"                           # montados em `ligacao_assento` (MET.14k, D-3357)
+EMENDA_PILAR, EMENDA_L = "emenda_pilar", "emenda_l"          # montadas em `ligacao_emendas` (MET.14l, D-4270)
 JOELHO, CUMEEIRA = "joelho", "cumeeira"                      # montados em `ligacao_portico` (MET.14h, D-3350)
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO)
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO, EMENDA_PILAR)
 SEM_VIGA = (BASE, TRELICA, CRUZAMENTO)
 SO_BARRAS = (TRELICA, CRUZAMENTO, CONTORNO)                           # os esforços são a normal de cada barra
 EMENDAS = (EMENDA_TOPO, EMENDA_TALAS)
 DE_PORTICO = (JOELHO, CUMEEIRA)
-SEM_ALTURA_VARIAVEL = (TRELICA, CHAPAS_DE_MESA, CRUZAMENTO, CONTORNO, ASSENTO, SOBRE)
+SEM_ALTURA_VARIAVEL = (TRELICA, CHAPAS_DE_MESA, CRUZAMENTO, CONTORNO, ASSENTO, SOBRE, EMENDA_PILAR, EMENDA_L)
 CIMA, BAIXO, NENHUMA = "cima", "baixo", "nenhuma"            # a mesa que segue reta na viga de altura variável (AS.4j, D-3694)
 RETAS = {CIMA: "A de cima", BAIXO: "A de baixo", NENHUMA: "Nenhuma, abre dos dois lados"}
 QUEBRA_NA_TALA = 0.005                                      # m/m, 1,5 mm em 300: até aí a tala reta assenta nas duas mesas (D-3695)
@@ -85,6 +87,8 @@ TIPOS = {
     SOBRE: "Viga por cima do pilar ou de outra viga",
     EMENDA_TOPO: "Emenda de viga com chapas de topo",
     EMENDA_TALAS: "Emenda de viga com talas",
+    EMENDA_PILAR: "Emenda de pilar",
+    EMENDA_L: "Emenda de cantoneira",
     BASE: "Placa de base com chumbadores",
     TRELICA: "Nó de treliça com chapa",
     CRUZAMENTO: "Cruzamento de contraventamento em X",
@@ -316,6 +320,7 @@ class Parametros:
     mesas: Mesas | None = None                              # chapas de mesa; a espessura é `t_tala` e os furos na viga, `furos_mesa`, da face do pilar
     contra: Contravento | None = None                       # chapa de nó das `diagonais` no canto ou no cruzamento; a normal delas vai em `casos` depois dos seis esforços
     assento: Assento | None = None                          # o assento da viga e o que vai em cima do apoio
+    emenda: Emenda | None = None                            # de pilar, com `viga` em cima e `pilar` embaixo, ou de cantoneira
     reforco_pilar: float = 0.0                              # espessura da chapa deitada na alma do pilar, no painel entre as mesas da viga; 0 = sem
     reforco_pilar_lados: int = 1
     cone_outro: float | None = None                         # emenda: m/m, quanto a altura da outra viga cresce saindo da ligação; nada = a mesma peça que segue
@@ -535,6 +540,11 @@ def ligacao_assento():
     return modulo
 
 
+def ligacao_emendas():
+    from estructo.aco import ligacao_emendas as modulo                                       # tarde: ele importa este
+    return modulo
+
+
 def _apoiar(p: Parametros, g: Ligacao) -> float:
     """O perfil de apoio, preso nas duas pontas, com 1,25 altura dele para cada lado da ligação; devolve o x da face em que ela encosta."""
     s, nome = p.pilar.secao, p.pilar.nome
@@ -663,6 +673,11 @@ def segura_o_empenamento(tipo: str, s: SecaoAco) -> bool:
     return s.forma in ("I", "U") and tipo in (TOPO, SOLDADA, CHAPAS_DE_MESA, EMENDA_TOPO, EMENDA_TALAS, JOELHO, CUMEEIRA, BASE)
 
 
+def segue_a_viga(p: Parametros) -> bool:
+    """Se a viga continua além do corte (D-4374). Na ponta recortada sem as chapas da alma só a alma chega à ligação, e solto ela leva menos carga (D-4379)."""
+    return segura_o_empenamento(p.tipo, p.viga.secao) and not (any(_recortada(p)) and p.reforco <= 0)
+
+
 def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float, minimo: float = 0.0) -> None:
     """A viga de x0 até uma altura e meia depois do nó, ou até `minimo`, com os esforços aplicados na `distancia`. A altura da seção é a que ela tem em `face`."""
     _livrar_as_mesas(p, x0, face)
@@ -685,7 +700,7 @@ def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float, minimo: fl
             raise LigacaoInvalida(f"no caso «{caso}» a viga leva força para o lado (Vy ou Mz), que iria para o travamento sem conferência: desmarque «Travada contra a torção»")
     cg = (s.xg - s.b / 2) * Y if s.forma == "U" else 0 * Y         # a força corre no centro de gravidade do U (D-3521)
     centro = cg + _no_centroide(s) * Z
-    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X + centro, esforcos=dict(p.casos), guia=FORA_DO_PLANO if travada else (), segue=segura_o_empenamento(p.tipo, s) and not travada)
+    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X + centro, esforcos=dict(p.casos), guia=FORA_DO_PLANO if travada else (), segue=segue_a_viga(p) and not travada)
     g.extremos.append(replace(e, origem=e.origem + face * X + centro))
 
 
@@ -848,12 +863,14 @@ def _chapa(t: float) -> float:
 
 def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2, diagonais: list[Diagonal] | None = None,
             apoio: str = MESA, desnivel: float = 0.0, dentro: bool = False, mesa_de_baixo: bool = False, cone_outro: float | None = None,
-            mesas: Mesas | None = None, assento: Assento | None = None) -> Parametros:
-    """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo. `mesas` e
-    `assento`: de onde saem as escolhas deles."""
+            mesas: Mesas | None = None, assento: Assento | None = None, emenda: Emenda | None = None) -> Parametros:
+    """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo. `mesas`, `assento` e
+    `emenda`: de onde saem as escolhas deles."""
     if tipo in DE_PORTICO:
         from estructo.aco import ligacao_portico
         return ligacao_portico.sugerir(tipo, viga, pilar, mesa_de_baixo=mesa_de_baixo)
+    if tipo in (EMENDA_PILAR, EMENDA_L):
+        return ligacao_emendas().sugerir(tipo, viga, pilar, emenda, d_max)
     if tipo == BASE:
         return _sugerir_base(pilar)
     _recusar_o_t(tipo, viga)
@@ -1334,6 +1351,7 @@ def montar(p: Parametros) -> Ligacao:
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
                 BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico, CHAPAS_DE_MESA: ligacao_mesas().montar,
                 ASSENTO: ligacao_assento().montar_assento, SOBRE: ligacao_assento().montar_sobre,
+                EMENDA_PILAR: ligacao_emendas().montar_pilar, EMENDA_L: ligacao_emendas().montar_cantoneira,
                 CRUZAMENTO: ligacao_contravento().montar_cruzamento, CONTORNO: ligacao_contravento().montar_contorno}[p.tipo]
     _com_o_contravento(p, g, montador)
     if p.tipo in (*EMENDAS, CUMEEIRA):                      # a emenda fica na origem, e a outra barra está presa
@@ -1346,7 +1364,7 @@ def montar(p: Parametros) -> Ligacao:
     if p.reforco_pilar > 0:
         ligacao_mesas().reforcar(p, g)
     sem_parafusos = p.tipo in (SOLDADA, BASE) or p.portico and not p.portico.parafusada or p.tipo == CANTONEIRAS and p.solda_na_viga and p.solda_no_apoio
-    if not sem_parafusos and not g.parafusos and not g.tubos:
+    if not sem_parafusos and not g.parafusos and not g.tubos and not g.da_norma:
         raise LigacaoInvalida("a ligação não tem parafusos")
     if p.livres or p.cortes:
         from estructo.aco import ligacao_livres

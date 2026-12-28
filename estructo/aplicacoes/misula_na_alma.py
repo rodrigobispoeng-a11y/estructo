@@ -648,12 +648,14 @@ def _compressao(v, pilar, viga, faixas: list[_Faixa]):
     secao, fy, lados = v.secao(pilar, onde[0]), v.aco(pilar).fy * af.KN, []
     wy, wz = (secao.wy, secao.wx) if pilar.virada else (secao.wx, secao.wy)        # em volta do y e do z da parede
     for o, k in ((pilar.origem + s * X, k) for s in dict.fromkeys(onde) for k in (1, -1)):
-        lida = v.esforcos._na_ponta(lp.Ponta(pilar.id, tuple(o), tuple(k * X), tuple(Y), tuple(k * Z)))  # noqa: SLF001
+        lida = v.ler(lp.Ponta(pilar.id, tuple(o), tuple(k * X), tuple(Y), tuple(k * Z)))
         if lida is None:
             return None
         nomes, q, _rotulada = lida
-        lados.append((nomes, (np.abs(q[:, 4]) / wy + np.abs(q[:, 5]) / wz - q[:, 0] / secao.area) / fy))
-    return lados[0][0], np.max([n for _nomes, n in lados], axis=0)
+        n = (np.abs(q[:, 4]) / wy + np.abs(q[:, 5]) / wz - q[:, 0] / secao.area) / fy
+        lados.append((nomes, n, n, None))
+    nomes, valores = v.alinhar(lados)                                              # o lance de cima e o de baixo podem ter combinações diferentes
+    return nomes, np.max([n for n, *_ in valores], axis=0)
 
 
 def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_misula: bool, placa: _Placa | None = None) -> tuple:

@@ -519,3 +519,26 @@ def test_a_viga_u_espelhada_e_dividida_se_refaz_do_mesmo_lado(g):
     y, = g.e.ligacoes_metalicas
     assert y.pecas[0] == nova.id and y.viradas == [nova.id] and not y.problema
     assert _lugares(g) == lugares and recortes and [r[3:5] for r in y.recortes] == recortes
+
+
+@pytest.mark.parametrize("quem, tipo, valores, em", [(quem, *q) for quem in ("viga do pavimento", "W", "U") for q in (
+    (lgm.ENRIJECEDORES, {"posicao": 900.0, "quantidade": 3, "passo": 200.0, "lado": lgm.UM_LADO, "inclina_largura": 0.2}, None),
+    (lgm.ENRIJECEDORES, {"posicao": 900.0, "lado": lgm.OUTRO_LADO}, None),
+    (lgm.EMENDA_TOPO, {"posicao": 900.0, "sobra_cima": 90.0, "sobra_baixo": 20.0}, 0.9),
+    (lgm.TALAS, {"posicao": 900.0, "diametro": '1/2"'}, 0.9)) if (quem, q[0]) != ("U", lgm.TALAS)])         # as talas pedem perfil I
+def test_a_peca_espelhada_e_dividida_nao_muda_a_ligacao(g, quem, tipo, valores, em):
+    """D-4245: a posição e o lado que se contam nos eixos de antes do espelho valem também no pedaço. Oráculo: nenhuma chapa e nenhum parafuso sai do lugar."""
+    v = g.v3 if quem == "viga do pavimento" else _barra(g, "V0", (4.0, 20.0, 3.0), (4.0, 25.0, 3.0), "W 310 × 38,7" if quem == "W" else "U 200 × 75 × 4,75")
+    x, = fazer(g, tipo, v, **valores)
+    tudo = [*(b.id for b in g.e.barras_metalicas), *(q.id for q in g.e.pilares), *(q.id for q in g.mez.vigas), x.id]
+    g.h.executar(cm.espelhar(g.e, tudo, (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    y, = g.e.ligacoes_metalicas
+    assert any(getattr(y, campo) for campo in lgm.DO_ESPELHO) and not y.problema
+    lugares, total = _lugares(g), 5.0 if quem != "viga do pavimento" else math.dist(v.pontos[0], v.pontos[-1])
+    if em:                                                   # a viga do pavimento passa a começar pela outra ponta
+        _executar(g, ee.dividir(g.e, [v.id], distancia=total - em if quem == "viga do pavimento" else em))
+    else:
+        _executar(g, ee.dividir(g.e, [v.id], partes=2))
+    y, = g.e.ligacoes_metalicas
+    assert not y.problema and len(y.pecas) == (2 if em else 1) and _lugares(g) == lugares
+    assert lgm.refazer(g.e, y.pecas) is None

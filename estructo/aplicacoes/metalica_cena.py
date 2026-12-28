@@ -20,8 +20,9 @@ from estructo.aco import pecas_exatas as px
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.guardados import Guardados
-from estructo.modelo import pecas_detalhadas as pd
 from estructo.geometria import chapa_dobrada as cd
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import cabos
 from estructo.modelo import perfis_metalicos as pf
@@ -165,11 +166,13 @@ class Cena:
     lajes: list = field(default_factory=list)
     grouts: list = field(default_factory=list)
     prefixo: str = ""
+    contraflechas: dict = field(default_factory=dict)    # {marca: mm}, só das que têm (AS.9l)
     chapas_de_no: set = field(default_factory=set)       # as marcas das chapas típicas dos contraventamentos (MET.22b)
     funcoes: dict = field(default_factory=dict)          # {id da barra do modelo: a função dela}
     do_piso: set = field(default_factory=set)            # AS.6: os ids das peças dos pisos metálicos, que não são nó de contraventamento
     requadros: set = field(default_factory=set)          # AS.6c: os das barras do requadro das aberturas do piso
     nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
+    do_vao: dict = field(default_factory=dict)           # {id: função} das terças e dos barrotes, com vão na cobertura (AS.9u4)
 
     @property
     def pilares(self) -> list:
@@ -182,6 +185,11 @@ class Cena:
     def nome(self, marca: str) -> str:
         """Com o asterisco no lugar do que as marcas têm em comum."""
         return ("*" if self.prefixo else "") + marca
+
+    def na_planta(self, marca: str) -> str:
+        """O nome com a contraflecha, como «VG1 CF 25»."""
+        c = self.contraflechas.get(marca)
+        return self.nome(marca) + (f" CF {c:g}".replace(".", ",") if c else "")
 
 
 def diametro(nome: str) -> float:
@@ -324,6 +332,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
                     furos.append((q, x, parte.caixa[2 * n + 1] - parte.caixa[2 * n], parte.prefixo == fb.BASE))
             cena.pecas.append(q)
             _base_dos_criterios(cena, c, q, r)
+    cena.contraflechas = {m.marca: c for m in f.marcas if (c := getattr(m.peca, "contraflecha", 0.0))}
     cena.pecas += [_da_trelica(m.marca, x) for m in f.trelicas for x in m.pecas]
     return furos
 
@@ -632,6 +641,8 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
         _parafusos_dos_furos(cena, furos, r, cena.pecas[n:])
     if r is not None:
         _blocos_que_faltam(cena, r)
+    if any(b.funcao == bm.BARROTE for b in edificio.barras_metalicas):
+        cena.do_vao = {b.id: b.funcao for b in edificio.barras_metalicas if b.funcao in (bm.BARROTE, "Terça")}
     _ligar(cena)
     _soldar_tubos(cena, edificio)
     return cena
@@ -782,6 +793,8 @@ class No:
     de_outros: frozenset = frozenset()        # as marcas das chapas de nó dos contraventamentos, que têm o detalhe delas
     funcao: str = ""                          # MET.22h: «Terça» ou «Longarina», a que o suporte prende
     requadro: bool = False                    # AS.6c: as barras que chegam são do requadro de um piso, e não contraventamentos
+    soltas: list = field(default_factory=list)           # AS.9u4: as chapas soltas, que os parafusos prendem nas duas peças
+    funcoes: dict = field(default_factory=dict)          # {id: função}, no contorno do vão da cobertura
 
     @property
     def do_apoio(self) -> list[vs.Corpo]:
@@ -800,6 +813,12 @@ class No:
     def chave(self) -> int:
         """O mesmo nó, também quando `nos` é chamado de novo para a mesma cena."""
         return id(self.parafusos[0])
+
+    @property
+    def no_apoio(self) -> np.ndarray:
+        """Os eixos do contorno do vão, em colunas: ao longo do apoio, para o lado e na altura dele. A cobertura é inclinada, e a ligação acompanha."""
+        s, h = self.apoio.R[:, 0], self.apoio.R[:, 2] * (1.0 if self.apoio.R[2, 2] > 0 else -1.0)
+        return np.column_stack([s, np.cross(h, s), h])
 
     @property
     def lugar(self) -> np.ndarray:
@@ -865,8 +884,8 @@ def terminal_no_no(v: Peca, ponto) -> list[vs.Corpo]:
     return [c for c in corpos if np.linalg.norm((c.caixa[0] + c.caixa[1]) / 2 - ponto) < np.linalg.norm((c.caixa[0] + c.caixa[1]) / 2 - outra)]
 
 
-def _nos_de_barra(cena: Cena) -> list[No]:
-    """MET.22b: as barras parafusadas na chapa de nó soldada num pilar, numa viga ou num banzo."""
+def _nos_de_barra(cena: Cena, menos: set[int]) -> list[No]:
+    """MET.22b: as barras parafusadas na chapa de nó soldada num pilar, numa viga ou num banzo. `menos`: as chapas que já têm nó."""
     def terca(v: Peca) -> str:
         funcao = cena.funcoes.get(v.elemento_id, "")
         return funcao if funcao in TERCAS else ""
@@ -888,7 +907,7 @@ def _nos_de_barra(cena: Cena) -> list[No]:
         for v in barras:
             if apoio is not None and apoio.elemento == fb.BARRA and abs(float(b.d @ apoio.R[:, 0])) > 0.3 and apoio.elemento_id not in cena.requadros and not terca(v):
                 continue                                     # a chapa de topo da viga lançada como barra, não uma chapa de nó nem um suporte de terça (MET.25s)
-            if apoio is not None and v is not apoio and apoio.elemento_id not in cena.do_piso:
+            if apoio is not None and v is not apoio and id(apoio) not in menos and apoio.elemento_id not in cena.do_piso:
                 soltos[id(apoio)].append((b, apoio, v))
     saida = []
     for itens in soltos.values():
@@ -992,7 +1011,29 @@ def nos(cena: Cena) -> list[No]:
                 tipo = EMENDA if len(vigas) == 1 and max(da_ponta(apoio, ponto), da_ponta(vigas[0], ponto)) < PERTO_DA_PONTA and \
                     abs(float(parafusos[0].d @ vigas[0].R[:, 0])) > 0.6 else NA_VIGA
             saida.append(No(tipo, apoio, vigas, parafusos, ponto, _na_alma(cena, vigas, parafusos), frozenset(cena.chapas_de_no)))
-    return saida + _nos_de_barra(cena)
+    do_vao = _do_vao(cena)
+    return saida + _nos_de_barra(cena, {id(c) for n in do_vao for c in n.soltas}) + do_vao
+
+
+def _do_vao(cena: Cena) -> list[No]:
+    """AS.9u4: a ponta da peça do contorno do vão na alma da que a apoia, pela cantoneira solta que os parafusos prendem nas duas."""
+    if not cena.do_vao:
+        return []
+    por_chapa: dict[int, tuple] = {}
+    for b in cena.parafusos:
+        barras = [p for p in b.pecas if p.elemento_id in cena.do_vao]
+        for c in b.pecas if len(barras) == 1 else ():
+            if c.elemento == ps.CHAPA:
+                por_chapa.setdefault(id(c), (c, []))[1].append((barras[0], b))
+    saida = []
+    for c, pares in por_chapa.values():
+        juntas = sorted({id(p): p for p, _b in pares}.values(), key=lambda p: _de_apoio(p, next(b.meio for q, b in pares if q is p)))
+        if len(juntas) != 2 or all(cena.do_vao[p.elemento_id] != bm.BARROTE for p in juntas):
+            continue
+        apoio, peca = juntas
+        ponto = apoio.ponto(float(apoio.local(sum(peca.pontas) / 2)[0]))              # onde o eixo da que chega cruza o do apoio
+        saida.append(No(NA_VIGA, apoio, [peca], [b for _p, b in pares], ponto, soltas=[c], funcoes={p.elemento_id: cena.do_vao[p.elemento_id] for p in juntas}))
+    return saida
 
 
 def _na_alma(cena: Cena, vigas, parafusos) -> list:

@@ -46,7 +46,7 @@ class DoPortico:
         for k in ks:
             i = onde[-1].stop if onde else 0
             x.append(comeco + self._v._estacoes[k][1])
-            t.append(self._v._do_portico(k)[..., 3])
+            t.append(self._v._t_do_portico(k))
             onde.append(slice(i, i + len(x[-1])))
             comeco += self._v.pecas[k].L
         return np.concatenate(x), np.concatenate(t, axis=1), onde
@@ -101,7 +101,7 @@ class DoPortico:
                 partes = tuple(np.broadcast_to(q * maior, t.shape) for q in (a, 1.0, 2.0, 1.0))
                 if not fraca(partes) and self._reta(ks) and (nos := self._nos(ks))[0]:
                     partes = tb.do_diagrama(s, x, t, *nos)
-            por_peca = {q: tuple(parte[:, i] for parte in partes) for q, i in zip(ks, onde)}
+            por_peca = {q: tuple(parte[self._v.linhas_da(q), i] for parte in partes) for q, i in zip(ks, onde)}
             self._feitas[chave, nome] = {q: None if s.forma in tb.ABERTAS and fraca(partes) else partes for q, partes in por_peca.items()}
         return self._feitas[chave, nome][k]
 
@@ -112,13 +112,6 @@ class DoPortico:
             return 0.0
         t = float(np.abs(self._v._do_portico(k)[..., 3]).max())
         return t if t * max(s.tw, s.tf) / s.j / 1e3 > tb.MINIMA * 0.60 * aco.fy / GAMA_A1 else 0.0
-
-    def nos_apoios(self, k: int, perfil: str = "") -> float:
-        """kN·m: a maior torção que a peça leva a um ponto que segura o giro da viga."""
-        partes, ks = self.da_peca(k, perfil), self._do_elemento[self._chave(self._v.pecas[k])]
-        x, _t, onde = self._diagramas(ks)
-        neles = np.isclose(x[onde[ks.index(k)]][:, None], self._nos(ks)[0], rtol=0.0, atol=1e-6).any(axis=1)
-        return float(partes[3][:, neles].max(initial=0.0))
 
 
 def proporcoes(s: SecaoAco, fy: float, bimomento, livre, empenada) -> tuple[float, float]:

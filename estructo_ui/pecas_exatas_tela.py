@@ -7,12 +7,12 @@ from __future__ import annotations
 import logging
 
 import shiboken6
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from estructo import prioridade
 from estructo.modelo.pre_moldado import e_metalico
 
-PECAS, NOMES = "pecas", "nomes"
+PECAS, NOMES, SOLTAS, MARCA = "pecas", "nomes", "soltas", "marca"
 SEM_EFEITO = {"VistaDesenho", "GrupoOrganizador", "VistaFolha", "DocumentoDesenho"}
 DEPOIS_DA_EDICAO_MS, OLHAR_MS = 600, 40
 _LOG = logging.getLogger(__name__)
@@ -27,12 +27,16 @@ def _calcular(edificio, criterios):
 
 
 class ControlePecasExatas(QObject):
+    modeloMudou = Signal()
+    marcasPedidas = Signal(bool)                           # AS.2n: a marca da peça escolhida no 3D
     _linha = None
 
     def __init__(self, janela) -> None:
         super().__init__(janela)
         self.j = janela
         self.ligadas = {PECAS: False, NOMES: False}
+        self.marca = True
+        self.soltas = True                                 # AS.2g: não passam pela conta das pranchas
         self.versao = 0                                    # do modelo
         self._prontos: list = []                           # [(edifício, versão, Detalhe3D)]
         self._conta = None                                 # (futuro, edifício, versão)
@@ -51,6 +55,15 @@ class ControlePecasExatas(QObject):
         return [v for v in self.j._vistas_3d_do_mapa() if shiboken6.isValid(v)]  # noqa: SLF001
 
     def alternar(self, chave: str, ligar: bool) -> None:
+        if chave == SOLTAS:
+            self.soltas = bool(ligar)
+            self.atualizar()
+            return
+        if chave == MARCA:
+            self.marca = bool(ligar)
+            self.atualizar()
+            self.marcasPedidas.emit(self.marca)
+            return
         self.ligadas[chave] = bool(ligar)
         self.atualizar()
         if self.ligado:
@@ -62,7 +75,10 @@ class ControlePecasExatas(QObject):
             self.modelo_mudou()
 
     def modelo_mudou(self) -> None:
+        if not shiboken6.isValid(self):                    # a janela já fechou
+            return
         self.versao += 1
+        self.modeloMudou.emit()
         if self.ligado:
             self._espera.start()
 
@@ -71,10 +87,18 @@ class ControlePecasExatas(QObject):
         for v in self.vistas():
             self._ligar_botao(v)
             for chave, acao in v.acoes_exatas.items():
-                acao.setChecked(self.ligadas[chave])
+                acao.setChecked({**self.ligadas, SOLTAS: self.soltas, MARCA: self.marca}[chave])
+            self._soltas_na_vista(v)
             self._na_vista(v)
         if self.ligado and self._falta() is not None and self._conta is None and not self._espera.isActive():
             self._espera.start()
+
+    def _soltas_na_vista(self, v) -> None:
+        from estructo.aplicacoes.metalica_soltas import tem_soltas
+        v.acoes_exatas[SOLTAS].setVisible(tem_soltas(v.cena.edificio))
+        if v.cena.mostrar_soltas != self.soltas:
+            v.cena.ligar_soltas(self.soltas)
+            v.desenhar()
 
     def _edificios(self) -> list:
         """Os de aço, das vistas abertas."""
@@ -107,6 +131,7 @@ class ControlePecasExatas(QObject):
         """A cena montada de novo volta ao modelo como é; o detalhe em dia entra outra vez."""
         if shiboken6.isValid(v):
             self._ligar_botao(v)
+            self._soltas_na_vista(v)
             if self.ligado and v.cena.detalhe_em_falta and (p := self._pronto_do(v.cena.edificio)) is not None and p[1] == self.versao:
                 self._na_vista(v)
             elif self.ligado:

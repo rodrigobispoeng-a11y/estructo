@@ -173,7 +173,7 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes, do_no=()
     f = np.stack(forcas, 1)
     if any(pecas[b.ident] in v._da_escada for b in no.barras):  # noqa: SLF001
         f, nomes_c = misturar(f, nomes_c)
-    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in cn.nos_apoios(chapa, f, pontos)]
+    achados += [(replace(x, passos=minimas + x.passos), "", nomes_c[k]) for x, k in filter(None, (*cn.nos_apoios(chapa, f, pontos), cn.no_recorte(chapa, f, pontos)))]
     usadas = [Verificacao(x.titulo + (f", {quem}" if quem and len(no.barras) > 1 else ""), x.sd, x.rd, x.unidade, x.aproveitamento, combo, "", None, x.item,
                           x.passos) for x, quem, combo in achados if x.sd > (DESPREZIVEL if x.unidade == "kN" else 1e-4)]
     usadas += [x for x in do_no if not isinstance(x, str)]

@@ -168,7 +168,7 @@ def atualizar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
 def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
     """O edifício de trabalho no modelo aberto no Tekla: cria as peças ou atualiza as que o Estructo já tinha criado."""
     from estructo.tekla import armaduras as arm
-    from estructo.tekla import enviar_componentes
+    from estructo.tekla import armaduras_novas, enviar_componentes
     from estructo.tekla.casar import casar
     from estructo.tekla.enviar import edificio_para_tekla
     from estructo.tekla.receber_armaduras import sem_as_mudadas
@@ -195,11 +195,13 @@ def enviar(j, ponte=ponte_windows, ia=None, edificio=None) -> bool:
         dados = comp.anotar(casar(comp.dados, comp.sem_catalogo, lido, pedido[2], conhecidas))
         if pedido[3]:
             aviso(0, 0, "Preparando as armaduras…")
-            barras, avisos = arm.armaduras_do_edificio(e)
+            donos: list = []
+            barras, avisos = arm.armaduras_do_edificio(e, donos)
+            barras, de_la = armaduras_novas.do_envio(e, barras, donos, lido, conhecidas, pedido[2])
             armaduras, mais = arm.armaduras_para_tekla(barras, sem_catalogo, catalogo)
             armaduras, mudadas = sem_as_mudadas(armaduras, lido, conhecidas, pedido[2])
             armaduras, ficam = arm.nas_pecas_do_envio(armaduras, dados)
-            dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *mais, *mudadas, *ficam]}
+            dados = {**dados, "armaduras": armaduras, "avisos": [*dados["avisos"], *avisos, *de_la, *mais, *mudadas, *ficam]}
         com = f" e {arm.quantas(dados['armaduras'])} barras" if dados.get("armaduras") else ""
         aviso(0, 0, f"O Tekla está gravando {len(dados['pecas'])} peças{com}…")
         esperado = {"esperado": ia.esperado} if ia is not None else {}

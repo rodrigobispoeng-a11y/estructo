@@ -19,12 +19,13 @@ Medidas externas em cm, cada trecho para cima em cm inteiros (`sapata.arred`).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from estructo.aplicacoes.sapata import (BARRA_COMERCIAL, BITOLAS, Malha, SapataDados, arred, br_num,
                                         gancho_estribo_cm, para_baixo, perna_minima_gancho)
 from estructo.concreto import ancoragem as anc
 from estructo.desenho.ferros import massa_linear
+from estructo.fundacoes import placa_de_base as pb
 
 ACO_ANCORAGEM = {"50A": "CA-50", "60A": "CA-60"}
 DMAX_CM = 1.9                  # cm, agregado graúdo (brita 1) da folga livre das pontas (D-151, como o detector)
@@ -79,6 +80,23 @@ class AlavancaDados:
     distribuicao: ArranjoBarras | None = None
     # D-383: True volta às regras do SapataCalc (sem as recomendações adotadas em 15/11/2026)
     compativel_sapatacalc: bool = False
+    # MET.20p (D-3556): só do pilar metálico, por nome dele, em m a partir do eixo do pilar (x ao longo da viga): o contorno dos perfis e a placa de base
+    perfis: dict = field(default_factory=dict, hash=False)
+    placas: dict = field(default_factory=dict, hash=False)
+    alem: float = 0.0              # m, quanto a viga passa da face de trás do P2 (metálico: até a borda da sapata dele, embaixo da placa de base)
+
+    def com_os_metalicos(self, outros: AlavancaDados | None) -> AlavancaDados:
+        """Com os perfis e as placas de `outros` nos pilares de mesmo nome: a janela não os edita."""
+        if outros is None or not outros.perfis:
+            return self
+        so = lambda dic: {n: v for n, v in dic.items() if n in (self.p1.id, self.p2.id)}  # noqa: E731
+        return replace(self, perfis=so(outros.perfis), placas=so(outros.placas), alem=outros.alem if self.p2.id in outros.perfis else 0.0)
+
+    def do_pilar(self, pilar: Pilar) -> tuple[list, list]:
+        """(contornos dos perfis, placas) do pilar metálico, com x a partir da divisa; vazios no de concreto."""
+        x = self.x_p1 if pilar is self.p1 else self.x_p2
+        return ([[(u + x, v) for u, v in c] for c in self.perfis.get(pilar.id, ())],
+                [q.levar(lambda c: (c[0] + x, c[1])) for q in self.placas.get(pilar.id, ())] if pilar.id in self.perfis else [])
 
     @property
     def x_p1(self) -> float:
@@ -90,7 +108,7 @@ class AlavancaDados:
 
     @property
     def xend(self) -> float:
-        return self.x_p2 + self.p2.bx / 2
+        return self.x_p2 + self.p2.bx / 2 + self.alem
 
     @property
     def inclinada(self) -> bool:
@@ -160,6 +178,10 @@ def validar(d: AlavancaDados) -> list[str]:
             erros.append("pilares: nome e lados positivos")
     if d.aco not in BITOLAS:
         erros.append("aço deve ser 50A ou 60A")
+    if not (isinstance(d.alem, (int, float)) and math.isfinite(d.alem) and d.alem >= 0):
+        erros.append("a viga não pode acabar antes da face de trás do P2")
+    if not {*d.perfis, *d.placas} <= {d.p1.id, d.p2.id}:
+        erros.append("perfis e placas de base: só do P1 e do P2")
     if erros:
         return erros
     if d.h0 > d.h1:
@@ -419,14 +441,17 @@ def para_dict(d: AlavancaDados) -> dict:
             "estribos_sapata": [d.estribos_sapata.s, d.estribos_sapata.ramos],
             "estribos_vao": [d.estribos_vao.s, d.estribos_vao.ramos],
             **{k: arranjo(getattr(d, k)) for k in ("pele", "principal", "distribuicao") if getattr(d, k) is not None},
-            **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {})}
+            **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {}),
+            **({"perfis": {n: [[list(p) for p in c] for c in cs] for n, cs in d.perfis.items()}} if d.perfis else {}),
+            **({"placas": {n: [pb.para_dict(q) for q in ps] for n, ps in d.placas.items()}} if d.placas else {}),
+            **({"alem": d.alem} if d.alem else {})}
 
 
 def de_dict(dados: dict) -> AlavancaDados:
     if not isinstance(dados, dict):
         raise ValueError("dados da viga alavanca: esperado objeto")
     extras = {"p1", "p2", "estribos_sapata", "estribos_vao", "pele", "principal", "distribuicao",
-              "compativel_sapatacalc"}
+              "compativel_sapatacalc", "perfis", "placas", "alem"}
     desconhecidos = set(dados) - set(CAMPOS_DADOS) - extras
     if desconhecidos:
         raise ValueError(f"dados da viga alavanca: campos desconhecidos {sorted(desconhecidos)}")
@@ -440,9 +465,11 @@ def de_dict(dados: dict) -> AlavancaDados:
                 if not isinstance(v, list) or len(v) not in (2, 3):
                     raise ValueError(f"{k}: esperado [ø, n] ou [ø, n, s]")
                 arr[k] = ArranjoBarras(v[0], v[1], v[2] if len(v) == 3 else None)
-    except (KeyError, TypeError, ValueError, IndexError) as erro:
+        metalicos = dict(perfis={str(n): [[(float(x), float(y)) for x, y in c] for c in cs] for n, cs in (dados.get("perfis") or {}).items()},
+                         placas={str(n): [pb.de_dict(q) for q in ps] for n, ps in (dados.get("placas") or {}).items()}, alem=dados.get("alem", 0.0))
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError) as erro:
         raise ValueError(f"dados da viga alavanca: pilares, estribos ou barras inválidos ({erro})") from erro
-    d = AlavancaDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, p1=p1, p2=p2, **est, **arr,
+    d = AlavancaDados(**{c: dados[c] for c in CAMPOS_DADOS if c in dados}, p1=p1, p2=p2, **est, **arr, **metalicos,
                       compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True)
     erros = validar(d)
     if erros:

@@ -192,19 +192,21 @@ def _repeticoes(edificio, pavimento_id: str, pecas: dict, quantos: Counter) -> l
 def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm: float, repeticoes=()) -> None:
     from estructo.modelo.pecas_alveolares import kgf
     armados = [p.armado for p in pecas if p.armado is not None]
-    capas = " e ".join(dict.fromkeys(lpi._n(x.nervura.capa * 100, 1) for x in lajes))
+    capas = " e ".join(dict.fromkeys(lpi._n(x.nervura.capa * 100, 1) for x in lajes if x.nervura.capa > 0.0))
     telas = " e ".join(dict.fromkeys(a.mesa.tela_capa for a in armados if a.mesa.tela_capa))
-    notas = ["O peso é o de cada peça, sem a capa. Içar pelas quatro alças ao mesmo tempo."]
+    notas = [f"O peso é o de cada peça{', sem a capa' if capas else ''}. Içar pelas quatro alças ao mesmo tempo."]
     alcas = [a.alca for a in armados if a.alca is not None]
     if alcas:
         notas.append(f"Cabos a {lpi._n(max(x.angulo for x in alcas), 0)}° ou mais do painel, com a mesma força nos quatro (balancim ou polia).")
     if any(a.conector is not None and a.conector.espacamento > 0.0 for a in armados):
-        notas.append("Nivelar os painéis e soldar os conectores das mesas, dois a dois, antes da capa. Se um cair fora do vizinho, levar a chapa até ele.")
+        notas.append("Nivelar os painéis e soldar os conectores das mesas, dois a dois" + (", antes da capa" if capas else "") + ". Se um cair fora do vizinho, levar a chapa até ele.")
     if armados:
-        notas += [f"Montagem sem escoras: os painéis levam sozinhos a capa fresca e {kgf(construcao)} kgf/m² de sobrecarga de construção.",
+        notas += [f"Montagem sem escoras: os painéis levam sozinhos {'a capa fresca e ' if capas else ''}{kgf(construcao)} kgf/m² de sobrecarga de construção.",
                   f"fck mínimo do painel no içamento e na montagem: {math.ceil(max(a.dados.fck_levantamento for a in armados) - 1e-9)} MPa."]
     notas.append("Apoiar as nervuras sobre almofada de elastômero ou argamassa, com o apoio do quadro ou mais.")
-    if capas != "0":
+    if any(not x.nervura.capa > 0.0 for x in lajes):
+        notas.append("Laje sem capa: os conectores das mesas ligam os painéis." if not capas else "Há laje sem capa neste piso: ver a espessura na planta de fôrmas.")
+    if capas:
         notas.append(f"Capa de {capas} cm no local" + (f", com tela {telas} em cima" if telas else "") + ", sobre o painel limpo e molhado.")
     if any(x.nervura.faixas_moldadas for x in lajes):
         notas.append("Faixa hachurada: concretada no local, com fôrma e escora próprias e a altura toda da laje.")

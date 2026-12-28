@@ -13,6 +13,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
+from estructo_ui.biblioteca_ligacoes_tela import ControleBiblioteca
 
 SEM_PROJETO = "Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)"
 TITULO = "Ligações do projeto"
@@ -40,6 +41,7 @@ class ControleLigacoes(QObject):
         self._espera = QTimer(self)
         self._espera.setSingleShot(True)
         self._espera.timeout.connect(self.mudou)
+        self.biblioteca = ControleBiblioteca(self)   # AS.3
 
     # --- o modelo ---------------------------------------------------------------------------------------------------------
     @property
@@ -134,22 +136,28 @@ class ControleLigacoes(QObject):
             self.avisar("Todos os nós que a calculadora trata já têm ligação." if any(x.calculavel for x in lida.lugares) else
                         "Não achei nós que a calculadora trate: pé de pilar, viga no pilar ou em outra viga e emenda, com perfis I ou H, e nó de treliça.")
             return False
+        novas, da_biblioteca = self.biblioteca.nas_novas(novas)
         if not self.guardar(novas, f"Sugerir {len(novas)} ligações" if len(novas) > 1 else f"Sugerir {novas[0].nome}", saem):
             return False
         nos = sum(len(x.lugares) for x in novas)
         self.avisar(f"{_conta(nos, 'nó', 'nós')} em {_conta(len(novas), 'ligação', 'ligações')}."
-                    + (" Faltam os esforços: os do pórtico não foram lidos." if any(x.origem == lgp.DE_EXEMPLO for x in novas) else ""))
+                    + (" Faltam os esforços: os do pórtico não foram lidos." if any(x.origem == lgp.DE_EXEMPLO for x in novas) else "")
+                    + da_biblioteca)
         return True
 
     def criar(self, lugares, pai=None):
         """A ligação destes nós, já aberta na calculadora."""
         from estructo.aplicacoes import ligacoes_do_projeto as lj
         try:
-            x = lj.nova(self.leitura(pai=pai), lugares)
+            [x], da_biblioteca = self.biblioteca.nas_novas([lj.nova(self.leitura(pai=pai), lugares)])
         except LigacaoInvalida as erro:
             self.avisar(f"Não criada: {erro}.")
             return None
-        return self.abrir(x.id) if self.guardar(x) else None
+        if not self.guardar(x):
+            return None
+        if da_biblioteca:
+            self.avisar(da_biblioteca.strip())
+        return self.abrir(x.id)
 
     def abrir(self, ident: str):
         """A ligação na calculadora, ligada ao projeto."""
@@ -238,16 +246,22 @@ class ControleLigacoes(QObject):
         """MET.29c: engrossa o detalhe das que não atendem, e das ainda sem resultado, até passar; devolve quantas passaram."""
         from estructo.aplicacoes import importar_ligacoes as il
         from estructo.aplicacoes import ligacoes_do_projeto as lj
-        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), lj.ajustar, "Ajustando as ligações por elementos finitos…", pai)
+        lida = self.leitura(com_esforcos=False)
+
+        def uma(x, avanco):
+            return lj.ajustar(x, avanco, lj.concreto(lida, x), lida)
+        feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), uma, "Ajustando as ligações por elementos finitos…", pai)
         if feitas is None:
             self.avisar("Não há ligação com esforços que precise de ajuste.")
             return 0
-        if feitas:
-            self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}")
+        viradas = [x.nome for x, a in feitas if a.ok and (antes := self.ligacao(x.id)) is not None and lj.mudou_de_direcao(antes, x)]
+        if feitas and not self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}"):
+            viradas = []
         partes = [f"{x.nome} atende" + (": " + "; ".join(f"{m.o_que.lower()} de {m.antes} para {m.depois}" for m in a.mudancas) if a.mudancas else " sem mudar nada")
                   for x, a in feitas if a.ok]
         partes += [f"{x.nome} continua sem atender, e o detalhe não mudou: {a.motivo}" for x, a in feitas if not a.ok]
-        self.avisar(". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado.")
+        texto = ". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado."
+        self.avisar(" ".join([texto, *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if viradas else [])]))
         return sum(1 for _x, a in feitas if a.ok)
 
     def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):

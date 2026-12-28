@@ -18,8 +18,10 @@ from estructo.desenho.barra import pino_minimo
 from estructo.geometria.poligonos import distancia_ponto_segmento
 
 PASSO = 0.0002                          # m, das procuras de lugar
+PASSO_DA_ALTURA = 0.001                 # m, da procura de outra altura para o laço
 NA_DOBRA = 0.03                         # m, o mais que uma barra entra para assentar na dobra do estribo
 DESVIO_DO_LACO = 0.03                   # m, o mais que um laço sobe ou desce para passar entre as barras
+FECHA_O_LACO = 0.005                    # m, o mais que a perna do laço entra antes de ele procurar outra altura (PRE.23h)
 AFASTA_ESTRIBO = 0.10                   # m, o mais que um estribo sai do lugar para não cruzar outro nem os ganchos
 MESMO = 1e-6
 
@@ -199,7 +201,8 @@ class _Montagem:
 
     def lugar_do_estribo(self, x: float, linha, phi: float, postos, folga: float) -> float:
         """O mais perto de `x` em que o estribo não cruza os `postos` [(x, φ)] nem os ganchos que atravessam os ramos dele."""
-        lados, meia, cruza = list(zip(linha, (*linha[1:], linha[0]))), _diametro(phi) / 2, []
+        lados, meia = list(zip(linha, (*linha[1:], linha[0]))), _diametro(phi) / 2
+        cruza = self.fora_da_secao(linha, meia)
         for k in (0, 1):
             da_ponta = x if k == 0 else self.L - x
             for g in self.ganchos[k]:
@@ -215,17 +218,30 @@ class _Montagem:
                     return v
         return x
 
+    def fora_da_secao(self, linha, meia: float) -> list[tuple[float, float]]:
+        """Os trechos de x em que o estribo não pode ficar: onde a seção não o contém e, ao lado, a menos do cobrimento dessa face (PRE.23q)."""
+        return [(s0 - self.cob - meia, s1 + self.cob + meia) for s0, s1, contorno in self.d["trechos"] if not _contem(contorno, linha)]
+
+    def pode_ficar(self, b: b3.Barra3D, x: float) -> bool:
+        """O estribo `b`, levado para `x`, tem o cobrimento das pontas e das faces do dente?"""
+        meia = _diametro(b.bitola) / 2
+        return self.cob + meia <= x <= self.L - self.cob - meia and not any(p < x < q for p, q in self.fora_da_secao([(u, z) for _x, u, z in b.pontos], meia))
+
     def na_dobra(self, u: float, z: float, phi: float, x0: float, x1: float, sobe: tuple) -> tuple[float, float]:
         """O lugar da barra que assenta na dobra dos estribos por onde ela passa. `sobe`: os sentidos em z que ela pode tomar ao sair do
         canto, +1, -1 ou 0."""
-        lados = [q for a, b, lista in self.formas if a < x1 and b > x0 for q in lista]
+        lados = self.lados(x0, x1)
         para = -_sinal(u - self.eixo)
         for k in range(int(NA_DOBRA / PASSO) + 1):
             for dz in sobe:
                 p = u + para * k * PASSO, z + dz * k * PASSO
-                if all(distancia_ponto_segmento(p, a, b) >= raio + phi / 2000.0 + b3.ERRO_CORDA - MESMO for a, b, raio in lados):
+                if _cabe(p, phi, lados):
                     return p
         return u, z
+
+    def lados(self, x0: float, x1: float) -> list[tuple]:
+        """As cápsulas, no plano da seção, dos estribos entre `x0` e `x1`."""
+        return [q for a, b, lista in self.formas if a < x1 and b > x0 for q in lista]
 
     # --- barras da viga
     def longitudinais(self) -> None:
@@ -330,10 +346,11 @@ class _Montagem:
                     u, de_baixo = ponta["eixo"] + m0, x["peca"] != "costura" and n == 0
                     if de_baixo:                                        # o de baixo assenta na dobra, ou logo acima da barra que está nela
                         u, z = self.na_dobra(u, z, x["phi"], xa, xb, (1.0,))
-                    z = _altura_livre(z, x["phi"], [*((v, p) for v, p, _i in na_frente), *postos], (1.0,) if de_baixo else (1.0, -1.0))
+                    sentidos, outras = (1.0,) if de_baixo else (1.0, -1.0), [*((v, p) for v, p, _i in na_frente), *postos]
+                    u, z = self.na_alma(u, _altura_livre(z, x["phi"], outras, sentidos), x["phi"], xa, xb, outras, sentidos)
                     postos.append((z, x["phi"]))
-                    u, z = self.na_dobra(u, z, x["phi"], xa, xb, (0.0,))
-                    m, r = u - ponta["eixo"], x["phi"] / 2000.0
+                    r = x["phi"] / 2000.0
+                    m = max(u - ponta["eixo"], min(m0, 2 * r))         # as pernas nunca se fecham uma na outra: sem lugar, o verificador aponta
                     a, atras = self.depois_dos_ganchos(k, (ponta["eixo"] - m, u), (z, z), x["phi"], de)
                     pontos = [(s if k == 0 else self.L - s, ponta["eixo"] + v, z)
                               for s, v in ((a + x["perna"], -m), (a + r, -m), (a + r, m), (a + x["perna"], m))]
@@ -341,6 +358,30 @@ class _Montagem:
                     # onde o vão entre as camadas é o do laço, ele encosta nas barras
                     encosta = [i for v, p, i in na_frente if i and abs(v - z) < (_diametro(x["phi"]) + _diametro(p)) / 2 - MESMO]
                     self.contatos |= {frozenset((b.id, g)) for g in (*atras, *encosta)}
+
+    def na_alma(self, u: float, z: float, phi: float, xa: float, xb: float, outras, sentidos) -> tuple[float, float]:
+        """(u, z) da perna do laço que assenta na dobra dos estribos. Onde uma diagonal do estribo da mesa passa
+        na altura dele, a perna entraria até o meio da alma: aí o laço sobe ou desce até a altura mais perto em que ela quase não entra ou, sem
+        essa, à que entra menos."""
+        lados, melhor = self.lados(xa, xb), None                        # `na_dobra` devolve o próprio lugar quando não acha outro
+        primeira = q = self.na_dobra(u, z, phi, xa, xb, (0.0,))
+        if _cabe(q, phi, lados):
+            if abs(u - q[0]) <= FECHA_O_LACO:
+                return q
+            melhor = q
+        for k in range(1, round(DESVIO_DO_LACO / PASSO_DA_ALTURA) + 1):
+            for lado in sentidos:
+                v = z + lado * k * PASSO_DA_ALTURA
+                if any(abs(v - o) < (_diametro(phi) + _diametro(p)) / 2 - MESMO for o, p in outras):
+                    continue
+                q = self.na_dobra(u, v, phi, xa, xb, (0.0,))
+                if not _cabe(q, phi, lados):
+                    continue
+                if abs(u - q[0]) <= FECHA_O_LACO:
+                    return q
+                if melhor is None or abs(u - q[0]) < abs(u - melhor[0]):
+                    melhor = q
+        return melhor or primeira
 
     def encostos(self) -> None:
         """O laço passa por dentro dos estribos e encosta neles."""
@@ -358,6 +399,11 @@ def _entre_segmentos(a, b, c, d) -> float:
         return 0.0
     return min(distancia_ponto_segmento(a, c, d), distancia_ponto_segmento(b, c, d), distancia_ponto_segmento(c, a, b),
                distancia_ponto_segmento(d, a, b))
+
+
+def _cabe(p, phi: float, lados) -> bool:
+    """A barra em `p` (u, z) não entra em nenhum estribo?"""
+    return all(distancia_ponto_segmento(p, a, b) >= raio + phi / 2000.0 + b3.ERRO_CORDA - MESMO for a, b, raio in lados)
 
 
 def _sinal(v: float) -> float:
@@ -396,6 +442,13 @@ def _para_dentro(linha, r: float, eixo: float) -> list[tuple[float, float]]:
     return [*pontos, (p[0] + t * a[0], p[1] + t * a[1])]
 
 
+def _contem(contorno, linha) -> bool:
+    """O estribo de eixo `linha` cabe no contorno? O que sobe acima da peça fica na capa, que corre inteira."""
+    topo = max(v for _u, v in contorno)
+    pontos = [((ua * (4 - k) + ub * k) / 4, (va * (4 - k) + vb * k) / 4) for (ua, va), (ub, vb) in zip(linha, (*linha[1:], linha[0])) for k in range(4)]
+    return all(any((q := _largura(contorno, v + dv)) is not None and q[0] - MESMO <= u <= q[1] + MESMO for dv in (-1e-7, 1e-7)) for u, v in pontos if v < topo)
+
+
 def _deitadas(m: dict) -> list[float]:
     """As alturas dos ramos deitados do estribo da mesa."""
     vs = [v for _u, v in m["linha"]]
@@ -423,7 +476,10 @@ def colocar(d: dict) -> tuple[list, list, set]:
     m.encostos()
     if d.get("alca"):                                                   # PRE.23g: um lado para cada uma, para a peça seguir no prumo
         ys = d["alca"]["na_largura"]
-        m.barras += a3.colocar(d["alca"], [(ys[0], False, 1.0), (ys[1], True, -1.0)], d["comprimento"], d["alca"]["altura"], m.barras, d["nome"])
+        lugares, medidas = [(ys[0], False, 1.0), (ys[1], True, -1.0)], (d["comprimento"], d["alca"]["altura"])
+        m.barras = a3.abrir_no_meio(d["alca"], lugares, *medidas, m.barras)
+        alcas = a3.colocar(d["alca"], lugares, *medidas, m.barras, d["nome"])
+        m.barras = [*a3.afastar_estribos(alcas, m.barras, d["comprimento"], m.contatos, m.pode_ficar), *alcas]
     for marca, quantidade in d["quantidades"]:
         if m.vezes.get(marca, 0) != quantidade:
             raise ValueError(f"N{marca}: {m.vezes.get(marca, 0)} barras no 3D e {quantidade} na prancha")

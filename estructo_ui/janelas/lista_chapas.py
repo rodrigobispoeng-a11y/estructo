@@ -53,15 +53,18 @@ class ListaChapas(QDialog):
         coluna.addLayout(botoes)
 
     def linhas(self) -> list[tuple[str, ...]]:
-        return [(i.marca, i.produto, str(i.quantidade), num(i.largura, 2), num(i.comprimento, 2), i.corte, num(i.area, 2), num(i.massa, 1)) for i in self.itens]
+        return [(i.marca, i.produto, str(i.quantidade), num(i.largura, 3 if i.corte == fc.CONECTOR else 2),
+                 num(i.comprimento, 3 if i.corte == fc.CONECTOR else 2), i.corte, num(i.area, 2) if i.area else "—", num(i.massa, 1)) for i in self.itens]
 
     def _resumo(self) -> str:
         if not self.itens:
             return "Nenhuma telha ou painel neste edifício. Lance por Aço › Telhas da cobertura, Telhas da parede ou Steel deck e painéis."
-        chapas = [i for i in self.itens if i.corte != fc.ARREMATE]
+        chapas = [i for i in self.itens if i.corte not in (fc.ARREMATE, fc.CONECTOR)]
+        pinos = [i for i in self.itens if i.corte == fc.CONECTOR]
         resto = sum(i.massa for i in self.itens if i.corte == fc.ARREMATE)
         return (f"{sum(i.quantidade for i in chapas)} chapas, {num(sum(i.area for i in chapas), 1)} m² com os recobrimentos, "
-                f"{num(sum(i.massa for i in chapas), 0)} kg." + (f" Arremates: {num(resto, 0)} kg." if resto else ""))
+                f"{num(sum(i.massa for i in chapas), 0)} kg." + (f" Arremates: {num(resto, 0)} kg." if resto else "")
+                + (f" Pinos: {sum(i.quantidade for i in pinos)}, {num(sum(i.massa for i in pinos), 0)} kg." if pinos else ""))
 
     def _arremates(self) -> str:
         return "\n".join(f"{nome}: " + ", ".join(f"{a.lower()} {num(m, 2)} m" for a, m in ms.items() if m > 0.005) + "." for nome, ms in self.arremates.items())

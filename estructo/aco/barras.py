@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
-from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, AcoAliviado, E, G
 from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN
@@ -74,6 +74,12 @@ def tracao(s: SecaoAco, aco: Aco, area_liquida: float | None = None, ct: float =
         modos.append(("Ruptura da seção líquida", ct * area_liquida * aco.fu / GAMA_A2 * KN))
         passos += [Passo("Ct", ct, "", "5.2.5"), Passo("Ae", ct * area_liquida * 1e4, "cm²", "5.2.3")]
     return _resistencia(modos, passos)
+
+
+def tracao_rosqueada(s: SecaoAco, aco: Aco) -> Resistencia:
+    """5.2.7: a barra redonda com rosca nas pontas."""
+    modos = [("Escoamento da barra", s.area * aco.fy / GAMA_A1 * KN), ("Ruptura da rosca", 0.75 * s.area * aco.fu / GAMA_A2 * KN)]
+    return _resistencia(modos, [Passo("Ag", s.area * 1e4, "cm²"), *(Passo(nome, q, "kN") for nome, q in modos)])
 
 
 # --- compressão ---------------------------------------------------------------------------------------------------
@@ -183,17 +189,23 @@ def fator_chi(lambda0: float) -> float:
     return 0.658 ** (lambda0 ** 2) if lambda0 <= 1.5 else 0.877 / lambda0 ** 2  # 5.3.3
 
 
+def chi_do_tubo_aliviado(lambda0: float) -> float:
+    """NBR 16239:2013, 5.2: tubo laminado a quente ou aliviado de tensões."""
+    return (1 + lambda0 ** 4.48) ** (-1 / 2.24)
+
+
 def _compressao(s: SecaoAco, aco: Aco, flambagem: list[tuple[str, float]], passos: list[Passo]) -> Resistencia:
     modos, contas = [], []
+    curva, item = (chi_do_tubo_aliviado, "NBR 16239, 5.2") if s.forma in ("TR", "TC") and isinstance(aco, AcoAliviado) else (fator_chi, "5.3.3.1")
     for nome, ne in flambagem:
-        lambda0 = math.sqrt(s.area * aco.fy / ne)
-        chi = fator_chi(lambda0)
+        lambda0 = math.sqrt(s.area * aco.fy / ne)            # sem o Q da NBR 16239, 5.2, a favor da segurança (D-4420)
+        chi = curva(lambda0)
         aef = area_efetiva(s, aco, chi)
         modos.append((nome, chi * aef * aco.fy / GAMA_A1 * KN))
         contas.append((ne, lambda0, chi, aef))
     r = _resistencia(modos, [])
     ne, lambda0, chi, aef = contas[modos.index((r.modo, r.rd))]
-    passos = [*passos, Passo("Ne", ne * KN, "kN", "5.3.5"), Passo("λ0", lambda0, "", "5.3.3.2"), Passo("χ", chi, "", "5.3.3.1"),
+    passos = [*passos, Passo("Ne", ne * KN, "kN", "5.3.5"), Passo("λ0", lambda0, "", "5.3.3.2"), Passo("χ", chi, "", item),
               Passo("Ag", s.area * 1e4, "cm²"), Passo("Aef", aef * 1e4, "cm²", "5.3.4")]
     return Resistencia(r.rd, r.modo, r.modos, tuple(passos))
 
@@ -201,6 +213,8 @@ def _compressao(s: SecaoAco, aco: Aco, flambagem: list[tuple[str, float]], passo
 def compressao(s: SecaoAco, aco: Aco, lx: float, ly: float, lz: float | None = None) -> Resistencia:
     """5.3, com os comprimentos destravados (m) de flexão em x, em y e de torção (sem ele, o maior dos dois)."""
     _laminada_ou_soldada(s)
+    if s.forma == "2LU":                    # sem presilhas não é uma barra composta: os raios do par não valem (D-3830)
+        raise NaoPrevisto("duas cantoneiras em U sem presilhas: cada uma se verifica sozinha, com metade da força")
     esbeltez = max(lx, ly) / s.rmin if s.forma == "L" else max(lx / s.rx, ly / s.ry)
     return _compressao(s, aco, forcas_de_flambagem(s, lx, ly, lz or max(lx, ly)), [Passo("L/r", esbeltez, "", "5.3.7")])
 

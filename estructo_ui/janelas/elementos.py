@@ -16,6 +16,7 @@ from typing import Any
 
 from estructo.modelo import Edificio, Pavimento
 from estructo.desenho import padroes_hachura as _ph
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import elementos as el
 from estructo.modelo import flambagem as fl
 from estructo.modelo import muros as muros_mod
@@ -24,7 +25,7 @@ from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.consolos import LADOS as _LADOS_CONSOLO
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
-from estructo.unidades import formatar_numero
+from estructo.unidades import formatar_grandeza, formatar_numero
 from estructo_ui.textos_tela import curto
 
 AJUDA_DESNIVEL = ("Desnível do topo em relação ao nível do pavimento. <b>Positivo</b>: o topo fica "
@@ -2393,6 +2394,18 @@ class AtributosConsolo:
         setattr(self.consolo, chave, valor)
 
 
+MOLA = "mola"                    # MET.43: a ponta com a mola da ligação calculada
+
+
+def _mola_da_ligacao(objetos, ponta: str) -> tuple:
+    """A opção da ponta semirrígida, que só a ligação calculada põe: aparece quando alguma das barras a tem."""
+    molas = {b.semirrigidas[ponta]["sj"] for o in objetos if (b := getattr(o, "obj", None)) is not None and bm.mola_na_ponta(b, ponta)}
+    if not molas:
+        return ()
+    k = f" ({formatar_grandeza(molas.pop(), 'momento', 0, com_unidade=True)}/rad)" if len(molas) == 1 else " da ligação"
+    return ((f"Semirrígido{k}", MOLA),)
+
+
 def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
     """MET.20c: a barra de aço fora do pavimento (contraventamento, terça, banzo, viga inclinada)."""
     from estructo.modelo.barras_metalicas import FUNCOES, LADOS_DA_CURVA, NA_ALTURA, NO_PLANO
@@ -2433,8 +2446,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
                     ajuda="O peso do perfil entra sozinho no caso Peso próprio. «Sim» tira o desta barra"),
         Propriedade("cargas_3d", "Outras cargas", "Carga por metro da barra", CALCULADO, calcular=lambda o: o.get("cargas_3d"),       # MET.35
                     ajuda="As lançadas com Carga em barra, em Modelo › Cargas na estrutura. Editar carga abre a lista delas"),
-        Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
-        Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
+        *(Propriedade(f"articulada_{k}", rotulo, "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True), *_mola_da_ligacao(objetos, k)))
+          for k, rotulo in (("inicio", "Início"), ("fim", "Fim"))),
         Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (flexível)", True)),
                     ajuda="A barra afrouxa quando seria comprimida, como o tirante. A barra redonda e o cabo de aço são sempre assim"),
         *_propriedades_da_flambagem(pilar=bool(objetos) and all(o.get("funcao") in fl.EM_PE for o in objetos))))
@@ -2460,6 +2473,8 @@ class AtributosBarraMetalica(_ComFlambagem):
             return float(getattr(self.obj, ponta)[int(k)])
         if chave in CAMPOS_FLAMBAGEM:
             return self._ler_flambagem(chave)
+        if ponta == "articulada" and bm.mola_na_ponta(self.obj, k):
+            return MOLA
         if chave == "perfil_familia":
             return _familia_do_perfil(self)
         if ponta == "medida":
@@ -2499,6 +2514,11 @@ class AtributosBarraMetalica(_ComFlambagem):
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, *CURVA, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
                                                                    "perfil", "carga_permanente", "carga_variavel", "sem_peso_proprio")}
+            for k in bm.PONTAS:                                                    # MET.43
+                if (c := f"articulada_{k}") in campos and campos[c] == MOLA:
+                    del campos[c]
+                elif c in campos and k in o.obj.semirrigidas:
+                    campos["semirrigidas"] = {q: m for q, m in campos.get("semirrigidas", o.obj.semirrigidas).items() if q != k}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             if any(c.startswith("medida_") for c in alteracoes):

@@ -543,4 +543,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   direção) e em plano, repartida pelas peças; desenho e edição no 3D, filtro por caso com caixas de marcar, peso próprio dos perfis à vista e tabela com a soma (D-3590 a D-3592). Pronto com ok visual
 - [x] MET.35c [validação] Barras do plano que não recebem a carga: escolha por clique ou janela na carga em plano, tracejadas no 3D (D-4310)
 - [x] MET.35d [validação] Flambagem por barra: KLx, KLy, KLz e Lb da mesa de cima e da de baixo, no automático ou digitados (D-4311)
+- [ ] MET.43 [validação] Rigidez calculada da ligação no pórtico: aviso quando a classe não é a do modelo, botão «Levar a rigidez ao pórtico» e ponta semirrígida na barra
+  metálica (D-4490)
 - [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

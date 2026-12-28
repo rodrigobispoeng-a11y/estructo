@@ -2090,6 +2090,8 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
             b.cargas_3d = da_barra_no_lugar(velha, b) if velha is not None else []           # MET.35: nem tira as cargas lançadas na barra
             b.sem_peso_proprio = velha is not None and velha.sem_peso_proprio       # D-3592
             b.flambagem = dict(velha.flambagem) if velha is not None else {}        # MET.35d: nem os comprimentos digitados
+            if velha is not None:
+                bm.herdar_as_molas(b, velha)                                        # MET.43
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro or _e_escora(c.tipo, b) else {k: getattr(de, k) for k in bm.POSICAO} if de is not None else comum).items():

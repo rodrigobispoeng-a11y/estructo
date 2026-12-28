@@ -109,13 +109,16 @@ def alma_ao_tombar(s: SecaoAco, aco: Aco, contato: float, lados: Sequence[float]
     return largura * (1000 * s.tw) ** 2 / 4 * aco.fy / GAMA_A1 / 1e3, largura
 
 
-def alma_da_viga_ao_dobrar(s: SecaoAco, aco: Aco, largura: float, ate_a_ponta: float) -> float:
+def alma_da_viga_ao_dobrar(s: SecaoAco, aco: Aco, largura: float, ate_a_ponta: float, vizinhas: tuple[float, float] = (math.inf, math.inf)) -> float:
     """kN·mm que a mesa da viga recebe em torno do eixo dela, com a terça de `largura` mm. A alma embaixo da terça se dobra e a mesa, torcida, leva o resto para
-    os dois lados, ou para um só perto da ponta; a alma toda não passa da largura a 45°. As vigas esbeltas da casca chegaram a essa soma (D-4073)."""
+    os dois lados, ou para um só perto da ponta; a alma toda não passa da largura a 45°, nem do meio do caminho às terças vizinhas,
+    a `vizinhas` mm desta (D-4074). As vigas esbeltas da casca chegaram a essa soma (D-4073)."""
     b, t = (1000 * x for x in lt._mesas(s)[0])  # noqa: SLF001
     ponta, h = max(0.0, ate_a_ponta - largura / 2), 1000 * s.h
     da_mesa = aco.fy / math.sqrt(3) * b * t * t / 2 / GAMA_A1 / 1e3
-    a_45, _largura = alma_ao_tombar(s, aco, largura, (h, ponta))
+    # não se sabe de que lado está a ponta: vale a pior das duas arrumações
+    v, w = (max(0.0, x - largura / 2) for x in vizinhas)
+    a_45 = min(alma_ao_tombar(s, aco, largura, lados)[0] for lados in ((min(h, v), min(ponta, w)), (min(h, w), min(ponta, v))))
     return min(a_45, alma_ao_tombar(s, aco, largura, ())[0] + da_mesa * (2 if ponta >= h else 1))
 
 
@@ -159,6 +162,7 @@ class NoApoio:
     na_terca: bool = True                                   # o momento em torno do eixo da viga fica na terça que passa; senão torce a viga
     a_forca_fica: bool = True                               # quando torce: o momento da força `a` até a mesa de baixo fica na terça; senão, passa pelos parafusos
     ate_a_ponta: float = math.inf                           # mm, do eixo da terça à ponta mais próxima da viga
+    vizinhas: tuple[float, float] = (math.inf, math.inf)    # mm, do eixo da terça ao meio do caminho até as vizinhas na mesma viga
 
 
 def torque(s: Apoiada, p, a) -> np.ndarray:
@@ -244,7 +248,7 @@ def verificar(s: Apoiada, p, t, a, nomes: Sequence[str], no: NoApoio) -> dict[st
         rd = float(alma_apertada(viga, q.pilar.aco, ln, no.na_ponta))
         anotar(ALMA_DA_VIGA, aperta, rd, "kN", "8800, 5.7.3 e 5.7.4", "Escoamento ou enrugamento da alma", lambda k: (
             Passo("Força perpendicular à viga", float(p[k].sum()), "kN"), Passo("Largura do contato", ln, "mm")))
-        mrd = alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta)
+        mrd = alma_da_viga_ao_dobrar(viga, q.pilar.aco, 1000 * terca.b, no.ate_a_ponta, no.vizinhas)
         anotar(TOMBA_A_VIGA, np.where(na_viga > 1.0, na_viga / mrd + aperta / rd, 0.0), 1.0, "", "D-4073", "Flexão da alma para fora do plano", lambda k: (
             Passo("M que a terça põe na mesa da viga", float(na_viga[k]) / 1e3, "kN·m"),
             Passo("Mrd da alma com a torção da mesa", mrd / 1e3, "kN·m"), Passo("Força na alma", float(aperta[k]), "kN"), Passo("Frd da alma apertada", rd, "kN")))

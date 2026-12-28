@@ -86,18 +86,21 @@ def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float,
     return m * metade / GAMA_A1, n * metade / GAMA_A1
 
 
-def no_plano(a: Apoio, largura: float, frente: float, atras: float = math.inf, adiante: float = math.inf) -> float:
+def no_plano(a: Apoio, largura: float, frente: float, atras: float = math.inf, adiante: float = math.inf,
+             vizinhas: tuple[float, float] = (math.inf, math.inf)) -> float:
     """Mrd (kN·m) do momento no plano da chapa, em torno do eixo da viga (D-3776). `largura` e `frente` como em `resistencias`; `atras` e `adiante`: da
-    chapa às pontas livres da viga."""
+    chapa às pontas livres da viga; `vizinhas`: da chapa ao meio do caminho até a de trás e a da frente. A alma de lá em diante já segura a outra; o tubo
+    não precisa disso (D-4074)."""
     fy = a.fy * KN
     diretas = _diretas(a, largura, frente)
     if len(a.almas) == 1:                                           # a mesa gira com a chapa, torce dos dois lados dela e dobra a alma que a segura
+        dela = [max(0.0, min(x, meio)) for x, meio in zip((atras, adiante), vizinhas, strict=True)]    # a viga que segura só esta chapa
         torcao, alma = 0.6 * fy * a.espessura ** 2 / 2 * (largura - a.espessura / 3), min(a.alma, a.espessura) ** 2 / 4 * fy
-        # de cada lado, a torção só vai até onde a alma que há até a ponta a descarrega
-        m = sum(min(torcao, alma * max(0.0, x)) for x in (atras, adiante))
+        # de cada lado, a torção só vai até onde a alma que há até a ponta, ou até a metade da vizinha, a descarrega
+        m = sum(min(torcao, alma * x) for x in dela)
         if diretas:
-            m += alma * (frente + sum(min(ESPRAIA / 2 * a.espessura, max(0.0, x)) for x in (atras, adiante)))
-        return m / GAMA_A1
+            m += alma * (frente + sum(min(ESPRAIA / 2 * a.espessura, x) for x in dela))
+        return min(m, alma * (frente + sum(dela))) / GAMA_A1            # entre duas vizinhas, a alma do trecho conta uma vez só
     # um binário: uma parede comprimida e a outra tracionada
     na_parede = a.alma * fy * (frente + ESPRAIA * a.espessura)
     m = sum(na_parede * abs(y) if y in diretas else _na_dobra(a, largura, frente, y) * largura / 2 for y in a.almas)

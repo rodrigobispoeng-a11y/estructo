@@ -254,6 +254,23 @@ def test_as_chapas_tracionadas_se_conferem_no_furo():
     assert da_chapa.sd == pytest.approx(200.0, rel=0.01) and da_chapa.rd == pytest.approx(518.2, rel=0.001)
 
 
+@pytest.mark.parametrize("na_livre,rd", [(False, 1958.0), (True, 1900.0)])
+def test_a_secao_liquida_desconta_todas_as_linhas_de_furos(na_livre, rd):
+    """Duas L 6" × 1/2" (152,4 × 12,7; 3.709 mm² e xg = 42,8 mm cada) em A572 Gr. 50, com duas linhas de 19,05 na aba da chapa, a 58 e 116 mm da quina, e 10 por linha a cada
+    75 mm: An = 2·3709 − 4·22,55·12,7 = 6.272 mm²; ℓc = 675 mm; Ct = 1 − 42,8/675 = 0,937; Rd = 0,937·6272·450/1,35 = 1.958 kN. Com uma linha em cada aba livre, mais dois
+    furos e Ct = 1: An = 7.418 − 6·286,4 = 5.700 mm² e 1.900 kN. A chapa do meio, de 150 × 25 em A572: Ae = (150 − 45,1)·25 = 2.622 mm², 874 kN."""
+    p = _duas('L 6" × 1/2"', {"T": (100.0,)}, na_livre=na_livre)
+    p.viga.aco, p.t_chapa, p.altura_chapa, p.emenda.sobe = ACO, 25.0, 150.0, 0.0
+    p.furos = lt.Furacao(19.05, posicoes=[(40.0 + 75 * i, z) for i in range(10) for z in (58.0, 116.0)])
+    p.furos_mesa = lt.Furacao(19.05, posicoes=[(77.5 + 75 * i, 85.0) for i in range(3)]) if na_livre else p.furos_mesa
+    g = lt.montar(p)
+    f = {b.nome: lm.EsforcoParafuso(0.0, 0.0, {}, {n: np.zeros(3) for n in b.pecas}) for b in g.parafusos}
+    c = type("Caso", (), {"caso": "T", "parafusos": f})()
+    v = {(x.titulo, nome): x for _, nome, x in g.da_norma[0].verificar(g, c)}
+    assert v[ec.SECAO_LIQUIDA, "Barra aba na chapa, esq."].rd == pytest.approx(rd, rel=2e-3)
+    assert v[ec.CHAPA_TRACIONADA, ec.NO_MEIO].rd == pytest.approx(874.0, rel=2e-3)
+
+
 # --- arquivo --------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("p", [_pilar(), _duas(), _duas(na_livre=True)], ids=["divisoria", "duas", "abas livres"])
 def test_guarda_e_le_de_volta(p):

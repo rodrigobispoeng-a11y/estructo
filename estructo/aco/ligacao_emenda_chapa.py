@@ -127,24 +127,28 @@ class SecoesLiquidas:
         if n <= 0:
             return []
         deste = [q for q in g.parafusos if q.centro[0] > 0]
-        do_meio = [q for q in deste if NO_MEIO in q.pecas]
+        linhas = {nome: {} for nome in (NO_MEIO, NAS_LIVRES)}                                   # ao longo da barra → os x dos parafusos dela
+        for q in deste:
+            nome, onde = (NO_MEIO, 2) if NO_MEIO in q.pecas else (NAS_LIVRES, 1)
+            linhas[nome].setdefault(round(1000 * float(q.centro[onde]), 1), []).append(1000 * float(q.centro[0]))
+        furos = {nome: len(x) for nome, x in linhas.items()}                                    # todas as linhas na mesma seção, mesmo desencontradas
         fura = max(q.d + q.folga for q in deste) + cn.ALEM_DO_FURO
         # a força passa à barra pelo plano entre ela e a chapa: cada cantoneira é uma das duas barras fictícias de 5.2.5 c)
-        lc, area = 1000 * float(np.ptp([q.centro[0] for q in do_meio])), 2e6 * s.area
+        lc, area = float(np.ptp(max(linhas[NO_MEIO].values(), key=len))), 2e6 * s.area
         ec, ligada = 1000 * s.xg, 2e6 * s.h * s.tw
         ct = 1.0 if self.na_livre else max(1 - ec / lc if lc > 0 else 0.0, ligada / area)
-        liquida = area - (4 if self.na_livre else 2) * fura * 1000 * s.tw
+        liquida = area - (2 * furos[NO_MEIO] + furos[NAS_LIVRES]) * fura * 1000 * s.tw
         r = [("Perfis", f"{b.nome} aba na chapa, {lado}", lig.Conferencia(SECAO_LIQUIDA, "5.2.5", n, ct * liquida * b.aco.fu / cn.GAMA_A2 / 1e3, passos=(
             lig.Passo("An", liquida, "mm²"), lig.Passo("ec", ec, "mm"), lig.Passo("ℓc", lc, "mm"), lig.Passo("Ct", ct, "", "5.2.5"), lig.Passo("fu", b.aco.fu, "MPa"))))
              for _, lado in lt.COSTAS]
-        for nome, furos in ((NO_MEIO, 1), (NAS_LIVRES, 2)):
+        for nome in (NO_MEIO, NAS_LIVRES):
             if nome == NAS_LIVRES and not self.na_livre:
                 continue
             q = g.peca(nome)
             leva = abs(sum(float(c.parafusos[x.nome].no_furo[nome][0]) for x in deste if nome in x.pecas))
             t, larg = 1000 * q.t, 1000 * float(max(np.ptp(q.poligonos[0], axis=0)[1:]))
             bruta = larg * t
-            ae = min((larg - furos * fura) * t, 0.85 * bruta)
+            ae = min((larg - furos[nome] * fura) * t, 0.85 * bruta)
             r.append(("Chapas", nome, lig.Conferencia(CHAPA_TRACIONADA, "6.5.3", leva, min(bruta * q.aco.fy / cn.GAMA_A1, ae * q.aco.fu / cn.GAMA_A2) / 1e3, passos=(
                 lig.Passo("Ag", bruta, "mm²"), lig.Passo("Ae", ae, "mm²"), lig.Passo("fy", q.aco.fy, "MPa"), lig.Passo("fu", q.aco.fu, "MPa")))))
         return r

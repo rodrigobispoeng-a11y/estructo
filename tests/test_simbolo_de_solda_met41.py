@@ -173,7 +173,11 @@ def _perto(j, x: float, y: float, escala: float = 600.0) -> None:
 
 def _clicar(j, qtbot, ponto, **resto) -> None:
     from PySide6.QtCore import QPoint, Qt
-    qtbot.wait(60)                                                           # a instrução e o painel mudam o tamanho do quadro
+    antes, iguais = None, 0
+    while iguais < 12:                                                       # a instrução e o painel mudam o tamanho do quadro: espera ele assentar
+        qtbot.wait(10)
+        agora = j.quadro.size().toTuple(), tuple(j.quadro.simbolos.projetar(ponto))
+        antes, iguais = agora, iguais + 1 if agora == antes else 0
     x, y = j.quadro.simbolos.projetar(ponto)
     qtbot.mouseMove(j.quadro, QPoint(round(x), round(y)))
     qtbot.mouseClick(j.quadro, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)), **resto)

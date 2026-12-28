@@ -1,4 +1,4 @@
-# Telha, vãos da cobertura e do piso e parafusos na main (28/12/2026)
+## 28/12/2026 — AS.9r, AS.9t e AS.9v: telha, vãos da cobertura e do piso e parafusos na main
 
 - Junção da pilha AS.9d, AS.9r, AS.9s, AS.9t, AS.9v e VN.9a com a main, depois das escadas, do piso metálico, da torção do pórtico e da prancha nova do steel deck.
 - **Central de avisos:** os fixadores da telha passam a MET-10 e MET-11, e a telha à flexão a MET-12 e MET-13: MET-04 a MET-09 já estavam em uso na main.

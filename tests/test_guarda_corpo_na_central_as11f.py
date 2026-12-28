@@ -292,12 +292,12 @@ def test_so_o_chumbador_da_frente_leva_o_primeiro_degrau(meio):
 @pytest.mark.parametrize("lados", (cj.DOIS_LADOS, cj.NA_ESQUERDA), ids=("dos dois lados", "de um lado"))
 @pytest.mark.parametrize("dela", ({}, {"degrau": cj.DE_GRADE}, {"degrau": cj.DE_MADEIRA}, {"concreto": True}), ids=("chapa", "grade", "madeira", "concreto"))
 def test_a_partida_com_guarda_corpo(dela, lados):
-    """Na viga de aço tudo passa. Na de concreto de 20 cm a borda não segura os chumbadores do topo, e a conta tem de mostrar (D-4445)."""
+    """Tudo passa, na viga de aço e na de concreto de 20 × 60 (D-4445 e D-4447)."""
     p, e, _c, _g = _com_guarda(dela, na_central=lados)
     feito = _feito(p, e)
     linhas = {x.nome: x for x in feito.perfis if x.nome[:3] in ("EV1", "GC1")}
     assert {"EV1-suporte", "EV1-longarina", "EV1-pé", "EV1-topo"} <= set(linhas)
-    assert {n for n, x in linhas.items() if x.aproveitamento > 1.001} == ({"EV1-topo"} if dela.get("concreto") else set())
+    assert {n for n, x in linhas.items() if x.aproveitamento > 1.001} == set()
     for nome in ("EV1-pé", "EV1-topo", "EV1-longarina"):
         assert any("corrimão" in x.combinacao for x in linhas[nome].verificacoes), nome
     base = {x.nome for x in next(x for n, x in linhas.items() if n.startswith("GC1-") and any(y.nome == "Solda do montante" for y in x.verificacoes)).verificacoes}

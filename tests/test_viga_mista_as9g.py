@@ -394,15 +394,14 @@ def test_relatorio_e_central():
 
     from estructo.aco import relatorio as ra
     from estructo.modelo import barras_de_aco as ba
-    p, e = _em_areas((-0.2, 12.2, {}))                       # a laje passa da V1, que é ligada aos pilares
-    area = e.conjuntos_metalicos[-1]
+    p, e, area = _piso()                                     # a laje acaba na V1, sem borda para os pinos
     r = _resultado(p, e)
     v6 = next(q for q in r.perfis if q.nome == "V6")
-    assert v6.costura == pytest.approx(75.0) and "articuladas" in next(q for q in r.perfis if q.nome == "V1").sem_laje
+    assert v6.costura == pytest.approx(75.0) and "borda da laje" in next(q for q in r.perfis if q.nome == "V1").sem_laje
     html = ra.pagina(N(projeto=p, edificio=e, resultado=N(metalicas=r)))
     assert "<h2>Vigas mistas</h2>" in html and "0,75 cm²/m" in html
-    aviso, = [a for a in ra.avisos_dos_perfis(p, e, r) if a.codigo == ra.SEM_LAJE and "articuladas" in a.mensagem]
-    assert "V1" in aviso.mensagem and "as pontas não estão articuladas" in aviso.mensagem and "V6" not in aviso.mensagem
+    aviso, = [a for a in ra.avisos_dos_perfis(p, e, r) if a.codigo == ra.SEM_LAJE and "borda da laje" in a.mensagem]
+    assert "V1" in aviso.mensagem and "6 diâmetros do pino" in aviso.mensagem and "V6" not in aviso.mensagem
     # a viga torta em relação às chapas fica sem pinos, e a Central diz antes de processar
     from estructo.modelo import elementos as el
     e.pavimentos[-1].vigas.append(el.Viga(nome="V8", pontos=[(3.5, 0.0), (5.5, 5.0)], perfil="W 200 × 15,0"))

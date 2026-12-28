@@ -6,11 +6,15 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import replace
 
 import pytest
 
 from estructo.aplicacoes import vento_do_edificio as ve
 from estructo.cargas import calculadora_vento as cv
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import pre_moldado as pm
 from estructo.modelo.vento import Vento, validar_vento
 from tests.test_vento_cobertura_met21c2 import SOBE, B, H, L, carregado, galpao
@@ -124,15 +128,33 @@ def test_o_que_o_edificio_nao_aceita_e_recusado():
         levado(e, v0=65.0)
 
 
-def test_pilares_trelicados_marcam_os_porticos(monkeypatch):
-    from types import SimpleNamespace as N
+@pytest.mark.parametrize("banzos, u, normal", [
+    ("2", (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)), ("4", (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)), ("2", (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))])
+def test_pilares_trelicados_marcam_os_porticos_de_eixo_a_eixo(banzos, u, normal):
+    """Pórticos a cada 5 m, com o pilar de dois banzos no vão, de quatro banzos e de dois banzos ao longo da cumeeira."""
     _p, e = galpao()
-    e.pilares = []
+    e.pilares.clear()
     assert any("entre pórticos" in a for a in ve.dados_do_edificio(e)[2])
-    pares = [N(banzos=[N(inicio=(x, y, 0.0)), N(inicio=(x, y + 0.4, 0.0))]) for x in (0.0, 10.0, 20.0) for y in (0.0, 9.6)]
-    monkeypatch.setattr(ve, "pilares_trelicados", lambda _e: (pares, []))
+    for k, y in enumerate((0.0, B), 1):
+        macro = cj.ConjuntoMetalico(f"PT{k}", cj.PILAR, [(0.0, y, 0.0), (0.0, y, H)], u=u, normal=normal,
+                                    parametros={"linha": cj.CENTRO, "quantidade": 5, "espacamento": 5.0, "banzos": banzos})
+        if u[0]:                                                                    # a repetição do conjunto corre na normal, aqui no vão
+            for n in range(5):
+                um = replace(macro, id=f"pt{k}{n}", nome=f"PT{k}{n}", pontos=[(5.0 * n, y, 0.0), (5.0 * n, y, H)], parametros={**macro.parametros, "quantidade": 1})
+                cm.aplicar(e, cj.lancar(e, um))
+        else:
+            cm.aplicar(e, cj.lancar(e, macro))
     d, _nome, avisos = ve.dados_do_edificio(e)
-    assert d.entre_porticos == 10.0 and avisos == []
+    assert d.entre_porticos == pytest.approx(5.0) and not any("entre pórticos" in a for a in avisos)
+
+
+def test_barras_com_a_funcao_pilar_marcam_os_porticos():
+    _p, e = galpao()
+    e.pilares = [p for p in e.pilares if p.x in (0.0, L)]
+    for y in (0.0, B):
+        for x in (5.0, 10.0, 15.0):
+            e.barras_metalicas.append(bm.BarraMetalica(bm.proximo_nome(e), inicio=(x, y, 0.0), fim=(x, y, H), perfil="W 310 × 52,0", funcao=bm.PILAR))
+    assert ve.dados_do_edificio(e)[0].entre_porticos == pytest.approx(5.0)
 
 
 def test_arredondar_o_campo_nao_e_mudanca():

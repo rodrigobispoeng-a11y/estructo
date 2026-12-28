@@ -6870,6 +6870,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Diagramas da viga (18/11/2026, proposta 06 com os ajustes do Eng. Rodrigo): M, V, T e w por combinação da
         viga escolhida (na planta ou na árvore; sem escolha, a primeira do pavimento atual), com a barra e os apoios
         alinhados. Usa o processamento da grelha do pavimento; processa se ainda não houver."""
+        from estructo.analitico.steel_deck_por_ocorrencia import com_as_outras
         from estructo.vigas import diagramas as dg
         from estructo_ui.janelas.diagramas_viga import JanelaDiagramasViga
         e = self._edificio_de_trabalho()
@@ -6891,7 +6892,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         try:
-            dados = dg.montar(proc, viga_id)
+            dados = dg.montar(com_as_outras(self.projeto, e, proc), viga_id)
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 8000)
             return None
@@ -7772,7 +7773,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             except (ValueError, KeyError, TypeError):
                 self.central = av.Central()
             self.central_edificio_id = e.id
-        av.montar_central(self.projeto, e, None, self.central)     # P.13c: as frentes do modelo
+        guardado = getattr(self, "resultado_global", None)
+        metalicas = getattr(guardado[1], "metalicas", None) if guardado and guardado[0] == e.id else None
+        # P.13c: as frentes do modelo; AS.9t e AS.9v: e a telha e os fixadores dela, que são os de agora com o vento do processamento
+        av.montar_central(self.projeto, e, {av.PERFIS_DE_ACO: metalicas} if getattr(metalicas, "vento_nas_telhas", None) or getattr(metalicas, "fatores_da_telha", None) else None,
+                          self.central)
         self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
         self._atualizar_marcadores()
         if mostrar:

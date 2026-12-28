@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.analitico import combinacoes as cm
+from estructo.analitico import steel_deck_por_ocorrencia as sdo
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import elementos as el
 from estructo.protensao.vigacalc import esforcos as ef
@@ -43,6 +44,7 @@ from estructo.vigas.esforcos import ELU, DiagramaViga, EsforcoViga
 
 KN_TF = pc.KN_TF   # 10 kN/tf, a convenção do VigaCalc (D2 do app): kN ÷ 10 entra, × 10 sai
 TOL_X = 1e-6
+RUIDO = 1e-4        # tf e tf/m: o que a carga concentrada numa peça causa de resto de conta nas outras
 
 
 class ErroProtendida(ValueError):
@@ -64,6 +66,8 @@ class ProtensaoDaViga:
     # natureza (para a calculadora protendida); None: o ELU sai das cargas da grelha
     elu: tuple | None = None
     natureza_elu: object = None
+    moveis: tuple = ()                # D-4224: os diagramas da carga concentrada do piso no pórtico, um por posição, característicos
+    ocorrencias: tuple = ()          # D-4228: (ocorrência do piso, os esforços por natureza dela), quando o steel deck muda entre elas
 
     def s(self, x) -> np.ndarray:
         return np.asarray(x, float) + self.s_origem
@@ -150,6 +154,19 @@ def modelo_da_viga(entrada, esf_natureza: EsforcoViga) -> tuple[ef.Modelo, float
     tramos = [ef.Tramo(x1 - x0) for x0, x1 in zip(nos, nos[1:])]
     ext = (ef.LIVRE if livre_ini else ef.SIMPLES, ef.LIVRE if livre_fim else ef.SIMPLES)
     return ef.Modelo(tramos, ext, pont, distr), a
+
+
+def cargas_moveis(entrada, m: ef.Modelo, s0: float, diagramas) -> tuple:
+    """D-4224: as cargas (tf) de cada posição da carga concentrada do piso na viga, dos `diagramas` dela no pórtico, como as das naturezas em
+    `modelo_da_viga`. A posição que não põe carga entre os apoios não entra."""
+    fim, faixas, saida = s0 + sum(t.vao for t in m.tramos), [(ap.s0, ap.s1) for ap in entrada.apoios], []
+    for d in diagramas:
+        distr, pont = cargas_do_diagrama(d.x, d.v, s0, fim, ef.Q, faixas)
+        pont += cargas_na_ponta(d.x, d.v, d.m, s0, fim, ef.Q, m.ext[0] == ef.LIVRE, m.ext[1] == ef.LIVRE)
+        distr, pont = [q for q in distr if abs(q.w1) > RUIDO], [q for q in pont if abs(q.p) > RUIDO]
+        if distr or pont:
+            saida.append((tuple(pont), tuple(distr)))
+    return tuple(saida)
 
 
 # ---------------------------------------------------------------------------------------------- parâmetros
@@ -257,25 +274,25 @@ def envoltoria_elu(esforco: EsforcoViga, s_origem: float) -> tuple:
 
 def natureza_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo) -> EsforcoViga:
     """D-2530: os esforços da viga no pórtico por natureza (G e Q com fator 1, sem o vento), para a calculadora
-    protendida: do VTN, se houver, ou do enrijecido, ou do principal; no pavimento repetido, da ocorrência de maior
-    momento positivo de G + Q."""
+    protendida: do VTN, se houver, ou do enrijecido, ou do principal; no pavimento repetido, da ocorrência de maiores
+    momentos de G + Q, o positivo mais o negativo (D-4228: só o positivo escolhia a menos carregada na viga com balanço)."""
     from estructo.vigas import leitura as lt
     snap, resultados = getattr(portico, "vtn", None) or getattr(portico, "enrijecido", None) or portico[:2]
     combs = combinacoes_por_natureza(portico[0].casos)
     ocorrencias = [i.indice for i in edificio.instancias_de(pavimento_id)] or [1]
     lidos = [lt.esforco_do_solver(snap, resultados, combs, viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
              for k in ocorrencias]
-    return max(lidos, key=lambda e: sum(max(d.m) for d in e.diagramas))
+    return max(lidos, key=lambda e: sum(max(d.m) - min(d.m) for d in e.diagramas))
 
 
 def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
                 parametros: pc.Parametros | None = None, edicoes: tuple = (), projeto=None,
                 mesa: tuple[float, float] | None = None, secao: fx.Secao | None = None,
-                esforco_elu: EsforcoViga | None = None, elu: tuple | None = None, casos=()) -> ProtensaoDaViga:
+                esforco_elu: EsforcoViga | None = None, elu: tuple | None = None, casos=(), moveis: tuple = ()) -> ProtensaoDaViga:
     """Protensão da viga pelo VigaCalc, com o fck dos protendidos (D-530) e os critérios «protensao_*» do `projeto`.
     Com `parametros` (o recálculo dos Diagramas), eles valem como estão, com o trecho reto já em coordenadas do
     eixo. `esforco_elu`: os esforços da viga no pórtico, para o ELU (D-2530); `elu`: a envoltória deles já lida.
-    `casos`: os casos da grelha, pelos ψ próprios (D-2870)."""
+    `casos`: os casos da grelha, pelos ψ próprios (D-2870). `moveis`: os diagramas da carga concentrada do piso, um por posição (D-4224)."""
     m, s0 = modelo_da_viga(entrada, esf_natureza)
     if esforco_elu is not None:
         elu = envoltoria_elu(esforco_elu, s0)
@@ -293,10 +310,10 @@ def dimensionar(entrada, esf_natureza: EsforcoViga, edificio, pavimento, viga,
         sec = fx.secao(b, h)
     fck = float(edificio.fck_protendido(pavimento))
     try:
-        r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes), elu=elu)
+        r = pc.dimensionar(m, sec, fck, par, edicoes=tuple(edicoes), elu=elu, moveis=cargas_moveis(entrada, m, s0, moveis))
     except (pc.ErroProtensao, fx.ErroEntrada, ef.ErroCargas) as erro:
         raise ErroProtendida(f"{entrada.nome}: {erro}") from None
-    return ProtensaoDaViga(m, sec, fck, par, r, s0, list(r.avisos), esforco_natureza=esf_natureza, elu=elu)
+    return ProtensaoDaViga(m, sec, fck, par, r, s0, list(r.avisos), esforco_natureza=esf_natureza, elu=elu, moveis=tuple(moveis))
 
 
 # ---------------------------------------------------------------------------------------------- passiva
@@ -391,6 +408,50 @@ def protendidas_do_pavimento(pav, vigas=None) -> list:
     return [v for v in pav.vigas if el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
 
 
+def _naturezas_da_grelha(proc, outras, naturezas, viga_id: str, ocorrencia: int, eixo) -> list[tuple[int, EsforcoViga]]:
+    """(ocorrência do piso, os esforços por natureza na grelha): a primeira e, com outro steel deck, as demais (D-4228)."""
+    from estructo.vigas import leitura as lt
+    lidos = [(ocorrencia, lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, viga_id, ocorrencia=ocorrencia, eixo=eixo))]
+    for k, dela in outras.por_ocorrencia(naturezas) if outras else ():
+        lidos.append((k, lt.esforco_do_solver(outras.snapshot, outras.resultados, dela, viga_id, ocorrencia=ocorrencia, eixo=eixo)))
+    return lidos
+
+
+def mais_exigente(protensoes: list[tuple[int, ProtensaoDaViga]], entrada) -> ProtensaoDaViga:
+    """D-4228: `protensoes` de cada ocorrência do piso (ocorrência, protensão). Vale o cabo da que pede mais cordoalhas (ou da que não passa); ele é
+    conferido com as cargas das outras, a passiva e a flecha são as maiores de todas e a verificação que não passa em outra entra nas dele, com aviso."""
+    if len(protensoes) == 1:
+        return protensoes[0][1]
+
+    def exigencia(par):
+        r = par[1].dimensionamento
+        return not (r.ok_servico and r.ok_elu), r.n, float(np.sum(r.as_inf + r.as_sup))
+    escolhida, prot = max(protensoes, key=exigencia)
+    r, passivas, flechas = prot.dimensionamento, {}, list(prot.dimensionamento.flechas)
+    verificacoes, ok_elu = list(r.verificacoes), r.ok_elu
+    for k, dela in protensoes:
+        if k == escolhida:
+            continue
+        o = pc.com_outras_cargas(r, dela.modelo, dela.fck, elu=dela.elu, moveis=cargas_moveis(entrada, dela.modelo, dela.s_origem, dela.moveis))
+        for campo in ("as_inf", "as_sup", "as_elu_inf", "as_elu_sup", "as_ato_inf", "as_ato_sup"):
+            minha, outra = passivas.get(campo, getattr(r, campo)), getattr(o, campo)
+            if minha is not None and outra is not None:
+                passivas[campo] = np.maximum(minha, np.interp(r.x, o.x, outra))
+        flechas = [max(a, b, key=lambda f: abs(f[2])) for a, b in zip(flechas, o.flechas)]
+        verificacoes += [v for v in o.verificacoes if not v.ok]
+        if not o.ok_elu and ok_elu:
+            prot.avisos.append(f"ELU: a viga não passa com as cargas da ocorrência {k} do piso.")
+        ok_elu = ok_elu and o.ok_elu
+        if not o.ok_servico and r.ok_servico:
+            falhas = sorted({v.combo for v in o.verificacoes if not v.ok and v.combo != "ato"})
+            prot.avisos.append(f"Cabo dimensionado com as cargas da ocorrência {escolhida} do piso: com as da ocorrência {k}, as tensões em serviço passam do "
+                               f"limite ({', '.join(falhas)}).")
+        prot.avisos += [f"Ocorrência {k} do piso: {a}" for a in o.avisos if a not in r.avisos]
+    prot.dimensionamento = replace(r, flechas=flechas, verificacoes=verificacoes, ok_elu=ok_elu, **passivas)
+    prot.ocorrencias = tuple((k, dela.esforco_natureza) for k, dela in protensoes)
+    return prot
+
+
 def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=None, andamento=None,
                           portico=None) -> None:
     """Acrescenta ao `ProcessamentoGrelha` do pavimento as vigas protendidas: `VigaProcessada` com o dimensionamento e
@@ -398,12 +459,13 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
     que não fecha fica com `erro`, como as outras. `portico`: o pórtico resolvido; com ele e o critério `vigas_esforcos`
     no pórtico, o ELU sai dele (D-2530). Sem ele, a viga já processada com o pórtico (o detalhe refeito depois de editar
     o cabo) mantém os esforços de ELU que tinha."""
+    from estructo.analitico import carga_concentrada_piso as ccp
     from estructo.vigas import armacao as am
     from estructo.vigas import entrada as en
     from estructo.vigas import leitura as lt
     from estructo.vigas import processamento as pv
     pav = next(p for p in edificio.pavimentos if p.id == proc.pavimento_id)
-    naturezas = combinacoes_por_natureza(proc.snapshot.casos)
+    naturezas, outras = combinacoes_por_natureza(proc.snapshot.casos), sdo.outras(projeto, edificio, proc)
     from estructo.lajes import hiperestatico as hp
     sob_rpu = hp.vigas_sob_rpu(proc.snapshot)
     for v in protendidas_do_pavimento(pav, vigas):
@@ -419,17 +481,20 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
             guardada = getattr(anterior, "protensao", None) if portico is None else None
             if getattr(guardada, "elu", None) is not None:
                 vp.esforco, do_portico, natureza_elu = anterior.esforco, True, guardada.natureza_elu
+                moveis = getattr(guardada, "moveis", ())
             else:
                 vp.esforco, do_portico = pv.esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico, combs)
                 natureza_elu = (natureza_do_portico(edificio, pav.id, v.id, portico, vp.entrada.eixo)
                                 if do_portico else None)
-            esf_n = lt.esforco_do_solver(proc.snapshot, proc.resultados, naturezas, v.id, ocorrencia=ocorrencia,
-                                         eixo=vp.entrada.eixo)
-            vp.protensao = dimensionar(vp.entrada, esf_n, edificio, pav, v,
-                                       edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
-                                       projeto=projeto,
-                                       mesa=mesa_da_protendida(proc, projeto, edificio, v, vp.entrada),
-                                       esforco_elu=vp.esforco if do_portico else None, casos=proc.snapshot.casos)
+                concentrada = ccp.nas_da_transicao(edificio, portico) if do_portico else None
+                moveis = concentrada.so_a_forca(edificio, pav.id, v.id, vp.entrada.eixo) if concentrada else ()
+            protensoes = [(k, dimensionar(vp.entrada, esf_n, edificio, pav, v,
+                                          edicoes=tuple(tuple(e) for e in (getattr(v, "cabo_edicoes", None) or ())),
+                                          projeto=projeto,
+                                          mesa=mesa_da_protendida(proc, projeto, edificio, v, vp.entrada),
+                                          esforco_elu=vp.esforco if do_portico else None, casos=proc.snapshot.casos, moveis=moveis))
+                          for k, esf_n in _naturezas_da_grelha(proc, outras, naturezas, v.id, ocorrencia, vp.entrada.eixo)]
+            vp.protensao = mais_exigente(protensoes, vp.entrada)
             vp.protensao.natureza_elu = natureza_elu
             par = pv.parametros_da_viga(projeto, edificio, pav, v)
             par = replace(par, fck=vp.protensao.fck)

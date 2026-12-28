@@ -77,7 +77,7 @@ def dimensionar(modelo, sapata: str) -> tuple[VigaDeRigidez, ...]:
     """Das vigas da `sapata` (id), com todas as combinações de ELU nos modelos de molas."""
     from estructo.fundacoes.blocos import cargas as cb
     dados = modelo.dados_da_sapata(sapata)
-    nomes = [(c.nome, m) for m in modelo.modelos for c in modelo.combinacoes if c.finalidade == cb.ELU]
+    nomes = [(c.nome, m) for m in modelo.modelos for c in modelo.combinacoes_de(sapata) if c.finalidade == cb.ELU]
     if not dados.vigas or not nomes:
         return ()
     todos, saida = [(modelo.malha_da_sapata(sapata, m), modelo.deslocamentos_da_sapata(sapata, c, m)) for c, m in nomes], []

@@ -121,11 +121,12 @@ class Feito:
         if texto not in self.avisos:
             self.avisos.append(texto)
 
-    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "", biseis=(), calandrada: float = 0.0) -> None:
-        """`contorno` e `furos` em mm no plano do meio da espessura. Com `perfil`, um pedaço dele: a seção e o comprimento."""
+    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "", biseis=(), calandrada: float = 0.0, aba: float = 0.0) -> None:
+        """`contorno` e `furos` em mm no plano do meio da espessura ou, com `aba`, no da face de fora da dobrada. Com `perfil`, um pedaço dele: a seção e o comprimento."""
         c = ps.ChapaMetalica(chave, origem=_t(origem), u=_t(u), v=_t(v), contorno=[(round(x / 1000, 7), round(y / 1000, 7)) for x, y in contorno],
                              espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos], perfil=perfil, biseis=list(biseis),
-                             calandrada=float(calandrada))
+                             calandrada=float(calandrada),
+                             posicao=ps.FRENTE if aba else ps.CENTRADA, aba=round(aba / 1000, 7))
         for _campo, erro in ps._erros_da_chapa(c):  # noqa: SLF001
             raise LigacaoInvalida(erro.rstrip("."))
         self.chapas[chave] = c
@@ -282,9 +283,16 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: esta ligação ainda não a aceita (D-3696)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
-        for i in x.viradas if x.tipo in (*lm.DE_PONTA, lm.ENCONTRO) else ():         # a seção em U é igual nas duas metades da altura: só o eixo dela troca
-            if i in self.de:
-                self.de[i] = [_altura_ao_contrario(q) for q in self.de[i]]
+        for i in x.pecas:
+            if i not in self.arcos:                              # o curvo já saiu assim de `na_tangente`
+                self.de[i] = [self._como_antes_do_espelho(i, q) for q in self.de[i]]
+
+    def _como_antes_do_espelho(self, i: str, q):
+        """O mesmo sólido, com os eixos que são o reflexo dos de antes: as medidas e os lados da macro continuam valendo (D-4241 e D-4245)."""
+        for campo, eixo in _EIXOS_DO_ESPELHO.items():
+            if i in getattr(self.x, campo) and self.x.tipo in _LEEM_O_EIXO[campo]:
+                q = _ao_contrario(q, eixo)
+        return q
 
     def perto(self, parafusos: bool, pontos, raio: float) -> list:
         """Os parafusos ou as chapas do edifício a até `raio` m destes pontos; com poucas ligações, todos."""
@@ -323,10 +331,11 @@ class _Obra:
     def na_tangente(self, i: str, a: float, fora: float):
         """O pedaço reto que toca o arco no ângulo `a` e dali vai para dentro da peça."""
         from estructo.geometria.solidos_metalicos import eixos_no_arco
-        b, arco, q = self.todas[i][1], self.arcos[i], self.de[i][0]
+        b, arco, q = self.todas[i][1], self.arcos[i], self.trechos[i][0]
         L = min(2.0, arco.comprimento, arco.raio / 2)
-        return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
-                       s1=0.0 if fora > 0 else L, n0=None, n1=None)
+        q = replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
+                    s1=0.0 if fora > 0 else L, n0=None, n1=None)
+        return self._como_antes_do_espelho(i, q)
 
     def no_ponto(self, i: str, p) -> None:
         """AS.4q: o perfil curvo que recebe a chapa de nó entra como o pedaço reto na tangente do arco em frente a `p`, até as pontas dele."""
@@ -361,12 +370,30 @@ def em_frente(b, q, p):
     return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=-s, s1=arco.comprimento - s, n0=None, n1=None)
 
 
-def _altura_ao_contrario(q):
-    """O mesmo sólido, com a altura da seção medida para o outro lado: o perfil em U que o espelho virou (D-4241)."""
-    n0, n1 = ((n[0], n[1], -n[2]) if n else n for n in (q.n0, q.n1))
+_EIXOS_DO_ESPELHO = {"invertidas": 0, "trocadas": 1, "viradas": 2}          # campo da ligação → coluna de R
+# as que têm lado, posição ou altura contados nos eixos da peça; a chapa de nó tem o seu jeito, em `_no`, e o suporte lê a figura no edifício
+_LEEM_O_EIXO = {"invertidas": (*lm.DE_EMENDA, lm.ENRIJECEDORES, lm.MONTADA),
+                "viradas": (*lm.DE_PONTA, *lm.DE_EMENDA, lm.ENCONTRO, lm.ENRIJECEDORES, lm.BASE),
+                "trocadas": (*lm.DE_PONTA, *lm.DE_EMENDA, lm.ENRIJECEDORES, lm.REFORCO, lm.BASE)}
+
+
+def _igual_dos_dois_lados(q, sinal) -> bool:
+    return all((round(u * sinal[1], 6) + 0.0, round(v * sinal[2], 6) + 0.0) in cantos for s in (q.secao, q.secao1)
+               for cantos in ({(round(u, 6) + 0.0, round(v, 6) + 0.0) for u, v in s},) for u, v in s)
+
+
+def _ao_contrario(q, eixo: int):
+    """O mesmo sólido, com um dos eixos da peça medido para o outro lado. A largura e a altura, só na seção igual nas duas metades: a outra não
+    tem reflexo, e o lado dela é o que se vê."""
+    sinal = np.array([-1.0 if k == eixo else 1.0 for k in range(3)])
+    n0, n1 = (tuple(float(a * b) for a, b in zip(n, sinal)) if n else n for n in (q.n0, q.n1))
+    if eixo == 0:
+        return replace(q, R=q.R * sinal, s0=-q.s1, s1=-q.s0, n0=n1, n1=n0, **({"secao": q.secao1, "secao1": q.secao} if q.secao1 else {}))
+    if not _igual_dos_dois_lados(q, sinal):
+        return q
     # de trás para a frente: o contorno continua no mesmo sentido, de que se tira o lado de fora das faces
-    secao, vazio, secao1 = (tuple((u, -v) for u, v in reversed(s)) for s in (q.secao, q.vazio, q.secao1))
-    return replace(q, R=q.R * np.array([1.0, 1.0, -1.0]), secao=secao, vazio=vazio, secao1=secao1, n0=n0, n1=n1)
+    secao, vazio, secao1 = (tuple((u * sinal[1], v * sinal[2]) for u, v in reversed(s)) for s in (q.secao, q.vazio, q.secao1))
+    return replace(q, R=q.R * sinal, secao=secao, vazio=vazio, secao1=secao1, n0=n0, n1=n1)
 
 
 def _raio(nome: str) -> float:
@@ -1925,6 +1952,8 @@ def _na_dupla(obra: _Obra, i: str, N, v: dict) -> tuple[np.ndarray, tuple[float,
 def _no(obra: _Obra, v: dict, f: Feito) -> None:
     ids = obra.x.pecas
     principal = ids[0]
+    if principal in (*obra.x.trocadas, *obra.x.viradas):         # D-4245: a frente da chapa sai do sentido da peça, que o espelho manteve
+        v = {**v, "desvio": -v["desvio"], "lado": {lm.FRENTE: lm.ATRAS, lm.ATRAS: lm.FRENTE}.get(v["lado"], v["lado"])}
     barras = [i for i in ids[1:] if obra.tipo(i) == ps.BARRA]
     outros = [i for i in ids[1:] if i not in barras]
     if not barras:
@@ -2846,6 +2875,11 @@ def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
     recortar(obra, v, f)
 
 
+def _cantoneira(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.cantoneira_nas_almas import fazer
+    fazer(obra, v, f)
+
+
 def _de_assento(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.geometria import ligacoes_assento as la
     (la.em_assento if obra.x.tipo == lm.ASSENTO else la.por_cima)(obra, v, f)
@@ -2861,7 +2895,7 @@ def _de_contravento(obra: _Obra, v: dict, f: Feito) -> None:
     (lc.cruzar if obra.x.tipo == lm.CRUZAMENTO else lc.em_volta)(obra, v, f)
 
 
-_DO_TIPO = {lm.MESAS: _nas_mesas, lm.CRUZAMENTO: _de_contravento, lm.EM_VOLTA: _de_contravento, lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
+_DO_TIPO = {lm.MESAS: _nas_mesas, lm.CRUZAMENTO: _de_contravento, lm.EM_VOLTA: _de_contravento, lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.CANTONEIRA: _cantoneira, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico,
             lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.REFORCO: _reforco,
             lm.MONTADA: _montada}
@@ -2889,8 +2923,9 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     obra = _Obra(edificio, x)
     obra.lados, obra.base, obra.tipica = lados or {}, base, lados is not None
     _DO_TIPO[x.tipo](obra, v, f)
-    if x.tipo in (*lm.DE_PONTA, lm.ENCONTRO):
-        f.recortes = [(i, a, b, -v1, -v0, *raio) if i in x.viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in f.recortes]
+    if x.tipo in _LEEM_O_EIXO["viradas"]:
+        viradas = {i for i in x.viradas if i in obra.de and _igual_dos_dois_lados(obra.de[i][0], (1.0, 1.0, -1.0))}
+        f.recortes = [(i, a, b, -v1, -v0, *raio) if i in viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in f.recortes]
     if lm.PROPRIAS in lm.valendo(x.tipo, v):
         _com_a_perna_propria(x, lm.pernas_proprias(v), f)
     _no_que_a_tampa_tirou(edificio, x, f)
@@ -3018,15 +3053,17 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         from estructo.geometria import ligacoes_de_contravento as lc
         return [nova(p) for p in (lc.pares if tipo == lm.CRUZAMENTO else lc.quartetos)(edificio, ids)]
     # a ponta de cada viga ou barra em cada apoio escolhido
+    from estructo.geometria.cantoneira_nas_almas import encontros as nas_almas
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     pares_, de_prumo = [], set()
+    chega = nas_almas if tipo == lm.CANTONEIRA else _encontros
     with muitas(edificio, len(ids)):
         for i, perto in _vizinhas(ids):
             for j in perto:
                 if i == j or todas[i][0] == ps.PILAR or (i, j) in ja or not _perto(todas[i], todas[j]):
                     continue
                 try:
-                    achados = _encontros(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
+                    achados = chega(_Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=[i, j])), i, j)
                 except LigacaoInvalida:
                     continue
                 if achados:

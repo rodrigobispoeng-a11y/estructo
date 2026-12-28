@@ -96,7 +96,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     for m in f.marcas:
         if m.marca not in daqui:
             ficha = cp.ficha(m.peca, m.peca.elemento)
-            saida.append(LinhaDaMarca(m.marca, mf.PECA, m.peca.elemento, DO_ARQUIVO, m.quantidade, _descricao(ficha), "", tuple(m.elementos), ficha))
+            saida.append(LinhaDaMarca(m.marca, mf.PECA, fb.nome_na_lista(m.peca), DO_ARQUIVO, m.quantidade, _descricao(ficha), "", tuple(m.elementos), ficha))
     saida += [LinhaDaMarca(m.marca, m.classe, FUNCAO_DA_CHAPA.get(m.ficha.get("funcao", ""), m.ficha.get("funcao", "")), FORA, 0,
                            _descricao(m.ficha) if m.ficha else "", "O número não se usa de novo", (), m.ficha or None) for m in n.fora_do_modelo]
     return sorted(saida, key=lambda x: (ORDEM.index(x.situacao), x.classe != mf.PECA, nu.ordem_da_marca(x.marca)))

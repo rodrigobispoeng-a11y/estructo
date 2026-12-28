@@ -19,6 +19,7 @@ from estructo import resultados_grupos as rgp
 from estructo.aco import altura_variavel as av
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import monossimetricas as mono
 from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import perfil_curvo as pc
@@ -57,7 +58,7 @@ from estructo.modelo.aberturas_metalicas import atravessadas
 from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
 from estructo.modelo.macros_escada import passo_dos_degraus
-from estructo.unidades import KN_POR_TF, formatar_grandeza
+from estructo.unidades import formatar_grandeza
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
@@ -91,7 +92,6 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U)},
                    **{f: "metalicas_perfil_soldado" for f in pf.SOLDADOS}, pf.T_LAMINADO: "metalicas_perfil_w"}
 SEM_FLEXAO_DE_L = "flexão de cantoneira: a barra recebe carga entre as pontas, e a NBR 8800 não traz a flexão da cantoneira simples; troque o perfil"
-REACAO_QUE_MUDA = 1.0                        # kN: abaixo disto a diferença na fundação não é notícia
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 TORCAO = "Torção com flexão"
 
@@ -269,6 +269,7 @@ class _Peca:
     duvida: bool = False                    # D-3508: chega à emenda uma peça que pode apoiá-la: a flecha também se mede na peça só
     no_pilar: _NoPilar | None = None        # D-3815: no pilar e no banzo do pilar treliçado
     linha: tuple = ()                       # D-3181: na emendada, a `_PontaDaLinha` de cada lado
+    esticador: bool = False                 # MET.39b: a barra redonda leva um esticador no meio dela
 
     lz: float = 0.0                         # KLz digitado; zero: o maior dos outros dois
     mesas: tuple[float | None, float | None] = (None, None)      # D-4311: Lb digitado da mesa de cima e da de baixo; None, o automático
@@ -1439,6 +1440,14 @@ def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: b
     return []
 
 
+def _do_esticador(perfil: str) -> ba.Resistencia:
+    """A resistência do esticador da barra redonda, da carga de trabalho do catálogo (D-3355)."""
+    d, modo = pf.perfil(perfil).b, "Resistência do esticador"
+    rd = cv.resistencia_do_esticador(d)
+    return ba.Resistencia(rd, modo, ((modo, rd),), (
+        ba.Passo("Carga de trabalho", cv.CARGA_DO_ESTICADOR[d] * 4.4482216e-3, "kN"), ba.Passo("Conversão para a resistência de cálculo", 1.5)))
+
+
 def _verificar_redonda(p: _Peca, aco: Aco, nomes: list[str], esf: np.ndarray) -> tuple[_Pior, list[str]]:
     """O tirante de barra redonda (MET.39): só tração, na barra e na rosca das pontas. A esbeltez não se limita na barra montada esticada (5.2.8)."""
     if not getattr(p.elemento, "so_tracao", False):
@@ -1455,7 +1464,13 @@ def _verificar_redonda(p: _Peca, aco: Aco, nomes: list[str], esf: np.ndarray) ->
     puxa = esf[..., 0].max(axis=1)                               # na ponta de cima, com o peso dela
     c = int(puxa.argmax())
     pior.por("Tração", max(float(puxa[c]), 0.0), r.rd, "kN", nomes[c], r.modo, None, "5.2.7", r.passos)
-    return pior, ["Conta com a barra montada esticada, com esticador ou porca de aperto; a força dessa montagem não está somada (D-4300)."]
+    notas = ["Conta com a barra montada esticada, " + ("pelo esticador" if p.esticador else "e o desenho não traz como ela se aperta: detalhe à parte")
+             + "; a força dessa montagem não está somada (D-4300)."]
+    if p.esticador:                                              # MET.39b
+        r = _do_esticador(p.perfil)
+        pior.por("Esticador", max(float(puxa[c]), 0.0), r.rd, "kN", nomes[c], r.modo, None, "", r.passos)
+        notas.append("O esticador é o forjado da ASTM F1145, com 1,5 vez a carga de trabalho do catálogo (D-3355); o de outro fabricante pode resistir a mais.")
+    return pior, notas
 
 
 def _fracoes(p: _Peca) -> tuple[float, float]:
@@ -1477,6 +1492,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if p.segue and pf.perfil(p.perfil).alturas:                                   # não há seção fora da peça: o que passa da ponta entra só no Lb
         p = replace(p, trechos=[(max(a, 0.0), min(b, p.L)) for a, b in p.trechos],
                     lb={**p.lb, **{q: max(p.lb.get(q, 0.0), b - a) for q, (a, b) in enumerate(p.trechos) if a < 0.0 or b > p.L}})
+    if calha is not None and (pf.perfil(p.perfil).alturas or getattr(p.elemento, "flecha", 0.0)):       # a do pórtico sozinha é contra a segurança (D-3900, item 10)
+        raise ba.NaoPrevisto("torção da calha: não se verifica em perfil curvo nem de altura variável")
     if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
         pior, (de, ate) = _Pior(), _fracoes(p)
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
@@ -1831,6 +1848,9 @@ class Verificador:
         for p in self.pecas:
             p.usar_digitados()
             p.carga_no_vao = any(b.id in com for b in p.barras)
+        if any(p.tipo in bm.PASSAM and pf.flexivel(p.perfil) for p in self.pecas):
+            for p in self.pecas:
+                p.esticador = p.elemento.id in self.tipicos.esticadas
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
         self._de_obra: dict[int, tuple] = {}                     # AS.9h
@@ -2005,11 +2025,11 @@ class Verificador:
         nomes = {p.elemento.id: p.elemento.nome for p in self.pecas}
         if t.presos:
             self.avisos.append(f"Tirante flexível que ficaria comprimido e sem o qual a estrutura não se sustenta: {_lista([nomes[t.ids[k]] for k in sorted(t.presos)])}. "
-                               "São verificados também à compressão, a que a barra redonda não resiste. Feche o X, ponha outro tirante no sentido contrário ou use "
+                               "São verificados também à compressão, a que a barra redonda não resiste, e as reações nas fundações contam com ela. Feche o X, ponha outro tirante no sentido contrário ou use "
                                "um perfil que trabalhe à compressão.")
-        if t.frouxos and (mais := tf.maior_acrescimo(t.resultados, self.ultimas)) >= REACAO_QUE_MUDA:
-            self.avisos.append(f"Tirantes que afrouxam em alguma combinação: {_lista([nomes[t.ids[k]] for k in sorted(t.frouxos)])}. Os perfis e as ligações contam com eles "
-                               f"frouxos; as reações que vão às fundações são as do pórtico com eles esticados e podem mudar até {_n(mais / KN_POR_TF)} tf (D-4301).")
+        if t.frouxos:
+            self.avisos.append(f"Tirantes que afrouxam em alguma combinação: {_lista([nomes[t.ids[k]] for k in sorted(t.frouxos)])}. Os perfis, as ligações e as "
+                               "fundações contam com eles frouxos; os casos simples da planta de cargas são os do pórtico com eles esticados (D-4301).")
 
     def _so_tracao(self, edificio) -> None:
         """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
@@ -2024,8 +2044,8 @@ class Verificador:
             self.avisos.append(f"Só à tração com outra peça ligada entre as pontas, verificadas também à compressão: {_lista(sozinhas)}.")
         if not self._x:
             return
-        self.avisos.append("Diagonais só à tração: nas bases dos painéis em X, as reações horizontais são as do pórtico elástico e dividem entre os "
-                           "dois apoios a força que a diagonal tracionada leva a um só. Confira fundação e placa de base com a força inteira.")
+        self.avisos.append("Diagonais só à tração em X: os perfis, as ligações e as fundações contam com a que puxa levando a força inteira a um apoio só; os casos "
+                           "simples da planta de cargas são os do pórtico elástico, com as duas (D-4301).")
         xyz = {n.id: np.array((n.x, n.y, n.z)) for n in self.snap.nos}
         apoios = [xyz[v.no] for v in self.snap.vinculos]
         incompletos = []
@@ -2377,7 +2397,7 @@ class Verificador:
         if onde[0] > onde[1]:
             vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=_ao_contrario(vao.obra, p.L))
         s, esf = secao(p.perfil), self._esforcos(k)
-        if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        if pf.perfil(p.perfil).familia in pf.DOBRADOS:
             return None, "o perfil é dobrado"
         if self._sob_concreto(p):
             return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
@@ -2606,6 +2626,12 @@ class Verificador:
         do_peso = peso_por_metro(p.perfil) * vao ** 2 / 8
         return float(np.hypot(esf[..., 4], esf[..., 5]).max()) > max(1.5 * do_peso, 1e-3)       # 1,5: acima do coeficiente do peso próprio
 
+    @cached_property
+    def tipicos(self):
+        """MET.39b: o edifício com as chapas de nó e os esticadores que a prancha detalha."""
+        from estructo.aco import fabricacao as fb
+        return fb.nos_da_fabricacao(self._edificio, self._projeto.criterios)
+
     def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
         """A peça com o perfil dela ou com outro, sob os mesmos esforços; a flecha acompanha a inércia."""
         self.checar()
@@ -2756,7 +2782,8 @@ class Verificador:
             return {}, []
         dobrado = pf.perfil(p.perfil).familia in pf.DOBRADOS
         if pf.flexivel(p.perfil):                            # MET.39
-            rds = {"T": ba.tracao_rosqueada(secao(p.perfil), aco), "C": "a barra redonda não resiste à compressão"}
+            rosca, esticador = ba.tracao_rosqueada(secao(p.perfil), aco), _do_esticador(p.perfil)
+            rds = {"T": esticador if p.esticador and esticador.rd < rosca.rd else rosca, "C": "a barra redonda não resiste à compressão"}
         else:
             rds = _rd_fixas(secao(p.perfil), aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4), round(p.L, 4), round(p.lz, 4))
         return self._travamento.verificar(k, secao(p.perfil), secao(self.pecas[k].perfil), rds)
@@ -2829,7 +2856,7 @@ class Verificador:
         """(aço, kN) da peça à compressão sem flambagem global, só com a local."""
         p, aco, _f = self._com(k, "")
         curto = 0.001
-        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO), curto, curto, curto)["C"]).rd
+        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in pf.DOBRADOS, curto, curto, curto)["C"]).rd
 
     def destravada_ate(self, ks: list[int], comprimento: float, passo: float) -> float:
         """m: o maior comprimento destravado, uma fração inteira de `comprimento`, com que todas as peças `ks` ainda resistem, com Cb = 1 e sem

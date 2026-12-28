@@ -233,6 +233,8 @@ def _alcas(edificio, x, ed: Edicao, quadro: _Quadro) -> list[Alca]:
         novo = _Quadro(face(outro), (quadro.o, *quadro.eixos), _inclinada(ed))
         if chave == "posicao":
             anda = (novo.centro - quadro.centro) * 1000 / prova
+            if ed.feito.corre:                               # na altura variável o meio da chapa sai do eixo, e a posição se mede nele
+                anda = float(anda @ ed.feito.corre[0][2]) * ed.feito.corre[0][2]
             if np.linalg.norm(anda) > 0.09:
                 saida.append(Alca(_t(quadro.centro), _t(anda / np.linalg.norm(anda)), chave, v0, 1 / float(np.linalg.norm(anda)), p.rotulo))
             continue
@@ -311,7 +313,7 @@ def _da_posicao(x, ed: Edicao, quadro: _Quadro) -> list[Medida]:
         return []
     trechos, inicio, eixo, comprimento = min(ed.feito.corre, key=lambda r: float(np.linalg.norm(np.cross(quadro.centro - r[1], r[2]))))
     q, s = trechos[0], atual(x.tipo, ed.parametros, ed.feito, "posicao")
-    borda = q.origem + float((inicio - q.origem) @ eixo) * eixo + min(c[1] for c in q.secao) * q.R[:, 2]
+    borda = q.origem + float((inicio - q.origem) @ eixo) * eixo + min(c[1] for c in (*q.secao, *q.secao1)) * q.R[:, 2]
     fora, outra, fim = _t(-q.R[:, 2]), _t(-q.R[:, 1]), 1000 * comprimento
 
     def cota(a, b, rotulo, chave, vaos=()):

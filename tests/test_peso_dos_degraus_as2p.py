@@ -324,25 +324,36 @@ def _assimetricas(t=12.0):
     return a
 
 
+def _de_uma_barra(t=12.0):
+    """Só um dos perfis da peça vira barra: o outro é um pedaço de 60 mm, que é ligação."""
+    a = _Advance()
+    _pilares(a, (0.0, 0.0), (6000.0, 0.0))
+    _soldar(a, "Q1", [_peca(a, U150, _u(), (110.0, 0.0, 3000.0), (5890.0, 0.0, 3000.0), Y), _peca(a, U150, _u(), (3000.0, 0.0, 3150.0), (3060.0, 0.0, 3150.0), Y),
+                      _chapa(a, (300.0, 600.0, t), (1000.0, 0.0, 3070.0))])
+    return a
+
+
+@pytest.mark.parametrize("monta, area", [(_assimetricas, 300.0 * 1200.0 / 2), (_de_uma_barra, 300.0 * 600.0)])
 @pytest.mark.parametrize("muda_no_programa", [False, True])
-@pytest.mark.parametrize("t", [12.0, 16.0])
-def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path, muda_no_programa, t):
+@pytest.mark.parametrize("t", [30.0, 40.0])
+def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path, monta, area, muda_no_programa, t):
     """Meia volta em torno da origem: a chapa que estava em x = 1 m fica em x = −1 m, também na barra que só mudou de ponta no programa."""
     from estructo.aplicacoes import revisar_ifc as ri
     from estructo.bim import leitura_aco_ifc as la
-    e, _avisos = _ler(_assimetricas(), tmp_path)
+    e, _avisos = _ler(monta(30.0), tmp_path)
     h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
     h.executar(cm.transformar_edificio(e, 0.0, 0.0, math.pi))
     e = h.projeto.edificios[0]
     b = e.barras_metalicas[0]
     if muda_no_programa:
         b.fim = tuple(p + (q - p) * 0.95 for p, q in zip(b.inicio, b.fim))
-    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_assimetricas(t), tmp_path, "r1.ifc")), ri.Encaixe(1.0, math.pi))
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(monta(t), tmp_path, "r1.ifc")), ri.Encaixe(1.0, math.pi))
     h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
     h.executar(r.diferenca())
+    assert h.projeto.edificios[0].barras_metalicas
     for b in h.projeto.edificios[0].barras_metalicas:
         kn, centro = _peso_e_centro(b)
-        assert centro[0] == pytest.approx(-1.0, abs=5e-3) and kn == pytest.approx(300.0 * 1200.0 * t * KN_MM3 / 2, rel=2e-3)
+        assert centro[0] == pytest.approx(-1.0, abs=5e-3) and kn == pytest.approx(area * t * KN_MM3, rel=2e-3)
 
 
 @pytest.mark.parametrize("t", [12.0, 16.0])

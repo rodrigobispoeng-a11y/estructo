@@ -5,4 +5,5 @@
 - Na revisão do arquivo, a carga que veio dele acompanha os degraus novos; a mudada no programa fica. O edifício já lido não ganha a carga sozinho, e sai um aviso com o peso.
 - Conferido nas oito escadas de um IFC de obra: o peso nas barras é o das chapas do arquivo, com 1 kg de diferença no máximo.
 - Testes: metade em cada longarina, alavanca da chapa em balanço, espelho preso no degrau, patamar, concreto da bandeja, reações do pórtico e revisões do arquivo, com as contas à mão.
-- Fila: a peça de um perfil só com chapas pesadas; a sobrecarga continua por conta do usuário.
+- Fila: na barra que a revisão do arquivo passa a dar a partir da outra ponta (edifício girado no programa), a carga lançada pelo usuário e as articulações não trocam de ponta
+  (já era assim); a peça de um perfil só com chapas pesadas; a sobrecarga continua por conta do usuário.

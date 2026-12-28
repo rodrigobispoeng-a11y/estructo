@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.aco.materiais import MASSA_ESPECIFICA, PESO_ESPECIFICO
 from estructo.modelo import cargas_3d as c3
+from estructo.modelo import pecas_detalhadas as pd
 
 KN_POR_KG = PESO_ESPECIFICO / MASSA_ESPECIFICA               # o do peso próprio das barras, para dizer o peso em kg
 ACO, CONCRETO = PESO_ESPECIFICO * 1e-9, 25.0e-9              # kN/mm³; o concreto simples e armado da NBR 6120
@@ -170,7 +171,7 @@ def sentidos(detalhamento, barras, angulo: float = 0.0) -> dict[str, tuple]:
     mesma barra a partir da outra ponta."""
     por, c, s = {b.id: b for b in barras}, math.cos(angulo), math.sin(angulo)
     saida = {}
-    for i in (i for p in detalhamento.pecas for x in p.lugares if len(x.elementos) > 1 for i in x.elementos if i in por):
+    for i in (i for p in detalhamento.pecas if sum(q.tipo == pd.PERFIL for q in p.partes) > 1 for x in p.lugares for i in x.elementos if i in por):
         x, y, z = (q - p for p, q in zip(por[i].inicio, por[i].fim))
         saida[i] = tuple(round(v, 3) + 0.0 for v in (c * x + s * y, c * y - s * x, z))
     return saida

@@ -1438,12 +1438,10 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos, aberturas=()) -> _Barras:
         permanente, variavel = v["permanente"] * t["inclinada"], v["variavel"] * t["planta"]
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
-            solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
-            for m, (de, ate, *cortadas) in enumerate(ac.cortar(abertos, k - 1, p, q) if abertos else [(p, q, False, False)]):
+            for m, (de, ate, *_cortadas) in enumerate(ac.cortar(abertos, k - 1, p, q) if abertos else [(p, q)]):
                 dela = _no_pedaco(transpasses, de - p, ate - p, abertos)
                 pontas = [_soma(t["p"], (z, g.n)) for z in ((ate, de) if t["virada"] else (de, ate))]
-                presas = tuple(solta or x for x in (cortadas[::-1] if t["virada"] else cortadas))
-                saida.por((f"{k}.{j}" if len(vaos) > 1 else str(k)) + _letra(m), *pontas, v["perfil"], "Terça", presas, t["normal"],
+                saida.por((f"{k}.{j}" if len(vaos) > 1 else str(k)) + _letra(m), *pontas, v["perfil"], "Terça", (True, True), t["normal"],
                           carga_permanente=round(permanente, 6), carga_variavel=round(variavel, 6),
                           transpasses=tuple((round(ate - de - s, 6), depois, antes) for s, antes, depois in reversed(dela)) if t["virada"] else dela, chapa_extremo=chapa)
     if baixos and v["escora_calha"]:

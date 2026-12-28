@@ -322,13 +322,13 @@ def test_relatorio_e_central(galpao):
     from estructo.aco.verificacao_edificio import ResultadoMetalicas
     p, e, _t, vento, fatores = galpao
     assert fatores == fx.Fatores(1.5, 1.5)
-    r = ResultadoMetalicas([], [], vento, fatores)
+    r = ResultadoMetalicas(vento_nas_telhas=vento, fatores_da_telha=fatores)
     html = ra.pagina(_Ctx(p, e, r))
     assert "Telhas entre os apoios" in html and "em balanço" in html and "Para atender, passe para a telha de 0,65 mm" in html and "TQS" not in html
     a = [a for a in ra.avisos_dos_perfis(p, e, r) if a.codigo == ra.TELHA]
     assert len(a) == 2 and "balanço de 1,20 m" in a[0].mensagem
     # processado sem vento, a telha ainda é verificada ao peso, com o aviso; o gravado antes não tem os fatores
-    sem = ra.avisos_dos_perfis(p, e, ResultadoMetalicas([], [], {}, fatores))
+    sem = ra.avisos_dos_perfis(p, e, ResultadoMetalicas(fatores_da_telha=fatores))
     assert {a.codigo for a in sem} == {ra.TELHA_SEM_DADO} and "sem vento no último processamento" in sem[0].mensagem
     velho = ResultadoMetalicas([], [])
     assert not ra.avisos_dos_perfis(p, e, velho) and "Telhas entre os apoios" not in ra.pagina(_Ctx(p, e, velho))

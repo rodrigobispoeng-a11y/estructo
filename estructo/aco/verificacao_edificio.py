@@ -1654,6 +1654,9 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if calha is not None:
         corte = sum(np.abs(v) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
         _por_torcao(pior, lambda direta: tdc.verificar(s, aco, p.L, direta, (axial, razao_x, razao_y), (mxa, mya), (_exigir(r["MY"]).rd, corte)), calha, s, nomes, x)
+        if tg.NOME in pior and do_portico is not None:                            # D-3903: a conta com a telha fica no lugar da torção da calha no pórtico, e dela só sobra a que a calha não explica
+            sobra = tuple(np.maximum(np.abs(parte) - np.abs(da_calha[:len(parte)]), 0.0) for parte, da_calha in zip(do_portico, calha.direta))
+            do_portico = sobra if max(q.max() for q in sobra) > tp.RUIDO else None
     if do_portico is not None:                                                    # D-4240
         corte = sum(np.abs(v) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
         sigma = min(aco.fy / GAMA_A1, _exigir(r["MY"]).rd / s.wy / 1e3)
@@ -1885,6 +1888,7 @@ class Verificador:
         self._soma_de: dict[int, str] = {}                       # peça → o que se somou a ela, no nome da combinação
         self.marinheiros = NoPortico(edificio, snap, self._gamas_das_escadas())
         self.corrimao = DoCorrimao(edificio, snap, self._v("metalicas_gama_variavel"), self._juncoes, self.pecas)
+        self._vento_nas_telhas: dict[str, ft.NaBarra] = {}
         if not self.pecas:
             return
         self._pares(edificio)
@@ -2769,10 +2773,10 @@ class Verificador:
         peso = self._v("metalicas_gama_peso_proprio") * 77.0 * secao(p.perfil).area * (2.0 if p.continua else 1.0)      # no transpasse há dois perfis
         return np.repeat(np.where(sobe > 1e-6, sobe + peso, 0.0)[:, None], len(x), axis=1)
 
-    def _com_a_do_portico(self, k: int, p: _Peca, calha: np.ndarray) -> np.ndarray:
+    def _com_a_do_portico(self, k: int, p: _Peca, calha: np.ndarray | None) -> np.ndarray | None:
         """O pórtico já recebe o momento da calha e o verifica na conta dele (D-4166 e D-4240): vale a pior das duas. Com outra carga lançada na terça, que pode
         torcê-la também, as duas somam-se em módulo, a favor da segurança (D-3900)."""
-        if not getattr(p.elemento, "cargas_3d", None):
+        if calha is None or not getattr(p.elemento, "cargas_3d", None):
             return calha
         if secao(p.perfil).forma in tb.TUBOS:
             t = np.abs(self._esforcos(k)[..., 3])

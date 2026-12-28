@@ -159,6 +159,50 @@ def _em_grupos(chapas, marcas: dict) -> list[list]:
     return saida
 
 
+def _textos_das_chapas(b: _Base, x: al.DaArea, marcas: dict) -> list[tuple]:
+    """Cada grupo de chapas iguais com a linha de ponta a ponta, a quantidade, a marca da lista e o código. Devolve [(a chapa, os textos, t)] das que pedem
+    uma chamada, no fim."""
+    f, q, oc, face, em_x, finas = b.f, b.q, b.oc, x.face, b.em_x, []
+
+    def peso(p, w: float, h: float) -> float:
+        rx, ry = (w, h) if em_x else (h, w)
+        return oc.peso((p[0] - rx, p[1] - ry, p[0] + rx, p[1] + ry))
+    for grupo in _em_grupos(b.chapas, marcas):
+        c, n, s = grupo[0], len(grupo), _s_da_marca(face, grupo[0])
+        ts, ss = [k[0] for g in grupo for k in g.contorno], [k[1] for k in c.contorno]
+        textos, meio = [f"{n}x {marcas[c]}", codigo_da(c, x.produto)], (min(ts) + max(ts)) / 2
+        if max(ts) - min(ts) <= 8.0 * f.mm:
+            finas.append((c, textos, meio))
+            continue
+        if n > 1:
+            p0, p1 = q(min(ts), s), q(max(ts), s)
+            f.prim(N_QUADRO, "Linha", [p0, p1])
+            for p in (p0, p1):                                               # o traço de cota, para não parecer a linha das barras
+                f.prim(N_QUADRO, "Linha", [(p[0] - 0.9 * f.mm, p[1] - 0.9 * f.mm), (p[0] + 0.9 * f.mm, p[1] + 0.9 * f.mm)])
+            oc.reta(p0, p1)
+        # o texto corre ao longo das chapas, ao lado da linha, dentro de uma delas; junto de um vão, sem a linha, foge dele (AS.9s) e, sem lugar, fica só com a marca
+        solta = bool(face.domos) and n == 1
+        for linhas in (textos, textos[:1]) if solta else (textos,):
+            w, h = max(_largura(k, sd.TEXTO_MM) for k in linhas) * f.mm / 2 + 0.8 * f.mm, (0.2 + 1.7 * len(linhas)) * f.mm
+            centros = [s + lado * (w + 0.4 * f.mm) for lado in (1.0, -1.0)]
+            if solta and max(ss) - min(ss) > 2 * w:
+                centros += list(np.linspace(min(ss) + w, max(ss) - w, 90))
+            em_t = [min(ts) + (k + 0.5) * (max(ts) - min(ts)) / n + d for k in range(n) for d in ((0.0, -1.6 * f.mm, 1.6 * f.mm, -3.2 * f.mm, 3.2 * f.mm) if solta else (0.0,))]
+            _t, onde = min(((t, q(t, k)) for k in centros for t in em_t), key=lambda v: (peso(v[1], w, h), abs(v[0] - meio)))  # noqa: B023
+            if not solta or peso(onde, w, h) < 1.0:
+                break
+        else:
+            finas.append((c, textos, meio))
+            continue
+        for k, texto in enumerate(linhas):
+            d = (1.7 * (len(linhas) - 1) - 3.4 * k) * f.mm
+            f.texto(N_MARCA, texto, (onde[0], onde[1] + d) if em_x else (onde[0] - d, onde[1]), angulo=0.0 if em_x else math.pi / 2)
+        h += 1.2 * f.mm if face.domos else 0.0                                # as barras mudam de lugar com folga
+        rx, ry = (w, h) if em_x else (h, w)
+        oc.caixa(onde[0] - rx, onde[1] - ry, onde[0] + rx, onde[1] + ry)
+    return finas
+
+
 def codigo_da(c, produto) -> str:
     """O código da chapa na obra: o produto e o comprimento em mm."""
     return f"{produto.nome.replace('-', '')}-{c.comprimento * 1000 + 1e-6:.0f}"
@@ -180,10 +224,6 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     mv.seta_cheia(f, N_QUADRO, c1, c0)
     mv.seta_cheia(f, N_QUADRO, c0, c1)
     oc.caixa(*(np.minimum(c0, c1) - 1.5 * f.mm), *(np.maximum(c0, c1) + 1.5 * f.mm))
-    if face.domos:                                           # com vãos, o que tem mais lugares possíveis é que desvia da marca da viga
-        _nomes_das_vigas(b, paralelas, True)
-        _textos_dos_vaos(f, oc, x, q)
-        _nomes_dos_vaos(b)
     # as barras sobre os apoios: uma de cada grupo, com o trecho em que se repetem
     evitar = [0.04 * ls + 12.5 * f.mm, *(a.s for a in face.donos), *(s for v in face.domos for s in np.linspace(v.s0, v.s1, 9))] + [_s_da_marca(face, c) for c in chapas]
     _marcas_dos_cortes(f, oc, x, q, lt, ls, evitar, (dt.emenda(o, x) or [None])[0])
@@ -212,33 +252,13 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         outro = a.s - mesa - 4.5 * f.mm - w
         dois = face.domos and not a.paralela and not a.balanco and outro > 0 and comeca + w < ls                        # AS.9s: o texto foge do vão
         barras.append((a, qa, texto, w, (comeca, outro) if dois else (comeca,)))
-    # cada grupo de chapas iguais com a linha de ponta a ponta, a quantidade, a marca da lista e o código; a chapa fina ganha uma chamada, no fim
-    finas = []
-    for grupo in _em_grupos(chapas, marcas):
-        c = grupo[0]
-        ts = [k[0] for g in grupo for k in g.contorno]
-        textos = [f"{len(grupo)}x {marcas[c]}", codigo_da(c, x.produto)]
-        if max(ts) - min(ts) <= 8.0 * f.mm:
-            finas.append((c, textos, (min(ts) + max(ts)) / 2))
-            continue
-        s = _s_da_marca(face, c)
-        p0, p1 = q(min(ts), s), q(max(ts), s)
-        if len(grupo) > 1:
-            f.prim(N_QUADRO, "Linha", [p0, p1])
-            for p in (p0, p1):                                               # o traço de cota, para não parecer a linha das barras
-                f.prim(N_QUADRO, "Linha", [(p[0] - 0.9 * f.mm, p[1] - 0.9 * f.mm), (p[0] + 0.9 * f.mm, p[1] + 0.9 * f.mm)])
-            oc.reta(p0, p1)
-        # o texto corre ao longo das chapas, ao lado da linha, dentro de uma delas
-        w, h = max(_largura(k, sd.TEXTO_MM) for k in textos) * f.mm / 2 + 0.8 * f.mm, 3.6 * f.mm
-        n, (rx, ry) = len(grupo), (w, h) if em_x else (h, w)
-        meio = (min(ts) + max(ts)) / 2
-        ao_lado = (0.0, -1.5 * f.mm, 1.5 * f.mm, -3.0 * f.mm, 3.0 * f.mm) if face.domos else (0.0,)
-        lugares = [(t, q(t, s + d + lado * (w + 0.4 * f.mm))) for d in ao_lado for k in range(n) for t in [min(ts) + (k + 0.5) * (max(ts) - min(ts)) / n] for lado in (1.0, -1.0)]
-        _t, onde = min(lugares, key=lambda v: (oc.peso((v[1][0] - rx, v[1][1] - ry, v[1][0] + rx, v[1][1] + ry)), abs(v[0] - meio)))
-        for k, texto in enumerate(textos):
-            d = (1.7 - 3.4 * k) * f.mm
-            f.texto(N_MARCA, texto, (onde[0], onde[1] + d) if em_x else (onde[0] - d, onde[1]), angulo=0.0 if em_x else math.pi / 2)
-        oc.caixa(onde[0] - rx, onde[1] - ry, onde[0] + rx, onde[1] + ry)
+    if face.domos:                                           # com vãos, o que tem mais lugares possíveis é que desvia da marca da viga
+        _nomes_das_vigas(b, paralelas, True)
+        finas = _textos_das_chapas(b, x, marcas)
+        _textos_dos_vaos(f, oc, x, q)
+        _nomes_dos_vaos(b)
+    else:
+        finas = _textos_das_chapas(b, x, marcas)
     for k, (a, qa, texto, w, comecos) in enumerate(barras):
         # entre as posições possíveis, a do texto mais livre; nas que atravessam as chapas, logo depois de uma junta
         prefere = a.t0 + (a.t1 - a.t0) * (0.30 if k % 2 else 0.42)
@@ -249,7 +269,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         def custo(onde) -> float:
             t, comeca = onde
             passa = oc.cruza(qa(t, a.s - a.antes), qa(t, a.s + a.depois)) if face.domos else 0
-            return round(_ocupacao(f, oc, qa, w, t, comeca), 2) + passa + abs(t - prefere) / (a.t1 - a.t0) + 0.5 * comecos.index(comeca)
+            return (3.0 if face.domos else 1.0) * round(_ocupacao(f, oc, qa, w, t, comeca), 2) + passa + abs(t - prefere) / (a.t1 - a.t0) + 0.5 * comecos.index(comeca)
         meio, comeca = min(((t, c) for t in possiveis for c in comecos), key=custo)
         p0, p1 = qa(meio, a.s - a.antes), qa(meio, a.s + a.depois)
         f.prim(N_FURO, "Linha", [p0, p1])
@@ -268,8 +288,8 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     return _documento(f, nome, MONTAGEM, ordem)
 
 
-def _nomes_das_vigas(b: _Base, paralelas, inteira: bool = False) -> None:
-    for a, meia, perfil, t0, t1 in b.vigas:
+def _nomes_das_vigas(b: _Base, paralelas, inteira: bool = False, quais=lambda a: True) -> None:
+    for a, meia, perfil, t0, t1 in (v for v in b.vigas if quais(v[0])):
         qa = _da_barra(b.q, a, id(a) in paralelas)
         mp.marca_ao_longo(b.f, b.oc, f"{a.nome}  {perfil}", qa(t0, a.s), qa(t1, a.s), meia, inteira=inteira)
 
@@ -306,6 +326,8 @@ def pinos(o, x: al.DaArea, nome: str, tabela, ordem: int):
         return None
     b = _base(o, x, nome, False)
     f, oc = b.f, b.oc
+    longas, dos_vaos = {id(a) for a in (*x.face.paralelas, *x.face.barrotes)}, {id(a) for a in (*x.face.travessas, *x.face.barrotes)}
+    _nomes_das_vigas(b, longas, True, lambda a: id(a) in dos_vaos)           # AS.9s: junto do vão há pouco lugar
     for t in deles:
         lugares = [b.q(*p) for p in t.pontos(x.face)]
         for p in lugares:
@@ -345,14 +367,14 @@ def pinos(o, x: al.DaArea, nome: str, tabela, ordem: int):
             f.texto(N_MARCA, texto, tuple(meio + d * (1.9 + 3.4 * (j if primeiro else 1 - j)) * f.mm), angulo=math.pi / 2 if b.em_x != t.ao_longo else 0.0)
         oc.caixa(*caixa(lado, k, fora))
     for a, _m, _p, t0, t1 in b.vigas:                                        # o nome de uma viga não cai em cima de outra
-        qa = _da_barra(b.q, a, any(a is k for k in (*x.face.paralelas, *x.face.barrotes)))
+        qa = _da_barra(b.q, a, id(a) in longas)
         oc.reta(qa(t0, a.s), qa(t1, a.s))
     dentro_da_laje = x.face.regiao.buffer(-0.6 * f.mm)                       # nem encosta na borda da laje
     for r in getattr(dentro_da_laje, "geoms", [dentro_da_laje]):
         na_folha = [b.q(*p) for p in r.exterior.coords]
         for p0, p1 in zip(na_folha, na_folha[1:]):
             oc.reta(p0, p1)
-    _nomes_das_vigas(b, {id(a) for a in (*x.face.paralelas, *x.face.barrotes)}, bool(x.face.domos))
+    _nomes_das_vigas(b, longas, bool(x.face.domos), lambda a: id(a) not in dos_vaos)
     _nomes_dos_vaos(b)
     bx0, by0, bx1, _by1 = f.caixa()
     vezes = f" ({x.vezes}×)" if x.vezes > 1 else ""

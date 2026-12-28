@@ -245,12 +245,12 @@ class _Ctx:
 def test_relatorio_e_central(galpao):
     from estructo.aco.verificacao_edificio import ResultadoMetalicas
     p, e, telha, vento = galpao
-    r = ResultadoMetalicas([], [], vento)
+    r = ResultadoMetalicas(vento_nas_telhas=vento)
     html = ra.pagina(_Ctx(p, e, r))
     assert "Fixação das telhas à sucção do vento" in html and "Incompleta" in html and "TQS" not in html
     avisos = ra.avisos_dos_perfis(p, e, r)
     assert {a.codigo for a in avisos} == {ra.FIXADOR_SEM_DADO} and len(avisos) == 3
-    forte = ResultadoMetalicas([], [], {i: ft.NaBarra(n.aco, tuple((c, tuple(3.0 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()})
+    forte = ResultadoMetalicas(vento_nas_telhas={i: ft.NaBarra(n.aco, tuple((c, tuple(3.0 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()})
     a = next(a for a in ra.avisos_dos_perfis(p, e, forte) if a.codigo == ra.FIXADOR)
     assert "Para atender, passe para 5 parafusos por telha." in a.mensagem and a.elemento_id in vento
     # sem vento, nada; e o resultado gravado antes não tem o campo

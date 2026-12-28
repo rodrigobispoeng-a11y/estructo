@@ -21,7 +21,11 @@ NO_CIRCULO = 2.0          # mm: afastamento dos pontos da linha de centro ao arc
 FLECHA_MINIMA = 1.0       # mm
 VOLTA = math.pi + 1e-6
 EMPATE = 0.003            # m: diferença que não distingue dois giros
-NO_LUGAR = 0.10           # m: dois arcos na mesma posição
+NO_LUGAR = 0.10           # m: do ponto de um arco ao círculo do outro, na mesma posição
+JUNTOS = 0.50             # parte do menor que fica dentro do outro
+ESQUADRO = 0.99999        # cosseno entre o corte e o esquadro do arco: daí para cima a ponta acaba no corte, sem plano
+SOBRAS = (0.02, 0.01, 0.003)       # m: a peça passa do plano que a corta; as menores, quando com a primeira ela passaria de meia volta
+PASSO = 0.001             # m, ao procurar onde a seção inteira passou do plano
 RETA_NO_TEKLA = 2.0e-3    # rad entre as duas metades: abaixo disto o Tekla desenha a peça reta (XS_POLYBEAM_CURVATURE_TOLERANCE, 2e-6 = 1 − cos)
 PASSOS = 720              # do arco ao medir a caixa
 
@@ -52,8 +56,51 @@ def ao_contrario(arco: arcos.Arco) -> arcos.Arco:
 
 
 def no_mesmo_lugar(p, q) -> bool:
-    """`p` e `q`: os três pontos de cada arco (m), num sentido ou no outro."""
-    return any(all(math.dist(i, j) <= NO_LUGAR for i, j in zip(p, r)) for r in (q, tuple(reversed(q))))
+    """`p` e `q`: os três pontos de cada arco (m), num sentido ou no outro. No mesmo círculo, um dentro do outro pela metade do menor: as ligações
+    cortam as pontas (AS.4u)."""
+    a, b = por_tres_pontos(*p), por_tres_pontos(*q)
+    if a is None or b is None or any(_do_circulo(x, c) > NO_LUGAR for x, tres in ((a, q), (b, p)) for c in tres):
+        return False
+    meio = _no_circulo(a, q[1])                                          # os ângulos de `q` a partir do meio dele, sem a quebra em ±π
+    s = [meio + math.remainder(_no_circulo(a, q[k]) - meio, 2 * math.pi) for k in (0, 2)]
+    juntos = max(min(a.a1, max(s) + v) - max(a.a0, min(s) + v) for v in (-2 * math.pi, 0.0, 2 * math.pi))
+    return a.raio * juntos >= JUNTOS * min(a.comprimento, b.comprimento)
+
+
+def no_outro_rumo(p, q) -> bool:
+    """`p` e `q`: as pontas de duas linhas. Pela direção, que não muda quando a peça anda ao longo dela."""
+    return sum((b - a) * (d - c) for a, b, c, d in zip(p[0], p[-1], q[0], q[-1])) < 0.0
+
+
+def _no_circulo(arco: arcos.Arco, p) -> float:
+    """O ângulo do ponto `p` no arco."""
+    d = [u - v for u, v in zip(p, arco.centro)]
+    return math.atan2(sum(u * v for u, v in zip(d, arco.x)), sum(u * v for u, v in zip(d, arco.n)))
+
+
+def _do_circulo(arco: arcos.Arco, p) -> float:
+    return math.dist(p, arco.ponto(_no_circulo(arco, p)))
+
+
+def com_as_pontas(real, meus, tres) -> tuple:
+    """AS.4u: os três pontos da barra inteira, a partir dos da peça lida, `tres`, que as ligações cortam. `real`: os da barra daqui; `meus`: os da peça
+    como foi. Cada ponta anda, na curva lida, o que falta da peça à barra daqui."""
+    def faltam(arco) -> list[float]:
+        if arco is None:
+            u = [(q - p) / math.dist(real[0], real[2]) for p, q in zip(real[0], real[2])]
+            return [sum((q - p) * c for p, q, c in zip(real[k], meus[k], u)) * s for k, s in ((0, 1.0), (2, -1.0))]
+        return [arco.raio * (_no_circulo(arco, meus[0]) - arco.a0), arco.raio * (arco.a1 - _no_circulo(arco, meus[2]))]
+    faltam_0, faltam_1 = faltam(por_tres_pontos(*real))
+    if max(abs(faltam_0), abs(faltam_1)) < 1e-5:
+        return tuple(tres)
+    if no_outro_rumo(meus, tres):                                        # a cantoneira de abas desiguais lançada no outro sentido
+        faltam_0, faltam_1 = faltam_1, faltam_0
+    arco = por_tres_pontos(*tres)
+    if arco is not None:
+        return pontos(replace(arco, a0=arco.a0 - faltam_0 / arco.raio, a1=arco.a1 + faltam_1 / arco.raio))
+    u = [(q - p) / math.dist(tres[0], tres[2]) for p, q in zip(tres[0], tres[2])]
+    a, b = (tuple(c + s * v for c, v in zip(q, u)) for q, s in ((tres[0], -faltam_0), (tres[2], faltam_1)))
+    return a, tuple((i + j) / 2 for i, j in zip(a, b)), b
 
 
 # --- a posição da seção -------------------------------------------------------------------------------------------------
@@ -125,7 +172,7 @@ def _reconhecer(p, arco: arcos.Arco, d: dict) -> tuple[arcos.Arco, int, float]:
     enviado = None
     if cortada and base[:1] == ["C"]:
         enviado, de, ate = int(base[-1]) // 10, [float(v) / 1000.0 for v in base[1:4]], [float(v) / 1000.0 for v in base[7:10]]
-        if math.dist(pontos(arco)[0], de) > math.dist(pontos(arco)[0], ate):       # lançada de novo no outro sentido
+        if no_outro_rumo((de, ate), pontos(arco)):                       # lançada de novo no outro sentido
             enviado = no_outro_sentido(p, enviado)
     lidos = []
     for ordem, sentido in enumerate((arco, ao_contrario(arco))):         # no outro sentido só a cantoneira de abas desiguais é outra
@@ -184,7 +231,8 @@ def por_no_arco(b: bm.BarraMetalica, arco: arcos.Arco, k: int) -> None:
     def por(a0: float, a1: float, raio: float) -> None:
         meio = (a0 + a1) / 2
         do_perfil = replace(arco, raio=raio)
-        b.inicio, b.fim = do_perfil.ponto(a0), do_perfil.ponto(a1)
+        # já arredondadas: na barra a prumo, um ruído em planta daria outro quadro à seção
+        b.inicio, b.fim = (tuple(round(c, 6) + 0.0 for c in do_perfil.ponto(a)) for a in (a0, a1))
         b.flecha = raio * (1 - math.cos((a1 - a0) / 2))
         b.angulo = round(bm.giro_para(b.inicio, b.fim, arco.girar(altura, meio)), 9) + 0.0     # já arredondado: a 45° ele escolhe o quadro
         direita, cima, _q = bm.quadro_da_posicao(b.inicio, b.fim, b.angulo)
@@ -210,9 +258,49 @@ def _na_posicao(b: bm.BarraMetalica, arco: arcos.Arco, por) -> None:
     b.flecha = round(b.flecha, 6)
 
 
-def para_o_tekla(b: bm.BarraMetalica) -> dict:
-    """Os dados da peça curva além do perfil e do material: os três pontos, a seção na ponta e o sólido que ela deve ter lá, em mm."""
-    arco, k = bm.arco_montado(b), quarto_real(b)
+def cortada(b: bm.BarraMetalica, x=None) -> tuple[arcos.Arco, tuple] | None:
+    """AS.4u: (o arco da peça que vai, os planos que a cortam: ponto e normal para o lado do que sai, em m), com o que as ligações `x` cortam. Na ponta
+    no esquadro o arco acaba no corte; na outra ele segue até a seção inteira passar do plano. None quando o plano não corta só a ponta."""
+    from estructo.geometria.solidos_metalicos import arco_cortado
+    arco, normais = arco_cortado(b, x)
+    altura = np.array(direcoes(arco)[quarto_real(b)])
+    secao = np.array(pm.contorno(pm.perfil(b.perfil))) @ np.array([np.cross(altura, arco.x), altura])
+    eixo, meio = np.array(arco.x), np.array(arco.n)
+    no_eixo, no_meio = secao @ eixo, secao @ meio
+    de_lado, no_meio = np.array(arco.centro) + secao - np.outer(no_eixo, eixo) - np.outer(no_meio, meio), arco.raio + no_meio
+
+    def passa(plano, angulos) -> np.ndarray:
+        """m, de cada quina da seção em cada ângulo ao plano; positivo no que sai."""
+        sen, cos = np.sin(angulos)[:, None], np.cos(angulos)[:, None]
+        v = de_lado + (no_eixo * cos + no_meio * sen)[..., None] * eixo + (no_meio * cos - no_eixo * sen)[..., None] * meio
+        return (v - plano[0]) @ np.array(plano[1])
+    pontas, dentro, planos = [[arco.a0] * len(SOBRAS), [arco.a1] * len(SOBRAS)], [arco.a0, arco.a1], [None, None]
+    passos = np.arange(0.0, math.pi / 2, PASSO / arco.raio)
+    for k, (a, normal) in enumerate(zip((arco.a0, arco.a1), normais)):
+        fora = 2 * k - 1
+        if normal is None or sum(p * q for p, q in zip(normal, arco.girar(arco.x, a))) > ESQUADRO:
+            continue
+        planos[k] = arco.ponto(a), tuple(fora * c for c in normal)
+        saiu = passa(planos[k], a + fora * passos).min(axis=1)
+        ficou = np.flatnonzero(passa(planos[k], a - fora * passos).max(axis=1) <= 0.0)
+        if saiu.max() < SOBRAS[0] or not len(ficou):
+            return None
+        pontas[k], dentro[k] = [a + fora * passos[np.argmax(saiu >= s)] for s in SOBRAS], a - fora * passos[ficou[0]]
+    # a peça de mais de meia volta não volta do Tekla
+    pontas = next((q for q in zip(*pontas) if q[1] - q[0] <= max(VOLTA, arco.abertura)), None)
+    if pontas is None:
+        return None
+    for k in (0, 1):                                                     # o plano não pode tirar nada do resto da peça, o que o outro não tira
+        resto = np.linspace(dentro[k], pontas[1 - k], PASSOS)
+        if planos[k] and np.any((passa(planos[k], resto) > 1e-6) & (passa(planos[1 - k], resto) <= 0.0 if planos[1 - k] else True)):
+            return None
+    return replace(arco, a0=pontas[0], a1=pontas[1]), tuple(q for q in planos if q)
+
+
+def para_o_tekla(b: bm.BarraMetalica, arco: arcos.Arco | None = None) -> dict:
+    """Os dados da peça curva além do perfil e do material: os três pontos, a seção na ponta e o sólido que ela deve ter lá antes dos planos que a
+    cortam, em mm. `arco`: o de `cortada`."""
+    arco, k = arco or bm.arco_montado(b), quarto_real(b)
     minimo, maximo, centro, volume = solido(pm.perfil(b.perfil), arco, k)
 
     def mm(q):
@@ -223,11 +311,10 @@ def para_o_tekla(b: bm.BarraMetalica) -> dict:
             "volume": round(volume * 1e9)}
 
 
-def vai_reta(b: bm.BarraMetalica) -> bool:
+def vai_reta(arco: arcos.Arco) -> bool:
     """O perfil recuado nas pontas até sobrar menos de 1 mm de flecha."""
-    arco = bm.arco_montado(b)
     return arco.raio * (1 - math.cos(arco.abertura / 2)) * 1000 < FLECHA_MINIMA
 
 
-def reta_no_tekla(b: bm.BarraMetalica) -> bool:
-    return bm.arco_montado(b).abertura / 2 < RETA_NO_TEKLA
+def reta_no_tekla(arco: arcos.Arco) -> bool:
+    return arco.abertura / 2 < RETA_NO_TEKLA

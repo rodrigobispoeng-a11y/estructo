@@ -1477,6 +1477,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if p.segue and pf.perfil(p.perfil).alturas:                                   # não há seção fora da peça: o que passa da ponta entra só no Lb
         p = replace(p, trechos=[(max(a, 0.0), min(b, p.L)) for a, b in p.trechos],
                     lb={**p.lb, **{q: max(p.lb.get(q, 0.0), b - a) for q, (a, b) in enumerate(p.trechos) if a < 0.0 or b > p.L}})
+    if calha is not None and (pf.perfil(p.perfil).alturas or getattr(p.elemento, "flecha", 0.0)):       # a do pórtico sozinha é contra a segurança (D-3900, item 10)
+        raise ba.NaoPrevisto("torção da calha: não se verifica em perfil curvo nem de altura variável")
     if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
         pior, (de, ate) = _Pior(), _fracoes(p)
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),

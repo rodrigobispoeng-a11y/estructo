@@ -1241,7 +1241,7 @@ def _com_as_refeitas(edificio, dif):
     juntas |= {x.id for x in podem if x.tipo == NO and x.pecas and x.pecas[0] in com_base}             # MET.20v: solda-se na placa que nasceu ou mudou
     com_no = {i for e in (*dif.criados, *dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for x in (e.objeto, e.antes, e.depois) if x is not None and x.tipo == NO
               for i in x.pecas}
-    juntas |= {x.id for x in novas if _deu_lugar(x)}         # copiada sem a chapa de nó, ela volta a ser inteira
+    juntas |= {x.id for x in novas if deu_lugar(x)}         # copiada sem a chapa de nó, ela volta a ser inteira
     juntas |= {x.id for x in (*edificio.ligacoes_metalicas, *novas) if com_no and _com_reforcos(x) and x.pecas[0] in com_no and x.id not in apagadas}
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
@@ -1378,7 +1378,7 @@ def _com_reforcos(x: LigacaoMetalica) -> bool:
     return x.tipo == BASE and bool(x.pecas) and x.parametros.get("nervuras", SEM_NERVURAS) != SEM_NERVURAS
 
 
-def _deu_lugar(x: LigacaoMetalica) -> bool:
+def deu_lugar(x: LigacaoMetalica) -> bool:
     """MET.20z: falta uma nervura, ou uma travessa está rasgada, por causa da chapa de nó."""
     inteiras = (4 if x.parametros.get("nervuras") == NAS_DUAS else 2) * sum(k[:2] == "CH" for k in x.criadas)
     return _com_reforcos(x) and (any(k[:2] == "SG" for k in x.criadas) or sum(k[:2] in ("NV", "TV") and "/" not in k for k in x.criadas) < inteiras)

@@ -22,7 +22,7 @@ from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
 from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_projeto as lgp
-from estructo_ui.ferramenta_isolada import DESATUALIZADO
+from estructo_ui.ferramenta_isolada import DESATUALIZADO, FALHA
 
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
 DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
@@ -84,6 +84,7 @@ class LigacaoVinculada(QObject):
             c.cabecalho.adicionar_acao(b)
         self.parecidos_bt.hide()
         c.pode_fechar = self.pode_fechar
+        c.impede = self._impede
         c.vai_calcular.connect(self._vai_calcular)
         c.calculada.connect(self._calculada)
         c.redesenhada.connect(self._redesenhada)
@@ -130,7 +131,9 @@ class LigacaoVinculada(QObject):
         self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
         self.calc.atualizar_previa()
         r = self.x.resultado
-        if r and r.get("assinatura") == lgp.assinatura(e):
+        if motivo := self._impede():
+            self.calc.estado.definir(FALHA, motivo)
+        elif r and r.get("assinatura") == lgp.assinatura(e):
             self.calc.estado.definir(DESATUALIZADO, f"calculada antes: {'atende' if r['ok'] else 'não atende'}, com "
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
@@ -226,6 +229,12 @@ class LigacaoVinculada(QObject):
         return True
 
     # --- os botões --------------------------------------------------------------------------------------------------------
+    def _impede(self) -> str:
+        """«Não verificada», com o motivo, quando a chapa de nó do modelo mudou a nervura ou a travessa que a conta teria inteira."""
+        y = self._pronta()
+        motivo = il.nao_verificada(self.controle.edificio, y) if y is not None else ""
+        return f"Não verificada: {motivo}" if motivo else ""
+
     def _vai_calcular(self) -> None:
         """A entrada do cálculo é a dos campos de agora, já com o que mudou no projeto."""
         if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
@@ -362,6 +371,8 @@ class LigacaoVinculada(QObject):
         self._sincronizar()
         if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
             self._nomear()
+            if self.calc.resultado is not None and (motivo := self._impede()):
+                self.calc._falhou(motivo)  # noqa: SLF001 — a chapa de nó lançada com a calculadora aberta
         self.mostrar()
         if self.controle.ligacao(self.x.id) is not None:
             self._ver_parecidos()

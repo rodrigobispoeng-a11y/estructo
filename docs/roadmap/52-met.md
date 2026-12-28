@@ -166,6 +166,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20y Pé de pilar espelhado no mesmo detalhe da base, girado 180°, e pés com vãos um pouco diferentes separados pela chapa de nó (D-3759)
 - [x] MET.20z A nervura e a travessa da placa de base dão lugar à chapa de nó lançada no mesmo pé (D-4500)
 - [x] MET.20za Na calculadora, a ponta da barra do contraventamento com cor de «fora da conta» e «Chumbador B1» na etiqueta da força
+- [ ] MET.20zb Cálculo da base com a chapa de nó junto das nervuras ou da travessa rasgada (D-4500)
 - [x] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4) (D-3755)
 - [x] MET.20u Distância do chumbador à mesa do pilar medida até o ponto mais próximo dela, também ao lado da ponta (D-3756)
 - [x] MET.20v Chapa de nó lançada pelo projetista no pé do pilar: soldada na placa de base e na conta dela (D-3757)

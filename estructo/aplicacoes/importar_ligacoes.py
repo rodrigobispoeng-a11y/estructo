@@ -46,6 +46,7 @@ MESMA_BITOLA = 0.06              # mm: 16 mm não é 5/8"
 MESMA_CANTONEIRA = 0.25          # mm: a de 1/4" se calcula com 6,3 mm e a de 5/16", com 8 mm
 
 A_DIMENSIONAR, NAO_ATENDE, DESATUALIZADA, PRONTA, NO_3D = "A dimensionar", "Não atende", "Desatualizada", "Pronta para importar", "No 3D"
+NAO_VERIFICADA = "Não verificada"
 
 
 class NaoVaiAo3D(ValueError):
@@ -519,12 +520,27 @@ def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: tuple
         return False
 
 
+def nao_verificada(edificio, x: lgp.LigacaoDeProjeto) -> str:
+    """Por que a conta da base não vale: a chapa de nó no mesmo pé rasgou a travessa ou tirou uma nervura, e a conta as teria inteiras (D-4500)."""
+    nervuras = (x.entrada.get("reforcos") or {}).get("nervuras")
+    if x.no != lgp.BASE or not nervuras:
+        return ""
+    pilares = {q.pecas[0] for q in x.lugares}
+    if not x.entrada.get("nos") and not any(m.tipo == lgm.BASE and m.pecas[:1] and m.pecas[0] in pilares and lgm.deu_lugar(m) for m in edificio.ligacoes_metalicas):
+        return ""
+    if nervuras == rf.TRAVESSAS:
+        return "a travessa da placa de base tem o rasgo da chapa de nó, e a resistência dela com o rasgo ainda não se calcula"
+    return "a chapa de nó ocupa o lugar de uma nervura da placa de base, e a base com as duas ainda não se calcula"
+
+
 def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, lugares: dict[tuple, Lugar] | None = None,
              mexidas: set | None = None) -> Situacao:
     """Onde a ligação está, do dimensionamento ao 3D. `modelo`: a chave do pórtico de agora, para saber se os esforços lidos ainda valem.
     `projeto`: para conferir o aço dos perfis, que é critério. `lugares`: os do modelo de agora, pelas peças; sem eles, são lidos aqui. `mexidas`: como em `no_3d`."""
     if x.origem == lgp.DE_EXEMPLO:
         return Situacao(A_DIMENSIONAR, "faltam os esforços: os da calculadora são de exemplo")
+    if motivo := nao_verificada(edificio, x):
+        return Situacao(NAO_VERIFICADA, motivo)
     if not x.resultado or x.resultado.get("assinatura") != lgp.assinatura(x.entrada):
         return Situacao(A_DIMENSIONAR, "falta calcular com os dados de agora")
     lugares = lugares_por_pecas(edificio) if lugares is None else lugares

@@ -90,9 +90,11 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
     macros = {q.macro for x in edificio.ligacoes_projeto for q in x.lugares}
     mexidas = lgm.mexidas(edificio, macros)
     prontas: dict[tuple, tuple] = {}                 # peças → (ligação, macro)
-    sem_painel = set()
+    sem_painel, sem_conta = set(), set()             # sem_conta: os pés em que a chapa de nó rasgou a travessa ou tirou uma nervura
     for x in edificio.ligacoes_projeto:
         s = il.situacao(edificio, x, modelo, projeto, por_pecas, mexidas)
+        if s.nome == il.NAO_VERIFICADA:
+            sem_conta.update(tuple(q.pecas) for q in x.lugares)
         if s.nome not in (il.PRONTA, il.NO_3D) or not s.no_3d:
             continue
         prontas.update({tuple(q.pecas): (x, q.macro) for q in x.lugares if il.no_3d(edificio, x, q, mexidas=mexidas)})
@@ -104,12 +106,14 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
     for x in por_pecas.values():
         for i in x.pecas:
             da_peca[i].append(x)
-    por_detalhe, na_prancha = defaultdict(list), set()
+    por_detalhe, na_prancha, com_rasgo = defaultdict(list), set(), set()
     for no in lugares:
         meus, ponto = set(no.elementos), [float(c) / 1000 for c in no.ponto]
         todos = {x.pecas: math.dist(x.ponto, ponto) for i in no.elementos for x in da_peca[i] if (x.no == lgp.BASE or len(x.pecas) == 1) is (no.base is not None)}
         dele = [q for q, d in todos.items() if set(q) <= meus and d <= lj.DO_NO]
         na_prancha.update(dele)
+        if sem_conta.intersection(dele):
+            com_rasgo.add(no.detalhe)
         # a que divide o nó e a prancha não desenha, como a viga soldada no mesmo pilar, também tem de estar verificada
         juntas = dele + [q for q, d in todos.items() if q not in dele and d <= PERTO]
         feito = dele and {i for q in dele for i in q} == meus and all(q in prontas for q in juntas)
@@ -124,6 +128,8 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
             falta = "parafuso solto"
         elif any(i in sem_painel for i in usadas):
             falta = "falta o painel"
+        elif detalhe in com_rasgo:
+            falta = "chapa de nó no lugar da nervura ou da travessa"
         saida[detalhe] = Verificacao(detalhe, len(nos), sum(map(bool, nos)), tuple(sorted((x.nome for x in usadas.values()), key=lambda n: (len(n), n))),
                                      max((x.resultado.get("aproveitamento", 0.0) for x in usadas.values()), default=0.0), falta,
                                      "; ".join(dict.fromkeys(b for x in usadas.values() if (b := _bloco(x)))))
@@ -175,5 +181,5 @@ def aviso(v: Verificacoes) -> str:
 def _a_conferir(v: Verificacoes) -> str:
     n = len(getattr(v, "sem_detalhe", ()))
     fora = [f"{n} {'ligação' if n == 1 else 'ligações'} sem detalhe na prancha ({'; '.join(v.sem_detalhe[:2])}{'; …' if n > 2 else ''})"] if n else []
-    com = [x.detalhe for x in v.values() if not x.ok]
+    com = [x.detalhe + (f" ({x.falta})" if x.falta and not x.feitos else "") for x in v.values() if not x.ok]
     return "; ".join([*([_nomes(com)] if com else []), *fora])

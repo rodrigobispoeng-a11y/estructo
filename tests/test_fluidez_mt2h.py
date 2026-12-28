@@ -83,7 +83,9 @@ def test_primeiro_quadro_da_laje_de_paineis(qtbot, obra, monkeypatch, so_titulo)
     dif = al.alterar(e, [laje.id], **({"capa": 0.08} if so_titulo else {"angulo": laje.nervura.angulo + 90.0}))
     h.executar(dif)
     vista.aplicar(dif)
-    assert vista._etapa2_pendente and not titulo.isVisible() and vista.rotulos[laje.id].isVisible()
+    assert vista._etapa2_pendente and titulo.isVisible() is so_titulo and vista.rotulos[laje.id].isVisible()
+    if so_titulo:                                                                  # MT.2i: o mesmo título, com a espessura nova
+        assert vista.rotulos[laje.id] is titulo and vista.rotulos_dim[laje.id][0].text().endswith("+8")
     assert contorno.isVisible() is so_titulo                                      # com a direção nova, a laje inteira é outra
     qtbot.waitUntil(lambda: not vista._etapa2_pendente, timeout=3000)
     _igual_a_inteira(vista)

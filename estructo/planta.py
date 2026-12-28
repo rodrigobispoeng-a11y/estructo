@@ -1350,7 +1350,11 @@ def _sem_lascas(caminhos, largura: float = LASCA_MAXIMA):
     # da viga, para o canto do pilar a 3 mm e entortava a face inteira (OBRA-2 VPROT102, OBRA-3 V15)
     r2 = (LASCA_MAXIMA * ESCALA) ** 2
 
+    exatos = {tuple(q) for q in originais}
+
     def encaixar(p):
+        if tuple(p) in exatos:                    # MT.2i: já é um vértice original; nenhum outro está mais perto
+            return p
         q = min(originais, key=lambda o: (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2)
         return q if (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= r2 else p
     encaixados = [[encaixar(p) for p in c] for c in aberto]
@@ -2198,8 +2202,7 @@ def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
 def _eixo_do_painel(contorno, angulo: float) -> tuple[Ponto, Ponto]:
     """Guardado: o eixo de `alveolares.medidas`, que só depende do contorno de fora."""
     from estructo.modelo import alveolares as al
-    from estructo.modelo.elementos import PainelLaje
-    return al.medidas(PainelLaje(list(contorno)), angulo).eixo
+    return al.eixo_do_painel(contorno, angulo)
 
 
 @functools.lru_cache(maxsize=4096)
@@ -4036,8 +4039,15 @@ def _paineis_dos_eixos(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ..
             if p is not None:
                 candidatos.append(p)
     nos: list[Ponto] = []
+    achados: dict[Ponto, int] = {}
 
     def no(p: Ponto) -> int:
+        k = achados.get(p)          # MT.2i: o mesmo ponto dá o mesmo nó; os cruzamentos de uma malha chegam repetidos
+        if k is None:
+            k = achados[p] = procurar(p)
+        return k
+
+    def procurar(p: Ponto) -> int:
         for k, q in enumerate(nos):
             if math.dist(p, q) <= TOL_NO:
                 return k
@@ -4049,7 +4059,10 @@ def _paineis_dos_eixos(eixos: Sequence[Sequence[Ponto]]) -> list[tuple[Ponto, ..
     arestas: set[tuple[int, int]] = set()
     for a, b in segmentos:
         comp = math.dist(a, b)
-        sobre = sorted(((math.dist(a, q), k) for k, q in enumerate(nos) if pg.distancia_ponto_segmento(q, a, b) <= TOL_NO),
+        x0, x1 = min(a[0], b[0]) - 2 * TOL_NO, max(a[0], b[0]) + 2 * TOL_NO
+        y0, y1 = min(a[1], b[1]) - 2 * TOL_NO, max(a[1], b[1]) + 2 * TOL_NO
+        sobre = sorted(((math.dist(a, q), k) for k, q in enumerate(nos) if x0 <= q[0] <= x1 and y0 <= q[1] <= y1
+                        and pg.distancia_ponto_segmento(q, a, b) <= TOL_NO),
                        key=lambda x: x[0])
         sobre = [k for t, k in sobre if -TOL_NO <= t <= comp + TOL_NO]
         for i, j in zip(sobre, sobre[1:]):
@@ -4478,7 +4491,18 @@ def _area_em_comum(painel: Sequence[Ponto], laje: Sequence[Ponto]) -> bool:
     altura = min(a[3], b[3]) - max(a[1], b[1]) - 2e-6
     if largura <= 0 or altura <= 0 or largura * altura <= 1e-6:
         return False             # a área em comum não passa da das caixas (J.7)
+    if _reto(painel) and _reto(laje):
+        return True              # MT.2i: a parte comum de dois retângulos é a das caixas
     return area_em_comum(painel, laje) > 1e-6
+
+
+def _reto(contorno: Sequence[Ponto]) -> bool:
+    """O contorno é um retângulo de lados paralelos aos eixos."""
+    if len(contorno) != 4:
+        return False
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = contorno
+    return ax == bx and by == cy and cx == dx and dy == ay or ay == by and bx == cx and cy == dy and dx == ax
+
 
 FOLGA_OCULTA = 0.005      # m: aresta de vizinho a até 5 mm da borda do que está por cima também fica escondida
 

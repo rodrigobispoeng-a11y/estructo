@@ -293,8 +293,14 @@ def localizar(edificio, ident: str) -> tuple[str, str, int, Any]:
 
 def _copiar_campos(destino: Any, origem: Any) -> None:
     copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
-    for f in fields(origem):
-        setattr(destino, f.name, copia(f.name, getattr(origem, f.name)))
+    for nome in _nomes_dos_campos(type(origem)):
+        setattr(destino, nome, copia(nome, getattr(origem, nome)))
+
+
+@functools.cache
+def _nomes_dos_campos(classe: type) -> tuple[str, ...]:
+    """MT.2i: os nomes de `fields`, que monta a lista a cada pedido."""
+    return tuple(f.name for f in fields(classe))
 
 
 def aplicar(edificio, dif: Diferenca) -> None:
@@ -2992,10 +2998,10 @@ def _estado_de_agora(edificio, entrada: "Entrada"):
     if type(obj) is not type(depois):
         return _estado(edificio, entrada.id)
     copia, estado = el.copia_do_campo, {}
-    for f in fields(obj):
-        if f.name != "revisao":
-            valor, guardado = getattr(obj, f.name), getattr(depois, f.name)
-            estado[f.name] = guardado if valor is not guardado and valor == guardado else copia(f.name, valor)
+    for nome in _nomes_dos_campos(type(obj)):
+        if nome != "revisao":
+            valor, guardado = getattr(obj, nome), getattr(depois, nome)
+            estado[nome] = guardado if valor is not guardado and valor == guardado else copia(nome, valor)
     return estado
 
 
@@ -3008,7 +3014,7 @@ def _estado_sem_copia(edificio, ident: str):
         obj = localizar(edificio, ident)[3]
     except ComandoRecusado:
         return None
-    return {f.name: getattr(obj, f.name) for f in fields(obj) if f.name != "revisao"}
+    return {nome: getattr(obj, nome) for nome in _nomes_dos_campos(type(obj)) if nome != "revisao"}
 
 
 def _ids_da(dif: Diferenca) -> list[str]:

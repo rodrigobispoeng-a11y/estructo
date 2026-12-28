@@ -1,12 +1,16 @@
 """O lote e a fase de cada elemento de aço do modelo e as cores deles no 3D (AS.8b). Sem Qt.
 
 Lê só o que o modelo guarda, sem montar a fabricação: serve para pintar a cada comando. O elemento soldado noutro e a barra de tesoura têm o
-lote da peça que sai da fábrica, como em `listas_aco`.
+lote da peça que sai da fábrica, como em `listas_aco`. AS.8c: a viga e o pilar com trechos em lotes diferentes se dividem pelos sólidos que o 3D
+já desenha, um por vão ou por lance.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass
+from itertools import pairwise
 
 from estructo.aco import fabricacao as fb
 from estructo.aplicacoes.listas_aco import ordem
@@ -69,6 +73,116 @@ def _donos(edificio) -> dict[str, str]:
     return saida
 
 
+@dataclass(frozen=True)
+class Trecho:
+    """O vão da viga ou o lance do pilar, com o lote ou a fase da peça de fábrica dele."""
+    solido: str                                              # o id do sólido dele no 3D
+    caixa: tuple[float, ...]                                 # m: (x0, y0, z0, x1, y1, z1)
+    valor: str
+
+    def longe(self, ponto) -> float:
+        return math.hypot(*(max(self.caixa[k] - v, v - self.caixa[k + 3], 0.0) for k, v in enumerate(ponto)))
+
+
+@dataclass(frozen=True)
+class Pintura:
+    """O que pintar: o valor de cada elemento e os trechos dos que mudam de lote no meio."""
+    valores: dict[str, frozenset[str]]
+    trechos: dict[str, tuple[Trecho, ...]]
+
+    @property
+    def por_solido(self) -> dict[str, frozenset[str]]:
+        """{elemento ou sólido do trecho: o valor}, para `classes` e `cores`."""
+        return {i: v for i, v in self.valores.items() if i not in self.trechos} | {
+            t.solido: frozenset({t.valor}) for ts in self.trechos.values() for t in ts}
+
+    def contar(self, ids=None) -> Counter:
+        """Os elementos de cada classe; o dividido conta uma vez em cada lote dele."""
+        return Counter(c for i, v in self.valores.items() if ids is None or i in ids
+                       for c in ({classe(frozenset({t.valor})) for t in self.trechos[i]} if i in self.trechos else (classe(v),)))
+
+
+def pintura(edificio, campo: str, prontos: dict[str, list] | None = None, criterios=()) -> Pintura:
+    """O lote de cada elemento e, no que tem trechos em lotes diferentes, o de cada trecho. Fica inteiro, em «lotes diferentes», o elemento em que
+    os sólidos do 3D não mostram todos os trechos, como o lance único de pilar com emenda no meio. `prontos`: os sólidos que o 3D já tem, para não
+    montar de novo os das vigas a cada comando."""
+    do_aco = valores(edificio, campo)
+    varios = {i for i, v in do_aco.items() if len(v) > 1}
+    if not varios:
+        return Pintura(do_aco, {})
+    o, dono = la.da(edificio), _donos(edificio)
+    principais = {dono.get(i, i).partition(SEPARADOR)[0] for i in varios}
+    trechos: dict[str, tuple[Trecho, ...]] = {}
+    regioes: dict[str, tuple[Trecho, ...]] = {}              # onde vai cada peça de fábrica, para achar a do que está soldado nela
+    for i, solidos in _das_vigas(edificio, principais, prontos or {}).items():
+        regioes[i] = trechos[i] = _dos_vaos(o, campo, i, solidos)
+    pilares = [p for p in edificio.pilares if p.id in principais and p.id in o.lugares]
+    if pilares:
+        from estructo.geometria.solidos import solidos_do_pilar
+        from estructo.modelo.ligacoes_modelo import dos_perfis
+        regras, ligadas = fb.regras(edificio, criterios), dos_perfis(edificio)
+        for p in pilares:
+            if (solidos := solidos_do_pilar(edificio, p)) and all(getattr(s, "perfil", "") for s in solidos):
+                z = 1000 * solidos[0].z0 + regras.grout
+                cortes = fb.emendas_do_pilar([(1000 * s.z0, 1000 * s.z1, s.perfil) for s in solidos], z, regras, ligadas.get(p.id))[0]
+                regioes[p.id], trechos[p.id] = _dos_lances(o, campo, p.id, solidos, [(z + c[0]) / 1000 for c in cortes])
+    novos = dict(do_aco)
+    for i in varios:
+        onde = dono.get(i, i).partition(SEPARADOR)[0]
+        if onde != i and (perto := regioes.get(onde)) and (c := _centro(edificio, i)) is not None:
+            novos[i] = frozenset({min(perto, key=lambda t, c=c: t.longe(c)).valor})
+    return Pintura(novos, {i: ts for i, ts in trechos.items() if i in varios and dono.get(i, i) == i and {t.valor for t in ts} >= do_aco[i]})
+
+
+def _das_vigas(edificio, quais: set[str], prontos: dict[str, list]) -> dict[str, list]:
+    das_vigas = {v.id for pav in edificio.pavimentos for v in pav.vigas if v.id in quais}
+    saida = {i: prontos[i] for i in das_vigas if prontos.get(i)}
+    if faltam := das_vigas - saida.keys():
+        from estructo.geometria.solidos_metalicos import das_vigas as montar
+        saida |= montar(edificio, faltam)
+    return saida
+
+
+def _das_pecas(o, campo: str, ident: str, meios) -> list[str]:
+    """O lote ou a fase das peças do elemento, pelo lugar de cada uma, na mesma regra da lista."""
+    lidos = la.valores(o, {f"{ident}{SEPARADOR}{n}": m for n, m in enumerate(meios, 1)})
+    k = ("lote", "fase").index(campo)
+    return [lidos[f"{ident}{SEPARADOR}{n}"][k] for n in range(1, len(meios) + 1)]
+
+
+def _dos_vaos(o, campo: str, ident: str, solidos) -> tuple[Trecho, ...]:
+    """Os sólidos da viga vão de apoio a apoio, como as peças dela."""
+    caixas = [tuple(map(float, s.caixa)) for s in solidos]
+    return tuple(Trecho(s.id, c, v) for s, c, v in zip(solidos, caixas, _das_pecas(o, campo, ident, [_meio(c) for c in caixas])))
+
+
+def _dos_lances(o, campo: str, ident: str, solidos, emendas) -> tuple[tuple[Trecho, ...], tuple[Trecho, ...]]:
+    """(as peças do pilar, os lances dele). A peça vai de emenda a emenda (cotas em m), um pouco acima dos níveis, e o lance fica com a peça em que está
+    o meio dele."""
+    caixas = [tuple(map(float, s.caixa)) for s in solidos]
+    x0, y0, z0, x1, y1, z1 = (f(c[k] for c in caixas) for k, f in enumerate((min, min, min, max, max, max)))
+    das_pecas = [(x0, y0, a, x1, y1, b) for a, b in pairwise([z0, *emendas, z1])]
+    pecas = tuple(Trecho("", c, v) for c, v in zip(das_pecas, _das_pecas(o, campo, ident, [_meio(c) for c in das_pecas])))
+    return pecas, tuple(Trecho(s.id, c, min(pecas, key=lambda t, c=c: t.longe(_meio(c))).valor) for s, c in zip(solidos, caixas))
+
+
+def _meio(c) -> tuple[float, float, float]:
+    return (c[0] + c[3]) / 2, (c[1] + c[4]) / 2, (c[2] + c[5]) / 2
+
+
+def _centro(edificio, ident: str) -> tuple[float, ...] | None:
+    """O meio da chapa ou da barra soldada noutra peça."""
+    for b in edificio.barras_metalicas:
+        if b.id == ident:
+            return tuple((p + q) / 2 for p, q in zip(b.inicio, b.fim))
+    for c in edificio.chapas_metalicas:
+        if c.id == ident:
+            from estructo.geometria.pecas_de_aco import da_chapa
+            pontos = [p for f in da_chapa(c).faces for p in f]
+            return tuple(float(min(p[k] for p in pontos) + max(p[k] for p in pontos)) / 2 for k in range(3))
+    return None
+
+
 def ha(edificio, campo: str) -> bool:
     """Se alguma peça tem lote ou fase."""
     o = la.da(edificio)
@@ -103,8 +217,15 @@ def classes(edificio, campo: str, do_aco: dict[str, frozenset[str]]) -> tuple[Cl
     return (*saida, Classe(SEM, f"Sem {campo}", COR_SEM))
 
 
-def contar(do_aco: dict[str, frozenset[str]]) -> Counter:
-    return Counter(map(classe, do_aco.values()))
+def na_planta(p: Pintura, cores: dict[str, str], pavimento_id: str) -> dict[str, tuple[tuple[tuple, str], ...]]:
+    """{elemento dividido: ((caixa, cor ou "" na classe desligada) de cada trecho)} do pavimento, na primeira repetição dele. O pilar que nasce no
+    pavimento não tem lance que chegue nele: fica com o de baixo."""
+    saida = {}
+    for i, ts in p.trechos.items():
+        daqui = [t for t in ts if t.solido.startswith(f"{i}:{pavimento_id}:")] or ts[:1]
+        primeira = daqui[0].solido.split(":")[:3]              # elemento, pavimento e repetição
+        saida[i] = tuple((t.caixa, cores.get(t.solido, "")) for t in daqui if t.solido.split(":")[:3] == primeira)
+    return saida
 
 
 def cores(do_aco: dict[str, frozenset[str]], linhas: Iterable[Classe], desligadas=frozenset()) -> dict[str, str]:

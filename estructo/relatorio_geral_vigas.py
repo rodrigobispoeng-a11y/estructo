@@ -127,7 +127,8 @@ def _secao_do_apoio(res, nome: str, s: float, lado: str):
     for lista, rotulo in ((res.flexao_lados, f"Apoio {nome} ({lado})"), (res.flexao, f"Apoio {nome}")):
         achados = [x for x in lista if x.rotulo == rotulo]
         if achados:
-            return min(achados, key=lambda x: abs(x.s - s))
+            x = min(achados, key=lambda x: abs(x.s - s))
+            return getattr(x, "do_meio", None) or x                      # D-4451: sem a As do outro lado
     return None
 
 

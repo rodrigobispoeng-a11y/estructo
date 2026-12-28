@@ -63,6 +63,8 @@ central.registrar(av.VIGAS, lista_de_avisos)   # troca a lista anterior dessa or
 - Também do modelo: a armadura importada do TQS contra a tabela de ferros do próprio TQS
   (`estructo.tqs.conferencia.avisos_da_tabela`, origem `av.TQS`): um erro TQS-TAB por posição divergente dos detalhes
   gravados no edifício (T.6b, 28/11/2026).
+- Também do modelo: os chumbadores contra a armadura nos detalhes de sapata e de bloco (`estructo.colisao.chumbadores.avisos_da_central`, origem
+  `av.DETALHES`): um aviso CHB-01 por detalhe em que eles batem nas barras ou passam do cobrimento embaixo (D-3553).
 - Também do modelo: a conferência do projeto pelos checklists de desenho de referência (`estructo.conferencia.
   avisos_da_conferencia`, origem `av.CONFERENCIA`, FR.1, D-1060): um aviso FR-PIL-nn por pilar com alerta (lances e
   seção do detalhe × fôrma, armadura que cresce para cima, arranjo do pilar quadrado, arranque na fundação, cobrimento

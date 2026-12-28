@@ -7,6 +7,7 @@ from collections import defaultdict
 from html import escape
 
 from estructo.aco.verificacao_edificio import SUPORTE_DA_LONGARINA, PerfilVerificado, ResultadoMetalicas, SuporteVerificado
+from estructo.modelo import flambagem as fl
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
 SOLDA_NAO_ATENDE, SOLDA_SEM_CONTA = "MET-04", "MET-05"
@@ -16,7 +17,9 @@ NOTA_DA_ALMA = ("Alma dos pilares nos nós: cisalhamento entre as mesas das viga
                 "diagonal, barra que atravessa o pilar sem parar nele e nó já dimensionado em «Ligações do projeto».")
 PENDENTES = ("Não atende", "Não verificada")                   # as de `soldas_do_modelo`
 CHAPA = "MET-08"                                                # MET.22b4: a de nó dos contraventamentos
-GRANDEZA = {"kN": "forca", "kN·m": "momento"}
+SEM_LAJE = "MET-09"                                             # AS.9g: a viga com pinos verificada só com o perfil
+GRANDEZA = {"kN": "forca", "kN·m": "momento", "kN/m": "forca_por_comprimento"}
+PEQUENOS = {"kN·cm": (1000 / 9.80665 / 100, "kgf·m"), "kN·m/m": (1000 / 9.80665, "kgf·m/m")}          # AS.6: com a tela em tf·m, dois zeros não dizem nada
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -38,6 +41,9 @@ def _valor(v: float, unidade: str) -> str:
     if unidade in GRANDEZA:
         casas = 4 if 0 < abs(rr.un.em_apresentacao(v, GRANDEZA[unidade])) < 0.1 else 2          # momento de ligação pequena sairia «0,00»
         return f"{rr._g(v, GRANDEZA[unidade], casas)} {rr._u(GRANDEZA[unidade])}"
+    if unidade in PEQUENOS and rr._u("momento").startswith("tf"):
+        fator, nome = PEQUENOS[unidade]
+        return f"{_n(v * fator, 1)} {nome}"
     return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
 
 
@@ -233,6 +239,14 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
                 texto = f"{ps[0].nome}{_local(ps[0])} ({ps[0].perfil}) sem verificação: {ps[0].motivo}"
             mais = f"; e mais {len(ps) - 1} {'trecho' if lista is not nao_atende and lista is not sem_conta else 'chapa'}(s)" if len(ps) > 1 else ""
             saida.append(av.Aviso(codigo, gravidade, f"{texto}{mais}.", ident, av.PERFIS_DE_ACO))
+    por_motivo: dict[str, list[PerfilVerificado]] = defaultdict(list)
+    for p in r.perfis:
+        if p.sem_laje:
+            por_motivo[p.sem_laje].append(p)
+    for porque, ps in por_motivo.items():                                     # AS.9g: um aviso por motivo
+        nomes = list(dict.fromkeys(p.nome for p in ps))
+        saida.append(av.Aviso(SEM_LAJE, av.AVISO, f"Viga mista não considerada em {', '.join(nomes[:8])}{f' e mais {len(nomes) - 8}' if len(nomes) > 8 else ''}: {porque}. "
+                              "A verificação é a do perfil sozinho.", ps[0].elemento_id, av.PERFIS_DE_ACO))
     for c in getattr(r, "chapas", ()):
         if not c.ok:
             v = c.verificacoes[0]
@@ -313,8 +327,12 @@ def pagina(ctx) -> str:
     for titulo, ventos in vpa.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
         corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
+    corpo += _mistas(r)
+    corpo += _lajes(ctx)
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
+        *([f"Comprimentos de flambagem ou de travamento digitados em {', '.join(digitados[:12])}{f' e mais {len(digitados) - 12}' if len(digitados) > 12 else ''}. "
+           "O travamento é responsabilidade de quem digitou."] if (digitados := [p.nome for p in r.perfis if getattr(p, "digitados", ())]) else []),
         "Sem travamento lateral no vão, salvo pelos critérios «Metálicas: travamento lateral das barras» e «Metálicas: telha como travamento das terças».",
         "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         *(["Soldas do modelo pelo método elástico, sem o ganho da força transversal ao filete."] if r.soldas else []),
@@ -325,6 +343,43 @@ def pagina(ctx) -> str:
     return rr._pagina("".join(corpo))
 
 
+def _mistas(r: ResultadoMetalicas) -> list[str]:
+    """AS.9g: as vigas com a laje, uma por linha."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aco import viga_mista as vm
+    vigas = [p for p in r.perfis if p.costura]
+    if not vigas:
+        return []
+    colunas = {vm.OBRA: "Concretagem", vm.MOMENTO: "Momento", vm.INTERACAO: "Interação mínima", vm.TENSAO: "Tensão em serviço", vm.FLECHA: "Flecha"}
+    linhas = []
+    for p in sorted(vigas, key=_ordem):
+        por = {v.nome: v for v in p.verificacoes}
+        linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>' + escape(_local(p)), escape(p.perfil), *(_aproveitamento(por.get(n)) for n in colunas),
+                       f"{_n(p.costura / 100)} cm²/m", _situacao(p)])
+    return ["<h2>Vigas mistas</h2>", "<p>NBR 8800:2024, Anexo L: sem escora, com interação parcial. A costura é a armadura CA-50 que atravessa a viga em cima da fôrma.</p>",
+            rr._tabela(["Viga", "Perfil", *colunas.values(), "Costura", "Situação"], linhas, ["left", "left", *["left"] * len(colunas), "center", "left"])]
+
+
+def _lajes(ctx) -> list[str]:
+    """AS.9f: as lajes de steel deck, do modelo de agora."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aco import laje_mista as lm
+    corpo = []
+    for r in lm.resultados(getattr(ctx, "projeto", None), ctx.edificio):
+        if not corpo:
+            corpo = ["<h2>Lajes de steel deck</h2>", "<p>NBR 8800:2024, Anexo N; a fôrma na concretagem pela NBR 14762:2010.</p>"]
+        cor = {"Atende": "ok", "Não atende": "erro"}.get(r.situacao, "aviso")
+        corpo.append(f"<h3>{escape(r.nome)}: {escape(r.produto)}, {escape(r.espessura)}, laje de {_n(100 * r.altura, 1)} cm, vão de até {_n(r.maior_vao)} m. "
+                     f"<span style='color:{rr.COR[cor]}'>{r.situacao}</span></h3>")
+        corpo.append(rr._tabela(["Fase", "Verificação", "Solicitante", "Limite", "Aproveitamento", "Item"],
+                                [[x.fase, escape(x.nome), escape(f"{_n(x.solicitante)} {x.unidade}"), escape(f"{_n(x.limite)} {x.unidade}"),
+                                  rr.barra(min(x.aproveitamento, 9.99), x.quanto, cor=rr.cor_do_perfil(x.aproveitamento)),
+                                  escape(x.norma)] for x in r.itens], ["left", "left", "center", "center", "left", "center"]))
+        corpo += [f"<p><span style='color:{rr.COR['aviso']}'>Não verificado: {escape(t)}.</span></p>" for t in r.sem_verificar]
+        corpo += [f"<p>{escape(t)}</p>" for t in r.notas]
+    return corpo
+
+
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
@@ -332,14 +387,21 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Ombreira": "Ombreiras",
           "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
           "Degrau de escada": "Degraus de escada", "Pé e topo de escada": "Pé e topo de escada", "Guarda-corpo": "Guarda-corpos", "Escada marinheiro": "Escadas marinheiro",
-          "Escada helicoidal": "Escadas helicoidais"}
+          "Escada helicoidal": "Escadas helicoidais", "Peça de piso": "Peças de piso",
+          "Requadro de piso": "Requadros de piso", "Ligação do requadro": "Ligações do requadro"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:
     kl = [f"{_n(v)} m" for v in p.flambagem]
     if p.banzos:
         return f"KL na largura = {kl[0]}; na outra direção = {kl[1]}"
-    return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
+    digitados = getattr(p, "digitados", ())
+    if not digitados:
+        return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
+    # MET.35d: com algum valor digitado, todos à vista, e o automático ao lado do que ele trocou
+    nomes = fl.rotulos(p.tipo in fl.EM_PE)
+    return "; ".join(f"{nomes[c]} = {_n(v)} m" + (f" (digitado; automático, {_n(p.automatico[c])} m)" if c in digitados else "")
+                     for c, v in zip(fl.CAMPOS, (*p.flambagem, p.torcao, *p.mesas)))
 
 
 def _medidas(p: PerfilVerificado) -> str:

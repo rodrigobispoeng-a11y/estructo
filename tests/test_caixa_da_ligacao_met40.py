@@ -178,7 +178,7 @@ def test_o_mouse_sobre_a_ligacao_mostra_a_caixa(vista, em_3d):  # noqa: F811
         v._mostrar(enquadrar=True)
     v._peca_clicada("", False)
     q, editor = v.quadro, v.quadro.editor
-    q.resize(900, 600)
+    QTest.qWait(50)                                                                    # o arranjo da janela acerta o tamanho do quadro
     q.grab()
     centro = np.mean(cx.das_pecas(e, [x.id])[0].arestas, axis=(0, 1))
     pontos = np.random.default_rng(0).uniform(-5, 5, (6, 3))

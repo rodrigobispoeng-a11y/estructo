@@ -18,6 +18,7 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.pecas_detalhadas import CHUMBADOR
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
@@ -29,7 +30,7 @@ PLURAL = {CHOQUE: "Choques", REPETIDA: "Peças repetidas", PEGA: "Parafusos sem 
 EXPLICA = {
     CHOQUE: "Duas peças ocupam o mesmo lugar.",
     REPETIDA: "Peças iguais, uma em cima da outra: a lista de material conta as duas.",
-    PEGA: "O parafuso não prende duas peças, ou é curto para a espessura.",
+    PEGA: "O parafuso não prende duas peças, ou é curto para a espessura, ou o furo ficou fora das peças.",
     BORDA: "O centro do furo está a menos da borda que a NBR 8800, 6.3.11, permite.",
     ESPACAMENTO: "Centros a menos de 2,7 diâmetros, o mínimo da NBR 8800, 6.3.9.",
     CHAVE: "O parafuso não entra ou a chave não gira em nenhum dos lados.",
@@ -445,7 +446,7 @@ class _Conferencia:
         inclinadas = [x for i in self.inclinadas for x in self.prismas[i]]
         todos = [x for xs in self.prismas.values() for x in xs] if inclinadas else None
         self.parafusos: list[_Parafuso] = []
-        for g in edificio.parafusos_metalicos:
+        for g in (g for g in edificio.parafusos_metalicos if not g.so_furo):        # AS.7d: o furo sem parafuso não tem o que montar
             try:
                 self.parafusos += [self._parafuso(g, p) for p in (self._pegas(g, todos) if g.lugares else ())]
             except _FALHAS:
@@ -604,17 +605,17 @@ class _Conferencia:
 
     def _pegas(self, g, todos) -> list[pa.Pega]:
         """As do modelo. Junto de peça lida de um arquivo, a dela sai do sólido: as chapas soldadas nela não têm prisma."""
-        w, saida = np.array(g.direcao, float), []
+        w, saida, longe = np.array(g.direcao, float), [], max(2 * pa.ALCANCE, pa.alcance(g))
         prontas = pa.pegas(self.e, g, todos)
         for x, pronta in zip(g.lugares, prontas):
             p = np.array(x, float)
-            lidas = {c.id for c in self._perto(p - 2 * pa.ALCANCE, p + 2 * pa.ALCANCE) if c.id in self.detalhadas}
+            lidas = {c.id for c in self._perto(p - longe, p + longe) if c.id in self.detalhadas}
             if lidas:
                 from estructo.aco.fabricacao import PARAFUSOS
-                solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, 2 * pa.ALCANCE, 1.0 if g.chumbador else NO_ANEL, 2 * pa.ALCANCE, lidas)
-                vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + 2 * pa.ALCANCE)
-                            and np.all(y.caixa[1] > p - 2 * pa.ALCANCE)]
-                pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)])
+                solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, longe, 1.0 if g.chumbador else NO_ANEL, longe, lidas)
+                vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + longe)
+                            and np.all(y.caixa[1] > p - longe)]
+                pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)], g.atravessa)
             saida.append(pronta)
         return saida
 
@@ -802,10 +803,15 @@ class _Conferencia:
         return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
+        if all(self._redonda(i) for i in (a, b)):            # MET.39: as redondas do X se desviam uma da outra na montagem
+            return
         lo, hi = _caixa(x)
         self.em_choque[a].add(b)
         self.em_choque[b].add(a)
         self._anotar(CHOQUE, (a, b), f"parte em comum de {' × '.join(_mm(1000 * c) for c in hi - lo)}", (lo + hi) / 2, t, _arestas(x))
+
+    def _redonda(self, i: str) -> bool:
+        return self.todas.get(i, ("",))[0] == ps.BARRA and pf.flexivel(self.todas[i][1].perfil)
 
     def _descricao(self, i: str) -> str:
         return f"{self.nomes[i]} ({ps.descricao(*self.todas[i])})" if i in self.todas else self.nomes[i]
@@ -816,7 +822,8 @@ class _Conferencia:
             return False
         livres = [i for i in (a, b) if i not in self.detalhadas]
         lo, hi = _caixa(x)
-        alcance = max((float(np.ptp(np.array(y.secao), axis=0).max()) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
+        # a cantoneira do par em U fica fora do eixo da barra: conta a distância a ele, e não só o tamanho dela
+        alcance = max((float(max(np.ptp(y.secao, axis=0).max(), np.abs(y.secao).max())) for i in (a, b) for y in self.prismas.get(i, ())), default=0.0)
         return any(np.all(p >= lo - alcance) and np.all(p <= hi + alcance) for i in livres for p, _h in self._pontas(i))
 
     def _pontas(self, i: str) -> list[tuple[np.ndarray, float]]:
@@ -831,6 +838,10 @@ class _Conferencia:
         from estructo.aco.fabricacao import PARAFUSOS
         sem_prisma = [c for c in self.corpos if c.id not in self.prismas]          # a viga de eixo quebrado e o concreto: a pega não os vê
         self.presos: dict[str, set[str]] = defaultdict(set)                         # grupo → as peças que ele prende
+        for g in (g for g in self.e.parafusos_metalicos if g.so_furo and g.lugares):          # AS.7d
+            for x in self._pegas(g, None):
+                if not x.trechos:
+                    self._anotar(PEGA, (g.id,), "o furo não atravessa peça nenhuma", x.cabeca)
         for q in self.parafusos:
             g, ids = q.grupo, tuple(dict.fromkeys(t[0] for t in q.trechos))
             self.presos[g.id] |= set(ids)
@@ -1177,4 +1188,8 @@ def _na_peca(x: pa.PrismaDeAco, p) -> bool:
 def _no_vazio(x: pa.PrismaDeAco, p) -> bool:
     from shapely.geometry import Point, Polygon
     q = x.local(p)
-    return x.s0 <= q[0] <= x.s1 and Polygon(x.vazio).contains(Point(q[1], q[2]))
+
+    def alem(n, s: float) -> float:                          # m para lá do corte, que passa pelo eixo
+        n = (1.0, 0.0, 0.0) if n is None else n
+        return (q[0] - s) + (q[1] * n[1] + q[2] * n[2]) / n[0]
+    return alem(x.n0, x.s0) >= 0.0 >= alem(x.n1, x.s1) and Polygon(x.vazio).contains(Point(q[1], q[2]))

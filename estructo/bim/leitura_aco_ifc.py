@@ -884,8 +884,9 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             pilares.append((lugar, nome, marca))
         elif elemento == pd.VIGA:
             vigas.append((lugar, nome, marca, _eixo_no_topo(perfis, nome)))
-        elif elemento == pd.AVULSA and len(perfis) == 1 and (barra := _barra(principal, R, T, nome, marca, lugar, proprios)):
-            barras.append(barra)
+        elif perfis and (novas := _barras(g, perfis, R, T, marca, lugar, proprios)):
+            barras += novas
+            fora.update(c.secao for c in perfis if not (perfil_do_catalogo(c.secao) or bi.perfil_do_nome(c.secao)))
         elif perfis and not nome:
             fora[principal.secao] += 1
     for tipo, lista in ((pd.PORCA, porcas), (None, blocos)):
@@ -916,21 +917,33 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
     return EstruturaLida(d, pilares, vigas, avisos, depois, niveis, barras, list(proprios.values()))
 
 
-def _barra(c: _Corpo, R, T, nome: str, marca: str, lugar, proprios: dict) -> bi.BarraLida | None:
-    """AS.2i: a peça de um perfil só como barra; None na curta, que é ligação, e na de perfil que nem o nome dela descreve."""
-    proprio = None if nome else bi.perfil_do_nome(c.secao)
-    if not (nome or proprio):
-        return None
-    eixo, trechos = _eixo_do_perfil(c, R, T)
-    massa = (pf.perfil(nome) if nome else bb.perfil(proprio)).massa
-    comprimento = sum(float(np.linalg.norm(b - a)) for a, b in pairwise(eixo))
-    if comprimento < bi.CURTA * max(_medidas(c)) or _volume(c) * ACO_KG_MM3 < bi.CHEIA * massa * comprimento / 1000.0:
-        return None
-    if proprio is not None:
-        nome = proprios.setdefault(proprio.nome, replace(proprio)).nome
+def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, proprios: dict) -> list[bi.BarraLida]:
+    """AS.2i e AS.2m: os perfis da peça que não é pilar nem viga, cada um uma barra. Fica de fora o curto, que é ligação, a não ser o que continua outro
+    igual a ele (D-4167), e o de perfil que nem o nome dele descreve. `R` e `T`: os eixos de `perfis[0]`."""
+    saida = []
     P, origem = lugar.R, np.array(lugar.origem, float)       # nos eixos da peça, que são os da igual a ela
-    return bi.BarraLida(lugar, nome, marca, bi.funcao(c.nome), [tuple(np.round((q - origem) @ P, 2).tolist()) for q in eixo],
-                        [tuple(tuple(np.round(v @ P, 4).tolist()) for v in t) for t in trechos])
+    for c in perfis:
+        nome = perfil_do_catalogo(c.secao)
+        proprio = None if nome else bi.perfil_do_nome(c.secao)
+        if not (nome or proprio):
+            continue
+        eixo, trechos = _eixo_do_perfil(c, *((R, T) if c is perfis[0] else _eixos_da_peca(c)))
+        massa = (pf.perfil(nome) if nome else bb.perfil(proprio)).massa
+        comprimento, maior = sum(float(np.linalg.norm(b - a)) for a, b in pairwise(eixo)), max(_medidas(c))
+        if comprimento < maior or _volume(c) * ACO_KG_MM3 < bi.CHEIA * massa * comprimento / 1000.0:
+            continue
+        if proprio is not None:
+            nome = proprios.setdefault(proprio.nome, replace(proprio)).nome
+        saida.append(bi.BarraLida(lugar, nome, marca, bi.funcao(c.nome), [tuple(np.round((q - origem) @ P, 2).tolist()) for q in eixo],
+                                  [tuple(tuple(np.round(v @ P, 4).tolist()) for v in t) for t in trechos], curta=comprimento < bi.CURTA * maior))
+    if all(x.curta for x in saida) and len(saida) < 2:
+        return []
+    if len(perfis) > 1:
+        do_perfil = sum(_volume(c) for c in perfis)
+        chapas = sum(_volume(c) for c in g if not _e_perfil(c))
+        if chapas > bi.SO_LIGACAO * do_perfil:
+            saida[0].chapas = round(chapas * ACO_KG_MM3, 1)
+    return saida
 
 
 def _volume(c: _Corpo) -> float:
@@ -1094,9 +1107,9 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
         lugar.elemento_id = v.id
     for pav in e.pavimentos:
         _juntar_nos(pav.vigas)
-    _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
+    no_ar = _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     bb.acrescentar(lida.perfis)
-    avisos = [*lida.avisos, *bi.criar(e, lida.barras)]
+    avisos = [*lida.avisos, *([no_ar] if no_ar else []), *bi.criar(e, lida.barras)]
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}
     e.detalhamentos_metalicos = [d]
     return e, avisos
@@ -1115,9 +1128,9 @@ def _lances(e, p, perfil: str) -> list:
     return [el.LancePilar(i, perfil=perfil) for i in ids[ids.index(p.nasce_pavimento_id) + 1:ids.index(p.morre_pavimento_id) + 1]]
 
 
-def _apoiar(e, do_arquivo, pes: dict[str, float]) -> None:
+def _apoiar(e, do_arquivo, pes: dict[str, float]) -> str:
     """D-3977: o que segura cada pilar que nasce acima da base, outro pilar ou uma viga, no nível do pé, no de baixo ou, preso no lado da viga, num de
-    cima (D-4165). O que não tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05)."""
+    cima (D-4165). O que não tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05). Na base a fundação já existe, e por isso o que tem o pé bem acima dela sai no aviso devolvido."""
     from estructo.modelo import consistencia_planta as cp
     solo, viga, _laje, pilar = el.APOIOS_PILAR
     lugar = {p.id: k for k, p in enumerate(do_arquivo)}
@@ -1141,6 +1154,10 @@ def _apoiar(e, do_arquivo, pes: dict[str, float]) -> None:
                 break
         if not p.nasce_em:
             (p.nasce_pavimento_id, p.lances), p.nasce_em = era, solo
+    no_ar = [f"{p.nome} ({pes[p.id] - do_arquivo[0].cota:.2f} m)".replace(".", ",") for p in e.pilares
+             if p.nasce_em == solo and p.nasce_pavimento_id == do_arquivo[0].id and pes[p.id] - do_arquivo[0].cota > PE_ACIMA]
+    return f"Pilares com o pé bem acima da base e nada embaixo no arquivo, postos na fundação: {', '.join(no_ar[:12])}" \
+           f"{f' e mais {len(no_ar) - 12}' if len(no_ar) > 12 else ''}. Confira a cota da fundação ou o apoio deles." if no_ar else ""
 
 
 def _na_viga(cp, e, p, pav, pe: float, acima: bool) -> bool:

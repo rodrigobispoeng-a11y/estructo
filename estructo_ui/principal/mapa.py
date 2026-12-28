@@ -139,6 +139,7 @@ class MapaAproveitamentoMixin:
             if self.mapa_criterio not in dict(ha):                             # a obra ficou sem lotes ou sem fases
                 self.mapa_criterio = ha[0][0] if ha else ma.APROVEITAMENTO
         dos_lotes = self.mapa_ligado and self.mapa_criterio in ma.LOTES
+        self._pinturas = {}                                # AS.8c: uma por edifício, para todas as vistas
         mapa = self._mapa_do_resultado() if self.mapa_ligado and not dos_lotes else None
         if mapa is not None and self.mapa_criterio == ma.SOLDAS and not mapa.soldas:       # o resultado novo não tem soldas
             self.mapa_criterio = ma.APROVEITAMENTO
@@ -198,21 +199,22 @@ class MapaAproveitamentoMixin:
             vista.definir_mapa(None)
             self._esconder_legenda(vista)
             return False
-        do_aco = ca.valores(e, campo)
-        classes = ca.classes(e, campo, do_aco)
-        cores = ca.cores(do_aco, classes, self.classes_desligadas())
+        if (pintura := self._pinturas.get(e.id)) is None:
+            cena = next((v.cena for v in self._vistas_3d_do_mapa() if v.cena.edificio is e), None)
+            pintura = self._pinturas[e.id] = ca.pintura(e, campo, cena.por_elemento if cena is not None else None, self.projeto.criterios)
+        classes = ca.classes(e, campo, pintura.por_solido)
+        cores, ids = ca.cores(pintura.por_solido, classes, self.classes_desligadas()), None
         if planta:
-            if vista.mapa is None or getattr(vista, "_chave_do_mapa", None) != (campo, cores):
-                vista._chave_do_mapa = (campo, cores)
-                vista.definir_mapa(lambda _pavimento_id: cores)
+            if vista.mapa is None or getattr(vista, "_chave_do_mapa", None) != (campo, cores, pintura.trechos):
+                vista._chave_do_mapa = (campo, cores, pintura.trechos)
+                vista.definir_mapa(lambda pavimento_id: cores | ca.na_planta(pintura, cores, pavimento_id) if pintura.trechos else cores)
             ids = {f.elemento_id for f in vista.figuras if f.camada == "ativo"}
-            do_aco = {i: v for i, v in do_aco.items() if i in ids}
         else:
-            vista.definir_mapa({k: QColor(c).getRgbF()[:3] for k, c in cores.items()})
+            vista.definir_mapa({k: QColor(c).getRgbF()[:3] for k, c in cores.items()}, chapas=True)
             if self._ao_lado_da_planta(vista):
                 self._esconder_legenda(vista)
                 return True
-        self._mostrar_legenda(vista, vista.canvas if planta else vista.area_desenho, e, classes, ca.contar(do_aco), False)
+        self._mostrar_legenda(vista, vista.canvas if planta else vista.area_desenho, e, classes, pintura.contar(ids), False)
         return True
 
     def _mapa_na_planta(self, planta, mapa) -> None:

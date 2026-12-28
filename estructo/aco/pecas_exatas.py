@@ -68,6 +68,8 @@ class ChapaExata:
     # os campos com `repr=False` são de depois das primeiras obras numeradas: ficam fora do texto que entra na chave dos conjuntos, e só entram nela quando dizem algo (`a_mais`)
     grade: str = field(default="", repr=False)                          # AS.5: a grade de piso e o comprimento das barras portantes dela
     cheio: float = field(default=1.0, repr=False)                       # quanto da caixa é aço
+    xadrez: bool = field(default=False, repr=False)                     # AS.6: piso com relevo
+    calandrada: float = field(default=0.0, repr=False)                  # AS.6e: mm, o raio de fora da tira curvada em arco, cuja seção está em `dobra`
     barra: str = field(default="", repr=False)                          # AS.10: a barra chata, no lugar da chapa cortada
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
@@ -77,6 +79,9 @@ class ChapaExata:
     dobras: tuple = field(default=(), repr=False)
     bordas: tuple = field(default=(), repr=False)                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
     oblongos: tuple = field(default=(), repr=False)                     # ((x, y, largura, comprimento, ângulo °), ...)
+    escareados: tuple = field(default=(), repr=False)                   # AS.7b: ((x, y, ø da boca, ângulo do cone °, face), ...); o furo está em `furos`
+    # com dobras em mais de uma direção, no lugar de `dobra`: ((x1, y1, x2, y2) do corte na chapa aberta, seção), ...
+    secoes: tuple = field(default=(), compare=False, repr=False)
 
     @property
     def a_mais(self) -> str:
@@ -87,12 +92,20 @@ class ChapaExata:
     @property
     def rotulo(self) -> str:
         """Antes das medidas nas listas; vazio na chapa."""
-        return f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
+        if self.madeira:
+            return "Prancha "
+        return "Xadrez " if self.xadrez else "Calandrada " if self.calandrada else f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
 
     @property
     def comprada(self) -> bool:
         """Não sai do corte de chapa."""
-        return bool(self.grade or self.barra)
+        return bool(self.grade or self.barra or self.madeira)
+
+    @property
+    def madeira(self) -> str:
+        """AS.11c: a classe da prancha de madeira; vazio no aço."""
+        from estructo.modelo.pecas_soldadas import classe_da_madeira
+        return classe_da_madeira(self.aco)
 
     def texto(self, da_chapa: str = "") -> str:
         """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
@@ -110,11 +123,23 @@ class ChapaExata:
     @property
     def peso(self) -> float:
         tirado = sum(math.dist(b[:2], b[2:4]) * self.t * math.tan(math.radians(abs(b[4]))) / 2 for b in self.biseis)       # mm², na média da espessura
-        return (self.area - tirado) * self.t * self.cheio * DENSIDADE
+        return ((self.area - tirado) * self.t - self._das_bocas) * self.cheio * DENSIDADE
+
+    @property
+    def _das_bocas(self) -> float:
+        """mm³ que os cones tiram além dos furos."""
+        total = 0.0
+        for x, y, boca, angulo, _face in self.escareados:
+            d = next((d for a, b, d in self.furos if (a, b) == (x, y)), boca)
+            k = math.tan(math.radians(angulo / 2.0))
+            fundo = min((boca - d) / 2.0 / k, self.t)
+            a, b = boca / 2.0, boca / 2.0 - fundo * k
+            total += math.pi * fundo * ((a * a + a * b + b * b) / 3.0 - d * d / 4.0)
+        return total
 
     @property
     def pintura(self) -> float:
-        return 2 * self.area * 1e-6
+        return 0.0 if self.madeira else 2 * self.area * 1e-6
 
 
 def chapa(parte: pd.ParteDetalhada) -> ChapaExata:
@@ -374,6 +399,7 @@ class Geometria:
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
     curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
     curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
+    gabaritos: dict = field(default_factory=dict)         # MET.34d: id() da parte → os `gabarito_tubo.Gabarito` das pontas do tubo
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:
@@ -414,6 +440,11 @@ class Exata:
         return self.lugar.elemento_id
 
     @property
+    def elementos(self) -> tuple[str, ...]:
+        """Os de todas as barras da peça: a curva tem uma por trecho e a de vários perfis soldados, uma por perfil."""
+        return self.lugar.elementos
+
+    @property
     def origem(self) -> tuple:
         """Ponto (mm) e direções de s, u e v no edifício, como no `fabricacao.Conjunto`."""
         return self.lugar.origem, self.lugar.es, self.lugar.eu, self.lugar.ev
@@ -431,12 +462,17 @@ class Exata:
         return self.geometria.do_perfil[1]
 
     @property
+    def _da_chapa(self) -> bool:
+        """A principal é uma chapa: os perfis soldados nela (a cantoneira do piso, AS.6b) não dão nome à peça."""
+        return not self.geometria.perfis or self.geometria.peca.partes[0].tipo == pd.CHAPA
+
+    @property
     def perfil(self) -> str:
-        return self.geometria.perfis[0][1].nome if self.geometria.perfis else f"Ch {self.geometria.peca.partes[0].nome}"
+        return f"Ch {self.geometria.peca.partes[0].nome}" if self._da_chapa else self.geometria.perfis[0][1].nome
 
     @property
     def aco(self) -> str:
-        return self.geometria.perfis[0][1].aco if self.geometria.perfis else self.geometria.peca.partes[0].aco
+        return self.geometria.peca.partes[0].aco if self._da_chapa else self.geometria.perfis[0][1].aco
 
     @property
     def acabado(self) -> tuple[float, float]:
@@ -444,7 +480,7 @@ class Exata:
 
     @property
     def comprimento(self) -> float:
-        return self.geometria.perfis[0][1].comprimento if self.geometria.perfis else self.s1 - self.s0
+        return self.s1 - self.s0 if self._da_chapa else self.geometria.perfis[0][1].comprimento
 
     @property
     def curva(self):
@@ -721,7 +757,7 @@ def _linhas_viradas(c: ChapaExata, k: int = 0) -> list[tuple]:
 
 def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
     """As mesmas medidas, contorno e furos, com a chapa virada para qualquer lado."""
-    if a.aco != b.aco or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
+    if a.aco != b.aco or a.xadrez != b.xadrez or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
         return False
     quadrada = abs(b.largura - b.altura) < IGUAIS
 

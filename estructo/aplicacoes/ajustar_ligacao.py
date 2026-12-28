@@ -2,7 +2,7 @@
 
 A análise por elementos finitos diz o que reprova; só isso cresce, uma medida comercial por vez, e a análise se repete até tudo passar (D-3264):
 a perna da solda até um cordão só resistir mais que a chapa, a espessura da chapa, e o parafuso pelo diâmetro e depois pela classe. Os furos ficam onde
-estão. O que nenhuma dessas medidas resolve, como a mesa do pilar ou a alma da viga, volta como motivo, e o detalhe de partida não muda.
+estão. A alma da ponta recortada na chapa de topo ganha uma chapa de cada lado (D-4048). O que nenhuma dessas medidas resolve, como a mesa do pilar ou a alma da viga, volta como motivo, e o detalhe de partida não muda.
 """
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ import numpy as np
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_assento as ass
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
@@ -29,18 +31,38 @@ QUASE = 0.97                                                # uso a partir do qu
 GANCHO_FUNDO = 40                                           # diâmetros: mais fundo que isso, o gancho não é a solução
 CHAVE_FINA = "Espessura mínima"                             # em mm, mas sai do esforço
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
+DOS_CRITERIOS = "a chapa de nó é a do detalhe metálico: aumente nos critérios a espessura das chapas simples"
 JUNTO = "acompanha o chumbador maior"
-ORDEM = ("solda_mesa", "solda_alma", "t_chapa", "t_tala", "enrijecedores", "furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
-ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t")
-SOLDAS = ("solda_mesa", "solda_alma")
-COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA)
+ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "mesas.tampa", "mesas.nervura", "enrijecedores", "reforco", "reforco_comprimento", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
+ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "reforco", "chave_t", "reforco_pilar", "mesas.tampa", "mesas.nervura",
+              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor")          # com ponto, o campo de `mesas`, `contra` ou `assento`
+MAIS_REFORCO, ATE_REFORCO = 50.0, 400.0                     # mm: quanto a chapa da alma recortada cresce por vez e até onde
+SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda")
+COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA, lt.ASSENTO)
 
-NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
+NOMES = {"reforco": "Chapas na alma recortada", "reforco_comprimento": "Chapas da alma além do recorte", "t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
          "solda_alma": "Perna da solda da alma", "placa_x": "Placa na direção da alma", "placa_y": "Placa na direção das mesas", "bloco_x": "Bloco na direção da alma",
          "bloco_y": "Bloco na direção das mesas", "bloco_h": "Altura do bloco", "embutimento": "Embutimento", "argamassa": "Argamassa", "cortante": "Cortante na base",
          "chave_t": "Espessura da placa de cisalhamento", "chave_altura": "Altura da placa de cisalhamento", "sobra_inf": "Sobra de baixo da chapa",
-         "largura_chapa": "Largura da chapa", "cobre": "Comprimento soldado dos tubos", "altura_chapa": "Comprimento soldado da chapa de nó", "ponta": "Do furo à ponta", "folga": "Folga"}
-CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples"}
+         "largura_chapa": "Largura da chapa", "cobre": "Comprimento soldado dos tubos", "altura_chapa": "Comprimento soldado da chapa de nó", "ponta": "Do furo à ponta", "folga": "Folga", "mesas.solda": "Perna da solda da chapa na viga",
+         "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco_pilar": "Reforço da alma do pilar",
+         "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
+         "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
+         "assento.enrijecedor": "Enrijecedores da viga"}
+DO_BLOCO = {"bloco_x": "o topo", "bloco_y": "o topo", "bloco_h": "a altura"}
+CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.CONTORNO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
+         lt.CHAPAS_DE_MESA: "Chapa simples"}
+
+
+def _ler(p: lt.Parametros, campo: str):
+    dono, _, nome = campo.rpartition(".")
+    p = getattr(p, dono) if dono else p
+    return getattr(p, nome) if p is not None else 0.0
+
+
+def _com(p: lt.Parametros, campo: str, valor) -> lt.Parametros:
+    dono, _, nome = campo.rpartition(".")
+    return replace(p, **{dono: replace(getattr(p, dono), **{nome: valor})}) if dono else replace(p, **{nome: valor})
 
 
 @dataclass
@@ -62,9 +84,10 @@ class Ajuste:
     partida: lm.Resultado | None = None                     # a análise do detalhe de partida, quando ele chegou a ser analisado como estava
 
 
-def ajustar(p: lt.Parametros, limite: float, vao: float, avanco=None, resultado: lm.Resultado | None = None) -> Ajuste:
-    """`limite` em % e `vao` em m, os da calculadora. `resultado`: a análise já feita de `p`, para não repetir. `avanco(rodada, caso, parte)`."""
-    a, n, r = _Ajustador(copy.deepcopy(p)), 0, resultado
+def ajustar(p: lt.Parametros, limite: float, vao: float, avanco=None, resultado: lm.Resultado | None = None, do_modelo=None) -> Ajuste:
+    """`limite` em % e `vao` em m, os da calculadora. `resultado`: a análise já feita de `p`, para não repetir. `avanco(rodada, caso, parte)`.
+    `do_modelo`: os nomes das fundações lançadas sob a base, cujo concreto não muda aqui."""
+    a, n, r = _Ajustador(copy.deepcopy(p), do_modelo), 0, resultado
 
     def analisar(casos: dict, rigidez: bool) -> lm.Resultado:
         nonlocal n
@@ -117,11 +140,11 @@ def _casos_que_reprovam(r: lm.Resultado) -> list[str]:
 
 # --- o que cresce -------------------------------------------------------------------------------------------------------
 class _Ajustador:
-    def __init__(self, p: lt.Parametros) -> None:
+    def __init__(self, p: lt.Parametros, do_modelo=None) -> None:
         """Com vigas dos dois lados, `lados` tem o detalhe de cada uma, e as contas de uma medida são sempre do lado `k`; se os dois detalhes são o mesmo,
         como nas ligações do projeto, há um só, e ele cresce nas duas."""
-        o = p.outra
-        self.casos, self.casos_da_outra = p.casos, {c: o.casos.get(c, (0.0,) * 6) for c in p.casos} if o is not None else {}
+        o, self.do_modelo = p.outra, " e ".join(do_modelo or ())
+        self.casos, self.casos_da_outra = p.casos, {c: o.casos.get(c, (0.0,) * (6 + len(o.diagonais) * (o.contra is not None))) for c in p.casos} if o is not None else {}
         self.vao_da_outra = o.vao if o is not None else None
         p = replace(p, outra=None)
         o = o and replace(o, casos=p.casos, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento, outra=None)
@@ -187,19 +210,19 @@ class _Ajustador:
 
     # --- quem manda em cada peça e em cada cordão ---------------------------------------------------------------------
     def _donos(self) -> tuple[dict[str, tuple[int, str]], dict[str, tuple[int, str]]]:
-        """(peça → lado e campo da espessura, solda → lado e campo da perna), por diferença entre a ligação de agora e a que tem o campo um pouco maior."""
+        """(peça → lado e campo da espessura, solda → lado e campo da perna), por diferença entre a ligação de agora e a que tem o campo um pouco maior ou menor."""
         g, pecas, soldas, agora = self._montar(), {}, {}, self.k
         for self.k in range(len(self.lados)):
             for campo in ESPESSURAS + SOLDAS:
-                if not getattr(self.p, campo) > 0:
+                if not _ler(self.p, campo) > 0:
                     continue
-                for passo in (0.1, -0.1):                   # sem lugar para o maior, serve o menor
+                for mais in (0.1, -0.1):                    # a medida no limite de caber só diminui
                     try:
-                        h = self._montar(replace(self.p, **{campo: getattr(self.p, campo) + passo}))
+                        h = self._montar(_com(self.p, campo, _ler(self.p, campo) + mais))
                         break
                     except lm.LigacaoInvalida:
-                        h = None
-                if h is None:
+                        continue
+                else:
                     continue
                 for a, b in zip(g.pecas, h.pecas) if campo in ESPESSURAS else ():
                     if abs(b.t - a.t) > 1e-6:
@@ -212,26 +235,39 @@ class _Ajustador:
 
     # --- uma medida acima -------------------------------------------------------------------------------------------------
     def _por(self, campo: str, valor, motivo: str) -> bool:
-        setattr(self.p, campo, valor)
+        if self.do_modelo and campo in DO_BLOCO:
+            raise lm.LigacaoInvalida(f"{DO_BLOCO[campo]} de {self.do_modelo} teria de passar a {valor:g} mm: mude a fundação no modelo")
+        if "." in campo:
+            self.p = _com(self.p, campo, valor)
+        else:
+            setattr(self.p, campo, valor)
         self.motivos.setdefault(campo, motivo)
         self.feitos.add(campo)
+        if campo == "solda_mesa" and self.p.assento is not None and self.p.assento.como == ass.CHAPA and self.p.folga < (minima := RAIZ2 * valor + 2):
+            self.p = ass.com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
+            self._por("folga", self.p.folga, "o cordão de cima do assento tem de caber nela")
+            for c in ("projecao", "trava_aba") if ass.tem_trava(self.p.assento) else ("projecao",):
+                self.motivos.setdefault(f"assento.{c}", "acompanha a folga")
+        if campo == "solda_mesa" and self.p.tipo == lt.CHAPAS_DE_MESA and self.p.folga < (minima := lt.ligacao_mesas().folga_minima(self.p)):
+            self.p = lt.ligacao_mesas().com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
+            self._por("folga", self.p.folga, "o cordão da chapa de mesa tem de caber nela")
         return True
 
     def _chapa(self, campo: str, motivo: str, vezes: float = 1.0) -> bool:
         """A espessura comercial seguinte, ou a que dá `vezes` a de agora."""
         if campo in self.feitos:
             return True
-        t = getattr(self.p, campo)
+        t = _ler(self.p, campo)
         acima = [c for c in lt.CHAPAS_COMERCIAIS if c > t + 0.05]
         return bool(acima) and self._por(campo, next((c for c in acima if c >= vezes * t - 0.05), acima[-1]), motivo)
 
     def _perna(self, campo: str, precisa: float, s: lm.Solda, de: lm.Peca, motivo: str, na_borda: bool = False) -> bool:
         """A perna que resiste, até a do cordão transversal que sozinho leva o escoamento da chapa: daí em diante quem cede é ela."""
-        cordao = lig.filete(0.0, 1.0, 1.0, 90.0, s.fw).rd   # kN por mm de comprimento e de garganta
+        cordao = lig.filete(0.0, 1.0, 1.0, 90.0, s.fw, lt.apoio_em_tubo(self.p) and s.na == lt._no_apoio(self.p)).rd   # kN por mm de comprimento e de garganta
         teto = RAIZ2 * 1000 * de.t * de.aco.fy / lm.GAMA_A1 / 1000 / cordao
-        atual = getattr(self.p, campo) * RAIZ2
+        atual = _ler(self.p, campo) * RAIZ2
         maxima = next((x for x in PERNAS if x >= teto - 0.05), PERNAS[-1])
-        if na_borda:                                        # na borda da aba a perna não passa da espessura dela
+        if na_borda:                                        # a perna não passa da espessura da borda
             maxima = min(maxima, max(x for x in PERNAS if x <= max(lig.perna_maxima_na_borda(1000 * de.t), PERNAS[0]) + 0.05))
         if campo == "solda_mesa" and self.p.tipo == lt.TOPO and self.p.apoio == lt.VIGA:            # por fora da mesa, a perna fica na sobra da chapa
             sobras = [q for q, tirada in zip((self.p.sobra_sup, self.p.sobra_inf), lt._recortada(self.p)) if not tirada]  # noqa: SLF001
@@ -241,36 +277,77 @@ class _Ajustador:
             return campo in self.feitos
         return self._por(campo, nova / RAIZ2, motivo)
 
-    def _parafuso(self, motivo: str, so_diametro: bool = False) -> bool:
-        if "furos" in self.feitos:
+    def _mais_comprida(self, campo: str, vezes: float, motivo: str) -> bool:
+        """A chapa soldada na mesa da viga, com o cordão já na perna máxima."""
+        if campo != "mesas.solda":
+            return False
+        if "mesas.comprimento" in self.feitos:
             return True
-        f = self.p.furos
+        atual = self.p.mesas.comprimento
+        return self._por("mesas.comprimento", 10.0 * math.ceil(atual * min(max(vezes, 1.1), 1.5) / 10), motivo)
+
+    def _parafuso(self, motivo: str, so_diametro: bool = False, campo: str = "furos") -> bool:
+        """`campo`: os da viga ou, com «contra.furos», os das diagonais do contraventamento."""
+        if campo in self.feitos:
+            return True
+        f = _ler(self.p, campo)
         serie = METRICOS if any(abs(f.d - d) < 0.01 for d in (*METRICOS, 22.0)) else POLEGADAS
         for d in (x for x in serie if x > f.d + 0.05):
-            if d <= lig.classe(f.classe).d_max and self._trocar_furos(d, f.classe, motivo):
+            if d <= lig.classe(f.classe).d_max and self._trocar_furos(d, f.classe, motivo, campo=campo):
                 return True
         nova = None if so_diametro else CLASSES.get(f.classe)
         if nova is None or f.atrito > 0 and not nova.startswith("ASTM"):
             return False
-        return self._trocar_furos(f.d, nova, motivo, False)
+        return self._trocar_furos(f.d, nova, motivo, False, campo)
 
-    def _trocar_furos(self, d: float, classe: str, motivo: str, conferir: bool = True) -> bool:
+    def _trocar_furos(self, d: float, classe: str, motivo: str, conferir: bool = True, campo: str = "furos") -> bool:
         """Na alma do apoio, o parafuso atravessa as chapas dos dois lados e muda nos dois detalhes."""
         guardados, agora = list(self.lados), self.k
-        quais = range(len(self.lados)) if self.p.apoio != lt.MESA else (agora,)
+        quais = range(len(self.lados)) if campo == "furos" and self.p.apoio != lt.MESA else (agora,)
         for self.k in quais:
-            self.p = self._com_furos(d, classe)
+            self.p = self._com_furos(d, classe) if campo == "furos" else self._com_furos_no_contravento(d, classe)
         self.k = agora
         if conferir and not self._cabe(self.p):
             self.lados = guardados
             return False
         for self.k in quais:
-            self._por("furos", self.p.furos, motivo)
+            self._por(campo, _ler(self.p, campo), motivo)
         self.k = agora
         return True
 
+    def _com_furos_no_contravento(self, d: float, classe: str) -> lt.Parametros:
+        c = self.p.contra
+        return replace(self.p, contra=replace(c, furos=replace(c.furos, d=d, classe=classe), ponta=max(c.ponta, 5.0 * math.ceil(1.75 * d / 5 - 1e-9)),
+                                              entre_furos=max(c.entre_furos, 5.0 * math.ceil(3 * d / 5 - 1e-9))))
+
+    def _dos_furos(self, b: lm.Parafuso) -> str:
+        return "contra.furos" if self.p.tipo in (lt.CRUZAMENTO, lt.CONTORNO) or self.p.contra is not None and any(n.startswith(lt.CHAPA_DE_NO) for n in b.pecas) else "furos"
+
+    def _redonda(self, v: lm.Verificacao, motivo: str) -> bool:
+        """A chapa de ponta da barra redonda engrossa, e os cordões dela no rasgo ficam mais compridos."""
+        lista = list(self.p.diagonais) if self.p.contra is not None else []
+        i = next((i for i, d in enumerate(lista) if d.redonda and v.elemento.replace(lt.OUTRO, "") in (cv.solda_da_redonda(d.barra.nome), f"{d.barra.nome} chapa de ponta")), None)
+        if i is None:
+            return False
+        if "diagonais" in self.feitos:
+            return True
+        q, vezes = lista[i].redonda, v.conferencia.aproveitamento
+        if v.conferencia.titulo.startswith("Perna mínima"):
+            q = replace(q, solda=v.conferencia.rd / math.sqrt(2))
+        elif v.grupo == "Soldas":
+            q = replace(q, solda_comprimento=10.0 * math.ceil(q.solda_comprimento * max(vezes, 1.05) / 10))
+        else:
+            acima = [t for t in lt.CHAPAS_COMERCIAIS if t > q.t + 0.05]
+            if not acima:
+                return False
+            q = replace(q, t=acima[0])
+        lista[i] = replace(lista[i], redonda=q)
+        return self._por("diagonais", lista, motivo)
+
     def _com_furos(self, d: float, classe: str) -> lt.Parametros:
         q = replace(self.p, furos=replace(self.p.furos, d=d, classe=classe), furos_mesa=replace(self.p.furos_mesa, d=d, classe=classe))
+        if q.mesas is not None:
+            q = _com(q, "mesas.furos_tampa", replace(q.mesas.furos_tampa, d=d, classe=classe))
         ponta = 5.0 * math.ceil(1.75 * d / 5 - 1e-9)
         if q.tipo == lt.EMENDA_TALAS:                       # a tala acaba a 1,75·d do último furo, e o primeiro fica a isso da ponta da viga
             for nome in ("furos", "furos_mesa"):
@@ -343,7 +420,7 @@ class _Ajustador:
             c5 = lambda v: 5.0 * math.ceil(v / 5 - 1e-6)  # noqa: E731
             pos = [(math.copysign(c5(abs(x) + mais_x), x) if abs(x) > meia else x, math.copysign(c5(abs(y) * escala), y) if y else 0.0)
                    for x, y in p.furos.posicoes]
-            novos = replace(p, furos=replace(p.furos, d=d, posicoes=pos), ancoragem=novo, embutimento=hef, bloco_h=_bloco(p.bloco_h, hef),
+            novos = replace(p, furos=replace(p.furos, d=d, posicoes=pos), ancoragem=novo, embutimento=hef, bloco_h=self._bloco(p.bloco_h, hef),
                             placa_x=max(p.placa_x, 2 * c5(max(abs(x) for x, _ in pos) + a1)), placa_y=max(p.placa_y, 2 * c5(max(abs(y) for _, y in pos) + a1)))
             guardado, motivos, feitos = self.p, dict(self.motivos), set(self.feitos)
             self.p = novos
@@ -360,6 +437,9 @@ class _Ajustador:
             self.p, self.motivos, self.feitos, self.recusa = guardado, motivos, feitos, self.recusa or recusa
         return False
 
+    def _bloco(self, altura: float, hef: float) -> float:
+        return altura if self.do_modelo else _bloco(altura, hef)
+
     def _mais_fundo(self, motivo: str) -> bool:
         p, a = self.p, self.p.ancoragem
         if "embutimento" in self.feitos:
@@ -368,7 +448,7 @@ class _Ajustador:
         if a is None or a.tipo == anc.PARABOLT or a.tipo == anc.QUIMICO and hef > 20 * a.d or a.tipo == anc.GANCHO and hef > GANCHO_FUNDO * a.d:
             return False
         p.ancoragem = replace(a, hef=hef)
-        if (alto := _bloco(p.bloco_h, hef)) > p.bloco_h:
+        if (alto := self._bloco(p.bloco_h, hef)) > p.bloco_h:
             self._por("bloco_h", alto, "acompanha o embutimento")
         return self._por("embutimento", hef, motivo) and not self._construtivas("acompanha o embutimento")
 
@@ -383,7 +463,7 @@ class _Ajustador:
             self._por("placa_x", p.placa_x + 50, motivo)
             self._por("placa_y", p.placa_y + 50, motivo)
             for placa, bloco in (("placa_x", "bloco_x"), ("placa_y", "bloco_y")):       # sem isso a placa sairia do bloco
-                if getattr(p, bloco) < getattr(p, placa):
+                if getattr(p, bloco) < getattr(p, placa) and not self.do_modelo:
                     self._por(bloco, 50.0 * math.ceil(getattr(p, placa) / 50), "acompanha a placa maior")
             return not self._construtivas("acompanha a placa maior")
         if c.titulo == "Cortante por atrito":
@@ -395,20 +475,36 @@ class _Ajustador:
     # --- as medidas construtivas -------------------------------------------------------------------------------------------
     def acertar(self) -> str:
         """Antes de analisar: as medidas mínimas que a entrada não cumpre."""
-        falta = self._construtivas("medida mínima da norma")
+        try:
+            falta = self._construtivas("medida mínima da norma")
+        except lm.LigacaoInvalida as erro:
+            if not self.do_modelo:
+                raise
+            falta = str(erro)
         self._feitos = [set() for _ in self.lados]
         return falta
 
     def _construtivas(self, motivo: str) -> str:
         """Leva ao mínimo a perna, o embutimento e o bloco; devolve o que não sabe levar."""
-        for _ in range(20):                                  # cada passo acerta uma medida
-            _, soldas = self._donos()
-            falhas = [v for v in lm._disposicao(self._montar()) if not v.conferencia.ok]  # noqa: SLF001
+        for passo in range(20):                              # cada um acerta uma medida
+            try:
+                pecas, soldas = self._donos()
+                falhas = [v for v in lm._disposicao(self._montar()) if not v.conferencia.ok]  # noqa: SLF001
+            except lm.LigacaoInvalida as erro:
+                if passo == 0:                              # a entrada já não montava
+                    raise
+                return str(erro)
             if not falhas:
                 return ""
             v, p = falhas[0], self.p
             c = v.conferencia
-            if v.elemento in soldas:
+            if c.maximo and v.grupo == "Soldas" and p.tipo != lt.CANTONEIRAS:              # só a borda mais grossa recebe o cordão
+                self.k, campo = pecas.get(next(s.de for s in self._montar().soldas if s.nome == v.elemento), (self.k, ""))
+                grossa = next((t for t in lt.CHAPAS_COMERCIAIS if lig.perna_maxima_na_borda(t) >= c.sd - 1e-6), None)
+                if not campo or grossa is None:
+                    return f"{v.elemento}: a perna de {_mm(c.sd)} não cabe na borda sobreposta. Diminua-a"
+                self._por(campo, grossa, "a borda tem de receber o cordão")
+            elif v.elemento in soldas:
                 self.k, campo = soldas[v.elemento]
                 if c.maximo:
                     nova = max((x for x in PERNAS if x <= c.rd + 0.01), default=0.0)
@@ -423,7 +519,7 @@ class _Ajustador:
                 lado = "bloco_x" if (p.bloco_x >= p.bloco_y) == (c.titulo == "Comprimento do bloco") else "bloco_y"
                 self._por(lado, 50.0 * math.ceil(c.rd / 50 - 1e-6), motivo)
             elif c.titulo in ("Distância à face do bloco", "Cobrimento lateral"):
-                margens = [m / 2 - max(abs(q[k]) for q in p.furos.posicoes) for k, m in enumerate((p.bloco_x, p.bloco_y))]
+                margens = [m / 2 - max(abs(q[k] - d) for q in p.furos.posicoes) for k, (m, d) in enumerate(((p.bloco_x, p.bloco_dx), (p.bloco_y, p.bloco_dy)))]
                 lado = ("bloco_x", "bloco_y")[int(np.argmin(margens))]
                 self._por(lado, 50.0 * math.ceil((getattr(p, lado) + 2 * (c.rd - c.sd)) / 50 - 1e-6), motivo)
             elif c.titulo == "Altura do bloco":
@@ -432,14 +528,18 @@ class _Ajustador:
                 self._por("argamassa", c.rd, motivo)
             elif c.titulo in ("Embutimento no concreto", "Embutimento mínimo"):
                 self._por("embutimento", 10.0 * math.ceil(c.rd / 10 - 1e-6), motivo)
-                p.bloco_h = _bloco(p.bloco_h, p.embutimento)
-                self.motivos.setdefault("bloco_h", motivo)
+                if (alto := self._bloco(p.bloco_h, p.embutimento)) > p.bloco_h:
+                    self._por("bloco_h", alto, motivo)
                 if p.ancoragem:
                     p.ancoragem = replace(p.ancoragem, hef=p.embutimento)
             elif c.titulo == "fck mínimo do bloco":
                 return f"o chumbador de {bitola(p.furos.d)} pede bloco com fck de {c.rd:g} MPa, e o dele é de {c.sd:g} MPa"
             elif c.titulo in (pt.ESBELTEZ, pt.MAIS_GROSSO, pt.PROPORCAO):
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo do banzo ou pilar"
+            elif c.titulo == pt.RASGADO_FINO:
+                return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo da barra"
+            elif self._da_chapa_de_no(v):
+                return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite, e {DOS_CRITERIOS}"
             else:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Mude a posição ou o tamanho no detalhe"
         return "as medidas mínimas da norma não fecham com este detalhe"
@@ -454,19 +554,34 @@ class _Ajustador:
         falhas = [v for v in r.verificacoes if not v.conferencia.ok and (v.conferencia.unidade != "mm" or v.conferencia.titulo == CHAVE_FINA) and v.elemento != "Ligação"]
         if menor < 1:                                       # a carga não chegou ao fim: conta também o que já estava no limite
             falhas += [v for v in r.verificacoes if v.conferencia.ok and not v.conferencia.disposicao and v.conferencia.aproveitamento >= QUASE]
+            if not falhas:                                  # a chapa que dobra, antes de o pico dela chegar ao limite
+                c = min(r.casos, key=lambda c: c.fator)
+                falhas = [v for v in r.verificacoes if v.caso == c.caso and v.elemento == g.pecas[r.peca_do_elemento[int(np.argmax(c.deformacao))]].nome and v.conferencia.titulo == lm.DEFORMACAO]
         falhas.sort(key=lambda v: -v.conferencia.aproveitamento)
+        donos_dos_furos = {b.nome: self._dos_furos(b) for b in g.parafusos}
         presos, dos_parafusos = [], [v for v in falhas if v.grupo == "Parafusos" and not v.conferencia.titulo.startswith("Pressão de contato")]
         for v in falhas:
             motivo, c = _texto(v), v.conferencia
             self.k = self._do_lado(v, g)
-            if v.grupo == "Soldas":
+            if self._da_chapa_de_no(v):                      # é a da prancha: quem a muda é o critério
+                feito = False
+            elif self._redonda(v, motivo):
+                feito = True
+            elif v.grupo == "Soldas":
+                if v.elemento not in soldas:
+                    presos.append(v)
+                    continue
                 s, (self.k, campo) = next(x for x in g.soldas if x.nome == v.elemento), soldas[v.elemento]
-                feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo, na_borda := lm.de_borda(g, s)) or \
-                    na_borda and self._chapa("t_chapa", motivo) or self._enrijecer(v, motivo, s.na) or \
+                da_alma = s.de.startswith(lt.CHAPA_DA_ALMA)             # a colada na alma recortada
+                aba = campo == "solda_alma" and (da_alma or self.p.tipo == lt.CANTONEIRAS) and lm.de_borda(g, s)
+                feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo, aba or campo == "mesas.solda") or \
+                    self._mais_comprida(campo, c.aproveitamento, motivo) or \
+                    aba and self._chapa("reforco" if da_alma else "t_chapa", motivo) or self._enrijecer(v, motivo, s.na) or \
                     s.na == lt.CHAPA_DE_NO and self._mais_soldado(v, motivo)
             elif v.grupo == "Parafusos":
+                campo = donos_dos_furos[v.elemento]
                 feito = self._furo(v, g, pecas, motivo) if c.titulo.startswith("Pressão de contato") else \
-                    self._fila_de_baixo(dos_parafusos, g, motivo) or self._parafuso(motivo)
+                    campo == "furos" and self._fila_de_baixo([q for q in dos_parafusos if donos_dos_furos[q.elemento] == campo], g, motivo) or self._parafuso(motivo, campo=campo)
             elif v.grupo == "Chumbadores":
                 feito = self._mais_fundo(motivo) if c.titulo == "Arrancamento" and self.p.ancoragem and self.p.ancoragem.tipo != anc.PARABOLT else \
                     self._chumbador(motivo)
@@ -484,9 +599,12 @@ class _Ajustador:
                 self.k, campo = pecas[v.elemento]
                 feito = self._chapa(campo, motivo, vezes)
             else:
-                feito = self._enrijecer(v, motivo)
+                feito = self._enrijecer(v, motivo) or self._reforcar(v.elemento, motivo)
             if not feito:
                 presos.append(v)
+        if menor < 1 and any(map(lt.pode_reforcar, self.lados)) and (nome := self._que_mais_deforma(r)).replace(lt.OUTRO, "") == f"{self.p.viga.nome} alma":     # parou nela, ainda abaixo do limite
+            self.k = int(len(self.lados) > 1 and lt.OUTRO in nome)
+            self._reforcar(nome, f"{nome}: cede com {100 * menor:.0f} % da carga")
         if self.p.tipo == lt.BASE and self.p.cortante == bp.CHAVE and self.p.chave_t > self.p.t_chapa:
             self._por("t_chapa", self.p.chave_t, "não pode ser mais fina que a placa de cisalhamento")
         do_bloco = [v for v in presos if v.conferencia.titulo == SO_DO_BLOCO and not v.conferencia.ok]
@@ -521,14 +639,17 @@ class _Ajustador:
         t = next(x.valor for x in v.conferencia.passos if x.simbolo == "t")
         b = next(b for b in g.parafusos if b.nome == v.elemento)
         self.k, dela = next((pecas[n] for n in b.pecas if n in pecas and abs(1000 * g.peca(n).t - t) < 0.05), (self.k, ""))
-        return self._chapa(dela, motivo, v.conferencia.aproveitamento) if dela else self._parafuso(motivo, True)
+        return self._chapa(dela, motivo, v.conferencia.aproveitamento) if dela else self._parafuso(motivo, True, self._dos_furos(b))
 
     def _enrijecer(self, v: lm.Verificacao, motivo: str, onde: str = "") -> bool:
         """O pilar que cede ganha enrijecedores na altura das mesas da viga, se ainda não tem."""
         p = self.p
+        if p.assento is not None and (onde or v.elemento).startswith(f"{p.viga.nome} "):        # a alma da viga cede em cima do apoio
+            t = lt._chapa(max(6.3, 1000 * p.viga.secao.tw))  # noqa: SLF001
+            return "assento.enrijecedor" in self.feitos or p.assento.enrijecedor == 0 and self._cabe(_com(p, "assento.enrijecedor", t)) and self._por("assento.enrijecedor", t, motivo)
         if any("enrijecedores" in f for f in self._feitos):
             return True
-        if p.tipo not in COM_ENRIJECEDOR or p.apoio == lt.VIGA or p.apoio != lt.MESA and self.casos_da_outra or not (onde or v.elemento).startswith(f"{p.pilar.nome} "):
+        if not (p.tipo in COM_ENRIJECEDOR or p.apoio == lt.NA_MESA_DA_VIGA) or p.apoio == lt.VIGA or p.apoio != lt.MESA and self.casos_da_outra or not (onde or v.elemento).startswith(f"{p.pilar.nome} "):
             return False
         for self.k in sorted(range(len(self.lados)), key=lambda k: k != self.k):
             p = self.p
@@ -537,13 +658,39 @@ class _Ajustador:
                 return self._por("enrijecedores", t, motivo)
         return False
 
+    def _da_chapa_de_no(self, v: lm.Verificacao) -> bool:
+        return any(v.elemento.startswith(n.nome) for n in self.p.nos)
+
+    def _reforcar(self, nome: str, motivo: str) -> bool:
+        """A alma recortada que cede ganha uma chapa de cada lado, na chapa de topo; se já tem, elas entram mais na viga (D-4048)."""
+        p = self.p
+        if not lt.pode_reforcar(p) or nome.replace(lt.OUTRO, "") != f"{p.viga.nome} alma":
+            return False
+        if self.feitos & {"reforco", "reforco_comprimento"}:
+            return True
+        if p.reforco > 0:
+            q = replace(p, reforco_comprimento=p.reforco_comprimento + MAIS_REFORCO)
+            return q.reforco_comprimento <= ATE_REFORCO + 0.05 and self._cabe(q) and self._por("reforco_comprimento", q.reforco_comprimento, motivo)
+        q = lt.com_reforco(p)
+        if not self._cabe(q):
+            return False
+        if q.solda_alma > p.solda_alma:
+            self._por("solda_alma", q.solda_alma, "cordão das chapas da alma")
+        return self._por("reforco", q.reforco, motivo)
+
+    @staticmethod
+    def _que_mais_deforma(r: lm.Resultado) -> str:
+        """A peça, no caso que para primeiro."""
+        c = min(r.casos, key=lambda c: c.fator)
+        return r.ligacao.pecas[r.peca_do_elemento[int(np.argmax(c.deformacao))]].nome
+
     def _sem_saida(self, presos: list[lm.Verificacao], r: lm.Resultado) -> str:
         c = min(r.casos, key=lambda c: c.fator)
         presos = [v for v in presos if not v.conferencia.ok]
         if c.fator >= 1 and not presos:
             presos = [v for v in r.verificacoes if not v.conferencia.ok]
         if c.fator < 1 or not presos:                       # a análise parou: quem explica é a peça que mais deforma
-            peca = r.ligacao.pecas[r.peca_do_elemento[int(np.argmax(c.deformacao))]]
+            peca = r.ligacao.peca(self._que_mais_deforma(r))
             parou = "a ligação perde o equilíbrio, com a maior deformação" if c.parada == SEM_EQUILIBRIO else "a deformação chega ao limite"
             if peca.grupo == lm.PERFIL or not presos:
                 return (f"com {100 * c.fator:.0f} % da carga do caso «{c.caso}» {parou} em «{peca.nome}», e chapa, solda e parafuso não "
@@ -554,6 +701,8 @@ class _Ajustador:
                "Parafusos": "o diâmetro e a classe já são os maiores que cabem: acrescente parafusos", "Chumbadores": "não há diâmetro maior que sirva: acrescente chumbadores",
                "Chapas": "a chapa já é a mais grossa da série: mude as medidas dela", "Concreto": "depende do bloco: aumente-o ou suba o fck",
                "Placa de cisalhamento": "aumente a largura dela"}[v.grupo]
+        if self._da_chapa_de_no(v):
+            fim = DOS_CRITERIOS
         if v.grupo == "Chumbadores" and self.recusa:
             fim = f"o diâmetro seguinte não serve: {self.recusa}"
         return f"{_texto(v)}, e {fim}"
@@ -590,22 +739,39 @@ def bitola(d: float) -> str:
 def _mudancas(antes: lt.Parametros, depois: lt.Parametros, motivos: dict[str, str]) -> list[Mudanca]:
     lista = []
     for campo, motivo in sorted(motivos.items(), key=lambda x: ORDEM.index(x[0]) if x[0] in ORDEM else len(ORDEM)):
-        a, b = getattr(antes, campo), getattr(depois, campo)
-        if campo == "furos":
-            o_que = "Chumbadores" if antes.tipo == lt.BASE else "Parafusos"
+        a, b = _ler(antes, campo), _ler(depois, campo)
+        if campo == "diagonais":
+            for x, y in zip(a, b):
+                lista += [Mudanca(f"{nome} da barra «{x.barra.nome}»", _mm(getattr(x.redonda, q)), _mm(getattr(y.redonda, q)), motivo)
+                          for q, nome in (("t", "Chapa de ponta"), ("solda", "Garganta da solda no rasgo"), ("solda_comprimento", "Solda no rasgo")) if x.redonda and getattr(x.redonda, q) != getattr(y.redonda, q)]
+        elif campo in ("furos", "contra.furos"):
+            o_que = "Parafusos das diagonais" if campo != "furos" else "Chumbadores" if antes.tipo == lt.BASE else "Parafusos"
             if (a.d, a.classe) != (b.d, b.classe):
                 lista.append(Mudanca(o_que, f"{bitola(a.d)} {a.classe}", f"{bitola(b.d)} {b.classe}", motivo))
             if len(b.posicoes) != len(a.posicoes):
                 lista.append(Mudanca("Quantidade de parafusos", str(len(a.posicoes)), f"{len(b.posicoes)}, com fila abaixo da mesa de baixo", motivo))
-            elif a.posicoes != b.posicoes:
+            elif a.posicoes != b.posicoes and antes.tipo not in (lt.CHAPAS_DE_MESA, lt.ASSENTO):      # nesta, os furos só acompanham a folga
                 lista.append(Mudanca(f"{o_que}, do eixo", _afastamento(a.posicoes), _afastamento(b.posicoes), "distâncias mínimas do diâmetro maior"))
         elif campo == "cortante":
             lista.append(Mudanca(NOMES[campo], bp.CORTANTE[a], bp.CORTANTE[b], motivo))
         elif abs(a - b) > 1e-6:
             k = RAIZ2 if campo in SOLDAS else 1.0
-            nome = CHAPA.get(antes.tipo, "Chapa de topo") if campo == "t_chapa" else NOMES[campo]
+            nome = _nome(antes, campo)
             lista.append(Mudanca(nome, _mm(k * a) if a else "sem", _mm(k * b), motivo))
     return lista
+
+
+def _nome(p: lt.Parametros, campo: str) -> str:
+    if campo == "t_chapa":
+        if p.tipo == lt.ASSENTO:
+            return ass.ASSENTO if p.assento.como == ass.CANTONEIRA else ass.CHAPA_DO_ASSENTO
+        return {lt.NO_TOPO: ass.TAMPA, lt.NA_MESA_DA_VIGA: ass.CALCO}.get(p.apoio) or CHAPA.get(p.tipo, "Chapa de topo")
+    if p.assento is not None:                                # as mesmas soldas têm outro lugar nestas ligações
+        novo = {"solda_mesa": "Perna da solda da tampa nas mesas" if p.tipo == lt.SOBRE else "Perna da solda do assento no pilar",
+                "solda_alma": "Perna da solda da alma e dos enrijecedores" if p.tipo == lt.SOBRE else "Perna da solda das nervuras, da trava e dos enrijecedores",
+                "enrijecedores": "Enrijecedores da viga de apoio" if p.apoio == lt.NA_MESA_DA_VIGA else NOMES["enrijecedores"]}.get(campo)
+        return novo or NOMES[campo]
+    return NOMES[campo]
 
 
 def _afastamento(posicoes) -> str:

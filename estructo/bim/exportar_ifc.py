@@ -36,7 +36,9 @@ from estructo.bim.dxf_3d import _ordem_prisma
 from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.painel_pi_3d import CANTONEIRA, secao_da_cantoneira
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
+from estructo.geometria.solidos import ENCHIMENTO, Prancha
 
+PINOS = ("IfcMechanicalFastener", "STUDSHEARCONNECTOR", None)           # AS.9g: os da viga mista
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
     "Pilar": ("IfcColumn", "COLUMN", "Pset_ColumnCommon"),
@@ -252,7 +254,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     for p in sorted(prismas, key=_ordem_prisma):
         contorno = _anel(p.contorno)
         altura = float(p.z1) - float(p.z0)
-        if len(contorno) < 3 or altura <= 0:
+        if len(contorno) < 3 or altura <= 0 or p.tipo == "Furos":        # AS.7d: o anel que marca o furo na tela não é peça
             continue
         st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
         obj = (volumetria or {}).get(p.elemento_id)
@@ -296,16 +298,18 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                 corpo, "Body", "SweptSolid", [solido])])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
-        classe, predef, pset_comum = classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação
+        classe, predef, pset_comum = PINOS if getattr(p, "pinos", 0) else classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
+        elif isinstance(p, Prancha) and p.material == ENCHIMENTO:                    # AS.11g
+            nome = f"{nome} concreto"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
         elif p.tipo == "Enchimento do cálice":    # PRE.14b
             nome = f"{nome} enchimento do cálice"
         elif p.tipo in ("Painel", "Fechamento"):
-            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'chapa'} {p.id.split(':')[-1]}"
+            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'pinos' if p.pinos else 'chapa'} {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)
@@ -330,7 +334,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             por_material[_perfil_do_catalogo(f, nome_perfil, materiais, por_material)].append(el)
         elif p.tipo in MATERIAL_DO_TIPO or p.tipo == "Fechamento":
             valor_fck = None
-            nome_mat, cat = MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)            # AS.9a: o produto da telha ou do painel
+            # AS.11c: a prancha de madeira; AS.9a: o produto da telha ou do painel
+            nome_mat, cat = (p.material, "concrete" if p.material == ENCHIMENTO else "wood") if isinstance(p, Prancha) else MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)
             chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
             if chave_mat not in materiais:
                 materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)

@@ -10,6 +10,7 @@ Nada disto entra no cálculo: o pórtico continua com as peças de eixo a eixo, 
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 
@@ -25,12 +26,15 @@ SUPORTE = "Suporte de terça"                                # MET.9m
 SUPORTE_DA_LONGARINA = "Suporte de longarina"               # MET.9q: a mesma chapa, deitada na face do pilar
 SUPORTES = (SUPORTE, SUPORTE_DA_LONGARINA)
 JOELHO, CUMEEIRA = "Joelho de pórtico", "Cumeeira"            # AS.4h
+MONTADA = "Montada à mão"                                    # AS.3b: chapas, parafusos e soldas soltos guardados como modelo
 REFORCO = "Chapa de reforço da alma"                       # MET.25j
 ENCONTRO = "Recorte no encontro"                            # MET.34: só corta o perfil, sem chapa nem solda
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, REFORCO, SUPORTE, SUPORTE_DA_LONGARINA, ENCONTRO)
+ASSENTO, SOBRE = "Viga em assento", "Viga sobre o apoio"      # MET.14k3
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, ASSENTO, SOBRE, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, REFORCO, SUPORTE, SUPORTE_DA_LONGARINA, ENCONTRO, MONTADA)
 PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", CANTONEIRAS: "CL",
-            JOELHO: "JO", CUMEEIRA: "CM", SUPORTE: "ST", SUPORTE_DA_LONGARINA: "SL", ENCONTRO: "RE", REFORCO: "RA"}
-DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRAS)                    # a ponta de uma viga ou barra num apoio
+            JOELHO: "JO", CUMEEIRA: "CM", ASSENTO: "VA", SOBRE: "SB",
+            SUPORTE: "ST", SUPORTE_DA_LONGARINA: "SL", ENCONTRO: "RE", REFORCO: "RA", MONTADA: "LM"}
+DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRAS, ASSENTO)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
 CORTAM_O_PILAR = (BASE, *DE_EMENDA, *DE_PORTICO)          # mudam até onde vai a chapa de reforço da alma
@@ -51,9 +55,12 @@ EM_PE, DEITADA, NO_CANTO, NA_BISSETRIZ = "Em pé, na mesa do pilar", "Deitada, n
 A_PRUMO = "Em pé"
 SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS = "Sem mísula", "Embaixo da viga", "Em cima da viga", "Embaixo e em cima"
 PONTA_RETA, PONTA_INCLINADA, PONTA_CONTINUA = "Reta, acima da viga", "Na inclinação da viga", "Continua para cima"
+NO_INICIO, NO_FIM = "No início da peça", "No fim da peça"
 RETO, MEIA_ESQUADRIA = "Reto", "Meia esquadria"
 NA_FACE, ANTES_DAS_MESAS = "Na face que encontra", "Antes das mesas"
 NO_ANGULO, NO_ESQUADRO = "No ângulo da face", "No esquadro da peça"
+NA_CANTONEIRA, NO_CONSOLE, NA_CHAPA = "Cantoneira", "Console de chapas, com nervura", "Chapa grossa"          # MET.14k3
+TRAVA_PARAFUSADA, TRAVA_SOLDADA, SEM_TRAVA = "Cantoneira parafusada", "Cantoneira soldada nas pontas", "Sem trava"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
@@ -92,12 +99,14 @@ class LigacaoMetalica:
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
+    comuns: list[str] = field(default_factory=list)          # as chapas de outra ligação do nó que esta também usa (AS.3b, D-3546)
     mestre: str = ""                                         # a ligação que esta segue (MET.29e); o grupo se lê em `ligacoes_iguais`
 
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
 CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE, CANTONEIRA = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil", "Cantoneira"
 CORTE = "Corte do perfil"
+ALMA_RECORTADA = "Reforço da alma recortada"
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
@@ -169,6 +178,11 @@ _RECORTES = (_mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECO
              _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
              _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte."),
              _mm("recorte_raio", "Raio do canto", None, 0.0, 200.0, grupo=RECORTE, ajuda="Do canto de dentro. Vazio: 20 mm ou o que couber até a mesa. Zero: canto vivo."))
+_REFORCADA = (("reforcar", (True,)),)
+_REFORCO = (Parametro("reforcar", "Chapa em cada lado da alma", False, grupo=ALMA_RECORTADA, ajuda="Soldadas na chapa de topo e na alma, para a ponta sem as mesas resistir à torção."),
+            _mm("t_reforco", "Espessura", 6.3, 3.0, 50.0, grupo=ALMA_RECORTADA, se=_REFORCADA),
+            _mm("reforco_comprimento", "Além do recorte", 200.0, 50.0, 2000.0, grupo=ALMA_RECORTADA, se=_REFORCADA, ajuda="Do fim do recorte à ponta das chapas."),
+            _mm("perna_reforco", "Perna do filete", 6.0, 3.0, 50.0, grupo=ALMA_RECORTADA, se=_REFORCADA))
 
 
 def _do_portico(chapas: tuple[str, ...], misulas: tuple[str, ...], do_pilar: tuple[Parametro, ...]) -> tuple[Parametro, ...]:
@@ -210,7 +224,63 @@ _NO_TOPO_DO_PILAR = (
     Parametro("diagonal", "Diagonal no painel da alma", False, grupo="Enrijecedores", se=(*_COM_PILAR, ("enrijecer", (True,)))),
     _mm("t_diagonal", "Espessura da diagonal", None, 3.0, 100.0, grupo="Enrijecedores", se=(*_COM_PILAR, ("enrijecer", (True,)), ("diagonal", (True,)))))
 
+_CANT, _CONSOLE, _NAO_CANT = (("como", (NA_CANTONEIRA,)),), (("como", (NO_CONSOLE,)),), (("como", (NO_CONSOLE, NA_CHAPA)),)
+_NO_ANGULO = (*_CANT, ("prender", (PARAFUSADA,)))
+_COM_TRAVA, _TRAVA_FURADA = (("trava", (TRAVA_PARAFUSADA, TRAVA_SOLDADA)),), (("trava", (TRAVA_PARAFUSADA,)),)
+_DO_APOIO = "Enrijecedores no apoio"
+
+
+def _na_viga_apoiada(onde: str) -> tuple[Parametro, ...]:
+    grupo = "Enrijecedores na viga"
+    return (Parametro("enrijecer_viga", "Entre as mesas da viga", False, grupo=grupo, ajuda="Dos dois lados da alma, em cima do apoio."),
+            _mm("t_enrijecer_viga", "Espessura", None, 3.0, 100.0, grupo=grupo, se=(("enrijecer_viga", (True,)),)),
+            _mm("x_enrijecer_viga", onde, None, 0.0, 2000.0, grupo=grupo, se=(("enrijecer_viga", (True,)),)))
+
+
+def _no_apoio(rotulo: str, ligado: bool) -> tuple[Parametro, ...]:
+    return (Parametro("enrijecer", rotulo, ligado, grupo=_DO_APOIO), _mm("t_enrijecedor", "Espessura", None, 3.0, 100.0, grupo=_DO_APOIO, se=(("enrijecer", (True,)),)),
+            _mm("chanfro_enrijecedor", "Chanfro junto da alma", None, 0.0, 200.0, grupo=_DO_APOIO, ajuda="Vale para todos os enrijecedores e livra o raio dos perfis."))
+
+
+def _parafusos_do_apoio(borda: tuple[Parametro, ...], ajuda: str) -> tuple[Parametro, ...]:
+    """MET.14k3: os que prendem a viga ao que está embaixo dela."""
+    return (_conta("linhas", "Filas", 0, 6, ajuda=ajuda), *borda, _passos("passos", "Entre as filas"), _mm("gabarito", "Entre as duas colunas", None, 20.0, grupo=FURACAO),
+            Parametro("diametro", "Diâmetro", AUTOMATICO, opcoes=(AUTOMATICO, *DIAMETROS), grupo=PARAFUSOS_), Parametro("classe", "Tipo", CLASSES[0], opcoes=CLASSES, grupo=PARAFUSOS_))
+
+
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
+    ASSENTO: (
+        Parametro("como", "Tipo", NA_CANTONEIRA, opcoes=(NA_CANTONEIRA, NO_CONSOLE, NA_CHAPA), grupo="Assento", ajuda="A peça em que a viga se apoia, por baixo dela."),
+        Parametro("prender", "Cantoneira no pilar", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo="Assento", se=_CANT),
+        _mm("espessura", "Espessura", None, 3.0, 100.0, grupo="Assento"),
+        _mm("projecao", "Projeção", None, 40.0, 1000.0, grupo="Assento", ajuda="Da face do pilar à ponta do assento. Na cantoneira, a aba."),
+        _mm("largura", "Largura", None, 40.0, 1000.0, grupo="Assento", ajuda="Ao longo da face do pilar."),
+        Parametro("nas_mesas", "De uma mesa à outra do pilar", False, grupo="Assento", se=_NAO_CANT, ajuda="Na alma do pilar: a chapa se solda nas mesas dele também."),
+        _mm("altura", "Altura da nervura", None, 40.0, 1500.0, grupo="Assento", se=_CONSOLE),
+        Parametro("nervuras", "Nervuras", "1", opcoes=("1", "2"), grupo="Assento", se=_CONSOLE), _mm("t_nervura", "Espessura da nervura", None, 3.0, 100.0, grupo="Assento", se=_CONSOLE),
+        _mm("entre_nervuras", "Entre as nervuras", None, 20.0, 1000.0, grupo="Assento", se=(*_CONSOLE, ("nervuras", ("2",)))),
+        _mm("ponta", "Altura na ponta", None, 5.0, 500.0, grupo="Assento", se=(*_CONSOLE, ("mesa_baixo", (False,)))),
+        Parametro("mesa_baixo", "Mesa de baixo no console", False, grupo="Assento", se=_CONSOLE, ajuda="Fecha o console por baixo e faz dele um perfil I."),
+        _mm("t_mesa_baixo", "Espessura dela", None, 3.0, 100.0, grupo="Assento", se=(*_CONSOLE, ("mesa_baixo", (True,)))),
+        _mm("folga", "Folga entre a viga e o pilar", None, 0.0, 200.0, grupo="Assento"), replace(_ACO, grupo="Assento", rotulo="Aço"),
+        Parametro("trava", "Tipo", TRAVA_PARAFUSADA, opcoes=(TRAVA_PARAFUSADA, TRAVA_SOLDADA, SEM_TRAVA), grupo="Trava na mesa de cima",
+                  ajuda="Segura a viga contra o tombamento. Não acompanha a viga inclinada."),
+        *(_mm(c, r, None, m, x, grupo="Trava na mesa de cima", se=se) for c, r, m, x, se in (
+            ("trava_aba", "Aba", 30.0, 300.0, _COM_TRAVA), ("trava_t", "Espessura", 3.0, 30.0, _COM_TRAVA), ("trava_largura", "Comprimento", 40.0, 1000.0, _COM_TRAVA),
+            ("trava_furo", "Da quina aos furos", 15.0, 250.0, _TRAVA_FURADA), ("trava_gabarito", "Entre as colunas", 20.0, 1000.0, _TRAVA_FURADA))),
+        *_parafusos_do_apoio((_mm("borda", "Da face do pilar à primeira fila", None, 5.0, grupo=FURACAO),), "Da viga no assento."),
+        _conta("linhas_no_pilar", "Filas no pilar", 0, 4, se=_NO_ANGULO), _mm("furo_no_pilar", "Da viga à primeira fila no pilar", None, 5.0, grupo=FURACAO, se=_NO_ANGULO, ajuda="Da face de baixo da viga, para baixo."),
+        _passos("passos_no_pilar", "Entre as filas no pilar", se=_NO_ANGULO), _mm("gabarito_no_pilar", "Entre as colunas no pilar", None, 20.0, grupo=FURACAO, se=_NO_ANGULO),
+        _mm("perna_mesa", "Perna no pilar", None, 3.0, 50.0, grupo=SOLDA), _mm("perna", "Perna nas nervuras e na trava", None, 3.0, 50.0, grupo=SOLDA),
+        *_na_viga_apoiada("Da face do pilar"), *_no_apoio("Na altura do assento", False)),
+    SOBRE: (
+        _mm("espessura", "Espessura", None, 3.0, 300.0, ajuda="Da tampa do pilar. Em cima de outra viga, o calço tem o vão que houver entre as duas."),
+        _mm("comprimento", "Comprimento", None, 40.0, 2000.0, ajuda="Ao longo da viga."), _mm("largura", "Largura", None, 40.0, 2000.0), _ACO,
+        _mm("sobra", "Do eixo do apoio à ponta", None, 20.0, 2000.0, grupo="Viga", ajuda="Só na viga que acaba em cima do apoio."),
+        _mm("entre_vigas", "Entre as pontas das duas vigas", None, 0.0, 200.0, grupo="Viga", ajuda="Só quando duas vigas se encontram em cima do apoio."),
+        *_parafusos_do_apoio((), "Ao longo da viga, com o meio delas no eixo do apoio."),
+        _mm("perna_mesa", "Perna nas mesas do pilar", None, 3.0, 50.0, grupo=SOLDA), _mm("perna", "Perna nas almas e nos enrijecedores", None, 3.0, 50.0, grupo=SOLDA),
+        *_na_viga_apoiada("Do eixo do apoio"), *_no_apoio("Na viga de apoio", True)),
     JOELHO: _do_portico((EM_PE, DEITADA, NO_CANTO), (SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS), _NO_TOPO_DO_PILAR),
     CUMEEIRA: _do_portico((NA_BISSETRIZ, A_PRUMO), (SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS), ()),
     BASE: (
@@ -234,7 +304,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         *_solda(ps.CONTORNO)),
     TOPO: (
         _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO), *_NO_PILAR,
-        *_RECORTES),
+        *_RECORTES, *_REFORCO),
     VIGA_SOLDADA: (                                                         # MET.29
         *_solda(ps.CONTORNO), Parametro("onde", "Onde se solda", ps.OBRA, opcoes=(ps.OBRA, ps.FABRICA), grupo=SOLDA), *_NO_PILAR,
         Parametro("aco", "Aço dos enrijecedores", "ASTM A36", opcoes=ACOS, grupo="Enrijecedores", se=(("enrijecer", (True,)),))),
@@ -244,8 +314,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
         _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
         Parametro("dentro", "A viga entra entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar. Desmarcado, a viga para antes das mesas."),
-        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo e as linhas de furos "
-                  "acompanham a viga, e o lado soldado fica a prumo. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
+        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo acompanham "
+                  "a viga, o lado soldado fica a prumo e as linhas de furos, na horizontal. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
@@ -331,7 +401,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="Automático leva o perfil até a alma ou a mesa em que ele bate e para antes das mesas quando elas não deixam passar."),
         Parametro("angulo", "Ponta", NO_ANGULO, opcoes=(NO_ANGULO, NO_ESQUADRO), grupo=CORTE, se=_RETO),
         Parametro("boca", "Boca de lobo no tubo", True, grupo=CORTE, se=_RETO,
-                  ajuda="A ponta do tubo acompanha a curva do tubo redondo em que ele chega. Vale para barras; desligada, a ponta sai plana."),
+                  ajuda="A ponta do tubo acompanha a curva do tubo redondo em que ele chega. Desligada, a ponta sai plana."),
         _mm("folga", "Folga", 0.0, 0.0, 200.0, grupo=CORTE, ajuda="Entre o perfil cortado e a outra peça."),
         _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Vazio: o que a mesa da outra pede. Zero: sem recorte."),
         _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO),
@@ -341,7 +411,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("folga", "Folga entre a viga e a terça", 10.0, 0.0, 300.0), _ACO,
         Parametro("nervura", "Nervura", SEM_NERVURA, opcoes=(SEM_NERVURA, NERVURA_CENTRAL, COM_NERVURA), grupo="Nervura",
                   ajuda="Central: um enrijecedor no meio da chapa, com chanfro e uma coluna de parafusos de cada lado. Com nervura: no meio da chapa que recebe duas "
-                        "terças e, na de uma terça só, uma de cada lado."),
+                        "terças e, na de uma terça só, uma de cada lado. A terça de tubo fica entre duas chapas e não leva nervura."),
         _mm("t_nervura", "Espessura", 6.3, 1.0, 50.0, grupo="Nervura", se=(("nervura", NERVURAS),)),
         _mm("c_nervura", "Comprimento", 60.0, 20.0, 500.0, grupo="Nervura", ajuda="Ao longo da viga, da face da chapa para trás.",
             se=(("nervura", NERVURAS),)),
@@ -366,7 +436,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("afastamento", "Distância à alma", None, 5.0, 200.0, ajuda="Vazio: o raio do canto do pilar, para a chapa encostar nas mesas."),
         Parametro("solda", "Tipo", ps.FILETE, opcoes=(ps.FILETE, ps.TOTAL), grupo=SOLDA, ajuda="Nas duas mesas do pilar, pelo lado de fora da chapa."),
         _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, se=(("solda", (ps.FILETE,)),), ajuda="Vazio: a que transmite tudo o que a chapa resiste ao cortante.")),
+    MONTADA: (                                               # AS.3b: o resto está no modelo, que não se digita
+        Parametro("ponta", "Ponta", AUTOMATICO, opcoes=(AUTOMATICO, NO_INICIO, NO_FIM), grupo="Lugar na peça"),
+        _mm("posicao", "Do início da peça", None, 0.0, 200000.0, grupo="Lugar na peça", ajuda="Vazio: no meio.")),
 }
+MODELO = "modelo"                                            # em `parametros` da montada à mão; ver `geometria.ligacao_montada`
 
 
 def na_parede(texto: str) -> str:
@@ -395,7 +469,7 @@ def chanfro_automatico(parametros: dict) -> bool:
 
 
 def padroes(tipo: str) -> dict:
-    return {p.chave: p.padrao for p in PARAMETROS[tipo]}
+    return {**{p.chave: p.padrao for p in PARAMETROS[tipo]}, **({MODELO: {}} if tipo == MONTADA else {})}
 
 
 def completos(x: LigacaoMetalica) -> dict:
@@ -408,6 +482,9 @@ def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
 
 
 def valendo(tipo: str, valores: dict) -> set[str]:
+    if tipo == MONTADA:                                      # só na de uma peça há o que dizer do lugar
+        lugar = (valores.get(MODELO) or {}).get("lugar")
+        return {"ponta"} if lugar == "ponta" else {"posicao"} if lugar == "meio" else set()
     return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
 
 
@@ -450,6 +527,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
     if tipo not in PARAMETROS:
         raise LigacaoInvalida(f"ligação desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
+    if tipo == MONTADA and not isinstance(v[MODELO], dict):
+        raise LigacaoInvalida("o modelo guardado não se lê")
     valem = valendo(tipo, v)
     for p in PARAMETROS[tipo]:
         x = v[p.chave]
@@ -558,11 +637,14 @@ def das_pecas(edificio, ids) -> list[LigacaoMetalica]:
     return [x for x in edificio.ligacoes_metalicas if ids.intersection(x.pecas)]
 
 
+def proximos_nomes(edificio, tipo: str, fora=()):
+    """Os nomes livres do tipo, um atrás do outro."""
+    usados = {x.nome for x in edificio.ligacoes_metalicas} | set(fora)
+    return (nome for k in itertools.count(1) if (nome := f"{PREFIXOS[tipo]}{k}") not in usados)
+
+
 def proximo_nome(edificio, tipo: str, fora=()) -> str:
-    usados, k = {x.nome for x in edificio.ligacoes_metalicas} | set(fora), 1
-    while f"{PREFIXOS[tipo]}{k}" in usados:
-        k += 1
-    return f"{PREFIXOS[tipo]}{k}"
+    return next(proximos_nomes(edificio, tipo, fora))
 
 
 def inteiras(edificio, ids) -> list[str]:
@@ -616,7 +698,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 pares, novas_fora, sem = [], [], {q.id for q in fora}
                 vivas = [x for x in ligacoes if x.id not in sem]
                 escravas = a_refazer(edificio, vivas)
-                aqui = _encostado(_acumulador(edificio, [*vivas, *escravas], soltas))
+                aqui = _por_lugar(_encostado(_acumulador(edificio, [*vivas, *escravas], soltas)), len(vivas) + len(escravas))
                 with muitas(aqui, len(vivas) + len(escravas), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
                     for x in vivas:
                         try:
@@ -757,12 +839,23 @@ def _acumulador(edificio, refeitas=(), fora=None):
     """Cópia para gerar uma ligação depois da outra, sem as peças antigas das que se refazem: o parafuso que vai sair não dispensa o da ligação vizinha.
     As refeitas já contam para a altura a que cada terça sobe (MET.9m). `fora`: as que não entram, com o motivo."""
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
+    novo._por_lugar = None                                    # o de `edificio`, se é outra cópia destas, não vale para esta
+    novo.saem = {campo: [o for o in getattr(edificio, campo) if o.id in saem] for campo in ps.CAMPOS}      # a montada à mão olha de que lado estava (AS.3b)
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
     # os joelhos dos dois lados do pilar montam-se juntos: cada um lê os parâmetros do outro (AS.4k)
-    agora, fora = {x.id: replace(x, problema="") for x in refeitas}, fora or {}
+    agora, fora = {x.id: replace(_com_o_feito(x), problema="") for x in refeitas}, fora or {}
     novo.ligacoes_metalicas = [replace(x, problema=fora[x.id]) if x.id in fora else x
                                for x in [agora.pop(x.id, x) for x in edificio.ligacoes_metalicas] + list(agora.values())]
+    return novo
+
+
+def _com_o_feito(x: LigacaoMetalica, feito=None) -> LigacaoMetalica:
+    """Cópia da ligação com as peças e os cortes que ela acaba de gerar; sem `feito`, a que ainda vai se refazer: os de antes já não valem."""
+    novo = copy.copy(x)
+    novo.criadas = {k: o.id for k, o in feito.objetos().items()} if feito is not None else {}
+    for campo in ("cortes", "recortes", "desvios", "rasgos", "bocas"):
+        setattr(novo, campo, list(getattr(feito, campo)) if feito is not None else [])
     return novo
 
 
@@ -780,8 +873,26 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     minhas = set(x.criadas.values())
     for chave, o in feito.objetos().items():
         o.id = x.criadas.get(chave, o.id)                    # a ligação vizinha que se solda nela a acha pelo id que fica
+    nomes = {chave: o.id for chave, o in feito.objetos().items()}
+    for s in feito.soldas.values():                              # nas do edifício a peça é o id
+        s.principal, *s.secundarias = [nomes.get(i, i) for i in (s.principal, *s.secundarias)]
+    for g in feito.parafusos.values():
+        g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
+    feita, lista = _com_o_feito(x, feito), edificio.ligacoes_metalicas
+    edificio.ligacoes_metalicas = [feita if y.id == x.id else y for y in lista] if any(y.id == x.id for y in lista) else [*lista, feita]
+    if (por_lugar := getattr(edificio, "_por_lugar", None)) is not None:
+        por_lugar.tirar(minhas)
+        por_lugar.por((*feito.parafusos.values(), *feito.chapas.values()))
+
+
+def _por_lugar(edificio, quantas: int):
+    """MT.1: com muitas ligações, cada uma só olha os parafusos e as chapas em volta dela."""
+    from estructo.geometria.ligacoes_metalicas import MUITAS, PorLugar
+    if quantas > MUITAS:
+        edificio._por_lugar = PorLugar(edificio)
+    return edificio
 
 
 def _nomes(nomes) -> str:
@@ -792,20 +903,24 @@ def pecas_do_edificio(edificio) -> dict[str, list]:
     return {t: getattr(edificio, c) for t, c in _LISTA_DO_TIPO.items()}
 
 
-def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, str] | None = None, antigas: dict | None = None) -> tuple[list, list, list]:
+def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, str] | None = None, antigas: dict | None = None,
+                         ids: dict[str, str] | None = None) -> tuple[list, list, list]:
     """(criados, alterados, apagados) das chapas, dos parafusos e das soldas para `x` ficar com o que se gerou (None: sem peça nenhuma), com os
-    mesmos ids de antes. `barras`: chave → id das barras que a própria macro cria (AS.5); o que se refere a uma que não foi criada cai."""
+    mesmos ids de antes. `barras`: chave → id das barras que a própria macro cria (AS.5); o que se refere a uma que não foi criada cai.
+    `ids`: o id que cada peça gerada passou a ter; a solda pode pegar a chapa que a ligação ao lado pôs (AS.3b)."""
     from estructo.modelo import comandos as cm
     antigas = {o.id: (t, k, o) for t, lista in listas.items() for k, o in enumerate(lista)} if antigas is None else antigas
     criados, alterados, apagados = [], [], []
     novas: dict[str, str] = {}
+    ids = {} if ids is None else ids
     objetos = list(feito.objetos().items()) if feito is not None else []
     for chave, o in objetos:
         velha = antigas.get(x.criadas.get(chave, ""))
         if velha is not None and velha[0] == type(o).__name__:
+            ids[o.id] = velha[2].id
             o.id, o.revisao = velha[2].id, velha[2].revisao
         novas[chave] = o.id
-    onde, faltam = {**(barras or {}), **novas}, set()
+    onde, faltam = {**ids, **(barras or {}), **novas}, set()
     for chave, o in objetos:
         t = type(o).__name__
         o.nome = f"{x.nome}.{chave}"
@@ -817,9 +932,13 @@ def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, 
                     faltam.add(chave)
                     continue
             o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
+        if isinstance(o, ps.ParafusosMetalicos):
+            o.trocar_ids(onde)
         velha = antigas.get(o.id)
         if velha is not None and isinstance(o, ps.SoldaMetalica):
             o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
+        if velha is not None and isinstance(o, ps.ParafusosMetalicos):
+            o.oblongos = [q for q in velha[2].oblongos if q[1] > o.largura_do_furo]          # AS.7c: nem o furo oblongo
         if velha is None:
             criados.append(cm.Entrada(o.id, t, "", contas[t], o))
             contas[t] += 1
@@ -846,9 +965,11 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
     contas = {t: len(lista) for t, lista in listas.items()}
     n = len(existentes)
     criados, alterados, apagados = [], [], []
+    ids: dict[str, str] = {}                                         # a solda pode pegar a chapa que a ligação ao lado pôs (AS.3b)
     for x, feito in pares:
-        for lista, mais in zip((criados, alterados, apagados), diferenca_das_pecas(listas, contas, x, feito, antigas=antigas)):
+        for lista, mais in zip((criados, alterados, apagados), diferenca_das_pecas(listas, contas, x, feito, antigas=antigas, ids=ids)):
             lista += mais
+        x.comuns = [ids.get(i, i) for i in feito.comuns] if feito is not None else []
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:
@@ -860,7 +981,13 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
 
 
 def ajustar_ligacoes(edificio, dif):
-    """A diferença com as ligações das peças mudadas refeitas, na mesma ação (um Ctrl+Z desfaz tudo)."""
+    """A diferença com as ligações das peças mudadas refeitas, na mesma ação (um Ctrl+Z desfaz tudo), e com o piso metálico cujo parafuso fica no lugar
+    delas (AS.6h)."""
+    from estructo.modelo.embaixo_do_piso import acompanhar_ligacoes
+    return acompanhar_ligacoes(edificio, _com_as_ligacoes(edificio, dif))
+
+
+def _com_as_ligacoes(edificio, dif):
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
     from estructo.modelo import comandos as cm
@@ -875,8 +1002,16 @@ def ajustar_ligacoes(edificio, dif):
     com_reforco = {x.pecas[0] for x in (*edificio.ligacoes_metalicas, *novas) if x.tipo == REFORCO and x.pecas}
     mudaram |= {i for x in novas if x.tipo in (REFORCO, *CORTAM_O_PILAR) for i in x.pecas if i in com_reforco}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not apagadas.intersection(x.pecas)]
+    # AS.3b: a que usa a chapa de outra ligação do nó passa a criar a sua quando uma das duas sai do lugar sem a outra; a chapa só mudada fica como está
+    sairam = {e.id for e in dif.apagados} | {e.id for e in dif.alterados if e.tipo == "ChapaMetalica"
+                                             and any(getattr(e.antes, c) != getattr(e.depois, c) for c in ("origem", "u", "v"))}
+    juntas = {x.id for x in podem if not sairam.isdisjoint(x.comuns)}
+    juntas |= {e.id for e in dif.criados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.objeto.comuns)}
+    juntas |= {e.id for e in dif.alterados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.depois.comuns)
+               and not {q.id for q in dif.alterados}.isdisjoint(e.depois.pecas)}
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
-    mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
+    mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
+                and mudaram.intersection(x.pecas)}
     # a terça sobe inteira pelo suporte que mais pede: quando um deles nasce, sai ou muda, os outros dela se refazem (MET.9m)
     dela = [e.objeto or e.depois for e in (*dif.criados, *dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
     dela += [x for x in edificio.ligacoes_metalicas if mudaram.intersection(x.pecas)]
@@ -893,14 +1028,14 @@ def ajustar_ligacoes(edificio, dif):
     na_parede_ = [x for x in edificio.ligacoes_metalicas if x.tipo == SUPORTE_DA_LONGARINA] if el.mexe(edificio, dif) else []
     # o joelho criado, mudado ou refeito muda os enrijecedores e a ponta do pilar do que está do outro lado, e só dele
     dados = [q for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (q := e.objeto or e.depois).tipo == JOELHO]
-    if not alvo and not levados and not na_parede_ and not dados:
+    if not alvo and not levados and not na_parede_ and not juntas and not dados:
         return dif
     antes = _depois(edificio, dif)
     depois = _encostado(copy.copy(antes))
     # a parede anda inteira: refazem-se também os suportes das longarinas que o comando não tocou
     andaram = {b.id for b, c in zip(depois.barras_metalicas, antes.barras_metalicas) if b is not c}
     alvo += [x for x in na_parede_ if x.id not in do_comando and not apagadas.intersection(x.pecas) and andaram.intersection(x.pecas)]
-    ids = {x.id for x in alvo} | levados | (_do_outro_lado((edificio, depois), [*alvo, *dados]) & {x.id for x in podem})
+    ids = {x.id for x in alvo} | levados | juntas | (_do_outro_lado((edificio, depois), [*alvo, *dados]) & {x.id for x in podem})
     if not ids:
         return dif
     extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids])
@@ -960,7 +1095,7 @@ def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
 
 def _contas_das_ligacoes(edificio, alvo, quais, fora: dict[str, str]) -> list[tuple]:
     """[(ligação, o que ela gera)] de `quais`, que são de `alvo`, sem as que estão em `fora`: estas ficam com o motivo e sem peças."""
-    pares, edificio_ = [], _acumulador(edificio, alvo, fora)
+    pares, edificio_ = [], _por_lugar(_acumulador(edificio, alvo, fora), len(quais))
     if any(x.tipo == REFORCO for x in quais):                 # ela vai até o corte do pilar
         _com_os_cortes(edificio_, [x for x in alvo if x.tipo in CORTAM_O_PILAR and x.id not in fora])
     for x in quais:
@@ -1107,6 +1242,7 @@ def virar_recortes(objetos) -> None:
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
     x.pecas = [mapa.get(i, i) for i in x.pecas]
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
+    x.comuns = [mapa.get(i, i) for i in x.comuns]
     x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la
     for campo in ("cortes", "recortes", "desvios", "rasgos", "bocas"):
         setattr(x, campo, [(mapa.get(i, i), *resto) for i, *resto in getattr(x, campo)])

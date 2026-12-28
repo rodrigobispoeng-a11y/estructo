@@ -34,6 +34,7 @@ from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.comandos import ATALHOS_PADRAO
+from estructo_ui.observadores_vtk import soltar_na_destruicao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.nomes_em_bloco import NomesEmBloco
 from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
@@ -409,6 +410,8 @@ class Vista3D(PlanosDeCorte, QWidget):
         self._manipulador = None
         self._apertou_em = None
         self._pedida: frozenset[str] = frozenset()
+        from estructo_ui.vista3d.simbolos import SimbolosNo3D
+        self.simbolos = SimbolosNo3D(self)          # MET.41: o + de cada conjunto soldado
         coluna.addWidget(self.barra)
 
         self.interator = None
@@ -787,10 +790,10 @@ class Vista3D(PlanosDeCorte, QWidget):
                 self.renderer.ren.AddObserver("StartEvent", lambda *_: (v := eu()) is not None and v._colocar_nomes_dos_nos())
         self._nomes_dos_nos = (chave, ator) if self.nomes_dos_nos_ligados else None
 
-    def definir_mapa(self, cores: dict | None, soldas: dict | None = None) -> None:
-        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga. `soldas`: MET.25e, as da cena."""
+    def definir_mapa(self, cores: dict | None, soldas: dict | None = None, chapas: bool = False) -> None:
+        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga. `soldas` e `chapas`: as da cena."""
         if cores is not self.cena.mapa_cores:
-            self.cena.definir_mapa(cores, soldas)
+            self.cena.definir_mapa(cores, soldas, chapas)
             self.desenhar()
 
     def barra_expandida(self) -> bool:
@@ -1090,6 +1093,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
         interator.SetInteractorStyle(estilo)
         self.estilo = estilo
+        soltar_na_destruicao(interator, estilo)
 
     def _zoom_no_cursor(self, x: int, y: int, fator: float) -> None:
         ren = self.renderer.ren
@@ -1362,6 +1366,9 @@ class Vista3D(PlanosDeCorte, QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
+        if (simbolo := self.simbolos.no_pixel(x, y)) is not None:        # MET.41
+            self.elementoClicado.emit(simbolo.id, aditivo)
+            return simbolo.id
         caixa = self.caixa_no_pixel(x, y)              # MET.40: a caixa escolhe a ligação inteira
         if caixa is not None:
             self.areaEscolhida.emit(frozenset(caixa.pecas), aditivo)
@@ -2611,6 +2618,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
         self._esquecer_caixas()
+        self.simbolos.mudou()
         self._enquadrar_apos_carga = enquadrar and self.cena.carga_pendente()     # MS.4: a cena chega depois
         self._vista_apos_carga = None
         if modo is not None:
@@ -2703,6 +2711,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     def _aplicar_agora(self, diferenca) -> set[str]:
         afetados = self.cena.aplicar(diferenca)
         self._esquecer_caixas()
+        self.simbolos.mudou(diferenca)              # MET.41
         if afetados:
             self.modeloRecarregado.emit()
         self._fundo_desde = None             # IU.F158: o prazo de esperar o fundo conta a partir deste comando
@@ -2810,6 +2819,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         self._mostrar_caixas()
         self._desenhar_rotulos_inclinados()
         self._desenhar_nomes_dos_nos()
+        self.simbolos.atualizar()
         self.renderer.atualizar()
         no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
         if no_fundo and not self._relogio_malhas.isActive():
@@ -2987,5 +2997,6 @@ class Vista3D(PlanosDeCorte, QWidget):
             self.interator.setUpdatesEnabled(False)
             self.interator.hide()
             self.interator.Finalize()
+            self.estilo.RemoveAllObservers()       # as funções dos gestos guardam a vista (`observadores_vtk`)
         else:
             self.janela.Finalize()

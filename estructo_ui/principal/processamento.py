@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import shiboken6
 import sqlite3
+import weakref
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from estructo import versao as versao_programa
@@ -1574,7 +1575,9 @@ class ProcessamentoMixin:
             return False
         if self.barra_opcoes.ativo:
             self.barra_opcoes.cancelar()
-        dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self)
+        e, pav_id = planta.edificio, planta.pavimento_ativo
+        metalico = any(p.nasce_pavimento_id == pav_id and cj.perfis_do_pilar(e, p, pav_id) for p in cj.pilares_da_fundacao(e))
+        dialogo = DialogoSapata(getattr(self, "_valores_sapata", None), self, metalico=metalico)
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:
@@ -1864,7 +1867,9 @@ class ProcessamentoMixin:
             return False
         nomes = {p.id: p.nome for p in cj.pilares_da_fundacao(e)}
         dialogo = DialogoSapata(valores, self, pilares=[(nomes.get(i, i), s) for i, s in zip(sapata.pilares, locais)],
-                                tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome)
+                                tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome,
+                                metalico=sp.sob_pilar_metalico(e, pav.id, sapata),
+                                da_placa=lambda lado: sp.afastamento_da_divisa(e, pav.id, sapata, "Divisa", lado, None))
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
         ok = aceitar(dialogo) if aceitar is not None else dialogo.exec() == QDialog.DialogCode.Accepted
         if not ok:
@@ -2329,12 +2334,25 @@ class ProcessamentoMixin:
         self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
         return self._calculadora_perfil_metalico
 
-    def abrir_calculadora_ligacao_metalica(self):
-        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular. Nada entra no projeto."""
+    def abrir_calculadora_ligacao_metalica(self, tipo: str = ""):
+        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular, já no `tipo` pedido.
+        Nada entra no projeto."""
+        from PySide6.QtCore import Qt
+
         from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
-        self._calculadora_ligacao_metalica = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
-        self._calculadora_ligacao_metalica.show()
-        return self._calculadora_ligacao_metalica
+        self._calculadora_ligacao_metalica = c = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
+        # fechada, não reabre (o botão cria outra): sai da memória com a malha e o resultado, em vez de ficar até a próxima
+        c.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        eu, ref = weakref.ref(self), weakref.ref(c)
+        c.destroyed.connect(lambda *_: eu() is not None and eu()._esquecer_calculadora_ligacao_metalica(ref()))
+        if tipo:
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+        c.show()
+        return c
+
+    def _esquecer_calculadora_ligacao_metalica(self, fechada) -> None:
+        if fechada is self._calculadora_ligacao_metalica:       # com outra aberta depois dela, fica a outra
+            self._calculadora_ligacao_metalica = None
 
     def abrir_conversor_unidades(self):
         """P.12e3: conversor de unidades, em janela própria. Nada entra no projeto."""

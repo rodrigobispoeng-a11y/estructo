@@ -17,7 +17,9 @@ from types import SimpleNamespace
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo import comandos as cm
+from estructo.modelo import flambagem
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.perfis_metalicos import U_DOBRADO, UE_DOBRADO, medidas_do_variavel, perfil
 
@@ -195,7 +197,8 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
         return {"inicio": ponto(s0), "fim": ponto(s1), "articulada_inicio": barra.articulada_inicio and s0 <= TOL,
                 "articulada_fim": barra.articulada_fim and s1 >= total - TOL,
                 "ponta_inicio": barra.ponta_inicio if s0 <= TOL else 0.0,
-                "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0}
+                "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0,
+                "cargas_3d": c3.recortar(barra.cargas_3d, s0, s1, total)}                    # MET.35
     dif = _mudar_barra(edificio, barra, **campos(*pedacos[0]))
     criados = []
     for s0, s1 in pedacos[1:]:
@@ -251,7 +254,7 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
         _livre_de_macro(edificio, b)
     _sem_altura_variavel(barras)
     fica = min(barras, key=lambda b: (cm._numero_do_titulo(b.nome), b.nome))  # noqa: SLF001
-    for campo, rotulo in (("perfil", "perfis"), ("funcao", "funções"), ("carga_permanente", "cargas"), ("carga_variavel", "cargas"),
+    for campo, rotulo in (("perfil", "perfis"), ("funcao", "funções"), ("carga_permanente", "cargas"), ("carga_variavel", "cargas"), ("sem_peso_proprio", "contas do peso próprio"),
                           ("so_tracao", "comportamentos à compressão")):
         for b in barras:
             if getattr(b, campo) != getattr(fica, campo):
@@ -278,8 +281,13 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
         if abs(inicio[0] - fim[0]) > bm._MESMO_PONTO:  # noqa: SLF001
             raise cm.ComandoRecusado(f"{b.nome} e {c.nome} precisam se encontrar pela ponta")
     primeira, ultima = trechos[0][0], trechos[-1][1]
+    cargas, ate = [], 0.0                                # MET.35: medidas do começo da barra unida
+    for (inicio, _p, _a, _r), _fim, b in trechos:
+        n = b.comprimento
+        dela = c3.invertidas(b.cargas_3d, n) if abscissa(b.inicio) > inicio + TOL else b.cargas_3d
+        cargas, ate = (c3.unir(cargas, ate, dela, n) if ate else copy.deepcopy(dela)), ate + n
     campos, como = _transpasses_da_uniao(edificio, [(inicio[0] - primeira[0], b) for inicio, _fim, b in trechos], primeira[1], eixo)
-    dif = cm.alterar(edificio, fica.id, inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
+    dif = cm.alterar(edificio, fica.id, cargas_3d=cargas, flambagem=flambagem.juntos([b.flambagem for b in barras]), inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
                      ponta_inicio=primeira[3], ponta_fim=ultima[3], **campos)
     indices = {b.id: k for k, b in enumerate(edificio.barras_metalicas)}
     saem = tuple(cm.Entrada(b.id, "BarraMetalica", "", indices[b.id], b) for b in barras if b is not fica)
@@ -449,6 +457,7 @@ def _levar_ponta_da_viga(leve, pav_id: str, viga, total: float, ponta: int, s: f
     if ponta == 0:                                       # as posições são medidas do início: o resto fica no lugar
         campos["cargas"] = [c if c.trecho is None else copy.replace(c, trecho=tuple(t + avanco for t in c.trecho)) for c in viga.cargas]
         campos["articulacoes"] = [dict(a, s=round(float(a.get("s", 0.0)) + avanco, 6)) for a in viga.articulacoes]
+        campos["cargas_3d"] = c3.recortar(viga.cargas_3d, -avanco, total, total)             # MET.35
     difs = [cm.alterar(leve, viga.id, **campos)]
     if ponta == 0:
         difs += [cm.alterar(leve, h.id, posicao=h.posicao + avanco) for h in _hospedados(leve, pav_id, viga.id)]
@@ -466,7 +475,8 @@ def _levar_ponta_da_barra(edificio, barra, achado) -> cm.Diferenca | None:
         return None
     u = _direcao(barra.inicio, barra.fim)
     novo = tuple(round(c + d * s, 9) + 0.0 for c, d in zip(barra.inicio, u))
-    return _mudar_barra(edificio, barra, **{("inicio", "fim")[ponta]: novo})
+    a, b = (s, barra.comprimento) if ponta == 0 else (0.0, s)
+    return _mudar_barra(edificio, barra, **{("inicio", "fim")[ponta]: novo, "cargas_3d": c3.recortar(barra.cargas_3d, a, b, barra.comprimento)})
 
 
 def definir_comprimento(edificio, ident: str, novo: float, do_inicio: bool = False) -> cm.Diferenca:

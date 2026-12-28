@@ -91,7 +91,7 @@ def folhas(f: fb.Fabricacao, pecas: Iterable[li.Peca], todas: Iterable[li.Peca] 
     das_chapas = Folha("Chapas", (Coluna("Marca", largura=10), Coluna("Quant.", INTEIRO, 8, True), Coluna("Largura (mm)", DECIMAL, 13), Coluna("Altura (mm)", DECIMAL, 13),
                                   Coluna("Espessura (mm)", DUAS, 15), Coluna("Aço", largura=22), Coluna("Furos", INTEIRO, 8), Coluna("Forma", largura=12),
                                   Coluna("kg/un.", DUAS, 10), Coluna("kg", DECIMAL, 13, True), Coluna("Pintura (m²)", DUAS, 13, True), Coluna("Nas peças", largura=40)),
-                       [(f.chapas[c], n, c.largura, c.altura, c.t, c.aco, len(c.furos), _descricao_da_chapa(c), c.peso, n * c.peso, n * c.pintura,
+                       [(f.chapas[c], n, c.largura, c.altura, c.t, c.aco, len(c.furos) + len(getattr(c, "oblongos", ())), _descricao_da_chapa(c), c.peso, n * c.peso, n * c.pintura,
                          ", ".join(dict.fromkeys(onde.get(c, ()))) or ("Chumbadores" if c.prefixo == fb.ARRUELA else ""))
                         for c, n in sorted(quantas.items(), key=lambda i: nu.ordem_da_marca(f.chapas[i[0]]))])
     dos_parafusos: Counter = Counter()

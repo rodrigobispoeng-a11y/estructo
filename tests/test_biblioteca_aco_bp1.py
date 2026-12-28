@@ -210,7 +210,7 @@ def test_no_projeto_aberto_vale_a_medida_dele():
     p = _projeto("VE 410")
     bb.sincronizar(p)
     bb.assumir(p)
-    assert bb.so_do_projeto() == ({}, {})
+    assert not any(bb.so_do_projeto())
     _com(bb.PerfilProprio("VE 410", **VS_410 | {"tf": 16.0}))
     assert sc.secao("VE 410").tf == pytest.approx(0.0125) and list(bb.so_do_projeto()[0]) == ["VE 410"]
     outro = _projeto("VE 410")                               # um arquivo lido para comparar não muda o projeto aberto

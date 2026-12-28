@@ -59,7 +59,7 @@ from estructo.modelo.aberturas_metalicas import atravessadas
 from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
 from estructo.modelo.macros_escada import passo_dos_degraus
-from estructo.unidades import KN_POR_TF, formatar_grandeza
+from estructo.unidades import formatar_grandeza
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
@@ -93,7 +93,6 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U)},
                    **{f: "metalicas_perfil_soldado" for f in pf.SOLDADOS}, pf.T_LAMINADO: "metalicas_perfil_w"}
 SEM_FLEXAO_DE_L = "flexão de cantoneira: a barra recebe carga entre as pontas, e a NBR 8800 não traz a flexão da cantoneira simples; troque o perfil"
-REACAO_QUE_MUDA = 1.0                        # kN: abaixo disto a diferença na fundação não é notícia
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 TORCAO = "Torção com flexão"
 
@@ -2033,11 +2032,11 @@ class Verificador:
         nomes = {p.elemento.id: p.elemento.nome for p in self.pecas}
         if t.presos:
             self.avisos.append(f"Tirante flexível que ficaria comprimido e sem o qual a estrutura não se sustenta: {_lista([nomes[t.ids[k]] for k in sorted(t.presos)])}. "
-                               "São verificados também à compressão, a que a barra redonda e o cabo não resistem. Feche o X, ponha outro tirante no sentido contrário ou use "
+                               "São verificados também à compressão, a que a barra redonda e o cabo não resistem, e as reações nas fundações contam com ela. Feche o X, ponha outro tirante no sentido contrário ou use "
                                "um perfil que trabalhe à compressão.")
-        if t.frouxos and (mais := tf.maior_acrescimo(t.resultados, self.ultimas)) >= REACAO_QUE_MUDA:
-            self.avisos.append(f"Tirantes que afrouxam em alguma combinação: {_lista([nomes[t.ids[k]] for k in sorted(t.frouxos)])}. Os perfis e as ligações contam com eles "
-                               f"frouxos; as reações que vão às fundações são as do pórtico com eles esticados e podem mudar até {_n(mais / KN_POR_TF)} tf (D-4301).")
+        if t.frouxos:
+            self.avisos.append(f"Tirantes que afrouxam em alguma combinação: {_lista([nomes[t.ids[k]] for k in sorted(t.frouxos)])}. Os perfis, as ligações e as "
+                               "fundações contam com eles frouxos; os casos simples da planta de cargas são os do pórtico com eles esticados (D-4301).")
 
     def _so_tracao(self, edificio) -> None:
         """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
@@ -2052,8 +2051,8 @@ class Verificador:
             self.avisos.append(f"Só à tração com outra peça ligada entre as pontas, verificadas também à compressão: {_lista(sozinhas)}.")
         if not self._x:
             return
-        self.avisos.append("Diagonais só à tração: nas bases dos painéis em X, as reações horizontais são as do pórtico elástico e dividem entre os "
-                           "dois apoios a força que a diagonal tracionada leva a um só. Confira fundação e placa de base com a força inteira.")
+        self.avisos.append("Diagonais só à tração em X: os perfis, as ligações e as fundações contam com a que puxa levando a força inteira a um apoio só; os casos "
+                           "simples da planta de cargas são os do pórtico elástico, com as duas (D-4301).")
         xyz = {n.id: np.array((n.x, n.y, n.z)) for n in self.snap.nos}
         apoios = [xyz[v.no] for v in self.snap.vinculos]
         incompletos = []
@@ -2405,7 +2404,7 @@ class Verificador:
         if onde[0] > onde[1]:
             vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=_ao_contrario(vao.obra, p.L))
         s, esf = secao(p.perfil), self._esforcos(k)
-        if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
+        if pf.perfil(p.perfil).familia in pf.DOBRADOS:
             return None, "o perfil é dobrado"
         if self._sob_concreto(p):
             return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
@@ -2866,7 +2865,7 @@ class Verificador:
         """(aço, kN) da peça à compressão sem flambagem global, só com a local."""
         p, aco, _f = self._com(k, "")
         curto = 0.001
-        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO), curto, curto, curto)["C"]).rd
+        return aco, _exigir(_rd_fixas(secao(p.perfil), aco, pf.perfil(p.perfil).familia in pf.DOBRADOS, curto, curto, curto)["C"]).rd
 
     def destravada_ate(self, ks: list[int], comprimento: float, passo: float) -> float:
         """m: o maior comprimento destravado, uma fração inteira de `comprimento`, com que todas as peças `ks` ainda resistem, com Cb = 1 e sem

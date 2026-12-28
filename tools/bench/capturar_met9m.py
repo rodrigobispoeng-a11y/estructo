@@ -1,8 +1,8 @@
 """MET.9m e MET.9n: capturas do suporte da terça como peça do modelo: 3D de perto, painel da macro e pranchas de fabricação. Com `nervura` no fim, as terças
 levam mais carga e os suportes ganham a nervura do cálculo; com `chanfro`, ela ainda leva os chanfros da MET.9p; com `central`, a nervura do meio em todos os suportes (MET.9v); com `tubo`,
-as terças são de tubo, entre duas chapas (MET.9x).
+as terças são de tubo, entre duas chapas (MET.9x); com `perfil_i`, são W 150 × 13,0 apoiadas pela mesa de baixo (MET.9y).
 
-QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro|central|tubo]"""
+QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura|chanfro|central|tubo|perfil_i]"""
 import os
 import sys
 import time
@@ -10,9 +10,9 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 CHANFRO = {"chanfro_x": 30.0, "chanfro_y": 60.0, "canto": 15.0} if sys.argv[-1] == "chanfro" else {}
-CENTRAL, TUBO = sys.argv[-1] == "central", sys.argv[-1] == "tubo"
+CENTRAL, TUBO, EM_I = (sys.argv[-1] == q for q in ("central", "tubo", "perfil_i"))
 NERVURA = sys.argv[-1] == "nervura" or bool(CHANFRO)
-NOME = "met-9x" if TUBO else "met-9v" if CENTRAL else "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
+NOME = "met-9y" if EM_I else "met-9x" if TUBO else "met-9v" if CENTRAL else "met-9p" if CHANFRO else "met-9n" if NERVURA else "met-9m"
 
 
 def montar(continua: bool, importar: bool = True):
@@ -20,7 +20,11 @@ def montar(continua: bool, importar: bool = True):
     from estructo.aplicacoes import importar_suportes as sp
     from estructo.modelo import comandos as cm
     from tests.test_suporte_da_terca_met9m import _nas_vigas, _resultado
-    p, e = _nas_vigas(continua=continua)
+    if EM_I:                                                    # com carga menor no primeiro, para sair um apoio sem enrijecedor e outro com
+        from tests.test_terca_em_perfil_i_met9y import W31, _modelo
+        p, e = _modelo(viga=W31, carga=2.5 if continua else 1.0)
+    else:
+        p, e = _nas_vigas(continua=continua)
     for b in e.barras_metalicas:
         if TUBO and b.funcao == "Terça":
             b.perfil = "TQ 100 × 3,00"
@@ -50,7 +54,7 @@ def folhas(saida: Path) -> None:
     from estructo.desenho import saida_folha
     from estructo.modelo import comandos as cm
     from tools.bench.capturar_pre11d import png
-    p, e = montar(not TUBO)
+    p, e = montar(not TUBO or EM_I)
     r = ed.estrutura_metalica(p, e)
     print("\n".join(r.avisos))
     cm.aplicar(e, r.diferenca)
@@ -83,15 +87,17 @@ def main(saida: Path, qual: str) -> None:
         v.resize(1700, 1000)
         v.acao_rotulos.setChecked(False)
         v.abrir_3d()
+        tipo = lgm.SOBRE if EM_I else lgm.SUPORTE
         if CENTRAL:
             v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.NERVURA_CENTRAL}
         if NERVURA:
             v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.COM_NERVURA, **CHANFRO}
-        v.usar(lgm.SUPORTE)
+        v.usar(tipo)
         v._pecas_da_ligacao({b.id for b in j.projeto.edificios[0].barras_metalicas if b.funcao == "Terça"}, True)
         if qual == "pronta":
             v.aplicar_ligacao()
-            v._peca_clicada_3d(j.projeto.edificios[0].chapas_metalicas[1].id, False)
+            e = j.projeto.edificios[0]
+            v._peca_clicada_3d((e.chapas_metalicas[1:] or e.parafusos_metalicos)[0].id, False)
         q = v.quadro_3d
         q.olhar(235.0, 18.0)
         q.grab()
@@ -103,7 +109,7 @@ def main(saida: Path, qual: str) -> None:
         v.grab().save(str(saida / f"{NOME}-{qual}.png"))
         return
     from estructo_ui.vista3d.widget import Vista3D
-    for nome, continua in (("biapoiadas", False), ("transpasse", True))[:1 if TUBO else 2]:
+    for nome, continua in ((("sem-enrijecedor", False), ("com-enrijecedor", True)) if EM_I else (("biapoiadas", False), ("transpasse", True)))[:1 if TUBO else 2]:
         _p, e = montar(continua)
         vista = Vista3D(fundo_escuro=False)
         vista.resize(1700, 1050)

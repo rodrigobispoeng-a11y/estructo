@@ -1,7 +1,7 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import CLASSES, DIAMETROS, DOS_CABOS, NomesDosAcos
+from estructo.aco.materiais import CLASSES, DIAMETROS, DOS_CABOS, PARAFUSOS, NomesDosAcos, NomesDosMeios
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
@@ -11,6 +11,7 @@ SEM_PARAFUSO = "Não verificar"
 CHAPA_AUTOMATICA = "Automática"
 NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"
 NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE = "Central, quando a chapa sozinha não passa", "Central, em todos"
+ENRIJECER_QUANDO_PRECISA, ENRIJECER_SEMPRE, SEM_ENRIJECEDOR = "Quando a alma ou a mesa não passa", "Em todos", "Sem enrijecedor"
 CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 SIM, NAO = "Sim", "Não"
@@ -87,7 +88,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("metalicas_terca_parafuso", "Metálicas: parafuso das terças com transpasse e dos suportes", _G, '1/2"', 0.0, 0.0, "adimensional",
                       "D-3068", _ESC, _DIM, tipo="escolha", opcoes=(SEM_PARAFUSO, *(nome for nome, _d in DIAMETROS))),
     DefinicaoCriterio("metalicas_terca_parafuso_classe", "Metálicas: classe do parafuso das terças", _G, "ASTM A307", 0.0, 0.0, "adimensional",
-                      "D-3068", _ESC, _DIM, tipo="escolha", opcoes=tuple(CLASSES)),
+                      "D-3068", _ESC, _DIM, tipo="escolha", opcoes=NomesDosMeios(PARAFUSOS, tuple(CLASSES))),
     _numero("metalicas_terca_parafusos_ponta", "parafusos em cada ponta do transpasse", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafusos_suporte", "parafusos da terça em cada suporte", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafuso_borda", "do parafuso à ponta da terça (mm)", 40.0, 15.0, 300.0, "D-3068"),
@@ -96,6 +97,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       opcoes=(CHAPA_AUTOMATICA, SEM_PARAFUSO, *(nome for nome, _t in CHAPAS_DO_SUPORTE))),
     DefinicaoCriterio("metalicas_suporte_nervura", "Metálicas: nervura na chapa do suporte das terças e longarinas", _G, NERVURA_QUANDO_PRECISA, 0.0, 0.0,
                       "adimensional", "D-3327", _ESC, _DIM, tipo="escolha", opcoes=(NERVURA_QUANDO_PRECISA, NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE, SEM_NERVURA)),
+    DefinicaoCriterio("metalicas_terca_i_enrijecedor", "Metálicas: enrijecedor da terça de perfil I em cima da viga", _G, ENRIJECER_QUANDO_PRECISA, 0.0, 0.0,
+                      "adimensional", "D-4073", _ESC, _DIM, tipo="escolha", opcoes=(ENRIJECER_QUANDO_PRECISA, ENRIJECER_SEMPRE, SEM_ENRIJECEDOR)),
     _numero("metalicas_suporte_folga", "da viga à terça ou do pilar à longarina, no suporte (mm)", 10.0, 0.0, 100.0, "D-3324"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),
@@ -105,7 +108,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
              ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
     _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),
-    _escolha("classe_parafuso", "parafusos", "ASTM A325", ("ASTM A325", "ASTM A490")),
+    _escolha("classe_parafuso", "parafusos", "ASTM A325", NomesDosMeios(PARAFUSOS, ("ASTM A325", "ASTM A490"))),
     _escolha("parafuso", "diâmetro dos parafusos", '3/4"', ('1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"')),
     _medida("chapa_simples", "espessura da chapa simples (mm)", 9.5, 4.75, 50.0),
     _medida("chapa_topo", "espessura da chapa de topo e das emendas (mm)", 16.0, 6.35, 75.0),

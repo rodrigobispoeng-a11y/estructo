@@ -85,7 +85,7 @@ def _pino(f: _Folha, x: float, t) -> None:
 
 def _detalhe(f: _Folha, t, perfil, n: int, y: float) -> float:
     """O corte na viga, à esquerda, e o corte ao longo dela. Devolve o fundo (m)."""
-    produto = pr.PRODUTOS[t.produto]
+    produto = pr.produtos()[t.produto]
     ht, hf, mm = t.altura * 1000, produto.altura * 1000, f.mm
     topo = y - 30.0 * mm - ht / 1000
     laje = f"LAJE {_mm(ht / 10)} cm, C{t.fck:g}, FÔRMA {t.produto.upper()}"
@@ -145,7 +145,7 @@ def _detalhe(f: _Folha, t, perfil, n: int, y: float) -> float:
 
 def _de_lado(f: _Folha, t, perfil, y: float, topo: float, costura: float) -> float:
     """O corte ao longo da viga com as nervuras no mesmo sentido: três linhas de pinos. Devolve o fundo (m)."""
-    passo, ht, hf = t.passo * 1000, t.altura * 1000, pr.PRODUTOS[t.produto].altura * 1000
+    passo, ht, hf = t.passo * 1000, t.altura * 1000, pr.produtos()[t.produto].altura * 1000
     x0, x1 = -passo / 2, 2.5 * passo
     f.em(f.x0 + (MEIA_LAJE + passo / 2) / 1000 + 36.0 * f.mm, topo)
     f.sublinhado("CORTE AO LONGO DA VIGA", (f.x0 + x0 / 1000, y), f"1:{ESCALA}")

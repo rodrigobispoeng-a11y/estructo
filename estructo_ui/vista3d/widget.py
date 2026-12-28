@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, Q
 
 from estructo.cena3d import (MODOS, NORMAL, OCULTO, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave,
                              planos_do_corte, regiao_do_corte_da_planta)
+from estructo.aplicacoes import caixa_da_ligacao as cx
 from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
@@ -51,6 +52,7 @@ FATOR_ZOOM = 1.15                     # por clique da roda
 COR_AREA_JANELA = (0.12, 0.53, 0.90)
 COR_AREA_CRUZAMENTO = (0.26, 0.63, 0.28)
 OPACIDADE_AREA = 0.12
+PERTO_DA_LIGACAO = 0.30               # m: da caixa à face sob o mouse; a mesa da viga na frente da chapa ainda é a ligação, a parede não
 TOLERANCIA_CLIQUE = 4                 # px: soltar mais longe que isso é arrastar (órbita), não clique
 COR_MEDICAO = (0xEC / 255, 0.0, 0xB6 / 255)   # magenta da paleta (pedido de 10/11/2026)
 RAIO_MARCADOR_PX = 12                          # J.6: raio de clique do marcador da consistência
@@ -130,7 +132,8 @@ DICA_PECAS_EXATAS = "Metálica: chapas, parafusos, chumbadores e nomes dos nós"
 OPCOES_EXATAS = (
     ("pecas", "Chapas, parafusos e chumbadores", "Mostra os perfis cortados, as chapas, os parafusos e os chumbadores das pranchas"),
     ("nomes", "Nomes dos nós", "Mostra em cada nó e em cada base o nome do detalhe nas pranchas, como DET. 01"),
-    ("soltas", "Treliças, terças e outras peças do IFC", "Mostra os perfis lidos do IFC que não são pilar nem viga do modelo"))
+    ("soltas", "Treliças, terças e outras peças do IFC", "Mostra os perfis lidos do IFC que não são pilar nem viga do modelo"),
+    ("marca", "Marca da peça escolhida", "Mostra a marca de fábrica em cima da peça de aço escolhida, como VG12"))
 
 
 LONGE = 3.0
@@ -165,6 +168,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         super().__init__(parent)
         self.setObjectName("vista3d")
         self.na_tela = tela_tem_opengl()
+        self._todas_as_caixas, self._pos_caixa = cx.SobOCursor(), None          # MET.40
+        self._tempo_caixa = QTimer(self)
+        self._tempo_caixa.setSingleShot(True)
+        self._tempo_caixa.timeout.connect(lambda: None if self.fechada else self.apontar_caixa(*self._pos_caixa))
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(0, 0, 0, 0)
         coluna.setSpacing(0)
@@ -734,12 +741,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         """Os dos nós com algum elemento à mostra, dentro do corte."""
         if not self.nomes_dos_nos_ligados:
             return []
-        fora, planos, rotulos = self.renderer.escondidos, planos_do_corte(self.cena.corte), self._rotulos_dos_nos
-        estados = self.renderer.estados
-        ocultos = {e for e, ps in self.cena.por_elemento.items() if all(estados.get(p.pavimento_id, NORMAL) == OCULTO for p in ps)} \
-            if OCULTO in estados.values() else ()
-        rotulos = [r for r in rotulos if not all(i in fora or i in ocultos for i in r.elementos)
-                and all(p.distancia(r.ponto) >= 0 for p in planos)]
+        rotulos = self._rotulos_a_vista(self._rotulos_dos_nos)
         if not rotulos:
             return []
         # de perto, os nós do fundo apareceriam através da estrutura: ficam os que estão a até LONGE vezes a distância do mais próximo
@@ -754,11 +756,55 @@ class Vista3D(PlanosDeCorte, QWidget):
         limite = LONGE * max(1.0, float(d[a_frente].min()))
         return [r for r, longe, sim in zip(rotulos, d, a_frente) if sim and longe <= limite]
 
+    def _rotulos_a_vista(self, rotulos) -> list:
+        fora, planos = self.renderer.escondidos, planos_do_corte(self.cena.corte)
+        estados = self.renderer.estados
+        ocultos = {e for e, ps in self.cena.por_elemento.items() if all(estados.get(p.pavimento_id, NORMAL) == OCULTO for p in ps)} \
+            if OCULTO in estados.values() else ()
+        return [r for r in rotulos if not all(i in fora or i in ocultos for i in r.elementos)
+                and all(p.distancia(r.ponto) >= 0 for p in planos)]
+
+    # AS.2n: as marcas das peças escolhidas, num desenho à parte do dos nós
+    _rotulos_das_marcas: tuple = ()
+    _marcas_no_3d = None                                 # (chave, ator)
+
+    def definir_marcas(self, rotulos=()) -> None:
+        """`rotulos`: [`aplicacoes.metalica_3d.Rotulo`] das peças de aço escolhidas; vazio tira."""
+        rotulos = tuple(rotulos)
+        if rotulos != self._rotulos_das_marcas:
+            self._rotulos_das_marcas = rotulos
+            self.desenhar()
+
+    def _desenhar_marcas(self) -> None:
+        guardado = self._marcas_no_3d
+        if not self._rotulos_das_marcas and guardado is None:
+            return
+        rotulos = self._rotulos_a_vista(self._rotulos_das_marcas)
+        chave = (tuple(rotulos), self.renderer.escuro)
+        if guardado is not None and guardado[0] == chave:
+            return
+        camada = self.renderer.camada_de_cima() or self.renderer.ren          # por cima do contorno da seleção
+        if guardado is not None:
+            camada.RemoveActor(guardado[1])
+            self._marcas_no_3d = None
+        if rotulos:
+            ator = NomesEmBloco(rotulos, self.renderer.escuro, centrado=True).ator
+            camada.AddActor(ator)
+            self._marcas_no_3d = (chave, ator)
+            self._ligar_nomes_ao_quadro()
+
+    def _ligar_nomes_ao_quadro(self) -> None:
+        if not self._nomes_no_quadro:
+            self._nomes_no_quadro = True
+            eu = weakref.ref(self)                           # sem ciclo renderer VTK ↔ objeto Python
+            self.renderer.ren.AddObserver("StartEvent", lambda *_: (v := eu()) is not None and v._colocar_nomes_dos_nos())
+
     _nomes_no_quadro = False                             # a escolha dos nomes já está ligada ao começo do quadro
 
     def _colocar_nomes_dos_nos(self) -> None:
-        if self._nomes_dos_nos is not None and self._nomes_dos_nos[1] is not None:
-            self._nomes_dos_nos[1].nomes.atualizar(self.renderer.ren)
+        for guardado in (self._nomes_dos_nos, self._marcas_no_3d):
+            if guardado is not None and guardado[1] is not None:
+                guardado[1].nomes.atualizar(self.renderer.ren)
 
     def _desenhar_nomes_dos_nos(self) -> None:
         guardado = self._nomes_dos_nos
@@ -778,10 +824,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             ator = NomesEmBloco(self._rotulos_dos_nos, self.renderer.escuro).ator
             ator.nomes.mostrar(rotulos)
             self.renderer.ren.AddActor(ator)
-            if not self._nomes_no_quadro:
-                self._nomes_no_quadro = True
-                eu = weakref.ref(self)                       # sem ciclo renderer VTK ↔ objeto Python
-                self.renderer.ren.AddObserver("StartEvent", lambda *_: (v := eu()) is not None and v._colocar_nomes_dos_nos())
+            self._ligar_nomes_ao_quadro()
         self._nomes_dos_nos = (chave, ator) if self.nomes_dos_nos_ligados else None
 
     def definir_mapa(self, cores: dict | None, soldas: dict | None = None, chapas: bool = False) -> None:
@@ -906,6 +949,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self.preselecao_ligada:
             self._pos_preselecao = None
             self.preselecionar_no_pixel(None)
+        self._largar_caixa()
         super().leaveEvent(evento)
 
     def _configurar_interacao(self) -> None:
@@ -1058,6 +1102,8 @@ class Vista3D(PlanosDeCorte, QWidget):
                     self._pedir_preselecao(*interator.GetEventPosition())
                 elif self.preselecao_ligada and self.renderer.preselecao is not None:   # girando: apaga
                     self.preselecionar_no_pixel(None)
+                elif estilo.GetState() == 0:
+                    self._pedir_caixa(*interator.GetEventPosition())
                 return
             x, y = interator.GetEventPosition()
             x0, y0 = interator.GetLastEventPosition()
@@ -1078,6 +1124,7 @@ class Vista3D(PlanosDeCorte, QWidget):
 
         estilo.AddObserver("KeyPressEvent", tecla)
         estilo.AddObserver("CharEvent", caractere)
+        estilo.AddObserver("LeaveEvent", lambda _o, _e: self._largar_caixa())          # MET.40
         estilo.AddObserver("MouseMoveEvent", mover)
         estilo.AddObserver("LeftButtonPressEvent", esquerdo_aperta)
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
@@ -1359,6 +1406,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         if (simbolo := self.simbolos.no_pixel(x, y)) is not None:        # MET.41
             self.elementoClicado.emit(simbolo.id, aditivo)
             return simbolo.id
+        caixa = self.caixa_no_pixel(x, y)              # MET.40: a caixa escolhe a ligação inteira
+        if caixa is not None:
+            self.areaEscolhida.emit(frozenset(caixa.pecas), aditivo)
+            return caixa.ligacao
         elemento = self.escolher_no_pixel(x, y) if self.cena.tem_conteudo else None
         # IFC das disciplinas (27/11/2026): o elemento de IFC mais perto da câmera que a estrutura ganha o clique
         if self.escolha_ifc is not None:
@@ -1429,6 +1480,63 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.desenhar()
         self.selecaoMudou.emit(sel)
         return sel
+
+    caixas: list = []            # MET.40: as das ligações com alguma peça escolhida à vista
+    apontada = None              # a da ligação sob o mouse
+    _caixas_desenhadas: list = []
+
+    def _mostrar_caixas(self) -> None:
+        e, self.apontada = self.cena.edificio, None                             # o mouse, ao andar, acha a dele de novo
+        self.caixas = cx.das_pecas(e, map(elemento_da_chave, self.cena.selecao)) if e is not None and e.ligacoes_metalicas else []
+        self._desenhar_caixas()
+
+    def _desenhar_caixas(self) -> bool:
+        caixas = self._caixas_a_vista()
+        if caixas == self._caixas_desenhadas:
+            return False
+        self._caixas_desenhadas = list(caixas)
+        self.renderer.definir_caixas([r for c in caixas for r in c.arestas], _rgb(CORES.caixa_ligacao))
+        return True
+
+    def _caixas_a_vista(self) -> list:
+        return self.caixas if self.apontada is None or self.apontada in self.caixas else [*self.caixas, self.apontada]
+
+    def _pedir_caixa(self, x: int, y: int) -> None:
+        """O mouse andou: a caixa sob ele sai na próxima vez do relógio, com a última posição."""
+        if self.cena.edificio is None or not self.cena.edificio.ligacoes_metalicas:
+            return
+        self._pos_caixa = (x, y)
+        if not self._tempo_caixa.isActive():
+            self._tempo_caixa.start(self.ATRASO_PRESELECAO_MS)
+
+    def _largar_caixa(self) -> None:
+        """O mouse saiu do desenho, também para a barra desta mesma vista."""
+        self._tempo_caixa.stop()
+        if self.apontada is not None:
+            self.apontar_caixa(None)
+
+    def _esquecer_caixas(self) -> None:
+        self._todas_as_caixas.esquecer()
+        self.apontada = None
+
+    def apontar_caixa(self, x: int | None, y: int | None = None) -> None:
+        """MET.40: o mouse sobre a ligação, no pixel do VTK, mostra a caixa dela (x None: tira). A que está atrás de outra peça não aparece; a que já
+        apareceu fica enquanto o mouse estiver nela, para dar tempo de clicar na aresta."""
+        achadas = self._todas_as_caixas.achar(self.cena.edificio, self.renderer.pontos_na_tela, (x, y), TOLERANCIA_CLIQUE) if x is not None else []
+        if self.apontada in achadas:
+            atual, achadas = self.apontada, achadas[:achadas.index(self.apontada)]                  # só uma menor, de outra ligação, toma o lugar
+        else:
+            atual = None
+        escondidos = self.cena.escondidos() if achadas else frozenset()
+        achadas = [c for c in achadas if not c.pecas or any(self.cena.existe(i) and not self.cena._escondido(i, escondidos) for i in c.pecas)]  # noqa: SLF001
+        sob = self.renderer.ponto_na_superficie(x, y) if achadas else None
+        self.apontada = next((c for c in achadas if c.perto(sob[0], PERTO_DA_LIGACAO)), atual) if sob is not None else atual
+        if self._desenhar_caixas():
+            self.renderer.desenhar()
+
+    def caixa_no_pixel(self, x: int, y: int):
+        """A caixa de ligação com uma aresta sob o pixel (do VTK), ou None."""
+        return cx.no_ponto(self._caixas_a_vista(), lambda p: self.renderer.pontos_na_tela([p])[0], (x, y), TOLERANCIA_CLIQUE)
 
     # Ocultar e isolar são desta vista (D-27): a seleção do projeto (árvore, inspector, outras vistas) não muda; esta
     # vista só deixa de destacar o que escondeu e volta a destacar no "Mostrar tudo".
@@ -2546,6 +2654,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
+        self._esquecer_caixas()
         self.simbolos.mudou()
         self._enquadrar_apos_carga = enquadrar and self.cena.carga_pendente()     # MS.4: a cena chega depois
         self._vista_apos_carga = None
@@ -2638,6 +2747,7 @@ class Vista3D(PlanosDeCorte, QWidget):
 
     def _aplicar_agora(self, diferenca) -> set[str]:
         afetados = self.cena.aplicar(diferenca)
+        self._esquecer_caixas()
         self.simbolos.mudou(diferenca)              # MET.41
         if afetados:
             self.modeloRecarregado.emit()
@@ -2743,8 +2853,10 @@ class Vista3D(PlanosDeCorte, QWidget):
             # o modelador aberto) não refaz lotes nem desenha; a cena fica em dia e o quadro sai quando ela aparece
             self._suja_escondida = True
             return
+        self._mostrar_caixas()
         self._desenhar_rotulos_inclinados()
         self._desenhar_nomes_dos_nos()
+        self._desenhar_marcas()
         self.simbolos.atualizar()
         self.renderer.atualizar()
         no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())

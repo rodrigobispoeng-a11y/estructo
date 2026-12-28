@@ -414,10 +414,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [x] AS.11b2 [validação] A escada em L (1005) e a em U (1006) na biblioteca por categoria, com figura e instrução de cada clique; na planta, a altura aparece no painel
   de todas as escadas. Pronto com ok visual
+- [x] AS.11b3 [validação] A escada de longarina central (1013 e 1014), a de três lances (1015 e 1016) e o guarda-corpo (1017 e 1018) na biblioteca por categoria,
+  com figura e instrução de cada clique; o guarda-corpo pede as peças em que se apoia e o Enter o cria
 - [x] AS.11j Escada de três lances: aviso quando o terceiro lance ou o segundo patamar cruza a menos de 2,10 m sobre o primeiro (D-4349)
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
 - [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
 - [ ] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (limite da D-4448)
+- [ ] AS.11n [validação] Choques que «Conferir modelo» acha nos exemplos da biblioteca: o rodapé do guarda-corpo entra na placa do montante em cima da peça (começa a 10 mm e a
+  placa tem 12,5 mm; na longarina inclinada, parte comum de 130 mm × 4,8 mm × 81 mm) e, na helicoidal, o montante com o corrimão e a travessa
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)

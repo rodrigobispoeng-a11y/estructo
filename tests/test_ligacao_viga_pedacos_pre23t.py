@@ -296,6 +296,46 @@ def test_pilar_fora_da_linha_lancada_mas_na_largura():
     assert not x.motivo and x.pilares == ("P2", "P3", "P4") and x.n * 3 == len(x.bainhas)
 
 
+@pytest.mark.parametrize("y, exc", [(9.35, -0.35), (9.50, -0.50)])
+def test_viga_lancada_fora_da_propria_largura(y, exc):
+    """V1 no mesmo lugar, com a linha lançada fora dela e da laje: as barras são as da V2, a igual do outro lado, lançada no eixo."""
+    projeto, e = montar(parede=0.80)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[1]
+        v1 = next(v for v in pav.vigas if v.nome == "V1")
+        v1.pontos, v1.excentricidade = [(x, y) for x, _y in v1.pontos], exc
+    por_nome = {x.nome: x for x in _armar(projeto, e)[1][0].vigas}
+    v1, v2 = por_nome["V1"], por_nome["V2"]
+    assert not v1.motivo and (*v1.a, *v1.b) == pytest.approx((v2.a[0], 9.0, v2.b[0], 9.0)) and v1.pilares == ("P2", "P3")
+    assert v1.posicoes == pytest.approx(v2.posicoes) and v1.nos_pedacos == pytest.approx(v2.nos_pedacos)
+
+
+def test_pilar_largo_encostado_na_laje_nao_e_solto():
+    """P2 de 2,50 m em x, de 6,60 a 9,10, com a L1 até a face dele e nenhuma viga desse lado: as barras atravessam o P2 e entram na L1."""
+    projeto, e = montar(parede=0.80)
+    _por_vao(e)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[1]
+        pav.vigas = [v for v in pav.vigas if v.nome not in ("V1a", "V4", "V5")]
+        pav.lajes[0].contorno = [(0, 0), (6.6, 0), (6.6, 9), (0, 9)]
+    for z in next(q for q in e.pilares if q.nome == "P2").lances:
+        z.b = 2.50
+    x = next(x for x in _armar(projeto, e)[1][0].vigas if x.nome == "V1b")
+    assert not x.motivo and x.nos_pedacos[0] > 1.0 and x.a[0] == pytest.approx(6.60 - x.nos_pedacos[0]) and x.pilares == ("P2", "P3")
+
+
+def test_viga_entre_dois_pilares_soltos_avisa():
+    """Só a primeira laje, e o P8 com 2,50 m em y: a V6, do P4 ao P8, leva força e não chega à laje. Sai com o nome e a força."""
+    projeto, e = montar(parede=0.80)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[2], pav.lajes[1]
+    for z in next(q for q in e.pilares if q.nome == "P8").lances:
+        z.h = 2.50
+    piso = _armar(projeto, e)[1][0]
+    v6 = next(x for x in piso.vigas if x.nome == "V6")
+    assert v6.n_kn > 30.0 and "os dois longe da laje" in v6.motivo and any("(V6)" in a for a in piso.avisos)
+
+
 def test_avisa_a_bainha_que_cruza_outra(dois_pisos):
     projeto, e, lista, (livre, _cob) = dois_pisos
     p2 = next(q for q in e.pilares if q.nome == "P2").id

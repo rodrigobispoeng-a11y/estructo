@@ -82,7 +82,7 @@ class _NoPilar:
 
 @dataclass(frozen=True)
 class _Linha:
-    """Vigas retas em linha, de ponta a ponta."""
+    """Vigas retas em linha, de ponta a ponta. O eixo é o do meio da largura da primeira, onde quer que ela tenha sido lançada."""
     origem: tuple
     u: tuple
     comprimento: float
@@ -114,8 +114,6 @@ def do_piso(projeto, edificio, pav, piso, altura: float, lista, bordas, pilares:
         saida.append(LigacaoDaViga(ident, vigas[ident].nome if ident in vigas else "viga", max(math.hypot(*f) for f in forcas),
                                    motivo="a viga dobra, ou o vazio não corta o eixo dela"))
     for (k, vao), forcas in casos.items():
-        if vao[0] < -dg.ENCOSTA and vao[1] > linhas[k].comprimento + dg.ENCOSTA:
-            continue                                          # de um pilar solto a outro, sem chegar à laje
         x = _da_linha(projeto, edificio, pav, linhas[k], vao, piso, altura, forcas, bordas, pilares, ocupadas, cinta)
         saida.append(x)
         for b in x.bainhas:
@@ -124,16 +122,21 @@ def do_piso(projeto, edificio, pav, piso, altura: float, lista, bordas, pilares:
 
 
 def _linhas(vigas, pilares: dict) -> list[_Linha]:
-    """As vigas retas, juntas quando uma segue a outra: as pontas se encontram, ou estão no mesmo pilar."""
+    """As vigas retas, juntas quando uma segue a outra: as pontas se encontram, ou chegam ao mesmo pilar, com pelo menos meia largura em comum."""
+    from estructo.geometria.solidos import faixa_viga
     restam = []
     for v in vigas:
         a, b = (tuple(float(c) for c in p[:2]) for p in (v.pontos[0], v.pontos[-1]))
         n = math.dist(a, b)
         if n > dg.TOL and all(abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / n <= 1e-3 for p in v.pontos):
-            restam.append((v, a, b))
+            f = faixa_viga(a, b, float(v.b), v.alinhamento, float(v.excentricidade))
+            nx, ny = (a[1] - b[1]) / n, (b[0] - a[0]) / n
+            qs = [(p[0] - a[0]) * nx + (p[1] - a[1]) * ny for p in f]
+            q = (min(qs) + max(qs)) / 2.0
+            restam.append((v, (a[0] + q * nx, a[1] + q * ny), (b[0] + q * nx, b[1] + q * ny)))
 
-    def juntas(p, q) -> bool:
-        return math.dist(p, q) <= EM_LINHA or any(x.buffer(1e-3).covers(Point(p)) and x.buffer(1e-3).covers(Point(q)) for x in pilares.values())
+    def juntas(p, q, largura: float) -> bool:
+        return math.dist(p, q) <= EM_LINHA or any(max(x.distance(Point(p)), x.distance(Point(q))) <= largura / 2.0 for x in pilares.values())
     saida = []
     while restam:
         v, a, b = restam.pop(0)
@@ -144,14 +147,15 @@ def _linhas(vigas, pilares: dict) -> list[_Linha]:
             achou = False
             for k, (w, c, e) in enumerate(restam):
                 (sc, qc), (se, qe) = linha.local(c), linha.local(e)
-                if max(abs(qc), abs(qe)) > EM_LINHA:
+                menor = min(float(w.b), float(v.b))
+                if abs(qc - qe) > EM_LINHA or (float(w.b) + float(v.b)) / 2.0 - abs(qc) < NA_LARGURA * menor:
                     continue
                 s0, s1 = sorted((sc, se))
                 de, ate = linha.ponto(0.0, 0.0), linha.ponto(linha.comprimento, 0.0)
                 p, q = (c, e) if sc < se else (e, c)
-                if s0 >= linha.comprimento - EM_LINHA and juntas(ate, p):
+                if s0 >= linha.comprimento - EM_LINHA and juntas(ate, p, menor):
                     linha = replace(linha, comprimento=s1, vigas=(*linha.vigas, (w, s0, s1)))
-                elif s1 <= EM_LINHA and juntas(de, q):
+                elif s1 <= EM_LINHA and juntas(de, q, menor):
                     linha = _Linha(linha.ponto(s0, 0.0), linha.u, linha.comprimento - s0, ((w, 0.0, s1 - s0), *((x, i - s0, j - s0) for x, i, j in linha.vigas)))
                 else:
                     continue
@@ -163,15 +167,21 @@ def _linhas(vigas, pilares: dict) -> list[_Linha]:
 
 
 def _vao(linha: _Linha, piso, barra) -> tuple | None:
-    """(s0, s1) do trecho sem laje em que está a barra. Passa do fim da linha quando não há laje depois dela."""
-    fim = linha.comprimento + ADIANTE
-    livre = LineString([linha.ponto(-ADIANTE, 0.0), linha.ponto(fim, 0.0)]).difference(piso.tudo.buffer(1e-3))
+    """(s0, s1) do trecho sem laje na largura da viga em que está a barra. Passa do fim da linha quando não há laje depois dela."""
+    fim, meia = linha.comprimento + ADIANTE, max(float(v.b) for v, _a, _b in linha.vigas) / 2.0
+    tira = Polygon([linha.ponto(-ADIANTE, -meia), linha.ponto(fim, -meia), linha.ponto(fim, meia), linha.ponto(-ADIANTE, meia)])
+    livre = LineString([(-ADIANTE, 0.0), (fim, 0.0)])
+    com_laje = piso.tudo.buffer(1e-3).intersection(tira)
+    for g in getattr(com_laje, "geoms", [com_laje]):
+        if g.geom_type == "Polygon" and not g.is_empty:
+            ss = [linha.local(c)[0] for c in g.exterior.coords]
+            livre = livre.difference(Polygon([(min(ss), -1.0), (max(ss), -1.0), (max(ss), 1.0), (min(ss), 1.0)]))
     p, q = sorted(linha.local(x)[0] for x in barra)
     melhor = (0.01, None)
     for g in getattr(livre, "geoms", [livre]):
         if g.geom_type != "LineString" or g.length <= MENOR_VAZIO:
             continue
-        a, b = sorted(round(linha.local(c)[0], 3) for c in (g.coords[0], g.coords[-1]))
+        a, b = sorted(round(c[0], 3) for c in (g.coords[0], g.coords[-1]))
         if min(b, q) - max(a, p) > melhor[0]:
             melhor = min(b, q) - max(a, p), (a, b)
     return melhor[1]
@@ -211,10 +221,13 @@ def _da_linha(projeto, edificio, pav, linha: _Linha, vao, piso, altura: float, f
     tira = Polygon([ponto(-1.0, faixa[0]), ponto(longe, faixa[0]), ponto(longe, faixa[1]), ponto(-1.0, faixa[1])])
     passam = [_no_pilar(edificio, pav, q, pilares[q.id], linha, altura) for q in edificio.pilares if q.id in pilares and pilares[q.id].intersection(tira).area > 1e-6]
     no_caminho = [p for p in passam if min(p.q1, faixa[1]) - max(p.q0, faixa[0]) >= NA_LARGURA * (faixa[1] - faixa[0])]
-    faces = []
+    faces, soltas = [], 0
     for solta, s, sg in ((vao[0] < -dg.ENCOSTA, vao[0], -1.0), (vao[1] > linha.comprimento + dg.ENCOSTA, vao[1], 1.0)):
+        ponta = 0.0 if sg < 0.0 else linha.comprimento
+        if solta and any(p.s0 - dg.ENCOSTA <= min(s, ponta) and max(s, ponta) <= p.s1 + dg.ENCOSTA for p in no_caminho):
+            solta = False                                     # a laje encosta no pilar em que a viga acaba
         if solta:                                             # a linha acaba sem chegar a outro pedaço
-            s = 0.0 if sg < 0.0 else linha.comprimento
+            s, soltas = ponta, soltas + 1
         perto = [p for p in no_caminho if p.s0 - dg.ENCOSTA <= s <= p.s1 + dg.ENCOSTA]
         if solta:
             fim = min(perto, key=lambda p: abs((p.s0 + p.s1) / 2.0 - s), default=None)
@@ -223,6 +236,8 @@ def _da_linha(projeto, edificio, pav, linha: _Linha, vao, piso, altura: float, f
             faces.append((fim.s0 if sg < 0.0 else fim.s1, fim))
         else:
             faces.append((min([s, *(p.s0 for p in perto)]) if sg < 0.0 else max([s, *(p.s1 for p in perto)]), None))
+    if soltas == 2:
+        return replace(vazia, motivo="a viga vai de um pilar a outro, os dois longe da laje: confira o pino do consolo")
     porque, criterio = [], _furo_minimo(projeto, edificio)
     for phi in da.BITOLAS_LIGACAO:
         x = _com_a_bitola(replace(vazia, phi=phi), linha, faces, faixa, piso, altura, bordas, (no_caminho, [p for p in passam if p not in no_caminho]), pilares,
@@ -304,8 +319,12 @@ def _com_a_bitola(x: LigacaoDaViga, linha: _Linha, faces, faixa, piso, altura, b
         """Se a barra em `q`, com o cobrimento, tem laje nos dois pedaços."""
         trechos = [t for t, (_face, fim) in zip(((s0 - da.COBRIMENTO, faces[0][0]), (faces[1][0], s1 + da.COBRIMENTO)), faces) if fim is None]
         return all(laje.covers(Polygon([ponto(a, q - r), ponto(b, q - r), ponto(b, q + r), ponto(a, q + r)])) for a, b in trechos)
-    livre = da._faixa(t0, t1, lambda q: faixa[0] + r <= q + 1e-9 and q <= faixa[1] - r + 1e-9 and na_laje(q)
-                      and all(q + r <= p.q0 or q - r >= p.q1 for p in ao_lado))  # noqa: SLF001
+
+    def na_viga(q):
+        return faixa[0] + r <= q + 1e-9 and q <= faixa[1] - r + 1e-9 and all(q + r <= p.q0 or q - r >= p.q1 for p in ao_lado)
+    if da._faixa(t0, t1, na_viga) is None:  # noqa: SLF001
+        return "a viga e os pilares não têm largura em comum para as barras"
+    livre = da._faixa(t0, t1, lambda q: na_viga(q) and na_laje(q))  # noqa: SLF001
     if livre is None:
         return "a laje do pedaço é curta para as barras entregarem a força a ela, ao longo da viga"
     # as bainhas que já passam por esses pilares, na largura da viga

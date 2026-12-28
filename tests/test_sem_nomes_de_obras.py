@@ -19,6 +19,9 @@ _PROIBIDOS = {"ad6558e947aa934d", "0b5e6ba2efd1319e", "404f6e9004f77a35", "9958e
               "6e41f9ea0e189258", "e0c63e5dfe5a921d", "c3ae47e0938eb7f4", "e9a04892762eb6d4", "9d150a4962186e2f",
               "d508584738d38341", "148d20ee35f7135c"}
 _CODIGO_PASTA = re.compile(r"\bE2\d{4}-[A-Z]")
+# a lista pública de municípios (IBGE): passa só a linha no formato «nome;UF;latitude;longitude»
+_MUNICIPIOS = "estructo/normas/dados/municipios.csv"
+_LINHA_DE_MUNICIPIO = re.compile(r"[^;\d]+;[A-Z]{2};-?\d+\.\d+;-?\d+\.\d+")
 _PALAVRA = re.compile(r"[a-zà-ÿ]+")
 
 
@@ -38,6 +41,8 @@ def _arquivos():
 
 def _achados(nome: str, texto: str):
     for linha, conteudo in enumerate(texto.splitlines(), 1):
+        if nome == _MUNICIPIOS and _LINHA_DE_MUNICIPIO.fullmatch(conteudo):
+            continue
         if _CODIGO_PASTA.search(conteudo):
             yield f"{nome}:{linha}: código de pasta de obra"
         palavras = _PALAVRA.findall(conteudo.lower())
@@ -74,6 +79,8 @@ def test_acha_nome_e_codigo_de_pasta():
         assert len(list(_achados("x.md", "conferido no Zebrafoca, V201"))) == 1
         assert len(list(_achados("x.md", "a obra Lobo Azul"))) == 1
         assert len(list(_achados("x.md", "pasta E2" + "6999-RES-X_0"))) == 1
+        assert not list(_achados(_MUNICIPIOS, "Lobo Azul;SP;-20.100;-45.200"))
+        assert len(list(_achados(_MUNICIPIOS, "obra Lobo Azul"))) == 1 == len(list(_achados("x.csv", "Lobo Azul;SP;-20.100;-45.200")))
         assert not list(_achados("x.md", "conferido na OBRA-3 e na OBRA-5"))
     finally:
         _PROIBIDOS.discard(_resumo("zebrafoca"))

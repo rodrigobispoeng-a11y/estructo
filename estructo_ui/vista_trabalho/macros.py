@@ -55,12 +55,12 @@ _COM_MODELO = {m.tipo for m in ct.MODELOS if m.tipo}
 class _CampoPerfil(QWidget):
     mudou = Signal()
 
-    def __init__(self, valor: str) -> None:
+    def __init__(self, valor: str, curvo: bool = False) -> None:
         super().__init__()
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         familia = ba.familia_de(valor)
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.familias(familia, de_barra=True) if f not in ba.COM_MEDIDAS], familia),
+        self.campos = {"familia": CampoEscolha([(f, f) for f in (ba.QUE_CURVAM if curvo else ba.familias(familia, de_barra=True)) if f not in ba.COM_MEDIDAS], familia),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia, valor)], valor)}
         ligar_familia(self.campos)
         self.campos["familia"].setMinimumWidth(84)
@@ -226,7 +226,7 @@ class PainelMacro(QFrame):
 
     def _campo(self, p) -> QWidget:
         if p.perfil:
-            campo = _CampoPerfil(p.padrao)
+            campo = _CampoPerfil(p.padrao, getattr(p, "curvo", False))
             campo.mudou.connect(self._ao_mudar)
         elif p.opcoes:
             campo = CampoEscolha([(o, o) for o in p.opcoes], p.padrao)

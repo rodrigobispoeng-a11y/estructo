@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 from estructo.aco.vibracao_piso import DIVISORIAS, SEM_USO, USOS
 from estructo.geometria import poligonos as pg
+from estructo.modelo import arcos
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import produtos_fechamento as pr
@@ -58,7 +59,11 @@ SOB_A_CALHA = 0.02           # m: folga da escora ao plano de baixo das terças
 MINIMA = 0.05                                 # m: altura em que os dois banzos já se encontraram
 
 DUAS_AGUAS, UMA_AGUA, PARALELOS, ARCO = "Duas águas", "Uma água", "Banzos paralelos", "Arco"
-CONTORNOS = {DUAS_AGUAS: tr.DUAS_AGUAS, UMA_AGUA: tr.UMA_AGUA, PARALELOS: tr.PARALELOS, ARCO: tr.ARCO}
+ARCO_CURVO = "Arco de banzo curvo"           # AS.4o: os nós são os do arco, com o banzo calandrado no lugar das barras retas entre eles
+CONTORNOS = {DUAS_AGUAS: tr.DUAS_AGUAS, UMA_AGUA: tr.UMA_AGUA, PARALELOS: tr.PARALELOS, ARCO: tr.ARCO, ARCO_CURVO: tr.ARCO}
+EM_ARCO = (ARCO, ARCO_CURVO)
+_BANZO_RETO = (("contorno", tuple(c for c in CONTORNOS if c != ARCO_CURVO)),)
+_BANZO_CURVO = (("contorno", (ARCO_CURVO,)),)
 ALMAS = tuple(dict.fromkeys(alma for alma, _c in tr.TIPOS.values()))
 AUTOMATICA = "Automática"
 ENGASTADO, SEM_MONTANTE = "Engastado embaixo", "Sem montante"
@@ -176,6 +181,7 @@ class Parametro:
     perfil: bool = False
     se: tuple[tuple[str | tuple[str, ...], tuple], ...] = ()                 # só vale com estes valores nos outros; de várias chaves, basta uma
     ajuda: str = ""
+    curvo: bool = False                       # AS.4o: só perfis que se curvam e se verificam curvos
     automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
     so_dado: bool = False                     # MET.36d: só aparece no painel com valor; quem o dá é o desenho
 
@@ -269,12 +275,13 @@ def _na_borda(altura: float, ajuda: str) -> tuple[Parametro, ...]:
 
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     TESOURA: (
-        Parametro("contorno", "Telhado", DUAS_AGUAS, opcoes=tuple(CONTORNOS), ajuda="Uma água sobe do primeiro para o segundo ponto."),
+        Parametro("contorno", "Telhado", DUAS_AGUAS, opcoes=tuple(CONTORNOS), ajuda="Uma água sobe do primeiro para o segundo ponto. No arco o banzo é reto "
+                  "entre os nós; no de banzo curvo, uma peça calandrada só."),
         Parametro("inclinacao", "Inclinação", 0.10, "adimensional", minimo=0.0, maximo=2.0, casas=1, unidade="%",
                   se=(("contorno", (DUAS_AGUAS, UMA_AGUA)),)),
-        _medida("flecha", "Flecha do arco", 1.50, 0.05, 50.0, se=(("contorno", (ARCO,)),), ajuda="Subida do banzo superior do apoio ao meio do vão."),
+        _medida("flecha", "Flecha do arco", 1.50, 0.05, 50.0, se=(("contorno", EM_ARCO),), ajuda="Subida do banzo superior do apoio ao meio do vão."),
         _medida("altura", "Altura no apoio", 0.50, maximo=20.0, ajuda="Entre os eixos dos dois banzos. Zero junta os banzos no apoio."),
-        Parametro("inferior", "Banzo inferior", RETO, opcoes=(RETO, PARALELO), se=(("contorno", (DUAS_AGUAS, ARCO)),)),
+        Parametro("inferior", "Banzo inferior", RETO, opcoes=(RETO, PARALELO), se=(("contorno", (DUAS_AGUAS, *EM_ARCO)),)),
         Parametro("trelicado", "Treliçado", "Pratt", opcoes=ALMAS,
                   ajuda="Na Pratt a carga para baixo traciona as diagonais; na Howe, comprime. A escolha muda com o telhado."),
         _medida("painel", "Painel de até", 1.50, 0.2, 20.0, se=(("trelicado", tuple(a for a in ALMAS if a != "Polonceau")),),
@@ -284,13 +291,16 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("montante_apoio", "Montante no apoio", ENGASTADO, opcoes=(ENGASTADO, "Articulado", SEM_MONTANTE),
                   ajuda="Engastado continua o pilar até o banzo superior e segura a tesoura contra o tombamento. Sem montante: quando o pilar já sobe "
                         "até lá."),
-        _perfil("banzo_superior", "Banzo superior", "U 150 × 60 × 3,00"),
-        _perfil("banzo_inferior", "Banzo inferior", "U 150 × 60 × 3,00"), _perfil("montante", "Montantes", 'L 2" × 3/16"'),
+        _perfil("banzo_superior", "Banzo superior", "U 150 × 60 × 3,00", se=_BANZO_RETO),
+        _perfil("banzo_inferior", "Banzo inferior", "U 150 × 60 × 3,00", se=_BANZO_RETO),
+        _perfil("superior_curvo", "Banzo superior", "TC 114,30 × 6,30", se=_BANZO_CURVO, curvo=True, ajuda="Perfil I ou tubo, os que o cálculo verifica curvos."),
+        _perfil("inferior_do_curvo", "Banzo inferior", "TC 114,30 × 6,30", se=_BANZO_CURVO, curvo=True, ajuda="Perfil I ou tubo. Reto ou no mesmo arco do superior."),
+        _perfil("montante", "Montantes", 'L 2" × 3/16"'),
         _perfil("montante_do_apoio", "Montante no apoio", "W 150 × 22,5", se=(("montante_apoio", (ENGASTADO, "Articulado")),)),
         _perfil("diagonal", "Diagonais", 'L 2" × 1/4"'),
-        Parametro("alma", "Alma dos banzos", AUTOMATICA, opcoes=(AUTOMATICA, "De pé", "Deitada"), grupo="Perfis",
+        Parametro("alma", "Alma dos banzos", AUTOMATICA, opcoes=(AUTOMATICA, "De pé", "Deitada"), se=_BANZO_RETO, grupo="Perfis",
                   ajuda="Automática: o banzo em U fica deitado, com a alma para fora e as mesas para dentro da tesoura; os outros, de pé. No X e no K, todos de pé."),
-        Parametro("cantoneiras", "Cantoneiras dos montantes e diagonais", DUAS_EM_U, opcoes=(DUAS_EM_U, UMA_CANTONEIRA), grupo="Perfis", se=(("alma", (AUTOMATICA, "Deitada")),),
+        Parametro("cantoneiras", "Cantoneiras dos montantes e diagonais", DUAS_EM_U, opcoes=(DUAS_EM_U, UMA_CANTONEIRA), grupo="Perfis", se=(*_BANZO_RETO, ("alma", (AUTOMATICA, "Deitada"))),
                   ajuda="As duas encostam por dentro das mesas dos banzos em U deitados. Com outro perfil ou com os banzos de larguras diferentes, fica uma."),
         Parametro("banzo_apoio", "Banzos no apoio", "Articulados", opcoes=("Articulados", "Engastados"), grupo="Perfis"), *_REPETIR),
     TERCAS: (
@@ -830,6 +840,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {so_esticado(x)}; escolha outra série")
         if p.perfil and catalogo()[x].alturas:
             raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
+        if p.curvo and catalogo()[x].forma not in ("I", "TR", "TC"):
+            raise ConjuntoInvalido(f"{p.rotulo}: no banzo curvo use perfil I ou tubo (D-3736)")
         if p.grandeza or p.inteiro:
             if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or p.inteiro and x != int(x):
                 raise ConjuntoInvalido(f"{p.rotulo}: valor inválido")
@@ -924,6 +936,16 @@ def _retos(pontos: list) -> list[tuple]:
     return list(zip(quebras, quebras[1:]))
 
 
+def _corda(vao: float, flecha: float, fora: float, z0: float) -> tuple:
+    """(ponta, ponta, flecha) do banzo curvo que passa nos apoios, na cota `z0`, com a `flecha` no meio do vão, e segue no mesmo arco `fora` m em planta
+    além deles, no beiral."""
+    raio = arcos.raio_da_flecha(vao, flecha)
+    if (meia := vao / 2 + fora) > raio + 1e-9:
+        raise ConjuntoInvalido("o beiral passa da ponta do círculo do banzo: diminua o beiral ou a flecha do arco")
+    total = raio - math.sqrt(max(0.0, raio * raio - meia * meia))
+    return (-fora, z0 + flecha - total), (vao + fora, z0 + flecha - total), round(total, 9)
+
+
 def _mesa_em_cima(perfil: str) -> bool:
     return perfil.startswith("2L") or (p := pf.catalogo().get(perfil)) is not None and p.forma == "T"
 
@@ -937,10 +959,11 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
         raise ConjuntoInvalido("os apoios da tesoura ficam a pelo menos 50 cm em planta")
     d = ((b[0] - a[0]) / vao, (b[1] - a[1]) / vao, 0.0)
     n = (-d[1], d[0], 0.0) if _escalar((-d[1], d[0], 0.0), c.normal) >= 0 else (d[1], -d[0], 0.0)
-    if v["contorno"] in (DUAS_AGUAS, ARCO) and abs(a[2] - b[2]) > 0.01:
+    if v["contorno"] in (DUAS_AGUAS, *EM_ARCO) and abs(a[2] - b[2]) > 0.01:
         raise ConjuntoInvalido("esta tesoura tem os dois apoios na mesma cota; com cotas diferentes use uma água ou banzos paralelos")
     t = _trelica(v, vao)
     desce, rampa = v["altura"] if v["apoio"] == "Banzo superior" else 0.0, (b[2] - a[2]) / vao
+    curvo = v["contorno"] == ARCO_CURVO
     preso = v["banzo_apoio"] == "Articulados"
     saida = _Barras()
     em_pe = (-d[1], d[0], 0.0)                               # com a altura da seção para aí, a largura dela aponta para baixo
@@ -948,9 +971,17 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
     for r, desvio in _repeticoes(v, n):
         def ponto(p):
             return _soma((a[0], a[1], a[2] - desce + p[1] + rampa * p[0]), (p[0], d), (1.0, desvio))
-        for nome, nos, funcao, perfil in (("BS", t.superior, "Banzo", v["banzo_superior"]), ("BI", t.inferior, "Banzo inferior", v["banzo_inferior"])):
+        for nome, nos, funcao, perfil in (("BS", t.superior, "Banzo", v["superior_curvo" if curvo else "banzo_superior"]),
+                                        ("BI", t.inferior, "Banzo inferior", v["inferior_do_curvo" if curvo else "banzo_inferior"])):
             pts = [t.nos[k] for k in nos]
             fora = v["beiral"] if nome == "BS" else 0.0
+            if curvo and (nome == "BS" or v["inferior"] == PARALELO):
+                p, q, flecha = _corda(vao, v["flecha"], fora if fora >= MINIMA else 0.0, pts[0][1])
+                solta = preso and fora < MINIMA
+                saida.por(f"{r}{nome}1", ponto(p), ponto(q), perfil, funcao, (solta, solta), None, flecha=flecha, curva_para=bm.ACIMA)
+                if texto := bm.erro_da_curva(saida[f"{r}{nome}1"]):
+                    raise ConjuntoInvalido(f"{funcao.lower()}: {texto.rstrip('.')}")
+                continue
             if fora >= MINIMA:                               # segue a inclinação do primeiro e do último painel
                 (x0, z0), (x1, z1), (x2, z2), (x3, z3) = pts[0], pts[1], pts[-2], pts[-1]
                 pts = [(x0 - fora, z0 - fora * (z1 - z0) / (x1 - x0)), *pts[1:-1], (x3 + fora, z3 + fora * (z3 - z2) / (x3 - x2))]
@@ -984,6 +1015,8 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
 def _deitado(perfil: str, v: dict) -> bool:
     """MET.37: o U se deita, a não ser que se peça de pé; no X e no K as barras que se encontram no meio se prendem em chapas, com ele de pé."""
     from estructo.modelo.perfis_metalicos import perfil as do_catalogo
+    if v["contorno"] == ARCO_CURVO:                          # AS.4o: o perfil I ou tubo que se curva fica de pé
+        return False
     if do_catalogo(perfil).forma in ("U", "Ue"):
         return v["alma"] != "De pé" and v["trelicado"] not in ("X", "K")
     return v["alma"] == "Deitada"
@@ -2532,7 +2565,7 @@ def transformar_em_planta(c: ConjuntoMetalico, ponto, espelho: bool = False) -> 
 # as chaves das peças com o lado de quem sobe: «LE1» e «DG2D» na escada, «2.LE1» e «VD» na em L ou U, «ME» e «PLD2» na de marinheiro
 _PECAS_DA_ESCADA, _LADO = r"C[BCPTV]|DG\d+|L|P[BPTV]?|S[BCDETV]|SL\d+", r"([ED])(\w*)"
 _DE_UM_LADO = {ESCADA: re.compile(f"({_PECAS_DA_ESCADA}){_LADO}"), ESCADA_LU: re.compile(rf"((?:\d+\.)?(?:V|{_PECAS_DA_ESCADA})){_LADO}"),
-               MARINHEIRO: re.compile(r"(B|CP|M|P[FLP]|S[BDGMP])([ED])(\d*)")}
+               MARINHEIRO: re.compile(r"(B|CP|M|P[FLP]|S[BDGMP])([ED])(\d*)"), ESCADA_CENTRAL: re.compile(r"(DG\d+|CL\d+|CT|PT|SC)([ED])()")}
 
 
 def _espelhar_parametros(c: ConjuntoMetalico) -> None:
@@ -2564,13 +2597,33 @@ def trocar_lado_do_guarda_corpo(c: ConjuntoMetalico, invertidos: list) -> None:
         v["lado"] = "À esquerda" if v.get("lado") == "À direita" else "À direita"
 
 
+def trocar_lado_na_central(c: ConjuntoMetalico) -> None:
+    """AS.11i: na longarina central o lado é o de quem sobe, e troca com o reflexo. Com os dois lados, a linha A é a da esquerda: as peças trocam de chave com as da B."""
+    v = c.parametros
+    lado = v.get("na_central", DOIS_LADOS)
+    if lado != DOIS_LADOS:
+        v["na_central"] = NA_DIREITA if lado == NA_ESQUERDA else NA_ESQUERDA
+    else:
+        def trocadas(x: dict[str, str]) -> dict[str, str]:
+            return {{"A": "B", "B": "A"}.get(k[0], k[0]) + k[1:]: i for k, i in x.items()}
+        c.barras, c.criadas = trocadas(c.barras), trocadas(c.criadas)
+
+
+def das_centrais(objetos) -> set[str]:
+    """As barras das escadas de longarina central que estão em `objetos`."""
+    return {i for c in objetos if isinstance(c, ConjuntoMetalico) and c.tipo == ESCADA_CENTRAL for i in c.barras.values()}
+
+
 def virar_guarda_corpos(objetos) -> None:
     """D-4243: no espelho a barra guarda o sentido dela, e o lado do guarda-corpo que a segue se inverte. A viga do pavimento se espelha com os pontos
     na ordem inversa, e com ela o lado fica. `objetos`: as peças que se espelharam."""
     barras = {b.id: b for b in objetos if isinstance(b, bm.BarraMetalica)}
+    centrais = das_centrais(objetos)
     for c in objetos:
         if isinstance(c, ConjuntoMetalico) and c.tipo == GUARDA_CORPO:
             trocar_lado_do_guarda_corpo(c, [barras[i] for i in c.base if i in barras])
+            if centrais.intersection(c.base):
+                trocar_lado_na_central(c)
 
 
 def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:

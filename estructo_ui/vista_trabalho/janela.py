@@ -484,6 +484,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self._mostrar(enquadrar=True)
         self._altura_da_escada()
         self._dizer_o_ponto()
+        self._dizer_o_apoio()
 
     def _mostrar(self, enquadrar: bool = False, so_layers: bool = False) -> None:
         if not so_layers:
@@ -527,6 +528,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
                 if pai.child(k).data(0, PAPEL).id == self.vista.id:
                     self.arvore.setCurrentItem(pai.child(k))
         self.definir_selecao(self.selecao)
+        if self.modelo is not None and self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:      # AS.11b3: a peça escolhida pode ter saído do modelo
+            self._atualizar_previa()
         self._reler_ajuste()
 
     def _mostrar_fora(self, ligado: bool) -> None:
@@ -706,9 +709,9 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     @staticmethod
     def _tracos(feitas) -> list:
-        """As pontas das barras ou, no piso, que não tem nenhuma, o contorno das peças dele."""
+        """As pontas das barras (a curva, em trechos) ou, no piso, que não tem nenhuma, o contorno das peças dele."""
         if feitas.feito is None or feitas and not any(c.grade or c.xadrez for c in feitas.feito.chapas.values()):
-            return [(b.inicio, b.fim) for b in feitas.values()]
+            return [(b.inicio, b.fim) for b in cj.em_retas(feitas.values())]
         return [(c.ponto(*a), c.ponto(*b)) for c in feitas.feito.chapas.values() if c.grade or c.xadrez for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
 
     def _previa_do_traco(self, a, b) -> list:
@@ -774,6 +777,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.quadro.previa, self.posicao.previa = previa, previa if todas is None else todas
         self.quadro.update()
         self.posicao.update()
+        self._dizer_o_apoio()
 
     def _lancar_macro(self, conjunto) -> bool:
         try:
@@ -1307,7 +1311,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self.soldando:                                                    # MET.41
             self._pecas_da_solda({ident} if ident else set())
             return
-        if self.modelo is not None and ident and not somando:
+        if self.modelo is not None and not self.modelo.da_estrutura and ident and not somando:
             self._clique_do_modelo(ident)
             return
         if self.tipo_da_ligacao:
@@ -1319,7 +1323,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})
-            if ident and not do_clique:
+            self.recusado = ""
+            if ident and not do_clique and self.modelo is not None:                                   # AS.11b3
+                self.recusado = f"{self._nome_da_peca(ident)} não recebe guarda-corpo."
+            elif ident and not do_clique:
                 self.avisar(mc.ESCOLHA.get(self.tipo_da_macro, "Escolha banzos superiores ou vigas de cobertura."))
             antes = self.selecao
             if do_clique and self.tipo_da_macro == cj.GUARDA_CORPO and self._piso_de(do_clique) is not self._piso_de(antes):

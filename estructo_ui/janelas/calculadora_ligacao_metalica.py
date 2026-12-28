@@ -127,9 +127,11 @@ NOTA_U_LIVRE = ("Sem travamento, essa excentricidade torce a ponta da viga, e a 
                 "«Travada contra a torção».")
 NOTA_U_TRAVADA = "A viga foi dada como travada: a torção vai para a laje, a telha ou as terças, que têm de estar presas nela e não são conferidas aqui."
 _NOTA_VIGA_EM_TUBO = "Viga em tubo (D-4370): cada parede tem um filete só, por fora, porque por dentro não há acesso. Na malha, {}."
+NOTA_U_LIVRE_DE_TOPO = ("Sem travamento, a ligação resiste sozinha à torção que isso dá. Se a laje, a telha ou as terças impedem a torção, marque "
+                        "«Travada contra a torção».")
+NOTA_CHAPA_NA_ALMA_DO_U = "A chapa de topo e os furos dela se centram na alma do U, como no modelo 3D."
 NOTAS_DE_TOPO = {
-    "U": ("Viga em perfil U (D-4370): os esforços entram no centro de gravidade do perfil, e a ligação resiste à torção que isso dá. A chapa de topo e os furos dela se "
-          "centram na alma do U, como no modelo 3D."),
+    "U": "Viga em perfil U (D-4370): os esforços entram no centro de gravidade do perfil, fora do centro de torção.",
     "TR": _NOTA_VIGA_EM_TUBO.format("os cantos são vivos"), "TC": _NOTA_VIGA_EM_TUBO.format("o tubo tem 12 faces planas de mesma área")}
 NOTA_RECORTE = ("Viga em viga (D-3234): o cortante chega na face da alma da viga de apoio, que fica presa nas duas pontas do trecho. A torção e a flexão que ela leva no vão, e a "
                 "flambagem lateral da viga recortada, são conferidas no dimensionamento das barras. Com raio zero, arredonde os cantos do recorte na fabricação.")
@@ -1220,8 +1222,17 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.apoio.blockSignals(False)
         self._listar_posicoes()
 
+    def _nota_do_u(self, travadas: list[bool]) -> str:
+        """Da chapa de topo e da viga soldada. `travadas`: a viga dos campos e, se também é U, a outra."""
+        como = [NOTA_U_TRAVADA if t else NOTA_U_LIVRE_DE_TOPO for t in travadas]
+        if len(set(como)) > 1:
+            deste, do_outro = como[::-1] if self._no_outro else como
+            como = [f"{lado}: {nota[0].lower()}{nota[1:]}" for lado, nota in (("Viga deste lado", deste), ("Viga do outro lado", do_outro))]
+        return " ".join([NOTAS_DE_TOPO["U"], *([NOTA_CHAPA_NA_ALMA_DO_U] if self.tipo.currentData() == lt.TOPO else []), *dict.fromkeys(como)])
+
     def _viga_em_u(self) -> bool:
-        return self.tipo.currentData() == lt.CHAPA_SIMPLES and pf.catalogo()[self.viga.currentText()].forma == "U"
+        perfil = pf.catalogo().get(self.viga.currentText())     # o que saiu da biblioteca é recusado em `_barras`
+        return self.tipo.currentData() in ut.TIPOS_DA_VIGA["U"] and perfil is not None and perfil.forma == "U"
 
     def _listar_vigas(self) -> None:
         """A viga em perfil U e a em tubo só entram nos tipos que as aceitam."""
@@ -1846,9 +1857,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         else:
             p = lt.sugerir_outra(replace(lt.sugerir(t, viga, pilar, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra(), mesa_de_baixo=self._na_de_baixo(), mesas=self._modelo_das_mesas()), casos=casos, **self._soldadas()), la.viga, la.desnivel)
             nova, deste = p.outra, replace(p, outra=None)
-        # as medidas são novas; os materiais e o aperto continuam os que se escolheram para ela
-        self._la = replace(nova, aco_chapa=la.aco_chapa, fw=la.fw, eletrodo=la.eletrodo, vao=la.vao, furos=replace(nova.furos, atrito=la.furos.atrito),
-                           furos_mesa=replace(nova.furos_mesa, atrito=la.furos_mesa.atrito))
+            # as medidas são novas; os materiais, o aperto e o travamento continuam os que se escolheram para ela
+            self._la = replace(nova, travada=la.travada and nova.viga.secao.forma == "U", aco_chapa=la.aco_chapa, fw=la.fw, eletrodo=la.eletrodo, vao=la.vao,
+                               furos=replace(nova.furos, atrito=la.furos.atrito),
+                               furos_mesa=replace(nova.furos_mesa, atrito=la.furos_mesa.atrito))
         return deste
 
     def _sugerir_joelhos(self, manter: bool, viga: lt.Barra, pilar: lt.Barra) -> lt.Parametros:
@@ -2911,11 +2923,15 @@ class CalculadoraLigacaoMetalica(QWidget):
                 notas.append(("", cx.NOTA_REDONDA))
         if self._dois() and not self.mesmo_detalhe:              # na do projeto os esforços já vêm juntos do pórtico
             notas.append(("", NOTA_DOIS_LADOS))
-        if self._viga_em_u():
+        if self._viga_em_u() and self.tipo.currentData() == lt.CHAPA_SIMPLES:
             notas.append(("", NOTA_U.format(torcao=NOTA_U_TRAVADA if self.travada.isChecked() else NOTA_U_LIVRE)))
         if self.tipo.currentData() in (lt.TOPO, lt.SOLDADA):
-            formas = [secao(self.viga.currentText()).forma, *([self._la.viga.secao.forma] if self._dois() else [])]
-            notas += [("", NOTAS_DE_TOPO[forma]) for forma in dict.fromkeys(formas) if forma in NOTAS_DE_TOPO]
+            vigas = [(secao(self.viga.currentText()).forma, self.travada.isChecked()), *([(self._la.viga.secao.forma, self._la.travada)] if self._dois() else [])]
+            for forma in dict.fromkeys(f for f, _ in vigas):
+                if forma == "U":
+                    notas.append(("", self._nota_do_u([t for f, t in vigas if f == "U"])))
+                elif forma in NOTAS_DE_TOPO:
+                    notas.append(("", NOTAS_DE_TOPO[forma]))
         if self._apoio() == lt.VIGA:
             notas.append(("", NOTA_RECORTE))
             if any(p.nome.startswith(lt.CHAPA_DA_ALMA) for p in r.ligacao.pecas):

@@ -67,11 +67,11 @@ class LigacaoVinculada(QObject):
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
         c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
-        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
+        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, self._com_a_oposta
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
         for w in (c.viga, c.pilar, c.banzo, c.mesa_de_baixo, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo, c.sobe_viga,
-                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro):
+                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro, c.costas, c.fim_do_pilar):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
@@ -91,6 +91,11 @@ class LigacaoVinculada(QObject):
         self._ligado = True
         self._carregar()
         self._ver_parecidos()
+
+    def _com_a_oposta(self, casos: dict) -> tuple[dict, dict]:
+        lida = self.controle.leitura(pai=self.calc)
+        self.calc._marcar_costas(lj.costas_do_mesmo_lado(lida, self.x))  # noqa: SLF001
+        return lj.com_a_oposta(lida, self.x, casos)
 
     def _medidas_do_no(self, chapa: str) -> gp.Medidas:
         """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""
@@ -368,7 +373,7 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), e.get("cone_outro"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] + [((e.get("outra") or {}).get("portico") or {}).get("angulo")] if dois else []),
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), e.get("cone_outro"), e.get("outra_espelhada"), e.get("fim_do_pilar"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] + [((e.get("outra") or {}).get("portico") or {}).get("angulo")] if dois else []),
                                                                *([d[c] for c in ("perfil", "aco", "angulo", "vira", "atras")] for d in e.get("diagonais", ()))]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes

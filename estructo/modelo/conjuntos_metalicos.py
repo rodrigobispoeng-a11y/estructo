@@ -2225,7 +2225,7 @@ def transformar_em_planta(c: ConjuntoMetalico, ponto, espelho: bool = False) -> 
 # as chaves das peças com o lado de quem sobe: «LE1» e «DG2D» na escada, «2.LE1» e «VD» na em L ou U, «ME» e «PLD2» na de marinheiro
 _PECAS_DA_ESCADA, _LADO = r"C[BCPTV]|DG\d+|L|P[BPTV]?|S[BCDETV]|SL\d+", r"([ED])(\w*)"
 _DE_UM_LADO = {ESCADA: re.compile(f"({_PECAS_DA_ESCADA}){_LADO}"), ESCADA_LU: re.compile(rf"((?:\d+\.)?(?:V|{_PECAS_DA_ESCADA})){_LADO}"),
-               MARINHEIRO: re.compile(r"(B|CP|M|P[FLP]|S[BDGMP])([ED])(\d*)")}
+               MARINHEIRO: re.compile(r"(B|CP|M|P[FLP]|S[BDGMP])([ED])(\d*)"), ESCADA_CENTRAL: re.compile(r"(DG\d+|CL\d+|CT|PT|SC)([ED])()")}
 
 
 def _espelhar_parametros(c: ConjuntoMetalico) -> None:
@@ -2257,13 +2257,28 @@ def trocar_lado_do_guarda_corpo(c: ConjuntoMetalico, invertidos: list) -> None:
         v["lado"] = "À esquerda" if v.get("lado") == "À direita" else "À direita"
 
 
+def _trocar_lado_na_central(c: ConjuntoMetalico) -> None:
+    """AS.11i: na longarina central o lado é o de quem sobe, e troca com o reflexo. Com os dois lados, a linha A é a da esquerda: as peças trocam de chave com as da B."""
+    v = c.parametros
+    lado = v.get("na_central", DOIS_LADOS)
+    if lado != DOIS_LADOS:
+        v["na_central"] = NA_DIREITA if lado == NA_ESQUERDA else NA_ESQUERDA
+    else:
+        def trocadas(x: dict[str, str]) -> dict[str, str]:
+            return {{"A": "B", "B": "A"}.get(k[0], k[0]) + k[1:]: i for k, i in x.items()}
+        c.barras, c.criadas = trocadas(c.barras), trocadas(c.criadas)
+
+
 def virar_guarda_corpos(objetos) -> None:
     """D-4243: no espelho a barra guarda o sentido dela, e o lado do guarda-corpo que a segue se inverte. A viga do pavimento se espelha com os pontos
     na ordem inversa, e com ela o lado fica. `objetos`: as peças que se espelharam."""
     barras = {b.id: b for b in objetos if isinstance(b, bm.BarraMetalica)}
+    centrais = {i for c in objetos if isinstance(c, ConjuntoMetalico) and c.tipo == ESCADA_CENTRAL for i in c.barras.values()}
     for c in objetos:
         if isinstance(c, ConjuntoMetalico) and c.tipo == GUARDA_CORPO:
             trocar_lado_do_guarda_corpo(c, [barras[i] for i in c.base if i in barras])
+            if centrais.intersection(c.base):
+                _trocar_lado_na_central(c)
 
 
 def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:

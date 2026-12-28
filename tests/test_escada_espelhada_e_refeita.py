@@ -197,3 +197,49 @@ def test_guarda_corpo_no_patamar_se_refaz_do_lado_de_dentro(apoios, eixo, copiar
     alvo = _cantos(e, g, _reflexo(eixo))
     _c, h = _espelhar(e, eixo, copiar, c, g)
     _iguais(alvo, _cantos(e, _refazer(e, h)))
+
+
+def _lugares(e, *macros) -> dict[str, tuple]:
+    """Onde está cada peça das macros, pelo id."""
+    ids = {i for c in macros for i in (*c.barras.values(), *c.criadas.values())}
+    onde = lambda q: tuple(np.round(q, 3) + 0.0)  # noqa: E731
+    barras = {b.id: frozenset((onde(b.inicio), onde(b.fim))) for b in e.barras_metalicas}
+    chapas = {x.id: onde(np.mean([x.ponto(*q, 0.0) for q in x.contorno], axis=0)) for x in e.chapas_metalicas}
+    parafusos = {x.id: tuple(sorted(map(onde, x.lugares))) for x in e.parafusos_metalicos}
+    return {i: p for i, p in (barras | chapas | parafusos).items() if i in ids}
+
+
+@pytest.mark.parametrize("copiar", [False, True])
+@pytest.mark.parametrize("eixo", EIXOS)
+@pytest.mark.parametrize("lado", [cj.DOIS_LADOS, cj.NA_ESQUERDA, cj.NA_DIREITA])
+@pytest.mark.parametrize("dela", [{}, {"degrau": cj.DE_GRADE}, {"degrau": cj.DE_MADEIRA}, {"concreto": True}], ids=["chapa", "grade", "madeira", "viga de concreto"])
+def test_central_e_o_guarda_corpo_dela_se_refazem_no_reflexo_com_as_mesmas_pecas(dela, lado, eixo, copiar):
+    """AS.11i. Refeitos um e outro, cada peça, pelo id, fica onde o espelho a pôs: sem trocar o lado e as chaves, o guarda-corpo de um lado só ia para o outro."""
+    from tests.test_guarda_corpo_na_central_as11f import _com_guarda
+    _p, e, c, g = _com_guarda(dela, na_central=lado)
+    alvos = [_cantos(e, x, _reflexo(eixo)) for x in (c, g)]
+    c, g = _espelhar(e, eixo, copiar, c, g)
+    antes = _lugares(e, c, g)
+    _refazer(e, c)
+    _refazer(e, g)
+    c, g = _uma(e, c), _uma(e, g)
+    for x, alvo in zip((c, g), alvos):
+        _iguais(alvo, _cantos(e, x))
+    assert _lugares(e, c, g) == antes
+
+
+def test_na_central_espelhada_a_esquerda_continua_a_de_quem_sobe():
+    """A escada sobe para +y com o eixo em x = 4,5, e a esquerda é −x. O reflexo por x = 20 põe o eixo em 35,5, ainda subindo para +y; o guarda-corpo da esquerda, de x < 4,5, vai para
+    x > 35,5, que é a direita. Dois reflexos voltam ao que era."""
+    from tests.test_guarda_corpo_na_central_as11f import _com_guarda, _postes
+    p, e, c, g = _com_guarda(na_central=cj.NA_ESQUERDA)
+    chaves = dict(c.criadas)
+    assert all(b.inicio[0] < 4.5 for b in _postes(e, g))
+    c, g = _espelhar(e, EIXOS[0], False, c, g)
+    assert g.parametros["na_central"] == cj.NA_DIREITA and all(b.inicio[0] > 35.5 for b in _postes(e, g))
+    chapas = {x.id: x.origem[0] for x in e.chapas_metalicas}
+    assert chapas[c.criadas["DG1E"]] < chapas[c.criadas["DG1D"]]
+    lido = de_dicionario(para_dicionario(p))
+    assert next(x for x in lido.edificios[0].conjuntos_metalicos if x.id == g.id) == g
+    c, g = _espelhar(e, EIXOS[0], False, c, g)
+    assert g.parametros["na_central"] == cj.NA_ESQUERDA and c.criadas == chaves

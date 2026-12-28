@@ -86,6 +86,8 @@ static class Pecas
             v.Position.Plane = Position.PlaneEnum.MIDDLE;
             v.Position.Depth = Position.DepthEnum.MIDDLE;
             v.Position.Rotation = giro;
+            v.PartNumber.Prefix = "EST" + nome;       // série só destas peças: numerar as selecionadas não numera o resto do modelo
+            v.PartNumber.StartNumber = 1;
             v.AssemblyNumber.Prefix = nome;
             v.AssemblyNumber.StartNumber = 1;
             if (!v.Insert()) continue;

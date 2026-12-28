@@ -94,7 +94,7 @@ def test_gera_sem_mexer_no_ambiente_e_tudo_o_que_e_citado_existe(ambiente, tmp_p
                 assert len(citadas) == 1 and (pasta / f"{citadas.pop()}.dim").is_file()
     for nome in (tc.FERRO_LONGO, tc.ESTRIBO):
         xml = (pasta / f"{nome}.{tc._REBATIDA}").read_text(encoding="utf-8")
-        assert "15.ø;;;2;;;15.C=;;;23;;;4.2.0.0.0" in xml and "<bMark1>9<" in xml
+        assert "15.ø;;;2;;;15.C=;;;23;;;4.2.0.0.2" in xml and "<bMark1>9<" in xml
         assert (pasta / (re.search(r"<textMark1>(\w+)<", xml)[1] + ".drtxt")).is_file()
     with pytest.raises(ValueError):
         tc.gerar(ambiente, ambiente / "Concrete")

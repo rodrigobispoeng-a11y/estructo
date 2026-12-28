@@ -252,9 +252,10 @@ def _dim_xml(xml: str, nome: str, cota: str) -> str:
 
 def rebatida(xml: str) -> str:
     """As opções da barra rebatida, com a marca do Estructo e as medidas de cada trecho. Itens da marca: 5 quantidade, 0 nome,
-    15 texto, 2 bitola, 23 sem espaço, 4 comprimento (em cm)."""
+    15 texto, 2 bitola, 23 sem espaço, 4 comprimento (em cm; o último número, 2, pede o comprimento da tabela, e o 0 dava a soma
+    dos trechos: 133 em vez de 129)."""
     trocas = {"LineColor": "2",                                            # vermelha, a cor 160: ferro, 0,4 mm
-              "mark1Items": f"5.0;;;0;;;15.{DIAMETRO};;;2;;;15.C=;;;23;;;4.2.0.0.0", "textMark1": NOME,
+              "mark1Items": f"5.0;;;0;;;15.{DIAMETRO};;;2;;;15.C=;;;23;;;4.2.0.0.2", "textMark1": NOME,
               "SegCreate": "0", "SegUnits": "2", "SegTextProp": NOME}
     for chave, valor in trocas.items():
         xml, n = re.subn(rf"<{chave}>[^<]*</{chave}>", f"<{chave}>{valor}</{chave}>", xml)

@@ -173,10 +173,16 @@ def _perto(j, x: float, y: float, escala: float = 600.0) -> None:
 
 def _clicar(j, qtbot, ponto, **resto) -> None:
     from PySide6.QtCore import QPoint, Qt
-    qtbot.wait(60)                                                           # a instrução e o painel mudam o tamanho do quadro
-    x, y = j.quadro.simbolos.projetar(ponto)
-    qtbot.mouseMove(j.quadro, QPoint(round(x), round(y)))
-    qtbot.mouseClick(j.quadro, Qt.MouseButton.LeftButton, pos=QPoint(round(x), round(y)), **resto)
+
+    def na_tela() -> QPoint:
+        return QPoint(*(round(c) for c in j.quadro.simbolos.projetar(ponto)))
+    for _ in range(50):                                                      # a instrução e o painel mudam o tamanho do quadro: só clica
+        qtbot.wait(60)                                                       # quando o ponto para de andar, também com a máquina ocupada
+        q = na_tela()
+        qtbot.mouseMove(j.quadro, q)
+        if na_tela() == q:
+            break
+    qtbot.mouseClick(j.quadro, Qt.MouseButton.LeftButton, pos=q, **resto)
 
 
 def test_soldar_clicando_nas_pecas(obra, janela, qtbot):  # noqa: F811

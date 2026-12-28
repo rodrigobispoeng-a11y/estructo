@@ -41,7 +41,7 @@ class Ponta:
         self.alma_do_apoio, self.aco_do_apoio = alma_do_apoio, aco_do_apoio
         self.dos_dois_lados = dos_dois_lados                         # outra chapa do requadro nas costas da mesma alma
         self.perna = solda.perna or lg.perna_minima(min(chapa.espessura, alma_do_apoio))
-        self.fw, self.lados = lg.ELETRODOS[solda.eletrodo[:3]], 2
+        self.fw, self.lados = lg.fw_do_eletrodo(solda.eletrodo), 2
         self.cima, self.baixo, self.recorte, self.recuo = p.h / 2, -p.h / 2, 0.0, FOLGA
         for a, b, v0, v1, *_raio in recortes:
             (xa, _), (xb, _) = local(a), local(b)

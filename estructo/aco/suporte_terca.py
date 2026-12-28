@@ -370,7 +370,7 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
             Passo("Força ao longo da terça", float(va[k]), "kN"), Passo("M fora do plano", float(m[k]), "kN·m"), Passo("Mrd fora do plano", mrd, "kN·m"),
             Passo("M no plano", float(na_chapa[k]), "kN·m"), Passo("Mrd no plano", mrd_forte, "kN·m"), Passo("Nc,rd", nc, "kN"), Passo("Nt,rd", nt, "kN")))
 
-    perna, fw = s.perna, lg.ELETRODOS[s.eletrodo]
+    perna, fw = s.perna, lg.fw_do_eletrodo(s.eletrodo)
     solda_rd = 0.6 * fw * GARGANTA * perna / lg.GAMA_W2 * KN                                 # kN/m, θ = 0
     if s.nervura is None:
         chapa_sozinha()

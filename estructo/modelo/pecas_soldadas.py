@@ -259,6 +259,7 @@ class ParafusosMetalicos:
     tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
     embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
     graute: float = 0.0                              # mm, entre a chapa e o concreto
+    atravessa: bool = False                          # MET.9x: aperta as duas paredes do tubo por onde passa, com o vazio no meio
     # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
     oblongos: list = field(default_factory=list)
     furo: float = 0.0                                # AS.7d: mm, o diâmetro do furo; 0 = o padrão do parafuso

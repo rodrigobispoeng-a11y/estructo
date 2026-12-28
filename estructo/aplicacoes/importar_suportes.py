@@ -12,10 +12,10 @@ DIFERENCA = 0.0025               # m: a chapa mais alta que isto não é a calcu
 
 
 def tem_o_que_verificar(edificio) -> bool:
-    """Se há terça ou longarina de perfil dobrado U ou Ue no edifício."""
+    """Se há terça ou longarina de perfil dobrado U ou Ue ou de tubo retangular no edifício."""
     from estructo.modelo import perfis_metalicos as pf
     cat = pf.catalogo()
-    return any(b.funcao in ("Terça", "Longarina") and b.perfil in cat and cat[b.perfil].familia in (pf.U_DOBRADO, pf.UE_DOBRADO) for b in edificio.barras_metalicas)
+    return any(b.funcao in ("Terça", "Longarina") and b.perfil in cat and cat[b.perfil].familia in pf.NA_CHAPA_DO_SUPORTE for b in edificio.barras_metalicas)
 
 
 def parametros(detalhe) -> dict:
@@ -44,6 +44,7 @@ def _iguais(a: dict, b: dict) -> bool:
 
 def importar(edificio, resultado) -> Importacao:
     """`resultado`: o `ResultadoMetalicas` do modelo de agora."""
+    from estructo.aco.suportes_do_edificio import ALEM_DA_PONTA_NO_TUBO
     from estructo.geometria.ligacoes_metalicas import ALEM_DA_PONTA, apoio_da_chapa, gerar, muitas, suporte_no_lugar
     from estructo.modelo import comandos as cm
     r, novas, alturas, nomes = Importacao(), [], {}, []
@@ -84,10 +85,12 @@ def importar(edificio, resultado) -> Importacao:
         for x in macros:
             if x.id not in alturas:
                 continue
-            c = chapas.get(x.criadas.get("CH", ""))
-            if c is not None and _altura(c) > alturas[x.id][1] + DIFERENCA:
+            suas = [_altura(c) for k in ("CH", "CH-2") if (c := chapas.get(x.criadas.get(k, ""))) is not None]
+            if max(suas, default=0.0) > alturas[x.id][1] + DIFERENCA:
                 fora[x.id] = diz(x, "a viga é mais baixa que as outras da mesma terça, e a chapa sairia mais alta que a calculada",
                                  "o pilar fica mais longe da longarina do que no cálculo, e a chapa sairia mais comprida")
+            elif "CH-2" in x.criadas and any(ALEM_DA_PONTA in a for a in gerar(edificio, x).avisos):
+                fora[x.id] = diz(x, ALEM_DA_PONTA_NO_TUBO, "uma das chapas do tubo cairia além da ponta do pilar: prolongue-o")
             elif any(ALEM_DA_PONTA in a for a in gerar(edificio, x).avisos):
                 fora[x.id] = diz(x, "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado",
                                  "a chapa cairia além da ponta do pilar: prolongue-o ou vire a alma da longarina para o outro lado")

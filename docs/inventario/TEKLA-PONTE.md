@@ -78,7 +78,7 @@ gravidade do sólido, porque o repouso da seção nessa peça não está documen
 2025 SP4 com `tools/bench/tekla_curvos.py`. O `VOLUME` que ele informa na peça curva usa o comprimento da face de dentro da curva.
 
 Com ligações nas pontas (AS.4u), a peça acaba no corte ou, fora do esquadro, passa dele e é cortada por um `CutPlane`. A caixa e o centro que a ponte confere
-são os da peça sem os planos. Falta conferir no Tekla com `tools/bench/tekla_curvos_cortados.py`.
+são os da peça sem os planos. Conferido no Tekla 2025 SP4 com `tools/bench/tekla_curvos_cortados.py`: caixa a até 1,0 mm da do 3D (D-3732).
 
 ## Armaduras (TK.4)
 

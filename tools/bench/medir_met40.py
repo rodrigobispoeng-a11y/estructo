@@ -22,10 +22,14 @@ def resumo(tempos: list[float]) -> str:
 
 
 def main(qual: str) -> None:
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QEventLoop, QPointF, Qt, QTimer
     from PySide6.QtWidgets import QApplication
     app = QApplication([])
+
+    def esperar(ms: int) -> None:
+        laco = QEventLoop()                  # o QTest.qWait não avisa que a tela parou, e a linha de fundo cede 2 s por peça
+        QTimer.singleShot(ms, laco.quit)
+        laco.exec()
     from medir_pecas_exatas import malha
 
     from estructo.geometria import ligacoes_metalicas as gl
@@ -50,14 +54,16 @@ def main(qual: str) -> None:
             w.move(-20000, 0)
         w.resize(1680, 940)
         w.show()
-        QTest.qWait(1500)
+        esperar(1500)
 
     v = Vista3D()
     fora_da_tela(v)
     v.carregar(e)
     inicio, fim = time.perf_counter(), time.perf_counter() + 300
     while (v.cena.carga_pendente() or v.renderer.malhas_pendentes()) and time.perf_counter() < fim:
-        QTest.qWait(50)
+        esperar(50)
+    if v.cena.carga_pendente() or v.renderer.malhas_pendentes():
+        print("a cena não terminou de carregar: os números da janela 3D não valem", flush=True)
     print(f"a cena com as chapas chegou em {time.perf_counter() - inicio:.0f} s", flush=True)
     r = v.renderer
     print(*(x for x in v.janela.ReportCapabilities().splitlines() if "renderer string" in x.lower()))
@@ -77,7 +83,7 @@ def main(qual: str) -> None:
         largura, altura = r.ren.GetSize()
         sem, com, mudou, acesas = [], [], [], set()
         original, tocou = r.ponto_na_superficie, []
-        r.ponto_na_superficie = lambda *a: (tocou.append(1), original(*a))[1]
+        r.ponto_na_superficie = lambda *a, **k: (tocou.append(1), original(*a, **k))[1]
         for i in range(PASSOS):
             for k in range(PASSOS):
                 antes, x, y = v.apontada, int((k + 0.5) * largura / PASSOS), int((i + 0.5) * altura / PASSOS)

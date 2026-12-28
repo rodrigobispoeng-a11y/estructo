@@ -450,6 +450,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Pronto com ok visual
 - [x] MET.40b As caixas das ligações ficam guardadas entre um comando e outro: em 990 ligações, a primeira passagem do mouse depois de cada comando cai de
   121 para 23 ms na nuvem; roteiro `tools/bench/medir_met40.py`, a repetir no notebook
+- [x] MET.40c A face sob o mouse sai de um índice das faces: em 990 ligações (616 mil faces), a busca cai de 56–86 ms para 3–5 ms na nuvem. Falta repetir no
+  notebook o prédio de 990 ligações
 - [x] MET.39d Reações das fundações com os tirantes frouxos e, no X, com a força inteira na diagonal que puxa: sapatas, blocos, tubulões, brocas, radier,
   interação solo-estrutura, recalques e combinações da planta de cargas (D-4301)
 

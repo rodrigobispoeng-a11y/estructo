@@ -372,6 +372,7 @@ class _Parte:
     na_curva: list = field(default_factory=list)     # MET.25s: os `Conjunto.recortes_na_curva`
     tubo: object = None                              # MET.34d: o `fabricacao.Conjunto` do tubo com ponta fora do esquadro
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
+    recortes: tuple = ()                             # os do `fabricacao.Conjunto` de onde o perfil veio, nos eixos dele
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -408,7 +409,7 @@ def _do_conjunto(c) -> list[_Parte]:
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
                     solta=c if c.funcao == CANTONEIRA else None, tubo=c if gt.do_conjunto(c) else None,
                     na_curva=[(R @ np.array(q) + T, R @ np.array(d), *n) for q, d, *n in c.recortes_na_curva()],
-                    curva=None if c.curva is None else (c.curva, T, R))]
+                    curva=None if c.curva is None else (c.curva, T, R), recortes=c.recortes)]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))

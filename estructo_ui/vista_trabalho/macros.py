@@ -17,11 +17,12 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
+            cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
+            cj.VAZAR: "macro_abertura_piso",
             cj.ESCADA: "macro_escada", cj.ESCADA_LU: "macro_escada_lu", cj.ESCADA_CENTRAL: "macro_escada_central", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
             cj.HELICOIDAL: "macro_escada_helicoidal", cj.PISO: "macro_piso"}
-CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
-          cj.ESCADA_LU: "Escada L ou U", cj.ESCADA_CENTRAL: "Longarina central", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura", cj.ABRIR: "Vão na cobertura",
+          cj.ESCADA_LU: "Escada L ou U", cj.ESCADA_CENTRAL: "Longarina central", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck", cj.VAZAR: "Vão no piso"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -30,9 +31,11 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
         cj.ABERTURA: "Marque dois cantos opostos do vão, na vista da parede já fechada.",
+        cj.ABRIR: "Em planta, marque dois cantos opostos do vão, entre dois pórticos e sobre uma água só.",
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
+        cj.VAZAR: "Na planta do piso, marque dois cantos opostos do vão, dentro de uma área de steel deck ou de painel.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
         cj.ESCADA_LU: "Marque o pé e depois o rumo do primeiro lance: na planta, com a altura no painel; numa vista de lado, o segundo ponto na cota de "
                       "cima. A escada desliza até 1,5 m para encostar na viga em que chega. Com três lances, ela vira duas vezes.",
@@ -161,7 +164,8 @@ class PainelMacro(QFrame):
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, *SEM_SOLTAR) and not chapas)        # sem a macro a parede se fecharia
+        # sem a macro a parede, as terças e a laje se fechariam
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR, cj.VAZAR, *SEM_SOLTAR) and not chapas)
         self.botao_apagar.setVisible(conjunto is not None)
         self.botao_padrao.setVisible(tipo in _COM_MODELO)
         do_piso = conjunto is not None and tipo == cj.PISO

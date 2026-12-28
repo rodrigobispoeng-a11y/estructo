@@ -24,6 +24,9 @@ from estructo.aco import monossimetricas as mono
 from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import perfil_curvo as pc
 from estructo.aco import pilar_trelicado as pt
+from estructo.aco import fixadores_telha as ft
+from estructo.aco import flexao_telha as fx
+from estructo.aco import telha_no_giro as tg
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import tirantes_flexiveis as tf
 from estructo.aco import torcao_barras as tb
@@ -50,10 +53,12 @@ from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.analitico.solver.snapshot import modulos_do_material
 from estructo.cargas.somatorios import peso_especifico
-from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_PARAFUSO, SEM_TELHA, TELHA_COM_ANEXO_F, TUBO_ALIVIADO
+from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_PARAFUSO, SEM_TELHA, SIM, TELHA_COM_ANEXO_F, TUBO_ALIVIADO
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo import aberturas_cobertura, aberturas_piso
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import fechamentos as fc
 from estructo.modelo import flambagem as fl
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas as mistas
@@ -65,7 +70,7 @@ from estructo.unidades import formatar_grandeza
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
-COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", *bm.FECHAMENTO)
+COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", bm.BARROTE, *bm.FECHAMENTO)
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
 RETA = 0.9995                                # cosseno: até cerca de 2° as barras seguem na mesma reta (D-3181)
 RIGIDA = 10.0                                # I/L³ da viga que apoia sobre o da apoiada: ela fica com 10/11 da carga do meio do vão (D-3508)
@@ -175,6 +180,8 @@ class ResultadoMetalicas:
     chapas: list[PerfilVerificado] = field(default_factory=list)         # MET.22b4: as de nó dos contraventamentos
     soldas: list = field(default_factory=list)       # MET.25c: `aplicacoes.soldas_do_modelo.SoldaVerificada`, das lançadas no modelo
     paineis: list = field(default_factory=list)      # MET.25f: `aplicacoes.alma_do_pilar.Painel`, da alma do pilar entre as mesas das vigas
+    vento_nas_telhas: dict[str, ft.NaBarra] = field(default_factory=dict)       # AS.9t: terça ou longarina → vento de cálculo
+    fatores_da_telha: fx.Fatores | None = None               # AS.9v
 
     @property
     def pendente(self) -> bool:
@@ -347,6 +354,9 @@ class _Pecas:
         self.banzos_de_pilar, self.de_pilar = banzos_de_pilar(edificio), fazem_de_pilar(edificio)
         self.macro_do_banzo = {i: set(c.barras.values()) for c in edificio.conjuntos_metalicos for i in c.barras.values() if i in self.banzos_de_pilar}
         self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
+        self._a_mais_nas_tercas = defaultdict(tuple)              # AS.9d: junto de um vão da cobertura
+        for a in aberturas_cobertura.cargas_nas_tercas(edificio):
+            self._a_mais_nas_tercas[a.apoio.id] += ((a.x0, a.x1, a.variavel),) if a.variavel else ()
         self.dos_degraus = passo_dos_degraus(edificio)            # D-3631
         self.emendadas: list[str] = []
         self._soltas: dict[tuple, list] = defaultdict(list)       # AS.9n: (nó, tipo) → as peças que se encontram sem apoio de lado
@@ -410,7 +420,7 @@ class _Pecas:
             for b in correntes:
                 if abs(float(np.dot(self.direcao(b), eixo))) > SEGURA and segura(self._na_outra_ponta(b, n), frouxa or self._so_puxa(b)):
                     return True
-            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO) for b in self.chegam[n]) and segura(n, frouxa):
+            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO, bm.BARROTE) for b in self.chegam[n]) and segura(n, frouxa):
                 return True
             fila += [(self._na_outra_ponta(b, n), frouxa or self._so_puxa(b)) for b in correntes]
         return False
@@ -445,7 +455,7 @@ class _Pecas:
             if n in vistos:
                 continue
             vistos.add(n)
-            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO) for b in self.chegam[n]):
+            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO, bm.BARROTE) for b in self.chegam[n]):
                 presos.append(n)
             for b in self.chegam[n]:
                 if self.funcao(b) != bm.CORRENTE:
@@ -509,10 +519,18 @@ class _Pecas:
         """`atravessada`: a direção da terça, para só contar a peça que passa atravessada a ela. `entre`: só estas das que chegam ao nó."""
         return bool(self._sob_a_terca(no, ident, atravessada, entre))
 
+    def _passa_o_barrote(self, b, no: str) -> bool:
+        """AS.9d: o barrote segura a terça cortada e a travessa que chegam no meio dele; nas pontas é ele que se apoia na terça."""
+        return self.funcao(b) == bm.BARROTE and sum(o.origem[0].elemento_id == b.origem[0].elemento_id for o in self.chegam[self.raiz(no)]) > 1
+
     def _trava_a_terca(self, b, ident: str) -> bool:
         """Se no início da barra `b` da terça chega o que a segura de lado."""
-        return any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87
-                   for o in self.outras(b.no_i, ident)) if self.nas_pecas else self.corrente_segura(b.no_i, self.direcao(b))
+        return self._chega_peca(b, ident) if self.nas_pecas else self.corrente_segura(b.no_i, self.direcao(b))
+
+    def _chega_peca(self, b, ident: str) -> bool:
+        """Se no início da barra `b` chega, de través, uma peça que trava. O barrote que acaba ali apoia-se nela, não a trava (AS.9d)."""
+        return any(self.funcao(o) not in SEM_TRAVAR and (self.funcao(o) != bm.BARROTE or self._passa_o_barrote(o, b.no_i))
+                   and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87 for o in self.outras(b.no_i, ident))
 
     def _continua(self, e, bs) -> _Peca:
         """D-3320: a terça com transpasse, do primeiro ao último pórtico."""
@@ -523,7 +541,7 @@ class _Pecas:
         apoios = tuple(x for x, no in zip(p.x, nos) if self.raiz(no) in self.apoiados or self._apoio_da_terca(no, e.id, atravessada=self.direcao(bs[0])))
         travados = tuple(p.x[k] for k, b in enumerate(bs[1:], 1) if p.x[k] not in apoios and self._trava_a_terca(b, e.id))
         _x, largura, altura = self.eixos[bs[0].id]
-        p.continua = te.Continua(p.L, apoios, travados, e.transpasses, tuple(map(float, altura)), tuple(map(float, largura)), e.carga_variavel)
+        p.continua = te.Continua(p.L, apoios, travados, e.transpasses, tuple(map(float, altura)), tuple(map(float, largura)), e.carga_variavel, self._a_mais_nas_tercas.get(e.id, ()))
         cortes = sorted({*p.continua.cortes, *travados})
         p.trechos = list(zip(cortes, cortes[1:]))
         self._contida(p, largura, sorted({0.0, p.L, *apoios, *travados}), [(x, no, self._como(p, no)) for x, no in zip(p.x, nos) if x in travados])
@@ -535,7 +553,7 @@ class _Pecas:
         return p
 
     def _sob_a_terca(self, no: str, ident: str, atravessada=None, entre=None) -> list:
-        return [b for b in (self.outras(no, ident) if entre is None else entre) if (b.origem[0].motivo != "barra_metalica" or self.funcao(b) in bm.APOIAM_A_TERCA)
+        return [b for b in (self.outras(no, ident) if entre is None else entre) if (b.origem[0].motivo != "barra_metalica" or self.funcao(b) in bm.APOIAM_A_TERCA or self._passa_o_barrote(b, no))
                    and (atravessada is None or abs(float(np.dot(self.direcao(b), atravessada))) < 0.87)]
 
     def _partir(self, bs, corta) -> list[list]:
@@ -866,8 +884,7 @@ class _Pecas:
         cortes = [0.0, p.L]
         if self.nas_pecas:
             for k, b in enumerate(p.barras[1:], 1):
-                if any(self.funcao(o) not in SEM_TRAVAR and abs(float(np.dot(self.direcao(o), self.direcao(b)))) < 0.87
-                       for o in self.outras(b.no_i, ident)):
+                if self._chega_peca(b, ident):
                     cortes.append(p.x[k])
         elif p.tipo in (*NAS_TELHAS, "Viga de cobertura"):
             for k, b in enumerate(p.barras[1:], 1):
@@ -1489,7 +1506,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     empenamento) por estação, da torção do guarda-corpo apoiado na peça (D-3724). `torcao`: os mesmos três e o T inteiro, combinação × estação, da torção do pórtico, nas
     combinações sem a escada e o guarda-corpo, que são as primeiras (D-4166). `do_portico`: os três da conta
     das peças que não trabalham como viga e dos perfis que aquela não tem (D-4240). `alem` (AS.9n): as abscissas e os momentos Mx com os do trecho que
-    continua na outra peça, para o Cb. `calha` (AS.9p): (bimomento, T livre, T do empenamento) × combinação × estação. `sob_a_laje`: o diagrama inteiro de My da viga
+    continua na outra peça, para o Cb. `calha` (AS.9p): a torção da calha. `sob_a_laje`: o diagrama inteiro de My da viga
     mista, em que o de `esf` só tem o lado negativo. `reforco`: combinação × estação, o momento negativo resistente com as barras da laje, zero onde elas não contam."""
     if pf.flexivel(p.perfil):
         return _verificar_redonda(p, aco, nomes, esf)
@@ -1664,7 +1681,10 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                   ba.Passo("B1y", float(b1y[c]), "", "C.2.2")))
     if calha is not None:
         corte = sum(np.abs(v) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
-        _por_torcao(pior, tdc.verificar(s, aco, p.L, calha, (axial, razao_x, razao_y), (mxa, mya), (_exigir(r["MY"]).rd, corte)), s, nomes, x)
+        _por_torcao(pior, lambda direta: tdc.verificar(s, aco, p.L, direta, (axial, razao_x, razao_y), (mxa, mya), (_exigir(r["MY"]).rd, corte)), calha, s, nomes, x)
+        if tg.NOME in pior and do_portico is not None:                            # D-3903: a conta com a telha fica no lugar da torção da calha no pórtico, e dela só sobra a que a calha não explica
+            sobra = tuple(np.maximum(np.abs(parte) - np.abs(da_calha[:len(parte)]), 0.0) for parte, da_calha in zip(do_portico, calha.direta))
+            do_portico = sobra if max(q.max() for q in sobra) > tp.RUIDO else None
     if do_portico is not None:                                                    # D-4240
         corte = sum(np.abs(v) / _exigir(r[chave]).rd for v, chave in ((vy, "VY"), (vx, "VX")))
         sigma = min(aco.fy / GAMA_A1, _exigir(r["MY"]).rd / s.wy / 1e3)
@@ -1707,8 +1727,29 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     return pior, avisos
 
 
-def _por_torcao(pior: _Pior, conta, s: SecaoAco, nomes: list[str], x) -> None:
-    soma, passos = conta
+@dataclass(frozen=True)
+class _DaCalha:
+    """AS.9p e AS.9r: a torção da calha na peça, majorada, por combinação e estação."""
+    direta: np.ndarray                      # (bimomento, T livre, T do empenamento)
+    presa: np.ndarray | None = None         # a mesma, com a telha segurando o giro
+    parafusos: tuple | None = None          # (tração, passos) de `telha_no_giro.nos_parafusos`
+    na_terca: tg.NaTerca | None = None
+    giro: float = 0.0
+    conta: bool | None = None               # se a telha entra; None: decide a peça sozinha
+    maiores: list = field(default_factory=list)       # o maior aproveitamento (sem a telha, com ela e os parafusos), para a decisão da terça inteira
+
+
+def _por_torcao(pior: _Pior, conta, calha: _DaCalha, s: SecaoAco, nomes: list[str], x) -> None:
+    soma, passos = conta(calha.direta)
+    if calha.presa is not None:                                                   # a telha entra se com ela a terça e os parafusos ficam melhor do que a terça sozinha
+        presa, da_presa = conta(calha.presa)
+        forca, dos_parafusos = calha.parafusos
+        maiores = float(soma.max()), max(float(presa.max()), float(forca.max()) / calha.na_terca.rd)
+        calha.maiores.append(maiores)
+        if maiores[1] < maiores[0] if calha.conta is None else calha.conta:
+            soma, passos = presa, da_presa
+            c, k = np.unravel_index(forca.argmax(), forca.shape)
+            pior.por(tg.NOME, forca[c, k], calha.na_terca.rd, "kN", nomes[c], calha.na_terca.modo, float(x[k]), "14762, 10.5.3", dos_parafusos(c, k))
     c, k = np.unravel_index(soma.argmax(), soma.shape)
     if soma[c, k] > 0.0:
         pior.por(tdc.NOME, soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "8800, 5.5.2.2" if s.forma in tdc.tb.TUBOS else "8800, 5.5.2.3", passos(c, k))
@@ -1716,7 +1757,7 @@ def _por_torcao(pior: _Pior, conta, s: SecaoAco, nomes: list[str], x) -> None:
 
 def _se_torce(pior) -> list[str]:
     """AS.9p: o que fazer quando a terça do beiral não aguenta a torção da calha."""
-    return [tdc.RESOLVE] if tdc.NOME in pior and not pior[tdc.NOME].ok else []
+    return [tdc.RESOLVE] if any(n in pior and not pior[n].ok for n in (tdc.NOME, tg.NOME)) else []
 
 
 def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) -> dict | None:
@@ -1857,6 +1898,12 @@ def _sem_vento(combs) -> dict[int, float]:
             for n, f in c.parcelas if n == te.VARIAVEL and f > 0.0}
 
 
+def _tercas_com_luz(edificio) -> set[str]:
+    """AS.9d: os ids das terças sob uma cobertura com telha translúcida."""
+    return {i for c in edificio.conjuntos_metalicos if c.tipo == cj.COBRIR and fc.tem_luz({**cj.padroes(c.tipo), **c.parametros})
+            for m in fc.macros_de_apoio(edificio, c) for i in m.barras.values()}
+
+
 class _NaoSeSepara(Exception):
     """AS.9h: por que a carga de concretagem de quem chega na viga não se conhece."""
 
@@ -1880,7 +1927,7 @@ class Verificador:
         um = next(iter(resultados.values()))
         self._juncoes = _Pecas(edificio, snap, um.eixos, self._v("metalicas_travamento_lateral") == NAS_PECAS)
         self.pecas = self._juncoes.todas()
-        self._telha_nas_tercas(self._v("metalicas_telha_nas_tercas"))
+        self._telha_nas_tercas(edificio, self._v("metalicas_telha_nas_tercas"))
         com = cargas_nas_barras.fora_do_eixo(snap)
         for p in self.pecas:
             p.usar_digitados()
@@ -1895,6 +1942,7 @@ class Verificador:
         self._soma_de: dict[int, str] = {}                       # peça → o que se somou a ela, no nome da combinação
         self.marinheiros = NoPortico(edificio, snap, self._gamas_das_escadas())
         self.corrimao = DoCorrimao(edificio, snap, self._v("metalicas_gama_variavel"), self._juncoes, self.pecas)
+        self._vento_nas_telhas: dict[str, ft.NaBarra] = {}
         if not self.pecas:
             return
         self._pares(edificio)
@@ -1908,12 +1956,14 @@ class Verificador:
                         vento_paredes.sem_vento(edificio, motivo="o vento está desligado no pórtico"))
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
             self.avisos += vento_paredes.Paredes(edificio, snap).avisos
-        self.avisos += atravessadas(edificio)
+        self.avisos += [*atravessadas(edificio), *aberturas_cobertura.avisos(edificio), *aberturas_piso.avisos(edificio)]
         if self._juncoes.emendadas:
             nomes = sorted(set(self._juncoes.emendadas))
             self.avisos.append(f"Barras emendadas em linha, sem apoio certo no nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "
                                "A flambagem, a flexão e a flecha contam a linha até o apoio seguinte (D-3181 e D-3508); uma barra só dá resultado menos conservador.")
         self._calha = tdc.DaCalha(edificio, self._juncoes, self.pecas)             # AS.9p
+        self._telha_conta: dict[tuple, bool] = {}
+        self._telha_no_giro = self._v("metalicas_telha_no_giro") == SIM            # AS.9r
         self._psi2 = cm.coeficientes_do_projeto(projeto, edificio)[1][2]
         self._tipos = {c.id: c.tipo or cm.TIPO_DO_CASO.get(c.id, cb.VARIAVEL) for c in snap.casos}
         self.edificio = edificio
@@ -1944,6 +1994,7 @@ class Verificador:
             i += len(ests)
         self._do_conjunto: dict[int, list] = {}                  # peça → (estações, posição no esforço, acréscimo por combinação)
         self._com_succao(de_qual)
+        self._vento_nas_telhas = self._dos_fixadores(de_qual)
         self._so_tracao(edificio)
         self._com_carga_concentrada(edificio, grupos, preparo)
         self._trelicados(edificio)
@@ -2028,6 +2079,14 @@ class Verificador:
             self._fatores_locais[i, ordem[de_qual[n]]] = f
         self._raras_locais = [replace(c, nome=f"{c.nome}{LOCAL}", parcelas=(*c.parcelas, (de_qual[v[0]], v[1])))
                               for c in self.raras if (v := do_vento(c))]
+
+    def _dos_fixadores(self, de_qual: dict[str, str]) -> dict[str, ft.NaBarra]:
+        """AS.9t: o vento em cada terça e longarina que leva telha."""
+        if not any(c.tipo in ft.ONDE for c in self.edificio.conjuntos_metalicos):
+            return {}
+        gamas = dict.fromkeys({n for c in self.ultimas for n, f in c.parcelas if n.startswith("Vento") and f > 0}, self._v("metalicas_gama_vento"))   # sem a 2ª ordem global
+        perfis = {b.id: b.perfil for b in self.edificio.barras_metalicas if b.funcao in NAS_TELHAS}
+        return ft.do_portico(self.snap, self._local[0], de_qual, gamas, lambda i: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(perfis[i]).familia])).nome if i in perfis else None)
 
     def alturas(self, k: int) -> tuple[float, float]:
         """m, os níveis do começo e do fim da peça."""
@@ -2470,13 +2529,16 @@ class Verificador:
         """MET.9k: o perfil dos vãos extremos da terça com transpasse."""
         return bm.pecas_da_linha(p.elemento, p.perfil)[0][2]
 
-    def _telha_nas_tercas(self, telha: str) -> None:
+    def _telha_nas_tercas(self, edificio, telha: str) -> None:
         """D-3321: só na terça com a altura da seção virada para cima, onde a telha fica na mesa de cima."""
+        com_luz = _tercas_com_luz(edificio) if telha != SEM_TELHA else set()
         for p in self.pecas if telha != SEM_TELHA else ():
             if p.tipo != "Terça":
                 continue
             if self._juncoes.eixos[p.barras[0].id][2][2] <= 0.5:
                 p.notas = ("A telha não conta como travamento: a seção está girada, e a mesa de cima não é a da telha.",)
+            elif com_luz.intersection(b.origem[0].elemento_id for b in p.barras):
+                p.notas = ("A telha não conta como travamento: há telha translúcida entre as de aço, e ela não segura a mesa.",)
             else:
                 e = p.elemento
                 p.telha = telha
@@ -2968,9 +3030,10 @@ class Verificador:
                 if k in self._da_escada:             # o Cb da linha sai do diagrama, que a envoltória da escada não tem (D-3810)
                     raise ba.NaoPrevisto("apoia guarda-corpo ou escada marinheiro, que a verificação da terça contínua não confere")
                 pior, notas = self._terca_continua(k, p, aco, fator)
-                if (calha := self._da_calha(k, p)) is not None:
+                calha, da_telha = self._da_calha(k, p, aco)
+                if calha is not None:
                     pior = {**pior, **self._torcao_na_continua(k, p, aco, calha)}
-                    notas = [*notas, *_se_torce(pior)]
+                    notas = [*notas, *_se_torce(pior), *da_telha, *([tg.nota(calha.giro)] if tg.NOME in pior else [])]
                 if texto := torcao_ignorada.aviso(p.perfil, aco, self._nomes_da(k), self._esforcos(k), pior.values(), continua=True):
                     notas = [*notas, texto]
                 mais = self._de_travamento(k, p, aco)
@@ -2985,9 +3048,10 @@ class Verificador:
             if vao is not None:
                 esforcos[..., 4] *= cresce
             x = self._estacoes[k][1]
-            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), x, esforcos, self._alem(p, x, esforcos[..., 4]), self._com_a_do_portico(k, p, self._da_calha(k, p)),
+            calha, da_telha = self._da_calha(k, p, aco)
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), x, esforcos, self._alem(p, x, esforcos[..., 4]), calha,
                                           self.corrimao.direta(k, p, x), self.torcao(k, p.perfil), self._torcao(k, p), None if vao is None else inteiro, reforco)
-            notas = [*notas, *_se_torce(pior), *self._da_torcao(k, p, aco, pior), *self._da_outra_torcao(k, p, pior)]
+            notas = [*notas, *_se_torce(pior), *da_telha, *([tg.nota(calha.giro)] if tg.NOME in pior else []), *self._da_torcao(k, p, aco, pior), *self._da_outra_torcao(k, p, pior)]
             if vao is not None:
                 com_a_laje, mais_notas, mais_dados, permanente = self._verificar_mista(k, p, aco, vao, fator)
                 dados.update(mais_dados)
@@ -3008,10 +3072,30 @@ class Verificador:
         mais = self._de_travamento(k, p, aco)
         return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
 
-    def _da_calha(self, k: int, p: _Peca) -> np.ndarray | None:
-        """AS.9p: (bimomento, T livre, T do empenamento) × combinação × estação, da calha cheia."""
-        if (direta := self._calha.direta(k, p, self._estacoes[k][1])) is None:
+    def _telha_melhora(self, p: _Peca, aco: Aco) -> bool | None:
+        """D-3903: a mola corre a terça toda, e por isso a telha conta em todos os vãos dela ou em nenhum, pelo pior deles. None na terça de uma peça só."""
+        ks, chave = self._calha.pecas_da(p.elemento.id), (p.elemento.id, p.perfil, aco.nome)
+        if len(ks) < 2:
             return None
+        if chave not in self._telha_conta:
+            maiores = []
+            try:
+                for k in ks:
+                    q, x, esf = replace(self.pecas[k], perfil=p.perfil), self._estacoes[k][1], self._esforcos(k)
+                    calha, _notas = self._da_calha(k, q, aco, decidir=False)
+                    _verificar_peca(q, aco, self._nomes_da(k), x, esf, self._alem(q, x, esf[..., 4]), calha)
+                    maiores += calha.maiores
+                sem, com = (max(m) for m in zip(*maiores))
+                self._telha_conta[chave] = com < sem
+            except ba.NaoPrevisto:                                                # um vão sem verificação: fica como sem a telha
+                self._telha_conta[chave] = False
+        return self._telha_conta[chave]
+
+    def _da_calha(self, k: int, p: _Peca, aco: Aco, decidir: bool = True) -> tuple[_DaCalha | None, list[str]]:
+        """A torção da calha cheia na peça e, pelo critério, com a telha segurando o giro; e a nota de quando a telha não conta."""
+        x = self._estacoes[k][1]
+        if (direta := self._calha.direta(k, p, x)) is None:
+            return None, []
         if k in self._da_escada or self.corrimao.direta(k, p, self._estacoes[k][1]) is not None:
             raise ba.NaoPrevisto("recebe o suporte da calha e também guarda-corpo ou escada: a soma das duas torções não está na conta")
         casos = list(self.resultados)
@@ -3020,7 +3104,28 @@ class Verificador:
             fatores = np.concatenate([fatores, fatores[self._repetidas]])
         if k in self._moveis:
             fatores = np.concatenate([fatores, *[fatores[self._com_sobrecarga]] * len(self._moveis[k][0])])
-        return np.einsum("ci,iqe->qce", fatores, direta)
+
+        def majorada(direta: np.ndarray) -> np.ndarray:
+            soma = np.einsum("ci,iqe->qce", fatores, direta)
+            return soma if p.continua is not None else self._com_a_do_portico(k, p, soma)
+        livre = majorada(direta)
+        if not self._telha_no_giro:
+            return _DaCalha(livre), []
+        com, porque = self._calha.com_telha(k, p, x, aco)
+        if com is not None and self._juncoes.eixos[p.barras[0].id][2][2] <= 0.5:
+            com, porque = None, "a seção está girada, e a mesa de cima não é a da telha"
+        if com is None:
+            return _DaCalha(livre), [f"A telha não conta como trava ao giro: {porque}."] if porque else []
+        parafusos = tg.nos_parafusos(com.na_terca, fatores @ com.momento, self._succao(k, p, x))
+        return _DaCalha(livre, majorada(com.direta), parafusos, com.na_terca, com.giro, self._telha_melhora(p, aco) if decidir else None), []
+
+    def _succao(self, k: int, p: _Peca, x: np.ndarray) -> np.ndarray:
+        """Combinação × estação: a maior carga distribuída para cima na peça, kN/m, da inclinação do cortante, e o peso da terça, que alivia o cortante mas não o parafuso."""
+        dx = np.diff(x)
+        usa = dx > 1e-3
+        sobe = np.maximum(-np.diff(self._esforcos(k)[..., 2], axis=1)[:, usa] / dx[usa], 0.0).max(axis=1)
+        peso = self._v("metalicas_gama_peso_proprio") * 77.0 * secao(p.perfil).area * (2.0 if p.continua else 1.0)      # no transpasse há dois perfis
+        return np.repeat(np.where(sobe > 1e-6, sobe + peso, 0.0)[:, None], len(x), axis=1)
 
     def _com_a_do_portico(self, k: int, p: _Peca, calha: np.ndarray | None) -> np.ndarray | None:
         """O pórtico já recebe o momento da calha e o verifica na conta dele (D-4166 e D-4240): vale a pior das duas. Com outra carga lançada na terça, que pode
@@ -3037,7 +3142,7 @@ class Verificador:
             calha[q, :len(parte)] += parte
         return calha
 
-    def _torcao_na_continua(self, k: int, p: _Peca, aco: Aco, calha: np.ndarray) -> dict[str, Verificacao]:
+    def _torcao_na_continua(self, k: int, p: _Peca, aco: Aco, calha: _DaCalha) -> dict[str, Verificacao]:
         """A terça com transpasse como se tivesse um perfil só, com a menor resistência à flexão da linha (Cb = 1), a favor da segurança."""
         s, x, esf = secao(p.perfil), self._estacoes[k][1], self._esforcos(k).copy()
         i, maior, onde = te.em_pares(x), np.zeros((4, len(x))), (4, 5, 2, 1)
@@ -3062,7 +3167,7 @@ class Verificador:
         razao_x = mxa / _rd_mx(s, aco, dobrado, round(max(b - a for a, b in p.trechos), 4), 1.0).rd
         corte = sum(np.abs(esf[..., j]) / _exigir(r[chave]).rd for j, chave in ((2, "VY"), (1, "VX")))
         pior = _Pior()
-        _por_torcao(pior, tdc.verificar(s, aco, p.L, calha, (axial, razao_x, mya / my_rd), (mxa, mya), (my_rd, corte)), s, self._nomes_da(k), x)
+        _por_torcao(pior, lambda direta: tdc.verificar(s, aco, p.L, direta, (axial, razao_x, mya / my_rd), (mxa, mya), (my_rd, corte)), calha, s, self._nomes_da(k), x)
         return pior
 
     def _alem(self, p: _Peca, x: np.ndarray, mx: np.ndarray):
@@ -3212,7 +3317,8 @@ class Verificador:
         pecas = [self.peca(k) for k in range(len(self.pecas))]
         avisos += torcao_ignorada.geral(pecas)
         return ResultadoMetalicas(pecas
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais + ligacoes, avisos, suportes(self), chapas)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais + ligacoes, avisos, suportes(self), chapas,
+                                  vento_nas_telhas=self._vento_nas_telhas, fatores_da_telha=fx.Fatores(self._v("metalicas_gama_permanente"), self._v("metalicas_gama_variavel")))
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

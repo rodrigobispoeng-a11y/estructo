@@ -57,6 +57,7 @@ class Trecho:
     passo: float
     linhas: tuple[float, ...]                 # onde há pinos
     bordas: tuple[bool, bool] = (False, False)              # a laje da área acaba deste lado
+    vaos: tuple[bool, bool] = (False, False)                # AS.9s: ou acaba num vão, que nenhuma área ao lado cobre
     mista: bool = True                        # falso: a área vizinha sem pinos, que só pesa na concretagem
     ao_longo: bool = False                    # a peça corre ao longo das nervuras
     desvios: tuple[float, ...] = ()           # só nela: m do eixo da peça a cada pino da linha
@@ -209,6 +210,8 @@ def _ao_longo(edificio, c, v: dict, n: int, face, todas, avisos: list) -> list[T
         outras = [min(max(b.s, 0.0), lt) - t for b in face.paralelas if abs(b.s - a.s) > fc.NA_LINHA and juntas(a, b)]
         antes, depois = max((x for x in outras if x < 0), default=None), min((x for x in outras if x > 0), default=None)
         lados = t if antes is None else -antes / 2, lt - t if depois is None else depois / 2
+        com_vaos = _ate_os_vaos([(x.s0, x.s1, x.t0, x.t1) for x in face.domos], t, *sorted((a.t0, a.t1)), lados)
+        no_vao = tuple(x < y - 1e-9 for x, y in zip(com_vaos, lados))
         peca = a.peca(edificio)[0]
         com = bool(v["viga_mista"] and quantos)
         if com and not peca.perfil:
@@ -220,8 +223,8 @@ def _ao_longo(edificio, c, v: dict, n: int, face, todas, avisos: list) -> list[T
             avisos.append((c.id, f"{c.nome}: {'o pino não cabe' if quantos == 1 else f'{quantos} pinos lado a lado não cabem'} na mesa de {a.nome} dentro da onda baixa "
                                  "da chapa, e a viga fica sem pinos; mude o canto da área ou a quantidade"))
         x0, x1 = a.no_eixo(a.t0, a.t1)
-        saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, 0.0, 0.0, 0.0, v["laje"], produto.nome, v["fck"], d, v["conector_h"],
-                            max(quantos, 1), v["conector_ao_longo"], _espalhadas(x0, x1, v["conector_ao_longo"]) if desvios else (), (antes is None, depois is None),
+        saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, com_vaos, 0.0, 0.0, 0.0, v["laje"], produto.nome, v["fck"], d, v["conector_h"],
+                            max(quantos, 1), v["conector_ao_longo"], _espalhadas(x0, x1, v["conector_ao_longo"]) if desvios else (), (antes is None, depois is None), no_vao,
                             com, True, desvios, tuple(chapas), bool(v["vigas_escoradas"])))
     return saida
 
@@ -238,24 +241,27 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
         q = csd.por_area(v, gama)
         for n, face in enumerate(faces):
             avisos += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e fica sem pinos") for nome in face.obliquas] if mista else []
-            comprimento = float(face.s[-1])
+            travessas = {id(a) for a in face.travessas}
             for f in csd.faixas(face):
                 if len(f.apoios) < 2:
                     continue
-                s = [min(max(a.s, 0.0), comprimento) for a in f.apoios]
-                pontas = [0.0, *((a + b) / 2 for a, b in zip(s, s[1:])), comprimento]
-                for i, (a, m) in enumerate(zip(f.apoios, csd.reacoes(s, comprimento))):
+                s = f.posicoes
+                pontas = [0.0, *((a + b) / 2 for a, b in zip(s, s[1:])), f.comprimento]
+                for i, (a, m) in enumerate(zip(f.apoios, csd.reacoes(s, f.comprimento))):
                     de, ate = max(f.t0, a.t0), min(f.t1, a.t1)
                     largura = m * f.largura / (ate - de)
                     x0, x1 = a.no_eixo(de, ate)
-                    de_aco = mista and bool(a.peca(edificio)[0].perfil)
-                    if mista and not de_aco:
+                    de_aco = mista and bool(a.peca(edificio)[0].perfil) and id(a) not in travessas          # a travessa do requadro só recebe a carga
+                    if mista and not de_aco and id(a) not in travessas:
                         avisos.append((c.id, f"{c.nome}: {a.nome} não é de aço e fica sem pinos"))
                     # a borda da nervura do apoio: a ponta da peça, não o corte da faixa
                     em_t = [t for t in _nervuras(produto, v["conector_passo"], a.t0, a.t1) if de <= t < ate] if de_aco else []
-                    saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, (s[i] - pontas[i], pontas[i + 1] - s[i]), largura, q.chapa * largura, q.concreto * largura,
+                    inteiros = s[i] - pontas[i], pontas[i + 1] - s[i]
+                    lados = _ate_os_vaos([(x.t0, x.t1, x.s0, x.s1) for x in face.domos], a.s, de, ate, inteiros)
+                    no_vao = [x < y - 1e-9 for x, y in zip(lados, inteiros)]
+                    saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
-                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), de_aco,
+                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), tuple(no_vao), de_aco,
                                         escorada=bool(v["vigas_escoradas"])))
             saida += _ao_longo(edificio, c, v, n, face, _como_esta(v, areas), avisos)
     saida = _sem_repetir(_sem_os_dois_sentidos(saida))
@@ -280,6 +286,19 @@ def _sem_os_dois_sentidos(todos: list[Trecho]) -> list[Trecho]:
         return any(min(o.x1, t.x1) - max(o.x0, t.x0) > fc.NA_LINHA for o in cruzam.get((t.apoio.tipo, t.apoio.id, t.apoio.ocorrencia), ()))
     # a laje da que acompanha continua ali, como a de uma área sem pinos
     return [replace(t, linhas=(), desvios=(), chapas=(), mista=False) if t.ao_longo and cruzada(t) else t for t in todos]
+
+
+def _ate_os_vaos(vaos, eixo: float, de: float, ate: float, lados) -> tuple[float, float]:
+    """AS.9s: a laje que conta de cada lado da viga não passa do vão que há naquele trecho dela, com ou sem requadro. `vaos`: (de, até) ao longo da viga e
+    (de, até) de través."""
+    antes, depois = lados
+    for v0, v1, w0, w1 in vaos:
+        if min(v1, ate) - max(v0, de) > 1e-6:
+            if w1 <= eixo + fc.NA_LINHA:
+                antes = min(antes, max(0.0, eixo - w1))
+            else:
+                depois = min(depois, max(0.0, w0 - eixo))
+    return antes, depois
 
 
 def _sem_repetir(todos: list[Trecho]) -> list[Trecho]:
@@ -317,6 +336,7 @@ def do_vao(da_peca: list[Trecho], a: float, b: float, positivo: float = 1.0) -> 
         if aqui:
             if len([t for t in todos if t.x0 <= (x0 + x1) / 2 <= t.x1]) == 1:                 # com outra área ao lado a laje segue
                 borda = min([borda, *(x for x, acaba in zip(aqui[0].lados, aqui[0].bordas) if acaba)])
+            borda = min([borda, *(x for t in aqui for x, acaba in zip(t.lados, t.vaos) if acaba)])
             larguras.append((min(oitavo, sum(t.lados[0] for t in aqui)), min(oitavo, sum(t.lados[1] for t in aqui))) if len(aqui) == 1 else
                             _dos_dois_lados(aqui, oitavo))
         else:

@@ -183,6 +183,9 @@ def nas_areas(edificio, areas: list, plano: list, gama: float) -> None:
             segue = segue and alcances[-1] >= quer - 1e-6
         if max(alcances) < CURTA:
             continue
+        larguras = _sem_os_vaos([y for y in areas if abs(float(y.face.no_espaco(0.0, 0.0, 0.0)[2]) - origem[2]) < 0.02], origem, u, n, alcances, larguras)
+        if sum(larguras) < LARGURA_MINIMA:
+            continue
         v = x.valores
         phi, passo = armadura(v["laje"] - x.produto.altura, v["fck"], al.WK.get(edificio.caa_projeto, 0.2), area_tela(x.tela))
         barra = al.NoApoio(a.nome, ao_longo, round(a.s - larguras[0], 4), round(a.s + larguras[1], 4), *alcances, 0, phi, passo, not dono.ao_longo)
@@ -190,6 +193,21 @@ def nas_areas(edificio, areas: list, plano: list, gama: float) -> None:
         vaos_parecidos = len(ps) == 2 and _parecidos(ps, internos)
         com_alcance = tuple((p, alcances[1] if float(np.dot(p.para, u[:2])) > 0 else alcances[0]) for p in ps)
         x.nas_vigas.append(NaViga(barra, com_alcance, segue, vaos_parecidos, not all(livres), x.cobrimento + (2 * TELAS_Q[x.tela][0] + phi / 2) / 1000))
+
+
+def _sem_os_vaos(areas, origem, u, n, alcances, larguras) -> list[float]:
+    """As larguras até antes do vão da laje (AS.9s) que alguma das barras cruzaria, com o cobrimento."""
+    larguras = list(larguras)
+    for x in areas:
+        for v in x.face.domos:
+            cantos = np.array([x.face.no_espaco(t, s, 0.0) for t in (v.t0, v.t1) for s in (v.s0, v.s1)]) - origem
+            ao_longo, de_lado = cantos @ u, cantos @ n
+            if ao_longo.max() < -alcances[0] - x.cobrimento or ao_longo.min() > alcances[1] + x.cobrimento:
+                continue
+            for k, longe in enumerate((-de_lado, de_lado)):
+                if longe.max() > 1e-6:
+                    larguras[k] = min(larguras[k], max(float(longe.min()), 0.0) - x.cobrimento)
+    return larguras
 
 
 def _perto(t, p: Ponta) -> bool:

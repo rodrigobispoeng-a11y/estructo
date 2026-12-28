@@ -269,3 +269,29 @@ def test_a_memoria_do_processamento_ve_as_barras():
     """Mudar o perfil não muda as barras; trocar o vão, a articulação ou a tela, sim."""
     a, b, c = (bv.assinatura(piso(**k)[1]) for k in ({}, {"soltas": True}, {"laje": 0.18}))
     assert a and a != b and a != c
+
+
+def test_as_barras_param_antes_do_vao_da_laje():
+    """Um vão de 25 × 30 cm a 25 cm do eixo da V1, a 30 cm do pilar (o alcance é 1,25 m): desse lado sobram 25 cm menos o cobrimento, e não os
+    10/4/8 = 31,25 cm da largura efetiva. Os outros pilares não mudam."""
+    def larguras(*vaos):
+        _p, e = piso()
+        for x0, x1, y0, y1 in vaos:
+            _por(e, cj.VAZAR, [(x0, y0, H), (x1, y0, H), (x1, y1, H), (x0, y1, H)], normal=(0.0, 0.0, 1.0))
+        (cobrimento,) = {x.cobrimento for x in al.do_edificio(e)}
+        return {(b.barra.nome, round(b.pontas[0][0].p[1])): (b.barra.t0, b.barra.t1) for b in _nas_vigas(e)}, cobrimento
+    (antes, _c), (depois, c) = larguras(), larguras((0.25, 0.50, 5.3, 5.6))
+    mudaram = [k for k in antes if depois[k] != pytest.approx(antes[k])]
+    assert mudaram == [("V1", 5)]
+    eixo = antes["V1", 5][1] - 10 / 4 / 8
+    assert 0.25 - c - 0.05 <= depois["V1", 5][1] - eixo <= 0.25 - c + 1e-6
+
+
+def test_na_prancha_as_barras_dos_vaos_tem_outra_posicao():
+    """Com as barras ao longo das vigas e as de reforço de um vão médio na mesma laje, cada uma tem o seu N."""
+    from estructo.aplicacoes import metalica_steel_deck as sd
+    _p, e = piso()
+    _por(e, cj.VAZAR, [(4.0, 6.5, H), (5.0, 6.5, H), (5.0, 7.1, H), (4.0, 7.1, H)], normal=(0.0, 0.0, 1.0))
+    (x,) = al.do_edificio(e)
+    das_vigas, dos_vaos = {sd.posicao(x, a) for a in x.barras}, {n for n, _chave in sd._posicoes_dos_vaos(x)}  # noqa: SLF001
+    assert x.nas_vigas and dos_vaos and not das_vigas & dos_vaos

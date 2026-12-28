@@ -33,12 +33,13 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import produtos_fechamento as pr
+from estructo.modelo.produtos_fechamento import POR_TELHA, nas_ondas
 
 TOTAL = {"Trapezoidal 40/980": 1040.0, "Trapezoidal 25/1020": 1061.0}         # mm: Eternit 02/2022 e Ananda; as outras não têm no catálogo
 NA_TERCA = {"Ondulada 17/980": ('PFS 10-16x3/4"', 19.0)}                                              # Ananda; as outras, 12-14
 PELO_NUCLEO = {0.030: ('PFS 12-14x2.3/8"', 60.0), 0.050: ('PFS 12-14x3.1/4"', 83.0)}                  # Ananda, termoacústica
 COSTURA = ('PFS 1/4"-14x7/8"', 22.0)
-VEDACAO, POR_TELHA, DA_COSTURA = "COM ARRUELA E NEOPRENE", 4, "01x A CADA 500 mm"
+VEDACAO, DA_COSTURA = "COM ARRUELA E NEOPRENE", "01x A CADA 500 mm"
 FIM_DO_PARAFUSO = 60.0       # mm, do parafuso de costura à ponta do arremate
 BALANCO, FITA = 0.300, 0.08  # m, o maior balanço usual no beiral; a inclinação abaixo da qual o transpasse leva fita
 DA_BORDA = 8.0               # mm, o menos que a costura fica da ponta da aba
@@ -59,10 +60,9 @@ def na_terca(produto, variante) -> tuple[str, float] | None:
     return NA_TERCA.get(produto.nome, ('PFS 12-14x3/4"', 19.0))
 
 
-def nas_ondas(quantas: int) -> list[int]:
-    """As ondas baixas, de 0 a `quantas` − 1, que levam parafuso: as das pontas e as outras repartidas."""
-    n = min(POR_TELHA, quantas)
-    return sorted({round(k * (quantas - 1) / max(n - 1, 1)) for k in range(n)})
+def por_telha(d) -> int:
+    """Os parafusos de cada telha em cada apoio (AS.9t)."""
+    return len(nas_ondas(max(1, round(d.p.produto.util / d.p.produto.passo)), d.macro.parametros.get("parafusos", POR_TELHA)))
 
 
 def parafuso(f: _Folha, p, n, compr: float, d: float = 5.5) -> None:
@@ -160,9 +160,10 @@ def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da
                 ts = [v[0] for v in chapa.contorno]
                 if chapa.face != k or not min(v[1] for v in chapa.contorno) < s < max(v[1] for v in chapa.contorno):
                     continue
-                for i in nas_ondas(ondas - 1):
+                # a onda da junta com a telha vizinha só leva parafuso quando todas levam
+                for i in [*nas_ondas(ondas - 1, por_telha(d)), *([ondas - 1] if por_telha(d) == ondas else [])]:
                     x = chapa.t0 + (i + 1) * passo
-                    if min(ts) + 0.02 < x < max(ts) - 0.02 and any(a + 0.02 < x < b - 0.02 for a, b in trechos):
+                    if min(ts) + 0.02 < x < (max(ts) if i < ondas - 1 else face.regiao.bounds[2]) - 0.02 and any(a + 0.02 < x < b - 0.02 for a, b in trechos):
                         a, topo = (na_folha(1000 * face.no_espaco(x, s, h)) for h in (0.0, 0.1))
                         n = (topo - a) / np.linalg.norm(topo - a)
                         if visivel(a) and all(np.linalg.norm(a + e * n - p) > 1.0 for p, _n in postos):      # no transpasse, um só
@@ -172,7 +173,7 @@ def fixar(f: _Folha, oc: mv.Ocupado, d, c, ls, na_folha, visivel, abas, texto_da
         oc.reta(f.p(p + 7 * n), f.p(p - compr * n))
     if postos:
         p, n = postos[0]
-        chamadas.append(([texto, VEDACAO, f"0{POR_TELHA}x POR TELHA EM CADA {apoio}"], tuple(p + 5 * n)))
+        chamadas.append(([texto, VEDACAO, f"{por_telha(d):02d}x POR TELHA EM CADA {apoio}"], tuple(p + 5 * n)))
     return chamadas + _costurar(f, oc, ls, _abas_na_telha(d, c, na_folha, abas), texto_da_telha)
 
 
@@ -341,7 +342,7 @@ def secao(f: _Folha, d, x0: float, y: float, apoio: str) -> float:
     f.reta(N_PERFIL, (-alem - 40, 0.0), (util + alem + 40, 0.0))
     f.reta(N_PERFIL, (-alem - 40, -3.0), (util + alem + 40, -3.0))
     texto, compr = na_terca(produto, variante)
-    vales = [(k + 0.5) * p for k in nas_ondas(ondas)]
+    vales = [(k + 0.5) * p for k in nas_ondas(ondas, por_telha(d))]
     for x in vales:
         parafuso(f, (x, e), (0.0, 1.0), compr)
     alto = h + e
@@ -352,7 +353,7 @@ def secao(f: _Folha, d, x0: float, y: float, apoio: str) -> float:
     f.medida((-alem, 0.0), (-alem, alto), (-1.0, 0.0), 0.8 * p / f.escala / 2.0 + 2.0)
     direita = f.p((util + alem, 0.0))[0]
     fundo = f.p((0.0, min(0.0, e - compr)))[1] - 6.0 * f.mm
-    _nota(f, [f"{texto} {VEDACAO}", f"0{POR_TELHA}x POR TELHA EM CADA {apoio}"], (vales[0], e + 1.0 - compr), (f.p((vales[0], 0))[0] + 8.0 * f.mm, fundo), 1.0)
+    _nota(f, [f"{texto} {VEDACAO}", f"{por_telha(d):02d}x POR TELHA EM CADA {apoio}"], (vales[0], e + 1.0 - compr), (f.p((vales[0], 0))[0] + 8.0 * f.mm, fundo), 1.0)
     _nota(f, [apoio], (util - 0.75 * p, -3.0), (f.p((util - 0.75 * p, 0))[0] + 8.0 * f.mm, fundo), 1.0)
     f.em(0.0, 0.0)
     return direita + 12.0 * f.mm
@@ -541,6 +542,8 @@ def notas(d) -> list[str]:
     if tem_onda(d):
         saida += ["PFS: parafuso autoperfurante. Tipos, quantidades e largura total típicos de catálogo; confirmar com o fabricante e com a sucção do vento do projeto.",
                   "Parafusos da telha no apoio na onda baixa; os de costura, na onda alta."]
+        if d.macro.parametros.get("parafuso_tracao"):                                                                    # AS.9t
+            saida.append(f"Parafusos da telha no apoio com resistência nominal à tração de {d.macro.parametros['parafuso_tracao']:.2f} kN ou mais.".replace(".", ",", 1))
     else:
         saida.append("Fixação nos apoios, juntas e encaixes pelo fabricante; não está desenhada.")
     if cobre and not all(_reta(face) for face in d.p.faces):

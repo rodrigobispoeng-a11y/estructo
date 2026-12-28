@@ -18,14 +18,15 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Barrote", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
            "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso")
-CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO = FUNCOES[-12:]
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO = FUNCOES[-13:]
+# AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura. AS.6c e AS.9s: o requadro, em volta do vão do piso, com a face de cima na das vigas
 DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)          # AS.5 e AS.10
 FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3665, D-3712) ou no piso (D-3717)
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
 COM_CONTRAFLECHA = ("Viga", "Barra", "Viga de cobertura")               # AS.9l: também o tipo da viga do pavimento
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
 FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA, REQUADRO)          # as que só se ligam pelas pontas
@@ -452,6 +453,14 @@ def _levar(b: BarraMetalica, inicio, fim, sinal: float) -> tuple[Ponto3, Ponto3]
     x = [(q - p) / n for p, q in zip(inicio, fim)] if n > 0.0 else [0.0] * 3
     return (tuple(p + sinal * (e - b.ponta_inicio * c) for p, e, c in zip(inicio, d, x)),
             tuple(p + sinal * (e + b.ponta_fim * c) for p, e, c in zip(fim, e1, x)))
+
+
+def manter_a_face_de_cima(b: BarraMetalica, perfil_de_antes: str) -> None:
+    """Desce ou sobe o eixo da barra deitada para o perfil dela ficar com o topo onde estava o de antes."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    if {b.perfil, perfil_de_antes} <= set(catalogo()):
+        dz = (catalogo()[perfil_de_antes].h - catalogo()[b.perfil].h) / 2000
+        b.inicio, b.fim = ((*p[:2], p[2] + dz) for p in (b.inicio, b.fim))
 
 
 def posicao_de(b: BarraMetalica) -> tuple:

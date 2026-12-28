@@ -36,6 +36,7 @@ CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Bar
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
 PEDACOS = 8                  # AS.4b: quantos trechos de seção constante, pelo menos, na barra de altura variável, e retos, na curva
 NO_ARCO = 0.001              # m: até onde a linha partida se afasta do arco, para achar o que cruza com ele
+NO_TOPO = 0.05                       # m, entre as faces de cima do requadro do piso e da viga
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
@@ -259,7 +260,10 @@ class BarrasSoltas:
                     if b is m or b.funcao in bm.PASSAM:
                         continue
                     q = _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))
-                    if math.dist(ponta[:2], q[:2]) <= FOLGA and abs(ponta[2] - q[2]) <= perfil(b.perfil).h / 2000 + FOLGA:
+                    if b.funcao == bm.REQUADRO and min(math.dist(q, b.inicio), math.dist(q, b.fim)) <= FOLGA:
+                        continue                             # a ponta do requadro do vão do outro lado da viga: cada uma se liga à viga
+                    meia, minha = (perfil(y.perfil).h / 2000 for y in (b, m))
+                    if math.dist(ponta[:2], q[:2]) <= FOLGA and (abs(ponta[2] - q[2]) <= meia + FOLGA or abs(ponta[2] + minha - q[2] - meia) <= NO_TOPO):
                         perto.append((math.dist(ponta, q), k, x))
                 if perto and min(perto)[0] > FOLGA:          # mais perto que isto, já é o mesmo nó
                     _d, k, x = min(perto)
@@ -573,7 +577,11 @@ class BarrasSoltas:
         pilar = self.no_pilar.get((b.id, s))
         if pilar is not None and pilar in g._nos_pilar_escada:
             return g._nos_pilar_escada[pilar]
-        na_viga = self._no_da_viga(p)
+        if b.funcao == bm.REQUADRO:                          # AS.9s: o perfil mais alto que a viga encosta nela pela face de cima, não pelo eixo
+            from estructo.modelo.perfis_metalicos import perfil
+            na_viga = self._no_da_viga((*p[:2], p[2] + perfil(b.perfil).h / 2000))
+        else:
+            na_viga = self._no_da_viga(p)
         if na_viga is not None:
             return na_viga
         celula = [math.floor(c / (2 * FOLGA)) for c in p]

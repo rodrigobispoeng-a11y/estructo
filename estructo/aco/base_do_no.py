@@ -21,7 +21,7 @@ FOLGAS = range(15, 215, 10)      # mm, da barra ao topo da chapa de base
 MEDIDAS = 5.0                    # mm, de que as medidas da chapa de nó são múltiplos
 PE_NA_BASE = 40.0                # mm, o menor pé da chapa de nó entre o pilar e o chumbador
 CHANFROS = (30.0, 20.0, 10.0, 0.0)           # mm, no canto do recorte em volta do chumbador
-DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
+DESCE = "a ponta desce até a placa de base: suba o nó no pilar"
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 
 
@@ -222,7 +222,7 @@ def _na_lancada(edificio, x: lm.LigacaoMetalica, base: gl.Base) -> gl.Feito:
                 descer(edificio, x.pecas[0], base, feito, k)
             return feito
     except lm.LigacaoInvalida as erro:
-        motivo = str(erro)
+        motivo = motivo if motivo == NO_CHUMBADOR else str(erro)           # o recuo dado que não deixa subir esconderia o chumbador
     feito = gl.gerar(edificio, solta)
     feito.avisar(f"A chapa de nó não se soldou na placa de base: {motivo}.")
     return feito

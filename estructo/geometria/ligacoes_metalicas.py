@@ -281,7 +281,7 @@ class _Obra:
         return por_lugar.perto(parafusos, pontos, raio)
 
     def nome(self, i: str) -> str:
-        return self.todas[i][1].nome if i in self.todas else f"a {i}"             # `NA_BASE`
+        return self.todas[i][1].nome if i in self.todas else "a placa de base"             # `NA_BASE`
 
     def tipo(self, i: str) -> str:
         return self.todas[i][0]
@@ -1983,7 +1983,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             minha = Polygon(retas[-1])
             for ap, g in meios:
                 if min(float(c @ g) for c in retas[-1]) < ap.face - 0.05:
-                    raise LigacaoInvalida(f"{obra.nome(b.ident)} entra em {obra.nome(ap.ident)}: aumente o recuo dela")
+                    onde = "na placa de base" if ap.ident == NA_BASE else f"em {obra.nome(ap.ident)}"
+                    raise LigacaoInvalida(f"{obra.nome(b.ident)} entra {onde}: aumente o recuo dela")
             for c, dela in zip(barras, retas[:-1]):
                 if c.lado * b.lado != -1 and minha.intersection(Polygon(dela)).area > 0.5:
                     raise LigacaoInvalida(f"{obra.nome(b.ident)} bate em {obra.nome(c.ident)}: aumente o recuo delas")

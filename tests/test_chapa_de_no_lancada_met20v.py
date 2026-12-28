@@ -2,6 +2,7 @@
 
 Oráculos: a trigonometria da ponta do tubo e as medidas da placa. W 310 × 52,0 com alma de 7,6; a diagonal em tubo de 88,9 vai de (0; 0) a (6,00; 4,00) m.
 """
+import copy
 import math
 import sys
 from dataclasses import replace
@@ -162,6 +163,58 @@ def test_entra_na_conta_da_base():
         o = _Obra()
         faz(o)
         assert _na_conta(o) == ((), ())
+
+
+def test_a_barra_em_duas_chapas_conta_uma_vez():
+    """Duas macros com a mesma diagonal: a força dela é uma só. E a macro que ficou sem peças divide a barra com a típica."""
+    o = _Obra()
+    o.base()
+    o.no()
+    o.no()
+    (no,), ids = _na_conta(o)
+    assert ids == (o.diagonal.id,) and len(no.barras) == 1
+    o = _Obra()
+    o.base()
+    o.no()
+    x = o.a(lm.NO)
+    x.problema, x.cortes, x.criadas = "não cabe", [], {}
+    assert _na_conta(o)[1] == (o.diagonal.id,)
+
+
+def test_acompanha_a_espessura_mudada_na_propria_placa():
+    """A placa passa de 25 para 50 sem a macro, crescendo 12,5 para cada lado: o topo vai de 75 a 87,5, e a chapa de nó com ele."""
+    o = _Obra()
+    o.base()
+    o.no()
+    c = next(c for c in o.e.chapas_metalicas if c.id == o.a(lm.BASE).criadas["CH"])
+    o.fazer(cm.Diferenca("Placa", o.e.id, (), (cm.Entrada(c.id, "ChapaMetalica", "", antes=copy.deepcopy(c), depois=replace(c, espessura=50.0)),), ()))
+    assert min(z for _x, z in o.contorno) == 87.5 and len(o.na_placa) == 1
+
+
+def test_o_aviso_diz_o_que_impede():
+    """Com 228 o tubo entra na folga da placa; com 235 e três filas quem impede é o chumbador do meio."""
+    for base, recuo, motivo in (({}, "228", "entra na placa de base"), ({"no_comprimento": 3}, "235", "bate no chumbador")):
+        o = _Obra()
+        o.base(**base)
+        o.no(recuos=recuo)
+        assert any(motivo in a for a in gl.gerar(o.e, o.a(lm.NO)).avisos)
+
+
+def test_diagonais_dos_dois_lados_e_barra_parafusada():
+    """Cada lado do pilar tem a sua chapa, soldada na placa, e a cantoneira parafusada também se solda."""
+    o = _Obra()
+    outra = copy.deepcopy(o.diagonal)
+    outra.id, outra.nome, outra.fim = "outra", "B99", (-6.0, 0.0, 4.0)
+    o.e.barras_metalicas.append(outra)
+    o.base()
+    o.lancar(lm.NO, o.diagonal.id, outra.id, prender=lm.SOLDADA)
+    placa = o.a(lm.BASE).criadas["CH"]
+    assert sum(s.principal == placa and s.id in o.a(lm.NO).criadas.values() for s in o.e.soldas_metalicas) == 2
+    o = _Obra()
+    o.diagonal.perfil = 'L 4" × 1/4"'
+    o.base()
+    o.no(prender=lm.PARAFUSADA)
+    assert len(o.na_placa) == 1 and min(z for _x, z in o.contorno) == 75.0
 
 
 def test_a_fabricacao_nao_poe_outra_chapa_no_mesmo_no():

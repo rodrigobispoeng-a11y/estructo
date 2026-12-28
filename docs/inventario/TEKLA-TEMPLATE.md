@@ -53,11 +53,22 @@ Peças do teste: `tools/bench/tekla_pecas_de_aco.cs`. Resultado: `docs/duvidas/D
 - O conteúdo das marcas é UTF-8 dentro do arquivo cp1252: o «ø» ocupa dois bytes. O Tekla separa os pedaços da marca com um espaço; `<BackSpace/>` o tira.
 - `subType` da marca de armadura: 35 nome, 36 aço, 37 bitola, 40 comprimento, 41 quantidade, 42 posição, 45 espaçamento, 92 espaçamento pedido.
   Em cm: `unit="2"` no `Format`. `ContentString1` é a barra solta, 2 o grupo, 3 as marcas juntadas e 4 a tela.
-- `visibility_in_groups`: 1 todas, 5 uma no meio. `visibility` 0 mostra e 1 esconde. `representation`: a enumeração oficial menos 1 (a confirmar).
+- `visibility_in_groups`: 1 todas, 5 uma no meio. `visibility` 0 mostra e 1 esconde. `representation`: a enumeração oficial menos 1 (conferido na folha).
 - `.lay` do concreto: a folha `Engenharia`, com a lista de pré-moldados trocada pela tabela de ferros (`ESTRUCTO_Ferros.tpl`).
 - `.dwgsetting`: as regras de layers são um XML escapado dentro do outro. `ObjectType` é o nome da classe de `Tekla.Structures.Drawing`
   (`ReinforcementBase`, `DimensionBase`, `MarkBase`, `Part`, `GridLine`, `ViewLabel`, `SectionMarkBase`, `DrawingObject`), e `GroupingStyle`, a parte do
   objeto (`All`, `Lines`, `Fills`, `Text`, `Frame`, `HiddenLines`, `OwnHiddenLines`, `ReferenceLines`, `CenterLines`, `SectionEdgeLines`, `SectionFills`).
 - Nos `.tpl`, `find` conta do zero e a linha `REBAR` dá uma barra ou um grupo; `COMBINE` junta as iguais.
 
-Peças do teste: `tools/bench/tekla_pecas_de_concreto.cs`. O que falta confirmar na folha: `docs/duvidas/D-4480.md`.
+- O elemento da marca precisa do `name` além do `subType`, ou o valor sai vazio: 25 `NAME` (peça), 35 `NAME` (barra), 40 `LENGTH`, 45 `CC`. 37, 41 e
+  42 saem com `name` vazio.
+- `ContentString3` (marcas juntadas): `MergeElement` 53 com `BlockPrefixMulti="%NUMBER% x"`, 54 e 56 com `BlockSeparator`.
+- Cotas: `dim_units` 1 mm, 2 cm, 3 m; `dim_format` 0 `###`, 1 `###[.#]`, 2 `###.#`, 3 `###[.##]`, 4 `###.##`; `dim_precision` 10 e 100.
+- `COMBINE` só junta linhas com o campo somado em `sortdirection = NONE`; ordenando por ele, cada valor vira uma linha.
+- O título da peça fica ao longo dela, e a distância livre não o move; linhas em branco (`LineFeed`) o afastam.
+- Barra rebatida: `Plugin.Imagem extraída e marcação da barra`, achado pelo Início rápido, na barra selecionada, com um ponto dentro da moldura da
+  vista. `Plugin.Insert` da API o recusa. Itens da marca: 0 nome, 1 aço, 2 bitola, 3 classe, 4 comprimento, 5 quantidade, 6 posição, 15 texto,
+  23 sem espaço. O comprimento é `4.unidade.formato.precisão.tipo`; tipo 0 soma os trechos, 1 é pelo eixo e 2 é o da tabela.
+- O desenho só abre com as peças numeradas. A numeração vai pelos objetos selecionados, com série própria nas peças do teste.
+
+Peças e folhas do teste: `tools/bench/tekla_pecas_de_concreto.cs` e `tekla_folhas_de_concreto.cs`. Resultado: `docs/duvidas/D-4480.md`.

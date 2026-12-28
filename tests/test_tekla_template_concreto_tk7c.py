@@ -94,7 +94,7 @@ def test_gera_sem_mexer_no_ambiente_e_tudo_o_que_e_citado_existe(ambiente, tmp_p
                 assert len(citadas) == 1 and (pasta / f"{citadas.pop()}.dim").is_file()
     for nome in (tc.FERRO_LONGO, tc.ESTRIBO):
         xml = (pasta / f"{nome}.{tc._REBATIDA}").read_text(encoding="utf-8")
-        assert "15.ø;;;2;;;15.C=;;;23;;;4.2.0.0.2" in xml and "<bMark1>9<" in xml
+        assert "15.ø;;;2;;;15.C=;;;23;;;4.2.0.0.2" in xml and "<bMark1>" in xml
         assert (pasta / (re.search(r"<textMark1>(\w+)<", xml)[1] + ".drtxt")).is_file()
     with pytest.raises(ValueError):
         tc.gerar(ambiente, ambiente / "Concrete")
@@ -146,6 +146,13 @@ def test_nivel_do_pilar_em_metros(ambiente, tmp_path):
     tc.gerar(ambiente, tmp_path)
     a = _ler(tmp_path, "ESTRUCTO_NIVEIS.dim")
     assert [a.valor(k) for k in ("dim_units", "dim_format", "dim_precision")] == ["3", "4", "100"]
+
+
+def test_chamada_do_estribo_longe_da_medida_do_trecho(ambiente, tmp_path):
+    """No corte 1:25, a -100 mm (4 mm no papel) a chamada cobria o «15» do trecho; a -200 mm (8 mm) saiu livre na folha de 28/12/2026."""
+    tc.gerar(ambiente, tmp_path)
+    estribo, barra = ((tmp_path / f"attributes/{n}.{tc._REBATIDA}").read_text(encoding="utf-8") for n in (tc.ESTRIBO, tc.FERRO_LONGO))
+    assert "<bMark1><Millimeters>-200</Millimeters></bMark1>" in estribo and "<bMark1>9</bMark1>" in barra
 
 
 def test_linhas_da_mesma_bitola_se_juntam_no_resumo():

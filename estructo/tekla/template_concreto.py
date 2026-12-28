@@ -250,10 +250,10 @@ def _dim_xml(xml: str, nome: str, cota: str) -> str:
     return re.sub(r"(<dimProperties(?:Horizontal|Vertical)>)[^<]*<", rf"\g<1>{cota}<", xml)
 
 
-def rebatida(xml: str) -> str:
+def rebatida(xml: str, longe: float | None = None) -> str:
     """As opções da barra rebatida, com a marca do Estructo e as medidas de cada trecho. Itens da marca: 5 quantidade, 0 nome,
     15 texto, 2 bitola, 23 sem espaço, 4 comprimento (em cm; o último número, 2, pede o comprimento da tabela, e o 0 dava a soma
-    dos trechos: 133 em vez de 129)."""
+    dos trechos: 133 em vez de 129). `longe` (mm no modelo, negativo para baixo) afasta a chamada da medida do trecho."""
     trocas = {"LineColor": "2",                                            # vermelha, a cor 160: ferro, 0,4 mm
               "mark1Items": f"5.0;;;0;;;15.{DIAMETRO};;;2;;;15.C=;;;23;;;4.2.0.0.2", "textMark1": NOME,
               "SegCreate": "0", "SegUnits": "2", "SegTextProp": NOME}
@@ -261,6 +261,10 @@ def rebatida(xml: str) -> str:
         xml, n = re.subn(rf"<{chave}>[^<]*</{chave}>", f"<{chave}>{valor}</{chave}>", xml)
         if n != 1:
             raise ValueError(f"As opções da barra rebatida do Tekla não têm {chave}.")
+    if longe is not None:
+        xml, n = re.subn(r"<bMark1>.*?</bMark1>", f"<bMark1><Millimeters>{longe:g}</Millimeters></bMark1>", xml, flags=re.DOTALL)
+        if n != 1:
+            raise ValueError("As opções da barra rebatida do Tekla não têm bMark1.")
     return xml
 
 
@@ -319,10 +323,10 @@ _DE_COTA = {                                                               # sa�
     f"{NIVEIS}.OverallDimXml": (f"{_AMB}/Pilar moldado in-loco (niveis).OverallDimXml", NIVEIS, NIVEIS),
 }
 _REBATIDA = "RebarPulloutPictureAndMarking.RebarPulloutPictureAndMarkingForm.xml"
-REBATIDAS = {f"{FERRO_LONGO}.{_REBATIDA}": f"{_AMB}/standard_barra_principal.{_REBATIDA}",
-             f"{ESTRIBO}.{_REBATIDA}": f"{_AMB}/standard_estribos.{_REBATIDA}"}
+REBATIDAS = {f"{FERRO_LONGO}.{_REBATIDA}": (f"{_AMB}/standard_barra_principal.{_REBATIDA}", None),
+             f"{ESTRIBO}.{_REBATIDA}": (f"{_AMB}/standard_estribos.{_REBATIDA}", -200)}          # a -100 o texto cobria a medida (1:25)
 FOLHA, DWG = f"{_AMB}/{FOLHA_DO_AMBIENTE}.lay", f"{_GER}/standard.dwgsetting"
-BASES = sorted({b for b, _f in ATRIBUTOS.values()} | {b for b, _n, _c in _DE_COTA.values()} | set(REBATIDAS.values())
+BASES = sorted({b for b, _f in ATRIBUTOS.values()} | {b for b, _n, _c in _DE_COTA.values()} | {b for b, _l in REBATIDAS.values()}
                | {FOLHA, DWG, td.PENAS[1]})
 LEIA_ME = "LEIA-ME-CONCRETO.txt"
 
@@ -337,7 +341,7 @@ def gerar(ambiente: Path, destino: Path) -> td.Relatorio:
         return (ambiente / base).read_bytes().decode("utf-8")
     pronto = td.trocados(ambiente, ATRIBUTOS, r)
     textos = {nome: _dim_xml(ler(base), nosso, cota) for nome, (base, nosso, cota) in _DE_COTA.items()}
-    textos |= {nome: rebatida(ler(base)) for nome, base in REBATIDAS.items()}
+    textos |= {nome: rebatida(ler(base), longe) for nome, (base, longe) in REBATIDAS.items()}
     textos |= {f"{nome}.dwgsetting": layers_do_dwg(ler(DWG), regras) for nome, regras in LAYERS.items()}
     pronto |= {f"attributes/{nome}": texto.encode("utf-8") for nome, texto in textos.items()}
     pronto[f"attributes/{NOME}.lay"] = td.folha((ambiente / FOLHA).read_bytes(), tf.FERROS, LISTA_DO_AMBIENTE)
@@ -365,14 +369,19 @@ Use primeiro num modelo de teste. Nada aqui vai na pasta do ambiente do Tekla.
 5. Armação de pilar: o mesmo, com {PILAR}.
 6. Fôrmas: no desenho de arranjo geral, carregue {FORMAS}. Na planta de fundação, {FUNDACAO}.
 7. A pedido, com o desenho aberto:
-   - barra rebatida: no comando de barra rebatida com marca, carregue {FERRO_LONGO}, ou {ESTRIBO} para a forma do estribo;
-   - distribuição dos estribos: na linha de cota do grupo de armaduras, carregue {ESTRIBO}.
-8. Impressão em PDF: carregue {td.NOME}_A1.
+   - barra rebatida: selecione a barra na vista, escreva "plugin." no Início rápido e escolha Plugin.Imagem extraída e marcação da
+     barra. Clique num ponto dentro da moldura da vista, com o ajuste "qualquer posição" ligado. Dê dois cliques no desenho da barra,
+     carregue {FERRO_LONGO} (ou {ESTRIBO} para o estribo) e clique em Modificar;
+   - distribuição dos estribos: no comando Adicionar marca de dimensão de armadura, carregue {ESTRIBO}.
+8. Impressão em PDF: em Imprimir, carregue {td.NOME}_A1, que traz as espessuras de linha.
 9. DWG: na exportação de desenhos, carregue {ARMACAO} nas folhas de armação e {FORMAS} nas de fôrmas. Os nomes das layers são os
    do escritório.
 
 As fontes {td.FONTE} e {td.FONTE_DOS_FUROS} vêm com o AutoCAD. Sem elas no Windows, o Tekla troca a letra.
 O peso da tabela usa o diâmetro do catálogo de barras do Tekla e inclui {f"{100 * tf.fe.PERDAS_PADRAO:g}".replace(".", ",")} % de perdas, como no Estructo.
+
+CONFERIDO NO TEKLA 2025 (28/12/2026): viga e pilar, com elevação, corte, tabela de ferros, barra rebatida do estribo e PDF.
+AINDA SEM TESTE NA FOLHA: fôrmas, planta de fundação, distribuição dos estribos, {FERRO_LONGO} e DWG.
 
 O QUE SAI DIFERENTE DA PRANCHA DO ESTRUCTO
 {diferencas}

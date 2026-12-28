@@ -81,13 +81,23 @@ def malha_local(contorno, furos, secao, alveolos, corte: float) -> tuple:
     a, b, c = (vert[tris[:, k]] for k in range(3))
     normais = np.cross(b - a, c - a)
     normais /= np.maximum(np.linalg.norm(normais, axis=1, keepdims=True), 1e-30)
-    lados: dict[tuple[int, int], list[int]] = {}
-    for t, (i, j, k) in enumerate(tris.tolist()):
-        for u, v in ((i, j), (j, k), (k, i)):
-            lados.setdefault((min(u, v), max(u, v)), []).append(t)
-    arestas = tuple(e for e, ts in lados.items() if (len(ts) != 2 or float(normais[ts[0]] @ normais[ts[1]]) < QUINA)
-                    and not _sem_traco(vert[e[0]], vert[e[1]], altura))
+    arestas = _arestas(vert, tris, normais, altura)
     return tuple(map(tuple, vert.tolist())), tuple(map(tuple, tris.tolist())), arestas, float(corpo.volume())
+
+
+def _arestas(vert, tris, normais, altura: float) -> tuple:
+    """As arestas à vista: as quinas e as de borda, na ordem em que os triângulos as trazem. Em colunas (MT.2i): cada vão novo da laje
+    pede a malha de um painel novo, com centenas de triângulos."""
+    import numpy as np
+    lados = np.sort(tris[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    _codigos, primeiro, de_quem, vezes = np.unique(lados[:, 0] * len(vert) + lados[:, 1], return_index=True, return_inverse=True, return_counts=True)
+    em_ordem = np.argsort(de_quem, kind="stable")                     # os lados iguais juntos, na ordem dos triângulos
+    comeco = np.cumsum(vezes) - vezes
+    um, outro = em_ordem[comeco] // 3, em_ordem[comeco + np.minimum(vezes, 2) - 1] // 3
+    quina = (vezes != 2) | (np.einsum("ij,ij->i", normais[um], normais[outro]) < QUINA)
+    escolhidas = lados[np.sort(primeiro[quina])].tolist()
+    pontos = vert.tolist()
+    return tuple((i, j) for i, j in escolhidas if not _sem_traco(pontos[i], pontos[j], altura))
 
 
 def _sem_traco(a, b, altura: float) -> bool:

@@ -382,3 +382,45 @@ def test_calculadora_aberta_ve_o_que_se_cria_e_diz_o_que_saiu(qtbot):
     c.abrir_dados(p, 5.0, 5.0)
     with pytest.raises(lm.LigacaoInvalida, match=PARAFUSO.nome):
         c.dados()
+
+
+# --- onde o eletrodo e o chumbador próprios também contam ---------------------------------------------------------------
+@pytest.mark.parametrize("nome, fw", [("E70XX", 485.0), ("E60", 415.0), (ELETRODO.nome, 500.0)])
+def test_solda_do_modelo_e_da_escada_com_o_eletrodo_escolhido(nome, fw):
+    """À mão: garganta de 8/√2 mm em 0,20 m de cordão, 0,6·fw·a·L/1,35."""
+    import numpy as np
+
+    from estructo.aco import cordoes, ligacoes_escada
+    _com(ELETRODO)
+    g = cordoes.Grupo([cordoes.Cordao(np.zeros(3), np.array([0.2, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]), 8.0, (8.0, 8.0))], da_chapa=True)
+    a = g.cordoes[0].garganta(8.0)
+    assert cordoes.resistencia_do_metal_da_solda(g, 8.0, nome) == pytest.approx(0.6 * fw * a * g.cordoes[0].comprimento / 1.35)
+    assert ligacoes_escada.eletrodo(nome) == fw
+
+
+def test_ajuste_da_base_segue_a_tabela_do_parabolt_proprio():
+    """O diâmetro seguinte e o arrancamento saem da tabela do produto, que não é a de fábrica."""
+    from estructo.aplicacoes.ajustar_ligacao import _Ajustador
+    maior = replace(PARABOLT, medidas=(*PARABOLT.medidas, (20, 120, 25, 157, 60, 40, 77, 280, 300, 80, 90, 240, 1.6, 1.5)))
+    _com(maior)
+    assert an.diametros(an.PARABOLT, maior.nome) == (12, 16, 20)
+    p = _da_base(maior)
+    p.ancoragem = replace(p.ancoragem, nrk_p=an.parabolts(maior.nome)[16].nrk_p[1])
+    p.placa_x = p.placa_y = 600.0
+    p.bloco_x = p.bloco_y = p.bloco_h = 1500.0
+    a = _Ajustador(p)
+    assert a._chumbador("teste"), a.recusa
+    assert a.p.furos.d == 20 and a.p.ancoragem.nrk_p == an.parabolts(maior.nome)[20].nrk_p[1]
+
+
+def test_perfil_do_arquivo_lido_entra_sem_tirar_os_meios_do_projeto():
+    """AS.2i: `acrescentar` põe o perfil novo, e o aço, os meios e os produtos que o projeto traz continuam."""
+    from estructo.modelo import perfis_metalicos as pf
+    _com(PARAFUSO)
+    p = _projeto()
+    p.edificios[0].soldas_metalicas = []
+    bb.sincronizar(p)
+    bb.assumir(p)
+    bb.usar(bb.Biblioteca())
+    bb.acrescentar([bb.PerfilProprio("I do arquivo", bb.I_SOLDADO, h=300, b=150, tw=6.3, tf=9.5)])
+    assert "I do arquivo" in pf.catalogo() and lig.classe(PARAFUSO.nome).fub == 1000

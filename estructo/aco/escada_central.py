@@ -394,7 +394,9 @@ def _topo(edificio, c, v, r, pecas, barras, tubo, q, portico, torcoes: dict, sen
     (lx, ly), furos = _lados(chapa), [(y, x) for x, y in _na_chapa(chapa, grupo.lugares)]
     pav, x = next((y, x) for y in edificio.pavimentos for x in y.vigas if x.id == viga.id)
     fck = edificio.fck_protendido(pav) if x.protensao != "Não" else edificio.fck_do_pavimento(pav)
-    centro = np.asarray(chapa.origem, float) + ly / 2000 * np.asarray(chapa.v, float)
+    # do meio dos chumbadores, que não é o da chapa: ela e o bloco valem pelo lado mais curto, a favor da segurança
+    centro, meio = np.mean(np.asarray(grupo.lugares, float), axis=0), sum(y for y, _x in furos) / len(furos)
+    furos, ly = [(y - meio, x) for y, x in furos], ly - 2 * abs(meio)
     pontas = min(math.dist(centro[:2], y[:2]) for y in (x.pontos[0], x.pontos[-1]))
     bloco = (2000 * float(min(viga.topo - centro[2], centro[2] - viga.fundo)), 2000 * pontas, 2000 * (viga.eixo - viga.face))
     entre = (max(y for _x, y in furos) - min(y for _x, y in furos)) / 1000

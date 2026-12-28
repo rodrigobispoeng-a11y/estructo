@@ -208,6 +208,7 @@ def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float
     longarina central traz nesse plano (D-4347)."""
     fx, fy, fz = (float(x) for x in f)
     base, nomes = _base(furos, lados, t, bloco, fck, 0.0, d, embutimento)
+    base.em_viga = True
     n, z, saida = len(furos), max(q[0] for q in furos) - min(q[0] for q in furos), []
     m = abs(fz) * do_eixo / 1e3
     v, torce = math.hypot(fy, fz), abs(fz) * do_eixo * abs(math.tan(vies)) / 1e3 + torcao

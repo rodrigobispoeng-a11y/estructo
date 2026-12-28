@@ -109,12 +109,15 @@ class DesenhoDaChapa(QWidget):
 
     def _desenhar(self, p) -> None:
         v, fm = self.vista, self.fontMetrics()
-        xs, ys = zip(*v.contorno)
-        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        def caixa_de(pontos) -> tuple:
+            xs, ys = zip(*pontos)
+            return min(xs), max(xs), min(ys), max(ys)
+        x0, x1, y0, y1 = caixa_de(v.contorno)
+        X0, X1, Y0, Y1 = caixa_de([q for c in (v.contorno, *v.perfis) for q in c]) if v.inteira else (x0, x1, y0, y1)
         embaixo, margem = fm.height() + 14, fm.horizontalAdvance("0000") + 14
         area = QRectF(8, fm.height() + 8, self.width() - margem - 12, self.height() - embaixo - fm.height() - 12)
-        k = min(area.width() / max(x1 - x0, 1.0), area.height() / max(y1 - y0, 1.0), 2.0)
-        cx, cy, mx, my = area.center().x(), area.center().y(), (x0 + x1) / 2, (y0 + y1) / 2
+        k = min(area.width() / max(X1 - X0, 1.0), area.height() / max(Y1 - Y0, 1.0), 2.0)
+        cx, cy, mx, my = area.center().x(), area.center().y(), (X0 + X1) / 2, (Y0 + Y1) / 2
 
         def t(x, y) -> QPointF:
             return QPointF(cx + (x - mx) * k, cy - (y - my) * k)
@@ -136,7 +139,7 @@ class DesenhoDaChapa(QWidget):
             p.drawEllipse(t(x, y), max(d * k / 2, 1.5), max(d * k / 2, 1.5))
         p.restore()
         # as duas medidas da chapa, com o fundo limpo
-        a, b, folga = t(x0, y0), t(x1, y1), 2
+        a, b, folga = t(x0, Y0), t(x1, y1), 2
         ao_lado = [y for x, y in v.contorno if x > x1 - 0.5] if v.altura else (y0, y1)
         no_meio = t(x1, (min(ao_lado) + max(ao_lado)) / 2).y()
         for texto, x, y in ((formatar_numero(x1 - x0, 0), (a.x() + b.x()) / 2, a.y() + 5 + fm.height() / 2),

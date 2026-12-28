@@ -41,6 +41,7 @@ class _NaAlma:
     X: np.ndarray
     Z: np.ndarray
     fim: np.ndarray              # a ponta da peça inteira
+    em_pe: bool = False          # como em `ligacoes_metalicas._Encontro`: a escolha entre a face e o topo do pilar não se aplica aqui
 
     def altura(self) -> float:
         """mm, do meio da altura do apoio ao da peça."""

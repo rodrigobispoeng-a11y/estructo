@@ -11,3 +11,4 @@
 Pendências: carga concentrada na armadura em volta dos vãos (D-3908); vibração com vãos (D-3906).
 - Junção com o #2783 (macros espelhadas, D-4241 a D-4244): o vão da cobertura e o do piso ficam no lugar depois de espelhar, girar ou copiar a planta, com as cargas postas à mão. O vão repetido não é mais recusado quando há uma cópia do galpão na mesma linha. Testes em `tests/test_vaos_depois_do_espelho.py`.
 - Pendências vistas na revisão, que já existiam: com o vão num painel contraventado, a terça que servia de escora é cortada sem aviso, e a escora refeita passa pelo vão; quando o pórtico muda de altura, as peças em volta do vão nascem de novo e perdem a carga posta à mão.
+- Junção com o #2836 (parede e alma do pilar na solda da viga): as vigas do nó e o pilar se leem com a carga concentrada nas mesmas posições (D-4123), e a escolha da cantoneira nas almas segue valendo com o filtro novo do pilar. Testes em `tests/test_alma_do_pilar_carga_concentrada.py`.

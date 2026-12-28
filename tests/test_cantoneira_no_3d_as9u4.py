@@ -264,3 +264,13 @@ def test_sem_portico_o_aviso_diz_e_o_resto_segue(qtbot, monkeypatch):
     avisos = []
     monkeypatch.setattr(j.ligacoes, "avisar", avisos.append)
     assert not j.ligacoes.importar() and avisos == ["Sem os suportes das terças e longarinas: pórtico instável. Sem as cantoneiras dos vãos da cobertura: pórtico instável."]
+
+
+def test_a_ferramenta_acha_a_cantoneira_das_pecas_escolhidas():
+    """As quatro peças do vão escolhidas juntas: em cada um dos quatro cantos, uma pode chegar à alma da outra, 8 pontas; com uma travessa e um barrote, só o canto delas."""
+    from estructo.geometria import ligacoes_metalicas as gl
+    _p, e, _t, c = _com_vao(VAO)
+    b = _das(e, c)
+    e.ligacoes_metalicas.clear()
+    assert len(gl.candidatas(e, lgm.CANTONEIRA, [x.id for x in b.values()])) == 8
+    assert len(gl.candidatas(e, lgm.CANTONEIRA, [b["T1"].id, b["B1"].id])) == 2

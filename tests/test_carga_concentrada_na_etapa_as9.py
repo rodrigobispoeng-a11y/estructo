@@ -212,3 +212,36 @@ def test_ligacoes_com_a_quebra_e_a_carga_nas_posicoes_do_no(com_pilar_no_meio):
         assert len(esf) == len(inteiros) == len(set(inteiros)) and set(nomes) <= set(inteiros)
         assert esf[[inteiros.index(n) for n in nomes]] == pytest.approx(antes, abs=1e-6)
         assert v.esforcos_nas_ligacoes(k)[0] == pytest.approx(antes, abs=1e-9)
+
+
+def test_a_parede_do_pilar_de_tubo_com_a_forca_na_posicao_da_viga():
+    """A força em cima da viga ainda comprime o pilar, embora a posição dela não esteja entre as que pedem dele: 900 kN sem a força, 1000 com ela."""
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    from tests.test_parede_do_tubo_met25r import FLEXAO, TUBO, Y, _conta, _momento, _no, _solda, lgm
+    g, p, _b = _no(Y, pilar=TUBO, misula=lgm.SEM_MISULA)
+    caso, base, com = "CC1", "ELU 1", "ELU 1 com carga concentrada em V1 a 2,50 m"
+
+    class Falsos:
+        @staticmethod
+        def posicoes(lidas):
+            return (caso,) if any(i != p.id for i, _o in lidas) else ()
+
+        @staticmethod
+        def _na_ponta(q, casos=()):
+            eixos = np.array([q.X, q.Y, q.Z])
+            do_pilar = q.peca == p.id
+            nomes = [base, com] if casos or not do_pilar else [base]
+            linhas = []
+            for n in nomes:
+                if do_pilar:
+                    F, m = np.array([0.0, 0.0, -(1000.0 if n == com else 900.0) * (1 if q.X[2] > 0 else -1)]), np.zeros(3)
+                else:
+                    F, m = map(np.array, _momento(40.0 if n == com else 20.0))
+                linhas.append(np.concatenate([eixos @ F, eixos @ m]))
+            return nomes, np.array(linhas), False
+    v = sm.Verificador(g.projeto, g.e, Falsos())
+    x = _solda(v, g, "P", "V0")
+    q = v.prismas[p.id][0]
+    n = 1000 / v.secao(q, 3.5).area / v.aco(q).fy / 1000
+    assert next(c.valor for c in _conta(x, FLEXAO).passos if c.simbolo.startswith("Compressão")) == pytest.approx(n, rel=1e-3)
+    assert not v._casos and not v._lidas  # noqa: SLF001

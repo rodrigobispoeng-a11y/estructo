@@ -282,6 +282,17 @@ class Conjunto:
         eixo = self.eixos_dos_cortes([(1000 * a, 1000 * b) for a, b in pf.contorno(pf.perfil(self.perfil))])[k]
         return eixo - (n[1] * u + n[2] * v) / n[0]
 
+    def recortes_na_curva(self) -> list[tuple]:
+        """MET.25s: [(ponto do corte na mesa, direção para fora, raio, fundo)], em mm, das pontas do perfil aberto na curva de um tubo; a do tubo tem o gabarito."""
+        p, saida = _p(self.perfil), []
+        for k, boca in enumerate(self.bocas if p.forma not in bl.DE_TUBO else ()):
+            if boca:
+                fora = 1.0 if k else -1.0
+                na_mesa = [fora * self.s_na_ponta(k, u, p.h / 2) for u in bl.larguras([(1000 * u, 1000 * v) for u, v in pf.contorno(p)])]
+                fundo = max(na_mesa) - min(na_mesa)              # na própria mesa: na viga inclinada, o esquadro da altura não entra
+                saida.append(((self.s_na_ponta(k, p.b / 4, p.h / 2), p.b / 4, p.h / 2), (fora, 0.0, 0.0), boca[2], fundo))
+        return saida
+
     def _giros(self) -> tuple[int, ...]:
         """As posições em que a barra sem chapas se monta igual (MET.22b): 3, o U de cabeça para baixo e lido da outra ponta; 4, a cantoneira de
         abas iguais com uma aba no lugar da outra."""

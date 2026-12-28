@@ -247,7 +247,7 @@ def test_altura_das_anotacoes_pela_escala_da_vista():
     assert pl.ALTURAS_TEXTO_MM == {"titulo": 16 * 10 / 50, "dimensao": 12 * 10 / 50, "nivel": 12.5 * 10 / 50,
                                    "cota": 10 * 10 / 50, "eixo": 20 * 10 / 50,
                                    "furo_viga": 2.0,            # pedido de 11/11/2026: texto do furo em viga, 2 mm
-                                   "consolo": 2.0}             # P.12e1c1 (24/12/2026): o rótulo do consolo segue o do furo
+                                   "consolo": 12 * 10 / 50}    # Eng. Rodrigo, 26/12/2026: a mesma altura da seção do pilar
     assert pl.altura_no_modelo(pl.ALTURAS_TEXTO_MM["titulo"], 50) == pytest.approx(0.16)
     with pytest.raises(ValueError):
         pl.altura_no_modelo(2.0, 0)

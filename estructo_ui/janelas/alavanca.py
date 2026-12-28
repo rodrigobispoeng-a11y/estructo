@@ -404,7 +404,7 @@ class JanelaAlavanca(QDialog):
             phi_t=self.phi_t.currentData(),
             **{k: av.EstribosTrecho(s.value() / 100, r.value()) for k, (s, r) in self.estribos.items()},
             principal=arranjo("principal"), distribuicao=arranjo("distribuicao"),
-            compativel_sapatacalc=bool(self._gravados()[0] and self._gravados()[0].compativel_sapatacalc))
+            compativel_sapatacalc=bool(self._gravados()[0] and self._gravados()[0].compativel_sapatacalc)).com_os_metalicos(self._gravados()[0])
         if not self.usar_s2.isChecked():
             return d, None
         _d, antes = self._gravados()
@@ -417,6 +417,8 @@ class JanelaAlavanca(QDialog):
         s2 = dataclasses.replace(antes, **campos) if antes is not None else sp.SapataDados(**campos)
         if antes is not None and (antes.pilares[0][0] != d.p2.id if antes.pilares else True):
             s2 = dataclasses.replace(s2, faixas={})
+        if d.p2.id in d.perfis:                      # a viga acompanha a borda da sapata do P2 metálico (D-3556)
+            d = dataclasses.replace(d, alem=max(0.0, (s2.B - d.p2.bx) / 2))
         return d, s2
 
     def aplicar(self, *_args) -> bool:

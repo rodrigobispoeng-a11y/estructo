@@ -48,11 +48,11 @@ class Anexadas:
         return f"{n(self.conjuntos, 'conjunto', 'conjuntos')}: {itens}{soltas}"
 
 
-def anexadas(edificio, ids: Iterable[str]) -> Anexadas:
+def anexadas(edificio, ids: Iterable[str], pegas: dict | None = None) -> Anexadas:
     """As peças dos conjuntos a que as escolhidas pertencem. O grupo de parafusos escolhido vale pelas peças que ele prende. Vazio quando
-    nenhuma é peça de aço."""
+    nenhuma é peça de aço. `pegas`: as de `pegas_dos_parafusos`, já lidas."""
     todas, ids = ps.pecas(edificio), set(ids)
-    pegas = _pegas(edificio) if edificio.parafusos_metalicos else {}
+    pegas = pegas_dos_parafusos(edificio) if pegas is None else pegas
     comeco = {i for i in ids if i in todas} | {i for g, presas in pegas.items() if g in ids for i in presas}
     if not comeco:
         return Anexadas()
@@ -72,8 +72,10 @@ def anexadas(edificio, ids: Iterable[str]) -> Anexadas:
     return Anexadas(frozenset(dentro | parafusos), len(dentro), len(parafusos), conjuntos, individuais)
 
 
-def _pegas(edificio) -> dict[str, set[str]]:
+def pegas_dos_parafusos(edificio) -> dict[str, set[str]]:
     """{grupo de parafusos: as peças que ele prende}."""
+    if not edificio.parafusos_metalicos:
+        return {}
     from estructo.geometria.pecas_de_aco import lendo, pegas
     with lendo(edificio):
         return {g.id: {i for x in pegas(edificio, g) for i in x.ids} for g in edificio.parafusos_metalicos}

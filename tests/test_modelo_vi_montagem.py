@@ -19,6 +19,7 @@ import pytest
 from estructo.analitico import contrato as ct
 from estructo.analitico import grelha, modelo_vi, portico
 from estructo.analitico.solver import snapshot as ss
+from estructo.modelo import Criterio
 from test_pilar_nasce_laje_ip2 import _caso
 
 
@@ -32,8 +33,10 @@ def _no_em(s, x, y, z):
     return next(n.id for n in s.nos if abs(n.x - x) < 1e-6 and abs(n.y - y) < 1e-6 and abs(n.z - z) < 1e-6)
 
 
-def _montado():
+def _montado(no_plano: float = 1.0):
     proj, ed, piso, cob, p3 = _caso()
+    if no_plano != 1.0:
+        proj.criterios.append(Criterio("portico_vi_laje_inercia_no_plano", no_plano, "edifício", ed.id))
     s = portico.gerar(proj, ed)
     return proj, ed, piso, p3, s, modelo_vi.incorporar_lajes(proj, ed, s)
 
@@ -58,7 +61,9 @@ def test_lajes_entram_no_portico_e_a_ip2_sai():
 
 
 def test_equilibrio_com_a_carga_do_p3_pela_laje():
-    _proj, _ed, _piso, _p3, _s, vi = _montado()
+    # com a inércia reduzida também no plano, em que este caso foi escrito: com a inteira (D-3516) o arredondamento do solver
+    # vai a 1,4e-6 kN; o equilíbrio com o padrão está em `test_vi_laje_inercia_no_plano_d3516`
+    _proj, _ed, _piso, _p3, _s, vi = _montado(no_plano=0.0)
     topo = _no_em(vi, 3.0, 3.0, 6.0)
     canto = _no_em(vi, 0.0, 0.0, 3.0)
     snap = _com_cargas(vi, [(topo, (0.0, 0.0, -100.0)), (canto, (7.0, -3.0, 0.0))])

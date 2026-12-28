@@ -31,7 +31,9 @@ def repetivel(id_comando: str) -> bool:
 
 
 def _editando(widget: QWidget | None) -> bool:
-    """O foco está editando uma célula de tabela ou lista: o Esc é dela (desfaz a digitação)."""
+    """O foco está editando uma célula de tabela ou lista, ou um campo que larga a digitação com o Esc (`esc_proprio`): o Esc é dele."""
+    if getattr(widget, "esc_proprio", False):
+        return True
     while widget is not None:
         if isinstance(widget, QAbstractItemView) and widget.state() == QAbstractItemView.State.EditingState:
             return True
@@ -85,6 +87,8 @@ class FiltroEsc(QObject):
         if not isinstance(objeto, QWidget):
             return False
         janela = objeto.window()
+        if getattr(objeto, "esc_proprio", False):
+            return False                                      # a tecla já chegou ao campo que trata o próprio Esc
         if janela is None or janela.windowType() == Qt.WindowType.Popup or _editando(QApplication.focusWidget()):
             return False
         if janela is self.principal:

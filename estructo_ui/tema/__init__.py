@@ -229,6 +229,7 @@ QToolBar#barraEtapas QToolButton:checked {{ background: {c.petroleo}; border-col
 
 QTabWidget#ribbon::pane {{ background: {c.ribbon_corpo}; border: none; border-bottom: 1px solid {c.borda}; }}
 QTabWidget#ribbon > QTabBar {{ background: {c.ribbon_abas}; }}
+QWidget#cantoRibbon {{ background: {c.ribbon_abas}; }}      /* IU.RM2 */
 QTabWidget#ribbon > QTabBar::tab {{ background: {c.ribbon_abas}; padding: 6px 16px; border: none;
     font-size: {t.tamanho_aba_ribbon_pt}pt; }}
 QTabWidget#ribbon > QTabBar::tab:selected {{ background: {c.ribbon_corpo}; font-weight: 700;
@@ -299,7 +300,7 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{ background: {c.fundo_campo}; b
     border-radius: {e.raio_px}px; min-height: {e.altura_campo_px - 6}px; padding: 1px 6px; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border: 1px solid {c.petroleo}; }}
 QLineEdit:read-only {{ background: {c.fundo_campo_somente_leitura}; border-color: {c.borda}; }}
-QLineEdit:disabled, QComboBox:disabled {{ color: {c.texto_desabilitado}; background: {c.fundo_campo_somente_leitura}; }}
+QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{ color: {c.texto_desabilitado}; background: {c.fundo_campo_somente_leitura}; }}
 QLineEdit[estado="invalido"] {{ border: 1px solid {c.vermelho}; background: {c.vermelho_fundo}; }}
 QLineEdit[estado="aviso"] {{ border: 1px solid {c.ambar}; background: {c.ambar_fundo}; }}
 

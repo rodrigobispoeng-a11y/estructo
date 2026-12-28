@@ -152,7 +152,11 @@ def test_comando_cria_o_edificio_no_projeto(caminho, qtbot, monkeypatch):
     n = len(j.projeto.edificios)
     monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(caminho))
     assert j.registro.implementado("bim.edificio_do_ifc")
-    assert edificio_do_ifc.importar(j) and edificio_do_ifc.importar(j)
+    assert edificio_do_ifc.importar(j)
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "")             # AS.2d: o mesmo arquivo de novo pergunta; cancelar não muda nada
+    assert not edificio_do_ifc.importar(j) and len(j.projeto.edificios) == n + 1
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "criar")
+    assert edificio_do_ifc.importar(j)
     novos = j.projeto.edificios[n:]
     assert [e.nome for e in novos] == ["portico", "portico 2"]
     assert len(novos[0].pilares) == 2 and novos[0].detalhamentos_metalicos
@@ -409,7 +413,8 @@ def test_chapa_dobrada_leva_os_furos_ao_desenvolvimento():
 @pytest.mark.parametrize("t, dita", [(12.7, 12.5), (12.7, 12.7), (6.35, 6.3), (15.875, 16.0)])
 def test_dobra_em_arco_com_a_espessura_do_nome_arredondada(t, dita):
     """L com raio interno t e a dobra em 8 facetas: aba reta de 80 e de 60, furo a 30 mm da ponta da primeira. O desenvolvimento, pela área, é
-    (80 + 60) t + a coroa de 90° em facetas, 8 · sen(π/16)/2 · ((2t)² − t²), dividida pela espessura do nome."""
+    (80 + 60) t + a coroa de 90° em facetas, 8 · sen(π/16)/2 · ((2t)² − t²), dividida pela espessura do desenho, e não
+    pela do nome (decisão do Eng. Rodrigo, 25/12/2026; D-3272)."""
     n, r0, r1 = 8, t, 2 * t
     arco = lambda r: [(r1 - r * math.sin(k * math.pi / 2 / n), r1 - r * math.cos(k * math.pi / 2 / n)) for k in range(n + 1)]       # noqa: E731
     fora, dentro = arco(r1), arco(r0)
@@ -417,9 +422,10 @@ def test_dobra_em_arco_com_a_espessura_do_nome_arredondada(t, dita):
     chapa = _dobrada_com([(r1 + 50.0, 0.0, 100.0, 0.0, 1.0, 0.0, 14.0)], tuple(secao), 400.0)
     chapa.espessura = dita
     c = px.chapa(chapa)
-    total = (140.0 * t + n * math.sin(math.pi / 2 / n) / 2 * (r1 ** 2 - r0 ** 2)) / dita
+    total = (140.0 * t + n * math.sin(math.pi / 2 / n) / 2 * (r1 ** 2 - r0 ** 2)) / t
     assert c.altura == pytest.approx(total, abs=0.3)
-    assert min(c.furos[0][1], total - c.furos[0][1]) == pytest.approx(30.0 * t / dita, abs=0.3)
+    assert min(c.furos[0][1], total - c.furos[0][1]) == pytest.approx(30.0, abs=0.3)
+    assert c.t == dita
 
 
 def test_dobradas_com_furos_diferentes_sao_chapas_diferentes():
@@ -434,7 +440,7 @@ def test_dobradas_com_furos_diferentes_sao_chapas_diferentes():
 def _lida(fora, dentro, h):
     """O corpo extrudado de z = 0 a h, com os vazios ligados ao contorno como no arquivo, já lido."""
     import numpy as np
-    faces = [la._ligar_aneis([np.array([(x, y, z) for x, y in a], float) for a in (fora, *dentro)]) for z in (0.0, h)]
+    faces = [la.ligar_aneis([np.array([(x, y, z) for x, y in a], float) for a in (fora, *dentro)]) for z in (0.0, h)]
     for a in (fora, *dentro):
         faces += [np.array([(*p, 0), (*q, 0), (*q, h), (*p, h)], float) for p, q in zip(a, [*a[1:], a[0]])]
     return la._parte(la._Corpo("IfcPlate", "Ch", {}, np.eye(4), faces), np.eye(3), np.zeros(3))

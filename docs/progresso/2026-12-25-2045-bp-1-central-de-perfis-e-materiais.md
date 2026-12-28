@@ -13,4 +13,5 @@
   `tests/test_central_perfis_bp1.py`.
 - Revisão independente: área publicada que sobrava ao mudar a mesa, nome igual ao de um caixão, biblioteca trocada com o projeto aberto, desfazer
   depois da Central, processo que recebe o projeto e ordenação da tabela; corrigidos com teste.
-- Pendências: ok visual do Eng. Rodrigo; BP.2 a BP.4 em `docs/roadmap/56-bp.md`.
+- VALIDADO pelo Eng. Rodrigo em 26/12/2026: telas da Central (PR 2485).
+- Pendências: BP.2 a BP.4 em `docs/roadmap/56-bp.md`.

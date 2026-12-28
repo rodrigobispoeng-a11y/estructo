@@ -183,7 +183,7 @@ def ajustar_ponta(edificio, pavimento_id: str, no_painel, ate):
     if dif is None:
         raise cm.ComandoRecusado("a ponta já está aí, ou não há laje nem viga embaixo dela nesse ponto")
     depois = unary_union([Polygon(q.contorno).buffer(0) for q in dif.alterados[0].depois.nervura.paineis])
-    outros = [Polygon(q.contorno) for x in pav.lajes if x.id != laje.id and al.e_alveolar(x) for q in x.nervura.paineis]
+    outros = [Polygon(q.contorno) for x in pav.lajes if x.id != laje.id and al.e_de_paineis(x) for q in x.nervura.paineis]
     if any(depois.intersection(q).area > SOBRE_OUTRO for q in outros):
         raise cm.ComandoRecusado("a ponta entraria no painel da laje vizinha: encurte antes a ponta dele")
     return dif
@@ -210,7 +210,7 @@ def _conferir(a: AjustePainel) -> None:
 def _painel_em(pav, ponto):
     from estructo.modelo import alveolares as al
     p = Point(ponto)
-    achados = [(Polygon(q.contorno, q.furos).distance(p), k, x) for x in pav.lajes if al.e_alveolar(x)
+    achados = [(Polygon(q.contorno, q.furos).distance(p), k, x) for x in pav.lajes if al.e_de_paineis(x)
                for k, q in enumerate(x.nervura.paineis)]
     longe, k, laje = min(achados, key=lambda a: a[0], default=(math.inf, 0, None))
     return (laje, k) if longe <= 0.05 else (None, 0)
@@ -219,7 +219,7 @@ def _painel_em(pav, ponto):
 def _ajustar(edificio, pav, zona, novo, sai, vazio: str, rotulo: str):
     from estructo.modelo import alveolares as al
     from estructo.modelo import comandos as cm
-    tocadas = [x for x in pav.lajes if al.e_alveolar(x) and (
+    tocadas = [x for x in pav.lajes if al.e_de_paineis(x) and (
         any(sai(a) for a in x.nervura.ajustes) or any(Polygon(q.contorno).intersects(zona) for q in x.nervura.paineis))]
     dif = _nas_lajes(edificio, pav, tocadas, novo, sai, rotulo) if tocadas else None
     if dif is None:

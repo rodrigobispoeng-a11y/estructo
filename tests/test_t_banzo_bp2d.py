@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 import pytest
+from shapely.geometry import Polygon
 
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
@@ -37,10 +38,10 @@ def test_mesa_para_fora_e_as_cantoneiras_dos_dois_lados_da_alma():
     assert _dentro(inferior, 2, 0.07, 0.005) and not _dentro(inferior, 2, 0.07, 0.012) and _dentro(inferior, 2, 0, 0.199)
     assert _dentro(superior, 2, 0.07, 1.195) and not _dentro(superior, 2, 0.07, 1.188) and _dentro(superior, 2, 0, 1.001)
     p = pf.perfil(L2)
-    area = 2 * p.h * p.tw - p.tw ** 2
+    area = 1e6 * Polygon(pf.contorno(p)).area                                  # com os raios da cantoneira
     for o in (o for o in objs if o.atributos["Peça"] == "Montante"):
-        ys = [y for c in o.operandos for _, y in c.caminho]
-        assert (min(ys), max(ys)) == pytest.approx((-0.05395, 0.05395)) and min(abs(y) for y in ys) == pytest.approx(0.00315)
+        ys = np.array(gv.malha(o, 0.0, 12)[0])[:, 1]
+        assert (min(ys), max(ys)) == pytest.approx((-0.05395, 0.05395)) and np.abs(ys).min() == pytest.approx(0.00315)
         assert gv.volume(o) * 1e9 == pytest.approx(2 * area * 1181, rel=1e-4)
     assert gv.volume(inferior) * 1e9 == pytest.approx((150 * 9.5 + 190.5 * 6.3) * (6000 + 50.8), rel=1e-6)
 
@@ -64,9 +65,10 @@ def test_cortes_da_janela():
     d = MODELOS["Treliça Pratt, banzos paralelos"]
     dims = {k: pm.medida(v, pm.valores_da_definicao(d, COM_T)) for k, v in d.partes[0].dimensoes.items()}
     banzo, diagonal, *_ = tc.secoes_do_no(dims)
-    assert (-0.00315, 0.00315) == pytest.approx(banzo[1][0][:2])
-    assert len(banzo[2]) == 2 and min(abs(x) for c in banzo[2] for x in c[:2]) == pytest.approx(0.00315)
-    assert len(diagonal[1]) == 1 and diagonal[1][0][:2] == pytest.approx((-0.00315, 0.00315))
+    na_ponta = [x for x, y in banzo[1][0] if y == pytest.approx(0.1)]                   # a da alma, para dentro da treliça
+    assert sorted(na_ponta) == pytest.approx([-0.00315, 0.00315])
+    assert len(banzo[2]) == 2 and min(abs(x) for c in banzo[2] for x, _y in c) == pytest.approx(0.00315)
+    assert len(diagonal[1]) == 1 and sorted({round(x, 5) for x, _y in diagonal[1][0]}) == [-0.00315, 0.00315]
 
 
 def test_tesoura_vira_o_t_do_banzo_de_baixo():

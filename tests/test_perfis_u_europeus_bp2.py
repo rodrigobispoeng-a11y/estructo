@@ -125,6 +125,37 @@ def test_a_malha_de_elementos_finitos_segue_a_mesa(serie, h):
         bb.usar(bb.Biblioteca())
 
 
+def _com_o_proprio(d: bb.PerfilProprio):
+    """O catálogo com só este perfil próprio; quem chama devolve o vazio no fim."""
+    pf.definir_proprios([bb.perfil(d)])
+
+
+@pytest.mark.parametrize("serie,h,inclinacao", [("UPE", 200, 0.0), ("UPN", 200, 0.08), ("UPN", 400, 0.05)])
+def test_curvas_da_ligacao_e_encosto_da_tesoura_seguem_a_mesa(serie, h, inclinacao):
+    """O que a main trouxe com o U de 1/6. Encosto na mão: UPN 200, tf = 11,5 em b/2 = 37,5 mm; o raio, igual a tf, acaba a 20 mm da face de
+    fora: 11,5 + 0,08 × 17,5 = 12,9 mm."""
+    from estructo.aco import concordancia
+    from estructo.modelo import trelicas_cobertura as tc
+    try:
+        _com_o_proprio(d := _definicao(serie, h))
+        assert concordancia.da_secao(sc.secao(d.nome)).inclina == inclinacao
+        if serie == "UPE":
+            assert tc._mesa_no_raio(pf.perfil(d.nome)) == pytest.approx(11.0)
+        elif h == 200:
+            assert tc._mesa_no_raio(pf.perfil(d.nome)) == pytest.approx(12.9)
+    finally:
+        pf.definir_proprios(())
+
+
+def test_com_perfil_proprio_o_catalogo_ainda_acha_a_altura_variavel():
+    try:
+        _com_o_proprio(_definicao("UPE", 200))
+        assert "IV 300/600 × 200 × 8 × 12,5" in pf.catalogo() and "UPE 200" in pf.catalogo()
+        assert pf.perfil("IV 300/600 × 200 × 8 × 12,5").alturas == (300.0, 600.0)
+    finally:
+        pf.definir_proprios(())
+
+
 def test_arquivo_antigo_sem_a_mesa_continua_no_padrao_americano():
     [d] = bb.ler_perfis([{"nome": "U 200", "tipo": bb.U_LAMINADO, "h": 203.2, "b": 57.4, "tw": 5.6, "tf": 9.9}])
     p = bb.perfil(d)

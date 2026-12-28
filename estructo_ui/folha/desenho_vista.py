@@ -107,7 +107,8 @@ ITENS_POR_CEDER_COPIA = 16    # GD.16: idem, na cópia pronta (copiar um item é
 
 
 def _ceder_se_fundo() -> None:
-    from estructo.prioridade import ceder
+    from estructo.prioridade import ceder, esperar_a_conta_pedida
+    esperar_a_conta_pedida()
     ceder()                     # na linha da tela (ou sem `baixa_prioridade`) não faz nada
 
 
@@ -394,7 +395,9 @@ class Molde:
         sem_padrao = (Qt.BrushStyle.NoBrush, Qt.BrushStyle.SolidPattern)
         sem_pincel, caneta, pincel = QBrush(), _Iguais(_chave_da_caneta), _Iguais(_chave_do_pincel)
         receita = []
-        for item in itens:
+        for k, item in enumerate(itens):
+            if k % ITENS_POR_CEDER_COPIA == 0:
+                _ceder_se_fundo()
             tipo = type(item)
             tr = None if item.transform().isIdentity() else item.transform()
             if isinstance(item, QGraphicsLineItem):
@@ -421,7 +424,9 @@ class Molde:
         if self._receita is None:
             receita = self._montar_receita(itens)
             caixa = QRectF()
-            for item in itens:
+            for k, item in enumerate(itens):
+                if k % ITENS_POR_CEDER_COPIA == 0:
+                    _ceder_se_fundo()
                 caixa |= item.mapRectToParent(item.boundingRect())
             self._caixa = caixa
             self._receita = receita         # por último: com ela, a caixa já vale

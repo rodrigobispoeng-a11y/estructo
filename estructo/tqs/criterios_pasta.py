@@ -116,8 +116,8 @@ def ler_fck(pasta: str | Path) -> FckPasta:
         if fcks:
             r.pilares, r.origem_pilares = fcks[0], "PILAR/SELEC.LST"
             if len(fcks) > 1:
-                r.avisos.append(f"pilares com fck {', '.join(f'C{_txt(v)}' for v in fcks)} no SELEC.LST; o "
-                                f"Estructo usa C{_txt(fcks[0])} em todos (D-1215)")
+                r.avisos.append(f"pilares com fck {', '.join(f'C{_txt(v)}' for v in fcks)} no SELEC.LST; "
+                                f"C{_txt(fcks[0])} no edifício e o de cada planta nas outras (D-3687)")
     if r.pilares is None and r.vigas_lajes is not None:
         r.avisos.append(f"fck dos pilares não está em texto na pasta (sem PILAR/SELEC.LST): fica o de vigas e lajes "
                         f"C{_txt(r.vigas_lajes)} (D-1215, hipótese)")

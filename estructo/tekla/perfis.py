@@ -9,8 +9,8 @@ import re
 
 from estructo.modelo import perfis_metalicos as pm
 
-FORMA_DO_TEKLA = {"I": "I", "L": "L", "U": "U", "C": "Ue", "M": "TR", "RO": "TC", "T": "T"}       # PROFILE_TYPE (códigos da DSTV)
-FORMA_DO_CATALOGO = {"I": "I", "L": "L", "U": "U", "C": "U", "CC": "Ue", "P": "TR", "PD": "TC", "T": "T"}   # ProfileItemTypeEnum
+FORMA_DO_TEKLA = {"I": "I", "L": "L", "U": "U", "C": "Ue", "M": "TR", "RO": "TC", "T": "T", "RU": "R"}       # PROFILE_TYPE (códigos da DSTV)
+FORMA_DO_CATALOGO = {"I": "I", "L": "L", "U": "U", "C": "U", "CC": "Ue", "P": "TR", "PD": "TC", "T": "T", "D": "R"}   # ProfileItemTypeEnum
 TOL_MEDIDA, TOL_CHAPA = 1.0, 0.35          # mm: o mesmo perfil nas tabelas dos dois programas (arredondamento de catálogo)
 MEDIDAS = ("height", "width", "web_thickness", "flange_thickness")
 
@@ -35,7 +35,7 @@ def parametrico(p) -> str:
         return f"HI{_g(p.h)}-{_g(p.tw)}" + "".join(f"-{_g(t)}*{_g(b)}" for b, t in p.mesas)
     h, b, tw, tf = map(_g, (*_altura_e_largura(p), p.tw, p.tf))
     return {"I": f"HI{h}-{tw}-{tf}*{b}", "T": f"T{h}-{tw}-{tf}-{b}", "L": f"L{h}*{b}*{tw}", "U": f"U{h}*{b}*{tw}", "Ue": f"CC{h}-{tw}-{_g(p.enrijecedor)}-{b}",
-            "TR": f"P{h}*{b}*{tw}", "TC": f"PD{h}*{tw}"}[p.forma]
+            "TR": f"P{h}*{b}*{tw}", "TC": f"PD{h}*{tw}", "R": f"D{h}"}[p.forma]
 
 
 def _chave(nome: str) -> str:
@@ -96,13 +96,13 @@ def _forma_do_item(tipo: str) -> str:
 
 
 def forma_da_peca(peca: dict, item: dict | None = None) -> str:
-    """A forma do Estructo (I, T, U, Ue, L, TR, TC) ou "" quando não é perfil que ele tenha. `item`: o perfil no catálogo do Tekla."""
+    """A forma do Estructo (I, T, U, Ue, L, TR, TC, R) ou "" quando não é perfil que ele tenha. `item`: o perfil no catálogo do Tekla."""
     achada = _forma_do_item((item or {}).get("tipo", "")) or FORMA_DO_TEKLA.get((peca.get("tipo_perfil") or "").upper(), "")
     if achada:
         return achada
     prefixo = re.match(r"[A-Za-z]*", peca.get("perfil") or "").group(0).upper()
     return {"HI": "I", "WI": "I", "W": "I", "HP": "I", "CS": "I", "CVS": "I", "VS": "I", "L": "L", "T": "T", "WT": "T", "U": "U", "CC": "Ue", "P": "TR",
-            "SHS": "TR", "RHS": "TR", "PD": "TC", "CHS": "TC", "TUBE": "TC", "O": "TC"}.get(prefixo, "")
+            "SHS": "TR", "RHS": "TR", "PD": "TC", "CHS": "TC", "TUBE": "TC", "O": "TC", "D": "R", "ROD": "R"}.get(prefixo, "")
 
 
 def perfil_do_estructo(peca: dict, item: dict | None = None) -> tuple[str, bool]:
@@ -117,6 +117,10 @@ def perfil_do_estructo(peca: dict, item: dict | None = None) -> tuple[str, bool]
             return p.nome, True
     do_catalogo = {k.lower(): v for k, v in (item or {}).get("medidas", {}).items()}
     h, b, tw, tf = (float(do_catalogo.get(k) or peca.get(k) or 0.0) for k in MEDIDAS)
+    if forma == "R":                                       # MET.39: só o diâmetro
+        d = float(do_catalogo.get("diameter") or peca.get("diameter") or do_catalogo.get("height") or peca.get("height") or next(iter(_numeros(nome)), 0.0))
+        perto = min(candidatos, key=lambda p: (abs(p.h - d), p.nome))
+        return (perto.nome, abs(perto.h - d) <= TOL_CHAPA) if d else ("", False)
     t = float(peca.get("plate_thickness") or 0.0)
     if forma == "TC":
         h = b = float(do_catalogo.get("diameter") or peca.get("diameter") or 0.0) or h or b

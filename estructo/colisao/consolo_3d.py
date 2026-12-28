@@ -4,8 +4,9 @@ Eixos (m): x da face do pilar para a ponta, y na largura (0 no meio), z da base 
 são as do detalhe (`aplicacoes.consolo_desenho.itens`), com as mesmas quantidades. O encaixe entre as peças é o da montagem:
 a costura por fora, os estribos por dentro dela e em volta do tirante, e as construtivas ao lado das barras de fora.
 
-O tirante fica na altura útil do cálculo. No detalhe, ele e o ramo de cima do estribo estão na mesma altura; no espaço os
-dois não cabem ali, e o estribo passa por cima, com o cobrimento do tirante menos a bitola dele (D-2253).
+O tirante fica na altura útil do cálculo, também quando desce para passar sob o do consolo vizinho (D-3627), e o estribo passa por
+cima dele. No pré-moldado o cálculo já conta com isso, e o estribo fica no cobrimento (D-3700). Na calculadora o cobrimento é o do
+tirante: o do estribo é ele menos a bitola (D-2253).
 
 O pilar entra com a largura do consolo e sem armadura, que a calculadora não conhece."""
 from __future__ import annotations
@@ -22,6 +23,8 @@ from estructo.desenho.barra import pino_minimo
 PILAR_ACIMA = 0.50                     # m de pilar mostrados acima do consolo
 FOLGA_PE = 0.15                        # m de pilar abaixo da ponta do tirante
 AJUSTE_MAX, PASSO = 0.05, 0.001         # m, o maior ajuste de montagem de um estribo e o passo da procura
+AMARRADAS = (("tirante", "solda"), ("tirante", "costura"), ("tirante", "estribo"), ("costura", "estribo"),       # ou soldadas umas nas outras
+             ("construtiva", "tirante"), ("construtiva", "solda"), ("construtiva", "costura"), ("construtiva", "estribo"))
 COR_ELASTOMERO, COR_CHAPA = (0.16, 0.17, 0.19), (0.62, 0.66, 0.70)
 OPACIDADE_ELASTOMERO = 0.55            # na fretada, para as chapas aparecerem
 
@@ -75,7 +78,8 @@ def almofada(r) -> list:
 
 
 def barras_consolo(r) -> tuple[list, list, set]:
-    """Barras 3D, hospedeiros e contatos esperados do `concreto.consolo.ResultadoConsolo`."""
+    """Barras 3D, hospedeiros e contatos esperados do `concreto.consolo.ResultadoConsolo`. Com o consolo da face oposta (D-3702), o tirante e a
+    costura saem inteiros, e as outras peças, só as deste lado."""
     d, c, nome = r.dados, r.dados.cobrimento, r.dados.nome
     f, fc, ft, fk = (v / 1000.0 for v in (r.phi, r.phi_cost, r.phi_transv, cd.PHI_CONSTRUTIVA))
     tang, cos = r._inclinacao
@@ -89,24 +93,27 @@ def barras_consolo(r) -> tuple[list, list, set]:
         ids.append(f"N{marca}#{peca}{len(ids) + 1}")
         estribo = peca in ("costura", "estribo")
         barras.append(b3.Barra3D(ids[-1], tuple(pontos), bitola=phi, uso="estribo" if estribo else "longitudinal",
-                                 fechada=fechada, papel="estribo" if estribo else "longitudinal", marca=marca, elemento=nome))
+                                 fechada=fechada, papel="estribo" if estribo else "longitudinal", marca=marca, elemento=nome,
+                                 so_choque=peca == "pino"))       # ele sai do consolo para entrar na viga
 
     def marcas(peca: str) -> list[int]:
         """A posição de cada peça, na ordem em que o detalhe as conta."""
-        return [n for n, i in itens if i.peca == peca for _ in range(i.n)]
+        deste_lado = 2 if d.oposto and peca == "estribo" else 1
+        return [n for n, i in itens if i.peca == peca for _ in range(i.n // deste_lado)]
 
     # tirante: na altura útil, com a dobra no pilar por dentro do ramo de trás da costura
     z = r.d
     canto = max(0.0, pino_minimo(r.phi_transv, "50A", "estribo") / 2000.0 - f / 2)      # a barra encosta na curva do estribo
     fora = meia - fc - ft - f / 2 - canto
     tir = itens[0][1]
-    pe = z + f / 2 - tir.medidas[1] / 100.0
+    pe = z + f / 2 - (0.0 if d.oposto else tir.medidas[1] / 100.0)
     x_dobra = c - d.pilar + fc / 2 + _no_canto(r.phi_cost, r.phi, meia - fc / 2 - fora)
     for k in range(r.n):
         y = -fora + 2 * fora * k / (r.n - 1)
         if d.pino is not None and abs(y) < 1e-9:                 # a barra do meio dá passagem ao pino
             y = (r.phi + d.pino.phi) / 2000.0 + PASSO
-        barra("tirante", 1, ((x_dobra, y, pe), (x_dobra, y, z), (d.comprimento - c, y, z)), r.phi)
+        de_tras = ((c - d.pilar - d.comprimento, y, z),) if d.oposto else ((x_dobra, y, pe), (x_dobra, y, z))
+        barra("tirante", 1, (*de_tras, (d.comprimento - c, y, z)), r.phi)
     # a barra soldada por baixo da ponta do tirante
     x_solda = d.comprimento - c - f / 2
     barra("solda", 2, ((x_solda, -meia, z - f), (x_solda, meia, z - f)), r.phi)
@@ -118,10 +125,10 @@ def barras_consolo(r) -> tuple[list, list, set]:
         if tang > 0:
             fim = min(fim, (alt - (c + fc / 2) / cos) / tang)
         fins.append(fim)
-        tras = c + fc / 2 - d.pilar
+        tras = -d.pilar - fim if d.oposto else c + fc / 2 - d.pilar
         barra("costura", marca, ((tras, -q, alt), (fim, -q, alt), (fim, q, alt), (tras, q, alt)), r.phi_cost, True)
     # estribos verticais, por dentro da costura e por cima do tirante
-    q, topo = meia - fc - ft / 2, z + f / 2 + ft / 2
+    q, topo = meia - fc - ft / 2, max(z + f / 2, d.h - c - ft) + ft / 2     # no cobrimento, quando o tirante deixa
     curva = (pino_minimo(r.phi_cost, "50A", "estribo") + r.phi_cost) / 2000.0
     if tang > 0:                                              # nem o canto de baixo do estribo encosta no laço
         curva = max(curva, (pino_minimo(r.phi_transv, "50A", "estribo") + r.phi_transv) / 2000.0 / tang)
@@ -153,8 +160,29 @@ def barras_consolo(r) -> tuple[list, list, set]:
     hosp = [_prisma(f"{nome}-pilar", ((-d.pilar, base), (0.0, base), (0.0, d.h + PILAR_ACIMA), (-d.pilar, d.h + PILAR_ACIMA)),
                     d.b, c, "pilar"),
             _prisma(nome, ((0.0, 0.0), (d.comprimento, d.h_misula), (d.comprimento, d.h), (0.0, d.h)), d.b, c)]
-    # peças amarradas ou soldadas umas nas outras
-    pares = (("tirante", "solda"), ("tirante", "costura"), ("tirante", "estribo"), ("costura", "estribo"),
-             ("construtiva", "tirante"), ("construtiva", "solda"), ("construtiva", "costura"), ("construtiva", "estribo"))
-    contatos = {frozenset((i, j)) for a, b_ in pares for i in grupos[a] for j in grupos[b_]}
+    contatos = {frozenset((i, j)) for a, b_ in AMARRADAS for i in grupos[a] for j in grupos[b_]}
     return barras, hosp, contatos
+
+
+# --- o detalhe do consolo do edifício (PRE.13o) ------------------------------------------------------------------------------
+def dados(r) -> dict:
+    """O que o detalhe guarda para «Ferros em 3D», em tipos simples. Com o consolo da face oposta (D-3702), as peças dele também, espelhadas."""
+    barras, hosp, contatos = barras_consolo(r)
+    lista = [[b.id, b.marca, float(b.bitola), b.uso, b.fechada, b.papel, b.so_choque, [[float(v) for v in p] for p in b.pontos]] for b in barras]
+    concreto = [[h.id, [[float(v) for v in p] for p in h.contorno], float(h.comprimento), float(h.cobrimento), h.papel] for h in hosp]
+    pares = sorted(sorted(c) for c in contatos)
+    if r.dados.oposto:
+        inteiras = {b.id for b in barras if b.id.split("#")[1].startswith(("tirante", "costura"))}
+        meio = -r.dados.pilar / 2.0
+        lista += [[f"{i}'", *campos, [[2 * meio - x, y, z] for x, y, z in pontos]] for i, *campos, pontos in lista if i not in inteiras]
+        pares += [[i if i in inteiras else f"{i}'" for i in par] for par in pares if not set(par) <= inteiras]
+        nome, contorno, *resto = concreto[-1]
+        concreto.append([f"{nome} (oposto)", [[2 * meio - x, z] for x, z in reversed(contorno)], *resto])
+    return {"nome": r.dados.nome, "barras": lista, "concreto": concreto, "contatos": pares}
+
+
+def colocar(d: dict) -> tuple[list, list, set]:
+    """(barras, concreto, contatos esperados) do que `dados` guardou."""
+    barras = [b3.Barra3D(i, tuple(map(tuple, pontos)), bitola=phi, uso=uso, fechada=fechada, papel=papel, marca=marca, elemento=d["nome"], so_choque=so_choque)
+              for i, marca, phi, uso, fechada, papel, so_choque, pontos in d["barras"]]
+    return barras, [_prisma(nome, map(tuple, contorno), *resto) for nome, contorno, *resto in d["concreto"]], {frozenset(c) for c in d["contatos"]}

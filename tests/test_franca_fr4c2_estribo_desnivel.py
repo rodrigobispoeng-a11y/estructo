@@ -60,7 +60,7 @@ def _processar(p, rebaixo, criterios=()):
     e = p.edificios[0]
     ter = next(x for x in e.pavimentos if x.nome == "Térreo")
     next(x for x in ter.lajes if x.nome == "L1").rebaixo = rebaixo
-    for chave, valor in criterios:
+    for chave, valor in () if criterios is None else (("vigas_desnivel_laje_estribo", True), *criterios):          # ligado: o padrão é desligado (D-3376)
         p.criterios.append(Criterio(chave, valor, "edifício", e.id))
     proc = vp.processar_pavimento(p, e, ter.id, servico=False)
     return p, e, ter, proc, {v.nome: v for v in proc.vigas.values()}
@@ -102,10 +102,10 @@ def test_momento_igual_ao_das_lajes(_rebaixada):
 
 
 @pytest.mark.parametrize("rebaixo, criterios", [(0.0, ()),
-                                                (0.10, (("vigas_desnivel_laje_estribo", False),)),
+                                                (0.10, None),
                                                 (0.10, (("vigas_desnivel_laje_minimo", 0.15),))])
 def test_sem_desnivel_ou_desligado(_exemplo, rebaixo, criterios):
-    *_r, vigas = _processar(_exemplo, rebaixo, criterios)
+    *_r, vigas = _processar(_exemplo, rebaixo, criterios)                 # None: sem ligar o critério, o padrão
     assert all(not v.entrada.desnivel_laje for v in vigas.values() if v.entrada is not None)
     assert all(t.desnivel is None for v in vigas.values() if v.ok for t in v.dimensionamento.cortante)
 

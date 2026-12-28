@@ -2,7 +2,10 @@
 parafuso da especificação RCSC (porca pesada mais ponta), por diâmetro."""
 from __future__ import annotations
 
-from itertools import pairwise
+import math
+import re
+from dataclasses import replace
+from itertools import combinations, pairwise
 
 import ezdxf
 import numpy as np
@@ -11,7 +14,10 @@ from shapely.geometry import LineString
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_livres as ll
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import secoes as se
 from estructo.aplicacoes import ligacao_metalica_desenho as de
@@ -25,6 +31,13 @@ L25 = se.secao('L 2.1/2" × 1/4"')
 def parametros(tipo: str) -> lt.Parametros:
     if tipo == lt.TRELICA:
         p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(n, L25, ACO), a, 2) for n, a in (("D1", 45), ("D2", -45))])
+        p.casos = {"ELU 1": (60.0, -60.0)}
+    elif tipo == lt.CONTORNO:
+        p = lt.Parametros(tipo=tipo, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=replace(VIGA, nome="Segunda viga")))
+        p = cv.sugerir(p, [lt.Diagonal(lt.Barra("D1", L25, ACO), 45.0, 2)])
+        p.casos = {"A": (50.0,)}
+    elif tipo == lt.CRUZAMENTO:
+        p = cv.sugerir(lt.Parametros(tipo=tipo), [lt.Diagonal(lt.Barra(n, L25, ACO), a, 3) for n, a in (("D1", 45), ("D2", -45))])
         p.casos = {"ELU 1": (60.0, -60.0)}
     else:
         p = lt.sugerir(tipo, VIGA, PILAR)
@@ -67,14 +80,16 @@ def test_comprimento_do_parafuso():
 
 def test_lista_da_chapa_de_topo():
     """Chapa de 16 × (165 + 20) × 410: 0,016·0,185·0,410·7850 = 9,527 kg. Quatro enrijecedores de 8 mm, iguais dos dois lados da alma, numa linha só:
-    entre mesas 253 − 2·14,2 = 224,6; largura 254/2 − 8,6/2 = 122,7 → 4·0,008·0,2246·0,1227·7850 = 6,923 kg."""
+    entre mesas 253 − 2·14,2 = 224,6; largura 254/2 − 8,6/2 = 122,7, menos dois cantos de 25 × 25 → 4·0,008·(0,2246·0,1227 − 0,025²)·7850 = 6,766 kg."""
     p = parametros(lt.TOPO)
     p.sobra_sup, p.sobra_inf, p.sobra_lat = 80.0, 20.0, 10.0
     linhas = {q.descricao.split(" CH")[0].split(" ø")[0]: q for q in de.lista_de_materiais(lt.montar(p))}
     topo, enr, par = linhas["Chapa de topo"], linhas["Enrijecedor"], linhas["Parafuso"]
     assert (topo.n, topo.descricao, topo.peso) == (1, "Chapa de topo CH 16 x 185 x 410", pytest.approx(9.527, abs=2e-3))
-    assert (enr.n, enr.descricao, enr.peso) == (4, "Enrijecedor CH 8 x 122,7 x 224,6", pytest.approx(6.923, abs=5e-3))
+    assert (enr.n, enr.descricao, enr.peso) == (4, "Enrijecedor CH 8 x 122,7 x 224,6", pytest.approx(6.766, abs=5e-3))
     assert (par.n, par.descricao) == (6, 'Parafuso ø 3/4" x 2 1/2", porca e arruela')
+    doc = de.documento(resultado(lt.montar(p)), "LM1")
+    assert {"25", "174,6", "97,7", "122,7", "224,6"} <= set(textos(doc)) and not any("concordância" in t for t in textos(doc))
 
 
 def test_cantoneira_e_uma_posicao_com_a_quina_contada_uma_vez():
@@ -159,9 +174,45 @@ def test_ligacao_que_nao_passa_sai_avisada():
     assert any("ATENÇÃO" in t for t in textos(de.documento(resultado(g, 0.8), "", {})))
 
 
-def test_chamadas_nao_se_encostam():
-    ys = de._espalhar([5.0, 4.9, 4.8, 1.0], 0.75)
-    assert all(a - b >= 0.75 - 1e-9 for a, b in pairwise(ys)) and ys[3] == pytest.approx(1.0) and np.mean(ys[:3]) == pytest.approx(4.9)
+def _caixa(o):
+    a, h = o.anotacao, o.anotacao.altura_texto / 10
+    return de._caixa_do_texto(np.array(a.pontos[0]) / (de.ESCALA / 100), a.texto, h, np.degrees(a.angulo))
+
+
+ETIQUETA = re.compile(r"P\d+ - |\d+x |(D\w+ - )?(2 )?[WLUH]P? ")
+
+
+@pytest.mark.parametrize("tipo, apoio", [(t, a) for t in lt.TIPOS for a in lt.APOIOS_DO_TIPO.get(t, (lt.MESA,)) if (t, a) != (lt.TRELICA, lt.ALMA)])
+def test_etiqueta_fica_fora_das_pecas_e_das_cotas(tipo, apoio):
+    """O texto não toca em traço nenhum do desenho (o dele fica por baixo), e a seta chega ao contorno da peça."""
+    p = parametros(tipo) if apoio == lt.MESA else _apoiada(tipo, apoio)
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    caixas = [(o.anotacao.texto, _caixa(o)) for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and ETIQUETA.match(o.anotacao.texto)]
+    riscos = [LineString(np.array(o.primitiva.pontos) / (de.ESCALA / 100)) for o in doc.objetos if o.primitiva is not None and len(o.primitiva.pontos) > 1]
+    assert len(caixas) >= 3
+    assert not [t for t, c in caixas if any(c.intersects(r) for r in riscos)]
+
+
+def test_etiquetas_como_nas_pranchas_do_escritorio():
+    """«P1 - Ch 250x100x8mm», o perfil sem o nome da barra e o parafuso com a quantidade na frente. O pilar é lido de baixo para cima, ao lado dele."""
+    p = parametros(lt.TOPO)
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert {"W 310x38,7", "W 250x73,0", '6x ASTM A325 ø 3/4" x 2 1/2"'} <= set(t) and any(x.endswith("- Ch 410x185x16mm") for x in t)
+    assert not any("Viga: " in x or "Pilar: " in x for x in t)
+    (pilar,) = [o.anotacao for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "W 250x73,0"]
+    assert np.degrees(pilar.angulo) == pytest.approx(90.0, abs=0.5)
+
+
+def test_cada_seta_chega_num_ponto_so_dela():
+    p = parametros(lt.TOPO)
+    g = lt.montar(p)
+    q = de._Quadro(f := de._Prancha(de.ESCALA, de.ESCALA_CHAPA, de.pd.ESTILOS[de.pd.MODELO_LANCE]), de.projetar(de.Vista(de.X, de.Z), de.solidos(g)), (0.0, 0.0))
+    q.desenhar()
+    e = de._Etiquetas(f, q)
+    e.por(de._etiquetas_das_pecas(g, q, de.posicoes(g), de.perfis_dos(p)))
+    pontas = [s.coords[-1] for s in e.setas]
+    assert len(pontas) >= 4 and min(np.hypot(a[0] - b[0], a[1] - b[1]) for a, b in combinations(pontas, 2)) > 0.3
 
 
 def _sobrepostos(doc) -> list[tuple[str, str]]:
@@ -189,7 +240,7 @@ def test_banzo_parafusado_no_detalhe(banzo, furacao, angulos):
     doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
     t = textos(doc)
     assert not _sobrepostos(doc)
-    assert f"FURAÇÃO: {furacao}" in t and any(x.startswith("Banzo: 2 ") for x in t) and not any("Soldas" in x for x in t)
+    assert f"FURAÇÃO: {furacao}" in t and any(re.match("2 [LU] ", x) for x in t) and not any("Soldas" in x for x in t)
     assert any("45 kN" in x and "D0" in x for x in t)
     x_banzo = max(b.centro[0] for b in g.parafusos if b.nome.startswith("Banzo-"))
     for k in range(len(angulos)):
@@ -326,7 +377,7 @@ def test_apoios_novos_saem_sem_texto_sobreposto(tipo, apoio):
     p = _apoiada(tipo, apoio)
     doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
     assert not _sobrepostos(doc)
-    assert f"{p.pilar.nome}: {p.pilar.secao.nome.replace(' × ', ' x ')}" in textos(doc)
+    assert p.pilar.secao.nome.replace(' × ', 'x') in textos(doc)
 
 
 def test_furacao_da_viga_recortada_mostra_e_cota_o_recorte():
@@ -334,10 +385,13 @@ def test_furacao_da_viga_recortada_mostra_e_cota_o_recorte():
     p = _apoiada(lt.CHAPA_SIMPLES, lt.VIGA)
     g = lt.montar(p)
     (_, f), = de.pontas_furadas(g)
-    recorte = de._cantos_do_recorte(f.contorno, (0, 0, f.largura, f.altura))
-    assert recorte == [pytest.approx((0.090, 0.310 - 0.025), abs=2e-4)]
+    (canto, raio), = de._recortes(f.contorno, (0, 0, f.largura, f.altura))
+    assert canto == pytest.approx((0.090, 0.310 - 0.025), abs=2e-4) and raio == pytest.approx(0.015, abs=2e-4)
+    p.recorte_raio = 0.0
+    vivo = de.pontas_furadas(lt.montar(p))[0][1]
+    assert [r for _, r in de._recortes(vivo.contorno, (0, 0, vivo.largura, vivo.altura))] == [0.0]
     assert f.altura - 0.025 - max(y for _, y, _ in f.furos) == pytest.approx(0.040, abs=2e-4)
-    assert {"25", "40", "90", "310"} <= set(textos(de.documento(resultado(g), "LM1")))
+    assert {"25", "40", "90", "310", "R15"} <= set(textos(de.documento(resultado(g), "LM1")))
 
 
 def test_barra_de_uma_peca_e_u_de_duas_filas_no_detalhe():
@@ -347,7 +401,7 @@ def test_barra_de_uma_peca_e_u_de_duas_filas_no_detalhe():
     g = lt.montar(p)
     assert [len(q) for q in de.folha(g, g.peca(lt.CHAPA_DE_NO)).filas] == [2, 2, 2, 2]
     doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
-    assert not _sobrepostos(doc) and 'D45: U 6" x 12,20' in textos(doc)
+    assert not _sobrepostos(doc) and 'D45 - U 6"x12,20' in textos(doc)
 
 
 def test_corte_da_viga_mais_alta_que_a_de_apoio_cota_so_o_que_mostra():
@@ -366,5 +420,169 @@ def test_embaixo_da_chapa_so_o_numero_e_a_escala():
     t = textos(de.documento(resultado(g), "LM1", de.perfis_dos(p)))
     chapa = de.lista_de_materiais(g)[0]
     assert chapa.furos == f"{len(p.furos.posicoes)} furos ø 20,6"
-    assert t.count("P1") == 2 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # chamada e lista; lista e furação da alma
-    assert not any(x.startswith("P1 ") or x.startswith("1x ") for x in t) and "FURAÇÃO: alma (Viga)" in t
+    assert t.count("P1") == 1 and t[t.index("DET. P1") + 1] == f"ESCALA 1:{de.ESCALA_CHAPA}" and t.count(chapa.furos) == 2     # lista; lista e furação da alma
+    assert sum(x.startswith("P1 - Ch ") for x in t) == 1 and "FURAÇÃO: alma (Viga)" in t
+
+
+def _dos_dois(tipo: str, apoio: str, outra: str | None) -> lt.Parametros:
+    p = parametros(tipo) if apoio == lt.MESA else _apoiada(tipo, apoio)
+    p = lt.sugerir_outra(p, outra and lt.Barra("Viga", se.secao(outra), ACO))
+    p.outra.casos = dict(p.casos)
+    return p
+
+
+@pytest.mark.parametrize("outra", [None, "W 250 × 32,7"])
+@pytest.mark.parametrize("tipo, apoio", [(t, a) for t in lt.DOS_DOIS_LADOS for a in lt.APOIOS_DO_TIPO[t]])
+def test_vigas_dos_dois_lados_no_detalhe(tipo, apoio, outra):
+    """MET.14g: um corte quando os lados são iguais e dois quando não, sem texto em cima de outro, e a lista com os parafusos dos dois lados."""
+    p = _dos_dois(tipo, apoio, outra)
+    g = lt.montar(p)
+    doc = de.documento(resultado(g), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert not _sobrepostos(doc) and ("CORTE B-B" in t) is (outra is not None) and "CORTE A-A" in t
+    assert sum(q.n for q in de.lista_de_materiais(g) if q.descricao.startswith("Parafuso")) == len(g.parafusos)
+    caixas = [(o.anotacao.texto, _caixa(o)) for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and ETIQUETA.match(o.anotacao.texto)]
+    riscos = [LineString(np.array(o.primitiva.pontos) / (de.ESCALA / 100)) for o in doc.objetos if o.primitiva is not None and len(o.primitiva.pontos) > 1]
+    assert not [x for x, c in caixas if any(c.intersects(r) for r in riscos)]
+    if outra:
+        assert "W 250x32,7" in t
+
+
+def test_corte_do_outro_lado_quando_so_os_parafusos_mudam():
+    p = _dos_dois(lt.TOPO, lt.MESA, None)
+    p.outra.furos.d, p.outra.furos.classe = 15.9, "ASTM A490"
+    doc = de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p))
+    t = textos(doc)
+    assert "CORTE B-B" in t and any(x.startswith("6x ASTM A490 ø 5/8") for x in t) and any(x.startswith("6x ASTM A325 ø 3/4") for x in t)
+
+
+# --- MET.13d: enrijecedores e cortes livres --------------------------------------------------------------------------
+def _com_livres(tipo: str = lt.TOPO) -> lt.Parametros:
+    """Morris no pilar W 250 x 73 (253 de altura, mesas de 14,2), enrijecedor reto na viga a 180 da ponta, abertura redonda de 100 a 90 dela e uma de 80 x 60 na do pilar."""
+    p = lt.sugerir(tipo, VIGA, PILAR)
+    p.casos, p.chanfro, p.enrijecedores = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 20.0, 0.0)}, 25.0, 0.0
+    p.livres = [ll.Enrijecedor("Pilar", 170.0, 20.0, 8.0, reto=75.0), ll.Enrijecedor("Viga", 180.0, 180.0, 9.5)]
+    p.cortes = [ll.Corte("Viga alma", 90.0, 0.0, ll.REDONDA, 100.0, 100.0), ll.Corte("Pilar alma", -60.0, 0.0, ll.RETANGULAR, 80.0, 60.0)]
+    return p
+
+
+def test_morris_sai_numa_chapa_so_aberta_na_dobra():
+    """De plano médio a plano médio das mesas são 253 − 14,2 = 238,8 mm: 75 retos a partir da face da mesa e o resto a 45 graus. Pelas faces: 253 − 2·14,2 = 224,6;
+    75 retos e 149,6·√2 = 211,6 inclinados, 286,6 na chapa aberta."""
+    p = _com_livres()
+    g = lt.montar(p)
+    morris, reto = (q for q in de.posicoes(g) if q.nome == "Enrijecedor")
+    f, = morris.folhas
+    assert morris.n == 2 == reto.n and f.dobra == pytest.approx(45.0, abs=0.2)
+    assert 1000 * f.altura == pytest.approx(75 + 149.6 * math.sqrt(2), abs=0.5)
+    (_, ya), (_, yb) = f.linhas[0]
+    assert ya == pytest.approx(yb) and 1000 * min(ya, f.altura - ya) == pytest.approx(75.0, abs=0.3)
+    t = textos(de.documento(resultado(g), "LM1", de.perfis_dos(p)))
+    assert "dobrar 45°" in t and "Chapa dobrada: desenhada aberta, com os comprimentos no plano médio dela." in t
+    assert {"170", "20", "180"} <= set(t)                   # onde cada um encosta, na elevação
+
+
+def test_abertura_sai_na_folha_da_barra_com_medida_e_posicao():
+    p = _com_livres()
+    g = lt.montar(p)
+    folhas = {n: f for n, f in de.pontas_furadas(g) if not f.furos}
+    viga, pilar = folhas["alma (Viga)"], folhas["alma (Pilar)"]
+    (a, redonda), = viga.cortes
+    assert redonda and [1000 * v for v in ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2, a[2] - a[0])] == pytest.approx([90, 155, 100], abs=0.5)
+    assert viga.area == pytest.approx(viga.largura * viga.altura - math.pi * 0.05**2, rel=1e-3)
+    (a, redonda), = pilar.cortes
+    assert not redonda and [1000 * (a[2] - a[0]), 1000 * (a[3] - a[1])] == pytest.approx([60, 80], abs=0.1)
+    t = textos(de.documento(resultado(g), "LM1"))
+    assert {"CORTE: alma (Viga)", "CORTE: alma (Pilar)", "1 abertura ø 100", "ø 100", "eixo da ligação", "90", "96,5"} <= set(t)        # (253 − 60)/2
+
+
+def test_peso_da_chapa_desconta_a_abertura():
+    """Chapa de topo de 16 mm com uma janela de 30 x 40 ao lado da alma: 0,03·0,04·0,016·7850 = 0,15 kg a menos."""
+    p = lt.sugerir(lt.TOPO, VIGA, PILAR)
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 20.0, 0.0)}
+    peso = lambda: next(q for q in de.posicoes(lt.montar(p)) if q.nome == "Chapa de topo").peso  # noqa: E731
+    antes, p.cortes = peso(), [ll.Corte("Chapa de topo", 60.0, 0.0, ll.RETANGULAR, 30.0, 40.0)]
+    assert antes - peso() == pytest.approx(0.03 * 0.04 * p.t_chapa / 1000 * 7850, rel=0.01)
+
+
+@pytest.mark.parametrize("tipo", (lt.TOPO, lt.SOLDADA))
+def test_livres_saem_sem_texto_sobreposto(tipo):
+    p = _com_livres(tipo)
+    if tipo == lt.SOLDADA:                                  # o Morris passa mais embaixo, longe da abertura do pilar
+        p.cortes.pop()
+    assert not _sobrepostos(de.documento(resultado(lt.montar(p)), "LM1", de.perfis_dos(p)))
+
+
+def test_dente_no_lado_e_quebra_da_ponta():
+    """O dente de 40 x 20 no meio do lado de cima dá os dois cantos de dentro; a quebra de uma ponta cortada a 10 % não conta."""
+    dente = [(0, 0), (0.3, 0), (0.3, 0.2), (0.17, 0.2), (0.17, 0.18), (0.13, 0.18), (0.13, 0.2), (0, 0.2)]
+    assert sorted(c for c, _ in de._recortes(dente, (0, 0, 0.3, 0.2))) == [(0.13, 0.18), (0.17, 0.18)]
+    ponta = [(0, 0), (0.3, 0), (0.3, 0.2), (0.02, 0.2), (0.0199, 0.195)]
+    assert de._recortes(ponta, (0, 0, 0.3, 0.2)) == []
+
+
+def _com_cortes(*cortes, tipo: str = lt.TOPO, **k) -> lt.Parametros:
+    p = lt.sugerir(tipo, VIGA, PILAR)
+    p.casos, p.cortes = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 20.0, 0.0)}, list(cortes)
+    for nome, v in k.items():
+        setattr(p, nome, v)
+    return p
+
+
+@pytest.mark.parametrize("tipo", (lt.TOPO, lt.SOLDADA))
+def test_recorte_na_borda_da_alma_do_pilar_sai_no_detalhe(tipo):
+    """Só o recorte, sem furo nem abertura: 60 ao longo do pilar, de −280 a −220, e 40 de altura com o centro a 110 do meio. Entra 126,5 − 90 = 36,5 mm."""
+    t = textos(de.documento(resultado(lt.montar(_com_cortes(ll.Corte("Pilar alma", -250.0, 110.0, ll.RETANGULAR, 60.0, 40.0), tipo=tipo))), "LM1"))
+    assert {"CORTE: alma (Pilar)", "36,5", "220", "60", "253"} <= set(t)
+
+
+def test_recorte_que_alcanca_a_mesa_nao_encurta_a_alma():
+    """W 310 x 38,7: a folha da alma tem os 310 mm do perfil. O dente de 50 x 50 com o centro em (0; 140) tira 25 da ponta e desce até 115 do meio, a 270 de baixo."""
+    g = lt.montar(_com_cortes(ll.Corte("Viga alma", 0.0, 140.0, ll.RETANGULAR, 50.0, 50.0)))
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma (Viga)" in q[0]]
+    assert 1000 * f.altura == pytest.approx(310.0, abs=0.1)
+    assert [tuple(round(1000 * v, 1) for v in c) for c, _ in de._recortes(f.contorno, (0, 0, f.largura, f.altura))] == [(25.0, 270.0)]
+    assert {"25", "270", "40", "310"} <= set(textos(de.documento(resultado(g), "LM1")))
+
+
+@pytest.mark.parametrize("y, d", ((140.0, 50.0), (0.0, 80.0)))
+def test_corte_redondo_na_borda_leva_o_centro_e_o_raio(y, d):
+    g = lt.montar(_com_cortes(ll.Corte("Viga alma", 0.0, y, ll.REDONDA, d, d)))
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma (Viga)" in q[0]]
+    ((cx, cy), raio, _), = de._redondos(f.contorno)
+    assert [1000 * v for v in (cx, cy, raio)] == pytest.approx([0.0, 155.0 + y, d / 2], abs=0.1)
+    assert not de._recortes(f.contorno, (0, 0, f.largura, f.altura))
+    t = textos(de.documento(resultado(g), "LM1"))
+    assert f"R{d / 2:.0f}" in t and f"{155 + y:.0f}" in t and "R20" not in t
+
+
+def test_ponta_inclinada_com_abertura_nao_cota_a_quebra():
+    """A ponta do pilar a 10 %: de um lado a outro dele, 347 mm, sobe 33,4 e não há outra cota de canto."""
+    p = po.sugerir(lt.JOELHO, lt.Barra("Viga", se.secao("W 360 × 44,6"), ACO), lt.Barra("Pilar", se.secao("W 360 × 64,0"), ACO), po.Portico(fim=po.INCLINADO, misula=po.SOLDADA))
+    p.casos, p.cortes = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 60.0, 0.0)}, [ll.Corte("Pilar alma", -300.0, 0.0, ll.REDONDA, 100.0)]
+    g = lt.montar(p)
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma (Pilar)" in q[0]]
+    assert de._recortes(f.contorno, (0, 0, f.largura, f.altura)) == []
+    assert "6,8" not in textos(de.documento(resultado(g), "LM1"))
+
+
+def test_furos_e_abertura_da_mesa_do_pilar_medem_se_do_mesmo_eixo():
+    """Filas a 200, 100 e -100 do eixo e uma abertura no próprio eixo: 100, 100 e 100."""
+    p = _com_cortes(ll.Corte("Pilar mesa ligada", 0.0, 0.0, ll.REDONDA, 40.0))
+    p.furos.posicoes = [(y, z) for z in (200.0, 100.0, -100.0) for y in (-45.0, 45.0)]
+    g = lt.montar(p)
+    (_, f), = [q for q in de.pontas_furadas(g) if "Pilar" in q[0]]
+    doc = de.documento(resultado(g), "LM1")
+    assert f.eixo_da_ligacao is not None and textos(doc).count("100") >= textos(de.documento(resultado(lt.montar(_com_cortes())), "LM1")).count("100") + 2
+    assert not _sobrepostos(doc)
+
+
+@pytest.mark.parametrize("cortes, medida", [
+    ([ll.Corte("Pilar alma", -60.0, 0.0, ll.REDONDA, 60.0), ll.Corte("Pilar mesa ligada", 0.0, 0.0, ll.REDONDA, 40.0)], 253.0),
+    ([ll.Corte("Viga alma", 200.0, 0.0, ll.REDONDA, 60.0), ll.Corte("Viga mesa superior", 0.0, 0.0, ll.RETANGULAR, 50.0, 60.0)], 310.0),
+])
+def test_corte_na_mesa_nao_faz_dente_na_alma(cortes, medida):
+    """A alma do detalhe continua inteira, na altura do perfil, quando o furo ou o dente é só da mesa."""
+    g = lt.montar(_com_cortes(*cortes))
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma" in q[0]]
+    assert len(f.contorno) == 4 and 1000 * (f.altura if medida == 310.0 else f.largura) == pytest.approx(medida, abs=0.1)

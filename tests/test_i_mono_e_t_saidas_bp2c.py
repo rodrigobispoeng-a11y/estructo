@@ -6,6 +6,7 @@ import ifcopenshell
 import numpy as np
 import pytest
 
+from estructo.aco import cnc_dstv as nc
 from estructo.aco import cnc_pecas as cp
 from estructo.aco import fabricacao as fb
 from estructo.aco import ligacao_mef as lm
@@ -151,7 +152,7 @@ def test_chapa_simples_no_t():
 
 @pytest.mark.parametrize("vigas,pilares", [(MONO, MONO), (WT, "W 310 × 52,0"), (MONO, "W 310 × 52,0"), ("W 310 × 38,7", MONO)])
 def test_fabricacao_sem_pecas_no_mesmo_lugar(vigas, pilares):
-    p, e = galpao_met21b()
+    p, e = galpao_met21b(contraventado=False)               # com chapa de nó o pilar sai pela geometria exata, sem as peças separadas
     for pav in e.pavimentos:
         for v in pav.vigas:
             if v.perfil:
@@ -174,13 +175,41 @@ def _limites(peca, face: str):
     return min(q.x for q in c.pontos), max(q.x for q in c.pontos), min(q.y for q in c.pontos), max(q.y for q in c.pontos)
 
 
-def test_cnc_do_t_tem_a_mesa_na_face_de_cima():
-    """T de 200 × 150: furos no meio da alma, a 100 mm do fundo, e na mesa, a 30 mm da borda."""
-    peca, avisos = _nc(TS, [_furo(300, 100, 75, "z", 18), _furo(500, 195, 30, "y", 22)])
-    assert not avisos and peca.codigo == "T" and peca.medidas[:4] == pytest.approx((200, 150, 9.5, 6.3))
+def test_cnc_do_t_tem_a_mesa_na_face_da_frente():
+    """Oráculo: o arquivo que o Tekla 2025 gerou em 26/12/2026 do T de 200 × 150 × 3000 com um furo de 22 na alma (a 500 mm da ponta e 60 do fundo) e outro na
+    mesa (a 1000 mm e 30 da borda), e o desenho do T no padrão DSTV (7ª ed., p. 7): a mesa é a face v e a alma, vista de cima, a o, contada da mesa."""
+    faces, _vazios = _corpo((_secao(TS), _reto(0), _reto(3000)))
+    peca, avisos = cp.do_perfil("X", TS, "ASTM A36", faces, [_furo(500, 60, 75, "z", 22), _furo(1000, 195, 30, "y", 22)])
+    assert not avisos and peca.codigo == "T" and peca.medidas[:4] == pytest.approx((150, 200, 9.5, 6.3))
     assert {c.face for c in peca.contornos} == {"v", "o"}
-    assert _limites(peca, "v") == pytest.approx((0, 1000, 0, 200)) and _limites(peca, "o") == pytest.approx((0, 1000, 0, 150))
-    assert {f.face: (f.x, f.y, f.d) for f in peca.furos} == {"v": pytest.approx((300, 100, 18)), "o": pytest.approx((500, 30, 22))}
+    assert _limites(peca, "v") == pytest.approx((0, 3000, 0, 150)) and _limites(peca, "o") == pytest.approx((0, 3000, 0, 200))
+    furos = {f.face: (f.x, f.y, f.d) for f in peca.furos}
+    assert furos["o"] == pytest.approx((500, 140, 22))
+    assert furos["v"][::2] == pytest.approx((1000, 22)) and min(furos["v"][1], 150 - furos["v"][1]) == pytest.approx(30)
+    linhas = nc.escrever(peca).splitlines()
+    assert [x[2:15].split() for x in linhas if x[:4] in ("  v ", "  o ")][:2] == [["v", "0.00u"], ["o", "0.00o"]]
+
+
+def test_cnc_do_t_nao_espelha_a_peca():
+    """Olhando a mesa de fora, com o começo da peça à esquerda: o furo a 30 mm de uma borda, na peça e no arquivo do Tekla, fica do mesmo lado. O eixo x
+    do arquivo, vezes o y, dá o z, que vai da mesa para a ponta da alma (regra da mão direita)."""
+    faces, _vazios = _corpo((_secao(TS), _reto(0), _reto(1000)))
+    furos = [_furo(300, 195, 30, "y", 22), _furo(700, 60, 75, "z", 18)]
+    peca, _avisos = cp.do_perfil("X", TS, "ASTM A36", faces, furos)
+    f, g = (next(q for q in peca.furos if q.face == k) for k in "vo")
+    x = 1.0 if f.x == pytest.approx(300) else -1.0
+    assert g.x == pytest.approx(700 if x > 0 else 300)
+    # no corpo do teste, o alto é z e a largura vai para -y: z do arquivo = -z, e y do arquivo = z × x
+    para = np.cross((0.0, 0.0, -1.0), (x, 0.0, 0.0))[1]
+    assert f.y - 75 == pytest.approx(45 * para)                                     # o furo está 45 mm para o lado positivo da largura
+
+
+def test_marca_do_t_na_alma():
+    """Na frente da mesa está a alma: a marca vai na alma, fora da mesa."""
+    peca, _avisos = _nc(TS, [])
+    assert cp.gravar_marca(peca)
+    [g] = peca.gravacoes
+    assert g.face == "o" and g.y >= 9.5 and g.y + g.altura <= 200
 
 
 def test_cnc_do_i_de_mesas_diferentes_e_perfil_especial():
@@ -192,6 +221,22 @@ def test_cnc_do_i_de_mesas_diferentes_e_perfil_especial():
     assert abs(_nc(MONO, [], lambda y, z: 1000 + 0.2 * z)[0].angulos[3]) == pytest.approx(11.31, abs=0.01)
     [f] = peca.furos
     assert f.face == "u" and (f.x, f.y, f.d) == pytest.approx((400, 75, 22))
+
+
+def test_forca_na_mesa_do_pilar_vale_a_mesa_mais_fraca():
+    """5.7.2 à mão, na mesa de 12,5 mm: 6,25 × 0,0125² × 345 / 1,10 = 306,3 kN; na de 16 mm seriam 501,8. A força pode chegar a qualquer das duas."""
+    from dataclasses import replace
+
+    from estructo.aco import forcas_localizadas as fl
+    s = sc.secao(MONO)
+    rd = {x.item: x.rd for x in fl.na_tracao(s, A572, 0.0125, 2.0).todos}
+    assert rd["5.7.2"] == pytest.approx(306.3, abs=0.1)
+    cada = [replace(s, b=b, tf=t) for b, t in s.mesas]
+    assert rd["5.7.3"] == pytest.approx(min(fl.escoamento_da_alma(q, A572, 0.0125, 2.0).rd for q in cada))
+    rd = {x.item: x.rd for x in fl.na_compressao(s, A572, 0.0125, 2.0, 9.0, True).todos}
+    assert rd["5.7.4"] == pytest.approx(min(fl.enrugamento_da_alma(q, A572, 0.0125, 2.0).rd for q in cada))
+    lateral = [x.rd for q in cada if (x := fl.flambagem_lateral_da_alma(q, 9.0))]
+    assert lateral and rd["5.7.5"] == pytest.approx(min(lateral))
 
 
 # --- IFC -------------------------------------------------------------------------------------------------------------------
@@ -236,3 +281,16 @@ def test_tqs_manda_pela_caixa_com_aviso():
     d = pacote(edificio(viga=MONO))
     v = next(p for p in d["plantas"] if p["nome"] == "Cobertura")["vigas"][0]
     assert "perfil" not in v and any(MONO in a and "mesas iguais" in a for a in d["avisos"])
+
+
+def test_o_que_cabe_na_alma_segue_a_biblioteca(biblioteca):  # noqa: F811
+    """O mesmo nome com outras medidas no escritório: a resposta guardada do perfil antigo não vale."""
+    from estructo.aco import biblioteca as bb
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    from estructo.modelo import ligacoes_projeto as lgp
+    antes = lp.cabem(lgp.ALMA, lp.Medida(TS), lp.Medida("W 250 × 73,0"), 0.0)
+    assert antes[0], antes[1]                                                # o T de 200 × 150 entra entre as mesas do pilar
+    outra = bb.Biblioteca()
+    bb.guardar_perfil(outra, bb.PerfilProprio(TS, bb.T_SOLDADO, h=40, b=30, tw=3, tf=3))
+    bb.usar(outra)
+    assert lp.cabem(lgp.ALMA, lp.Medida(TS), lp.Medida("W 250 × 73,0"), 0.0) != antes

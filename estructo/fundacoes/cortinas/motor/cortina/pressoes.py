@@ -698,7 +698,7 @@ def pressoes(H,camadas, q=0., metodo='Rankine', delta=0., passivo='rankine', del
         min_d = Diagrama(tuple(min_sigma)) - u_f
         trs = _dividir(trs, min_d.quebras())
         ativo_trs = _cortar_max_diag(trs, min_d)
-        hip.append(f"Empuxo mínimo 0,20·σz nas camadas com c' > 0, com σz efetivo e sem a sobrecarga (opção de Critérios, D-172): σa + u_fenda = máx[máx(Ka·(q + σ'v) − c'·Kac; 0) + u_fenda; 0,20·σ'v].")
+        hip.append("Empuxo mínimo 0,20·σz nas camadas com c' > 0, com σz efetivo e sem a sobrecarga (opção de Critérios, D-172): σa + u_fenda = máx[máx(Ka·(q + σ'v) − c'·Kac; 0) + u_fenda; 0,20·σ'v].")
     elif mefp_on:
         lim_d = Diagrama.de_pontos([(0., 0.), (z_max, mefp_gamma * z_max)]) - u_f
         ativo_trs = _cortar_max_diag(trs, lim_d)

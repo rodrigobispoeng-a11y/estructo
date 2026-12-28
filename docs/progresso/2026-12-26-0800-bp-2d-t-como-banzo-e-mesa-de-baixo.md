@@ -8,4 +8,5 @@
 - Oráculos: comprimentos, volumes e posições à mão; equilíbrio do nó; o pilar virado contra o mesmo pilar cadastrado com as mesas trocadas.
 - Roteiro da conferência no Tekla: `tools/bench/tekla_perfis_do_escritorio.py`, testado só com a leitura simulada. A rodada de verdade é a BP.2e.
 - Capturas: `docs/capturas/bp-2d-no-com-banzo-t.png`, `docs/capturas/bp-2d-trelica-com-banzo-t.png` e `docs/capturas/bp-2d-mesa-de-baixo.png`.
-- Pendências: rodada no Tekla (BP.2e) e a D-3574, sobre somar o momento da força axial.
+- D-3574 resolvida pelo Eng. Rodrigo: a força axial fica no centroide, como já estava.
+- Pendência: rodada no Tekla (BP.2e).

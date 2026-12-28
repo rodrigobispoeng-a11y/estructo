@@ -153,7 +153,7 @@ def _esperar_calma(time, limite_s: float = 60.0) -> None:
 def preparar_projeto(projeto, interromper=lambda: False) -> int:
     """Prepara o carimbo, a tarja, os documentos e os desenhos das folhas do projeto; devolve quantos desenhos novos
     foram guardados. Roda em qualquer linha (na de fundo, cedendo a vez à tela)."""
-    from estructo.prioridade import ceder
+    from estructo.prioridade import ceder, esperar_a_conta_pedida
     from estructo_ui.folha import desenho_vista as dv
     criterios = getattr(projeto, "criterios_pranchas", None)
     feitos = 0
@@ -166,6 +166,7 @@ def preparar_projeto(projeto, interromper=lambda: False) -> int:
             for doc, estilo in _documentos_da_folha(edificio, folha):
                 if interromper() or not dv.cabe_mais():
                     return feitos
+                esperar_a_conta_pedida(interromper)
                 ceder()
                 try:
                     feitos += _preparar_documento(doc, criterios, edificio, estilo)
@@ -192,13 +193,14 @@ def _montar_documentos(edificio, interromper) -> None:
     """Os documentos ainda não montados (M10): a folha monta todos ao abrir (`vistas_impressas` e o carimbo percorrem
     a lista inteira). Um por vez, cedendo a vez à tela; o que não monta (corrompido) fica para a aba avisar."""
     from estructo.modelo.documentos_sob_demanda import ListaDocumentos
-    from estructo.prioridade import ceder
+    from estructo.prioridade import ceder, esperar_a_conta_pedida
     docs = getattr(edificio, "documentos", None)
     if not isinstance(docs, ListaDocumentos):
         return
     for k in range(len(docs)):
         if interromper():
             return
+        esperar_a_conta_pedida(interromper)
         ceder()
         try:
             docs[k]

@@ -193,10 +193,22 @@ def test_ida_e_volta_do_aco(identificada):
 
 def test_o_que_nao_tem_correspondente_e_dito():
     dados = leitura(edificio_para_tekla(edificio_metalico()), identificada=False)
-    dados["outros"] = {"Reinforcement": 0, "BoltGroup": 12, "BaseWeld": 7}
-    dados["pecas"].append({**dados["pecas"][0], "perfil": "PL10*200", "tipo_perfil": "B", "nome": "CHAPA"})
-    _novo, avisos = tekla_para_edificio(dados)
-    assert any("12 grupos de parafusos" in a and "7 soldas" in a and "1 chapas de aço" in a for a in avisos)
+    dados["outros"] = {"Reinforcement": 12}
+    dados["soldas"] = [{"principal": "peça que não veio", "secundaria": dados["pecas"][0]["guid"]}]
+    dados["parafusos"] = [{"so_furo": True, "pontos": [[0, 0, 0]]}]
+    novo, avisos = tekla_para_edificio(dados)
+    assert any("12 armaduras" in a and "1 soldas em peças que não entraram" in a and "1 grupos de furos sem parafuso" in a for a in avisos)
+    assert not novo.soldas_metalicas and not novo.parafusos_metalicos
+
+
+def test_chapa_lancada_como_barra_entra_como_chapa():
+    """TK.5: a barra chata PL10*200 de 6 m, com a largura no prumo."""
+    dados = leitura(edificio_para_tekla(edificio_metalico()), identificada=False)
+    dados["pecas"].append({**dados["pecas"][0], "guid": "CH", "perfil": "PL10*200", "tipo_perfil": "B", "nome": "CH1", "height": 200.0, "width": 10.0, "eixo_x": [1, 0, 0],
+                           "eixo_y": [0, 0, 1], "linha": [[0.0, 0.0, 1000.0], [6000.0, 0.0, 1000.0]]})
+    novo, _avisos = tekla_para_edificio(dados)
+    [c] = novo.chapas_metalicas
+    assert (c.espessura, c.medidas) == (10.0, pytest.approx((6.0, 0.2))) and abs(c.normal[1]) == pytest.approx(1.0)
 
 
 def test_modelo_vazio_e_recusado():

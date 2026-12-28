@@ -109,7 +109,7 @@ def test_viga_que_bate_e_recorte_impossivel_dizem_o_motivo():
     with pytest.raises(lm.LigacaoInvalida, match="mesa inteira"):
         lt.montar(livre)
     with pytest.raises(lm.LigacaoInvalida, match="não se faz"):
-        p.tipo = lt.TOPO
+        p.tipo = lt.SOLDADA
         lt.montar(p)
     with pytest.raises(lm.LigacaoInvalida, match="não cabe entre as mesas"):
         q = _sugerida(lt.CHAPA_SIMPLES, lt.ALMA, lt.Barra("Pilar", se.secao("W 150 × 22,5"), ACO))

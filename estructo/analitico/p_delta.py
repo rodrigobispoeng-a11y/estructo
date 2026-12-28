@@ -175,7 +175,7 @@ def segunda_ordem(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoS
         if acima:
             pior = max(acima, key=lambda g: g.valor)
             avisos.append(f"S11-GAMA-Z-SEM-LIMITE: {len(acima)} combinação(ões) com γz acima de {dp.GAMA_Z_LIMITE:g} (até "
-                          f"{pior.valor:.3f}, {pior.combinacao}) com os horizontais × 0,95·γz; a 15.7.2 pede outro "
+                          f"{pior.valor:.3f}, {pior.combinacao}) com os horizontais × {dp.nome_do_multiplicador(pior.valor, dp.gama_z_inteiro_acima(snap))}; a 15.7.2 pede outro "
                           "processo (P-Δ) nesse caso")
     for nome, (cc, gz) in list(mapa.items()):
         if nome in sem_tombamento or (modo in ("γz > 1,3", SEM_LIMITE) and cc is not None):

@@ -24,7 +24,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import BIBLIOTECA, CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo import BIBLIOTECA, CATALOGO, EMISSAO, LEITURA, MODELAGEM, PONTE, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo_tekla import com_tekla
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
@@ -123,7 +124,7 @@ class Sessao:
                  cliente: str = "cliente MCP", executor: Callable | None = None,
                  relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True,
                  processador: Callable | None = None, ao_chamar: Callable | None = None,
-                 emissor: Callable | None = None, atualizador: Callable | None = None,
+                 emissor: Callable | None = None, atualizador: Callable | None = None, tekla=None,
                  biblioteca: Callable | None = None) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
@@ -143,6 +144,7 @@ class Sessao:
         # Qt abre a janela Emitir com o pedido, e o engenheiro emite
         self.emissor = emissor
         self.atualizador = atualizador        # SF.4: `atualizador(projeto, edificio, folha_ids)`; None = sem tela
+        self.tekla = tekla                    # TK.6: `catalogo_tekla.SemTela` da borda Qt; None = sem tela, só leitura
         self.biblioteca = biblioteca          # BP.3: `biblioteca(fazer)` grava a do escritório; None = sem tela, sem arquivo
         self.propostas: dict[str, Proposta | PropostaDaBiblioteca] = {}
         self._contador = itertools.count(1)
@@ -175,7 +177,7 @@ class Sessao:
         if self.ao_chamar is not None:
             self.ao_chamar(nome, params)
         if entrada.nivel == LEITURA:
-            with no_projeto(self.projeto):
+            with no_projeto(self.projeto), com_tekla(self.tekla):
                 dados = como_json(entrada.funcao(self.projeto, **params))
             if nome in SO_DE_FABRICA_SEM_TELA and self.biblioteca is None:
                 dados["aviso"] = "sem o Estructo aberto, a biblioteca do escritório não foi lida: só os itens de fábrica e os que o projeto traz"
@@ -201,6 +203,18 @@ class Sessao:
                 self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
                 raise
             self._registrar(nome, params, EXECUTADA)
+            return como_json(resultado)
+        if entrada.nivel == PONTE:                  # D-3332: a pessoa conclui na tela, também no nível Execução
+            if self.nivel == NIVEL_LEITURA:
+                self._registrar(nome, params, NEGADA_NIVEL)
+                raise PermissaoNegada(f"{nome}: a sessão está no nível Leitura")
+            try:
+                with no_projeto(self.projeto), com_tekla(self.tekla):
+                    resultado = entrada.funcao(self.projeto, **params)
+            except ComandoRecusado as recusa:
+                self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
+                raise
+            self._registrar(nome, params, ACEITA)
             return como_json(resultado)
         if entrada.nivel == BIBLIOTECA:
             return self._propor_na_biblioteca(entrada, params)

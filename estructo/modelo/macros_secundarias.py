@@ -12,6 +12,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, na_viga, passa
 from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _escalar, _partes, _soma, _unitario
+from estructo.modelo.perfis_metalicos import na_altura, perfil
 
 NA_LINHA = 0.05              # m: folga entre a terça e o que a apoia
 VIZINHA = 4.0                # m: terças ou longarinas mais afastadas que isto não formam painel de corrente
@@ -46,7 +47,7 @@ def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     aguas, atual, sobe = [], [0], 0                          # corta em cada cumeeira e em cada calha
     for i in range(1, len(filas)):
         dz = filas[i][1] - filas[i - 1][1]
-        sentido = 0 if abs(dz) < 0.01 else 1 if dz > 0 else -1
+        sentido = 0 if abs(dz) < 0.01 or ate_o_encontro(filas, i - 1) is not None else 1 if dz > 0 else -1
         if sentido != sobe and i > 1:
             aguas.append(atual)
             atual = [i - 1]
@@ -66,6 +67,49 @@ def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     return [a for a in saida if len(a) > 1]
 
 
+def ate_a_cumeeira(filas, i: int) -> float | None:
+    """AS.9n: da terça `i` à cumeeira, em planta, quando ela e a seguinte são o par dos dois lados dela: vizinhas, com as águas retas descendo para
+    fora e se encontrando entre as duas. Com águas diferentes, as duas ficam em cotas diferentes. None quando não são."""
+    if i < 1 or i + 2 >= len(filas) or filas[i + 1][0] - filas[i][0] >= cj.VAO_DA_CUMEEIRA:
+        return None
+
+    def rampa(a: int, b: int) -> float:
+        return (filas[b][1] - filas[a][1]) / (filas[b][0] - filas[a][0])
+    d, sobe, desce = filas[i + 1][0] - filas[i][0], rampa(i - 1, i), rampa(i + 2, i + 1)
+    if sobe < 0.01 or -desce < 0.01:
+        return None
+
+    def arco(sinal: int, a: int, inclina: float) -> bool:
+        """O trecho de trás, na mesma água, com outra inclinação. Na água de duas terças ele já passou para a vizinha."""
+        b, c = a - sinal, a - 2 * sinal
+        if not 0 <= b < len(filas):
+            return False
+        r = rampa(b, a)
+        na_vizinha = r * inclina <= 0 or abs(r) < 0.01 or abs(filas[a][0] - filas[b][0]) < cj.VAO_DA_CUMEEIRA and 0 <= c < len(filas) and rampa(c, b) * inclina <= 0
+        return not na_vizinha and abs(r - inclina) > 0.02 * abs(inclina)
+    if arco(1, i - 1, sobe) or arco(-1, i + 2, desce):
+        return None
+    x = (filas[i + 1][1] - filas[i][1] - desce * d) / (sobe - desce)
+    return x if 0.1 * d < x < 0.9 * d else None
+
+
+def ate_a_calha(filas, i: int) -> float | None:
+    """AS.9o: o mesmo, no par dos dois lados do ponto baixo entre duas águas."""
+    return ate_a_cumeeira([(s, -z) for s, z in filas], i)
+
+
+def ate_o_encontro(filas, i: int) -> float | None:
+    x = ate_a_cumeeira(filas, i)
+    return ate_a_calha(filas, i) if x is None else x
+
+
+def na_cumeeira(filas, agua) -> bool:
+    """O par de terças dos dois lados da cumeeira ou da calha, ou duas vizinhas na mesma cota. Entre elas não há água: na cumeeira vai só a corrente reta."""
+    i, j = min(agua[0], agua[-1]), max(agua[0], agua[-1])
+    return len(agua) == 2 and abs(filas[i][0] - filas[j][0]) < cj.VAO_DA_CUMEEIRA and (
+        abs(filas[i][1] - filas[j][1]) < 0.01 or j == i + 1 and ate_o_encontro(filas, i) is not None)
+
+
 def correntes(c, v: dict, barras, grupos) -> _Barras:
     ids = set(c.base)
     for g in grupos:                                         # uma terça da macro traz todas as dela, também as que ela ganhar depois
@@ -77,6 +121,8 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
     u = _unitario((u[0], u[1], 0.0))
     w = (-u[1], u[0], 0.0)
     w = w if (w[0], w[1]) > (0.0, 0.0) else (u[1], -u[0], 0.0)      # a água A é a mesma, qualquer que seja o sentido das terças
+    if any(_escalar(u, [q - p for p, q in zip(b.inicio, b.fim)]) < 0 for b in tercas):
+        u = (-w[1], w[0], 0.0)                               # AS.9n: as de uma água vão ao contrário das da outra; os vãos se contam no sentido da macro delas
 
     def local(p):
         return _escalar(p, u), _escalar(p, w), p[2]
@@ -86,7 +132,7 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
         if abs(sa - sb) <= NA_LINHA:
             linhas.append((min(ta, tb), max(ta, tb), (sa + sb) / 2, (za + zb) / 2))
     planos: list[list] = []                                  # [t, [(s0, z0, s1, z1)]] das peças que apoiam as terças
-    for b in barras:
+    for b in cj.em_retas(barras):
         if b.funcao not in cj.APOIAM:
             continue
         (ta, sa, za), (tb, sb, zb) = local(b.inicio), local(b.fim)
@@ -115,7 +161,11 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
         n = v["linhas"] or (1 if t1 - t0 <= DUAS_LINHAS + PERTO else 2)
         for q, agua in enumerate(_aguas(filas)):
             pontos = [(lambda t, s=filas[i][0], z=filas[i][1]: _soma((0.0, 0.0, z), (t, u), (s, w))) for i in agua]
-            _linhas(saida, f"{vao}{chr(65 + q)}", pontos, t0, t1, n, perfis, v["inclinadas"] != cj.SEM_INCLINADA, v["inclinadas"] == cj.NAS_DUAS)
+            par = na_cumeeira(filas, agua)
+            if par and ate_a_calha(filas, min(agua)) is not None:            # AS.9o: a corrente passaria por dentro da calha
+                continue
+            _linhas(saida, f"{vao}{chr(65 + q)}", pontos, t0, t1, n, perfis, v["inclinadas"] != cj.SEM_INCLINADA and not par,
+                    v["inclinadas"] == cj.NAS_DUAS and not par)
     if not saida:
         raise ConjuntoInvalido(f"as correntes precisam de duas terças do mesmo vão a até {VIZINHA:.0f} m uma da outra")
     return saida
@@ -155,7 +205,7 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
         p, q = local(b.inicio), local(b.fim)
         return (p[:2], q[:2]) if max(abs(p[2]), abs(q[2])) <= NA_LINHA else None
     de_pe, cobertura, travessas = [], [], []                 # (x, z0, z1); (x0, z0, x1, z1); idem
-    for b in barras:
+    for b in cj.em_retas(barras, 2 * NA_LINHA):
         if b.funcao in bm.NAO_CRUZAM or (m := no_plano(b)) is None:
             continue
         (x0, z0), (x1, z1) = sorted(m)
@@ -305,8 +355,14 @@ def _passa(p, q, a: _Aberto) -> bool:
 
 
 # --- mão-francesa ---------------------------------------------------------------------------------------------------
+def _mesa_de_baixo(b, linha, s: float, normal) -> tuple:
+    """O vetor da linha da viga de alma cheia à mesa de baixo dela, na abscissa `s` de `linha`, com a posição (MET.32) e a altura do perfil ali."""
+    x = s if math.dist(linha[0], b.inicio) <= math.dist(linha[0], b.fim) else bm.desenvolvimento(b) - s
+    t = bm.fracao(b, x)
+    return _soma(bm.deslocamento(b, t), (-na_altura(perfil(b.perfil), t).h / 2000, normal))
+
+
 def maos(c, v: dict, barras, pilares) -> _Barras:
-    from estructo.modelo.perfis_metalicos import perfil
     g = cj.porticos(barras, c.base, pilares)
     por_id = {b.id: b for b in barras}
     o = g.linhas[0][0]
@@ -326,17 +382,24 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
         raise ConjuntoInvalido("a mão-francesa prende na terça: lance as terças antes")
     inferiores = [(p, q) if p[0] < q[0] else (q, p) for b in barras if b.funcao == "Banzo inferior"
                   for p, q in ((local(b.inicio), local(b.fim)),) if abs(p[2] - q[2]) <= NA_LINHA and abs(p[0] - q[0]) > NA_LINHA]
-    saida, feitos = _Barras(), []
+    saida, feitos, cumeeiras, com_mao = _Barras(), [], cj._cumeeiras(g.linhas), set()  # noqa: SLF001
     for k, linha in enumerate(g.linhas):
         (s0, z0, _), (s1, z1, _) = (local(p) for p in linha)
         L = math.dist(*linha)
-        nela = _sem_repetir((s - s0) / (s1 - s0) * L for s, z, _a, _b in tercas if min(s0, s1) - NA_LINHA <= s <= max(s0, s1) + NA_LINHA
-                            and abs(z0 + (z1 - z0) * (s - s0) / (s1 - s0) - z) <= NA_LINHA)
+        if (arco := g.arcos[k]) is None:
+            nela = _sem_repetir((s - s0) / (s1 - s0) * L for s, z, _a, _b in tercas if min(s0, s1) - NA_LINHA <= s <= max(s0, s1) + NA_LINHA
+                                and abs(z0 + (z1 - z0) * (s - s0) / (s1 - s0) - z) <= NA_LINHA)
+        else:
+            pontos = [(*(x + s * y for x, y in zip(o[:2], d)), z) for s, z, _a, _b in tercas]
+            nela = _sem_repetir(x for p in pontos for x in (arco.abscissa(p),) if math.dist(p, arco.em(x)) <= NA_LINHA)
         escolhidas = sorted({*range(0, len(nela), v["cada"]), *(() if not nela else (len(nela) - 1,))})
         for i in escolhidas:
             de_cima = g.no(k, nela[i], 0.0)
-            if any(math.dist(de_cima, p) <= NA_LINHA for p in feitos):          # a cumeeira é das duas águas
+            # a cumeeira é das duas águas; com uma terça de cada lado, uma mão-francesa basta
+            alto = next((q for q, p in enumerate(cumeeiras) if i == len(nela) - 1 and math.dist(de_cima, p) < cj.VAO_DA_CUMEEIRA / 2), None)
+            if any(math.dist(de_cima, p) <= NA_LINHA for p in feitos) or alto in com_mao:
                 continue
+            com_mao |= {alto} - {None}
             feitos.append(de_cima)
             for j, x in enumerate(g.posicoes, 1):
                 topo = g.no(k, nela[i], x)
@@ -347,7 +410,7 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
                 if sob:
                     embaixo = (topo[0], topo[1], max(sob))
                 else:                                        # alma cheia: a mesa de baixo, a meia altura do eixo
-                    embaixo = _soma(topo, (-perfil(por_id[g.ids[k]].perfil).h / 2000, cj._normal_da_agua(linha, g.n)))  # noqa: SLF001
+                    embaixo = _soma(topo, (1.0, _mesa_de_baixo(por_id[g.ids[k]], linha, nela[i], g.normal(k, nela[i]))))
                 altura = math.dist(topo, embaixo)
                 if sob and altura < ALTURA_DA_MAO:
                     continue

@@ -11,6 +11,8 @@ from estructo.aco import secoes as sc
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from test_i_mono_e_t_bp2c import MONO, biblioteca  # noqa: F401
 from test_i_mono_e_t_saidas_bp2c import INVERTIDO, inverter
@@ -83,10 +85,9 @@ def g():
 
 def test_os_lugares_do_projeto_separam_as_duas_mesas(g):
     achados = [x for x in lp.lugares(g.e) if x.no == lgp.MESA]
-    cima, baixo = ([x for x in achados if x.mesa_de_baixo is lado] for lado in (False, True))
-    assert cima and baixo and all(len(x.pontas) == 1 for x in achados)
-    # o pilar do meio recebe a viga pelas duas mesas, que não são iguais
-    assert {x.motivo.split(":")[0] for x in lp.lugares(g.e) if not x.calculavel} == {f"chega às duas mesas do pilar {MONO}"}
+    cima, baixo = ([x for x in achados if x.mesa_de_baixo is lado and not x.baixos] for lado in (False, True))
+    assert cima and baixo and all(len(x.pontas) == (2 if x.baixos else 1) for x in achados)
+    assert all(x.calculavel for x in lp.lugares(g.e))
     lido = leitura(g)
     with pytest.raises(lm.LigacaoInvalida, match="mesmo tipo"):
         lj.nova(lido, [cima[0], baixo[0]])
@@ -121,3 +122,24 @@ def test_calculadora_oferece_a_mesa_de_baixo(qapp, qtbot):
     assert j.dados().mesa_de_baixo and j.dados().pilar.secao.nome == MONO
     j.pilar.setCurrentText("W 250 × 73,0")
     assert j.mesa_de_baixo.isHidden() and not j.dados().mesa_de_baixo
+
+
+def test_a_cantoneira_soldada_cabe_na_mesa_ligada(biblioteca):  # noqa: F811
+    """Abas de 80 mm, a alma de 4,8 e os cordões passam de 160 mm: cabem na mesa de 250 e não na de 150."""
+    p = lt.sugerir(lt.CANTONEIRAS, gd.barra("Viga", VIGA, ACO), gd.barra("Pilar", MONO, ACO))
+    p.casos, p.solda_no_apoio, p.largura_chapa = {"A": (0.0, 0.0, -20.0, 0.0, 0.0, 0.0)}, True, 80.0
+    assert lt.montar(p).soldas
+    p.mesa_de_baixo = True
+    with pytest.raises(lt.LigacaoInvalida, match="não cabe na mesa do pilar, de 150 mm"):
+        lt.montar(p)
+
+
+def test_no_3d_os_furos_da_cantoneira_ficam_na_mesa_ligada(g):
+    """Colunas a 60 mm do eixo do pilar: na mesa de 150 sobram 15 mm até a borda; na de 250, 65."""
+    for x in (x for x in lp.lugares(g.e) if x.no == lgp.MESA and not x.baixos):
+        [m] = gl.candidatas(g.e, lgm.CANTONEIRAS, list(x.pecas), {"entre_colunas": 120.0})
+        if x.mesa_de_baixo:
+            with pytest.raises(lgm.LigacaoInvalida, match="perto demais da borda"):
+                gl.gerar(g.e, m)
+        else:
+            assert gl.gerar(g.e, m).parafusos

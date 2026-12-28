@@ -8,6 +8,7 @@ import math
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
+from estructo.geometria.guardados import Chave
 from estructo.geometria.solidos import Prisma, SolidoMalha, _anti_horario
 
 PAINEL = "Painel"
@@ -23,6 +24,7 @@ class PainelNaVista(SolidoMalha):
 def solidos(laje, base: list[Prisma]) -> list[Prisma]:
     """`base`: os prismas da laje inteira, um por ocorrência."""
     n = laje.nervura
+    secao = Chave((tuple(map(tuple, n.painel.contorno)), tuple(tuple(map(tuple, a)) for a in n.painel.alveolos)))
     saida: list[Prisma] = []
     for p in base:
         z = p.z1 - n.capa
@@ -30,11 +32,11 @@ def solidos(laje, base: list[Prisma]) -> list[Prisma]:
             saida.append(replace(p, z0=z))
         saida += [replace(p, id=f"{p.id}:faixa:{k}", contorno=_anti_horario(c), furos=(), z1=z, topo_coberto=True)
                   for k, c in enumerate(n.faixas_moldadas, 1)]
-        saida += [_painel(q, n, f"{p.id}:painel:{k}", p, z - n.painel.altura) for k, q in enumerate(n.paineis, 1)]
+        saida += [_painel(q, n, secao, f"{p.id}:painel:{k}", p, z - n.painel.altura) for k, q in enumerate(n.paineis, 1)]
     return saida
 
 
-def _painel(q, nervura, ident: str, p: Prisma, z0: float) -> PainelNaVista:
+def _painel(q, nervura, secao: Chave, ident: str, p: Prisma, z0: float) -> PainelNaVista:
     c, s = math.cos(math.radians(nervura.angulo)), math.sin(math.radians(nervura.angulo))
 
     def local(anel):
@@ -44,13 +46,20 @@ def _painel(q, nervura, ident: str, p: Prisma, z0: float) -> PainelNaVista:
 
     def chave(anel):
         return tuple((round(x - x0, 5), round(y - y0, 5)) for x, y in anel)
-    sec = nervura.painel
-    vert, tris, arestas, volume = malha_local(chave(fora), tuple(chave(local(f)) for f in q.furos), tuple(map(tuple, sec.contorno)),
-                                              tuple(tuple(map(tuple, a)) for a in sec.alveolos), q.corte_0)
-    pontos = tuple((c * (x + x0) - s * (y + y0), s * (x + x0) + c * (y + y0), z + z0) for x, y, z in vert)
+    (x, y, z), tris, arestas, volume = _malha_em_colunas(chave(fora), tuple(chave(local(f)) for f in q.furos), secao, q.corte_0)
+    x, y = x + x0, y + y0
+    pontos = tuple(zip((c * x - s * y).tolist(), (s * x + c * y).tolist(), (z + z0).tolist()))
     return PainelNaVista(ident, p.elemento_id, PAINEL, p.pavimento_id, p.ocorrencia, _anti_horario(q.contorno),
-                         tuple(_anti_horario(f) for f in q.furos), z0, z0 + sec.altura, True, pontos, tris, arestas,
+                         tuple(_anti_horario(f) for f in q.furos), z0, z0 + nervura.painel.altura, True, pontos, tris, arestas,
                          volume_exato=volume)
+
+
+@lru_cache(maxsize=512)
+def _malha_em_colunas(contorno, furos, secao: Chave, corte: float) -> tuple:
+    """A `malha_local` com os vértices em três colunas (x, y e z), para levar o painel ao lugar de uma vez."""
+    import numpy as np
+    vert, *resto = malha_local(contorno, furos, *secao, corte)
+    return tuple(np.array(vert, dtype=float).reshape(-1, 3).T), *resto
 
 
 @lru_cache(maxsize=512)

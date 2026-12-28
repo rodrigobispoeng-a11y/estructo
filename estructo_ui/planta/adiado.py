@@ -27,6 +27,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem,
                                QGraphicsPolygonItem, QGraphicsRectItem, QStyleOptionGraphicsItem)
+from estructo.modelo.alveolares import e_de_paineis
 from estructo_ui.planta import cubetas_juntas as cj
 from estructo_ui.desenho2d.texto_romans import filhos_desenhados
 
@@ -255,15 +256,7 @@ class RedesenhoAdiadoMixin:
         for item in itens:
             item.setVisible(False)                   # o próximo redesenho refaz os itens (sujos)
         self._cubetas_mexidas(itens)
-        cena = self.cena
-        gravados_antes, cena.gravados = cena.gravados, []
-        try:
-            fonte = self._fonte_base()
-            for f in figuras:
-                self._desenhar_figura(f, fonte)
-            novos = cena.gravados
-        finally:
-            cena.gravados = gravados_antes
+        novos = self._desenhar_sozinhas(figuras)
         self._fantasmas.extend(novos)                # saem com os pontilhados no redesenho inteiro
         novas_por_id = {f.elemento_id: f for f in figuras}
         self.figuras = [novas_por_id.get(f.elemento_id, f) if f.camada == "ativo" else f for f in self.figuras]
@@ -277,6 +270,20 @@ class RedesenhoAdiadoMixin:
         self._mostrar_grip()
         self._atualizar_marcador()
         return True
+
+    def _desenhar_sozinhas(self, figuras, so_titulo: bool = False) -> list:
+        """Os itens novos das figuras, fora do redesenho. As cores do esquema saem uma vez para todas, como em `_redesenhar_cena` (MT.2g)."""
+        cena, cores_antes = self.cena, self._cores_fixas
+        gravados_antes, cena.gravados = cena.gravados, []
+        try:
+            if cores_antes is None:
+                self._cores_fixas = self._cores_do_esquema()
+            fonte = self._fonte_base()
+            for f in figuras:
+                (self._rotular if so_titulo else self._desenhar_figura)(f, fonte)
+            return cena.gravados
+        finally:
+            cena.gravados, self._cores_fixas = gravados_antes, cores_antes
 
     # --- IU.F105: duas etapas ---------------------------------------------------------------------------------------
     TIPOS_EM_DUAS_ETAPAS = frozenset({"Pilar", "Viga"})
@@ -302,8 +309,15 @@ class RedesenhoAdiadoMixin:
         # VI.10e7 (24/12/2026): a laje e a rampa lançadas entram sozinhas na 1ª etapa; as cubetas e os encontros, na 2ª
         criadas = {e.id for e in diferenca.criados if e.tipo == "Laje"}
         lajes_novas = [x for x in pav.lajes if x.id in criadas] if pav is not None and criadas else []
+        # MT.2g: a laje de painéis que mudou sozinha (capa, armação, direção) entra na 1ª etapa com o título novo; os painéis, na 2ª
+        mudadas = set() if entradas or lajes_apagadas or lajes_novas else {e.id for e in diferenca.alterados
+                                                                          if e.tipo == "Laje" and e_de_paineis(e.antes) and e_de_paineis(e.depois)}
+        if mudadas and len(mudadas) == len(diferenca.alterados) and pav is not None:
+            lajes_novas = [x for x in pav.lajes if x.id in mudadas]
         if pav is None or not (entradas or lajes_apagadas or lajes_novas):
             return False
+        if lajes_novas and mudadas and self._so_os_titulos(diferenca, pav, lajes_novas):
+            return True
         todos = {e.id for e in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)}
         ids = {e.id for e in entradas}
         vigas = [v for v in pav.vigas if v.id in ids]
@@ -313,6 +327,7 @@ class RedesenhoAdiadoMixin:
         desenhados = {seg[0][0] for seg in self._partes["figuras"] if seg[0][1] == "ativo"}
         if lajes_apagadas:
             velhos |= {i for i in desenhados if i.split("#", 1)[0] in lajes_apagadas}
+        velhos |= {x.id for x in lajes_novas} & mudadas
         if velhos:
             velhos &= desenhados               # pilar que não chega a este pavimento: nada a esconder
             if velhos:
@@ -337,26 +352,53 @@ class RedesenhoAdiadoMixin:
         for item in itens:
             item.setVisible(False)                   # o redesenho da 2ª etapa refaz os itens (sujos)
         self._cubetas_mexidas(itens)
-        cena = self.cena
-        gravados_antes, cena.gravados = cena.gravados, []
-        try:
-            fonte = self._fonte_base()
-            for f in figuras:
-                self._desenhar_figura(f, fonte)
-            novos = cena.gravados
-        finally:
-            cena.gravados = gravados_antes
+        novos = self._desenhar_sozinhas(figuras)
         fantasmas = getattr(self, "_fantasmas", None)
         if fantasmas is None:
             fantasmas = self._fantasmas = []
         fantasmas.extend(novos)                      # saem com o redesenho inteiro
         self._partes["sujos"].update(todos | velhos)
+        self._marcar_etapa2()
+        return True
+
+    def _so_os_titulos(self, diferenca, pav, lajes) -> bool:
+        """MT.2h: a 1ª etapa das lajes de painéis em que o comando só mudou o que o título diz (capa, painel, armação): troca o título de cada
+        uma e deixa contorno, símbolo da direção e marcas de nível como estão, que são os mesmos. False: as lajes inteiras."""
+        if not all(self._so_o_titulo(e) for e in diferenca.alterados):
+            return False
+        ids = {x.id for x in lajes}
+        titulos = [self.rotulos.get(i) for i in ids]
+        if any(t is None or t.scene() is not self.cena for t in titulos):
+            return False
+        from estructo import planta as pl
+        from estructo.modelo import pavimento_tipo as pt
+        desenhadas = {f.elemento_id: f for f in self.figuras if f.elemento_id in ids and f.camada == "ativo"}
+        if len(desenhadas) != len(ids):
+            return False
+        for titulo in titulos:
+            titulo.setVisible(False)
+        figuras = [dataclasses.replace(desenhadas[x.id], dimensao=pl.dimensao_da_laje(pt.ler(x, pav.id, 1))) for x in lajes]
+        novos = self._desenhar_sozinhas(figuras, so_titulo=True)
+        if getattr(self, "_fantasmas", None) is None:
+            self._fantasmas = []
+        self._fantasmas.extend(novos)
+        self._partes["sujos"].update(ids)
+        self._marcar_etapa2()
+        return True
+
+    @staticmethod
+    def _so_o_titulo(entrada) -> bool:
+        a, b = entrada.antes, entrada.depois
+        if a.excecoes or b.excecoes or a.nervura.angulo != b.nervura.angulo or a.nervura.forma.tipo != b.nervura.forma.tipo:
+            return False
+        return all(getattr(a, f.name) == getattr(b, f.name) for f in dataclasses.fields(a) if f.name not in ("nervura", "espessura", "revisao"))
+
+    def _marcar_etapa2(self) -> None:
         self._etapa2_pendente = True
         canvas = getattr(self, "canvas", None)
         if canvas is not None and hasattr(canvas, "depois_de_pintar"):
             canvas.depois_de_pintar(self._etapa2_depois_do_quadro)
         QTimer.singleShot(200, self._etapa2_depois_do_quadro)   # sem quadro (janela escondida): a 2ª etapa mesmo assim
-        return True
 
     @staticmethod
     def _so_apoios(entrada) -> bool:

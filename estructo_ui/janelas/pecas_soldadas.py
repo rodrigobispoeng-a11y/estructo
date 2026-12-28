@@ -4,9 +4,10 @@ As janelas não tocam no modelo: entregam a diferença ao `executor` de quem abr
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -179,9 +180,13 @@ def _medida(valor: float, unidade: str) -> str:
 
 class JanelaPecasEConjuntos(QDialog):
     pecasEscolhidas = Signal(object)                 # ids do modelo da linha clicada
+    # MT.2g: a janela aparece e a lista, que num galpão é a fabricação de centenas de peças, entra logo depois do primeiro quadro.
+    # ESTRUCTO_LISTA_DEPOIS_DO_QUADRO=0: já pronta ao abrir (os testes)
+    LISTA_DEPOIS_DO_QUADRO = os.environ.get("ESTRUCTO_LISTA_DEPOIS_DO_QUADRO", "1") != "0"
 
-    def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None, selecao=(), marcas: bool = False) -> None:
-        """`selecao`: as peças escolhidas no modelo. `marcas`: abre na aba das marcas."""
+    def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None, selecao=(), marcas: bool = False,
+                 depois_do_quadro: bool = False) -> None:
+        """`selecao`: as peças escolhidas no modelo. `marcas`: abre na aba das marcas. `depois_do_quadro`: a lista entra com a janela já na tela."""
         super().__init__(pai)
         self.setObjectName("janelaPecasEConjuntos")
         self.setWindowTitle(f"Peças e conjuntos: {edificio.nome}")
@@ -242,16 +247,29 @@ class JanelaPecasEConjuntos(QDialog):
         rodape.addWidget(fechar)
         coluna.addLayout(rodape)
         self.verificadas: list[sm.SoldaVerificada] | None = None
-        self.recarregar()
-        self.marcas.escolher(selecao)
-        self.abas.currentChanged.connect(self._mudou_aba)
+        self._falta_ler = True
+        self._selecao = selecao
         if marcas:
             self.abas.setCurrentWidget(self.marcas)
+        self.abas.currentChanged.connect(self._mudou_aba)
+        if not depois_do_quadro:
+            self._ler_a_primeira_vez()
+
+    def _ler_a_primeira_vez(self) -> None:
+        if self._falta_ler:
+            self.recarregar()
+            self.marcas.escolher(self._selecao)
+            self._mudou_aba(self.abas.currentIndex())
+
+    def paintEvent(self, evento) -> None:
+        super().paintEvent(evento)
+        if self._falta_ler:
+            QTimer.singleShot(0, self, self._ler_a_primeira_vez)
 
     def changeEvent(self, evento) -> None:
         """De volta a esta janela, a lista é a do modelo de agora."""
         super().changeEvent(evento)
-        if evento.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.versao() != self._lida:
+        if evento.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self._falta_ler and self.versao() != self._lida:
             self.verificadas = None                               # a conta era do modelo de antes
             self.recarregar()
 
@@ -259,6 +277,7 @@ class JanelaPecasEConjuntos(QDialog):
         self.versao, self._lida = versao, versao()
 
     def recarregar(self) -> None:
+        self._falta_ler = False
         self._lida = self.versao()
         f = fb.fabricacao(self.edificio, self.projeto.criterios)
         q = self.quadro = pc.quadro(self.edificio, self.projeto.criterios, f)
@@ -309,6 +328,7 @@ class JanelaPecasEConjuntos(QDialog):
             self.verificar(portico)
 
     def verificar(self, portico=None) -> bool:
+        self._ler_a_primeira_vez()
         def contar():
             return sm.verificar(self.projeto, self.edificio, portico or eg.portico_para_consulta(self.projeto, self.edificio, "soldas"))
         try:

@@ -21,6 +21,7 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 ALCANCE = 0.15                   # m, do ponto lançado à face da peça que o parafuso prende
+NO_TUBO = 0.35                   # m, o mesmo no parafuso que atravessa um tubo: dá na chapa do outro lado dos mais largos
 FOLGA_NA_PEGA = 0.003            # m entre peças apertadas pelo mesmo parafuso
 CONTATO = 0.003                  # m: folga até a qual as peças se tocam para soldar (D-3202)
 DIRETO = 0.995                   # cosseno: o parafuso é perpendicular à parede que fura
@@ -348,7 +349,7 @@ def _que_se_tocam(a: tuple, b: tuple) -> dict[int, list[int]]:
 
 def _alcance(grupo: ps.ParafusosMetalicos) -> tuple[np.ndarray, np.ndarray]:
     p = np.array(grupo.lugares, float)
-    return p.min(0) - ALCANCE, p.max(0) + ALCANCE
+    return p.min(0) - alcance(grupo), p.max(0) + alcance(grupo)
 
 
 def _guardar_prismas(lidos: dict, todos: list[PrismaDeAco]) -> None:
@@ -404,12 +405,15 @@ class Pega:
         return tuple(dict.fromkeys(t[0] for t in self.trechos))
 
 
-def pega(ponto, direcao, vizinhos) -> Pega:
-    """As peças encostadas umas nas outras que a reta do parafuso atravessa junto do ponto dado."""
+def pega(ponto, direcao, vizinhos, atravessa: bool = False) -> Pega:
+    """As peças encostadas umas nas outras que a reta do parafuso atravessa junto do ponto dado; com `atravessa`, o vazio entre as duas paredes da
+    mesma peça não separa a pilha."""
     todos = sorted(((a, b, x.id) for x in vizinhos for a, b in x.trechos(ponto, direcao)), key=lambda t: t[:2])
     pilhas: list[list] = []
     for t in todos:
-        if pilhas and t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA:
+        if atravessa and (k := next((k for k, q in enumerate(pilhas) if any(x[2] == t[2] for x in q)), None)) is not None:
+            pilhas[k:] = [[*(x for q in pilhas[k:] for x in q), t]]             # com o que houver no vazio do tubo
+        elif pilhas and t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA:
             pilhas[-1].append(t)
         else:
             pilhas.append([t])
@@ -426,6 +430,10 @@ def pega(ponto, direcao, vizinhos) -> Pega:
     return Pega(tuple(float(p + a * d) for p, d in zip(ponto, direcao)), b - a, tuple((i, x - a, y - a) for x, y, i in melhor))
 
 
+def alcance(grupo: ps.ParafusosMetalicos) -> float:
+    return NO_TUBO if grupo.atravessa else ALCANCE
+
+
 def _pelo_valor(memo: Guardados, lista: list) -> list:
     """A lista igual que já estava guardada: a peça vizinha que muda sem mexer nesta não refaz o sólido, que tem o `id` dela na chave."""
     return memo(("valor", repr(lista)), lambda: lista)
@@ -440,7 +448,7 @@ def pegas(edificio, grupo: ps.ParafusosMetalicos, todos=None) -> list[Pega]:
 def _pegas(texto: str, grupo: ps.ParafusosMetalicos, todos) -> list[Pega]:
     if grupo.pecas:
         todos = [x for x in todos if x.id in grupo.pecas]
-    return _PEGAS((texto, *map(id, todos)), lambda: _pelo_valor(_PEGAS, [pega(x, grupo.direcao, todos) for x in grupo.lugares]), tuple(todos))
+    return _PEGAS((texto, *map(id, todos)), lambda: _pelo_valor(_PEGAS, [pega(x, grupo.direcao, todos, grupo.atravessa) for x in grupo.lugares]), tuple(todos))
 
 
 def _das_chapas(edificio, campo: str) -> dict:
@@ -692,7 +700,7 @@ def _em_volta(chapa: ps.ChapaMetalica) -> tuple[tuple, float]:
     xs, ys = zip(*chapa.contorno)
     z0, z1 = chapa.faixa
     return chapa.ponto((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2), \
-        math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2 * (ALCANCE + abs(z0) + abs(z1))
+        math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2 * (NO_TUBO + abs(z0) + abs(z1))
 
 
 def _grupos_em(edificio, chapa: ps.ChapaMetalica) -> list[ps.ParafusosMetalicos]:
@@ -726,7 +734,7 @@ def _furos_dos_parafusos(chapa: ps.ChapaMetalica, grupos) -> list[tuple]:
             x, y, z = chapa.no_plano(p)
             t = ((z0 + z1) / 2 - z) / cos                        # o furo é onde o parafuso passa no meio da espessura
             x, y = x + t * ps.escalar(g.direcao, chapa.u), y + t * ps.escalar(g.direcao, chapa.v)
-            if z0 - ALCANCE <= z <= z1 + ALCANCE:
+            if z0 - alcance(g) <= z <= z1 + alcance(g):
                 contorno = contorno or Polygon(chapa.contorno)
                 if contorno.contains(Point(x, y)):
                     saida.append(((x, y, g.largura_do_furo), None if z0 - 0.001 <= z <= z1 + 0.001 else k, p))
@@ -736,9 +744,9 @@ def _furos_dos_parafusos(chapa: ps.ChapaMetalica, grupos) -> list[tuple]:
 def _aperta(vizinhos, grupo, lugar, chapa) -> bool:
     """A chapa que não está no lugar do parafuso só leva o furo quando está na pilha que ele aperta, e não quando apenas passa perto.
     `vizinhos`: as peças em volta do grupo."""
-    lo, hi = np.array(lugar) - ALCANCE, np.array(lugar) + ALCANCE
+    lo, hi = np.array(lugar) - alcance(grupo), np.array(lugar) + alcance(grupo)
     vizinhos = [x for x in vizinhos if np.all(x.caixa[0] <= hi) and np.all(x.caixa[1] >= lo)]
-    achada = pega(lugar, grupo.direcao, vizinhos)
+    achada = pega(lugar, grupo.direcao, vizinhos, grupo.atravessa)
     return not achada.ids or chapa.id in achada.ids or all(x.id != chapa.id for x in vizinhos)
 
 

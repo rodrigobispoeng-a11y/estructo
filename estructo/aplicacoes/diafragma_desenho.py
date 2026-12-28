@@ -427,7 +427,7 @@ class _Desenho:
             notas.append("N: força do piso ao longo das barras; V: de través, por atrito na face do pilar. Valores de cálculo do pior pilar do grupo.")
         if self._vigas_iguais():
             onde = "cinta" if a.cinta else "capa"
-            notas.append(f"Viga que passa pelo vazio da laje: barras retas no meio da {onde}, sobre ela, de um pedaço ao outro, por bainhas nos pilares que sobem acima do piso. "
+            notas.append(f"Viga que passa pelo vazio da laje: barras retas no meio da {onde}, sobre ela, de um pedaço ao outro ou ao pilar em que ela acaba, por bainhas nos pilares que sobem acima do piso. "
                          "Preencher a folga entre a viga e o pilar na mesma concretagem.")
             lt = sorted({(x.phi, x.traspasse) for x in a.vigas if len(x.pecas) > 1})
             if lt:

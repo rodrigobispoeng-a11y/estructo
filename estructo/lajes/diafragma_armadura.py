@@ -233,7 +233,7 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
             porque.setdefault(x.motivo, []).append(x.nome)
     cruzam = [x.nome for x in ligacoes if x.cruza]
     if cruzam:
-        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a da armadura da capa da viga na mesma altura: desça as barras da viga")
+        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
     nec = max(d.tela for d in valem)
     tela, onde = "", ()
@@ -260,8 +260,10 @@ def _vigas_sem_ligacao(vigas) -> list[str]:
     for x in vigas:
         if x.motivo:
             porque.setdefault(x.motivo, []).append(x)
-    return [f"as vigas que ligam a laje ao resto do piso levam até {dg._n(max(x.maior for x in deles) / dg.KN_POR_TF)} tf no plano "  # noqa: SLF001
-            f"({', '.join(dict.fromkeys(x.nome for x in deles))}): ligação delas não detalhada, {motivo}" for motivo, deles in porque.items()]
+    cruzam = list(dict.fromkeys(nome for x in vigas for nome in x.cruza))
+    return [*([f"{', '.join(cruzam)}: a bainha da ligação da viga com a laje cruza a de outra viga na mesma altura: desça uma das duas"] if cruzam else []),
+            *(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(max(x.maior for x in deles) / dg.KN_POR_TF)} tf no plano "  # noqa: SLF001
+            f"({', '.join(dict.fromkeys(x.nome for x in deles))}): ligação delas não detalhada, {motivo}" for motivo, deles in porque.items())]
 
 
 # --- borda ---------------------------------------------------------------------------------------------------------------

@@ -80,7 +80,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
             porque.setdefault(x.motivo, []).append(x.nome)
     cruzam = [x.nome for x in ligacoes if x.cruza]
     if cruzam:
-        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a da armadura da capa da viga na mesma altura: desça as barras da viga")
+        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
     return da.ArmaduraDoPiso(pav.id, altura, piso.fck, tuple(bordas), tuple(ligacoes), avisos=tuple(dict.fromkeys(avisos)), cinta=True, pontas=tuple(pontas),
                               vigas=tuple(vigas))

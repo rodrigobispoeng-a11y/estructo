@@ -76,7 +76,6 @@ class NoPiso:
     fs: float = 0.0
     mz: float = 0.0
     viga: str = ""                   # PRE.23l: a que liga o pedaço de laje ao resto do piso, no lugar do pilar
-    barra: tuple = ()                # PRE.23t: ((x, y) na laje, (x, y) da outra ponta), da barra dela que sai do pedaço
 
 
 @dataclass(frozen=True)
@@ -130,7 +129,7 @@ class Diafragma:
     passo: float = 0.0               # m, entre os conectores, quando os de agora não servem; 0: só com capa
     viga: str = ""                   # a viga mais solicitada entre o pedaço e o resto do piso
     viga_kn: float = 0.0
-    por_viga: tuple = ()             # PRE.23t: ((id da viga, `NoPiso.barra`, ((Fx, Fy) de cálculo da viga na laje em cada caso, kN, …)), …)
+    por_viga: tuple = ()             # PRE.23t: ((id da viga, ((x, y), (x, y)) da barra, ((Fx, Fy) de cálculo nela em cada caso, kN, …)), …), sem laje
     tem_sem_capa: bool = False       # alguma laje do pedaço
     com_desaprumo: bool = False      # somado ao vento, como no pórtico
 
@@ -260,7 +259,7 @@ class Lances:
             yield dono if lance else "", p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), f[0] * vezes, f[1] * vezes
 
     def das_vigas(self, resultado, dentro: set[str]):
-        """[(viga, x, y, Fx, Fy, Mz, (x, y) da ponta de fora)]: o que cada barra que sai do pedaço faz nele. `dentro`: os nós do pedaço."""
+        """[(viga, x, y, Fx, Fy, Mz)]: o que cada barra que sai do pedaço faz nele. `dentro`: os nós do pedaço."""
         for b in self.snap.barras:
             if b.tipo != "portico" or (b.no_i in dentro) == (b.no_j in dentro) or b.id not in resultado.esforcos:
                 continue
@@ -268,8 +267,32 @@ class Lances:
             e, eixos = resultado.esforcos[b.id], np.array(resultado.eixos[b.id])
             k, p = (0, pontas[0][0]) if b.no_i in dentro else (6, pontas[1][0])
             f, m = -np.array(e[k:k + 3]) @ eixos, -np.array(e[k + 3:k + 6]) @ eixos
-            fora = pontas[k == 0][0]
-            yield b.origem[0].elemento_id if b.origem else "", p[0], p[1], f[0], f[1], m[2], (round(float(fora[0]), 4), round(float(fora[1]), 4))
+            yield b.origem[0].elemento_id if b.origem else "", p[0], p[1], f[0], f[1], m[2]
+
+    def no_pedaco(self, pedaco: Pedaco, baixo: float | None, cima: float | None) -> set[str]:
+        """Os nós do pedaço, com os dos pilares dele, entre as meias alturas do piso."""
+        z = {n.id: n.z for n in self.snap.nos}
+        return {no for no in pedaco.nos | {k for k, dono in self.dono.items() if dono in pedaco.pilares}
+                if (baixo is None or z[no] > baixo) and (cima is None or z[no] <= cima)}
+
+    def sem_laje(self, resultado, numero: int, pedacos, baixo: float | None, cima: float | None):
+        """[(viga, ((x, y), (x, y)), Fx, Fy, se toca o pedaço)]: a força nas barras de viga do piso que saem do pedaço `numero` ou que não tocam nenhum (de um
+        pilar solto a outro)."""
+        nos = {p.numero: self.no_pedaco(p, baixo, cima) for p in pedacos}
+        todos = set().union(*nos.values())
+        for b in self.snap.barras:
+            if b.tipo != "portico" or not b.origem or b.origem[0].elemento_id in self.de_pilar or b.id not in resultado.esforcos:
+                continue
+            pontas = {b.no_i, b.no_j}
+            toca = len(pontas & nos[numero]) == 1
+            if not toca and pontas & todos:
+                continue
+            (p, _i, _oi), (q, _j, _oj) = dp._pontas(self.snap, b, self.offs)  # noqa: SLF001
+            z = (p[2] + q[2]) / 2.0
+            if (baixo is not None and z <= baixo) or (cima is not None and z > cima):
+                continue
+            f = np.array(resultado.esforcos[b.id][:3]) @ np.array(resultado.eixos[b.id])
+            yield b.origem[0].elemento_id, tuple(tuple(round(float(v), 4) for v in x[:2]) for x in (p, q)), f[0], f[1], toca
 
     def forcas(self, resultado, cota: float):
         """[(pilar, x, y, Fx, Fy, Mz)]: o que a parte de cima faz na de baixo, no corte em `cota`."""
@@ -296,13 +319,11 @@ def nos_do_piso(lances: Lances, resultado, caso: str, angulo: float, baixo: floa
     posicao = {n.id: n for n in snap.nos}
     dentro = None
     if pedaco is not None:
-        dentro = {no for no in pedaco.nos | {k for k, dono in lances.dono.items() if dono in pedaco.pilares}
-                  if (baixo is None or posicao[no].z > baixo) and (cima is None or posicao[no].z <= cima)}
-        for viga, x, y, fx, fy, mz, fora in lances.das_vigas(resultado, dentro):
+        dentro = lances.no_pedaco(pedaco, baixo, cima)
+        for viga, x, y, fx, fy, mz in lances.das_vigas(resultado, dentro):
             if viga in lances.de_pilar:
                 continue                                  # o lance do pilar já entrou, no corte
-            saida.append(NoPiso("", x * t[0] + y * t[1], x * d[0] + y * d[1], 0.0, fx * d[0] + fy * d[1], fx * t[0] + fy * t[1], mz, viga or "viga",
-                                ((round(float(x), 4), round(float(y), 4)), fora)))
+            saida.append(NoPiso("", x * t[0] + y * t[1], x * d[0] + y * d[1], 0.0, fx * d[0] + fy * d[1], fx * t[0] + fy * t[1], mz, viga or "viga"))
     for pilar, x, y, fx, fy in lances.cargas_de_barra(caso, baixo, cima, dentro, pedaco.pilares if pedaco else None):
         saida.append(NoPiso(pilar, x * t[0] + y * t[1], x * d[0] + y * d[1], fx * d[0] + fy * d[1], 0.0, fx * t[0] + fy * t[1]))
     for c in snap.cargas_nodais:
@@ -609,14 +630,15 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
         por_direcao: dict[int, list] = {}
         for angulo, somados in grupos:
             por_direcao.setdefault(round(math.degrees(angulo)) % 180, []).append((angulo, somados))
-        for pedaco in pedacos.get((pav.id, inst.indice)) or [None]:
+        do_piso = pedacos.get((pav.id, inst.indice)) or [None]
+        for pedaco in do_piso:
             numero = pedaco.numero if pedaco else 0
             este = piso.so(numero)
             trechos = este.trechos({k: v for (p, vez, k), v in dos_paineis.items() if (p, vez) == (pav.id, inst.indice)})
             base = Diafragma(pav.nome, inst.indice, "", pavimento_id=pav.id, pedaco=numero, tem_sem_capa=any(c <= 0.0 for _p, c in este.capas),
                              com_desaprumo=any(len(x) > 1 for _a, x in grupos))
             for graus, deles in por_direcao.items():
-                saida.append(_da_direcao(este, trechos, lances, resultados, deles, gama, baixo, cima, replace(base, direcao=f"{graus}°", graus=graus), pedaco))
+                saida.append(_da_direcao(este, trechos, lances, resultados, deles, gama, baixo, cima, replace(base, direcao=f"{graus}°", graus=graus), pedaco, do_piso))
     nomes = {v.id: v.nome for p in edificio.pavimentos for v in p.vigas}
     return [replace(d, viga=nomes.get(d.viga, d.viga)) if d.viga else d for d in saida]
 
@@ -638,7 +660,7 @@ def _conectores_sem_capa(projeto, edificio) -> dict:
     return saida
 
 
-def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: float, baixo, cima, base: Diafragma, pedaco: Pedaco | None) -> Diafragma:
+def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: float, baixo, cima, base: Diafragma, pedaco: Pedaco | None, pedacos=()) -> Diafragma:
     if piso.em_niveis:
         return replace(base, motivo="as lajes do piso estão em níveis diferentes: o degrau entre elas não passa a força no plano")
     if None in trechos:
@@ -678,23 +700,25 @@ def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: fl
                 if not t.sem_capa and v > t.dispensa * (1.0 + TOL):
                     passam.append((esforcos[max(k - 1, 0)].s, esforcos[min(k + 1, len(esforcos) - 1)].s))
         por_pilar: dict[str, list[float]] = {}
-        por_viga: dict[tuple, list[float]] = {}
         for n in nos:
             if n.viga:
-                soma = por_viga.setdefault((n.viga, n.barra), [0.0, 0.0])
-                soma[0] += n.fd
-                soma[1] += n.fs
                 continue
             soma = por_pilar.setdefault(n.pilar, [0.0, 0.0])
             soma[0] += n.fd
             soma[1] += n.fs
         (dx, dy), (tx, ty) = (math.cos(angulo), math.sin(angulo)), vt._transversal(angulo)  # noqa: SLF001
-        for (viga, barra), (a, b) in por_viga.items():
-            if math.hypot(a, b) <= PEQUENA * passa:
+        por_viga: dict[tuple, list] = {}
+        for caso in somados if pedaco is not None else ():
+            for viga, barra, fx, fy, toca in lances.sem_laje(resultados[caso], pedaco.numero, pedacos, baixo, cima):
+                soma = por_viga.setdefault((viga, barra), [0.0, 0.0, toca])
+                soma[0] += fx
+                soma[1] += fy
+        for (viga, barra), (fx, fy, toca) in por_viga.items():
+            if math.hypot(fx, fy) <= PEQUENA * passa:
                 continue
-            das_vigas.setdefault((viga, barra), []).append((float(gama * (a * dx + b * tx)), float(gama * (a * dy + b * ty))))
-            if gama * math.hypot(a, b) > x.viga_kn:
-                x = replace(x, viga=viga, viga_kn=float(gama * math.hypot(a, b)))
+            das_vigas.setdefault((viga, barra), []).append((float(gama * fx), float(gama * fy)))
+            if toca and gama * math.hypot(fx, fy) > x.viga_kn:
+                x = replace(x, viga=viga, viga_kn=float(gama * math.hypot(fx, fy)))
         for pilar, (a, b) in por_pilar.items():
             forcas.setdefault(pilar, []).append((float(gama * (a * dx + b * tx)), float(gama * (a * dy + b * ty))))
             if gama * math.hypot(a, b) > x.rd:

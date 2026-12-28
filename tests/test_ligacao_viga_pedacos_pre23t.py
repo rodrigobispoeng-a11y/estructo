@@ -132,13 +132,24 @@ def test_desvia_das_bainhas_da_capa_da_viga(dois_pisos):
     assert v1.n == 2 and all(abs(b.posicao - 0.10) >= 0.063 - 1e-6 for b in v1.bainhas if b.pilar_id == p2)
 
 
-def test_longe_da_borda_a_capa_leva_a_forca():
-    """Sem barra da borda perto, C30 com capa de 5 cm: 0,15 · 1,448 · 50 = 10,86 kN/m. Para 43,44 kN, 4,00 m; para 2 kN manda lb = 33,4 cm, que vai a 35."""
-    piso, ponto = SimpleNamespace(fck=30.0), lambda s, q: (s, q)
+def test_no_pedaco_a_borda_e_a_capa():
+    """Sem barra da borda perto, C30 com capa de 5 cm: 0,15 · 1,448 · 50 = 10,86 kN/m. Para 43,40 kN, 4,00 m; para 2 kN manda lb = 33,4 cm, que vai a 35.
+    Com 2 ø8 (1,01 cm², 43,7 kN) a 45 e 50 cm do eixo, até 80 da face da faixa: 40 kN passam em 0,70 + 0,80 = 1,50 m; de 70 kN, os 26,3 kN que passam da força
+    delas vão à capa em 2,42 m, que sobe a 2,45; e 200 kN não se apoiam nelas por 1,50 m, mas por 14,40."""
+    piso, linha = SimpleNamespace(fck=30.0), dv._Linha((0.0, 0.0), (1.0, 0.0), 10.0, ())
+    borda = SimpleNamespace(a=(0.0, 0.45), b=(9.9, 0.45), dentro=(0.0, 1.0), n=2, phi=8.0, adotada=1.0053)
 
-    def entra(n):
-        return dv._no_pedaco(10.0, -1.0, piso, 0.05, (), (-0.3, 0.3), 10.0, n, ponto, (1.0, 0.0), (0.0, 1.0), False)
+    def entra(n, bordas=()):
+        return dv._no_pedaco(10.0, -1.0, piso, 0.05, bordas, (-0.3, 0.3), 10.0, n, linha, False)
     assert entra(43.40) == pytest.approx(4.00) and entra(2.0) == pytest.approx(0.35)
+    assert entra(40.0, (borda,)) == pytest.approx(1.50) and entra(70.0, (borda,)) == pytest.approx(2.45)
+    assert entra(200.0, (borda,)) == pytest.approx((200.0 - 43.71) / 10.86, abs=0.06)
+
+
+def _com_forca(lista, nome_id, forcas):
+    """A lista de verificações com `forcas` = {barra: (Fx, Fy)} no lugar das do pórtico, no Piso 1 e só numa viga."""
+    d = next(d for d in lista if d.pavimento.startswith("Piso 1") and d.por_viga)
+    return [dg.replace(d, por_viga=tuple((nome_id, barra, (f,)) for barra, f in forcas.items()))]
 
 
 def test_emendas_fora_dos_pilares():
@@ -152,20 +163,146 @@ def test_emendas_fora_dos_pilares():
 def test_forca_soma_vento_e_desaprumo():
     """Os casos somados de um grupo entram juntos na força da viga: 10 + 4 = 14 kN ao longo de x, com γ = 1,4, e não o maior deles."""
     barra = ((10.0, 0.0), (20.0, 0.0))
-    nos = [dg.NoPiso("", 0.0, 10.0, 0.0, f, viga="V", barra=barra) for f in (10.0, 4.0)]
     projeto, e, _pav = _galpao_partido()
     piso = dg.Piso(e, e.pavimentos[1], 1).so(1)
-    s0, s1 = piso.girado(0.0)[0].bounds[0::2]
-    vento = [dg.NoPiso("P", (s0 + s1) / 2, 10.0, 0.0, -14.0)]
+    s = sum(piso.girado(0.0)[0].bounds[0::2]) / 2
+    lances = SimpleNamespace(nomes={}, sem_laje=lambda r, *_a: [("V", barra, r, 0.0, True)])
     original = dg.nos_do_piso
-    dg.nos_do_piso = lambda *a: [dg.replace(n, s=(s0 + s1) / 2) for n in (*nos, *vento)]
+    dg.nos_do_piso = lambda _l, r, *_a: [dg.NoPiso("", s, 10.0, 0.0, r, viga="V"), dg.NoPiso("P", s, 10.0, 0.0, -r)]
     try:
-        d = dg._da_direcao(piso, piso.trechos({}), SimpleNamespace(nomes={}), {"a": None}, [(0.0, ("a",))], 1.4, 1.0, None, dg.Diafragma("Piso", 1, "0°"), None)
+        d = dg._da_direcao(piso, piso.trechos({}), lances, {"a": 10.0, "b": 4.0}, [(0.0, ("a", "b"))], 1.4, 1.0, None, dg.Diafragma("Piso", 1, "0°"),
+                           dg.Pedaco(1, frozenset(), frozenset()))
     finally:
         dg.nos_do_piso = original
     assert not d.motivo and d.viga_kn == pytest.approx(19.6)
     (viga, onde, ((fx, fy),)), = d.por_viga
     assert (viga, onde) == ("V", barra) and (fx, fy) == pytest.approx((19.6, 0.0))
+
+
+def test_cortante_e_compressao(dois_pisos):
+    """N = 30 e V = 12 kN: 30/43,478 + 12/(0,6 · 43,478) = 0,69 + 0,46 = 1,15 cm². A capa de 60 × 5 leva 0,85 · 30/1,4 · 30 = 546,4 kN de compressão."""
+    projeto, e, lista, _a = dois_pisos
+    v1 = next(v for v in e.pavimentos[1].vigas if v.nome == "V1").id
+    barra = ((7.85, 9.0), (15.7, 9.0))
+
+    def ligacao(*f):
+        (x,), = [a.vigas for a in da.do_edificio(projeto, e, _com_forca(lista, v1, {barra: f}), None)]
+        return x
+    x = ligacao(30.0, 12.0)
+    assert not x.motivo and x.necessaria == pytest.approx(1.15, abs=0.001) and (x.n, x.phi) == (2, 10.0)
+    assert "compressão" in ligacao(550.0, 0.0).motivo and "compressão" not in ligacao(540.0, 0.0).motivo
+
+
+def _por_vao(e):
+    """V1 e V2 em três vigas cada, de pilar a pilar."""
+    for pav in e.pavimentos[1:]:
+        novas = []
+        for v in pav.vigas:
+            if v.nome not in ("V1", "V2"):
+                novas.append(v)
+                continue
+            for i, (a, b) in enumerate(((0, 7.85), (7.85, 15.7), (15.7, 23.55))):
+                w = copy.deepcopy(v)
+                w.id, w.nome, w.pontos = f"{v.id}{i}", f"{v.nome}{'abc'[i]}", [(a, v.pontos[0][1]), (b, v.pontos[0][1])]
+                novas.append(w)
+        pav.vigas = novas
+
+
+@pytest.mark.parametrize("sem, nomes, pilares", [((1,), "V1b", ("P2", "P3")), ((2, 1), "V1b, V1c", ("P2", "P3", "P4"))])
+def test_vigas_por_vao_como_a_continua(sem, nomes, pilares):
+    """Lançada por vão ou inteira, a viga é a mesma: as mesmas barras, que entram no pedaço além do pilar e, sem as duas últimas lajes, passam pelo P3 solto."""
+    achadas = []
+    for por_vao in (False, True):
+        projeto, e = montar(parede=0.80)
+        for pav in e.pavimentos[1:]:
+            for k in sem:
+                del pav.lajes[k]
+        if por_vao:
+            _por_vao(e)
+        x = next(x for x in _armar(projeto, e)[1][0].vigas if x.nome.startswith("V1"))
+        assert not x.motivo and x.nome == (nomes if por_vao else "V1") and x.pilares == pilares and x.nos_pedacos[0] > 1.0
+        achadas.append(x)
+    um, outro = achadas
+    assert (um.a, um.b) == (outro.a, outro.b) and um.n_kn == pytest.approx(outro.n_kn, rel=0.01) and um.pecas == outro.pecas
+
+
+def test_vale_o_vao_mais_carregado_ate_o_pilar_do_fim():
+    """Do pedaço ao P4 com o P3 solto no meio: 30 kN no primeiro vão e 50 no segundo. As barras são as mesmas: valem os 50."""
+    projeto, e = montar(parede=0.80)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[2], pav.lajes[1]
+    v1 = next(v for v in e.pavimentos[1].vigas if v.nome == "V1").id
+    lista = _com_forca(dg.verificar(projeto, e), v1, {((7.85, 9.0), (15.7, 9.0)): (30.0, 0.0), ((15.7, 9.0), (23.55, 9.0)): (-50.0, 0.0)})
+    (arm,) = da.do_edificio(projeto, e, lista, None)
+    assert [(x.nome, x.n_kn) for x in arm.vigas] == [("V1", pytest.approx(50.0))] and arm.vigas[0].necessaria == pytest.approx(1.15)
+
+
+def test_forca_de_todos_os_vaos_sem_laje():
+    """P4 e P8 com 2,50 m em x seguram o pórtico: o segundo vão, que não toca a laje, leva mais força que o primeiro, e as duas entram em `por_viga`."""
+    projeto, e = montar(parede=0.50)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[2], pav.lajes[1]
+    for q in e.pilares:
+        if q.nome in ("P4", "P8"):
+            for z in q.lances:
+                z.b = 2.50
+    lista, (piso, _cob) = _armar(projeto, e)
+    v1 = next(x for x in piso.vigas if x.nome == "V1")
+    por_vao = {b[0][0]: max(abs(f[0]) for f in fs) for d in lista if d.pavimento == "Piso 1" for i, b, fs in d.por_viga if i == v1.viga_id and d.graus == 0}
+    assert set(por_vao) == {7.85, 15.7} and por_vao[15.7] > 1.2 * por_vao[7.85] and v1.n_kn == pytest.approx(por_vao[15.7], rel=1e-3)
+
+
+def test_viga_ao_longo_de_y_e_lancada_ao_contrario():
+    """O mesmo piso com x e y trocados, e com a viga lançada da outra ponta: as mesmas barras."""
+    def nova(muda):
+        projeto, e = montar(parede=0.80)
+        for pav in e.pavimentos[1:]:
+            del pav.lajes[1]
+        muda(e)
+        return next(x for x in _armar(projeto, e)[1][0].vigas if x.nome == "V1")
+
+    def trocar(e):
+        for q in e.pilares:
+            q.x, q.y = q.y, q.x
+            for z in q.lances:
+                z.b, z.h = z.h, z.b
+        for pav in e.pavimentos[1:]:
+            for v in pav.vigas:
+                v.pontos = [(y, x) for x, y in v.pontos]
+            for laje in pav.lajes:
+                laje.contorno = [(y, x) for x, y in laje.contorno]
+                laje.nervura.angulo = 90.0 - laje.nervura.angulo
+
+    def virar(e):
+        for pav in e.pavimentos[1:]:
+            for v in pav.vigas:
+                v.pontos = v.pontos[::-1]
+    reta, em_y, virada = nova(lambda e: None), nova(trocar), nova(virar)
+    pontas = sorted((reta.a, reta.b))
+    for x in ((em_y.a[::-1], em_y.b[::-1]), (virada.a, virada.b)):
+        assert [c for p in sorted(x) for c in p] == pytest.approx([c for p in pontas for c in p])
+    assert all((x.n, x.phi) == (2, 10.0) and {b.eixo for b in x.bainhas} == {eixo} for x, eixo in ((reta, "u"), (em_y, "v"), (virada, "u")))
+
+
+def test_pilar_fora_da_linha_lancada_mas_na_largura():
+    """V1 lançada pela face de cima, em 9,30, com o P3 até 9,20: a linha não o toca, a viga (de 8,70 a 9,30) sim, e ele leva as bainhas."""
+    projeto, e = montar(parede=0.80)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[2], pav.lajes[1]
+        v1 = next(v for v in pav.vigas if v.nome == "V1")
+        v1.pontos, v1.alinhamento = [(x, 9.30) for x, _y in v1.pontos], "Face superior"
+    next(q for q in e.pilares if q.nome == "P3").y = 8.95
+    x = next(x for x in _armar(projeto, e)[1][0].vigas if x.nome == "V1")
+    assert not x.motivo and x.pilares == ("P2", "P3", "P4") and x.n * 3 == len(x.bainhas)
+
+
+def test_avisa_a_bainha_que_cruza_outra(dois_pisos):
+    projeto, e, lista, (livre, _cob) = dois_pisos
+    p2 = next(q for q in e.pilares if q.nome == "P2").id
+    outra = da.BainhaDaCapa(p2, 4.475, "v", 0.25, 0.038, 16.0, "V5", 0.25, 1.0, 4.5)
+    piso = da.do_edificio(projeto, e, lista, {p2: [outra]})[0]
+    assert [x.cruza for x in piso.vigas if x.cruza] == [("P2",)] and not any(x.cruza for x in livre.vigas)
+    assert any(a.startswith("P2: a bainha da ligação da viga com a laje cruza") for a in piso.avisos)
 
 
 def test_na_cinta_e_na_prancha():
@@ -185,6 +322,9 @@ def test_na_cinta_e_na_prancha():
 
 
 def test_detalhes_em_filas_antes_de_a_planta_diminuir(dois_pisos):
+    """As quatro barras das duas vigas do Piso 1 vão de 7,60 − 1,55 = 6,05 a 15,95 + 1,45 = 17,40: 11,35 m. As faces de fora do P2 e do P3 estão em 7,60 e 15,95. Entram
+    0,70 de traspasse e a distância de través, da face da faixa do outro lado (0,30) à mais longe das barras da borda: 0,44 + 2 · 0,05 na primeira laje e
+    0,29 + 3 · 0,05 na outra. São 1,54 e 1,44, de 5 em 5 cm."""
     projeto, e, lista, _a = dois_pisos
     docs, _avisos = dgd.documentos(projeto, e, lista)
     assert [d.escala for d in docs] == [50, 50]

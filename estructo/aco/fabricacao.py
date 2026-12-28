@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from itertools import pairwise
 from typing import ClassVar
 
@@ -273,8 +274,9 @@ class Conjunto:
         s, n = (self.s0, self.s1)[k], self.pontas[k] if self.pontas else ()
         if self.bocas and self.bocas[k]:
             fora = 1.0 if k else -1.0
-            return s + fora * float(bl.recuos(pf.perfil(self.perfil), [(u, v)], (s, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (fora, 0.0, 0.0),
-                                              self.bocas[k], 1.0)[0])
+            (o, *no_plano), eixo, raio = self.bocas[k]
+            boca = tuple(round(x, 4) + 0.0 for x in (o - s, *no_plano)), tuple(round(x, 9) + 0.0 for x in eixo), round(raio, 6)
+            return s + fora * _recuo(pf.perfil(self.perfil), round(u, 6), round(v, 6), fora, boca)
         if not n:
             return s
         eixo = self.eixos_dos_cortes([(1000 * a, 1000 * b) for a, b in pf.contorno(pf.perfil(self.perfil))])[k]
@@ -391,6 +393,12 @@ def _no_angulo(c: Conjunto, normais) -> Conjunto:
     contorno = [(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(c.perfil))]
     a, b = (_sobra(n, k, contorno) if n else 0.0 for k, n in enumerate(pontas))
     return replace(c, s0=c.s0 - a, s1=c.s1 + b, pontas=pontas)
+
+
+@lru_cache(maxsize=65536)
+def _recuo(p, u: float, v: float, fora: float, boca) -> float:
+    """mm, da quina mais comprida ao corte da boca neste ponto da seção. Guardado: a escada helicoidal tem dezenas de travessas iguais (AS.11n)."""
+    return float(bl.recuos(p, [(u, v)], (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (fora, 0.0, 0.0), boca, 1.0)[0])
 
 
 def _bocas_nos_eixos(x, pontas, origem) -> tuple:

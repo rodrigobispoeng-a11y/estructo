@@ -685,12 +685,23 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
             saida.setdefault(i, NoPerfil()).recortes.append((a, b, v0, v1, *(raio or (0.0,))))
         for i, ponta, d in x.desvios:
             saida.setdefault(i, NoPerfil()).desvios[ponta] = d
-        for i, *boca in x.bocas:
+        for i, *boca in _bocas_que_servem(edificio, x):
             saida.setdefault(i, NoPerfil()).bocas.append(tuple(boca))
         for i, *rasgo in x.rasgos:
             saida.setdefault(i, NoPerfil()).rasgos.append(tuple(rasgo))
     _levar_as_presas(edificio, saida)
     return saida
+
+
+def _bocas_que_servem(edificio, x) -> list:
+    """As bocas de lobo de `x`. As da escada são as do lançamento: a do tubo com o perfil trocado que não cabe mais no outro sai, e a ponta fica plana
+    (AS.11n). As da ligação se refazem com ela."""
+    if not x.bocas or not any(x is c for c in getattr(edificio, "conjuntos_metalicos", ())):
+        return x.bocas
+    from estructo.geometria import boca_de_lobo as bl
+    from estructo.modelo.perfis_metalicos import catalogo
+    barras, cat = {b.id: b for b in edificio.barras_metalicas}, catalogo()
+    return [q for q in x.bocas if (b := barras.get(q[0])) is not None and bl.serve(cat.get(b.perfil), b.inicio, b.fim, q[2:])]
 
 
 def _levar_as_presas(edificio, saida: dict[str, NoPerfil]) -> None:

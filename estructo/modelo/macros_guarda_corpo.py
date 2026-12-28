@@ -620,9 +620,9 @@ def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, 
 def _sem_as_placas(contorno: list, placas, v: dict, s0: float, z0: float, perto: float) -> list:
     """mm, a partir do ponto (s0, z0) da linha do piso: o contorno do rodapé com um recorte embaixo em cada placa de montante que sobe até ele (AS.11n).
     `placas`: [(s, cota da face de cima, inclinação, apoio)], de um lado para o outro; `perto`: mm, do meio da placa à face do rodapé."""
-    from shapely.geometry import Polygon
-    chapa, inteira = Polygon(contorno), len(contorno)
-    esquerda, _z, direita, _z = chapa.bounds
+    from shapely.geometry import Polygon, box
+    chapa = inteira = Polygon(contorno)
+    esquerda, _z, direita, _topo = chapa.bounds
     antes = esquerda                                         # onde acaba o último recorte: daí ao seguinte, ou à ponta, não fica um dente estreito
     for s, pe, m, x in placas:
         ao_longo, _borda, larg = medidas_da_placa(v, x.perfil)
@@ -640,12 +640,16 @@ def _sem_as_placas(contorno: list, placas, v: dict, s0: float, z0: float, perto:
         if chapa.intersection(ate(a, b, v["perna"] / cos)).area < 1.0:
             continue
         a, b = a - EM_VOLTA_DA_PLACA, b + EM_VOLTA_DA_PLACA
-        a, b = antes - 1.0 if a - antes < DENTE else a, direita + 1.0 if direita - b < DENTE else b
-        chapa, antes = chapa.difference(ate(a, b, (v["perna"] + EM_VOLTA_DA_PLACA) / cos)), b
-        if chapa.geom_type != "Polygon":
-            raise ConjuntoInvalido("a placa do montante corta o rodapé inteiro: aumente a altura dele ou diminua a espessura da placa")
-    cantos = [(float(p), float(q)) for p, q in chapa.exterior.coords[:-1]]
-    return cantos if len(cantos) != inteira else contorno
+        a, b = antes if a - antes < DENTE else a, direita if direita - b < DENTE else b
+        corte, antes = ate(a, b, (v["perna"] + EM_VOLTA_DA_PLACA) / cos), b
+        chapa = chapa.difference(corte)
+        em_cima = inteira.intersection(box(a, _z, b, inteira.bounds[3])).difference(corte)
+        if chapa.geom_type != "Polygon" or em_cima.area < DENTE * (b - a):
+            raise ConjuntoInvalido(f"a placa do montante corta o rodapé quase inteiro, com menos de {DENTE:.0f} mm em cima dela: aumente a altura dele ou diminua a espessura da placa")
+    if chapa is inteira:
+        return contorno
+    # sem os pontos repetidos e os do meio de um lado reto, que sobram onde dois recortes se juntam
+    return [(float(p), float(q)) for p, q in chapa.simplify(0.05).exterior.coords[:-1]]
 
 
 def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:

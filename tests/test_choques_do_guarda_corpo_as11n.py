@@ -3,16 +3,20 @@
 As medidas esperadas são contas à mão, em mm."""
 import copy
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from estructo.aco import conferencia_modelo as cf
+from estructo.aco.fabricacao import fabricacao
 from estructo.aplicacoes import catalogo_ligacoes as ct
-from estructo.geometria.solidos import solidos_do_elemento
+from estructo.geometria.solidos import solidos_do_edificio, solidos_do_elemento
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.arquivo_provisorio import abrir, salvar
+from estructo.modelo.ligacoes_modelo import dos_perfis
+from estructo.modelo.macros_guarda_corpo import _sem_as_placas
 from estructo_ui.vista_trabalho.figura_da_ligacao import exemplo, ligar
 
 HELICOIDAIS = ["helicoidal", "helicoidal-horaria"]
@@ -127,3 +131,41 @@ def test_na_chegada_o_montante_acaba_debaixo_dos_dois_corrimaos():
             if lado * float((p - J)[:2] @ plano) > 0.002:
                 w = p - J
                 assert np.linalg.norm(w - (w @ u) * u) > rc - 0.0012, tubo.nome
+
+
+@pytest.mark.parametrize("nome, sai_plana", [("TC 33,70 × 3,00", False), ("TC 48,30 × 3,00", True), ("TC 60,30 × 3,00", True), ('L 2" × 1/8"', True)])
+def test_travessa_com_o_perfil_trocado_a_mao_nao_derruba_o_modelo(nome, sai_plana):
+    """O montante tem 42,2 mm: a de 33,7 segue em boca de lobo; a mais grossa e a cantoneira não têm essa curva e ficam planas."""
+    e, _ids = ligar(ct.POR_ID["helicoidal"])
+    [c] = e.conjuntos_metalicos
+    ident = c.barras["TV5A"]
+    cm.aplicar(e, cm.alterar(e, ident, perfil=nome))
+    [s] = solidos_do_elemento(e, ident)
+    travessa = next(b for b in e.barras_metalicas if b.id == ident)
+    eixo = np.array(travessa.fim) - np.array(travessa.inicio)
+    ao_longo = (np.array(s.vertices) - np.array(travessa.inicio)) @ (eixo / np.linalg.norm(eixo))
+    da_ponta = ao_longo[ao_longo < np.linalg.norm(eixo) / 2]
+    assert (np.ptp(da_ponta) < 1e-5) == sai_plana
+    assert solidos_do_edificio(e) and fabricacao(e).marcas
+    assert not sai_plana or ident not in {i for i, x in dos_perfis(e).items() if x.bocas}
+
+
+@pytest.mark.parametrize("inclinacao", [0.0, 0.7])
+def test_dois_recortes_que_se_juntam_viram_um_so(inclinacao):
+    """Placas de 150 mm a cada 155: em nível os recortes de 160 mm se cobrem; inclinadas, cos 0,819, eles têm
+    150·0,819 + 12,5·0,7·0,819 + 10 = 140 mm e sobraria um dente de 15. Viram um só, sem ponto repetido nem no meio de um lado reto."""
+    e = guarda_corpo("guarda-corpo-balaustres")
+    [gc] = e.conjuntos_metalicos
+    apoio = SimpleNamespace(perfil=next(b.perfil for b in e.barras_metalicas if b.id in gc.base))
+    contorno = [(x, y + inclinacao * x) for x, y in ((0.0, 10.0), (1000.0, 10.0), (1000.0, 160.0), (0.0, 160.0))]
+    placas = [(s, 0.0125 + inclinacao * s, inclinacao, apoio) for s in (0.4, 0.555)]
+    p = np.array(_sem_as_placas(contorno, placas, gc.parametros, 0.0, 0.0, 0.0))
+    antes, depois = p - np.roll(p, 1, axis=0), np.roll(p, -1, axis=0) - p
+    assert len(p) == 8 and np.linalg.norm(depois, axis=1).min() > 5.0
+    assert np.abs(antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]).min() > 1.0
+
+
+def test_rodape_com_uma_tira_fina_em_cima_da_placa_e_recusado():
+    """Rodapé de 40 a 10 do piso acaba em 50; a placa de 25 com a solda de 8 e a folga corta até 38: ficariam 12 mm."""
+    with pytest.raises((cj.ConjuntoInvalido, cm.ComandoRecusado), match="menos de 20 mm"):
+        guarda_corpo("guarda-corpo-balaustres", t_placa=25.0, perna=8.0, rodape=40.0)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 
 import pytest
 
@@ -13,6 +14,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import edicoes_no_piso as ep
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import macros_piso as mp
+from estructo.modelo import pecas_soldadas as ps
 from tests.test_abertura_poligonal_as6e import _com, _de_cima, _piso, _rodapes
 from tests.test_encontros_antigos_do_piso_as6h import XADREZ, _atual, _encontros, _ligar_na_de_dentro, _ret, _verticais, _vigas_em_trechos
 from tests.test_macros_metalicas_met20d import _por
@@ -220,7 +222,7 @@ def test_a_espessura_e_a_forma_voltam_com_aviso():
     grossa.espessura = 2 * era
     cortada.contorno = [q for p in forma for q in ([(x1 - 0.1, y1), (x1, y1 - 0.1)] if p == (x1, y1) else [p])]
     dif = _ligar_na_de_dentro(e)
-    assert dif.avisos == (f"{grossa.nome}: a espessura mudada à mão se perdeu ao refazer o piso.", f"{cortada.nome}: a forma mudada à mão se perdeu ao refazer o piso.")
+    assert dif.avisos == (f"{grossa.nome}: a espessura mudada à mão se perdeu ao refazer o piso.", f"{cortada.nome}: a forma mudou ao refazer o piso. Se ela tinha sido alterada à mão, confira.")
     por_id = {x.id: x for x in e.chapas_metalicas}
     assert por_id[grossa.id].espessura == era and por_id[cortada.id].contorno == forma
 
@@ -256,7 +258,32 @@ def test_a_forma_mudada_a_mao_avisa_tambem_ao_lancar_o_guarda_corpo():
     x1, y1 = (max(p[k] for p in q.contorno) for k in (0, 1))
     q.contorno = [r for p in q.contorno for r in ([(x1 - 0.3, y1), (x1, y1 - 0.3)] if p == (x1, y1) else [p])]
     dif = cj.lancar(e, cj.ConjuntoMetalico("GC1", cj.GUARDA_CORPO, [], base=[c.id], parametros={}))
-    assert dif.avisos == (f"{q.nome}: a forma mudada à mão se perdeu ao refazer o piso.",)
+    assert dif.avisos == (f"{q.nome}: a forma mudou ao refazer o piso. Se ela tinha sido alterada à mão, confira.",)
+
+
+@pytest.mark.parametrize("eixo", [((10.0, 0.0), (10.0, 1.0)), ((0.0, 10.0), (1.0, 10.0))])
+def test_o_piso_espelhado_guarda_os_furos_e_nao_avisa(eixo):
+    """Furo em (4,20; 2,40), oblongo a 30° de X em (4,60; 2,40) e um escareado por cima. No espelho em x = 10 vão para x = 20 − 4,20 = 15,80 e 15,40 m, com o oblongo
+    a 150°; no de y = 10, para y = 17,60 m, também a 150°."""
+    _p, e, c = _piso(_ret(0.3, 1.1, 1.1, 2.0))
+    q = next(q for q in _pecas(e, c).values() if q.origem[0] < 4.2 and q.origem[1] < 2.4 < q.origem[1] + 1.0)
+    x, y = 4.2 - q.origem[0], 2.4 - q.origem[1]
+    q.furos, q.oblongos, q.escareados = [(x, y, 20.0)], [(x + 0.4, y, 14.0, 40.0, 30.0)], [(x, y, 40.0, 90.0, ps.CHANFRO_NA_FRENTE)]
+    tudo = [o.id for lista in (e.barras_metalicas, e.chapas_metalicas, e.parafusos_metalicos, e.soldas_metalicas, e.conjuntos_metalicos, e.pilares, e.pavimentos[1].vigas) for o in lista]
+    cm.aplicar(e, cm.espelhar(e, tudo, *eixo, True))
+    c = next(o for o in e.conjuntos_metalicos if o.tipo == cj.PISO)
+
+    def furos():
+        q = next(q for q in _pecas(e, _atual(e, c)).values() if q.furos)
+        (a, b, d), (m, n, _l, _c, g), (*_onde, face) = q.furos[0], q.oblongos[0], q.escareados[0]
+        rumo = [math.cos(math.radians(g)) * u + math.sin(math.radians(g)) * v for u, v in zip(q.u, q.v)]
+        return (*q.ponto(a, b)[:2], *q.ponto(m, n)[:2], d, math.degrees(math.atan2(rumo[1], rumo[0])) % 180.0, q.normal[2] * (1 if face == ps.CHANFRO_NA_FRENTE else -1))
+    onde = (15.8, 2.4, 15.4, 2.4) if eixo[0][0] else (4.2, 17.6, 4.6, 17.6)
+    assert furos() == pytest.approx((*onde, 20.0, 150.0, furos()[-1]), abs=1e-5)
+    face = furos()[-1]
+    dif = cj.lancar(e, cj.ConjuntoMetalico("GC1", cj.GUARDA_CORPO, [], base=[c.id], parametros={}))
+    cm.aplicar(e, dif)
+    assert dif.avisos == () and furos() == pytest.approx((*onde, 20.0, 150.0, face), abs=1e-5)
 
 
 def test_o_piso_ao_lado_que_se_refaz_tambem_avisa():

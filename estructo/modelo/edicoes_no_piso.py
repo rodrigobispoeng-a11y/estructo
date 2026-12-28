@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import pecas_soldadas as ps
 
 DA_PECA = re.compile(r"PL\d+\.\d+")
 FIXACAO = re.compile(r"(PL\d+\.\d+)(?:PF|CB)")
@@ -82,6 +83,28 @@ def _mesma_forma(a, b, sobe: float = 0.0) -> bool:
         and math.dist((*a.origem[:2], a.origem[2] + sobe), b.origem) < IGUAL and all(math.dist(p, q) < IGUAL for p, q in zip(a.contorno, b.contorno))
 
 
+def _mesmo_contorno(a, b, sobe: float = 0.0) -> bool:
+    """Idem, pelos cantos no espaço: a chapa do piso espelhado tem outros eixos e outra chave na macro refeita."""
+    if len(a.contorno) != len(b.contorno) or a.dobras or b.dobras:
+        return False
+    p, q = (np.array([c.ponto(*x) for x in c.contorno]) + (0.0, 0.0, mais) for c, mais in ((a, sobe), (b, 0.0)))
+    if np.abs(p.min(axis=0) - q.min(axis=0)).max() > IGUAL or np.abs(p.max(axis=0) - q.max(axis=0)).max() > IGUAL:
+        return False
+    longe = np.linalg.norm(p[:, None] - q[None], axis=2)
+    return bool(longe.min(axis=0).max() < IGUAL and longe.min(axis=1).max() < IGUAL)
+
+
+def _nos_eixos_da(nova, velha, campo: str, resto: list) -> list:
+    """O que segue o centro de um furo da `velha`, nos eixos da `nova`: o oblongo aponta para o mesmo lado e o escareado fica na mesma face do piso."""
+    if campo == "oblongos":
+        largura, comprimento, angulo = resto
+        rumo = math.cos(math.radians(angulo)) * np.array(velha.u) + math.sin(math.radians(angulo)) * np.array(velha.v)
+        return [largura, comprimento, round(math.degrees(math.atan2(float(rumo @ nova.v), float(rumo @ nova.u))) % 180.0, 6) % 180.0]
+    if campo == "escareados" and np.dot(velha.normal, nova.normal) < 0:
+        return [*resto[:-1], ps.CHANFRO_ATRAS if resto[-1] == ps.CHANFRO_NA_FRENTE else ps.CHANFRO_NA_FRENTE]
+    return resto
+
+
 def _levar_furos(velhas: dict, novas: dict, sobe: float) -> list[str]:
     """Põe nas `novas` os furos abertos à mão nas `velhas`, no mesmo lugar do piso; devolve os nomes das chapas que perderam algum."""
     from shapely.geometry import Point, Polygon
@@ -96,8 +119,8 @@ def _levar_furos(velhas: dict, novas: dict, sobe: float) -> list[str]:
                 onde = np.array(velha.origem) + x * np.array(velha.u) + y * np.array(velha.v) + (0.0, 0.0, sobe)
                 for k, nova in novas.items():
                     a, b, z = _no_plano(nova, onde)
-                    if abs(z) <= PERTO and _mesmos_eixos(velha, nova) and contornos[k].contains(Point(a, b).buffer(raio)):
-                        setattr(nova, campo, [*getattr(nova, campo), (round(a, 7), round(b, 7), *resto)])
+                    if abs(z) <= PERTO and abs(np.dot(velha.normal, nova.normal)) > 0.999 and contornos[k].contains(Point(a, b).buffer(raio)):
+                        setattr(nova, campo, [*getattr(nova, campo), (round(a, 7), round(b, 7), *_nos_eixos_da(nova, velha, campo, resto))])
                         break
                 else:
                     perderam.append(velha.nome)
@@ -105,8 +128,8 @@ def _levar_furos(velhas: dict, novas: dict, sobe: float) -> list[str]:
 
 
 def _formas_perdidas(ident: str, novas: dict, recado: Recado) -> list[str]:
-    """Os nomes das peças do piso `ident` que tinham, antes do comando, uma forma que não é a da macro e que não a têm mais. Só quando alguma peça mudou é que
-    se pede à macro a forma de antes."""
+    """Os nomes das peças do piso `ident` que tinham, antes do comando, uma forma que não é a da macro e que não a têm mais: mudadas à mão, ou de quando havia
+    outra coisa em volta delas. Só quando alguma peça mudou é que se pede à macro a forma de antes."""
     from estructo.modelo.macros_piso import so_as_pecas
     c = next((x for x in recado.edificio.conjuntos_metalicos if x.id == ident), None) if recado.edificio is not None else None
     if c is None:
@@ -114,9 +137,10 @@ def _formas_perdidas(ident: str, novas: dict, recado: Recado) -> list[str]:
     ids = {i: k for k, i in c.criadas.items() if grupo(k) == "PL"}
     eram = {ids[q.id]: q for q in recado.edificio.chapas_metalicas if q.id in ids}
     sobe = subida(eram, novas)
-    mudaram = [k for k, q in eram.items() if k not in novas or not _mesma_forma(q, novas[k], sobe)]
+    pecas = [q for k, q in novas.items() if grupo(k) == "PL"]
+    mudaram = [q for q in eram.values() if not any(_mesmo_contorno(q, x, sobe) for x in pecas)]
     macro = so_as_pecas(c, recado.edificio) if mudaram else {}
-    return [eram[k].nome for k in mudaram if k in macro and not _mesma_forma(eram[k], macro[k])]
+    return [q.nome for q in mudaram if macro and not any(_mesmo_contorno(q, x) for x in macro.values())]
 
 
 def guardar_chapas(ident: str, velhas: dict, novas: dict, recado: Recado | None) -> None:
@@ -150,6 +174,9 @@ def guardar_chapas(ident: str, velhas: dict, novas: dict, recado: Recado | None)
         for o_que, nomes in voltaram.items():
             if nomes := list(dict.fromkeys(nomes)):
                 quais = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
+                if o_que == "a forma":
+                    recado.dizer(f"{quais}: a forma mudou ao refazer o piso. Se ela tinha sido alterada à mão, confira.")
+                    continue
                 recado.dizer(f"{quais}: {o_que} mudad{'os' if o_que == 'os furos' else 'a'} à mão se perde{'ram' if o_que == 'os furos' else 'u'} ao refazer o piso.")
 
 

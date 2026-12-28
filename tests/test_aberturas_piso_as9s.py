@@ -431,7 +431,7 @@ def test_vaos_vizinhos_em_areas_diferentes_saem_avisados():
 
 
 def test_sem_requadro_por_escolha_sai_dito():
-    _p, e, c, (a,) = _piso(GRANDE, requadro=cj.NUNCA)
+    _p, e, c, (a,) = _piso(GRANDE, requadro=cj.SEM_REQUADRO)
     assert a.barras == {} and any("sem requadro" in x for x in fc.paginar(e, c).avisos) and sum(v[1] for v in _por_apoio(e).values()) == pytest.approx(60 * Q)
 
 

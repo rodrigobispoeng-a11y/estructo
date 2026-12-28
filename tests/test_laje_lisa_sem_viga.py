@@ -78,6 +78,14 @@ def processada(padroes_antes_da_d2240_modulo):
     return proj, ed, cob, lp
 
 
+@pytest.fixture(scope="module")
+def pelo_medio(padroes_antes_da_d2240_modulo, capitel_pelo_medio):
+    """A mesma laje com o negativo do capitel pelo momento médio (antes da D-4330), para os oráculos dele."""
+    proj, ed, cob = sem_viga()
+    capitel_pelo_medio(proj, ed)
+    return proj, ed, cob, lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
+
+
 # --- 1: painel com borda livre --------------------------------------------------------------------------------------
 def test_painel_com_borda_livre():
     from estructo.modelo import pavimento_tipo as pt
@@ -147,8 +155,8 @@ def test_nervura_na_face_so_na_face_das_cubetas():
 
 
 # --- processamento da laje lisa sem viga -------------------------------------------------------------------------
-def test_faixa_da_borda_com_um_negativo_por_pilar(processada):
-    _proj, _ed, _cob, lp = processada
+def test_faixa_da_borda_com_um_negativo_por_pilar(pelo_medio):
+    _proj, _ed, _cob, lp = pelo_medio
     assert lp.erro is None and lp.nervurada is not None
     assert all(a.livre for a in lp.painel.apoios.values())
     faixa = next(r for r in lp.nervurada.regioes if r.pilares == ("P1", "P2", "P3"))
@@ -172,8 +180,8 @@ def test_faixa_da_borda_com_um_negativo_por_pilar(processada):
     assert len(negs) >= 3 + 3 + 1 + 1 + 1
 
 
-def test_memoria_da_faixa_com_pilares(processada):
-    _proj, _ed, _cob, lp = processada
+def test_memoria_da_faixa_com_pilares(pelo_medio):
+    _proj, _ed, _cob, lp = pelo_medio
     faixa = next(r for r in lp.nervurada.regioes if r.pilares == ("P1", "P2", "P3"))
     texto = "\n".join(mem._regiao_txt(faixa, mem._Fmt(), PAR).linhas)
     assert "D-504" in texto and "sobre o P2: capitel equivalente" in texto and "VRd1 só fora" in texto

@@ -29,11 +29,12 @@ from estructo.aco.materiais import E, G, Aco
 from estructo.aco.parede_fina import propriedades_linha_media
 from estructo.aco.secoes import SecaoAco
 
-__all__ = ["compressao", "contorno", "contornos", "cortante_x", "cortante_y", "designacao", "e_dobrada", "fator_cb", "flexao_sob_telha", "flexao_x", "flexao_y", "forca_concentrada",
+__all__ = ["compressao", "contorno", "contornos", "cortante_x", "cortante_y", "designacao", "e_dobrada", "espacamento_da_solda", "fator_cb", "flexao_sob_telha", "flexao_x", "flexao_y", "forca_concentrada",
            "inercia_efetiva", "inercia_lateral", "interacao", "momento_e_cortante", "pela_designacao", "secao_dobrada", "tracao"]
 
 GAMA, GAMA_COMPRESSAO, GAMA_CONCENTRADA = 1.10, 1.20, 1.35
 GAMA_LIQUIDA, GAMA_LIGACAO = 1.35, 1.65                                    # 9.6.2-b e 9.6.2-c
+ESCOAMENTO = "Início de escoamento da seção efetiva"                       # 9.8.2.1, sem a flambagem lateral
 MSE, MRD = "seção efetiva", "resistência direta"
 CAIXAS = (pd.CAIXA_U, pd.CAIXA_UE)
 _FORMAS = (pd.U, pd.UE, pd.Z, pd.ZE, pd.CARTOLA, pd.L, *CAIXAS)
@@ -193,6 +194,17 @@ def contornos(s: SecaoAco) -> list[list[tuple[float, float]]]:
     return [esquerda, [(-x, y) for x, y in reversed(esquerda)]]
 
 
+def espacamento_da_solda(s: SecaoAco, vao: float, klx: float, kly: float, comprimida: bool, tracionada: bool) -> float:
+    """Maior distância (m) entre os cordões intermitentes do caixão: um sexto do vão (9.8.6); na compressão, cada perfil com até metade da
+    esbeltez do conjunto (9.7.5); na tração, até 300 (9.6.3)."""
+    limites = [vao / 6]
+    if comprimida:
+        limites.append(0.5 * max(klx / s.rx, kly / s.ry) * s.rmin_componente)
+    if tracionada:
+        limites.append(300.0 * s.rmin_componente)
+    return min(limites)
+
+
 def e_dobrada(s: SecaoAco) -> bool:
     return isinstance(s, SecaoDobrada) or s.forma == pd.UE or s.forma == pd.U and s.raio > 0
 
@@ -239,7 +251,7 @@ def _chave_do_catalogo(s: SecaoDobrada) -> tuple:
 def _criticos(s: SecaoDobrada, caso: str) -> ff.Criticos:
     """MET.21g: a seção do catálogo sai da tabela pronta (`criticos_catalogo`); a de medidas livres se calcula."""
     from estructo.aco.criticos_catalogo import TABELA
-    pronto = TABELA.get(_chave_do_catalogo(s))
+    pronto = None if s.solda_continua else TABELA.get(_chave_do_catalogo(s))
     if pronto is None:
         return _calcular_criticos(s, caso)
     k = 2 * CASOS.index(caso)
@@ -476,7 +488,7 @@ def _flexao(s: SecaoDobrada, aco: Aco, eixo: str, sinal: float, lb: float, cb: f
         passos += _passos_critico("Ml", c.local, wc, "kN·m")
     # seção efetiva: 9.8.2.1-b e 9.8.2.2-b
     lamp, lamp_flt = math.sqrt(w * fy / ml), math.sqrt(chi * wc * fy / ml)
-    efetiva = [("Início de escoamento da seção efetiva", _fator_flexao(lamp) * w * fy)]
+    efetiva = [(ESCOAMENTO, _fator_flexao(lamp) * w * fy)]
     if lb > 0:
         efetiva.append(("Flambagem lateral com torção (FLT)", chi * _fator_flexao(lamp_flt) * wc * fy))
     passos += [Passo("λp", lamp, "", "9.8.2.1-b"), Passo("Wef", _fator_flexao(lamp) * w * 1e6, "cm³", "9.8.2.1-b")]

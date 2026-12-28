@@ -2,6 +2,7 @@
 fictício do usuário, apoios da escada, níveis auxiliares (PAX) e escadas nos dois sentidos (D-1174).
 LDF inventados no formato dos reais (V904 e L8001 do edifício do escritório, EST-ENC-FICTICIA); oráculos à mão."""
 import copy
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -177,12 +178,32 @@ def test_g_e_q_da_ponta_no_mesmo_trecho_vao_numa_carga_so():
 
 
 def test_cargas_lineares_da_planta_na_mesma_linha_vao_juntas():
-    juntas = mt._lineares_juntas([
+    juntas = mt._distribuidas_juntas([
         {"tipo": "linear", "caso": "G", "valor": 0.5, "pontos": [[0, 0], [100, 0]]},
         {"tipo": "linear", "caso": "Q", "valor": 0.2, "pontos": [[0, 0], [100, 0]]},
         {"tipo": "linear", "caso": "Q", "valor": 0.3, "pontos": [[0, 0], [100, 0]], "nivel_auxiliar": 1},
         {"tipo": "concentrada", "caso": "G", "fz": 1.0, "ponto": [0, 0]}])
     assert [c.get("itens") for c in juntas] == [[("G", 0.5), ("Q", 0.2)], [("Q", 0.3)], None]
+
+
+def test_cargas_por_area_no_mesmo_poligono_vao_juntas():
+    """D-3792: G e Q no mesmo polígono, em cargas separadas, paravam o FXEXTME (OBRA-12); a do outro nível e a de outro
+    polígono seguem sozinhas."""
+    q1, q2 = [[0, 0], [100, 0], [100, 50], [0, 50]], [[0, 0], [100, 0], [100, 60], [0, 60]]
+    juntas = mt._distribuidas_juntas([
+        {"tipo": "area", "caso": "G", "valor": 0.10, "poligono": q1}, {"tipo": "area", "caso": "Q", "valor": 0.72, "poligono": q1},
+        {"tipo": "area", "caso": "Q", "valor": 0.30, "poligono": q2},
+        {"tipo": "area", "caso": "Q", "valor": 0.40, "poligono": q1, "nivel_auxiliar": 1}])
+    assert [c["itens"] for c in juntas] == [[("G", 0.10), ("Q", 0.72)], [("Q", 0.30)], [("Q", 0.40)]]
+
+
+def test_vigas_de_niveis_auxiliares_diferentes_nao_se_apoiam():
+    """D-3790: V1 (0; 0)–(400; 0) e V2 (200; −200)–(200; 200) cruzam em planta; em níveis diferentes não há apoio, no
+    mesmo nível a mais alta recebe."""
+    v1 = {"nome": "V1", "pontos": [[0, 0], [400, 0]], "b": 14, "h": 50}
+    v2 = {"nome": "V2", "pontos": [[200, -200], [200, 200]], "b": 14, "h": 30}
+    assert [c[2:4] for c in mt.cruzamentos([v1, v2], "Cima", [])] == [("V1", "V2")]
+    assert mt.cruzamentos([v1, {**v2, "nivel_auxiliar": 1}], "Cima", []) == []
 
 
 def test_niveis_auxiliares_vao_como_pisos_auxiliares_do_tqs():
@@ -362,3 +383,304 @@ def test_pilar_ficticio_vai_e_volta_pela_fusao():
     at = ao.planejar(e, base, tqs, e)
     (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "P1"]
     assert depois.ficticio is True
+
+
+_PARFOR = """    12.000          Larg mín de vigas cm
+    14.000          Larg min absoluta pilares cm
+    19.000          Larg min recomend pilares cm
+   360.000          Área mínima de pilares cm2
+     7.000          Esp min absoluta lajes cm
+     8.000          Esp min lajes cm
+    15.000          Esp min lajes protendidas
+    16.000          Esp min lajes planas
+    14.000          Esp min lajes planas c/capit
+    10.000          Espessura mínima de laje em balanço cm
+"""
+
+
+def test_minimos_do_parfor_descem_ate_a_menor_peca(tmp_path):
+    """D-3794: pilar 12 × 30 (12 < 14 desce; 360 cm² = mínimo fica), viga de 14 (≥ 12 fica), maciças de 9 e 15 cm e
+    treliçada de 16 (não conta): planas e balanço descem a 9; protendida de 15 fica; o recomendado não muda."""
+    (tmp_path / "PARFOR.DAT").write_text(_PARFOR, encoding="cp1252")
+    dados = {"pilares": [{"lances": [{"secao": "R", "b": 12.0, "h": 30.0}, {"secao": "P"}]}],
+             "plantas": [{"vigas": [{"b": 14.0}], "lajes": [{"espessura": 9.0}, {"espessura": 8.0, "nervura": {}}]},
+                         {"protendido": True, "vigas": [], "lajes": [{"espessura": 15.0}]}]}
+    dados["plantas"][0]["lajes"][1]["nervura"] = {"capa": 4.0}
+    mudou = mt.baixar_minimos(tmp_path, dados)
+    valores = [float(ln.split()[0]) for ln in (tmp_path / "PARFOR.DAT").read_text(encoding="cp1252").splitlines()]
+    assert valores == [12, 12, 19, 360, 7, 8, 15, 9, 9, 9]
+    assert len(mudou) == 4
+    assert mt.baixar_minimos(tmp_path, dados) == []
+
+
+def _viga(nome, *pontos, b=20.0, h=50.0, **k):
+    return {"nome": nome, "pontos": [list(q) for q in pontos], "b": b, "h": h, "dfs": 0.0, "apoios": [], **k}
+
+
+def test_ponta_a_poucos_centimetros_do_no_vizinho_vai_ate_ele():
+    """D-3795: a V2 chega na V1 em x = 300 e a V3, do outro lado, em x = 303: vão de 3 cm na V1. A V3 (200 cm, mais curta que a V2,
+    de 400) leva a ponta a x = 300; a outra ponta dela fica. Dentro de um pilar nada muda."""
+    vigas = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (300, 0), (300, 400)), _viga("V3", (303, 0), (303, -200))]
+    novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert novas[2]["pontos"] == [(300, 0), (303, -200)] and [v["pontos"] for v in novas[:2]] == [
+        [(0, 0), (600, 0)], [(300, 0), (300, 400)]]
+    assert len(avisos) == 1 and "V3" in avisos[0] and "3.0 cm" in avisos[0]
+    assert vigas[2]["pontos"][0] == [303, 0]                         # a ida recebida não muda
+
+
+def test_vertice_proprio_a_poucos_centimetros_do_vizinho_sai():
+    """D-3795: V1 com vértice próprio em x = 300 e 303 (sem viga em nenhum): sai um deles, e as pontas ficam."""
+    novas, avisos = mt.unir_nos_proximos([_viga("V1", (0, 0), (300, 0), (303, 0), (600, 0))], [], "Cima")
+    assert novas[0]["pontos"][0] == (0, 0) and novas[0]["pontos"][-1] == (600, 0) and len(novas[0]["pontos"]) == 3
+    assert len(avisos) == 1
+
+
+def test_carga_linear_repetida_encurta_com_o_mesmo_total():
+    """D-3796: a segunda carga de 100 cm no mesmo eixo vai de 1 a 99 cm (98 cm) com 2,0 · 100/98 = 2,040816 tf/m: total 2,0 tf. A de
+    outra planta e a de outro lugar não mudam."""
+    a, b = (0.0, 0.0), (100.0, 0.0)
+    ops = [("carga_linear", "Cima", a, b, 2.0, 0.5, ()), ("carga_linear", "Cima", b, a, 2.0, 0.5, ()),
+           ("carga_linear", "Baixo", a, b, 2.0, 0.5, ()), ("viga", "Cima", "V1")]
+    r = mt.afastar_linhas_iguais(ops)
+    assert [r[0], r[2], r[3]] == [ops[0], ops[2], ops[3]]
+    _, _, c, d, g, q, _ = r[1]
+    assert (c, d) == (pytest.approx((99.0, 0.0)), pytest.approx((1.0, 0.0)))
+    assert g == pytest.approx(2.040816, abs=1e-6) and g * 98.0 == pytest.approx(200.0) and q * 98.0 == pytest.approx(50.0)
+
+
+def test_terceira_viga_do_mesmo_no_se_apoia_em_quem_ja_recebe():
+    """D-3797: V1 (h 60) contínua recebe a V2 e a V3, que terminam no mesmo ponto dela, uma de cada lado: dois cruzamentos."""
+    vigas = [_viga("V1", (0, 0), (600, 0), h=60.0), _viga("V2", (300, 0), (300, 400)), _viga("V3", (300, 0), (300, -400))]
+    r = mt.cruzamentos(vigas, "Cima", [])
+    assert {(s[2], s[3]) for s in r} == {("V1", "V2"), ("V1", "V3")}
+
+
+def test_numero_das_fundacoes_sai_so_com_a_opcao():
+    """D-3798: a opção tira o número fixo das fundações; o resto delas fica."""
+    dados = {"plantas": [{"fundacoes": [{"nome": "B1", "numero_tqs": 8001, "altura": 50.0}, {"nome": "B2"}]}, {}]}
+    mt.sem_numero_de_fundacao(dados)
+    assert dados["plantas"][0]["fundacoes"] == [{"nome": "B1", "altura": 50.0}, {"nome": "B2"}]
+
+
+def test_vigas_com_folga_na_altura_nao_se_apoiam():
+    """D-3799: V1 com DFS 176 cm (topo a −176) passa sob o encontro da V2 com a V3 (DFS −20, h 40: fundo a −20). Só a V2 e a V3
+    se ligam; com a V1 em DFS 10 (10 a 40, dentro de −20 a 20) ela volta a receber a V3."""
+    vigas = [_viga("V1", (0, 0), (600, 0), h=30.0, dfs=176.0), _viga("V2", (300, 0), (600, 0), h=60.0, dfs=-20.0),
+             _viga("V3", (300, 0), (300, 400), h=40.0, dfs=-20.0)]
+    assert [(s[2], s[3]) for s in mt.cruzamentos(vigas, "Cima", [])] == [("V2", "V3")]
+    vigas[0]["dfs"] = 10.0
+    assert ("V1", "V3") in [(s[2], s[3]) for s in mt.cruzamentos(vigas, "Cima", [])]
+
+
+def test_carga_linear_de_milimetros_nao_vai():
+    """D-3796: o pedaço de 0,02 cm sai; o de 3 cm (a OBRA-1 passa com um deles) fica."""
+    ops = [("carga_linear", "Cima", (0.0, 0.0), (0.02, 0.0), 2.0, 0.0, ()), ("carga_linear", "Cima", (0.0, 0.0), (3.0, 0.0), 2.0, 0.0, ())]
+    assert mt.afastar_linhas_iguais(ops) == ops[1:]
+    assert mt.afastar_linhas_iguais([ops[0], ("pax", 1), ops[1], ("pax", 2)]) == [ops[1], ("pax", 2)]
+
+
+def test_altura_no_ponto_do_encontro_na_rampa_e_no_trecho():
+    """D-3799: V1 (DFS 100, h 50: 100 a 150) no fim da V2 (h 40), que chega em x = 300. Com a V2 em rampa de DFS 0 a 100, no
+    encontro ela vai de 100 a 140: tocam-se; no meio da rampa (DFS 50, 50 a 90) não. O mesmo com dois trechos, 0 e 100."""
+    v1 = _viga("V1", (0, 0), (600, 0), dfs=100.0)
+    rampa = _viga("V2", (300, -400), (300, 0), h=40.0, dfs_fim=100.0)
+    assert [s[2:4] for s in mt.cruzamentos([v1, rampa], "Cima", [])] == [("V1", "V2")]
+    assert mt.cruzamentos([v1, _viga("V2", (300, -200), (300, 200), h=40.0, dfs_fim=100.0)], "Cima", []) == []
+    trechos = [{"trecho": 0, "b": 20.0, "h": 40.0, "dfs": 0.0}, {"trecho": 1, "b": 20.0, "h": 40.0, "dfs": 100.0}]
+    degraus = _viga("V2", (300, -400), (300, -200), (300, 0), h=40.0, trechos=trechos)
+    assert [s[2:4] for s in mt.cruzamentos([v1, degraus], "Cima", [])] == [("V1", "V2")]
+    assert mt.cruzamentos([v1, {**degraus, "trechos": [{**t, "dfs": 100.0 - t["dfs"]} for t in trechos]}],
+                          "Cima", []) == []
+
+
+def test_apoio_escolhido_vale_entre_niveis_e_alturas():
+    """D-3790 e D-3799: a V1 escolhida como apoio da V2 no Estructo recebe a V2, também de outro nível ou com folga."""
+    v1, v2 = _viga("V1", (0, 0), (600, 0), dfs=176.0), _viga("V2", (300, 0), (300, 400), nivel_auxiliar=1)
+    assert mt.cruzamentos([v1, v2], "Cima", []) == []
+    assert [s[2:4] for s in mt.cruzamentos([v1, {**v2, "apoios": ["V1"]}], "Cima", [])] == [("V1", "V2")]
+
+
+def _papeis(*vigas):
+    """O papel de cada viga no nó, igual em todas as ordens da lista: conjunto dos apoios (quem recebe, quem se apoia)."""
+    (r,) = {frozenset(s[2:4] for s in mt.cruzamentos(copy.deepcopy(list(o)), "Cima", [])) for o in itertools.permutations(vigas)}
+    assert not {a for a, _ in r} & {b for _, b in r}                 # nenhuma recebe e se apoia no mesmo nó
+    return set(r)
+
+
+def test_no_mesmo_no_valem_a_escolha_o_t_e_a_altura_em_qualquer_ordem():
+    """D-3797, no ponto (300; 0): a V1 (h 60) termina ali, a V2 (h 50) também e a V3 é contínua: a V3 recebe as duas, mais alta ou
+    mais baixa que elas. Com a V3 também terminando ali (h 30), a V1 recebe as duas; se ela se apoia na V3 por escolha, a V3 recebe as
+    duas. Com V1 e V2 iguais e a V3 contínua não sobra canto."""
+    v1, v2 = _viga("V1", (0, 0), (300, 0), h=60.0), _viga("V2", (300, 0), (600, 200))
+    for h in (80.0, 30.0):
+        assert _papeis(v1, v2, _viga("V3", (300, -400), (300, 400), h=h)) == {("V3", "V1"), ("V3", "V2")}
+    ponta = _viga("V3", (300, 0), (300, 400), h=30.0)
+    assert _papeis(v1, v2, ponta) == {("V1", "V2"), ("V1", "V3")}
+    assert _papeis({**v1, "apoios": ["V3"]}, v2, ponta) == {("V3", "V1"), ("V3", "V2")}
+    cantos: list = []
+    mt.cruzamentos([{**v1, "h": 50.0}, v2, _viga("V3", (300, -400), (300, 400), h=80.0)], "Cima", [], (), cantos)
+    assert cantos == []
+
+
+def test_duas_que_passam_e_uma_que_termina_no_no():
+    """D-3797 com a D-991: a V1 (h 60) e a V3 (h 30) passam, a V2 termina: a V1, mais alta, recebe as duas. Com V1 e V3 iguais as duas
+    recebem a V2, e o aviso pede quem recebe quem entre elas."""
+    v2 = _viga("V2", (300, 0), (600, 300), h=40.0)
+    v1, v3 = _viga("V1", (0, 0), (600, 0), h=60.0), _viga("V3", (300, -300), (300, 300), h=30.0)
+    assert _papeis(v1, v2, v3) == {("V1", "V3"), ("V1", "V2")}
+    assert _papeis(v1, v2, {**v3, "h": 60.0}) == {("V1", "V2"), ("V3", "V2")}
+    mt.cruzamentos([v1, v2, {**v3, "h": 60.0}], "Cima", avisos := [])
+    assert len(avisos) == 1 and "V1 × V3" in avisos[0] and "defina no TQS" in avisos[0]
+
+
+def _avisos_do_no(*vigas):
+    mt.cruzamentos(list(vigas), "Cima", avisos := [])
+    return avisos
+
+
+def test_no_com_escolha_que_deixa_viga_sem_apoio_ou_invertida_avisa():
+    """D-3797: a V3 se apoia na V2 por escolha e a V1 passa pelo mesmo ponto: a V1 e a V2 recebem a V3, e o aviso pede quem recebe
+    quem entre elas. Com a V3 no eixo da V1, só a V2 a recebe e a V1 fica apoiada na ponta da V2, com aviso. Quando
+    a V2, que passa, se apoia só na V1 por escolha, a V3, no prolongamento da V1, fica sem apoio definido, com aviso."""
+    passa = _viga("V1", (0, 0), (600, 0), h=60.0)
+    v2, v3 = _viga("V2", (300, 0), (300, 300)), _viga("V3", (300, -300), (300, 0), apoios=["V2"])
+    assert _papeis(passa, v2, v3) == {("V2", "V3"), ("V1", "V3")}
+    (a,) = _avisos_do_no(passa, v2, v3)
+    assert "V1 × V2" in a and "as duas recebem" in a
+    ponta = _viga("V3", (600, 0), (300, 0), h=60.0, apoios=["V2"])                # no eixo da V1: só a V2 a recebe
+    baixa = _viga("V1", (600, 0), (0, 0), h=40.0)
+    v2 = _viga("V2", (0, -300), (300, 0), h=60.0)
+    assert _papeis(baixa, v2, ponta) == {("V2", "V3"), ("V2", "V1")}
+    (a,) = _avisos_do_no(baixa, v2, ponta)
+    assert "a V1 passa e ficou apoiada na V2" in a
+    a = _avisos_do_no(_viga("V1", (0, 0), (300, 0), h=60.0), _viga("V3", (300, 0), (600, 0), h=60.0),
+                      _viga("V2", (300, -300), (300, 300), h=40.0, apoios=["V1"]))
+    assert len(a) == 1 and "a V3 fica sem apoio definido" in a[0]
+
+
+def test_escolhas_que_se_contrariam_no_no_avisam():
+    """D-3797: a V1 se apoia na V3 por escolha e a V2 na V1, no mesmo nó: a V1 não pode receber e se apoiar. Vale uma, a outra avisa."""
+    vigas = [_viga("V1", (-300, 0), (300, 0), h=60.0, apoios=["V3"]), _viga("V2", (0, 0), (200, 200), h=60.0, apoios=["V1"]),
+             _viga("V3", (0, 0), (0, -300), h=30.0)]
+    assert _papeis(*vigas) == {("V1", "V2"), ("V1", "V3")}
+    (a,) = _avisos_do_no(*vigas)
+    assert "a escolha V1 apoiada em V3 não vale" in a
+
+
+def test_aviso_diz_mais_alta_so_da_mais_alta():
+    """D-991: a V1 (h 60) recebe a V2 (h 40) no canto, com o aviso da mais alta; a V2 escolhida para receber a V4 (h 30), com a V1 no
+    mesmo canto, não ganha esse texto."""
+    v1, v2 = _viga("V1", (0, 0), (300, 0), h=60.0), _viga("V2", (300, 0), (300, 300), h=40.0)
+    assert "V1 (mais alta) recebe V2" in _avisos_do_no(v1, v2)[0]
+    v4 = _viga("V4", (300, 0), (600, 100), h=30.0, apoios=["V2"])
+    assert not any("V2 (mais alta) recebe V1" in a for a in _avisos_do_no(v1, v2, v4))
+
+
+def test_escolha_entre_vigas_no_mesmo_eixo_vale_no_no_com_outras():
+    """D-3797 (OBRA-12): a V7 (h 110) continua a V6 (h 30) e se apoia nela por escolha; a V17 chega no mesmo ponto. A V6 recebe as duas."""
+    assert _papeis(_viga("V6", (0, 0), (300, 0), h=30.0), _viga("V7", (300, 0), (600, 0), h=110.0, apoios=["V6"]),
+                   _viga("V17", (300, -200), (300, 0), h=30.0, apoios=["V6"])) == {("V6", "V7"), ("V6", "V17")}
+
+
+def test_vigas_que_chegam_na_viga_movida_so_na_ponta_vao_junto():
+    """D-3795: a V5 (303; 0)–(303; 400) leva as duas pontas a x = 300, uma por vez, e a V6, que chega no meio dela, vai junto. Com só a
+    ponta de baixo movida, a V6 fica no meio da V5 inclinada, em x = 301,5. Nos dois casos a V5 segue recebendo a V6."""
+    v = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (0, 400), (600, 400)), _viga("V3", (300, -500), (300, 0)),
+         _viga("V4", (300, 400), (300, 900)), _viga("V5", (303, 0), (303, 400)), _viga("V6", (303, 200), (600, 200))]
+    for vigas, x in ((v, 300.0), (v[:3] + v[4:], 301.5)):
+        novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+        assert novas[-1]["pontos"] == [pytest.approx((x, 200.0)), (600, 200)] and not any("ficou" in a for a in avisos)
+        assert ("V5", "V6") in [s[2:4] for s in mt.cruzamentos(novas, "Cima", [])]
+
+
+def test_vigas_levadas_em_cadeia_menos_as_de_outro_nivel_e_as_pontas_em_pilar():
+    """D-3795: a V5 anda 3 cm; a V6 chega na V5 e a V7 na ponta da V6 que está na V5: as duas andam. A V8 chega na V5 dentro de um
+    pilar, e a VC, no patamar, chega na VD, que está no mesmo eixo da V5: nenhuma anda e a VD segue recebendo a VC."""
+    v = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (0, 400), (600, 400)), _viga("V3", (300, -500), (300, 0)),
+         _viga("V4", (300, 400), (300, 900)), _viga("V5", (303, 0), (303, 400)), _viga("V6", (303, 200), (600, 260)),
+         _viga("V7", (315, 202.42424242424244), (315, 390)), _viga("V8", (0, 100), (303, 100)),
+         _viga("VD", (303, -100), (303, 500), h=60.0, nivel_auxiliar=1), _viga("VC", (0, 200), (303, 200), nivel_auxiliar=1)]
+    novas, avisos = mt.unir_nos_proximos(v, [(303.0, 100.0, 5.0)], "Cima")
+    p = {n["nome"]: n["pontos"] for n in novas}
+    assert p["V5"] == [(300, 0), (300, 400)] and p["V6"][0] == pytest.approx((300.0, 200.0))
+    # V7: a 12 cm da ponta da V6 em x, 12/297 do comprimento dela; a V6 vai de (300; 200) a (600; 260)
+    assert p["V7"][0] == pytest.approx((300 + 300 * 12 / 297, 200 + 60 * 12 / 297)) and p["V7"][1] == (315, 390)
+    assert p["V8"] == [(0, 100), (303, 100)] and p["VC"] == [(0, 200), (303, 200)] and p["VD"] == [(303, -100), (303, 500)]
+    assert ("VD", "VC") in [s[2:4] for s in mt.cruzamentos(novas, "Cima", [])] and not any("deixaram" in a for a in avisos)
+
+
+def test_viga_que_anda_inteira_vai_so_de_lado():
+    """D-3795: a V2 (0; 103)–(400; 103) cruza a V1, a 45°, a 4,24 cm da ponta dela em (100; 100). Desce 3 cm, sem correr no eixo, e
+    segue chegando na V3 e na V4."""
+    v = [_viga("V1", (300, 300), (100, 100)), _viga("V2", (0, 103), (400, 103)), _viga("V3", (0, 0), (0, 300), h=60.0),
+         _viga("V4", (400, 0), (400, 120), h=60.0)]
+    novas, avisos = mt.unir_nos_proximos(v, [], "Cima")
+    assert novas[1]["pontos"] == [pytest.approx((0.0, 100.0)), pytest.approx((400.0, 100.0))]
+    assert novas[2]["pontos"] == [(0, 0), (0, 300)] and not any("deixaram" in a for a in avisos)
+    assert {("V3", "V2"), ("V4", "V2")} <= {s[2:4] for s in mt.cruzamentos(novas, "Cima", [])}
+
+
+def test_encontro_perdido_no_ajuste_avisa(monkeypatch):
+    """D-3795: a V5 leva a V6 junto; sem isso (a V6 fica a 3 cm dela) o aviso tem de aparecer."""
+    v = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (0, 400), (600, 400)), _viga("V3", (300, -500), (300, 0)),
+         _viga("V4", (300, 400), (300, 900)), _viga("V5", (303, 0), (303, 400)), _viga("V6", (303, 200), (600, 200))]
+    monkeypatch.setattr(mt, "_levar", lambda w, pontos, *_: w.update(pontos=pontos))
+    _novas, avisos = mt.unir_nos_proximos(v, [], "Cima")
+    assert any("V5 × V6 deixaram de se encontrar" in a for a in avisos)
+
+
+def test_ponta_que_ja_esta_no_no_de_destino_fica():
+    """D-3795: a V7 já chega na V5 no nó (400; 470); a V9, a 0,6 cm, vai até ele e a V7 não sai do lugar."""
+    v = [_viga("V5", (400, 0), (400, 700)), _viga("V7", (400, 470), (800, 470)), _viga("V9", (400, 470.6), (600, 350))]
+    novas, avisos = mt.unir_nos_proximos(v, [], "Cima")
+    assert [n["pontos"][0] for n in novas] == [(400, 0), (400, 470), pytest.approx((400, 470))] and not any("deixaram" in a for a in avisos)
+
+
+def test_unir_nos_proximos_termina():
+    """D-3795: três vigas a 1 e 2 cm uma da outra se empurrariam para sempre; cada uma anda uma vez por causa da mesma vizinha."""
+    vigas = [_viga("V1", (304, 200), (304, 403)), _viga("V2", (303, 203), (303, 403)), _viga("V3", (303, 202), (603, 202))]
+    _novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert 0 < len(avisos) <= 9                              # 3 vigas × 3 vizinhanças, no máximo
+
+
+def test_viga_que_anda_inteira_leva_as_que_chegam_nela():
+    """D-3795: a V3 cruza a V1 a 3 cm da ponta (x = 297 e 300) e anda 3 cm inteira. A V4, que termina nela, vai junto e segue apoiada; a
+    V5, do outro lado, também, e não traz a V3 de volta. A outra ponta delas fica."""
+    vigas = [_viga("V1", (0, 0), (300, 0)), _viga("V3", (297, -200), (297, 200)),
+             _viga("V4", (0, 100), (297, 100)), _viga("V5", (297, 100), (600, 100))]
+    novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert [v["pontos"] for v in novas] == [[(0, 0), (300, 0)], [(300, -200), (300, 200)],
+                                            [(0, 100), (300, 100)], [(300, 100), (600, 100)]]
+    assert len(avisos) == 1 and "V3" in avisos[0] and "3.0 cm" in avisos[0]
+
+
+def test_pilar_que_nasce_em_pilar_e_marcado_depois_dos_nos():
+    """D-3791: o P1 nasce em pilar acima da fundação: vai «Vinculado no solo» e a marca vem numa op à parte, que a montagem
+    aplica só depois de definir os nós das vigas. Na fundação nada muda."""
+    e, _ = _importar()
+    d = ida.pacote(e)
+    pil = d["pilares"][0]
+    ordem = [p["nome"] for p in d["plantas"]]
+    pil["nasce_em"], pil["nasce"] = mt.NASCE_EM_FUNDACAO, ordem[1]
+    ops, _ = mt.plano(d)
+    lanca = next(op for op in ops if op[0] == "pilar" and op[2] == pil["nome"])
+    assert "Vinculado no solo" in lanca and ("pilar_nasce_em_pilar", pil["nome"]) in ops
+    fonte = Path(mt.__file__).read_text(encoding="utf-8")
+    assert fonte.index("self._nos_e_trechos(piso, ops)") < fonte.index("NASCEPIFU\n                self.log")
+    assert "D-3791" in mt.texto_do_plano(ops, [])
+
+
+def test_carga_por_area_no_mesmo_poligono_comecando_noutro_vertice():
+    """D-3792: o mesmo quadrado, a partir do outro vértice e ao contrário, é a mesma carga."""
+    q = [[0, 0], [100, 0], [100, 100], [0, 100]]
+    juntas = mt._distribuidas_juntas([{"tipo": "area", "caso": "G", "valor": 0.1, "poligono": q},
+                                    {"tipo": "area", "caso": "Q", "valor": 0.2, "poligono": q[2::-1] + q[3:]}])
+    assert [c["itens"] for c in juntas] == [[("G", 0.1), ("Q", 0.2)]]
+
+
+def test_vizinha_de_outro_nivel_auxiliar_nao_faz_vao_curto():
+    """D-3795: a V3 a 3 cm da V2, no patamar (outro nível), não tem nó na V1: ninguém anda."""
+    vigas = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (300, 0), (300, 400)),
+             _viga("V3", (303, 0), (303, -200), nivel_auxiliar=1)]
+    novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert not avisos and [v["pontos"] for v in novas] == [[tuple(q) for q in v["pontos"]] for v in vigas]

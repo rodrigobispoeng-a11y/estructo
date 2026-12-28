@@ -18,7 +18,7 @@ from estructo.fundacoes.sapatas import isolada as si
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import ATUALIZADO as _ATUALIZADO
 from estructo_ui.ferramenta_isolada import (
-    CabecalhoFerramenta, FaixaInfo, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
+    DESATUALIZADO, CabecalhoFerramenta, FaixaInfo, SecaoRecolhivel, aplicar_estilo, botao_principal, cartao)
 from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiSapata
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
@@ -176,7 +176,9 @@ class CalculadoraSapata(QWidget):
 
     def calcular(self) -> bool:
         """Calcular do cabeçalho: refaz a sapata com os dados da lateral (mantendo os esforços) e calcula."""
-        return self.aplicar() and self.calculo.calcular()
+        if not self.aplicar():
+            return False
+        return self.calculo.resultado is not None or self.calculo.calcular()     # refeita com esforços, já calculou
 
     def dados(self) -> si.DadosSapataIsolada:
         sigma = (un.para_interna(self.sigma.value(), "pressao", self.u_pressao) if self.com_sigma.isChecked()
@@ -187,21 +189,18 @@ class CalculadoraSapata(QWidget):
             self.df.value() if self.com_df.isChecked() else None)
 
     def _esforcos_atuais(self) -> dict | None:
-        """{(pilar, caso): Esforcos} da janela de cálculo atual, para manter o que foi digitado ao refazer a sapata."""
+        """{(pilar, caso): Esforcos} da janela de cálculo atual, para manter o que foi digitado ao refazer a sapata.
+        ValueError com a célula ilegível: refazer sem ela apagaria a tabela inteira."""
         if self.calculo is None:
             return None
-        try:
-            casos = self.calculo.casos()
-        except ValueError:
-            return None
-        return {(pid, c.nome): e for c in casos for pid, e in c.esforcos.items()}
+        return {(pid, c.nome): e for c in self.calculo.casos() for pid, e in c.esforcos.items()}
 
     def aplicar(self, esforcos: dict | None = None) -> bool:
-        if esforcos is not None:
-            esforcos = {(si.PILAR, caso): e for caso, e in esforcos.items()}
-        else:
-            esforcos = self._esforcos_atuais()
         try:
+            if esforcos is not None:
+                esforcos = {(si.PILAR, caso): e for caso, e in esforcos.items()}
+            else:
+                esforcos = self._esforcos_atuais()
             modelo = si.modelo(self.dados())
         except ValueError as erro:
             self.erro.setText(f"⚠ {erro}")
@@ -252,6 +251,9 @@ class CalculadoraSapata(QWidget):
         from estructo.aplicacoes import sapata_desenho as sd
         from estructo_ui.janelas.sapata import JanelaSapata, dados_iniciais
         if self.modelo is None and not self.aplicar():
+            return None
+        if self.calculo.faixa_estado.estado == DESATUALIZADO:
+            self.erro.setText("⚠ As entradas mudaram depois do cálculo: clique em Calcular (F5) antes de abrir no editor.")
             return None
         ed, pav_id, sapata = self.modelo
         r = self.resultado

@@ -133,12 +133,15 @@ def curvatura_ultima(secao: SecaoConcreto, n: float, beta: float) -> PontoMC:
     k_hi = (secao.concreto.eps_cu + EPS_SU) / _altura(secao, beta)
     ult = None
     for _ in range(8):                             # a curvatura última pode passar de (εcu + 10‰)/h
-        pts = curva_momento_curvatura(secao, n, beta, n_pontos=20, k_max=k_hi, parar_no_limite=False)
-        for a, b in zip(pts, pts[1:]):
-            if _excesso(secao, a.plano) < 0.0 <= _excesso(secao, b.plano):
+        a = exc_a = None
+        n_pts = 0
+        for b in _pontos_da_curva(secao, n, beta, 20, k_hi, False):      # VI.11g7: só até o intervalo que passa do limite
+            n_pts, exc_b = n_pts + 1, _excesso(secao, b.plano)
+            if a is not None and exc_a < 0.0 <= exc_b:
                 ult = (a, b)
                 break
-        if ult is not None or len(pts) < 21:
+            a, exc_a = b, exc_b
+        if ult is not None or n_pts < 21:
             break
         k_hi *= 2.0
     if ult is None:
@@ -160,7 +163,11 @@ def curva_momento_curvatura(secao: SecaoConcreto, n: float, beta: float, n_ponto
     """Curva M × 1/r de 0 até a curvatura última (ou até k_max), em pontos igualmente espaçados."""
     if k_max is None:
         k_max = curvatura_ultima(secao, n, beta).curvatura
-    pts = []
+    return list(_pontos_da_curva(secao, n, beta, n_pontos, k_max, parar_no_limite))
+
+
+def _pontos_da_curva(secao: SecaoConcreto, n: float, beta: float, n_pontos: int, k_max: float, parar_no_limite: bool):
+    """Os pontos da curva, um a um: quem procura um intervalo para nele, sem calcular o resto (VI.11g7)."""
     x = None
     for k in np.linspace(0.0, k_max, n_pontos + 1):
         try:
@@ -169,9 +176,8 @@ def curva_momento_curvatura(secao: SecaoConcreto, n: float, beta: float, n_ponto
             break
         if parar_no_limite and _excesso(secao, q.plano) > 1e-9:
             break
-        pts.append(q)
+        yield q
         x = (q.plano.e0, q.alfa)
-    return pts
 
 
 def _altura(secao: SecaoConcreto, beta: float) -> float:
@@ -202,12 +208,12 @@ def rigidez_secante(secao: SecaoConcreto, n_rd: float, beta: float, gama_f3: flo
     m_rd = r.mx * math.sin(beta) + r.my * math.cos(beta)
     alvo = m_rd / gama_f3
     n_c = n_rd / gama_f3
-    pts = curva_momento_curvatura(seg, n_c, beta, n_pontos=40)
-    par = None
-    for a, b in zip(pts, pts[1:]):
-        if a.momento <= alvo <= b.momento:
+    par = a = None
+    for b in _pontos_da_curva(seg, n_c, beta, 40, curvatura_ultima(seg, n_c, beta).curvatura, True):
+        if a is not None and a.momento <= alvo <= b.momento:
             par = (a, b)
             break
+        a = b
     if par is None:
         raise SemEquilibrio("a curva de 2ª ordem não alcança MRd/γf3")
     a, b = par

@@ -169,3 +169,22 @@ def gravar_hachuras(configuracoes: QSettings, lista) -> None:
     from estructo.desenho import biblioteca_hachuras as bh
     configuracoes.setValue("hachuras/texto", bh.para_texto(lista))
     configuracoes.sync()
+
+
+# --- IU.TM1: conjuntos de propriedades salvos por nome (25/12/2026) ------------------------------------------------
+# Por usuário e fora do projeto, como as hachuras: valem em qualquer obra.
+def ler_conjuntos_de_propriedades(configuracoes: QSettings) -> list:
+    from estructo import conjuntos_propriedades as cp
+    texto = configuracoes.value("conjuntos_propriedades/texto", "")
+    if not texto:
+        return []
+    try:
+        return cp.ler_texto(str(texto))
+    except cp.ConjuntosInvalidos:
+        return []
+
+
+def gravar_conjuntos_de_propriedades(configuracoes: QSettings, conjuntos) -> None:
+    from estructo import conjuntos_propriedades as cp
+    configuracoes.setValue("conjuntos_propriedades/texto", cp.para_texto(conjuntos))
+    configuracoes.sync()

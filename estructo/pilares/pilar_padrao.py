@@ -243,3 +243,47 @@ def acoplado_nm1r(secao, *, nd: float, beta: float, le: float, lam: float, m1d_a
     md = lo if G(lo) == 0.0 else brentq(lambda m: G(m), lo, hi, xtol=tol, rtol=1e-13)
     k = curvatura(md / gama_f3)
     return ResultadoAcoplado(max(md, abs(m1d_a)) if piso_m1d_a else md, k, fator * k)
+
+
+# --- VI.11g4 (D-3510): N-M-1/r com a rigidez secante da linearização da Figura 15.1 --------------------------------------
+@dataclass(frozen=True)
+class ResultadoSecante:
+    md_tot: float
+    ei_sec: float            # kN·m², (MRd/γf3)/(1/r) no ponto B da Figura 15.1
+    m1: float                # kN·m, o momento de 1ª ordem amplificado
+
+
+def ei_secante(secao, nd: float, beta: float, gama_f3: float = 1.1) -> float:
+    """(EI)sec da Figura 15.1 (15.3.1) com o pico literal 1,10·ηc·fcd, guardada na seção por (Nd, direção, γf3): o mesmo
+    Nd volta na envoltória mínima e na intermediária. Recusa (ForaDoDominio) o Nd que a seção não resiste."""
+    from dataclasses import replace
+
+    from estructo.concreto.secao.elu import ForaDaCurva
+    from estructo.concreto.secao.momento_curvatura import SemEquilibrio, rigidez_secante
+    guardadas = secao.__dict__.setdefault("_ei_secante", {})
+    chave = (nd, beta, gama_f3)
+    if chave not in guardadas:
+        try:
+            guardadas[chave] = rigidez_secante(
+                replace(secao, concreto=replace(secao.concreto, pico_1_10_fcd=True)), nd, beta, gama_f3).ei_sec
+        except (SemEquilibrio, ForaDaCurva, ValueError) as erro:
+            raise ForaDoDominio(f"sem rigidez secante N-M-1/r para Nd = {nd:.1f} kN: {erro}") from erro
+    return guardadas[chave]
+
+
+def secante_nm1r(secao, *, nd: float, beta: float, le: float, lam: float, m1: float,
+                 gama_f3: float = 1.1) -> ResultadoSecante:
+    """15.8.3.3.4 com a rigidez secante da 15.3.1: Md,tot = M1/(1 − λ²/(120·γf3·κ/ν)), ou seja
+    M1/(1 − Nd·ℓe²/(10·γf3·EIsec)), com EIsec = (MRd/γf3)/(1/r) da curva de pico 1,10·fcd e N = Nd/γf3. É a forma que o
+    TQS Pilar usa entre λ = 90 e 140 («N,M,1/r» do SELEC.LST; D-3510) e a do curso «Pilares de Concreto Armado» de
+    A. E. Kimura («Pilar-padrão acoplado a diagramas N, M, 1/r», com o γf3).
+    `m1`: αb·M1d,A já com a excentricidade de fluência da 15.8.4 quando λ > 90 (quem chama). A rigidez não depende do
+    momento atuante nem do da outra direção. `beta` é a direção do momento (`elu`). λ ≤ 140."""
+    if lam > LAMBDA_MAX_ACOPLADO + 1e-9:
+        raise ForaDoDominio(f"λ = {lam:.1f} > 140: método geral obrigatório")
+    _checar_compressao(nd)
+    ei = ei_secante(secao, nd, beta, gama_f3)
+    folga = 1.0 - nd * le * le / (10.0 * gama_f3 * ei)
+    if folga <= 0.0:
+        raise ForaDoDominio("sem equilíbrio no pilar-padrão N-M-1/r: perda de estabilidade")
+    return ResultadoSecante(abs(m1) / folga, ei, abs(m1))

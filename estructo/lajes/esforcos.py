@@ -117,7 +117,7 @@ def momentos(proc, painel, malha: float, pm1: float = 0.90, pm2: float = 0.05,
         pontos = cm.pontos_da_barra(snap, b.id, ests)
         pa, pb = pontos[0], pontos[-1]
         compr[(d, transversal)] = compr.get((d, transversal), 0.0) + abs(pb[0] - pa[0] if d == "x" else pb[1] - pa[1])
-        mxy = [torcao.nas_estacoes(b.id, c, ests) for c in elu] if torcao is not None else None
+        mxy = torcao.nas_combinacoes(b.id, elu, ests).tolist() if torcao is not None else None
         itens.append((b.id, d, transversal, largura, base, base if bases_em_cima else largura, pontos, mxy))
     if not _ler_no_nucleo(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima):
         _ler_em_python(res, painel, malha, elu, itens, mys, picos, da_linha, na_face, em_cima)
@@ -148,7 +148,7 @@ def negativos_nos_pontos(proc, laje_id: str, torcao=None, bases: dict | None = N
     for b, d, ests in lidas:
         largura = float(b.largura_tributaria)
         base = (bases or {}).get(b.id, largura)
-        torc = [torcao.nas_estacoes(b.id, c, ests) for c in elu] if torcao is not None else None
+        torc = torcao.nas_combinacoes(b.id, elu, ests) if torcao is not None else None
         for k, p in enumerate(cm.pontos_da_barra(snap, b.id, ests)):
             m = max(float(mys[c][i + k]) + (float(torc[c][k]) if torc is not None else 0.0) for c in range(len(elu)))
             u, t = (p[0], p[1]) if d == "x" else (p[1], p[0])

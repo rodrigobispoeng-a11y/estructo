@@ -794,7 +794,7 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         if p is None:
             continue
         motivo = v.origem[0].motivo if v.origem else ""
-        if motivo == "apoio_laje_grelha":
+        if motivo in ("apoio_laje_grelha", "apoio_laje_fundacao"):
             ang = _angulo_saindo(v.no, snap.barras, nos)
             regra = v.mola_regra
             medidas = getattr(regra, "medidas_g11", ()) if regra is not None else ()
@@ -965,7 +965,8 @@ def com_pilares_nascendo(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento
     grelhas de cima (`vigas.processamento.grelha_carregada`, D-995). Só essas cargas entram (as outras são as da
     grelha carregada, como antes)."""
     from estructo.analitico import pilares_nascendo as pn
-    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)):
+    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)) and \
+            not pn.tirantes_na_planta(edificio, pavimento_id, ocorrencia):
         return snap
     fonte = grelha_do_global
     if fonte is None:

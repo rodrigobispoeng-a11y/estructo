@@ -231,10 +231,11 @@ def _secoes_do_flexivel(projeto, edificio, pavimento, bloco) -> list | None:
     """As seções dos pilares (m, no edifício), na ordem do bloco, se ele é flexível pelo critério `portico_bloco_das_estacas` (D-2880); None no rígido."""
     from estructo.criterios import valor_efetivo
     from estructo.modelo import blocos as mb
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
     escolha = str(valor_efetivo("portico_bloco_das_estacas", projeto.criterios, edificio.norma, edificio=edificio.id, elemento=bloco.id).valor)
     if len(bloco.estacas) < 2 or escolha == "rígido":
         return None
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     secoes = [mb.secao_no_bloco(edificio, por_id[i], pavimento.id, bloco) for i in bloco.pilares if i in por_id]
     if escolha != "flexível" and float(bloco.altura) >= mb.altura_rigida(
             bloco.estacas, [[mb.para_local(bloco, q) for q in s] for s in secoes], list(bloco.contorno)) - 1e-9:
@@ -534,25 +535,46 @@ def no_ponto(k: np.ndarray, angulo: float, d: tuple[float, float, float]) -> np.
     return t.T @ r @ k @ r.T @ t
 
 
-def aplicar(gerador) -> None:
-    """Troca a base dos critérios pelas molas do bloco nos vínculos do pórtico (depois do apoio único, D-1964)."""
+def com_pilar_metalico(edificio) -> set[str]:
+    """Os ids das fundações com pilar treliçado, barra «Pilar» ou montante: o apoio deles só existe depois das barras de aço (D-3550)."""
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    pilares = pilares_da_fundacao(edificio)
+    metalicos = set() if pilares is edificio.pilares else {p.id for p in pilares} - {p.id for p in edificio.pilares}
+    return {f.id for pav in edificio.pavimentos if metalicos for lista in ("blocos", "sapatas", "tubuloes") for f in getattr(pav, lista, ()) or ()
+            if metalicos.intersection(f.pilares)}
+
+
+def da_vez(gerador, fundacoes, metalicos) -> list:
+    """As `fundacoes`, por nome, desta passada: sem `metalicos`, as só de pilares da planta; com eles, as outras."""
+    return sorted((f for f in fundacoes or () if (f.id in gerador.fundacoes_metalicas) == (metalicos is not None)), key=lambda f: (f.nome, f.id))
+
+
+def apoios_por_pilar(gerador, motivos) -> dict[str, set[int]]:
+    """{pilar: os índices dos vínculos com uma origem dele por um dos `motivos`}."""
+    saida: dict[str, set[int]] = {}
+    for i, v in enumerate(gerador.vinculos):
+        for o in v.origem:
+            if o.motivo in motivos:
+                saida.setdefault(o.elemento_id, set()).add(i)
+    return saida
+
+
+def aplicar(gerador, metalicos: dict | None = None) -> None:
+    """Troca a base dos critérios pelas molas do bloco nos vínculos do pórtico (depois do apoio único, D-1964). `metalicos`: {id: o pilar metálico da
+    fundação}, na segunda passada, com as barras de aço já apoiadas."""
     from estructo.analitico import molas_sapatas, molas_tubuloes
     from estructo.fundacoes import molas as fm
     from estructo.modelo import blocos as mb
     modelo = round(gerador.p("portico_molas_dos_blocos"))
     if modelo == NAO:
         return
-    pilares = {p.id: p for p in gerador.ed.pilares}
-    por_pilar = {}
-    for i, v in enumerate(gerador.vinculos):
-        for o in v.origem:
-            if o.motivo in ("base_pilar", "base_bloco"):
-                por_pilar.setdefault(o.elemento_id, set()).add(i)
-    molas_tubuloes.aplicar(gerador, modelo, pilares, por_pilar)
-    molas_sapatas.aplicar(gerador, modelo, pilares, por_pilar)
+    pilares = {**{p.id: p for p in gerador.ed.pilares}, **(metalicos or {})}
+    por_pilar = apoios_por_pilar(gerador, ("base_pilar", "base_bloco", ct.BASE_TRELICADO))
+    molas_tubuloes.aplicar(gerador, modelo, pilares, por_pilar, metalicos)
+    molas_sapatas.aplicar(gerador, modelo, pilares, por_pilar, metalicos)
     memoria = gerador.memoria_das_molas
     for pav in gerador.ed.pavimentos:
-        for b in sorted(getattr(pav, "blocos", ()) or (), key=lambda x: (x.nome, x.id)):
+        for b in da_vez(gerador, getattr(pav, "blocos", ()), metalicos):
             membros = sorted((pilares[i] for i in b.pilares if i in pilares), key=lambda p: (p.nome, p.id))
             if not membros:
                 continue

@@ -23,6 +23,7 @@ ACOES = (
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
     ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
     ("calculadora.calice", "abrir_calculadora_calice"),  # PRE.14
+    ("calculadora.dente", "abrir_calculadora_dente"),  # PRE.12
     ("calculadora.ligacao", "abrir_calculadora_ligacao"),  # PRE.6c
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2
     ("calculadora.perfil_metalico", "abrir_calculadora_perfil_metalico"),  # MET.5

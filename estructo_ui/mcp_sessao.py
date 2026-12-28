@@ -152,6 +152,7 @@ class SessaoIA(QObject):
         self.sessao: Sessao | None = None
         self.http = None
         self.despachar = Despachante(self)
+        self.tekla = TelaTekla(self)                   # TK.6: os comandos da ponte com o Tekla
         self.ultimas_chamadas: list[str] = []          # M.3b: as últimas ferramentas chamadas, para o painel
 
     @property
@@ -171,7 +172,8 @@ class SessaoIA(QObject):
             self.sessao = Sessao(projeto, nivel=self.nivel, historico=self.janela.historico, cliente=CLIENTE_HTTP,
                                  executor=self._executor, desfazer_da_ia=False,
                                  processador=self._processar_com_tela, ao_chamar=self._ao_chamar,
-                                 emissor=self._emitir_com_tela, atualizador=self._atualizar_folhas_com_tela)
+                                 emissor=self._emitir_com_tela, atualizador=self._atualizar_folhas_com_tela,
+                                 tekla=self.tekla)
         self.sessao.historico = self.janela.historico      # a janela pode recriar o histórico do mesmo projeto
         return self.sessao
 
@@ -310,6 +312,31 @@ class SessaoIA(QObject):
             self._sessao_do_projeto().recusar(ident)
         finally:
             self.mudou.emit()
+
+
+class TelaTekla:
+    """TK.6 (D-3332): a ponte com o Tekla para a sessão da IA. A leitura corre em segundo plano; o que muda algo passa pela janela do ribbon."""
+
+    def __init__(self, dono: SessaoIA) -> None:
+        from estructo.tekla import ponte_windows
+        self.dono, self.ponte = dono, ponte_windows
+
+    def rodar(self, funcao, texto: str):
+        from estructo_ui.janelas.em_segundo_plano import executar
+        return executar(funcao, texto, self.dono.janela, "Tekla")
+
+    def pedir(self, modo: str, projeto, edificio, pedido) -> bool:
+        from estructo.mcp.sessao import ACEITA
+        from estructo_ui import comandos_tekla as ct
+        j, pedido.cliente = self.dono.janela, CLIENTE_HTTP
+        if projeto is not j.projeto:
+            raise ComandoRecusado("o projeto aberto mudou; nada foi feito")
+        if modo != "importar":
+            return {"atualizar": ct.atualizar, "enviar": ct.enviar}[modo](j, self.ponte, pedido, edificio)
+        feito = ct.importar(j, self.ponte, pedido)
+        if feito:                                    # a obra nova também guarda de onde veio
+            self.dono._sessao_do_projeto()._registrar("tekla_importar", {"nome": pedido.nome}, ACEITA)
+        return feito
 
 
 class _SessaoAtual:

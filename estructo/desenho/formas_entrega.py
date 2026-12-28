@@ -560,6 +560,8 @@ def _sapatas_da_locacao_geral(edificio, pavimento) -> list:
     escritório: a base e, na chanfrada, o topo plano (colarinho) com as quatro arestas dos cantos da base aos dele."""
     from estructo.desenho import planta_dxf as pd
     from estructo.modelo import sapatas as sp
+    from estructo.modelo.calices import plataforma
+    from estructo.planta import _calices
     saida = []
     for s in getattr(pavimento, "sapatas", ()) or ():
         if len(s.contorno) < 3:
@@ -567,7 +569,7 @@ def _sapatas_da_locacao_geral(edificio, pavimento) -> list:
         base = tuple(sp.contorno_na_planta(s))
         saida.append(pd.Traco("Sapata", "contorno", "linha", (base,), True))
         try:
-            topo = sp.plataforma(edificio, pavimento.id, s)
+            topo = plataforma(edificio, pavimento.id, s, _calices(edificio, pavimento, s))     # PRE.14b
         except Exception:  # noqa: BLE001 (sem o topo, só a base)
             topo = None
         if topo is None or not sp.retangular(s):

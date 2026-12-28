@@ -67,6 +67,8 @@ ETAPA = Etapa(11, "Ferramentas", "ferramentas", (
                                             palavras=("concreto existente", "resina", "barra colada", "França")),
                                          _g("calculadora.consolo", "Consolo", "consolo",
                                             palavras=("console", "neoprene", "almofada", "elastômero", "pré-moldado")),
+                                         _p("calculadora.dente", "Dente Gerber", "dente_gerber",
+                                            palavras=("pré-moldado", "apoio", "ponta da viga", "extremidade", "recorte", "NBR 9062")),
                                          _p("calculadora.ligacao", "Ligação viga-pilar", "ligacao_9062",
                                             palavras=("pré-moldado", "semirrígida", "fator de engaste", "NBR 9062", "αR", "rigidez")),
                                          _p("calculadora.calice", "Cálice", "calice",

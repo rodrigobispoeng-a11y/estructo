@@ -1,16 +1,16 @@
 """PRE.14 (D-2973): o cálice de cada pilar pré-moldado que nasce em bloco ou em sapata, dimensionado com as ações do pórtico na base
 dele e desenhado. Sem Qt.
 
-O cálice não acrescenta geometria ao modelo: o topo dele é o nível da planta, o colarinho é o desnível do topo da fundação, o pilar desce
+A geometria é a de `modelo.calices`, a mesma do 3D. O cálice não acrescenta medida ao modelo: o topo dele é o nível da planta, o colarinho é o desnível do topo da fundação, o pilar desce
 a «Altura da fundação» e o que sobra embaixo é o fundo. As ações são as do pórtico no apoio, no nível da planta: o topo do colarinho.
 Unidades: kN, m; fck em MPa."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
 
 from estructo.concreto import calice as ca
 from estructo.modelo import sapatas as sm
+from estructo.modelo.calices import CaliceNaPlanta, na_planta, nos_eixos, secao
 from estructo.modelo.pecas_pre_moldadas import _pre_moldada
 from estructo.modelo.pre_moldado import _criterio, e_pre_moldado, fck_do_pilar
 
@@ -45,24 +45,6 @@ def bases_dos_pilares(edificio, combinacoes, acoes) -> dict[str, list]:
     return saida
 
 
-def _secao(edificio, pilar, pav) -> tuple[tuple[float, float], float, float]:
-    """(centro na planta, hx, hy nos eixos do pilar); ValueError na seção que não é retangular."""
-    from estructo.modelo.blocos import secao_do_pilar
-    contorno = [_nos_eixos(p, (0.0, 0.0), pilar.angulo) for p in secao_do_pilar(edificio, pilar, pav.id)]
-    xs, ys = sorted(x for x, _ in contorno), sorted(y for _, y in contorno)
-    if len(contorno) != 4 or max(xs[1] - xs[0], xs[3] - xs[2], ys[1] - ys[0], ys[3] - ys[2]) > 1e-6:
-        raise ValueError("o cálice é calculado só para o pilar retangular")
-    cx, cy = (xs[0] + xs[3]) / 2, (ys[0] + ys[3]) / 2
-    c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
-    return (c * cx - s * cy, s * cx + c * cy), xs[3] - xs[0], ys[3] - ys[0]
-
-
-def _nos_eixos(p, centro, angulo: float) -> tuple[float, float]:
-    c, s = math.cos(angulo), math.sin(angulo)
-    x, y = p[0] - centro[0], p[1] - centro[1]
-    return c * x + s * y, -s * x + c * y
-
-
 def _alcance(contorno, ux: float, uy: float) -> float:
     """m, do pilar (origem) à borda do contorno na direção unitária (ux, uy)."""
     maior = 0.0
@@ -82,26 +64,22 @@ def dados_do_calice(projeto, edificio, pav, pilar, fundacao, acoes, n_montagem: 
     from estructo.fundacoes.sapatas.cargas import para_local
     from estructo.geometria.poligonos import area
     from estructo.modelo import blocos as bm
-    from estructo.modelo.elementos import nome_exibido
 
     def v(chave: str):
         return _criterio("pre_moldados_calice_" + chave, edificio, projeto.criterios)
-    if not pilar.altura_fundacao:
-        raise ValueError("informe o comprimento embutido no campo «Altura da fundação» do pilar")
-    centro, hx, hy = _secao(edificio, pilar, pav)
+    calice = na_planta(edificio, pav.id, pilar, fundacao, projeto.criterios)
+    centro = calice.centro
     bloco = hasattr(fundacao, "estacas")
     planta = (bm if bloco else sm).contorno_na_planta(fundacao)
-    contorno = [_nos_eixos(p, centro, pilar.angulo) for p in planta]
+    contorno = [nos_eixos(p, centro, pilar.angulo) for p in planta]
     estacas = ()
     if bloco:
-        estacas = tuple(_nos_eixos(c, centro, pilar.angulo) for _e, c in bm.estacas_na_planta(fundacao)) if len(fundacao.pilares) == 1 else FORA
+        estacas = tuple(nos_eixos(c, centro, pilar.angulo) for _e, c in bm.estacas_na_planta(fundacao)) if len(fundacao.pilares) == 1 else FORA
     cargas = []
     for nome, e in acoes:
         q = para_local(e, pilar.angulo)
         cargas.append(ca.Carga(q.N, q.My, q.Vx, q.Mx, q.Vy, nome))
     externo = float(v("cobrimento"))
-    if fundacao.desnivel_topo < 0:
-        raise ValueError(f"o topo da fundação está {ca.texto(-100 * fundacao.desnivel_topo)} cm acima do nível da planta: rebaixe a fundação")
 
     def lados(poligono) -> tuple[float, ...]:
         return tuple(_alcance(poligono, ux, uy) for ux, uy in ((-1, 0), (1, 0), (0, -1), (0, 1)))
@@ -110,12 +88,10 @@ def dados_do_calice(projeto, edificio, pav, pilar, fundacao, acoes, n_montagem: 
     if topo_plano is not None:
         u0, u1, v0, v1 = topo_plano
         local = replace(fundacao, contorno=[(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
-        topo_local = [_nos_eixos(p, centro, pilar.angulo) for p in sm.contorno_na_planta(local)]
+        topo_local = [nos_eixos(p, centro, pilar.angulo) for p in sm.contorno_na_planta(local)]
         plano = dict(altura_borda=float(fundacao.altura_borda), planos=lados(topo_local))
-    return ca.DadosCalice(
-        nome=nome_exibido(pilar), hx=hx, hy=hy, lemb=float(pilar.altura_fundacao), interface=pilar.calice_interface or str(v("interface")),
-        parede=float(pilar.calice_parede or v("parede")), folga=float(v("folga")), colarinho=float(fundacao.desnivel_topo),
-        altura=float(fundacao.altura), lado_x=2 * min(bordas[:2]), lado_y=2 * min(bordas[2:]), bordas=bordas, area=abs(area(planta)), estacas=estacas,
+    return replace(
+        calice.dados, lado_x=2 * min(bordas[:2]), lado_y=2 * min(bordas[2:]), bordas=bordas, area=abs(area(planta)), estacas=estacas,
         fck=float(fundacao.fck) if fundacao.fck is not None else float(edificio.fck_fundacoes), fck_pilar=float(fck_do_pilar(edificio, pilar, pav)),
         phi_pilar=phi_pilar, cobrimento=externo, cobrimento_int=max(externo - 0.01, 0.01),
         cobrimento_fundo=max(bm.cobrimento_do_bloco(edificio, fundacao), fundacao.embutimento if bloco else 0.0), n_montagem=n_montagem, alfa=float(v("alfa")),
@@ -205,9 +181,8 @@ def _conferir_plantas(edificio, pavs: dict, lista: list[CaliceCalculado]) -> Non
     for x in lista:
         if x.dados is None:
             continue
-        (cx, cy), _hx, _hy = _secao(edificio, x.pilar, pavs[x.pavimento_id])
-        c, s, a, b = math.cos(x.pilar.angulo), math.sin(x.pilar.angulo), x.dados.ext_x / 2, x.dados.ext_y / 2
-        plantas.append((x, Polygon([(cx + c * u - s * v, cy + s * u + c * v) for u, v in ((-a, -b), (a, -b), (a, b), (-a, b))])))
+        centro, _hx, _hy = secao(edificio, x.pilar, x.pavimento_id)
+        plantas.append((x, Polygon(CaliceNaPlanta(x.pilar.id, centro, x.pilar.angulo, x.dados).colarinho)))
         bloco = hasattr(x.fundacao, "estacas")
         if not Polygon((bm if bloco else sm).contorno_na_planta(x.fundacao)).buffer(1e-6).covers(plantas[-1][1]):
             x.motivo = f"o colarinho passa da borda da fundação {x.fundacao.nome}: aumente a fundação ou afaste o pilar da borda"

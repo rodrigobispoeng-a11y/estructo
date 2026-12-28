@@ -58,8 +58,8 @@ def geometria(f, obj):
         return f.createIfcRevolvedAreaSolid(_perfil_livre(f, perfil), plano, eixo, float(giro)), "SweptSolid"
     if obj.tipo in ("Varredura", "Composto"):
         if obj.tipo == "Varredura":
-            from estructo.geometria.volumetria import _varredura
-            vert, faces = _varredura(obj.caminho, obj.secao)
+            from estructo.geometria.volumetria import malha_da_varredura
+            vert, faces = malha_da_varredura(obj)
         else:
             from estructo.geometria.booleanas import malha_local
             vert, faces = malha_local(obj)
@@ -84,7 +84,8 @@ def _base(obj, z0: float) -> float:
     if obj.tipo == "Revolução":
         return z0 - min(z for _, z in obj.perfil)
     if obj.tipo == "Varredura":
-        return z0 - min(v for _, v in obj.secao)
+        from estructo.geometria.volumetria import malha_da_varredura
+        return z0 - min(v[2] for v in malha_da_varredura(obj)[0])
     if obj.tipo == "Composto":
         from estructo.geometria.booleanas import malha_local
         return z0 - min(v[2] for v in malha_local(obj)[0])

@@ -133,7 +133,6 @@ def mapa_de_lances(edificio, pilar, unir: bool = True) -> dict[str, str]:
 # não trava e o ℓe atravessa os pisos (P9 e P13 da OBRA-3 R02: λ = 138,9 nos três lances, ℓe = 7,62 m; P20: viga
 # 88 cm acima do Superior, ℓe = 4,33 m no lance de baixo). A laje que encosta no pilar trava as duas direções, com o
 # eixo no meio da espessura (P9 na Cobertura: HVy = 16, a espessura da L306).
-CRITERIO_DIRECAO = "pilares_le_por_direcao"
 _COS_45 = math.cos(math.radians(45.0))
 
 

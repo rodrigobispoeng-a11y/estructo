@@ -25,6 +25,9 @@ def test_todo_botao_do_ribbon_esta_no_registro(registro):
         for grupo in aba.grupos:
             for item in grupo.itens:
                 c = registro.obter(item.id)
+                if item.id in aba.copias:                 # IU.RM1: repetido na aba da estrutura metálica
+                    assert c.aba != aba.nome and c.rotulo == item.rotulo
+                    continue
                 if item.id in COMANDOS_EM_VARIAS_ABAS and aba.nome != "Modelo":
                     assert (c.aba, c.grupo, c.rotulo) == ("Modelo", "Modificar", item.rotulo)   # 07/12/2026: repetido
                     continue
@@ -55,8 +58,8 @@ def test_normalizar_tira_acento_e_caixa():
 
 def test_pesquisa_sem_acento_e_prefixo_primeiro(registro):
     nomes = [c.rotulo for c in registro.pesquisar("carga")]
-    assert nomes[:5] == ["Carga distribuída", "Carga em região da laje", "Carga em trecho de viga", "Carga móvel",
-                         "Carga pontual"]   # prefixo primeiro, em ordem
+    assert nomes[:8] == ["Carga distribuída", "Carga em barra", "Carga em nó", "Carga em plano", "Carga em região da laje",
+                         "Carga em trecho de viga", "Carga móvel", "Carga pontual"]   # prefixo primeiro, em ordem
     assert "Cargas" in nomes
     assert [c.id for c in registro.pesquisar("consistencia")][0] == "modelagem.consistencia"   # o grupo também casa
     assert registro.pesquisar("   ") == []

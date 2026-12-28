@@ -53,7 +53,8 @@ def montar(r) -> None:
         planta = Polygon(p.contorno)
         dela = [q for q in livres if p.z0 - CABECA <= q.z1 < p.z1 and planta.contains(Point(q.linha[0][:2]))]
         livres = [q for q in livres if q not in dela]
-        pilares = [q for q in r.e.pilares if planta.buffer(0.01).contains(Point(q.x, q.y)) and abs(r.origem[q.id][0].z0 - p.z1) <= ENCOSTA]
+        pilares = [q for q in r.e.pilares if planta.buffer(0.01).contains(Point(q.x, q.y)) and
+                   abs(r.origem[q.id][0].z0 - p.dados.get("topo_do_calice", p.z1)) <= ENCOSTA]
         pav = _pavimento(r, p, pilares)
         pilares = [q for q in pilares if q.nasce_pavimento_id == pav.id]
         if dela:

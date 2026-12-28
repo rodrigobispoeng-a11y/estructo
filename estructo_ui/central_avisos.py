@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QTre
 
 from estructo import avisos as av
 from estructo_ui.tema.qt import icone
-from estructo_ui.textos_tela import sem_codigos
+from estructo_ui.textos_tela import nas_unidades_da_tela, sem_codigos
 
 TODOS = "__todos__"
 COLUNAS = ("Gravidade", "Código", "Mensagem", "Origem", "Planta")
@@ -111,7 +111,7 @@ class PainelCentral(QWidget):
     def _preencher(self) -> None:
         self.lista.clear()
         for a in self.visiveis():
-            mensagem = sem_codigos(a.mensagem)          # IU.8: o código da dúvida fica na memória, não na lista
+            mensagem = nas_unidades_da_tela(sem_codigos(a.mensagem))          # IU.8: o código da dúvida fica na memória, não na lista
             item = QTreeWidgetItem([ROTULO_GRAVIDADE[a.gravidade], a.codigo, mensagem, a.origem.capitalize(),
                                     self.plantas.get(a.pavimento_id, a.pavimento_id or "")])
             item.setIcon(0, icone(ICONE_GRAVIDADE[a.gravidade]))

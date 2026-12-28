@@ -377,12 +377,13 @@ class CalculadoraConsolo(QWidget):
         if self.resultado is None or self.estado.estado != ATUALIZADO:
             self.erro.setText("⚠ Clique em Calcular antes de abrir os ferros em 3D.")
             return None
-        from estructo.colisao import consolo_3d
+        from estructo.colisao import consolo_3d, realista
         from estructo_ui.vista3d.armaduras import JanelaArmaduras3D
         if self.janela_3d is not None:
             self.janela_3d.close()
         r = self.resultado
         barras, hospedeiros, contatos = consolo_3d.barras_consolo(r)
+        barras = realista.da_peca(barras, hospedeiros, contatos)
         j = JanelaArmaduras3D(barras, hospedeiros, titulo=r.dados.nome, parent=self, contatos=contatos,
                               pecas=consolo_3d.almofada(r))
         j.motivo_sem_aceitar = "As barras vêm do cálculo: corrija nos dados da calculadora"

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from estructo import unidades as un
 from estructo.fundacoes.muros import central as mc
 from estructo.fundacoes.muros import estabilidade as es
+from estructo_ui.textos_tela import nas_unidades_da_tela
 
 CABECALHO = ("Etapa", "Parte", "Verificação", "Valor", "Limite", "Situação")
 # verificação do motor (prefixo) → (grandeza, casas, sufixo); grandeza "" = número puro; None = sem valor na tabela
@@ -201,7 +202,7 @@ class JanelaCalculoMuro(QWidget):
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_id), None)
         nome = f"{m.nome} ({pav.nome})" if pav else m.nome
         for a in mc.avisos_de_muro(nome, m.id, self.pavimento_id, mc.ponto_do_muro(m), r):
-            self.avisos.addItem(f"{a.codigo} ({a.gravidade}): {a.mensagem}")
+            self.avisos.addItem(nas_unidades_da_tela(f"{a.codigo} ({a.gravidade}): {a.mensagem}"))
         if self.avisos.count() == 0:
             self.avisos.addItem(f"Sem avisos para {nome}.")
 

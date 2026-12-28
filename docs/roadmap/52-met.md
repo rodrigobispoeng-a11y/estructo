@@ -59,7 +59,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9v Nervura central com chanfro na chapa do suporte da terça e da longarina, com os parafusos dos dois lados dela: cálculo, critério, 3D, prancha e importação (D-4070)
 - [x] MET.9w Unir duas ou mais terças com transpasse: no apoio entra o transpasse do encontro, no meio do vão o perfil volta a ser corrido (D-4071)
 - [x] MET.9x Suporte da terça e da longarina de tubo quadrado ou retangular, entre duas chapas, com parafusos passantes: cálculo, 3D, prancha e importação (D-4072)
-- [ ] MET.9y Suporte da terça em perfil I, pela mesa de baixo dela, com a ligação «viga sobre o apoio» da MET.14k
+- [x] MET.9y Suporte da terça em perfil I, pela mesa de baixo dela, com a ligação «viga sobre o apoio» da MET.14k: cálculo, 3D, prancha e importação (D-4073)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -430,6 +430,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   chapa com as linhas de parafusos se refazendo ao vivo, cotas que se digitam no lugar e − e + de linhas e colunas, no plano e no 3D (D-3840 a D-3842). Pronto com ok visual
 - [x] MET.36b No desenho: clicar na solda e mudar a perna, choques em vermelho durante o arraste, acrescentar enrijecedor sem sair do 3D (D-3843). Pronto com ok visual
 - [x] MET.36c Enrijecedor: o cursor prende nas mesas da viga inclinada e da de altura variável que chegam, e a posição se digita na cota do desenho, do começo ou do fim da peça (D-3844). Pronto com ok visual
+- [x] MET.36d A alça da posição prende nas mesas, na alma e no meio, como o cursor (D-3846); enrijecedor avulso na peça de altura variável (D-3845); perna de uma
+  solda só, com a caixa «Só esta» (D-3843). Ok visual do Eng. Rodrigo em 27/12/2026
 - [x] MET.38 [validação] Biblioteca de ligações por categoria, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): 51 figuras em 9 categorias; a linha de
   comando pede os perfis na ordem, recusa o que não serve e o último clique cria
 - [x] MET.38c [validação] Código fixo de cada ligação, procura por código ou nome, favoritas e padrões do usuário dentro de cada categoria (pedidos do
@@ -441,6 +443,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.37 Folhas metálicas pelo projeto de exemplo e pelo manual do SENAI, um elemento de cada vez (pedido do Eng. Rodrigo, 26/12/2026): viga, pilar,
   conjunto, tesoura com banzos em U, chapa, chumbador, contraventamento, base e plantas aprovados; faltam o ok das elevações e da perspectiva (D-3830)
 - [ ] MET.37b Terça, escada e telhas nas folhas pelo exemplo e pelo manual, depois dos ramos do suporte da terça, da escada e do telhamento
+- [x] MET.39d Reações das fundações com os tirantes frouxos e, no X, com a força inteira na diagonal que puxa: sapatas, blocos, tubulões, brocas, radier,
+  interação solo-estrutura, recalques e combinações da planta de cargas (D-4301)
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 

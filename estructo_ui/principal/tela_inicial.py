@@ -613,6 +613,7 @@ class TelaInicialMixin:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_elemento)
+            editor.areaEscolhida.connect(self._ao_escolher_area)
             self._ligar_menu_do_3d(editor)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(self._dois_cliques_no_elemento)            # dois cliques no elemento
@@ -2354,6 +2355,8 @@ class TelaInicialMixin:
         aba = self.abas_centrais.currentWidget()
         if isinstance(aba, AbaFolha):
             self.propriedades_da_folha(aba)
+        elif getattr(self, "marcas", None) is not None and self.marcas.fora_do_painel():      # AS.2n: a peça de aço ainda escolhida
+            self._selecionar_do_3d(self._selecao_3d)
         elif getattr(getattr(self, "inspector", None), "painel_externo", None) is not None:
             self.inspector.limpar()
         self._navegacao_visivel = not editor

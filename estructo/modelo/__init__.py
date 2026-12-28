@@ -396,6 +396,8 @@ class Edificio:
     # 13/12/2026: opções da planta de cargas (casos escolhidos, majorador, sistema...), só o que difere do padrão
     # (estructo.fundacoes.planta_cargas.OpcoesPlantaCargas, o PORLID2.DAT do TQS)
     planta_cargas: dict = field(default_factory=dict)
+    # AS.9f: o que o usuário completou do catálogo de steel deck (estructo.modelo.catalogo_steel_deck), só o que difere do de fábrica
+    catalogo_steel_deck: dict = field(default_factory=dict)
     # pedido de 11/11/2026 09h20: estilos de anotação (tag, chamada, nota, título da planta), só o que difere dos
     # "Padrão" do programa (estructo.desenho.estilos_anotacao); vão junto no template de edifício
     estilos_anotacao: dict = field(default_factory=dict)
@@ -827,6 +829,8 @@ class Projeto:
     # BP.1: as definições dos perfis e aços próprios que o projeto usa (`aco.biblioteca.sincronizar`), para abrir igual em outra máquina
     perfis_proprios: list[dict] = field(default_factory=list)
     acos_proprios: list[dict] = field(default_factory=list)
+    meios_proprios: list[dict] = field(default_factory=list)              # BP.4: parafusos, eletrodos e chumbadores
+    produtos_proprios: list[dict] = field(default_factory=list)           # BP.4b: telhas, painéis e steel deck
 
     def __getstate__(self) -> dict:
         """O projeto que vai a um processo de trabalho leva os próprios que usa."""
@@ -836,7 +840,7 @@ class Projeto:
 
     def __setstate__(self, estado: dict) -> None:
         self.__dict__.update(estado)
-        if estado.get("perfis_proprios") or estado.get("acos_proprios"):
+        if any(estado.get(c) for c in ("perfis_proprios", "acos_proprios", "meios_proprios", "produtos_proprios")):
             from estructo.aco import biblioteca
             biblioteca.completar(self)
 

@@ -26,7 +26,6 @@ PATAMAR_MINIMO = 1.20                    # m: NBR 9050:2020, 6.8.4
 ATE_A_VIGA = 1.50                        # m: quanto a escada anda para o topo encostar na viga de cima
 LANCE_ALTO = 3.20                        # m, o valor de partida da D-3630 para o lance sem patamar
 PERNA_DA_TAMPA = 6.0                      # mm: a força do canto chega à tampa só embaixo das almas, e o filete mínimo não basta com o guarda-corpo
-PARA_DENTRO = -1                         # de que lado das vigas do patamar, de uma ponta à outra, está o piso
 SOLDA_NO_CANTO = 0.015                   # m, da chapa que prende o segundo lance às costas da viga do canto
 FILETE = 12.0                            # mm: da ponta da mesa à tampa do pilarete e da tampa ao tubo
 DO_CHUMBADOR = 0.035                     # m, da ponta da mesa da viga do patamar ao chumbador da chapa de topo
@@ -555,6 +554,20 @@ def piso_sobre_as_vigas(conjuntos) -> dict[str, float]:
         if c.tipo == cj.ESCADA_LU:
             espessura = me._piso_do_patamar(cj.conferir(cj.ESCADA_LU, c.parametros)) / 1000  # noqa: SLF001
             saida.update({c.barras[x + k]: espessura for x in PREFIXOS for k in VIGAS if x + k in c.barras})
+    return saida
+
+
+def lado_do_piso(conjuntos, barras) -> dict[str, int]:
+    """id da viga do patamar → de que lado dela, de uma ponta à outra, está o piso: 1 à esquerda, −1 à direita. Pelo lugar das quatro vigas, porque
+    no espelho a barra mantém as pontas e o lado se inverte (D-4243)."""
+    por_id, saida = {b.id: b for b in barras}, {}
+    for c in conjuntos or ():
+        for x in PREFIXOS if c.tipo == cj.ESCADA_LU else ():
+            vigas = [por_id[c.barras[x + k]] for k in VIGAS if c.barras.get(x + k) in por_id]
+            meios = {b.id: (np.array(b.inicio[:2], float) + np.array(b.fim[:2], float)) / 2 for b in vigas}
+            for b in vigas:
+                (dx, dy), (px, py) = np.subtract(b.fim, b.inicio)[:2], np.mean(list(meios.values()), axis=0) - meios[b.id]
+                saida[b.id] = 1 if dx * py - dy * px > 0.0 else -1
     return saida
 
 

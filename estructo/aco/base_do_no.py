@@ -121,6 +121,11 @@ def aparar(contorno, altura) -> list:
     return fica
 
 
+def chapas_de_ponta(feito) -> list:
+    """As das barras redondas: não se aparam."""
+    return [feito.chapas[b.chapa] for no in feito.nos for b in no.barras if b.chapa]
+
+
 def acima(edificio, base: gl.Base, feito) -> str:
     """Para a chapa de nó em cima da chapa de base; «» ou o que não deixa: a ponta que desce até ela ou o chumbador."""
     from estructo.aco.fabricacao import PARAFUSOS
@@ -128,7 +133,8 @@ def acima(edificio, base: gl.Base, feito) -> str:
     d = max((PARAFUSOS[g.diametro][0] for g in feito.parafusos.values()), default=0.0)
     folga = 0.0 if feito.parafusos else FOLGAS[0] / 1000.0 - 1e-6                # o tubo soldado na obra pede espaço embaixo
     if any(q[2] < limite + lg.borda_minima(d) / 1000.0 for g in feito.parafusos.values() for q in g.lugares) or \
-            any(a[2] - meia(edificio, i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes):
+            any(a[2] - meia(edificio, i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes) or \
+            any(c.ponto(x, y)[2] < limite for c in chapas_de_ponta(feito) for x, y in c.contorno):
         return DESCE
     for c in feito.chapas.values():
         altura = [c.ponto(x, y)[2] - limite for x, y in c.contorno]

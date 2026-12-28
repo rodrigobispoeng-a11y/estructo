@@ -93,6 +93,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
             for b in n.barras]} for n in p.nos]
     if p.outra is not None:
         d["outra"] = guardar(replace(p.outra, mesa_de_baixo=False), limite, p.outra.vao or vao)          # a mesa dela sai da desta (`lt.na_outra_mesa`)
+    if not p.eletrodo:
+        d.pop("eletrodo")
     return d
 
 
@@ -118,7 +120,7 @@ def ler(d: dict) -> lt.Parametros:
             v["aco_chapa"] = da_lista(d["aco_chapa"])
         if a := d.get("ancoragem"):
             campos = {f.name for f in fields(anc.Ancoragem)}
-            aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
+            aco = bp.A36 if a["aco"] == bp.A36.nome and a["tipo"] == anc.PARABOLT else anc.aco_do(a["tipo"], a["aco"])
             v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
         v["vizinhas"] = tuple(tuple(lt.Vizinha(q["nome"], q["x"], q["y"], q["giro"], q["placa"] and tuple(q["placa"]), tuple(map(tuple, q["chumbadores"])))
                                     for q in no) for no in d.get("vizinhas", ()))

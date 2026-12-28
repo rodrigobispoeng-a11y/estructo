@@ -224,3 +224,16 @@ def test_a_fabricacao_nao_poe_outra_chapa_no_mesmo_no():
     o.no()
     feitas = [no for f in fb.nos_da_fabricacao(o.e, o.p.criterios).contraventamentos for no in f.nos if any(b.ident == o.diagonal.id for b in no.barras)]
     assert [no.apoios[0][0] == o.pilar.id for no in feitas] == [False]
+
+
+def test_o_tirante_de_barra_redonda_tambem():
+    """A chapa de ponta do tirante (MET.39b) não se apara: a de nó desce ao topo da placa, em 75 mm, e a de ponta fica pelo menos os 15 mm da menor folga acima dele."""
+    o = _Obra()
+    o.diagonal.perfil, o.diagonal.so_tracao = 'Ø 3/4"', True
+    o.no(prender=lm.PARAFUSADA)
+    assert min(z for _x, z in o.contorno) < 75.0
+    o.base()
+    feito = gl.gerar(o.e, o.a(lm.NO))
+    baixo = {k: 1000 * min(c.ponto(*v)[2] for v in c.contorno) for k, c in feito.chapas.items()}
+    assert not feito.avisos and o.na_placa == [o.a(lm.BASE).criadas["CH"]]
+    assert baixo["CH"] == pytest.approx(75.0, abs=0.01) and baixo["CP1"] >= 90.0 - 0.01 and len(feito.chapas["CP1"].contorno) == 8

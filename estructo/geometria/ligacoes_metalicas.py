@@ -291,7 +291,7 @@ class _Obra:
         return por_lugar.perto(parafusos, pontos, raio)
 
     def nome(self, i: str) -> str:
-        return self.todas[i][1].nome
+        return self.todas[i][1].nome if i in self.todas else "a placa de base"             # `NA_BASE`
 
     def tipo(self, i: str) -> str:
         return self.todas[i][0]
@@ -2089,7 +2089,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             minha = Polygon(retas[-1])
             for ap, g in meios:
                 if min(float(c @ g) for c in retas[-1]) < ap.face - 0.05:
-                    raise LigacaoInvalida(f"{obra.nome(b.ident)} entra em {obra.nome(ap.ident)}: aumente o recuo dela")
+                    onde = "na placa de base" if ap.ident == NA_BASE else f"em {obra.nome(ap.ident)}"
+                    raise LigacaoInvalida(f"{obra.nome(b.ident)} entra {onde}: aumente o recuo dela")
             for c, dela in zip(barras, retas[:-1]):
                 if c.lado * b.lado != -1 and minha.intersection(Polygon(dela)).area > 0.5:
                     raise LigacaoInvalida(f"{obra.nome(b.ident)} bate em {obra.nome(c.ident)}: aumente o recuo delas")
@@ -2646,6 +2647,10 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
                               "escolha as peças da ligação")
     if any(b.id in x.pecas and pf.perfil(b.perfil).forma == "2LU" for b in edificio.barras_metalicas):
         raise LigacaoInvalida("as duas cantoneiras em U se soldam por dentro das mesas dos banzos, sem esta ligação: para usá-la, ponha uma cantoneira só")
+    if x.tipo == lm.NO and v["na_base"] and v["forma"] == lm.JUSTA and base is None and lados is None:
+        from estructo.aco import base_do_no as bn
+        if (placa := bn.lancada(edificio, x.pecas[0])) is not None:
+            return bn.na_lancada(edificio, x, placa)
     f = Feito()
     _ja_apoiada(edificio, x)
     obra = _Obra(edificio, x)

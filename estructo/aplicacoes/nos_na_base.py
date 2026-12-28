@@ -19,15 +19,17 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes.bases_vizinhas import _eixos
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 
 MESMA = 5.0                      # mm: a chapa que muda menos que isso continua valendo na conta
 MESMA_DIRECAO = 0.01             # rad
 PERTO_DA_DIRECAO = 0.06          # rad, entre o eixo da barra no modelo e o que a fabricação leva à placa de base
+PASSO = 0.01                     # do arredondamento da arrumação, em m na altura e em cada direção
 ACIMA_DO_PE = 1.0                # m, até onde a chapa de nó desce à placa de base (`nos_tipicos`)
 NO_EIXO = 0.10                   # m, da ponta da barra ao eixo do pilar
 EM_VOLTA = 1.0                   # m, das pontas das barras: o que pode receber ou apertar a chapa de nó
-DIFERENTES = "os contraventamentos não chegam iguais a todos os nós, e a chapa de nó deles ficou fora da conta: separe os nós diferentes"
+DIFERENTES = "os contraventamentos não chegam iguais a todos os nós, e a chapa de nó deles ficou fora da conta: atualize os esforços e, se continuar, separe os nós diferentes"
 
 
 @dataclass
@@ -60,6 +62,17 @@ def arrumacao(edificio, x) -> tuple:
         d = (q - p) / np.linalg.norm(q - p)
         saida.append((b.perfil, round(p[2] - x.ponto[2], 2) + 0.0, *(round(float(c), 2) + 0.0 for c in (d[:2] @ ex, d[:2] @ ey, d[2]))))
     return tuple(sorted(saida))
+
+
+def parecidas(a: tuple, b: tuple) -> bool:
+    """As duas arrumações são a mesma, a menos do arredondamento: 5 mm no vão não podem separar os pés por caírem de lados diferentes dele."""
+    faltam = list(b)
+    for p in a:
+        par = next((q for q in faltam if p[0] == q[0] and max(abs(c - d) for c, d in zip(p[1:], q[1:])) < 1.5 * PASSO), None)
+        if par is None:
+            return False
+        faltam.remove(par)                           # não pela ordem: o arredondamento também a muda
+    return not faltam
 
 
 def _recorte(edificio, x, barras):
@@ -118,12 +131,18 @@ def do_lugar(projeto, edificio, x, p: lt.Parametros) -> tuple[tuple[lt.NoNaBase,
     aco = lambda perfil: fb._aco_do_perfil(edificio, criterios, perfil)  # noqa: E731, SLF001
     t = nt.completar(perto, fb.regras(edificio, criterios), frozenset(px.exatas(edificio)[0]), [], aco, {x.pecas[0]: base})
     feitas = [(f, no) for f in t.contraventamentos for no in f.nos if no.apoios[0][0] == x.pecas[0] and any(a[0] == gl.NA_BASE for a in no.apoios)]
+    if bn.lancada(edificio, x.pecas[0]) is not None:          # MET.20v: as postas pelo projetista, soldadas na placa deste detalhe
+        feitas += [(f, no) for m in perto.ligacoes_metalicas if m.tipo == lgm.NO and m.pecas[0] == x.pecas[0] and (f := bn.na_placa_do_detalhe(perto, m, base)) for no in f.nos
+                   if any(a[0] == gl.NA_BASE for a in no.apoios)]
     nomes, perfis = {b.id: b.nome for b in edificio.barras_metalicas}, None
-    saida = []
+    saida, contadas = [], set()
     for f, no in feitas:
         perfis = perfis or _perfis(t.edificio)
         if (q := _uma(t.edificio, f, no, x, perfis, nomes, (o[:2], topo, ex, ey), lambda n: buscar_aco(aco(n)))) is not None:
-            saida.append(q)
+            # a barra presa por duas chapas entra uma vez só na conta: a força dela é uma
+            if novas := [(b, i) for b, i in zip(q[0].barras, q[1]) if i not in contadas]:
+                contadas.update(i for _b, i in novas)
+                saida.append((replace(q[0], barras=tuple(b for b, _i in novas)), tuple(i for _b, i in novas)))
     saida.sort(key=lambda q: [_ordem(b) for b in q[0].barras])
     um_so = len(saida) == 1
     return tuple(replace(n, nome=lt.NO_DO_PE if um_so else f"{lt.NO_DO_PE} {k}") for k, (n, _i) in enumerate(saida, 1)), tuple(i for _n, ids in saida for i in ids)
@@ -190,6 +209,29 @@ def do_detalhe(projeto, edificio, dele, p: lt.Parametros) -> NosDoDetalhe:
     if not lidos or any(not iguais(lidos[0][1], nos) for _x, nos, _ids in lidos[1:]):
         return NosDoDetalhe(diferentes=bool(lidos))
     return NosDoDetalhe(lidos[0][1], {x.pecas: ids for x, _nos, ids in lidos})
+
+
+def separados(projeto, edificio, dele, p: lt.Parametros) -> list[list]:
+    """`dele` em grupos de chapas de nó iguais: a arrumação parecida ainda deixa a chapa mudar mais que `MESMA`, com vãos de poucos centímetros de diferença."""
+    grupos: list[tuple[tuple, list]] = []
+    for x in dele:
+        nos = do_lugar(projeto, edificio, x, p)[0]
+        meu = next((xs for outros, xs in grupos if iguais(outros, nos)), None)
+        if meu is None:
+            grupos.append((nos, [x]))
+        else:
+            meu.append(x)
+    return [xs for _nos, xs in grupos]
+
+
+def girar(entrada: dict) -> None:
+    """A entrada da base nos eixos girados 180°: os esforços e as chapas de nó, com as forças delas (D-3759)."""
+    vira = lambda v: (0.0 - v[0], 0.0 - v[1], v[2])  # noqa: E731
+    nos = [replace(n, contorno=tuple(map(vira, n.contorno)), barras=tuple(sorted(
+        (replace(b, eixo=vira(b.eixo), direcao=vira(b.direcao), inicio=vira(b.inicio), vista=b.vista and replace(b.vista, origem=vira(b.vista.origem), u=vira(b.vista.u), v=vira(b.vista.v)))
+         for b in n.barras), key=_ordem))) for n in gd.ler(entrada).nos]
+    guardar(entrada, sorted(nos, key=lambda n: [_ordem(b) for b in n.barras]))
+    entrada["casos"] = {k: [v[0], 0.0 - v[1], 0.0 - v[2], v[3], 0.0 - v[4], 0.0 - v[5]] for k, v in entrada["casos"].items()}
 
 
 def iguais(umas, outras) -> bool:
@@ -340,7 +382,8 @@ def mudou(projeto, edificio, x: lgp.LigacaoDeProjeto, lugares: dict) -> str:
     """A chapa de nó que não estava na conta ou mudou depois dela; vazio quando o resultado ainda serve."""
     if x.no != lgp.BASE:
         return ""
-    dele = [lugares[tuple(q.pecas)] for q in x.lugares]
+    from estructo.aplicacoes import ligacoes_do_portico as lp
+    dele = [lp.na_ligacao(lugares, q) for q in x.lugares]
     if "nos" not in x.entrada and not any(_no_pe(edificio, q) for q in dele):
         return ""
     p = gd.ler(x.entrada)

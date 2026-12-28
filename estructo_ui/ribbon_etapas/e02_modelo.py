@@ -48,12 +48,14 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
                                palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
                             _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
-                               palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                               palavras=("telha", "calha", "condutor", "termoacústica", "trapezoidal", "fechamento", "macro")),
                             _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
                                palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
                             _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
                                palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
                             _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
+                            _p("metalica.laje_mista", "Laje de steel deck", "laje_mista",                     # AS.9f
+                               palavras=("laje mista", "concretagem", "escora", "catálogo", "Metform", "tabela", "sobrecarga")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
                             _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
                             _p("metalica.escada_lu", "Escada em L ou U", "macro_escada_lu",                 # AS.11

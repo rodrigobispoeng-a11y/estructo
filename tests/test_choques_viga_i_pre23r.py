@@ -45,7 +45,7 @@ def _confere(d, c):
 @pytest.mark.parametrize("engaste,q", [(0.0, 15.0), (1.0, 30.0)])
 def test_caudas_das_duas_mesas_lado_a_lado(engaste, q):
     """Peça de 30 × 50: a alma reta tem 50 − 2·15 = 20 cm e cada estribo de mesa entra 10 nela. As caudas de cima e de baixo acabam as duas a 25 cm do
-    fundo; no mesmo plano, bateriam de ponta. Ficam um diâmetro ao lado, 5 mm × 1,15 = 5,75 mm, e nada mais sai do lugar."""
+    fundo; no mesmo plano, bateriam de ponta. Ficam um diâmetro ao lado, 5 mm × 1,15 = 5,75 mm. São 29 em cada mesa: 5,56 − 2·0,025 = 5,51 m a cada 19 cm."""
     for d, c in _com_capa(0.30, 0.50, 6.0, engaste, q):
         _confere(d, c)
         cima, baixo = ([b.pontos[0] for b in c.barras if b.marca == m["marca"]] for m in d["mesas"])
@@ -74,6 +74,18 @@ def test_barra_emendada_nao_entra_na_diagonal_da_mesa(h, vao):
     for b in pele:
         a, z = b.pontos[0], b.pontos[-1]
         assert a[2] == z[2] and abs(z[1] - 0.25) - abs(a[1] - 0.25) == pytest.approx(0.0063)
+
+
+def test_barra_emendada_da_alma_segue_subindo():
+    """35 × 70 de 12,5 m: a barra de pele ø6,3 mais alta da alma, a 45 cm, não tem vizinha em cima nem diagonal junto: sobe rente ao ramo do estribo e, no
+    traspasse, fica 6,3 mm acima da outra, na mesma largura. Para o meio da alma, ela fecharia o vão do vibrador (C4)."""
+    (d, c), = _sem_capa(0.35, 0.70, 12.5)
+    _confere(d, c)
+    pele = [b for b in c.barras if b.papel == "longitudinal" and b.bitola == 6.3 and len(b.pontos) == 4 and 0.40 < b.pontos[-1][2] < 0.50]
+    assert len(pele) == 2
+    for b in pele:
+        a, z = b.pontos[0], b.pontos[-1]
+        assert a[1] == z[1] and a[2] - z[2] == pytest.approx(0.0063)
 
 
 @pytest.mark.parametrize("b,h,vao,engaste,q", [(0.30, 0.50, 6.0, 0.0, 30.0), (0.30, 0.60, 9.0, 0.0, 20.0)])

@@ -288,7 +288,7 @@ class _Montagem:
         dois, o mais longe das vizinhas."""
         f = phi / 1000.0
         return max(((u, z + sobe * f), (u - (_sinal(u - self.eixo) or 1.0) * f, z)),
-                   key=lambda p: (_cabe(p, _diametro(phi) * 1000.0, lados), min([1.0, *(math.dist(p, q) for q in vizinhas)])))
+                   key=lambda p: (_cabe(p, phi, lados), min([1.0, *(math.dist(p, q) for q in vizinhas)])))
 
     def reta(self, marca, phi, aco, u, z, de, ate, e, f, emenda=None) -> b3.Barra3D:
         """De face a face das pontas `de` e `ate`; `e` e `f`, as dobras com sinal, deitadas para o meio da peça onde não cabem em pé. A ponta

@@ -1359,7 +1359,7 @@ def montar(p: Parametros) -> Ligacao:
     if p.reforco_pilar > 0:
         ligacao_mesas().reforcar(p, g)
     sem_parafusos = p.tipo in (SOLDADA, BASE) or p.portico and not p.portico.parafusada or p.tipo == CANTONEIRAS and p.solda_na_viga and p.solda_no_apoio
-    if not sem_parafusos and not g.parafusos and not g.tubos:
+    if not sem_parafusos and not g.parafusos and not g.tubos and not g.da_norma:
         raise LigacaoInvalida("a ligação não tem parafusos")
     if p.livres or p.cortes:
         from estructo.aco import ligacao_livres

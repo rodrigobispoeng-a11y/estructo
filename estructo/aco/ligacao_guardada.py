@@ -23,6 +23,7 @@ from estructo.aco.secoes import na_altura, secao
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "cone_outro", "livres", "cortes",
              "contra", "assento", "emenda", "vizinhas", "nos", "cantos_vivos")
+DA_CAIXA = ("etapa", "faces", "nas_mesas", "recuo")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name not in ("barra", "redonda"))
 
 
@@ -79,7 +80,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     if p.assento is not None:
         d["assento"] = asdict(p.assento)
     if p.emenda is not None:
-        d["emenda"] = asdict(p.emenda)
+        d["emenda"] = {k: v for k, v in asdict(p.emenda).items() if k not in DA_CAIXA or v != getattr(Emenda, k)}      # a assinatura das já guardadas não muda
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})

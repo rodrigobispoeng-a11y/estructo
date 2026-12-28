@@ -239,6 +239,7 @@ class Ligacao:
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     tubos: list[TuboRasgado] = field(default_factory=list)
     apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+    da_norma: list = field(default_factory=list)            # o que a malha não confere, com `verificar`, `disposicoes` e as `paredes` de tubo que recebem solda (MET.14l2)
     inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
     presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
     em_faces: dict[str, float] = field(default_factory=dict)        # m, o diâmetro das vigas em tubo redondo, soldadas de topo
@@ -1211,7 +1212,7 @@ def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:
 
 def na_parede_do_tubo(g: Ligacao, s: Solda) -> bool:
     """O cordão da chapa de nó no banzo ou pilar em tubo (D-3522)."""
-    return g.apoio is not None and s.na == g.apoio.face
+    return g.apoio is not None and s.na == g.apoio.face or any(s.na in q.paredes for q in g.da_norma)
 
 
 def _forcas_soldas(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, EsforcoSolda]:
@@ -1266,6 +1267,7 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw, na_parede_do_tubo(g, s))))
         r += [Verificacao(grupo, nome, c.caso, x) for tirante in g.tirantes for grupo, nome, x in tirante.verificar(c.caso)]
         r += _verificar_tubos(g, c.caso)
+        r += [Verificacao(grupo, nome, c.caso, x) for q in g.da_norma for grupo, nome, x in q.verificar(g, c)]
         if g.apoio:
             r += [Verificacao("Perfis", g.apoio.face, c.caso, x) for x in pt.verificar(g.apoio.parede, *g.apoio.forcas(g, c.caso))]
         if g.base:
@@ -1322,6 +1324,7 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
     if g.apoio:
         r += [Verificacao("Perfis", g.apoio.face, "", x) for x in pt.disposicoes(g.apoio.parede)]
     r += [Verificacao("Perfis", q.parede, "", pt.do_rasgado(q.fora, q.ponta.tubo.parede)) for q in g.tubos]
+    r += [v for q in g.da_norma for v in q.disposicoes(g)]
     if g.base:
         r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

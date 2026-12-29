@@ -999,11 +999,8 @@ def corpos(edificio, macros: list[DaMacro]) -> list:
 def _valores_da_calha(d: DaMacro, x) -> dict:
     """Os valores da calha de que a peça sai: os da macro dela, se foi lançada à mão (AS.9z4)."""
     face = d.p.faces[x.face]
-    calhas = [c for c in (face.calha, face.rincao) if c]
-    if len(calhas) == 2:                                     # a mesma água com as duas: a do suporte ou condutor mais perto
-        p = np.mean([q for aba in x.abas for q in aba], axis=0)[:2]
-        calhas.sort(key=lambda c: abs(float(np.dot(p - np.array(c.beiral.origem[:2]), c.beiral.fora[:2]))))
-    return calhas[0].v if calhas else d.valores
+    calha = face.calha or face.rincao                        # no ponto baixo há o beiral ou o encontro, nunca os dois
+    return calha.v if calha else d.valores
 
 
 def _do_arremate(d: DaMacro, x, marca: str) -> str:

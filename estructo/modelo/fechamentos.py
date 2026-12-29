@@ -868,7 +868,7 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede 5 % ou mais.")
     if conjunto.tipo == cj.COBRIR:
         saida += ac.sem_lugar(edificio)
-        saida += ada.sem_lugar(edificio).values()
+        saida += ada.sem_lugar(edificio, conjunto).values()
     if conjunto.tipo == cj.AREA:                             # AS.9s
         saida += [a for f in p.faces for a in (*(f"{texto[0].upper()}{texto[1:]}." for texto in f.falhas.values()), *aberturas_piso.avisos_da_face(f, edificio.barras_metalicas))]
     if p.prfv:

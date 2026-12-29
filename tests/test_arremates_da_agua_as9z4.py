@@ -187,6 +187,41 @@ def test_perdida_a_borda_ha_aviso():
     assert dos_tipos(e, telha, ar.CALHA) and not ada.sem_lugar(e)
 
 
+@pytest.mark.parametrize("tipo, valor", [(cj.CALHAR, "calha_b"), (cj.RUFAR, "aba")])
+def test_duas_na_mesma_borda_depois_da_copia_ha_aviso(tipo, valor):
+    _p, e, telha = telhado()
+    c = por(e, tipo, 0, **{valor: 0.25})
+    cm.aplicar(e, cm.copiar(e, [c.id], 0.0, 3.0))
+    outra = next(x for x in e.conjuntos_metalicos if x.tipo == tipo and x.id != c.id)
+    assert list(ada.sem_lugar(e)) == [outra.id] and any("mesma borda" in t for t in fc.paginar(e, telha).avisos)
+    assert [i for i, _t in cc.do_edificio(e)[1]] == ([outra.id] if tipo == cj.CALHAR else [])
+
+
+def test_duas_calhas_que_a_tesoura_junta_na_mesma_borda():
+    """Nave 2 de banzos paralelos, com calha nos dois beirais; passa a uma água caindo para o meio, e as duas ficam na mesma calha entre águas."""
+    contornos = next(p for p in cj.PARAMETROS[cj.TESOURA] if p.chave == "contorno").opcoes
+    _p, e, _tr, _tl = naves(telha={"rincao": cj.SEM_CALHA, "aba": 0.0})
+
+    def nave_2(contorno):
+        t = copy.deepcopy([c for c in e.conjuntos_metalicos if c.tipo == cj.TESOURA][1])
+        t.parametros["contorno"] = contorno
+        dif = cj.lancar(e, t)
+        cm.aplicar(e, dif)
+        return dif
+    nave_2(contornos[2])
+    por(e, cj.CALHAR, 0, calha_b=0.25)
+    b = por(e, cj.CALHAR, 1, calha_b=0.60)
+    assert not ada.sem_lugar(e)
+    assert any(b.nome in t and "mesma borda" in t for t in nave_2(contornos[1]).avisos)
+
+
+def test_na_previa_da_telha_nova_nao_ha_aviso():
+    _p, e, telha = telhado()
+    por(e, cj.CALHAR, 0)
+    cm.aplicar(e, cm.apagar(e, [telha.id]))
+    assert not any("não tem mais lugar" in t for t in fc.paginar(e, telha).avisos)
+
+
 def test_apagada_a_telha_ha_aviso_e_a_nova_encontra_a_mesma_agua():
     _p, e, telha = telhado()
     por(e, cj.CALHAR, 1)

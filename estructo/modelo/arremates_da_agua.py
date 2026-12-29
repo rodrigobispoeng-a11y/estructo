@@ -93,13 +93,18 @@ def no_ponto(todas: list[Agua], vista, x: float, y: float) -> Agua | None:
     return max(achadas, key=lambda q: q[0])[1] if achadas else None
 
 
-def sem_lugar(edificio) -> dict[str, str]:
-    """{id: o aviso} das que já não têm onde ficar: a telha saiu, ou a borda das águas dela mudou."""
+def sem_lugar(edificio, telha=None) -> dict[str, str]:
+    """{id: o aviso} das que não saem: a telha saiu, a borda das águas dela mudou ou outra já está na borda. `telha`: a macro em exame, no edifício ou ainda por lançar."""
     minhas = [c for c in edificio.conjuntos_metalicos if c.tipo in cj.DE_AGUA]
     if not minhas:
         return {}
-    postas = {i for a in aguas(edificio) for i in (*a.face.de_baixo, *a.face.de_cima)}
-    return {c.id: f"{c.nome} não tem mais lugar: a água dela ficou sem telha ou a borda mudou. A peça não sai na lista nem no desenho"
+    if telha is not None:
+        edificio = copy.copy(edificio)
+        edificio.conjuntos_metalicos = [*(c for c in edificio.conjuntos_metalicos if c.id != telha.id), telha]
+    bordas = [q for a in aguas(edificio) for q in (a.face.de_baixo, a.face.de_cima) if q]
+    postas, nomes = {i for q in bordas for i in q}, {c.id: c.nome for c in minhas}
+    saida = {i: f"{nomes[i]} está na mesma borda que {nomes[q[0]]}, e ali só vale {nomes[q[0]]}, na lista, no desenho e no peso. Apague uma das duas." for q in bordas for i in q[1:]}
+    return saida | {c.id: f"{c.nome} não tem mais lugar: a água dela ficou sem telha ou a borda mudou. A peça não sai na lista nem no desenho"
                   f"{' e o peso dela não entra na análise' if c.tipo == cj.CALHAR else ''}. Apague-a e lance de novo na água certa."
             for c in minhas if c.id not in postas}
 

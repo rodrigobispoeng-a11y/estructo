@@ -614,9 +614,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)
 - [x] AS.9y Terça com calha e guarda-corpo ou escada marinheiro juntos: as torções somadas, também com as das peças do contorno do vão (D-4131)
 - [x] AS.9z Plano de trabalho pela face de uma peça ou por pontos no 3D, aberto em 2D, com os pontos presos no plano (D-4132)
-- [x] AS.9z2 [validação] Fechamento por retângulo ou poligonal fechada no plano de trabalho, com afastamento do pilar (D-4133)
-- [x] AS.9z3 [validação] Abertura num comando só, por retângulo ou poligonal fechada, em parede, cobertura, laje de painéis e piso metálico (D-4134)
-- [x] AS.9z4 [validação] Calha, rufo e cumeeira criados à mão, escolhendo uma ou duas águas da telha (D-4135)
+- [x] AS.9z2 Fechamento por retângulo ou poligonal fechada no plano de trabalho, com afastamento do pilar (D-4133)
+- [x] AS.9z3 Abertura num comando só, por retângulo ou poligonal fechada, em parede, cobertura, laje de painéis e piso metálico (D-4134)
+- [x] AS.9z4 Calha, rufo e cumeeira criados à mão, escolhendo uma ou duas águas da telha (D-4135)
 - [ ] AS.9z5 Rufo lateral e arremates no encontro com alvenaria ou platibanda: contrarrufo, chapim e pé da parede
 
 **L. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**

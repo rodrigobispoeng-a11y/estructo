@@ -13,4 +13,4 @@ Revisão, 1ª rodada: a peça mudava de água quando as terças eram refeitas co
 
 Pendente: rufo lateral, encontro com alvenaria e platibanda, contrarrufo e chapim.
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo na tela das calhas, dos rufos e das cumeeiras.
+Tela aprovada pelo Eng. Rodrigo em 29/12/2026.

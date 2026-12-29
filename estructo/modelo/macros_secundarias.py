@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import contorno_da_parede as cp
 from estructo.modelo.aberturas_metalicas import JUNTO, NO_APOIO, na_parede, na_viga, passa
 from estructo.modelo.conjuntos_metalicos import MINIMA, PERTO, ConjuntoInvalido, _Barras, _escalar, _partes, _soma, _unitario
 from estructo.modelo.perfis_metalicos import na_altura, perfil
@@ -209,7 +210,8 @@ def _sem_repetir(ts) -> list[float]:
 
 # --- fechamento -----------------------------------------------------------------------------------------------------
 def fechamento(c, v: dict, barras, pilares, vigas, base: float, vaos=()) -> _Barras:
-    a, b, _topo_b, topo_a = c.pontos
+    a, b, _topo_b, topo_a = c.pontos[:4]
+    contorno = cp.do_fechamento(c)
     if min(math.dist(a, b), math.dist(a, topo_a)) < 0.5 or abs(a[2] - b[2]) > NA_LINHA or math.dist(a[:2], topo_a[:2]) > NA_LINHA:
         raise ConjuntoInvalido("marque dois cantos opostos da parede, numa vista de pé")
     if v["primeira"] > topo_a[2] - a[2] - MINIMA:
@@ -219,11 +221,11 @@ def fechamento(c, v: dict, barras, pilares, vigas, base: float, vaos=()) -> _Bar
     n = n if _escalar(n, c.normal) >= 0 else tuple(-x for x in n)
     saida = _Barras()
     for r, desvio in cj._repeticoes(v, c.normal):  # noqa: SLF001
-        _parede(saida, r, v, _soma(a, (1.0, desvio)), math.dist(a, b), topo_a[2], u, n, barras, pilares, vigas, base, vaos)
+        _parede(saida, r, v, _soma(a, (1.0, desvio)), math.dist(a, b), topo_a[2], u, n, barras, pilares, vigas, base, vaos, contorno)
     return saida
 
 
-def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u, n, barras, pilares, vigas, base: float, aberturas=()) -> None:
+def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u, n, barras, pilares, vigas, base: float, aberturas=(), contorno=None) -> None:
     def local(p):
         """(ao longo da parede, cota, afastamento dela)."""
         d = [x - y for x, y in zip(p, pe)]
@@ -247,7 +249,7 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
     dos_pilares += [x for x, z0, z1, funcao in de_pe if funcao in ("Banzo", "Barra") and z0 <= pe[2] + NA_LINHA and z1 > topo - 0.5]
     dos_pilares = _sem_repetir(x for x in dos_pilares if -NA_LINHA <= x <= largura + NA_LINHA)
     vaos = [(x0, x1) for x0, x1 in zip(dos_pilares, dos_pilares[1:]) if x1 - x0 >= VAO_MINIMO]
-    if not vaos:
+    if not vaos and contorno is None:
         raise ConjuntoInvalido("marque o painel de pilar a pilar: as longarinas vão de um ao outro")
 
     def alto(x: float) -> float | None:
@@ -264,6 +266,11 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
             return True
         return na_viga((p[0], p[1], z), vigas)
     abertos = _abertos(aberturas, pe, u, largura, dos_pilares, max([topo, *(z for q in cobertura if v["oitao"] for z in (q[1], q[3]))]))
+    if contorno is not None:                                 # AS.9z2
+        inteiras = cp.barras(saida, r, v, contorno, dos_pilares, abertos, travessas, tem_apoio, {cota for _p, _q, cota, _h in vigas}, base, ponto, n)
+        for t, (x0, x1, zs) in enumerate(inteiras, 1):
+            _correntes_da_parede(saida, r, t, zs, x0, x1, v, ponto, local, abertos)
+        return
     montantes: dict[float, float] = {}                       # x → cota do topo
     ombreiras: dict[float, str] = {}                         # x → perfil das que vão do pé ao alto da parede
     vaos = [vaos[k] for k in cj._vaos_escolhidos(v, len(vaos))]  # noqa: SLF001
@@ -311,7 +318,6 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
     while topo + k * passo < maximo - MINIMA:
         cotas.append(topo + k * passo)
         k += 1
-    perfis = (v["perfil_corrente"], v["perfil_inclinada"], v["perfil_inclinada"])
     for t, (x0, x1) in enumerate(trechos, 1):
         limite = min(ate_onde(x) for x in (x0, x1))
         de_cobrir = max(limite, topo)
@@ -324,11 +330,15 @@ def _parede(saida: _Barras, r: str, v: dict, pe, largura: float, topo: float, u,
                 vazio = sum(max(0.0, min(b, q.x1) - max(a, q.x0)) * max(0.0, min(ate, q.z1) - max(de, q.z0)) for q in aqui)
                 saida.por(f"{r}L{i + 1}.{t}{sufixo}", ponto(a, z), ponto(b, z), v["perfil"], bm.LONGARINA, (True, True), n,
                           carga_permanente=round(v["permanente"] * (ate - de - vazio / (b - a)), 6))
-        if v["linhas"] and len(filas) > 1 and x1 - x0 >= VAO_MINIMO:
-            antes = set(saida)
-            _linhas(saida, str(t), [(lambda x, z=z: ponto(x, z)) for z in filas], x0, x1, v["linhas"], perfis, True, r=r)
-            for chave in [k for k in saida if k not in antes and any(_passa(*(local(p)[:2] for p in (saida[k].inicio, saida[k].fim)), q) for q in abertos)]:
-                del saida[chave]
+        _correntes_da_parede(saida, r, t, filas, x0, x1, v, ponto, local, abertos)
+
+
+def _correntes_da_parede(saida: _Barras, r: str, t: int, filas, x0: float, x1: float, v: dict, ponto, local, abertos) -> None:
+    if v["linhas"] and len(filas) > 1 and x1 - x0 >= VAO_MINIMO:
+        antes, perfis = set(saida), (v["perfil_corrente"], v["perfil_inclinada"], v["perfil_inclinada"])
+        _linhas(saida, str(t), [(lambda x, z=z: ponto(x, z)) for z in filas], x0, x1, v["linhas"], perfis, True, r=r)
+        for chave in [k for k in saida if k not in antes and any(_passa(*(local(p)[:2] for p in (saida[k].inicio, saida[k].fim)), q) for q in abertos)]:
+            del saida[chave]
 
 
 @dataclass(frozen=True)

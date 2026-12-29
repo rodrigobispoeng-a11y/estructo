@@ -28,7 +28,8 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.TERCAS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos.",
         cj.COBERTURA: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
-        cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
+        cj.FECHAMENTO: "Retangular: marque dois cantos opostos. Poligonal: marque os vértices e feche com Enter. Num plano de trabalho fora do eixo dos "
+                       "pilares, a longarina encosta nesse plano.",
         cj.ABERTURA: "Marque dois cantos opostos do vão, na vista da parede já fechada.",
         cj.ABRIR: "Em planta, marque dois cantos opostos do vão, entre dois pórticos e sobre uma água só.",
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
@@ -87,6 +88,8 @@ class PainelMacro(QFrame):
     fechar = Signal()
     abrir_abertura = Signal()        # AS.6: marcar uma abertura no piso
     tirar_abertura = Signal()
+    formaDaParede = Signal()         # AS.9z2: retângulo ou poligonal
+    marcar_parede = Signal()
     listar = Signal()
     verificar_laje = Signal()
     guardarPadrao = Signal()         # MET.38c e, nas escadas, AS.11b
@@ -136,6 +139,15 @@ class PainelMacro(QFrame):
             botao.clicked.connect(sinal)
             das_aberturas.addWidget(botao)
         coluna.addLayout(das_aberturas)
+        da_parede = QHBoxLayout()                          # AS.9z2
+        self.forma_parede = QComboBox(toolTip="Como se marca a parede na vista")
+        self.forma_parede.addItems((cj.RETANGULAR, cj.POLIGONAL))
+        self.forma_parede.currentTextChanged.connect(lambda _t: (self._mostrar_os_que_valem(), self.formaDaParede.emit()))
+        self.botao_parede = QPushButton("Marcar de novo", toolTip="Marque outra vez a parede na vista. Os valores do painel ficam.")
+        self.botao_parede.clicked.connect(self.marcar_parede)
+        da_parede.addWidget(self.forma_parede, 1)
+        da_parede.addWidget(self.botao_parede, 1)
+        coluna.addLayout(da_parede)
         coluna.addWidget(self.resumo)
         self.botao_lista = QPushButton("Lista de chapas…", toolTip="Quantidade, medidas e massa das chapas de todo o edifício")
         self.botao_lista.clicked.connect(self.listar)
@@ -170,7 +182,17 @@ class PainelMacro(QFrame):
         self.forma_abertura.setVisible(do_piso)
         self.botao_abertura.setVisible(do_piso)
         self.botao_sem_abertura.setVisible(do_piso and len(conjunto.pontos) > 4)
+        self.forma_parede.setVisible(tipo == cj.FECHAMENTO)
+        self.botao_parede.setVisible(tipo == cj.FECHAMENTO and conjunto is not None)
+        if tipo == cj.FECHAMENTO and conjunto is not None:
+            self.escolher_forma(cj.POLIGONAL if len(conjunto.pontos) > 4 else cj.RETANGULAR)
         self._mostrar_os_que_valem()
+
+    def escolher_forma(self, forma: str) -> None:
+        """A da parede mostrada, sem avisar como escolhida aqui."""
+        self.forma_parede.blockSignals(True)
+        self.forma_parede.setCurrentText(forma)
+        self.forma_parede.blockSignals(False)
 
     def mostrar_modelo(self, modelo) -> None:
         """MET.38: o nome, os cliques na ordem e os valores da figura."""
@@ -293,6 +315,8 @@ class PainelMacro(QFrame):
                 self._calado = antes
                 v[p.chave] = campo.valor()                   # a lista seguinte pode depender desta
         valem = self.fonte.valendo(self.tipo, self.valores())
+        if self.tipo == cj.FECHAMENTO and self.forma_parede.currentText() == cj.POLIGONAL:
+            valem -= {"oitao"}                               # o alto é o do contorno
         for chave, campo in self.campos.items():
             campo.setVisible(chave in valem)
             self._rotulos[chave].setVisible(chave in valem)

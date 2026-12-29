@@ -590,6 +590,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)
 - [x] AS.9y Terça com calha e guarda-corpo ou escada marinheiro juntos: as torções somadas, também com as das peças do contorno do vão (D-4131)
 - [x] AS.9z Plano de trabalho pela face de uma peça ou por pontos no 3D, aberto em 2D, com os pontos presos no plano (D-4132)
+- [x] AS.9z2 [validação] Fechamento por retângulo ou poligonal fechada no plano de trabalho, com afastamento do pilar (D-4133)
 
 **L. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
 

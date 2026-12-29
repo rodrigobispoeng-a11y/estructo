@@ -21,6 +21,7 @@ from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import aberturas_metalicas as ma
 from estructo.geometria.solidos import _casco_convexo
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import contorno_da_parede as cp
 from estructo.modelo import pre_moldado as pm
 from estructo.modelo.conjuntos_metalicos import FOLHA_EM_PE, FOLHA_NOS_LADOS, pilares_trelicados
 
@@ -339,6 +340,7 @@ class Paredes:
                 pi, pj, _comp = geo.trecho(b.id)
                 longarinas.setdefault(b.origem[0].elemento_id, []).append((b, pi, pj))
         vaos = ma.vaos(edificio.conjuntos_metalicos) if nomes else []
+        self._contornos = cp.das_longarinas(edificio) if nomes else {}   # AS.9z2
         self.lados: list[list[_Area]] = []                  # de cada fachada, as ombreiras em que a folha se apoia, com meia largura
         self.vazios: list[list[_Area]] = []                 # e o que nem a longarina nem o pilar levam
         de_pe = {b.id for b in edificio.barras_metalicas if b.funcao in (bm.MONTANTE, bm.OMBREIRA)} if vaos else ()
@@ -385,9 +387,19 @@ class Paredes:
                 levam.add(ident)
         cobertura = self._cobertura_na_parede(f, eixo, lado, borda) if ultima else []
         saida, cortes = [], {x for m in minhas for x in m[:2]}
+        contornos = {}                                       # AS.9z2: longarina → o contorno e as duas trocas de medida com a fachada
+        for *_xz, ident in minhas:
+            if ident in self._contornos:
+                k, a, u = self._contornos[ident]
+                xa, xb = (f.no_plano(a[0] + s * u[0], a[1] + s * u[1])[1 - eixo] for s in (0.0, 1.0))
+                contornos[ident] = k, (lambda x, xa=xa, s=xb - xa: xa + s * x), (lambda x, xa=xa, s=xb - xa: (x - xa) / s)
         if minhas:                                          # entre dois cortes a cobertura é uma reta: a cota do meio é a média
             cortes |= {x for a in abertos for x in (a.x0, a.x1) if min(cortes) < x < max(cortes)}
             cortes |= {x for p, q in cobertura for x in (p[0], q[0]) if min(cortes) < x < max(cortes)}
+            for k, para, de in contornos.values():           # na borda inclinada, fatias de até 0,50 m
+                for a, b, p0, p1, a0, a1 in k.trechos:
+                    fatias = math.ceil((b - a) / 0.5) if max(abs(p1 - p0), abs(a1 - a0)) > 1e-3 else 1
+                    cortes |= {x for i in range(fatias + 1) if min(cortes) < (x := para(a + (b - a) * i / fatias)) < max(cortes)}
         cortes = sorted(cortes)
         for x0, x1 in zip(cortes, cortes[1:]):
             if x1 - x0 < 1e-3:
@@ -409,6 +421,11 @@ class Paredes:
                 acima = [juntas[n + 1][0]] if n + 1 < len(juntas) else [max(alto, z), *_cotas_em(cobertura, (x0 + x1) / 2, z)]
                 z0, *z1s = (meio(z, v) for v in (abaixo, *acima))
                 z1 = max(z1s)
+                if i in contornos:                           # não passa do contorno, e na borda solta vai até ela
+                    k, _para, de = contornos[i]
+                    c0, c1 = k.pe(de((x0 + x1) / 2)), k.alto(de((x0 + x1) / 2))
+                    z0 = c0 if n == 0 and c0 > pe + 0.05 else max(z0, c0)
+                    z1 = c1 if n + 1 == len(juntas) and c1 < max(acima) - 0.05 else min(z1, c1)
                 for a in livres:                             # o vão sem folha, ou com a folha apoiada nos lados
                     z0, z1 = (z0, min(z1, a.z0)) if z <= a.z0 + 0.05 else (max(z0, a.z1), z1) if z >= a.z1 - 0.05 else (z0, z1)
                 z0, z1 = max(z0, f.z0), z1 if ultima else min(z1, f.z1)

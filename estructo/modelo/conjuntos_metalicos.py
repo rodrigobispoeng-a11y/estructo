@@ -373,6 +373,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                         "momento no pilar."),
         Parametro("inverter", "Trocar o lado de fora", False, se=(("encosto", (POR_FORA_DO_PILAR,)),),
                   ajuda="O lado de fora é achado no lançamento, pelos pilares que ficam atrás da parede. Ligue se ela saiu para o lado errado."),
+        _medida("afastar", "Afastar do pilar", 0.0, maximo=1.0, se=(("encosto", (POR_FORA_DO_PILAR,)),),
+                ajuda="Da face do pilar à longarina. A telha segue. Zero encosta; o suporte da longarina, quando é maior, vale no lugar dela."),
         Parametro("topo", "Longarina no alto do painel", False, ajuda="Ligue quando não há viga nem banzo no alto do painel."),
         _medida("vao_maximo", "Vão da longarina até", 6.0, 1.0, 30.0, ajuda="Vão maior entre pilares ganha montantes de fechamento."),
         Parametro("oitao", "Subir até a cobertura", True, ajuda="No oitão: montantes e longarinas seguem acima do painel até a viga de cobertura ou o "
@@ -1738,7 +1740,7 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         from estructo.modelo import macros_secundarias as ms
         minhas = set(conjunto.barras.values())
         outras = [b for b in barras if b.id not in minhas]
-        if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4:
+        if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4 and not (conjunto.tipo == FECHAMENTO and len(conjunto.pontos) >= 7):
             raise ConjuntoInvalido("faltam pontos")
         saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos, _vaos_das(tercas, abertos, barras, pilares, conjuntos)) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares, conjuntos)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base, ma.vaos(aberturas)))

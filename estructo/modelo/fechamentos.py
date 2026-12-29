@@ -16,6 +16,7 @@ from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import aberturas_piso
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import contorno_da_parede as cp
 from estructo.modelo import encosto_longarinas as el
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import arremates_fechamento as ar
@@ -613,7 +614,8 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
     planos, por_dentro = el.do_edificio(edificio), v["lado"] == cj.POR_DENTRO
     faces = []
     for m in macros:
-        a, b, _topo_b, topo_a = m.pontos
+        a, b, _topo_b, topo_a = m.pontos[:4]
+        contorno = cp.do_fechamento(m)                       # AS.9z2: o contorno é o da parede, sem o oitão nem o beiral
         vm = {**cj.padroes(cj.FECHAMENTO), **m.parametros}
         u, largura, topo = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2]), topo_a[2]
         for r, desvio in cj._repeticoes(vm, m.normal):  # noqa: SLF001
@@ -636,8 +638,9 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                 d = el.saliencia(planos, _soma(pe, (x, u)), tuple((2 * k - 1) * q for q in u), por_dentro)
                 sobras.append(v["lateral"] + (plano.pontas[k] if plano and not por_dentro else 0.0) if d is None else d)
             esq, dir_ = sobras
-            alto = [box(-esq, pe[2] - v["inferior"], largura + dir_, topo + v["superior"])]
-            for b in edificio.barras_metalicas if vm["oitao"] else ():
+            alto = [box(-esq, pe[2] - v["inferior"], largura + dir_, topo + v["superior"])] if contorno is None else \
+                [contorno.regiao(v["inferior"], v["superior"], esq, dir_)]
+            for b in edificio.barras_metalicas if vm["oitao"] and contorno is None else ():
                 if b.funcao not in ("Viga de cobertura", "Banzo"):
                     continue
                 p, q = sorted(((_escalar(w, u), x[2], _escalar(w, n)) for x in (b.inicio, b.fim) for w in ([i - j for i, j in zip(x, pe)],)))
@@ -650,7 +653,7 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                         q = (largura + dir_, q[1] + cai * (largura + dir_ - q[0]))
                     alto.append(Polygon([(p[0], topo - PERTO), (q[0], topo - PERTO), (q[0], max(topo, q[1]) + v["superior"]),
                                          (p[0], max(topo, p[1]) + v["superior"])]).buffer(0))
-            for b in edificio.barras_metalicas if v["beiral"] else ():
+            for b in edificio.barras_metalicas if v["beiral"] and contorno is None else ():
                 if b.funcao != "Terça":
                     continue
                 p, q = sorted(((_escalar(w, u), x[2], _escalar(w, n)) for x in (b.inicio, b.fim) for w in ([i - j for i, j in zip(x, pe)],)))
@@ -659,7 +662,7 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                     alto.append(box(x0, topo - PERTO, x1, p[1]))
             faixas = unary_union([box(x0 - (esq if x0 <= NA_LINHA else 0.0), -1e4, x1 + (dir_ if x1 >= largura - NA_LINHA else 0.0), 1e4)
                                   for x0, x1 in trechos])
-            cheia = unary_union(alto).intersection(faixas)
+            cheia = unary_union(alto) if contorno is not None and vm["vaos"] == cj.TODOS else unary_union(alto).intersection(faixas)
             buracos = [(x, vao) for vao in abertos if (x := na_parede(vao, pe, u, largura))]
             regiao = cheia.difference(unary_union([box(x[0], vao.z0, x[1], vao.z1) for x, vao in buracos])) if buracos else cheia
             regiao = regiao.simplify(1e-4)

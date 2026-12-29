@@ -54,7 +54,9 @@ class Onda:
 
 
 # As medidas do catálogo da Tuper (TPR 40, 25 e 17), sem os frisos do vale, a favor da segurança. As de `produtos_fechamento` são as do desenho.
-ONDAS = {"Trapezoidal 40/980": Onda(0.040, 0.196, 0.032, 0.0305), "Trapezoidal 25/1020": Onda(0.025, 0.170, 0.025, 0.015), "Ondulada 17/980": Onda(0.017, 0.0765)}
+# A 17/995 é a da Isoeste, com a mesma onda. As de `pr.PELO_CATALOGO` ficam fora: passam dos limites das fórmulas ou não têm inércia de catálogo com que conferir (D-3761).
+ONDAS = {"Trapezoidal 40/980": Onda(0.040, 0.196, 0.032, 0.0305), "Trapezoidal 25/1020": Onda(0.025, 0.170, 0.025, 0.015), "Ondulada 17/980": Onda(0.017, 0.0765),
+         "Ondulada 17/995": Onda(0.017, 0.0765)}
 
 
 @dataclass(frozen=True)
@@ -396,7 +398,7 @@ def _da_macro(edificio, c, vento, fatores: Fatores) -> DaTelha:
                 r.vao_sem_balanco = 0.0 if r.sem_balanco or r.vao else _maior_vao(passa, p.variante.e, outros)
     if not v["telha_carga"]:
         if onda is None:
-            r.sem_verificar.append("falta a carga que a telha termoacústica aguenta neste vão, do catálogo do fabricante")
+            r.sem_verificar.append(f"falta a carga que a telha{' termoacústica' if p.produto.linha == pr.TERMICA else ''} aguenta neste vão, do catálogo do fabricante")
         elif p.prfv:
             r.sem_verificar.append("falta a carga que a telha translúcida aguenta neste vão, do catálogo do fabricante; a conta é só a da telha de aço")
     r.itens = sorted([*r.itens, *([do_catalogo] if do_catalogo else [])], key=lambda x: (-round(x.aproveitamento, 6), x.nome, x.sentido))

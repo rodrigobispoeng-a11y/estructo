@@ -1499,7 +1499,9 @@ def montar(p: Parametros) -> Ligacao:
     if barra is None:
         raise LigacaoInvalida("o cruzamento não tem diagonais")
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra), raios=concordancia.da_ligacao(p), eletrodos={q.fw: q.eletrodo for q in (p.outra, p) if q is not None and q.eletrodo})
-    if p.tipo in (*SO_BARRAS, CANTO) and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
+    if p.tipo == CANTO:
+        g.media_solda = 0.060                               # 60 mm em todos os cordões do caso rodado na referência, com viga de 200 mm e uma cantoneira só (D-4065)
+    elif p.tipo in SO_BARRAS and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
         g.media_solda = min(g.media_solda, 0.025)           # a peça única concentra a força na chapa: é o que chega à solda do programa de referência (D-3235)
     g.vao = p.vao or g.vao
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,

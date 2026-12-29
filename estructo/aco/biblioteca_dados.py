@@ -22,7 +22,7 @@ _SINGULAR = {PERFIS: "perfil", ACOS: "aço", MEIOS: "meio de ligação", PRODUTO
 _GUARDAR = {PERFIS: bb.guardar_perfil, ACOS: bb.guardar_aco, MEIOS: bb.guardar_meio, PRODUTOS: bb.guardar_produto}
 _LISTA = dict(zip(GRUPOS, ("perfis", "acos", "meios", "produtos")))
 _EM_MM = ("util", "altura", "passo", "crista", "rampa", "laje_minima")
-_DO_PRODUTO = ("nome", "linha", "fonte", "comprimento", *_EM_MM, "espessuras")
+_DO_PRODUTO = ("nome", "linha", "fonte", "comprimento", *_EM_MM, "espessuras", "isolante", "inclinacao")
 _MEDIDAS_DO_PERFIL = ("tipo", "h", "b", "tw", "tf", "raio", "enrijecedor", "mesa", "b_inf", "tf_inf")
 _DA_ESPESSURA = ("e", "peso", "apoio", "nucleo")
 _DO_DECK = tuple(c for c, *_ in ct.CAMPOS)
@@ -78,7 +78,8 @@ def para_json(x) -> dict:
     for k, v in enumerate(x.variantes):
         d = {"e": _mm(v.e), "peso": v.peso, "apoio": v.apoio} | ({"nucleo": _mm(v.nucleo)} if x.linha in pp.COM_NUCLEO else {})
         espessuras.append(d | ({"laje": dict(zip(_DO_DECK, x.deck[k]))} if x.deck else {}))
-    return {"nome": x.nome, "linha": x.linha, "fonte": x.fonte, "comprimento": x.comprimento, **{c: _mm(getattr(x, c)) for c in _EM_MM}, "espessuras": espessuras}
+    return {"nome": x.nome, "linha": x.linha, "fonte": x.fonte, "comprimento": x.comprimento, **{c: _mm(getattr(x, c)) for c in _EM_MM}, "espessuras": espessuras} | (
+        {"isolante": x.isolante} if x.linha in pp.COM_NUCLEO else {}) | ({"inclinacao": x.inclinacao} if x.inclinacao != 0.05 else {})
 
 
 def _campos(d, permitidos, onde: str) -> dict:
@@ -126,19 +127,22 @@ def _produto(dados: dict) -> pp.ProdutoProprio:
     if faltam := [c for c in ("nome", "linha", "util", "comprimento", "espessuras") if c not in d]:
         raise ValueError(f"falta {', '.join(faltam)}")
     linha, medidas = d["linha"], {c: round(v / 1000, 9) for c, v in _numeros(d, _EM_MM, "produto").items()}
+    if "isolante" in d and linha not in pp.COM_NUCLEO:
+        raise ValueError("só a telha termoacústica tem isolante")
     variantes, deck = [], []
     for x in _lista(d["espessuras"], "espessuras"):
         _campos(x, (*_DA_ESPESSURA, "laje"), "espessuras")
         v = _numeros(x, _DA_ESPESSURA, "espessuras")
         e, nucleo = round(v["e"] / 1000, 9), round(v["nucleo"] / 1000, 9)
-        variantes.append(pr.Variante(pp.nome_da_variante(linha, e, nucleo), e, v["peso"] or (pp.peso_da_bobina(e, medidas["util"]) if linha == pr.TELHA else 0.0),
+        variantes.append(pr.Variante(pp.nome_da_variante(linha, e, nucleo, d.get("isolante", "PIR")), e, v["peso"] or (pp.peso_da_bobina(e, medidas["util"]) if linha == pr.TELHA else 0.0),
                                      v["apoio"], nucleo))
         laje = _campos(x.get("laje", {}), _DO_DECK, "laje")
         if laje and linha != pr.DECK:
             raise ValueError("só o steel deck tem os dados da laje")
         deck.append(tuple(_numeros({"gama_sl": 1.25} | laje, _DO_DECK, "laje").values()))
     return pp.completo(pp.ProdutoProprio(d["nome"], linha, comprimento=_numeros(d, ("comprimento",), "produto")["comprimento"], variantes=tuple(variantes),
-                                         cor=next((p.cor for p in pr.PRODUTOS.values() if p.linha == linha), (0.7, 0.7, 0.7)), fonte=d.get("fonte", ""),
+                                         cor=next((p.cor for p in pr.PRODUTOS.values() if p.linha == linha), (0.7, 0.7, 0.7)), fonte=d.get("fonte", ""), isolante=d.get("isolante", "PIR"),
+                                         inclinacao=_numeros({"inclinacao": 0.05} | d, ("inclinacao",), "produto")["inclinacao"],
                                          deck=tuple(deck) if linha == pr.DECK else (), **medidas))
 
 

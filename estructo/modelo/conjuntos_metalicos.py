@@ -245,8 +245,8 @@ _FIXACAO = (                                                               # AS.
               se=((("linha", "translucida"), (pr.TERMICA, COM_TRANSLUCIDA)), ("linha", (pr.TELHA, pr.TERMICA))),
               ajuda="A de ruptura, nominal, do fabricante da telha termoacústica ou translúcida; a norma só dá a da chapa de aço. Zero: não informada."))
 _FLEXAO = Parametro("telha_carga", "Carga do catálogo", 0.0, "pressao", minimo=0.0, maximo=50.0, casas=2, grupo="Telha entre os apoios",    # AS.9v
-                    se=((("linha", "translucida"), (pr.TERMICA, COM_TRANSLUCIDA)), ("linha", (pr.TELHA, pr.TERMICA))),
-                    ajuda="A sobrecarga admissível que o fabricante da telha termoacústica ou translúcida dá para o maior vão entre os apoios. O balanço é conferido por ela, como um vão de três vezes ele. Zero: não informada.")
+                    se=((("linha", "translucida", "produto"), (pr.TERMICA, COM_TRANSLUCIDA, *pr.PELO_CATALOGO)), ("linha", (pr.TELHA, pr.TERMICA))),
+                    ajuda="A sobrecarga admissível que o fabricante da telha termoacústica, translúcida ou de onda larga dá para o maior vão entre os apoios. O balanço é conferido por ela, como um vão de três vezes ele. Zero: não informada.")
 PONTAS_LIVRES, NO_PE, PE_E_ALTO = "Livres", "Presa no pé", "Presas no pé e no alto"
 _COM_CALHA = (("calha", (RETANGULAR, INCLINADA)),)
 _NO_RINCAO = (("rincao", (RETANGULAR,)),)

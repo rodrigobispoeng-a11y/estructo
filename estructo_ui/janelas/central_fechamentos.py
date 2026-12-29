@@ -70,7 +70,7 @@ class CroquiProduto(QWidget):
         for x in (0.0, self.produto.util):
             p.drawLine(q(x, 0) + QPointF(0, 4), QPointF(q(x, 0).x(), chao + 4))
         p.drawText(int(x0), int(chao + 4), int(self.produto.util * k), 20, Qt.AlignmentFlag.AlignCenter, f"{formatar_numero(self.produto.util * 1000, 0)} mm")
-        medida = self.produto.altura if self.produto.linha in (pr.TELHA, pr.DECK) else alto     # a onda, como no campo
+        medida = self.produto.altura if self.produto.linha in (pr.TELHA, pr.FIBROCIMENTO, pr.DECK) else alto     # a onda, como no campo
         p.drawText(int(q(self.produto.util, 0).x() + 8), int(q(0, alto / 2).y() - 10), 70, 20, Qt.AlignmentFlag.AlignVCenter,
                    f"{formatar_numero(medida * 1000, 1).removesuffix(',0')} mm")
         p.end()
@@ -180,7 +180,7 @@ class JanelaProduto(QDialog):
             v = dict(zip((c for c, _r, _u in self._linhas), valores))
             e, nucleo = round(v["e"] / 1000, 9), round(v.get("nucleo", 0.0) / 1000, 9)
             peso = v["peso"] or (pp.peso_da_bobina(e, medidas["util"]) if linha == pr.TELHA else 0.0)
-            variantes.append(pr.Variante(pp.nome_da_variante(linha, e, nucleo), e, peso, v["apoio"], nucleo))
+            variantes.append(pr.Variante(pp.nome_da_variante(linha, e, nucleo, self.original.isolante), e, peso, v["apoio"], nucleo))
             if linha == pr.DECK:
                 deck.append(tuple(v[c] or (1.25 if c == "gama_sl" else 0.0) for c, *_ in ct.CAMPOS))
         return pp.completo(replace(self.original, nome=self.nome.text().strip(), fonte=self.fonte.text().strip(), variantes=tuple(variantes), deck=tuple(deck), **medidas))

@@ -41,7 +41,7 @@ DEPOIS = "Os esforços mudam: atualize-os e calcule as ligações de novo"
 SEM_MOMENTO = "sem momento na ponta não há rigidez a medir"            # ou abaixo do piso com que a calculadora a mede (`ligacao_mef.MOMENTO_MINIMO`)
 MOSTRA = 6
 QUASE_SOLTA = 0.001                                  # × E·I/L, o piso da mola que faz as vezes de rótula
-GIRO_NO_EIXO = 0.01                                  # a parte do giro num eixo global a partir da qual soltá-lo solta a barra
+GIRO_NO_EIXO = 0.1                                   # a parte do giro num eixo global a partir da qual soltá-lo solta a barra
 
 
 @dataclass(frozen=True)
@@ -218,21 +218,26 @@ class _NoPeDoPilar:
         visto = pt.ler(pilar, topo.pavimento_id, topo.indice) if topo else pilar
         no_solo = not sobre_outro_pilar(edificio, pilar)                         # sobre outro pilar não há apoio, e «Articular a base» não vale no pórtico
         self.articulada = no_solo and bool(visto.base_articulada_portico)
-        self.mola = 0.0 if not no_solo or self.articulada else visto.mola_base_rotacao or 0.0
+        # com a mola da placa já na barra, a digitada depois é a do solo: as duas estão em série no pórtico, e a placa só se compara com a dela
+        self.mola = 0.0 if not no_solo or self.articulada or pilar.semirrigidas else visto.mola_base_rotacao or 0.0
         tirante = visto.trabalho == el.TRABALHO_PILAR[3] and _criterio(leitura, "portico_tirante_articulado") >= 0.5
         self.sem_momento = "o pilar «Só tração (tirante)» é articulado nas duas pontas" if tirante else ""
-        self.recusa = "o pilar tem mola de giro digitada na base: se for a da placa, apague-a; se for a do solo, digite as duas em série, 1/(1/solo + 1/placa)" if self.mola else \
-            "o pilar tem exceção de «Articular a base» numa ocorrência do pavimento" if visto.base_articulada_portico != pilar.base_articulada_portico else \
+        self.recusa = "o pilar tem mola de giro digitada na base: apague-a, leve a da placa e, se a digitada for a do solo, digite-a de novo" if self.mola else \
+            "o pilar tem «Articular a base» como exceção na ocorrência do pé: tire a exceção antes" if visto is not pilar and visto.base_articulada_portico and self._na_excecao(pilar, topo) else \
             f"o pilar está no {pilar.grupo_perfil}: desagrupe antes" if pilar.grupo_perfil and pilar.base_articulada_portico else ""
+
+    @staticmethod
+    def _na_excecao(pilar, topo) -> bool:
+        """Também a igual à do tipo: mudar o tipo não a tira."""
+        return "base_articulada_portico" in pilar.excecoes.get(pt.chave(topo.pavimento_id, topo.indice), {})
 
     def ler(self, pilar, ei: float, vao: float) -> NoModelo:
         if self.articulada:
             return NoModelo(ROTULADA)
+        if self.mola:
+            return replace(_da_mola(self.mola, ei, vao), do_apoio=True)
         m = pilar.semirrigidas.get(el.BASE_DO_PILAR)
-        molas = [k for k in (self.mola, m["sj"] if m else 0.0) if k]
-        if not molas:
-            return NoModelo(ENGASTADA)
-        return replace(_da_mola(1 / sum(1 / k for k in molas), ei, vao), do_apoio=len(molas) == 1 and bool(self.mola))
+        return _da_mola(m["sj"], ei, vao) if m else NoModelo(ENGASTADA)
 
     def por(self, pilar, c: Comparada) -> None:
         """A rotulada também vai como mola: «Articular a base» soltaria o apoio e tiraria as molas da sondagem, até a vertical."""

@@ -1131,6 +1131,8 @@ class DetalhesTipicosMixin:
                 campos = {k: v for k, v in alteracoes.items() if v != o.get(k)}
                 if campos.get("base_articulada_portico") == jel.MOLA:        # MET.43c: a mola é do tipo; a ocorrência só deixa de ser articulada
                     campos["base_articulada_portico"] = False
+                    if not o.get("base_articulada_portico"):             # sem a mola nem a exceção não há o que mudar neste pilar
+                        del campos["base_articulada_portico"]
                 if not campos:
                     continue
                 try:

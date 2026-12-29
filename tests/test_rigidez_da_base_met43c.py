@@ -282,12 +282,49 @@ def test_mola_digitada_com_placa_rigida_nao_avisa(vezes, diverge):
     assert linha(g).diverge is diverge
 
 
-def test_digitada_depois_da_calculada_conta_em_serie():
-    """1/(1/5000 + 1/8000) = 3076,9 kN·m/rad"""
+def test_mola_do_solo_digitada_depois_da_placa():
+    """As duas em série no pórtico (`test_em_serie_com_a_mola_da_fundacao`): a placa se compara só com a dela, sem aviso, e seguir o conselho chega aqui."""
+    g = galpao()
+    com(g, pilar(g).id, mola_base_rotacao=20000.0)
+    sj = com_base(g, 8.0)
+    assert "digite-a de novo" in levar(g).fora[0][1]
+    com(g, pilar(g).id, mola_base_rotacao=None)
+    levar(g)
+    com(g, pilar(g).id, mola_base_rotacao=20000.0)
+    assert linha(g).modelo.k == sj and not linha(g).diverge and rp.avisos_da_central(g.projeto, g.e) == []
+
+
+def placa_fixa(resultado):
+    def calcular(y, avanco=None):
+        y = copy.deepcopy(y)
+        y.resultado = {**copy.deepcopy(resultado), "assinatura": lgp.assinatura(y.entrada)}
+        return y
+    return calcular
+
+
+def test_excecao_igual_ao_tipo_continua_valendo():
+    """Mudar o tipo não tira a exceção da ocorrência do pé: nem o botão nem a repetição dizem que resolveram."""
+    g = galpao()
+    chaves = com_piso_repetido(g)
+    com(g, pilar(g).id, base_articulada_portico=True, excecoes={chaves[0]: {"base_articulada_portico": True}})
+    com_base(g, 8.0)
+    r = levar(g)
+    assert r.diferenca is None and "exceção" in r.fora[0][1]
+    r = rep.repetir(g.projeto, g.e, calcular=placa_fixa(g.e.ligacoes_projeto[0].resultado))
+    assert not r.estavel and "exceção" in r.fora[0][1]
+
+
+def test_ponta_recusada_no_meio_da_repeticao_nao_estabiliza(monkeypatch):
     g = galpao()
     com_base(g, 8.0)
-    com(g, pilar(g).id, semirrigidas={"base": {"sj": 5000.0, "lateral_livre": False}}, mola_base_rotacao=8000.0)
-    assert linha(g).modelo.k == pytest.approx(3076.923, rel=1e-6) and linha(g).diverge
+    original = rp._NoPeDoPilar.__init__
+
+    def init(self, leitura, p):
+        original(self, leitura, p)
+        self.recusa = self.recusa or ("não pode mais" if p.semirrigidas else "")
+    monkeypatch.setattr(rp._NoPeDoPilar, "__init__", init)
+    r = rep.repetir(g.projeto, g.e, calcular=placa_fixa(g.e.ligacoes_projeto[0].resultado))
+    assert not r.estavel and any("não pode mais" in t for t in r.abertas)
 
 
 def test_pe_que_passa_a_nascer_em_viga_perde_a_mola():

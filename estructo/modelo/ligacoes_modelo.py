@@ -901,7 +901,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
-    ligacoes.sort(key=lambda x: x.tipo != BASE)              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
+    ligacoes.sort(key=lambda x: (_vez(x), x.tipo != BASE))              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
         for x in ligacoes:
@@ -914,8 +914,10 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                 pares, novas_fora, sem = [], [], {q.id for q in fora}
                 vivas = [x for x in ligacoes if x.id not in sem]
                 escravas = a_refazer(edificio, vivas)
-                aqui = _por_lugar(_encostado(_acumulador(edificio, [*vivas, *escravas], soltas)), len(vivas) + len(escravas))
-                with muitas(aqui, len(vivas) + len(escravas), de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
+                cantos = _nos_do_canto(edificio, [*vivas, *escravas])
+                quantas = len(vivas) + len(escravas) + len(cantos)
+                aqui = _por_lugar(_encostado(_acumulador(edificio, [*vivas, *escravas, *cantos], soltas)), quantas)
+                with muitas(aqui, quantas, de_novo=any(x.tipo == SUPORTE_DA_LONGARINA for x in (*vivas, *escravas))):
                     for x in vivas:
                         try:
                             pares.append((x, gerar(aqui, x)))
@@ -928,7 +930,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
                     joelhos = {x.id for x in vivas if x.tipo == JOELHO}
                     de_novo = any(q.id in existentes or q.id in joelhos for q in novas_fora) or bool(novas_fora) and puladas is None
                     if not de_novo:
-                        for x in escravas:
+                        for x in (*escravas, *cantos):
                             pares.append((replace(x, problema=soltas[x.id]), None) if x.id in soltas else _refeita(aqui, x))
                 # a escrava do outro lado do pilar que não cabe não impede a mudança da mestre
                 falhas = {q.id: str(q) for q in novas_fora} | {x.id: x.problema for x, feito in pares if feito is None}
@@ -967,11 +969,19 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     dif = _diferenca(edificio, pares)
     ligacoes = [x for x, _f in pares]
     novas = [x.nome for x in ligacoes if x.id not in existentes]
-    dadas = [x.nome for x in ligacoes[:len(ligacoes) - len(escravas)]]
+    dadas = [x.nome for x in ligacoes[:len(ligacoes) - len(escravas) - len(cantos)]]
     texto = descricao or (f"Criar {_nomes(novas)}" if novas else f"Alterar {_nomes(dadas)}")
     if escravas and not descricao:
         texto += f" e {len(escravas)} {'escrava' if len(escravas) == 1 else 'escravas'}"
     return cm.Diferenca(texto, edificio.id, criados=dif[0], alterados=dif[1], apagados=dif[2])
+
+
+def _nos_do_canto(edificio, ligacoes) -> list[LigacaoMetalica]:
+    """AS.4r: as chapas de nó que já estão no canto do banzo curvo com o apoio em que `ligacoes` põe ou muda a ponta dele."""
+    pontas = {tuple(x.pecas[:2]) for x in ligacoes if x.tipo in DE_PONTA}
+    curvas = {b.id for b in edificio.barras_metalicas if b.flecha} & {v for v, _a in pontas}
+    fora = {x.id for x in ligacoes}
+    return [copy.deepcopy(x) for x in edificio.ligacoes_metalicas if curvas and x.tipo == NO and x.id not in fora and any((v, x.pecas[0]) in pontas for v in curvas.intersection(x.pecas))]
 
 
 def _do_outro_lado(edificios, alvo) -> set[str]:
@@ -1096,7 +1106,7 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
         g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
-    feita, lista = _com_o_feito(x, feito), edificio.ligacoes_metalicas
+    feita, lista = replace(_com_o_feito(x, feito), problema=""), edificio.ligacoes_metalicas
     edificio.ligacoes_metalicas = [feita if y.id == x.id else y for y in lista] if any(y.id == x.id for y in lista) else [*lista, feita]
     if (por_lugar := getattr(edificio, "_por_lugar", None)) is not None:
         por_lugar.tirar(minhas)
@@ -1197,8 +1207,9 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
 
 
 def _vez(x: LigacaoMetalica) -> int:
-    """A ordem de refazer: quem lê a barra vem depois de quem a põe no lugar. O recorte da ponta conta de onde as outras a deixam, e a abertura vê tudo (MET.42)."""
-    ordem = (*DEPOIS_DAS_PONTAS, NA_PONTA, ABERTURA)
+    """A ordem de refazer: quem lê a barra vem depois de quem a põe no lugar, e a chapa de nó, que se recorta em volta da chapa de topo do banzo curvo (AS.4r),
+    depois das pontas. O recorte da ponta conta de onde as outras a deixam, e a abertura vê tudo (MET.42)."""
+    ordem = (NO, *DEPOIS_DAS_PONTAS, NA_PONTA, ABERTURA)
     return 1 + ordem.index(x.tipo) if x.tipo in ordem else 0
 
 

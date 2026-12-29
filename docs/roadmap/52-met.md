@@ -291,7 +291,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29u Vigas U dos dois lados do apoio na mesma conta, com as costas do mesmo lado ou giradas 180°, na lista, na calculadora e no 3D (D-4422)
 - [x] MET.29v Viga que chega ao topo do pilar, na cobertura: chapa de topo que não passa dele, com o pilar cortado na conta, lido do modelo e no campo da calculadora (D-4423, resolve a D-3265)
 - [x] MET.29w Nó de treliça na cumeeira e onde o banzo de duas peças muda de inclinação: as duas metades param no nó e a chapa passa a força inteira, na conta, na calculadora, no detalhe em DXF e no 3D (D-4460)
-- [ ] MET.29x Nó de treliça no apoio: barra mais larga que o vão entre as mesas do montante e montante que sobe até passar a chapa (depois do #2689)
+- [x] MET.29x Nó de treliça no apoio: a conta mede onde o montante ou o pilar acaba e o trata com o topo solto, o perfil I que acaba no nó sobe até passar a chapa, o banzo mais largo que o vão entre as mesas para na ponta delas, e tubos soldados convivem com o banzo parafusado (D-4461)
+- [ ] MET.29y Nó de treliça no topo do apoio em tubo, com tampa e a parede perto da ponta, e no topo do apoio de duas peças, com a ponta solta
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
@@ -584,6 +585,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   terças e contraventamento sobre ele, verificação, pranchas e lista de material pelo desenvolvimento (D-3736)
 - [x] AS.4q [validação] Chapa de nó no banzo curvo: borda no arco, barras cortadas na folga da face curva, pranchas, lista e nó de treliça das ligações do
   projeto pela tangente (D-3738)
+- [x] AS.4r [validação] Nó do apoio da tesoura de banzo curvo: o tubo entra rasgado na chapa, o perfil I fecha o canto com a chapa de topo, e o montante ou o
+  pilar cresce até cobrir a ligação (D-4060); chapa do contraventamento da cobertura no plano da tangente (D-4061, D-4062)
 - [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
   barra só (D-3737)
 - [x] AS.4p Vento na cobertura em arco: o arco lido das terças, coeficientes da NBR 6123:2023 (Tabelas 15 a 17) nas seis partes do arco e nos quatro

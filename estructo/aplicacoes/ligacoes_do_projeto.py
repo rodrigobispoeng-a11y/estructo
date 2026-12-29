@@ -259,9 +259,20 @@ def _por_a_compressao(entrada: dict, uso: float) -> None:
         entrada["uso_do_apoio"] = uso
 
 
+def _nomes_das_barras(edificio, x: lp.Lugar) -> list[str]:
+    """D1, D2... No apoio, o banzo que chega como barra fica com o nome dele (MET.29x)."""
+    banzos = {b.id for b in edificio.barras_metalicas if b.funcao.startswith("Banzo")} if x.fim_do_pilar is not None else set()
+    nomes, conta = [OUTRA_METADE] if x.banzo_acaba else [], {"Banzo": 0, "D": 0}
+    for i in x.pecas[1 + x.banzo_acaba:]:
+        qual = "Banzo" if i in banzos else "D"
+        conta[qual] += 1
+        nomes.append(f"D{conta['D']}" if qual == "D" else qual if conta[qual] == 1 else f"{qual} {conta[qual]}")
+    return nomes
+
+
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
-    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [*([OUTRA_METADE] if x.banzo_acaba else []), *(f"D{k}" for k in range(1, len(x.barras) + 1 - x.banzo_acaba))], aco, x.banzo_acaba)
+    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, _nomes_das_barras(leitura.edificio, x), aco, x.banzo_acaba, lp.fim_do_pilar(lugares))
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
     try:
@@ -348,7 +359,7 @@ def parecidos(leitura: Leitura, x: lgp.LigacaoDeProjeto, tolerancia: float = lp.
     ocupados = {tuple(q.pecas) for y in leitura.edificio.ligacoes_projeto if not intocada(y) or y.id == x.id for q in y.lugares}
     ocupados |= {q.pecas for q in dentro}
     iguais, fim = {q.iguais for q in dentro}, lp.fim_do_pilar(dentro)
-    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.iguais in iguais and q.fim_do_pilar == fim]
+    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.iguais in iguais and (q.fim_do_pilar == fim or fim is not None and bool(q.barras) and (q.fim_do_pilar is None or q.fim_do_pilar >= fim))]
     podem = {q.pecas for q in (*dentro, *candidatos)}          # a que tem oposta diferente só entra com ela
     sos = {q[0].pecas for a, b in lp.opostas(leitura.lugares, lp.MESMO_PAINEL) if not lp.iguais(a, b) and not {a[0].pecas, b[0].pecas} <= podem for q in (a, b)}
     candidatos = [q for q in candidatos if q.pecas not in sos]
@@ -654,7 +665,11 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, m
     if y.no == lgp.EMENDA:
         _acertar_o_outro_lado(entrada, lugares[0])
     entrada.pop("fim_do_pilar", None)
-    if (fim := lp.fim_do_pilar(lugares, {tuple(q.pecas): q.lado for q in y.lugares}, dif if dois else None)) is not None:
+    if y.no == lgp.TRELICA:
+        fim = lp.sobra_dos(lugares, gd.ler(entrada))         # a chapa pode não ser mais a sugerida
+    else:
+        fim = lp.fim_do_pilar(lugares, {tuple(q.pecas): q.lado for q in y.lugares}, dif if dois else None)
+    if fim is not None:
         entrada["fim_do_pilar"] = fim
     entrada.pop("mesa_de_baixo", None)
     if dif.mesa_de_baixo if dois else lugares[0].mesa_de_baixo:

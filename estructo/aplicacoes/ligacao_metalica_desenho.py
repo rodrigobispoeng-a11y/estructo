@@ -1397,10 +1397,11 @@ def _cotas_da_chapa_dos_tubos(f: _Prancha, x: Folha, em, k: float) -> tuple[floa
     f.texto(vd.N_TEXTOS, "PT", onde, pd.T)
     esq, baixo, alto = x0 - x.sobras[0], y0 - x.sobras[1], y1 + x.sobras[2]
     xs, ys = [em(q)[0] for q in x.contorno], [em(q)[1] for q in x.contorno]
-    f.cadeia([*xs, pt[0]], baixo, (0, -1), 0.45, k, sai=False)
+    sai = bool(x.filas)                                     # o número estreito, na ponta da cadeia, fora da chamada da cota de fora
+    f.cadeia([*xs, pt[0]], baixo, (0, -1), 0.45, k, sai=sai)
     f.cadeia([x0, x1], baixo, (0, -1), 1.5, k)
     f.cadeia([y0, y1, pt[1]], esq, (-1, 0), 0.45, k, sai=False)
-    f.cadeia(ys, x1, (1, 0), 0.45, k, sai=False)
+    f.cadeia(ys, x1, (1, 0), 0.45, k, sai=sai)
     f.cadeia([y0, y1], x1, (1, 0), 1.7, k)
     if x.banzo:                                             # os furos do banzo, por fora das outras cotas
         furos = [em(q) for q in x.banzo]
@@ -1410,6 +1411,14 @@ def _cotas_da_chapa_dos_tubos(f: _Prancha, x: Folha, em, k: float) -> tuple[floa
     if x.metades:
         f.cadeia([y0, *(em(q[0])[1] for q in x.metades), y1], esq, (-1, 0), 1.2, k)
         _cotas_das_metades(f, x, em, k)
+        return esq - 1.6, baixo - 1.9, x1 + 2.1, max(alto, y1 + 0.9)
+    if x.filas:                                             # o banzo que chega parafusado ao montante do apoio (MET.29x)
+        f.cadeia([y0, *(em(q[0])[1] for q in x.filas), y1], esq, (-1, 0), 1.2, k)
+        f.cadeia([x0, *(em(q[0])[0] for q in x.filas)], y1, (0, 1), 0.45, k)
+        for a, b in (par for fila in x.filas for par in pairwise(fila)):
+            p, q = em(a), em(b)
+            n = np.array([p[1] - q[1], q[0] - p[0]]) / math.dist(p, q)
+            f.cota(p, q, tuple(-n if n[1] > 0 else n), _mm(math.dist(p, q) * k / 1000), nivel=ec.NIVEL_COTAS, afastamento=0.5)
         return esq - 1.6, baixo - 1.9, x1 + 2.1, max(alto, y1 + 0.9)
     return esq - 0.85, baixo - 1.9, x1 + 2.1, alto
 
@@ -1462,6 +1471,8 @@ def _cortes_das_barras(g: lm.Ligacao, v: Vista) -> list:
         d = np.array(v.no_papel(e.eixos[0]))
         if np.linalg.norm(d) > 0.99:
             r.append((np.array(v.no_papel(e.origem)), np.array([-d[1], d[0]]), e.barra))
+    if g.cortado and abs(v.no_papel(Z)[1]) > 0.99:           # o topo dele, que não tem extremo
+        r.append((np.array(v.no_papel(max((c for p in g.pecas if p.barra == g.cortado for q in p.poligonos for c in q), key=lambda c: c[2]))), np.array([-1.0, 0.0]), g.cortado))
     return r
 
 
@@ -1714,9 +1725,9 @@ def _caixa_do_texto(c, texto: str, h: float, graus: float = 0.0) -> Polygon:
 
 class _Etiquetas:
     """Põe as etiquetas de uma vista como nos desenhos de fabricação do escritório: o texto em cima de um traço fino, fora das peças e perto do que ele
-    nomeia, com a seta saindo inclinada da ponta do traço. `x_min` e `y_min`: até onde podem ir."""
+    nomeia, com a seta saindo inclinada da ponta do traço. `x_min` e `y_min`: até onde podem ir. `contorna`: o que as setas evitam atravessar."""
 
-    def __init__(self, f: _Prancha, q: _Quadro, x_min: float = -math.inf, y_min: float = -math.inf):
+    def __init__(self, f: _Prancha, q: _Quadro, x_min: float = -math.inf, y_min: float = -math.inf, contorna: Polygon | None = None):
         self.f, self.x_min, self.y_min = f, x_min, y_min
         self.postas: list = []                              # caixas dos textos
         self.setas: list[LineString] = []
@@ -1737,6 +1748,7 @@ class _Etiquetas:
         self.pecas = unary_union([Polygon([q.em(c) for c in x.exterior.coords]) for x in cascas] + [Polygon([q.em(c) for c in p.exterior.coords])
                                  for a in q.vista.cortadas for p in getattr(a, "geoms", [a])])
         self.arvore = shapely.STRtree(self.riscos)
+        self.contorna = contorna
 
     def _livres(self, caixas, folga: float = FOLGA_DA_ETIQUETA) -> np.ndarray:
         """Quais das caixas não tocam em peça, traço, cota nem outra etiqueta."""
@@ -1792,6 +1804,8 @@ class _Etiquetas:
         if c.solda is None:                                 # cada seta num ponto só dela
             for x in self.pontas:
                 custo += 2.0 * (np.hypot(*(alvo[fica] - x).T) < 0.4)
+            if self.contorna is not None:                   # a seta que só quer chegar à borda dele entra pouco
+                custo += 4.0 * (shapely.length(shapely.intersection(setas[fica], self.contorna)) > 0.3)
         n = fica[int(np.argmin(custo))]
         riscados = 0 if limpa.any() else sum(bool(shapely.intersects(setas[n], x)) for x in (*self.textos, *self.postas, *self.setas))
         self.postas.append(caixas[n])
@@ -1811,6 +1825,8 @@ class _Etiquetas:
     def por(self, chamadas: list[_Chamada]) -> None:
         """Na ordem dada; quando uma seta acaba riscando outra etiqueta, na que risca menos entre ela, as soldas antes e de trás para a frente."""
         self.pontas += [c.alvos[0] for c in chamadas if c.solda is not None]
+        if self.contorna is not None:                       # as barras só têm um lado para as chamadas: vão antes da chapa
+            chamadas = sorted(chamadas, key=lambda c: not c.ao_longo)
         lista = [c for c in chamadas if not (c.ao_longo and self._na_barra(c))]
         antes, melhor = (list(self.postas), list(self.setas), list(self.pontas)), None
         for ordem in (lista, sorted(lista, key=lambda c: c.solda is None), lista[::-1]):
@@ -1935,6 +1951,16 @@ def _marcar_corte(f: _Prancha, q: _Quadro, ponto, vista: Vista, letra: str = "A"
         f.ao_centro(letra, tuple(b + 0.22 * fora + np.array([0, -0.12])), 0.25)
 
 
+def _montante_na_frente(g: lm.Ligacao, q: _Quadro) -> Polygon | None:
+    """No papel, o perfil que recebe a chapa de nó na alma: na elevação, a mesa dele fica na frente da chapa."""
+    presas = {e.barra for e in g.extremos if e.preso}
+    if not any(s.de == lt.CHAPA_DE_NO and g.peca(s.na).barra in presas for s in g.soldas):
+        return None
+    cantos = np.array([c for p in g.pecas if p.barra in presas for pol in p.poligonos for c in pol])
+    if cantos[:, 0].max() < g.peca(lt.CHAPA_DE_NO).poligonos[0][:, 0].min() + 0.01:
+        return None
+    papel = [q.de(c) for c in cantos]
+    return shapely.box(*np.min(papel, axis=0), *np.max(papel, axis=0))
 def _cotar_as_barras(f: _Prancha, g: lm.Ligacao, q: _Quadro, barras: list[lm.Extremo], parafusado: bool = False, cruzam: bool = False) -> None:
     """O eixo de cada barra a partir do encontro dos eixos, a distância até ela e o ângulo."""
     riscos = unary_union([LineString([q.em(x) for x in c.coords]) for t in q.vista.tracos for c in _linhas(t.linha)])
@@ -2023,13 +2049,17 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
         chapa = g.peca(lt.CHAPA_DE_NO).poligonos[0]
         presas = {e.barra for e in g.extremos if e.preso}
         parafusado = any(g.peca(k).barra in presas for b in g.parafusos for k in b.pecas)          # a chapa no banzo de duas peças
+        entre_mesas = _montante_na_frente(g, q) is not None
         if not parafusado:
-            f.cadeia([q.em((0, z))[1] for z in (chapa[:, 2].min(), 0.0, chapa[:, 2].max())], q.limites()[0], (-1, 0), 0.45, k)
+            zs, topo = (chapa[:, 2].min(), 0.0, chapa[:, 2].max()), max(c[2] for p in g.pecas if p.barra in presas for pol in p.poligonos for c in pol)
+            f.cadeia([q.em((0, z))[1] for z in zs], q.limites()[0], (-1, 0), 0.45, k)
+            if len([e for e in g.extremos if e.preso]) == 1 and not g.cortado:                                        # o montante que acaba no nó
+                f.cadeia([q.em((0, z))[1] for z in (zs[-1], topo)], q.limites()[0], (-1, 0), 0.95, k)
         pt = np.asarray(soltas[0].aplicacao, float)         # o encontro dos eixos
         face, pe = float(chapa[:, 0].min()), q.em((0, float(chapa[:, 2].min())))[1]
-        if abs(face - pt[0]) > 1e-3 and not _no_ar(g):
+        if abs(face - pt[0]) > 1e-3 and not entre_mesas and not _no_ar(g):        # na alma seria só meia espessura dela
             f.cota((q.de(pt)[0], pe), (q.em((face, 0))[0], pe), (0, -1), _mm(abs(face - pt[0])), nivel=ec.NIVEL_COTAS, afastamento=0.6)
-        _cotar_as_barras(f, g, q, soltas, parafusado)
+        _cotar_as_barras(f, g, q, soltas, parafusado or entre_mesas)
         f.eixo((q.de(pt)[0], q.em((0, -0.02))[1]), (q.de(pt)[0], q.em((0, 0.02))[1]))
         if parafusado:                                      # as cotas das barras passam para trás do banzo
             borda = min(borda, *(o.anotacao.pontos[0][0] / f.m for o in f.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"))
@@ -2414,7 +2444,7 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     embaixo = any(abs(v.fundo[0]) > 0.99 and q.de(o)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3 for v, o in marcas)   # a letra do corte cai em cima do título
     base = y0 - (2.2 if embaixo else 1.6)
     _titulo(f, "PLANTA" if g.deitada else "ELEVAÇÃO", f"ESCALA 1:{ESCALA}", x0, base)
-    e = _Etiquetas(f, q, y_min=base - 0.5)
+    e = _Etiquetas(f, q, y_min=base - 0.5, contorna=_montante_na_frente(g, q) if no else None)
     e.por((_etiquetas_dos_parafusos(g, q, not no) if no or g.contraventos else []) + _etiquetas_das_pecas(g, q, lista, perfis or {}))
     ini, fim = e.largura()
     # o corte ao lado, na mesma altura quando é a mesma direção para cima

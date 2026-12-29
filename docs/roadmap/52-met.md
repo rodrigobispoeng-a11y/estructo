@@ -597,6 +597,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   metálica (D-4490)
 - [x] MET.43b [validação] Repetir esforços e ligações até a rigidez estabilizar, num comando só, com limite de repetições e aviso quando não estabiliza (D-4491)
 - [x] MET.43c [validação] Rigidez calculada da placa de base no pé do pilar do pórtico, com aviso, botão e repetição até estabilizar (D-4492)
-- [ ] MET.43d Rigidez calculada da emenda no pórtico
-- [ ] MET.43e Rigidez calculada da cumeeira no pórtico
+- [x] MET.43d [validação] Rigidez calculada da emenda de viga no pórtico: uma mola só, na ponta de uma das duas peças (D-4493)
+- [ ] MET.43e [validação] Rigidez calculada da cumeeira no pórtico
 - [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

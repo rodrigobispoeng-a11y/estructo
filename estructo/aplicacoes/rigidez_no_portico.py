@@ -1,12 +1,13 @@
-"""MET.43 (D-4490) e MET.43c (D-4492): a rigidez calculada das ligações de aço contra o que o pórtico usa na ponta da viga e no pé do pilar, e a ida dela
-ao pórtico. Sem Qt.
+"""MET.43 (D-4490) e MET.43c (D-4492): a rigidez calculada das ligações de aço contra o que o pórtico usa na ponta da viga, no pé do pilar e na emenda
+(MET.43d, D-4493), e a ida dela ao pórtico. Sem Qt.
 
 O modelo tem a ponta engastada, rotulada ou com uma mola. `comparar` classifica cada ponta pela rigidez que a calculadora mediu e pelo vão dela
 (NBR 8800:2024, 6.1.2) e diz onde as duas não batem. `levar` só roda quando o usuário pede: a rígida engasta, a rotulada solta (no pilar do pavimento, mola quase nula) e a semirrígida põe a mola
 Sj na ponta. Na viga do pavimento ela fica em `Viga.articulacoes`; na barra metálica, em `BarraMetalica.semirrigidas`; no pé do pilar do pavimento, em
-`Pilar.semirrigidas`. A da base fica na ponta da barra, em série com as molas da fundação.
+`Pilar.semirrigidas`. A da base fica na ponta da barra, em série com as molas da fundação; a da emenda, na ponta
+de uma das duas peças só.
 
-A emenda e a cumeeira ficam de fora.
+A cumeeira fica de fora.
 """
 from __future__ import annotations
 
@@ -36,7 +37,8 @@ from estructo.modelo.ligacao_calculada import FOLGA_DO_FATOR
 ENGASTADA, ROTULADA, SEMIRRIGIDA = "engastada", "rotulada", "semirrígida"
 DO_MODELO = {rl.RIGIDA: ENGASTADA, rl.ROTULADA: ROTULADA, rl.SEMIRRIGIDA: SEMIRRIGIDA}       # classe calculada → a ponta que a representa
 SEM_MOLA = ("Terça", *bm.PASSAM, *bm.SECUNDARIAS, *bm.DA_ESCADA, bm.NERVURA, bm.REQUADRO)
-COM_RIGIDEZ = (*lgp.COM_OPOSTA, lgp.BASE)            # os nós cuja rigidez vai ao pórtico
+DE_DUAS = (lgp.EMENDA,)                              # os encontros de duas peças, sem apoio no meio: uma mola só
+COM_RIGIDEZ = (*lgp.COM_OPOSTA, lgp.BASE, *DE_DUAS)  # os nós cuja rigidez vai ao pórtico
 DEPOIS = "Os esforços mudam: atualize-os e calcule as ligações de novo"
 SEM_MOMENTO = "sem momento na ponta não há rigidez a medir"            # ou abaixo do piso com que a calculadora a mede (`ligacao_mef.MOMENTO_MINIMO`)
 MOSTRA = 6
@@ -68,6 +70,7 @@ class Comparada:
     motivo: str = ""
     recusa: str = ""                                 # por que ela não pode ir ao pórtico
     rigida: float = rl.LIMITE_RIGIDA                 # × E·I/L, de onde a ligação conta como rígida
+    no: str = ""                                     # de `ligacoes_projeto.NOS`
 
     def fator(self, k: float) -> float:
         return art.fator_da_mola(k, 1.0, self.ei, self.vao)
@@ -247,6 +250,26 @@ class _NoPeDoPilar:
             {el.BASE_DO_PILAR: {"sj": max(c.sj, QUASE_SOLTA * c.ei / c.vao), "lateral_livre": livre}}
 
 
+class _NoEncontro:
+    """A ponta de uma peça na emenda com outra. A mola da ligação é uma só, nesta ponta, e a da outra peça tem de estar engastada."""
+
+    def __init__(self, na, outra, na_outra, nome: str) -> None:
+        self.na, self.outra, self.na_outra, self.lado, self.s = na, outra, na_outra, na.lado, na.s
+        self.sem_momento = na.sem_momento or na_outra.sem_momento
+        self.recusa = na.recusa or (f"a ponta de {nome} neste encontro não está engastada: engaste-a antes, porque a mola é uma só" if na_outra.ler(outra, 1.0, 1.0).nome != ENGASTADA else "")
+
+    def ler(self, peca, ei: float, vao: float) -> NoModelo:
+        lidos = [x for x in (self.na.ler(peca, ei, vao), self.na_outra.ler(self.outra, ei, vao)) if x.nome != ENGASTADA]
+        if len(lidos) < 2:
+            return lidos[0] if lidos else NoModelo(ENGASTADA)
+        if any(x.nome == ROTULADA for x in lidos):
+            return NoModelo(ROTULADA)
+        return NoModelo(SEMIRRIGIDA, 1 / sum(1 / x.k for x in lidos))
+
+    def por(self, peca, c: Comparada) -> None:
+        self.na.por(peca, c)
+
+
 class _Modelo:
     """As peças do edifício e os apoios de cada viga, achados uma vez."""
 
@@ -257,14 +280,23 @@ class _Modelo:
 
     def ponta(self, x: lp.Lugar, p: lp.Ponta):
         """(a peça, a ponta dela)"""
+        if x.no in DE_DUAS:
+            outra = next(i for i in x.pecas if i != p.peca)
+            peca, na = self._na_viga(x, p, outra)
+            dela, na_outra = self._na_viga(x, lp._ponta(outra, p.o, tuple(-c for c in p.X), p.Z), p.peca)  # noqa: SLF001
+            return peca, _NoEncontro(na, dela, na_outra, dela.nome)
         peca = self.pecas[p.peca][1]
         if x.no == lgp.BASE:
             return peca, _NoPeDaBarra(self.leitura.edificio, peca, p) if isinstance(peca, bm.BarraMetalica) else _NoPeDoPilar(self.leitura, peca)
+        return self._na_viga(x, p, x.pecas[1])
+
+    def _na_viga(self, x: lp.Lugar, p: lp.Ponta, apoio: str):
+        peca = self.pecas[p.peca][1]
         if isinstance(peca, bm.BarraMetalica):
             return peca, _NaBarra(peca, p)
         if p.peca not in self.apoios:
             self.apoios[p.peca] = apoios_da_viga(self.leitura.edificio, self.onde[p.peca], peca)
-        return peca, _NaViga(self.leitura, self.apoios[p.peca], peca, self.pecas[x.pecas[1]][1], x, p)
+        return peca, _NaViga(self.leitura, self.apoios[p.peca], peca, self.pecas[apoio][1], x, p)
 
 
 # --- a comparação -------------------------------------------------------------------------------------------------------
@@ -313,6 +345,8 @@ def comparadas(leitura: lj.Leitura, ids=None, reprovadas: bool = False) -> list[
                 medida, motivo = {}, mudou
             lida = medida, motivo
             for p in lugar.pontas:
+                if x.no in DE_DUAS and p.peca != lugar.pontas[0].peca:           # a mola é uma só: a outra peça não a repete
+                    continue
                 peca, na = modelo.ponta(lugar, p)
                 medida, motivo = ({}, na.sem_momento) if na.sem_momento else lida
                 vao = lj.vao_da_ponta(leitura, lugar, p) or x.entrada.get("vao", gd.VAO)
@@ -320,7 +354,7 @@ def comparadas(leitura: lj.Leitura, ids=None, reprovadas: bool = False) -> list[
                 classe = rl.Rigidez("", rl.XZ, vao, 0.0, 0.0, medida["sj"], medida["sj_ini"], limite * ei / vao, rl.LIMITE_ROTULADA * ei / vao).classe if medida else ""
                 # a mesma ponta nas várias ocorrências do pavimento entra uma vez
                 saida.setdefault((x.id, p.peca, na.lado, round(na.s, 3)), (Comparada(
-                    x.id, x.nome, nome, p.peca, na.lado, na.s, vao, na.ler(peca, ei, vao), classe, min(medida["sj"], medida["sj_ini"]) if medida else 0.0, ei, motivo, na.recusa, limite), peca, na))
+                    x.id, x.nome, nome, p.peca, na.lado, na.s, vao, na.ler(peca, ei, vao), classe, min(medida["sj"], medida["sj_ini"]) if medida else 0.0, ei, motivo, na.recusa, limite, x.no), peca, na))
     return list(saida.values())
 
 
@@ -329,7 +363,7 @@ def comparadas(leitura: lj.Leitura, ids=None, reprovadas: bool = False) -> list[
 class Levadas:
     diferenca: object = None                         # None: não há o que mudar
     pontas: int = 0
-    bases: int = 0                                   # das `pontas`, quantas são pés de pilar
+    nos: list[str] = field(default_factory=list)                 # o tipo de nó de cada uma das `pontas`
     ligacoes: list[str] = field(default_factory=list)            # as que entraram, pelo nome
     fora: list[tuple[str, str]] = field(default_factory=list)    # (ponta, por que não foi)
 
@@ -347,7 +381,7 @@ def levar(leitura: lj.Leitura, ids=None) -> Levadas:
         elif c.diverge:
             na.por(novas.setdefault(c.peca, copy.deepcopy(peca)), c)
             r.pontas += 1
-            r.bases += c.rigida == rl.LIMITE_RIGIDA_BASE
+            r.nos.append(c.no)
             r.ligacoes.append(c.nome)
     r.fora, r.ligacoes = list(dict.fromkeys(r.fora)), list(dict.fromkeys(r.ligacoes))
     if novas:
@@ -358,8 +392,10 @@ def levar(leitura: lj.Leitura, ids=None) -> Levadas:
 
 def pontas(r: Levadas) -> str:
     """«2 pontas de viga e 1 base»"""
-    vigas = r.pontas - r.bases
-    return " e ".join(f"{n} {um if n == 1 else varios}" for n, um, varios in ((vigas, "ponta de viga", "pontas de viga"), (r.bases, "base", "bases")) if n)
+    proprios = {lgp.BASE: ("base", "bases"), lgp.EMENDA: ("emenda", "emendas")}
+    contados = [(sum(n not in proprios for n in r.nos), "ponta de viga", "pontas de viga"), *((r.nos.count(no), *nomes) for no, nomes in proprios.items())]
+    textos = [f"{n} {um if n == 1 else varios}" for n, um, varios in contados if n]
+    return " e ".join([", ".join(textos[:-1]), textos[-1]] if len(textos) > 1 else textos)
 
 
 def alteradas(edificio, novas: dict[str, object]) -> tuple:

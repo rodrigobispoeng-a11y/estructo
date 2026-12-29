@@ -482,5 +482,5 @@ def test_repetir_acha_a_mola_da_base_a_mao():
 
 
 def test_a_viga_do_pavimento_e_a_base_vao_juntas():
-    assert rp.pontas(rp.Levadas(pontas=3, bases=1)) == "2 pontas de viga e 1 base"
+    assert rp.pontas(rp.Levadas(pontas=3, nos=["mesa", "alma", "base"])) == "2 pontas de viga e 1 base"
     assert W and el.BASE_DO_PILAR == "base"

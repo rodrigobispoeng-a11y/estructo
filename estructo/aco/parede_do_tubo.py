@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass
 
 from estructo.aco.barras import Passo
-from estructo.aco.ligacoes import Conferencia
+from estructo.aco.ligacoes import GAMA_W2, Conferencia
 from estructo.aco.materiais import GAMA_A1, GAMA_A2, E
 
 MAIS_GROSSO = "Espessura máxima da parede do tubo"
@@ -100,3 +100,8 @@ def disposicoes(p: Parede) -> list[Conferencia]:
 def do_rasgado(lado: float, t: float) -> Conferencia:
     """A ponta de tubo rasgada na chapa: `lado` é o diâmetro ou, no retangular, a altura perpendicular à chapa."""
     return Conferencia(RASGADO_FINO, "NBR 16239, 5.1.2", t, lado / RASGADO, "mm", False)
+
+
+def perna_ductil(t: float, fy: float, fw: float) -> float:
+    """mm inteiros: a perna dos filetes dos dois lados que resistem, por metro, à própria chapa de espessura `t` (6.1.5.6 b), para a solda não romper antes dela."""
+    return float(math.ceil(t * fy / GAMA_A1 * GAMA_W2 / (2 * 0.6 * fw * math.sqrt(0.5)) - 1e-6))

@@ -30,6 +30,7 @@ from estructo.aplicacoes.metalica_folha import (
     _mm,
     _tracejar,
 )
+from estructo.desenho import simbolos_metalica as sm
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import perfis_metalicos as pf
@@ -605,16 +606,8 @@ def _solda_do_pino(f: _Folha, o, x: al.DaArea, a, x0: float, y: float) -> float:
     xs = c.pinos(a.id) or [0.0]
     d = _pino(x)[0] * 1000
     alvo = f.p((xs[-1] + d / 2, 2.0))
-    px, py, t = f.x0 + 36.0 * f.mm, f.y0 - 9.0 * f.mm, f.t
-    f.seta(N_SOLDA, (px, py), alvo)
-    f.prim(N_SOLDA, "Linha", [(px, py), (px + 10 * t, py)])
-    f.prim(N_SOLDA, "Polilinha", [(px, py), (px, py + 2.0 * t), (px + 1.2 * t, py + 1.5 * t), (px, py + 1.0 * t)])
-    cx, r = px + 8.0 * t, 0.75 * t
-    f.prim(N_SOLDA, "Círculo", [(cx, py - r)], raio=r)
-    for s in (-1, 1):
-        f.prim(N_SOLDA, "Linha", [(cx - 0.7 * r, py - r - 0.7 * s * r), (cx + 0.7 * r, py - r + 0.7 * s * r)])
-    f.texto(N_SOLDA, f"ø{x.valores['conector_d']}", (cx - 1.5 * t, py - r), alinhar="direita")
-    f.texto(N_SOLDA, "SOLDA DE PINO, AWS D1.1", (px, py - 3.4 * t), alinhar="esquerda")
+    f.solda(N_SOLDA, alvo, (f.x0 + 36.0 * f.mm, f.y0 - 9.0 * f.mm),
+            sm.solda(sm.lado("Pino", tamanho=f"ø{x.valores['conector_d']}"), obra=True, cauda="SOLDA DE PINO,\nAWS D1.1"))
     f.sublinhado("FIXAÇÃO DO PINO", (x0, y), f"1:{ESCALA}")
     return f.caixa()[2]
 

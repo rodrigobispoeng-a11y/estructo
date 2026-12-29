@@ -484,7 +484,10 @@ def test_nas_ligacoes_do_projeto(abrir, qtbot):
     avisos = []
     n.j.ligacoes.avisou.connect(avisos.append)
     assert n.j.ligacoes.sugerir(0.3)
-    com = [y for y in n.e.ligacoes_projeto if y.no == lgp.MESA]
+    # na cobertura a chapa estendida não cabe no pilar, que acaba no topo da viga (D-4423): lá fica a sugerida
+    na_mesa = [y for y in n.e.ligacoes_projeto if y.no == lgp.MESA]
+    com = [y for y in na_mesa if "fim_do_pilar" not in y.entrada]
+    assert len(com) < len(na_mesa) and all(y.entrada["t_chapa"] != 22.4 for y in na_mesa if y not in com)
     assert com and all(y.entrada["t_chapa"] == 22.4 and y.origem == lgp.DO_PORTICO and not y.resultado for y in com) and "Da biblioteca" in avisos[-1]
     alvo = com[0]
     y = copy.deepcopy(alvo)

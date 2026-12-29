@@ -19,7 +19,7 @@ from estructo_ui.vista_trabalho.ligacoes import texto_do_calculo
 
 @pytest.fixture
 def calculada(g):  # noqa: F811
-    x = dimensionada(g, entrada(lt.TOPO), na_mesa(g))
+    x = dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), na_mesa(g))
     importar(g)
     return SimpleNamespace(g=g, id=x.id)
 
@@ -68,7 +68,7 @@ def test_importar_de_novo_volta_ao_calculado(calculada):
 
 
 def test_a_que_nunca_foi_ao_3d_so_esta_pronta(g):  # noqa: F811
-    x = dimensionada(g, entrada(lt.TOPO), na_mesa(g))
+    x = dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), na_mesa(g))
     s = il.situacao(g.e, do_projeto(g, x.id))
     assert s.nome == il.PRONTA and s.diferentes == 0 and texto_da_situacao(s, 4) == il.PRONTA
 

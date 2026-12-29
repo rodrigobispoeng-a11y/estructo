@@ -1241,7 +1241,8 @@ def dividir_viga(edificio, id: str, posicao: float, nome_novo: str = ""):   # no
     if tipo != "Viga":
         raise cmd.ComandoRecusado(f"{viga.nome} não é uma viga")
     pav = _pavimento(edificio, pav_id)
-    return cmd.dividir_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
+    from estructo.modelo.edicao_especial import dividir_uma_viga
+    return dividir_uma_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
 
 
 @registrar("trocar_perfis", MODELAGEM, "Troca o perfil de aço de pilares, vigas e barras de uma vez. `trocas`: lista de {id, perfil, "
@@ -1350,6 +1351,63 @@ def recortar_no_encontro(edificio, ids: list[str], meia_esquadria: bool = False,
     if not novas:
         raise cm.ComandoRecusado("as peças não se encontram, ou já têm o corte")
     return lgm.lancar(edificio, novas)
+
+
+@registrar("recortar_a_ponta", MODELAGEM, "Corta a ponta dos perfis de aço `ids`, sem depender de outra peça. `ponta`: início, fim ou duas. `encurtar` em mm "
+           "(negativo estica a barra); `inclina_altura` e `inclina_largura` em graus, zero no esquadro. O dente das mesas: `altura_em_cima`, `altura_embaixo` e "
+           "`comprimento` em mm.", {"encurtar": "mm", "altura_em_cima": "mm", "altura_embaixo": "mm", "comprimento": "mm"})
+def recortar_a_ponta(edificio, ids: list[str], ponta: str = "início", encurtar: float = 0.0, inclina_altura: float = 0.0, inclina_largura: float = 0.0,
+                     altura_em_cima: float = 0.0, altura_embaixo: float = 0.0, comprimento: float = 100.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    quais = {"início": lgm.NO_INICIO, "fim": lgm.NO_FIM, "duas": lgm.NAS_DUAS_PONTAS}
+    if ponta not in quais:
+        raise cm.ComandoRecusado("a ponta é início, fim ou duas")
+    novas = candidatas(edificio, lgm.NA_PONTA, ids, {
+        **lgm.padroes(lgm.NA_PONTA), "ponta": quais[ponta], "recuo": float(encurtar), "inclina_altura": math.radians(inclina_altura),
+        "inclina_largura": math.radians(inclina_largura), "recorte_cima": float(altura_em_cima), "recorte_baixo": float(altura_embaixo),
+        "recorte_comprimento": float(comprimento)})
+    if not novas:
+        raise cm.ComandoRecusado("escolha os perfis de aço a recortar")
+    return lgm.lancar(edificio, novas)
+
+
+@registrar("abrir_na_alma", MODELAGEM, "Abre a alma dos perfis de aço I ou U de `ids` com um vazio redondo, de `diametro`, ou retangular, de `largura` (ao longo da "
+           "peça) por `altura` com os cantos no `raio` (sem ele, o usual). `posicao`: do começo da peça ao centro do primeiro (sem ela, no meio); "
+           "`acima_do_meio`: do meio da altura ao centro. `quantidade` vazios de `espacamento` em `espacamento`. Medidas em mm. A resistência não se verifica.",
+           {"diametro": "mm", "largura": "mm", "altura": "mm", "raio": "mm", "posicao": "mm", "acima_do_meio": "mm", "espacamento": "mm"})
+def abrir_na_alma(edificio, ids: list[str], diametro: float | None = None, largura: float | None = None, altura: float | None = None, raio: float | None = None,
+                  posicao: float | None = None, acima_do_meio: float = 0.0, quantidade: int = 1, espacamento: float = 500.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    if None in (largura, altura) if diametro is None else (largura, altura, raio) != (None, None, None):
+        raise cm.ComandoRecusado("diga só o diâmetro ou, na retangular, a largura, a altura e, se quiser, o raio")
+    forma = {"forma": lgm.CIRCULAR, "diametro": float(diametro)} if diametro is not None else \
+        {"forma": lgm.QUADRADA, "largura": float(largura), "altura": float(altura), "raio": None if raio is None else float(raio)}
+    novas = candidatas(edificio, lgm.ABERTURA, ids, {
+        **lgm.padroes(lgm.ABERTURA), **forma, "posicao": None if posicao is None else float(posicao), "excentricidade": float(acima_do_meio),
+        "quantidade": int(quantidade), "passo": float(espacamento)})
+    if not novas:
+        raise cm.ComandoRecusado("escolha os perfis de aço a abrir")
+    return lgm.lancar(edificio, novas)
+
+
+@registrar("cortar_no_plano", MODELAGEM, "Corta os perfis de aço `ids` no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`, "
+           "também inclinado. Sai o lado mais curto; a barra que acaba antes cresce até o plano.")
+def cortar_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float]):
+    from estructo.modelo import ajuste_de_pecas as aj
+    return aj.cortar_no_scu(edificio, ids, _plano(origem, eixo_x, eixo_y))
+
+
+@registrar("dividir_na_peca", MODELAGEM, "Divide cada viga ou barra metálica de `ids` onde ela cruza a peça de aço `alvo_id` ou, sem ela, o plano que passa em "
+           "`origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`. A ligação e a solda ficam no pedaço em que estão.")
+def dividir_na_peca(edificio, ids: list[str], alvo_id: str = "", origem: list[float] | None = None, eixo_x: list[float] | None = None,
+                    eixo_y: list[float] | None = None):
+    from estructo.modelo import ajuste_de_pecas as aj
+    plano = None if alvo_id else _plano(origem or [0.0, 0.0, 0.0], eixo_x or [1.0, 0.0, 0.0], eixo_y or [0.0, 1.0, 0.0])
+    return aj.dividir_em(edificio, ids, alvo_id, plano, nomear=_nomear_como_a_tela)
 
 
 @registrar("enrijecer_no_plano", MODELAGEM, "Enrijecedores nos perfis de aço `ids`, no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e "
@@ -1495,8 +1553,8 @@ def furar_chapa(edificio, id: str, pontos: list[list[float]], diametro: float): 
     return tc.furar(edificio, id, pontos, float(diametro))
 
 
-@registrar("tirar_furos_da_chapa", MODELAGEM, "Fecha os furos lançados nas chapas de aço `ids`, redondos e oblongos. `perto`: [[x, y], ...] em m nos eixos da chapa, "
-           "para fechar só os furos mais próximos; sem ele, todos. O furo de um parafuso sai com o parafuso.", {"perto": "m"})
+@registrar("tirar_furos_da_chapa", MODELAGEM, "Fecha os furos lançados nas chapas de aço `ids`, redondos e oblongos, e as aberturas do meio delas. `perto`: [[x, y], ...] em m nos eixos da "
+           "chapa, para fechar só os mais próximos; sem ele, todos os furos e aberturas. O furo de um parafuso sai com o parafuso.", {"perto": "m"})
 def tirar_furos_da_chapa(edificio, ids: list[str], perto: list[list[float]] | None = None):
     from estructo.modelo import trabalho_em_chapas as tc
     return tc.tirar_furos(edificio, ids, None if perto is None else {i: perto for i in ids})
@@ -1510,6 +1568,33 @@ def escarear_furos_da_chapa(edificio, ids: list[str], boca: float | None = None,
                             perto: list[list[float]] | None = None, tirar: bool = False):
     from estructo.modelo import trabalho_em_chapas as tc
     return tc.escarear(edificio, ids, None if boca is None else float(boca), float(angulo), face, None if perto is None else {i: perto for i in ids}, bool(tirar))
+
+
+@registrar("recortar_chapa", MODELAGEM, "Tira da chapa de aço `id` o que está dentro do `contorno` [[x, y], ...] em m, nos eixos da chapa aberta (os do contorno dela), ou do "
+           "círculo de `diametro` em mm e `centro` [x, y] em m. `raio` em mm nos cantos do recorte. O recorte que não chega à borda abre um vazio no meio.",
+           {"contorno": "m", "centro": "m", "diametro": "mm", "raio": "mm"})
+def recortar_chapa(edificio, id: str, contorno: list[list[float]] | None = None, centro: list[float] | None = None,  # noqa: A002
+                   diametro: float = 0.0, raio: float = 0.0):
+    from estructo.modelo import recorte_de_chapas as rc
+    from estructo.modelo.comandos import ComandoRecusado
+    if (contorno is None) == (centro is None):
+        raise ComandoRecusado("dê o contorno do recorte ou o centro e o diâmetro")
+    forma = rc.circulo(*map(float, centro), float(diametro) / 1000) if contorno is None else [tuple(map(float, p)) for p in contorno]
+    return rc.recortar(edificio, id, forma, float(raio) / 1000)
+
+
+@registrar("recortar_chapa_em_volta", MODELAGEM, "Recorta a chapa de aço `id` para as peças de aço `outras` passarem por ela, com `folga` em mm em toda a volta. `forma`: "
+           "Contorno da peça ou Retangular; `raio` em mm nos cantos.", {"folga": "mm", "raio": "mm"})
+def recortar_chapa_em_volta(edificio, id: str, outras: list[str], folga: float = 0.0, forma: str = "Contorno da peça", raio: float = 0.0):  # noqa: A002
+    from estructo.modelo import recorte_de_chapas as rc
+    return rc.recortar_em_volta(edificio, id, outras, float(folga) / 1000, forma, float(raio) / 1000)
+
+
+@registrar("levar_chapa_ao_encontro", MODELAGEM, "Leva um lado da chapa de aço `id` à face da peça `alvo`. `encontro`: Em bisel, rente à peça; No esquadro; ou Meia-esquadria com "
+           "a outra chapa, que corta as duas. `lado`: o número dele, de 0; sem ele, o mais perto. `folga` em mm entre as faces. O bisel vai até 60°.", {"folga": "mm"})
+def levar_chapa_ao_encontro(edificio, id: str, alvo: str, encontro: str = "Em bisel, rente à peça", lado: int | None = None, folga: float = 0.0):  # noqa: A002
+    from estructo.modelo import recorte_de_chapas as rc
+    return rc.encontrar(edificio, id, alvo, encontro, None if lado is None else int(lado), float(folga) / 1000)
 
 
 @registrar("ampliar_chapas", MODELAGEM, "Leva o contorno das chapas de aço `ids` para fora, à `distancia` em m; negativa encolhe. Os furos ficam no lugar.",
@@ -1594,18 +1679,20 @@ def buscar_pecas_de_aco(projeto, busca: str = "", condicoes: list[dict] | None =
 
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
-    from estructo.modelo import comandos as cmd
-    return cmd.unir_vigas(edificio, id_a, id_b)
+    from estructo.modelo.edicao_especial import unir_duas_vigas
+    return unir_duas_vigas(edificio, id_a, id_b)
 
 
 @registrar("dividir_pecas", MODELAGEM, "Divide cada viga ou barra metálica de `ids` em `partes` iguais ou, com `distancia`, em duas, a essa "
-           "distância da ponta inicial (da final com `do_fim`).", {"distancia": "m"})
+           "distância da ponta inicial (da final com `do_fim`). A ligação e a solda ficam no pedaço em que estão; o corte que passa por dentro de uma é "
+           "recusado, menos na emenda.", {"distancia": "m"})
 def dividir_pecas(edificio, ids: list[str], partes: int = 0, distancia: float | None = None, do_fim: bool = False):
     from estructo.modelo import edicao_especial as ee
     return ee.dividir(edificio, ids, int(partes), None if distancia is None else float(distancia), bool(do_fim), _nomear_como_a_tela)
 
 
-@registrar("unir_pecas", MODELAGEM, "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor numeração.")
+@registrar("unir_pecas", MODELAGEM, "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor numeração. "
+           "As ligações continuam na peça unida, e a emenda entre as duas sai.")
 def unir_pecas(edificio, ids: list[str]):
     from estructo.modelo import edicao_especial as ee
     return ee.unir(edificio, ids)

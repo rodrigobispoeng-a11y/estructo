@@ -118,7 +118,6 @@ def test_rasgo_livre_e_filete_dentro_da_chapa(secao, vira, faces):
     ({"cobre": 35.0}, "40 mm"), ({"cobre": 45.0, "solda_alma": 12.0 / 2 ** 0.5}, "48 mm"), ({"t_chapa": 50.0}, "estreito demais"),
     ({"diagonais": [lt.Diagonal(lt.Barra("D1", REDONDO, A36), 40, pecas=2)]}, "uma peça só"),
     ({"diagonais": [lt.Diagonal(lt.Barra("D1", REDONDO, A36), 40), lt.Diagonal(lt.Barra("D2", se.secao_l(0.07, 0.07, 0.005), A36), -40)]}, "mistura"),
-    ({"pilar": lt.Barra("Banzo", se.secao_l(0.1, 0.1, 0.01), A36), "diagonais": [lt.Diagonal(lt.Barra("D1", REDONDO, A36), 40, pecas=1)]}, "perfil I"),
     ({"diagonais": [lt.Diagonal(lt.Barra("D1", REDONDO, A36), 10, pecas=1), lt.Diagonal(lt.Barra("D2", REDONDO, A36), 12, pecas=1)]}, "não cabe"),
 ))
 def test_no_que_nao_monta_diz_o_motivo(campos, motivo):

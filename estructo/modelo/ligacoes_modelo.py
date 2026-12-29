@@ -480,8 +480,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("lado", "Posição das barras", AUTOMATICO, opcoes=(AUTOMATICO, FRENTE, ATRAS), grupo=CHAPA,
                   ajuda="Automático encosta a aba ou a alma da barra na face da chapa. O tubo fica no eixo dela, rasgado."),
         _mm("desvio", "Deslocar a chapa", 0.0, -2000.0, 2000.0, ajuda="Perpendicular a ela, a partir do eixo do perfil que a recebe."), _ACO,
-        Parametro("na_base", "Soldar na placa de base", True, grupo=CHAPA, se=(("forma", (JUSTA,)),), ajuda="No pé do pilar com placa de base lançada, a chapa que desce até "
-                  "a placa se solda também nela e contorna o chumbador que estiver no caminho."),
+        Parametro("na_base", "Soldar na placa de base", True, grupo=CHAPA, se=(("forma", (JUSTA, RETANGULAR)),), ajuda="No pé do pilar com placa de base lançada, a chapa que desce até "
+                  "a placa se solda também nela e contorna o chumbador que estiver no caminho. Sem a solda, a chapa para acima da placa."),
         Parametro("prender", "Barras na chapa", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA, NO_BANZO_DUPLO), grupo="Barras"),
         Parametro("eixo", "Eixo da barra", PELO_MEIO, opcoes=(PELO_MEIO, PELO_CG), grupo="Barras",
                   ajuda="O que fica sobre a linha lançada. Pelo centro de gravidade, a cantoneira não ganha momento no plano da chapa."),
@@ -1376,6 +1376,11 @@ def _com_as_bases(edificio, ids) -> set[str]:
 
 def _com_reforcos(x: LigacaoMetalica) -> bool:
     return x.tipo == BASE and bool(x.pecas) and x.parametros.get("nervuras", SEM_NERVURAS) != SEM_NERVURAS
+
+
+def solda_na_base(v: dict) -> bool:
+    """Com os valores `v` da chapa de nó: se ela se solda na placa de base do pilar, quando desce até lá. A que cobre as barras tem só o comprimento soldado no pilar."""
+    return v["na_base"] and v["forma"] in (JUSTA, RETANGULAR)
 
 
 def deu_lugar(x: LigacaoMetalica) -> bool:

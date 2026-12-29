@@ -137,14 +137,43 @@ def test_prancha(simples):
     assert sum(o.ferro.quantidade for o in doc.objetos if o.ferro is not None) == len(arm.pontas) + sum(b.n for b in arm.bordas) + sum(x.n for x in arm.ligacoes)
 
 
-def test_altura_da_cinta_em_cada_viga_e_na_ligacao():
-    """Painéis de 20, capas de 5, 0 e 5, e 20 cm concretados no local: bastam na laje do meio e faltam 5 cm nas vigas que apoiam as das pontas. No P2, a cinta tem 25 de um lado e 20 do outro."""
+@pytest.mark.parametrize("recuo", (0.0, 0.20))
+def test_altura_da_cinta_em_cada_viga_e_na_ligacao(recuo):
+    """Painéis de 20, capas de 5, 0 e 5, e 20 cm concretados no local: bastam na laje do meio e faltam 5 cm nas vigas que apoiam as das pontas. No P2, a cinta tem 25 de um lado e 20 do outro.
+    Vale com o contorno das lajes no eixo das vigas de 40 ou na face delas, 20 cm antes."""
     projeto, e, pav, _l = misto(alturas=(0.20, 0.20))
     for v in pav.vigas:
         v.capa_h, v.capa_alma_h = 0.05, 0.15
+    for x in pav.lajes:
+        x.contorno = [tuple(q) for q in Polygon(x.contorno).buffer(-recuo, join_style=2).exterior.coords[:-1]] if recuo else x.contorno
     arm = _armar((projeto, e, pav, dg.verificar(projeto, e)))
     avisos = [a for a in arm.avisos if "mais baixa que a cinta" in a]
     do_meio = next(v.nome for v in pav.vigas if v.pontos[0] == (10, 0) and v.pontos[1] == (20, 0))
     assert len(avisos) == 1 and "cinta de 25 cm" in avisos[0] and do_meio not in avisos[0].split(":")[0].split(", ")
     desenho = dgd._Desenho(e, pav, arm, 75)
     assert sorted(desenho._alturas(next(x for x in arm.ligacoes if x.nome == "P2"))) == pytest.approx([0.20, 0.25])
+
+
+def test_tela_grossa_pede_conferir_a_cinta():
+    """O fio de 5,0 da Q196 ancora na cinta; o de 5,6 da Q246 pede conferência."""
+    grossa = {}
+    for vento in (3.0, 3.5, 4.0):
+        arm = _armar(misto(capas=(0.08, 0.0, 0.08), vento=vento))
+        if arm.tela:
+            grossa[arm.tela] = any("pode não ancorar a tela" in a for a in arm.avisos)
+    assert True in grossa.values() and False in grossa.values()
+    assert all(aviso == (da.TELAS_Q[tela][0] > 5.0) for tela, aviso in grossa.items())
+
+
+def test_cortes_da_cinta_dizem_as_lajes():
+    """A mesma barra corre junto a lajes de alturas diferentes: cada corte diz de que lajes é."""
+    caso = misto(alturas=(0.20, 0.20))
+    (doc,), _a = dgd.documentos(*caso[:2], caso[3])
+    junto = [t for t in _textos(doc) if t.startswith("junto a ")]
+    assert len(junto) >= 2 and len(set(junto)) >= 2
+
+
+def test_juntas_quase_sem_folga_no_canto():
+    """Com o vento 1,5 vez mais rápido, as juntas do piso em L sem capa ficam quase cheias: o aviso diz isso, e não centenas de metros de laje que faltariam."""
+    avisos = [a for a in _armar(misto(EM_L, (0.0,) * 4, (0.20, 0.20), vento=1.5)).avisos if "reentrante" in a]
+    assert avisos and any("quase não têm folga" in a for a in avisos) and not any("faltam" in a and int(a.split("faltam ")[1].split()[0]) > 3000 for a in avisos)

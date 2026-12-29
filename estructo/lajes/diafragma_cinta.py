@@ -82,8 +82,9 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
     avisos += da._vigas_sem_ligacao(vigas)  # noqa: SLF001
     baixas: dict[float, list] = {}
     for v in pav.vigas:
-        eixo = LineString(v.pontos)                           # a cinta é tão alta quanto o painel mais alto que a viga apoia
-        pede = max((altura_no_painel(x) for x, (p, _c) in zip(piso.lajes, piso.capas) if p.buffer(0.05).intersection(eixo).length > 0.30), default=altura)
+        eixo, alcance = LineString(v.pontos), float(v.b) / 2.0 + 0.05          # o contorno da laje pode ir ao eixo da viga ou parar na face
+        # a cinta é tão alta quanto o painel mais alto que a viga apoia
+        pede = max((altura_no_painel(x) for x, (p, _c) in zip(piso.lajes, piso.capas) if p.buffer(alcance).intersection(eixo).length > alcance + 0.25), default=altura)
         if float(getattr(v, "capa_h", 0.0) or 0.0) + float(getattr(v, "capa_alma_h", 0.0) or 0.0) < pede - 0.01 and _faixa_da_viga(v).intersection(faixa).area > 0.01:
             baixas.setdefault(round(pede, 3), []).append(v.nome)
     for pede, nomes in sorted(baixas.items()):

@@ -50,6 +50,7 @@ from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_mesas as ms
 from estructo.aco import ligacao_portico as po
+from estructo.aco import ligacao_reforcos as rf
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacao_viga_inclinada as vi
 from estructo.aco import ligacao_viga_u_e_tubo as ut
@@ -3167,6 +3168,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         if barras := [b for n in self.nos for b in n.barras] if r.ligacao.inteiras else []:
             faixa = lambda v: self._valor(v[0], "kN") if len(v) == 1 else f"{self._valor(v[0], 'kN')} a {self._valor(v[-1], 'kN')}"  # noqa: E731
             notas.append(("", NOTA_NO_DO_PE.format(forcas="; ".join(f"{b.nome}, {faixa(sorted({b.forcas.get(c.caso, 0.0) for c in r.casos}))}" for b in barras))))
+            if diz := rf.nota_do_no(self.dados(), r.ligacao):
+                notas.append(("", diz))
         if r.ligacao.base:
             b = r.ligacao.base
             notas += [("", NOTA_ANCORAGEM), (vl.CHUMBADORES, NOTAS_DA_ANCORAGEM[b.ancoragem.tipo])] if b.ancoragem else [("", NOTA_BASE)]

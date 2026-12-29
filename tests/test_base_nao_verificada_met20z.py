@@ -41,7 +41,7 @@ def _situacao(o):
 
 
 @pytest.mark.parametrize("na_base", (True, False))
-@pytest.mark.parametrize(("nervuras", "diz"), ((rf.TRAVESSAS, "rasgo da chapa de nó"), (rf.NA_ALMA, "lugar de uma nervura")))
+@pytest.mark.parametrize(("nervuras", "diz"), ((rf.TRAVESSAS, "rasga a travessa"), (rf.NA_ALMA, "tira uma nervura")))
 def test_com_a_chapa_de_no_a_base_deixa_de_estar_verificada(nervuras, diz, na_base):
     """A chapa de nó que não se solda na placa não entra na entrada da base, e nada mais dizia que a conta não vale. Sem ela, a base volta a valer."""
     o = _dimensionada(nervuras)
@@ -50,8 +50,8 @@ def test_com_a_chapa_de_no_a_base_deixa_de_estar_verificada(nervuras, diz, na_ba
     s = _situacao(o)
     assert s.nome == il.NAO_VERIFICADA and diz in s.motivo
     assert il.importar(o.e, projeto=o.p).fora == [("LG1", s.motivo)]
-    y = lj.reler(_leitura(o.p, o.e), o.e.ligacoes_projeto[0], mudam_os_nos=True)          # atualizar os esforços não a faz valer
-    assert il.situacao(o.e, y, projeto=o.p).nome == il.NAO_VERIFICADA
+    y = lj.reler(_leitura(o.p, o.e), o.e.ligacoes_projeto[0], mudam_os_nos=True)
+    assert il.situacao(o.e, y, projeto=o.p).nome == (il.A_DIMENSIONAR if na_base else il.NAO_VERIFICADA)            # solda na placa, ela entra na conta (MET.20zb)
     no = o.a(lm.NO)
     o.fazer(cm.apagar(o.e, [no.id, *no.criadas.values()]))
     assert _situacao(o).nome == il.NO_3D
@@ -112,10 +112,10 @@ def test_a_calculadora_nao_calcula_pela_secao_cheia(qtbot):
         assert j._executar_dominio(dif)  # noqa: SLF001
         j.ligacoes.mudou.emit()
         assert c.resultado is None and not c.calcular() and not c.ajustar() and c.resultado is None
-        assert "Não verificada: a travessa" in c.erro.text() and "Não verificada: a travessa" in c.faixa.texto.text()
+        assert "Não verificada: a chapa de nó CN1 rasga a travessa" in c.erro.text() and "Não verificada: a chapa de nó CN1 rasga a travessa" in c.faixa.texto.text()
         w = JanelaLigacoesDoProjeto(j.ligacoes)
         linha = w.arvore.topLevelItem(0)
-        assert linha.text(4) == "" and linha.text(5).startswith("Não verificada: a travessa") and "1 não verificada" in w.resumo.text()
+        assert linha.text(4) == "" and linha.text(5).startswith("Não verificada: a chapa de nó CN1 rasga a travessa") and "1 não verificada" in w.resumo.text()
         w.close()
         c.reforcos.como.setCurrentIndex(c.reforcos.como.findData(""))                  # sem as travessas não há o que rasgar
         assert c.calcular() and c.resultado is not None

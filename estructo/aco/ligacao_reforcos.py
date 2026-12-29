@@ -170,7 +170,7 @@ def na_base(p, g: Ligacao, placa: str) -> None:
         raise LigacaoInvalida("as nervuras da base ainda não aceitam pilar de altura variável")
     if p.pilar.secao.forma != "I":
         raise LigacaoInvalida("as nervuras e as travessas da base só valem com pilar I ou H")
-    if p.contra is not None or p.nos:
+    if p.contra is not None:
         raise LigacaoInvalida("as nervuras ficariam no lugar da chapa de nó do contraventamento: use uma ou outra")
     if q.h_nervura < 2 * CHANFRO + 10:
         raise LigacaoInvalida("a nervura da base é baixa demais para a solda no pilar")
@@ -205,6 +205,138 @@ def _travessas(p, g: Ligacao, placa: str, base: np.ndarray, t: float) -> None:
                          for f, onde in ((1, "por fora"), (-1, "por dentro"))]
         for f, onde in ((1, "por fora"), (-1, "por dentro")):
             g.soldas.append(Solda(f"{nome}, na placa, {onde}", nome, placa, meio - longa / 2000 * X, meio + longa / 2000 * X, k * f * Y, q.solda, p.fw))
+
+
+def dar_lugar_ao_no(p, g: Ligacao, placa: str) -> None:
+    """MET.20zb: como no 3D (D-4500), a nervura no lugar de uma chapa de nó de `p.nos` sai, e a travessa ganha o rasgo e se solda nela."""
+    from estructo.geometria import ligacoes_reforcos as no_3d
+    if not de(p).nervuras or not p.nos:
+        return
+    for peca in [q for q in g.pecas if q.nome.startswith((NERVURA, TRAVESSA))]:
+        r, cortes = _como_chapa(peca), []
+        for no in p.nos:
+            corte, em_cima = no_3d.onde_ocupa(r, _como_chapa(g.inteiras[no.nome]))
+            if corte is not None and em_cima and peca.nome.startswith(TRAVESSA):
+                raise LigacaoInvalida(f"a chapa de nó «{no.nome}» corre em cima da travessa da placa de base: diminua o deslocamento dela")
+            if corte is not None:
+                cortes.append((no, corte))
+        if not cortes:
+            continue
+        antes = [s for s in g.soldas if peca.nome in (s.de, s.na)]
+        g.pecas = [q for q in g.pecas if q is not peca]
+        g.soldas = [s for s in g.soldas if peca.nome not in (s.de, s.na)]
+        if peca.nome.startswith(TRAVESSA):
+            _rasgar(p, g, placa, peca, r, cortes, antes)
+
+
+def nota_do_no(p, g: Ligacao) -> str:
+    """O que mudou nas nervuras da base por causa da chapa de nó, para as notas da calculadora e do memorial."""
+    q = de(p)
+    if p.tipo != lt.BASE or not q.nervuras or not p.nos:
+        return ""
+    if q.nervuras == TRAVESSAS:
+        return ("Travessas (D-4501): a que a chapa de nó cruza tem o rasgo do modelo e se solda nela com filete dos dois lados." if any(
+            s.de.startswith(TRAVESSA) and s.na.startswith(tuple(n.nome for n in p.nos)) for s in g.soldas) else "")
+    saem = len(_nas_faces(p)) - sum(x.nome.startswith(NERVURA) for x in g.pecas)
+    return f"Nervuras (D-4501): {'a que ficaria' if saem == 1 else 'as que ficariam'} no lugar da chapa de nó não {'entra' if saem == 1 else 'entram'} na conta, como no modelo." if saem else ""
+
+
+def _como_chapa(q: Peca):
+    """A chapa a prumo como as do modelo, para as mesmas contas de geometria do 3D."""
+    from estructo.modelo.pecas_soldadas import ChapaMetalica
+    pol, u = q.poligonos[0], np.cross(Z, q.normal)
+    u = u / np.linalg.norm(u)
+    return ChapaMetalica(q.nome, origem=tuple(pol[0]), u=tuple(u), v=tuple(Z), contorno=[(float((x - pol[0]) @ u), float((x - pol[0]) @ Z)) for x in pol], espessura=1000 * q.t)
+
+
+def _rasgar(p, g: Ligacao, placa: str, peca: Peca, r, cortes: list, antes: list[Solda]) -> None:
+    """As partes da travessa, cada uma com os cordões de antes no trecho em que ela continua, mais os do rasgo na chapa de nó, dos dois lados."""
+    from shapely.geometry import Polygon
+
+    from estructo.geometria import ligacoes_reforcos as no_3d
+    o, u, q = np.array(r.origem), np.array(r.u), de(p)
+    n = np.cross(u, Z)
+    em = lambda a, z: o + a * u + z * Z  # noqa: E731
+    no_plano = lambda x: (float((x - o) @ u), float((x - o) @ Z))  # noqa: E731
+    partes = [Polygon(r.contorno)]
+    for _no, corte in cortes:
+        partes = [x for parte in partes for x in (no_3d.partes_da_travessa(parte, corte) if parte.intersection(corte).area > 1e-6 else [parte])]
+    partes.sort(key=lambda x: x.bounds[0])
+    feitas = 0
+    for parte in partes:
+        nome = peca.nome if len(partes) == 1 else f"{peca.nome}, parte {feitas + 1}"
+        soldas, no_pilar = [], False
+        for s in antes:
+            na_mesa = s.na == peca.nome
+            margem = g.peca(s.de).t / 2 + s.garganta / 1000 if na_mesa else 0.0
+            fora = float((np.asarray(s.a, float) - o) @ n) * n                    # o cordão da mesa fica na face da travessa
+            for k, (a, b) in enumerate(_trechos(parte, no_plano(np.asarray(s.a, float)), no_plano(np.asarray(s.b, float)), margem)):
+                no_pilar |= na_mesa
+                soldas.append(replace(s, a=em(*a) + fora, b=em(*b) + fora, **({"na": nome} if na_mesa else {"de": nome}), nome=s.nome.replace(peca.nome, nome) + (f", trecho {k + 1}" if k else "")))
+        nas_chapas = [w for no, corte in cortes for w in _no_rasgo(g, no, corte, parte, nome, em, n, q.solda, p.fw, peca.t)]
+        if not no_pilar and not nas_chapas:
+            continue                                         # só tocaria a placa de base: no 3D também não se cria
+        feitas += 1
+        pontos = [(round(a, 7), round(z, 7)) for a, z in parte.exterior.coords[:-1]]
+        g.pecas.append(Peca(nome, [np.array([em(*x) for x in pontos])], peca.t, peca.aco))
+        g.soldas += soldas + nas_chapas
+    presas = {s.na for s in g.soldas if s.de.startswith(peca.nome)}
+    for no, _corte in cortes:
+        if not presas.intersection(q.nome for q in _da_chapa_de_no(g, no)):
+            raise LigacaoInvalida(f"a travessa cruza a chapa de nó «{no.nome}» além de onde a força da barra entra: aumente «Do nó a cada barra» ou diminua a altura das travessas")
+
+
+MENOR_CORDAO = 0.01              # m
+
+
+def _trechos(parte, a, b, margem: float) -> list[tuple]:
+    """Do segmento a–b, no plano da chapa, o que cabe em `parte` com `margem` para os dois lados."""
+    from shapely.geometry import LineString
+    a, b = np.array(a), np.array(b)
+    comp = float(np.linalg.norm(b - a))
+    d = (b - a) / comp
+    lado, folgada = np.array([-d[1], d[0]]), parte.buffer(1e-6)
+    return [(tuple(a + i * d), tuple(a + f * d)) for i, f in _comuns([_vaos(folgada.intersection(LineString([a + k * margem * lado, b + k * margem * lado])), a, d) for k in (0, 1, -1)])]
+
+
+def _vaos(linhas, a: np.ndarray, d: np.ndarray) -> list[tuple[float, float]]:
+    return [tuple(sorted(float((np.array(c[:2]) - a) @ d) for c in (x.coords[0], x.coords[-1]))) for x in getattr(linhas, "geoms", [linhas]) if x.geom_type == "LineString" and not x.is_empty]
+
+
+def _comuns(listas: list[list[tuple[float, float]]]) -> list[tuple[float, float]]:
+    """Os intervalos que estão em todas as listas, dos que dão um cordão."""
+    saida = listas[0]
+    for outra in listas[1:]:
+        saida = [(max(a, c), min(b, e)) for a, b in saida for c, e in outra]
+    return sorted((a, b) for a, b in saida if b - a > MENOR_CORDAO)
+
+
+def _da_chapa_de_no(g: Ligacao, no) -> list[Peca]:
+    return [q for q in g.pecas if q.nome == no.nome or q.nome.startswith(f"{no.nome}, ponta de ")]
+
+
+def _no_rasgo(g: Ligacao, no, corte, parte, nome: str, em, n: np.ndarray, garganta: float, fw: float, t: float) -> list[Solda]:
+    """Os filetes das bordas do rasgo na chapa de nó, onde ela está na análise, por fora e por dentro da travessa."""
+    from shapely.geometry import LineString
+
+    from estructo.aco.ligacao_mef import _regiao
+    soldas, margem = [], t / 2 + garganta / 2000
+    pontos = list(parte.exterior.coords)
+    for u, lado in ((corte.bounds[0], "à esquerda"), (corte.bounds[2], "à direita")):
+        borda = [sorted((a[1], b[1])) for a, b in zip(pontos, pontos[1:]) if max(abs(a[0] - u), abs(b[0] - u)) < 1e-6]
+        for q in _da_chapa_de_no(g, no):
+            r, e, o = _regiao(q)
+            dentro = []
+            for k in (0, 1, -1):
+                a, b = (q.projetar(em(u, z) + k * margem * n) for z in (-1.0, 1.0))
+                achado = r.intersection(LineString([(a - o) @ e[:2].T, (b - o) @ e[:2].T]))
+                z0 = float(em(0.0, 0.0)[2])
+                dentro.append([tuple(sorted(float(o[2] + np.array(c) @ e[:2, 2]) - z0 for c in (x.coords[0], x.coords[-1]))) for x in getattr(achado, "geoms", [achado]) if x.geom_type == "LineString" and not x.is_empty])
+            onde = "na ponta da chapa de nó" if q.nome != no.nome else "na chapa de nó"
+            for k, (a, b) in enumerate(_comuns([borda, *dentro])):
+                soldas += [Solda(f"{nome}, {onde} {no.nome.rpartition(' ')[2] if no.nome[-1].isdigit() else ''}".rstrip() + f" {lado}, {txt}" + (f", trecho {k + 1}" if k else ""),
+                                 nome, q.nome, em(u, a), em(u, b), f * n, garganta, fw) for f, txt in ((1, "por fora"), (-1, "por dentro"))]
+    return soldas
 
 
 # --- a chapa simples -----------------------------------------------------------------------------------------------------

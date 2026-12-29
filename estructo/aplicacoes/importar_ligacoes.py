@@ -8,6 +8,8 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field, replace
 
+import numpy as np
+
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_guardada as gd
@@ -521,24 +523,53 @@ def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: tuple
 
 
 def nao_verificada(edificio, x: lgp.LigacaoDeProjeto) -> str:
-    """Por que a conta da base não vale: a chapa de nó no mesmo pé rasga a travessa ou tira uma nervura, e a conta as teria inteiras (D-4500)."""
-    nervuras = (x.entrada.get("reforcos") or {}).get("nervuras")
-    if x.no != lgp.BASE or not nervuras:
+    """Por que a conta da base não vale: a chapa de nó no mesmo pé rasga a travessa ou tira uma nervura (D-4500), e a conta não as tem como ficam no 3D."""
+    if x.no != lgp.BASE or not (x.entrada.get("reforcos") or {}).get("nervuras"):
         return ""
-    com_no = {i for m in edificio.ligacoes_metalicas if m.tipo == lgm.NO for i in m.pecas}
-    onde = [q for q in x.lugares if q.pecas[0] in com_no and _da_lugar(edificio, x, q)]
+    das_barras = [m for m in edificio.ligacoes_metalicas if m.tipo == lgm.NO]
+    com_no = {i for m in das_barras for i in m.pecas}
+    onde = [q for q in x.lugares if q.pecas[0] in com_no or x.entrada.get("nos")]
+    if not onde:
+        return ""
+    recusa, na_conta = "", None
+    try:
+        na_conta = [_area(q) for q in lt.montar(gd.ler(x.entrada)).pecas if q.nome.startswith((rf.NERVURA, rf.TRAVESSA))]
+    except EntradaInvalida as erro:
+        recusa = str(erro)
+    onde = [q for q in onde if (no_modelo := _reforcos_no_3d(edificio, x, q)) and (no_modelo[1] if na_conta is None else not _mesmas(na_conta, no_modelo[0]))]
     if not onde:
         return ""
     em = f" em {_nomes(edificio, [q.pecas[0] for q in onde]).replace(' com ', ', ')}" if len(onde) < len(x.lugares) else ""
-    if nervuras == rf.TRAVESSAS:
-        return f"a travessa da placa de base tem o rasgo da chapa de nó{em}, e a resistência dela com o rasgo ainda não se calcula"
-    return f"a chapa de nó ocupa o lugar de uma nervura da placa de base{em}, e a base com as duas ainda não se calcula"
+    if recusa:
+        return recusa
+    faz = "rasga a travessa da placa de base" if x.entrada["reforcos"]["nervuras"] == rf.TRAVESSAS else "tira uma nervura da placa de base"
+    pilares = {q.pecas[0] for q in onde}
+    if solta := next((m.nome for m in das_barras if pilares & set(m.pecas) and not ((v := lgm.completos(m))["na_base"] and v["forma"] == lgm.JUSTA)), ""):
+        return f"a chapa de nó {solta} {faz}{em}, mas não se solda nela e fica fora da conta: use o contorno «{lgm.JUSTA}» e marque «Soldar na placa de base»"
+    if not pilares & com_no:
+        return f"a conta tem a chapa de nó do contraventamento{em}, que ainda não está no modelo: lance-a, para a placa de base ficar como na conta"
+    return f"a chapa de nó {faz}{em}, e a conta não a tem assim: atualize os esforços"
 
 
-def _da_lugar(edificio, x: lgp.LigacaoDeProjeto, q: lgp.LugarDaLigacao) -> bool:
-    """Se, com os dados de agora, a placa de base fica neste lugar com a travessa rasgada ou sem uma nervura, esteja ela já no 3D ou não."""
+MESMA_AREA = 2e-4                # m²: menos que o menor rasgo e mais que os 5 mm em que a chapa de nó ainda é a mesma
+
+
+def _area(q) -> float:
+    a, *resto = q.poligonos[0]
+    return float(np.linalg.norm(sum(np.cross(b - a, c - a) for b, c in zip(resto, resto[1:]))) / 2)
+
+
+def _mesmas(umas: list[float], outras: list[float]) -> bool:
+    return len(umas) == len(outras) and all(abs(a - b) < MESMA_AREA for a, b in zip(sorted(umas), sorted(outras)))
+
+
+def _reforcos_no_3d(edificio, x: lgp.LigacaoDeProjeto, q: lgp.LugarDaLigacao) -> tuple[list[float], bool] | None:
+    """(m² de cada nervura ou parte de travessa que a placa de base tem neste lugar com os dados de agora, se alguma deu lugar à chapa de nó), esteja ela já no 3D
+    ou não. None quando ela não vai para o 3D."""
+    from shapely.geometry import Polygon
+
     from estructo.modelo import comandos as cm
-    m = _nas_pecas(edificio, lgp.BASE, q.pecas)
+    m, chapas = _nas_pecas(edificio, lgp.BASE, q.pecas), {c.id: c for c in edificio.chapas_metalicas}
     try:
         v = dos_lados(x)[q.lado]
         if m is None or lgm.completos(m) != v:
@@ -546,10 +577,13 @@ def _da_lugar(edificio, x: lgp.LigacaoDeProjeto, q: lgp.LugarDaLigacao) -> bool:
             if m is not None:
                 nova.id, nova.revisao, nova.criadas = m.id, m.revisao, dict(m.criadas)
             dif = lgm.lancar(edificio, nova)
-            m = next((e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.id == nova.id), m)
+            novas = {e.id: e.objeto or e.depois for e in (*dif.criados, *dif.alterados)}
+            m, chapas = novas.get(nova.id, m), chapas | novas
     except (NaoVaiAo3D, EntradaInvalida, cm.ComandoRecusado):
         pass                                                 # vale a que está no modelo
-    return m is not None and lgm.deu_lugar(m)
+    if m is None:
+        return None
+    return [Polygon(chapas[i].contorno).area for k, i in m.criadas.items() if k[:2] in ("NV", "TV") and i in chapas], lgm.deu_lugar(m)
 
 
 def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, lugares: dict[tuple, Lugar] | None = None,

@@ -134,7 +134,6 @@ SOBRA_DA_TRAVESSA = 50.0         # mm, o menor pedaço dela em cima ou embaixo d
 def dar_lugar_ao_no(edificio, x, f) -> None:
     """As nervuras e travessas da placa de base `x` que ficariam no lugar de uma chapa de nó do mesmo pilar: a nervura sai, porque a chapa de nó prende o pilar à placa
     no plano dela, e a travessa ganha um rasgo e se solda na chapa de nó."""
-    from shapely.geometry import Polygon
     if x.tipo != lm.BASE or not (reforcos := [k for k in f.chapas if k[:2] in ("NV", "TV")]):
         return
     nos = {i: y.nome for y in edificio.ligacoes_metalicas if y.tipo == lm.NO and x.pecas[0] in y.pecas for k, i in y.criadas.items() if k[:2] == "CH"}
@@ -143,23 +142,13 @@ def dar_lugar_ao_no(edificio, x, f) -> None:
         for chave in reforcos:
             for k in [k for k in f.chapas if k == chave or k.startswith(f"{chave}/")]:                # as partes de uma travessa já dividida
                 r = f.chapas[k]
-                o, u, n, m = (np.array(q, float) for q in (r.origem, r.u, r.normal, c.normal))
-                sen = float(np.linalg.norm(np.cross(n, m)))
-                if sen < 0.01:                               # no mesmo plano
-                    if abs(float((np.array(c.origem) - o) @ n)) * 2000 > r.espessura + c.espessura - 0.1:
-                        continue
-                    dela = Polygon([((q := np.array(c.ponto(a, b)) - o) @ u, q @ np.array(r.v)) for a, b in c.contorno])
-                    if Polygon(r.contorno).intersection(dela).area < 1e-6:
-                        continue
-                    corte = None
-                else:
-                    corte = _onde_passa(r, c, sen)
-                    if corte is None or Polygon(r.contorno).intersection(corte).area < 1e-6:
-                        continue
+                corte, em_cima_dela = onde_ocupa(r, c)
+                if corte is None:
+                    continue
                 if k[:2] == "NV":
                     _tirar(f, k)
                     f.avisar(f"A nervura no lugar da chapa de nó {nos[c.id]} não se cria: a chapa de nó prende o pilar à placa no plano dela.")
-                elif corte is None:
+                elif em_cima_dela:
                     f.avisar(f"A chapa de nó {nos[c.id]} corre em cima da travessa: diminua o deslocamento dela.")
                 else:
                     dividiu, basta_subir = _rasgar_a_travessa(f, x, k, c, corte)
@@ -240,15 +229,11 @@ def _tirar(f, chave: str) -> None:
 def _rasgar_a_travessa(f, x, chave: str, c, corte) -> tuple[bool, bool]:
     """Aberto embaixo quando a chapa de nó desce até a placa, e em cima quando ela passa alto. Onde sobraria pouco, a travessa vai em partes. Devolve se ela se
     dividiu e se, mais alta, ela passaria inteira."""
-    from shapely.geometry import Polygon, box
+    from shapely.geometry import Polygon
     r = f.chapas[chave]
     inteira = Polygon(r.contorno)
-    u0, v0, u1, v1 = corte.bounds
-    alta, minimo = inteira.intersection(box(u0, -9.0, u1, 9.0)).bounds[3], SOBRA_DA_TRAVESSA / 1000
-    em_cima, embaixo = alta - v1, v0
-    de, ate = (-9.0, v1) if em_cima >= max(minimo, embaixo) else (v0, 9.0) if embaixo >= minimo else (-9.0, 9.0)
-    partes = inteira.difference(box(u0, de, u1, ate))
-    partes = sorted((q for q in getattr(partes, "geoms", [partes]) if q.area > 1e-4), key=lambda q: q.bounds[0])
+    u0, _v0, u1, _v1 = corte.bounds
+    partes = partes_da_travessa(inteira, corte)
     raiz, novas = chave.split("/")[0], []
     for k, q in enumerate(partes):
         pontos = [(round(a, 7), round(b, 7)) for a, b in q.exterior.coords[:-1]]
@@ -263,6 +248,32 @@ def _rasgar_a_travessa(f, x, chave: str, c, corte) -> tuple[bool, bool]:
     # na rampa da ponta, a altura pouco muda com a da travessa
     no_alto = [u for u, v in r.contorno if v > inteira.bounds[3] - 1e-6]
     return len(partes) > 1, min(no_alto) <= u0 and u1 <= max(no_alto)
+
+
+def partes_da_travessa(inteira, corte) -> list:
+    """O contorno `inteira` com o rasgo `corte`, em m, da esquerda para a direita: a mesma regra no 3D e no cálculo."""
+    from shapely.geometry import box
+    u0, v0, u1, v1 = corte.bounds
+    alta, minimo = inteira.intersection(box(u0, -9.0, u1, 9.0)).bounds[3], SOBRA_DA_TRAVESSA / 1000
+    em_cima, embaixo = alta - v1, v0
+    de, ate = (-9.0, v1) if em_cima >= max(minimo, embaixo) else (v0, 9.0) if embaixo >= minimo else (-9.0, 9.0)
+    partes = inteira.difference(box(u0, de, u1, ate))
+    return sorted((q for q in getattr(partes, "geoms", [partes]) if q.area > 1e-4), key=lambda q: q.bounds[0])
+
+
+def onde_ocupa(r, c):
+    """O lugar da chapa de nó `c` no plano do reforço `r`, em m: um retângulo, ou o contorno dela quando as duas correm uma em cima da outra. None quando não se
+    tocam. O segundo valor diz se são paralelas."""
+    from shapely.geometry import Polygon
+    o, u, n, m = (np.array(q, float) for q in (r.origem, r.u, r.normal, c.normal))
+    sen = float(np.linalg.norm(np.cross(n, m)))
+    if sen < 0.01:                                           # no mesmo plano
+        if abs(float((np.array(c.origem) - o) @ n)) * 2000 > r.espessura + c.espessura - 0.1:
+            return None, True
+        corte = Polygon([((q := np.array(c.ponto(a, b)) - o) @ u, q @ np.array(r.v)) for a, b in c.contorno])
+    else:
+        corte = _onde_passa(r, c, sen)
+    return (None if corte is None or Polygon(r.contorno).intersection(corte).area < 1e-6 else corte), sen < 0.01
 
 
 def _so_as_que_encostam(edificio, f, raiz: str) -> None:

@@ -695,6 +695,7 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     from estructo.aplicacoes import painel_alveolar_desenho as pad
     from estructo.aplicacoes import painel_pi_desenho as pip
     from estructo.aplicacoes import painel_pi_montagem_desenho as ppm
+    from estructo.lajes import ponta_pi
     from estructo.modelo import bainhas_da_capa as bc
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
@@ -706,7 +707,9 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     bainhas, esperas = lp.do_piso(projeto, edificio, grelhas or {}, diafragmas)
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
-    do_pi = pip.documentos(edificio, criterios) + ppm.documentos(edificio, criterios)
+    esperas_do_pi = ponta_pi.do_edificio(projeto, edificio, diafragmas)
+    avisos += [f"{x.peca}: painel π sem as barras da ponta que passam a força do vento para a cinta: {x.motivo}" for x in esperas_do_pi.values() if x.motivo]
+    do_pi = pip.documentos(edificio, criterios, esperas_do_pi) + ppm.documentos(edificio, criterios)
     return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas, esperas)) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 

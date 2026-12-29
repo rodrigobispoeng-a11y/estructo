@@ -123,12 +123,13 @@ def test_pilar_girado_interrompe_a_cinta():
     assert p2.motivo and any(a.startswith("P2: ligação com o piso não detalhada") for a in arm.avisos)
 
 
-def test_pi_sem_barra_na_ponta():
+def test_pi_com_a_barra_na_mesa():
+    """PRE.23u: na π as barras das pontas vêm do painel (`test_ponta_pi_pre23u`)."""
     projeto, e, pav = galpao()
     for x in pav.lajes:
         x.nervura.capa = 0.0
     (arm,) = da.do_edificio(projeto, e, dg.verificar(projeto, e))
-    assert arm.capa == pytest.approx(0.20) and arm.bordas and not arm.pontas and any("chapas soldadas" in a for a in arm.avisos)
+    assert arm.capa == pytest.approx(0.20) and arm.bordas and arm.pontas and all(b.peca for b in arm.pontas)
 
 
 def test_planta_da_cinta():

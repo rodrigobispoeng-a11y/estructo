@@ -239,6 +239,14 @@ def janela_de_insercao_sem_bloquear(monkeypatch):
 # teste deixa de rodar, só passa a rodar depois do merge. Teste novo que leve mais de ~20 s: pôr aqui
 # ou usar @pytest.mark.lento no próprio teste. Medir: pytest --durations=30.
 TESTES_LENTOS = {
+    # MET.14l (28/12/2026): o MEF não linear do pilar emendado com talas leva de 31 a 45 s cada um e o arquivo chega a 3,9 GB
+    # num processo; com os outros processos do xdist o runner hospedado perdeu contato no pré-teste do #2850
+    "tests/test_ligacao_emendas_met14l.py::test_na_compressao_o_contato_leva_quase_tudo",
+    "tests/test_ligacao_emendas_met14l.py::test_na_tracao_as_pontas_se_soltam_e_as_talas_levam_tudo",
+    "tests/test_ligacao_emendas_met14l.py::test_o_momento_que_abre_um_lado_passa_pelas_talas_dele",
+    "tests/test_ligacao_emendas_met14l.py::test_o_contato_entra_na_verificacao",
+    "tests/test_ligacao_emendas_met14l.py::test_o_momento_no_eixo_fraco_aperta_so_um_canto_das_mesas",
+    "tests/test_ligacao_emendas_met14l.py::test_com_talas_dos_dois_lados_o_parafuso_corta_em_dois_planos",
     "tests/test_limpar_edificio.py::test_processar_gerar_e_limpar_nao_deixa_nada",   # LE.1: ~3,5 min
     "tests/test_pilar_dimensoes.py::test_nm1r_sem_typeerror_quando_a_curva_comeca_fora",
     "tests/test_rotulos_inteiros.py::test_nenhum_rotulo_do_ribbon_cortado[500]",

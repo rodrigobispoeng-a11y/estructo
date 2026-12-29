@@ -250,6 +250,8 @@ def apoiar_nas_chapas(edificio, x, f) -> None:
     if x.tipo == lm.REFORCO or not any(k.startswith(DE_TRAVES) for k in f.chapas) or not (reforcos := _do_pilar(edificio, x.pecas)):
         return
     from shapely.geometry import Polygon, box
+
+    from estructo.modelo.trabalho_em_chapas import _bordas_no as bordas_no
     lados = {p: [(q.origem, q.R[:, 1]) for q in pa.prismas(edificio, {p}, inteiras=True)] for p in {p for p, _c in reforcos}}
     for n, (pilar, r) in enumerate(reforcos):
         origem, largura = min(lados[pilar], key=lambda q: abs(float((np.array(r.origem) - q[0]) @ q[1])))
@@ -277,7 +279,8 @@ def apoiar_nas_chapas(edificio, x, f) -> None:
                 raise LigacaoInvalida("o enrijecedor não cabe entre a chapa de reforço da alma e a borda da mesa do pilar")
             novo = novo.simplify(1e-6)
             sentido = 1 if Polygon(c.contorno).exterior.is_ccw == novo.exterior.is_ccw else -1
-            f.chapas[chave] = replace(c, contorno=[(round(p, 7), round(q, 7)) for p, q in list(novo.exterior.coords)[:-1][::sentido]])
+            contorno = [(round(p, 7), round(q, 7)) for p, q in list(novo.exterior.coords)[:-1][::sentido]]
+            f.chapas[chave] = replace(c, contorno=contorno, biseis=bordas_no(c.contorno, contorno, c.biseis))
             encurtadas.append(chave)
         if encurtadas:
             f.soldar(f"SR{gl._numero(n)}", r.id, encurtadas, {"perna": None}, lados=ps.CONTORNO)  # noqa: SLF001

@@ -689,7 +689,7 @@ def _com_rasgos(p, t: Trecho, eixos, rasgos, direto: bool, da_ligacao) -> tuple[
     """MET.22b10: (vértices, triângulos, arestas) do tubo aberto nas pontas, com os rasgos deste trecho e a boca de lobo
     das pontas (MET.34b); None se não há rasgo nele."""
     from estructo.geometria.tubo_rasgado import malha
-    from estructo.modelo.perfis_metalicos import contorno, vazio
+    from estructo.modelo.perfis_metalicos import contorno, geratrizes, vazio
     L, meus = math.dist(t.a, t.b), []
     for a, b, n, largura in rasgos:
         (s0, u, v), (s1, _u, _v) = (tuple(sum((i - j) * e for i, j, e in zip(c, t.a, d)) for d in eixos) for c in (a, b))
@@ -699,7 +699,8 @@ def _com_rasgos(p, t: Trecho, eixos, rasgos, direto: bool, da_ligacao) -> tuple[
         return None
     bocas = {0.0: da_ligacao.boca_em(t.a), L: da_ligacao.boca_em(t.b)}
     fora, dentro = (bl.adensada(q, p.forma) if any(bocas.values()) else q for q in (contorno(p), vazio(p)))
-    locais, faces, arestas = malha(fora, dentro, L, meus)
+    quinas = {contorno(p)[k] for k in geratrizes(p)}
+    locais, faces, arestas = malha(fora, dentro, L, meus, [k for k, q in enumerate(fora) if q in quinas])
 
     def no_espaco(q) -> tuple:
         s, u, v = q

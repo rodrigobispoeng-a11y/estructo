@@ -159,6 +159,32 @@ def test_o_recorte_na_ponta_segue_a_ponta(g, viga):
     assert sorted((q.pecas[0], q.parametros["ponta"]) for q in g.e.ligacoes_metalicas) == sorted([(v.id, lgm.NO_INICIO), (v.id, lgm.NO_FIM)])
 
 
+@pytest.mark.parametrize("espelhada", [False, True])
+def test_a_tampa_segue_a_ponta(g, viga, espelhada):
+    """MET.38f: as duas tampas se repartem entre os pedaços das pontas, e na união voltam a elas; a espelhada conta as pontas ao contrário."""
+    v = viga[0]
+    x, = fazer(g, lgm.TAMPA, v, ponta=lgm.NO_FIM)
+    if espelhada:
+        x = g.e.ligacoes_metalicas[0]
+        x.invertidas, x.parametros = [v.id], {**x.parametros, "ponta": lgm.NO_INICIO}                # a mesma ponta, dita como depois do espelho
+    antes = {round(c.origem[0], 4) for c in g.e.chapas_metalicas}
+    havia = {b.id for b in g.e.barras_metalicas}
+    _executar(g, ee.dividir(g.e, [v.id], partes=3))
+    ultima = next(b for b in _novas(g, havia) if b.fim == (46.0, 0.0, 4.0))
+    assert [(q.pecas, q.parametros["ponta"], q.invertidas, q.problema) for q in g.e.ligacoes_metalicas] == [([ultima.id], lgm.NO_FIM, [], "")]
+    assert {round(c.origem[0], 4) for c in g.e.chapas_metalicas} == antes
+    _executar(g, ee.unir(g.e, [v.id, *(b.id for b in _novas(g, havia))]))
+    assert [(q.pecas, q.parametros["ponta"], q.problema) for q in g.e.ligacoes_metalicas] == [([v.id], lgm.NO_FIM, "")]
+    assert {round(c.origem[0], 4) for c in g.e.chapas_metalicas} == antes
+
+
+def test_as_duas_tampas_se_repartem(g, viga):
+    v = viga[0]
+    fazer(g, lgm.TAMPA, v, ponta=lgm.NAS_DUAS_PONTAS)
+    _executar(g, ee.dividir(g.e, [v.id], partes=2))
+    assert sorted(q.parametros["ponta"] for q in g.e.ligacoes_metalicas) == [lgm.NO_FIM, lgm.NO_INICIO] and len(g.e.chapas_metalicas) == 2
+
+
 def test_a_solda_fica_com_o_pedaco_da_chapa(g, viga):
     v = viga[0]
     chapas = []

@@ -525,8 +525,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.38e [validação] Cálculo das chapas novas da MET.38d na calculadora «Ligação metálica»: nervuras, travessas e placa de cisalhamento em cruz na base; chapa
   de mesa a mesa, enrijecedor atrás da alma e travas na chapa simples (D-4320 a D-4322)
 - [x] MET.38e2 Comparar com o CYPE Connect a base com nervuras e a chapa de mesa a mesa (D-4322)
-- [ ] MET.38f As que ainda pedem macro nova: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, emenda de pilar com talas e calços (MET.14l), duas vigas na mesma
-  chapa simples; e a ponta em bisel da diagonal da alma do joelho, que hoje entra na mesa do pilar
+- [x] MET.38f [validação] Macros que faltavam na biblioteca: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, duas vigas no mesmo apoio (uma chapa de cada
+  lado ou uma só que atravessa o tubo) e a ponta em bisel da diagonal da alma do joelho (D-4350 a D-4353). A emenda de pilar com talas e calços é da MET.14l
+- [ ] MET.38f2 Cálculo do tubo parafusado e da chapa que atravessa o tubo (D-4351, D-4352); rasgo no pilar lançado em planta; penetração total nas pontas da diagonal, chanfros dela na conta e bisel no Tekla (D-4353); o joelho entre
+  duas barras sai na prancha com o nome de contraventamento
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
 - [x] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)

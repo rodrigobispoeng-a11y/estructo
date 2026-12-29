@@ -31,7 +31,7 @@ ACABA_NO_APOIO = (IPEA240, IPE400, False, False, tv.SEM), (2.97, 0.35195), (9.13
 DUAS = (IPEA200, IPE400, True, True, tv.SEM), (1.81, 0.178285), (9.46, 8.85, 3.34, 1.96), (3.49, 3.45, 3.32, 3.27), 1.21, 2.70, 0.03
 OUTROS = COM_ENRIJECEDOR, ALTA, ACABA_NO_APOIO, DUAS
 NOMES = "com enrijecedor", "terça alta", "acaba no apoio", "duas no apoio"
-SOLDAS = 38.90, 17.37, 9.35, 8.50, 7.89, 7.39               # filetes de perna 5 do enrijecedor de 6,3 mm nas mesas e na alma da terça; a referência lê os dois lados iguais
+SOLDAS = 38.90, 17.37, 9.35, 8.50, 7.89, 7.39               # filetes de perna 5 do enrijecedor de 6,3 mm nas mesas e na alma da terça: lado mais carregado e o outro
 FW_DA_REFERENCIA = 427.62                                              # MPa, a resistência do metal da solda que a referência usa
 
 

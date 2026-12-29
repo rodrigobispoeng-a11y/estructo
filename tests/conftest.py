@@ -285,6 +285,15 @@ TESTES_LENTOS = {
 # dispara em 20 s, em testes diferentes do arquivo a cada rodada. Passam num processo só, então o CI roda estes num
 # passo separado sem -n. Não deixam de rodar. Um item é um teste ou um arquivo inteiro.
 TESTES_SERIAIS = {
+    # 29/12/2026: os seis lentos do MET.14l (até 3,9 GB cada, MEF não linear) com -n 3 no notebook esgotaram a memória
+    # nas quatro rodadas «lentos» da main de 29/12 (MemoryError em nao_linear.py e «access violation» em outros testes).
+    # Seriais, rodam num processo só, depois dos lentos em paralelo; nenhum teste deixa de rodar.
+    "tests/test_ligacao_emendas_met14l.py::test_na_compressao_o_contato_leva_quase_tudo",
+    "tests/test_ligacao_emendas_met14l.py::test_na_tracao_as_pontas_se_soltam_e_as_talas_levam_tudo",
+    "tests/test_ligacao_emendas_met14l.py::test_o_momento_que_abre_um_lado_passa_pelas_talas_dele",
+    "tests/test_ligacao_emendas_met14l.py::test_o_contato_entra_na_verificacao",
+    "tests/test_ligacao_emendas_met14l.py::test_o_momento_no_eixo_fraco_aperta_so_um_canto_das_mesas",
+    "tests/test_ligacao_emendas_met14l.py::test_com_talas_dos_dois_lados_o_parafuso_corta_em_dois_planos",
     "tests/test_mcp_m2b.py",
     # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
     # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela

@@ -143,9 +143,10 @@ def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
         p.faixas = mp.faixas(p.lisa, _embaixo(p.lisa, s.apoios), deitam, p.recortes)
 
 
-def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, object, tuple]]:
-    """[(nome, contorno em (s, t), pontas do eixo)] do que ocupa os `altura` metros embaixo da face de cima das vigas. As pontas nessa altura, só da barra solta:
-    a que termina no eixo de uma barra do requadro se liga nela. A barra conta inteira, sem os cortes das ligações, que mudam com a macro."""
+def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, object, tuple, bool]]:
+    """[(nome, contorno em (s, t), pontas do eixo, se a ponta também se liga na mesa)] do que ocupa os `altura` metros embaixo da face de cima das vigas. As
+    pontas nessa altura, da barra solta e da viga de aço do pavimento: a que termina no eixo de uma barra do requadro se liga nela, e a viga, também na mesa
+    (D-4510). A barra conta inteira, sem os cortes das ligações, que mudam com a macro."""
     from shapely.geometry import LineString, Point, Polygon
 
     from estructo.geometria.solidos import solidos_da_viga, solidos_do_pilar
@@ -153,10 +154,11 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
     from estructo.modelo.perfis_metalicos import catalogo
     z1 = float(s.O[2])
     z0, cat, saida = z1 - altura, catalogo(), []
-    solidos = [(p.nome, solidos_do_pilar(edificio, p)) for p in edificio.pilares]
-    solidos += [(v.nome, solidos_da_viga(edificio, v, pav.id)) for pav in edificio.pavimentos for v in pav.vigas]
-    for nome, partes in solidos:
-        saida += [(nome, Polygon([s.local(p) for p in q.contorno]).convex_hull, ()) for q in partes
+    solidos = [(p.nome, solidos_do_pilar(edificio, p), ()) for p in edificio.pilares]
+    solidos += [(v.nome, solidos_da_viga(edificio, v, pav.id), tuple(s.local(v.pontos[k]) for k in (0, -1)) if v.perfil in cat else ())
+                for pav in edificio.pavimentos for v in pav.vigas]
+    for nome, partes, pontas in solidos:
+        saida += [(nome, Polygon([s.local(p) for p in q.contorno]).convex_hull, pontas, True) for q in partes
                   if len(q.contorno) > 2 and q.z0 < z1 - 0.001 and q.z1 > z0 + 0.001]
     minhas = minhas | montantes_do_edificio(edificio)                # AS.6d: em cima das vigas, e refeitos quando o requadro muda
     for b in edificio.barras_metalicas:
@@ -172,7 +174,7 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
                 rumo, a_mais = np.subtract(q[1], q[0]) / math.dist(*q), alt / 2 * math.sqrt(1 - deitada ** 2)
                 q = [tuple(q[0] - a_mais * rumo), tuple(q[1] + a_mais * rumo)]
             forma = LineString(q).buffer(larg / 2, cap_style=2) if math.dist(*q) > 0.01 else Point(q[0]).buffer(max(larg, alt) / 2, cap_style=3)
-            saida.append((b.nome, forma, tuple(s.local(x) for x in (a, f) if z0 - 0.02 <= x[2] <= z1 + 0.02)))
+            saida.append((b.nome, forma, tuple(s.local(x) for x in (a, f) if z0 - 0.02 <= x[2] <= z1 + 0.02), False))
     return saida
 
 
@@ -218,9 +220,9 @@ def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[Barr
         conta[(k, letra)] = conta.get((k, letra), 0) + 1
         return f"A{k}{letra}{conta[(k, letra)]}"
 
-    def chega(q, pontas, eixo) -> bool:
-        """A barra que termina no eixo desta, e não a que está deitada nele."""
-        return any(eixo.distance(Point(x)) < 0.02 for x in pontas) and q.intersection(eixo).length < DEITADA
+    def chega(q, pontas, na_mesa, eixo) -> bool:
+        """A barra que termina no eixo desta (a viga, até na mesa), e não a que está deitada nele."""
+        return any(eixo.distance(Point(x)) < 0.02 + na_mesa * larg / 2 for x in pontas) and q.intersection(eixo).length < DEITADA
 
     def vaga(k: int, s0, s1, t0, t1, a, b) -> None:
         """Recusa a barra de eixo `a` a `b` cuja mesa, entre as dos apoios, não tem lugar."""
@@ -230,7 +232,7 @@ def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[Barr
         outra = next((n for n, q in ocupado if q.intersects(caixa)), None)
         if outra:
             raise _NaoCabe(f"ele esbarra no da abertura {outra}; junte as duas ou afaste-as")
-        choque = next((n for n, q, pontas in embaixo if q.intersects(caixa) and not chega(q, pontas, LineString([a, b]))), None)
+        choque = next((n for n, q, *pontas in embaixo if q.intersects(caixa) and not chega(q, *pontas, LineString([a, b]))), None)
         if choque:
             raise _NaoCabe(f"ele esbarra em {choque}")
     for k, lado, borda, y0, y1 in bordas:

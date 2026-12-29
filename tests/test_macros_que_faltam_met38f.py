@@ -120,7 +120,7 @@ def test_chapa_que_atravessa_o_tubo():
     for lado, (_i, p, q, _n, largura) in zip((1, -1), x.rasgos):
         assert 1000 * p[0] == pytest.approx(lado * 75.0) and largura == pytest.approx(c.espessura + gl.RASGO)
         assert (1000 * p[2], 1000 * q[2]) == pytest.approx((a[2], b[2]))
-    assert "cálculo" in " ".join(gl.gerar(e, x).avisos)
+    assert "«Soldas»" in " ".join(gl.gerar(e, x).avisos)
 
 
 def test_o_que_as_duas_vigas_recusam(monkeypatch):

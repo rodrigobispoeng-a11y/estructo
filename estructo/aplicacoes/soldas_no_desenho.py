@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import cordoes as cd
+from estructo.aco import ponta_inclinada as pi
 from estructo.aplicacoes.puxar_ligacao import feito_com
 from estructo.aplicacoes.soldas_do_modelo import Verificador, na_curva
 from estructo.geometria import pecas_de_aco as pa
@@ -88,9 +89,8 @@ def _linhas(a, b, s: ps.SoldaMetalica) -> list[tuple]:
     if achado is None:
         return []
     regioes, a, b = achado
-    if any(r.quina is not None for r in regioes):     # a borda inclinada: a linha em que ela toca e, em bisel, a do outro lado da espessura
-        return [(_t(p + d), _t(q + d)) for r in regioes if (k := r.quina) is not None
-                for d in ((0.0 * k.outra, k.outra) if k.em_bisel and s.lados != ps.UM_LADO else (0.0 * k.outra,)) for p, q in k.trechos]
+    if any(r.quina is not None for r in regioes):
+        return [(_t(p), _t(q)) for p, q in pi.linhas(regioes, s.lados)]
     try:
         return [(_t(c.a), _t(c.b)) for c in Verificador.do_contato(a, b, s)[0].cordoes]
     except cd.SemConta:                               # sem conta na verificação, mas a solda existe: o contorno do contato

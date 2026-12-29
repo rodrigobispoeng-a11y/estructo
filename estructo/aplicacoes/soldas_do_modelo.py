@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 a D-4392).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 a D-4393).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -24,13 +24,14 @@ from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
 from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import ponta_rasgada as pr
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import chapa_na_curva as cc
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.ligacoes_modelo import dos_perfis
+from estructo.modelo.ligacoes_modelo import dos_perfis, soldas_do_rasgo
 
 ATENDE, NAO_ATENDE, SEM_CONTA, SEM_ESFORCO = "Atende", "Não atende", "Não verificada", "Sem esforço"
 SITUACOES = (NAO_ATENDE, SEM_CONTA, SEM_ESFORCO, ATENDE)          # da que pede atenção para a que não pede
@@ -229,6 +230,10 @@ class Verificador:
         return {i: q for q, ids in mesmos.items() for i in ids}, mesmos
 
     @cached_property
+    def do_rasgo(self) -> set[str]:
+        return soldas_do_rasgo(self.e)
+
+    @cached_property
     def presas(self) -> dict[str, set]:
         """As peças soldadas em cada uma."""
         saida = defaultdict(set)
@@ -253,6 +258,15 @@ class Verificador:
         saida = defaultdict(set)
         for no, i in self.soldadas:
             saida[no[0]].add(i)
+        return saida
+
+    @cached_property
+    def contatos(self) -> dict[str, list]:
+        """{peça: [(prisma, prisma, regiões)]}: onde ela se solda."""
+        saida = defaultdict(list)
+        for _u, a, b, rs, _feito in (x for achados in self.das_soldas.values() for x in achados):
+            for i in {a.id, b.id}:
+                saida[i].append((a, b, rs))
         return saida
 
     @cached_property
@@ -422,7 +436,8 @@ class Verificador:
                 self.das_soldas[(s.id, i)] = achados = []
                 for k, a in enumerate(self.prismas.get(s.principal, ())):
                     for q, b in enumerate(self.prismas.get(i, ())):
-                        achado = self._contato(a, b)
+                        no_rasgo = pr.regioes(self.ligados, a, b)
+                        achado = (no_rasgo, a, b) if no_rasgo else self._contato(a, b)
                         if achado is None:
                             continue
                         rs, a_, b_ = achado
@@ -431,15 +446,18 @@ class Verificador:
                             centro = feito[0].centro
                         except cd.SemConta as erro:
                             feito, centro = str(erro), rs[0].ponto(rs[0].poligono.centroid.coords[0])
-                        u = _Uniao(self._no(s.principal, k, centro), self._no(i, q, centro), centro)
+                        onde = pr.na_ponta(a, b, no_rasgo) if no_rasgo else None          # o rasgo comprido ainda é a ponta do tubo
+                        u = _Uniao(*(self._no(*x, centro if onde is None else onde) for x in ((s.principal, k), (i, q))), centro)
                         self.unioes.append(u)
                         achados.append((u, a, b, rs, feito))
                         self._da_uniao[id(u)] = s, i, feito
         self.parafusos_da: dict[str, list] = defaultdict(list)    # chapa → [(as peças do parafuso, o lugar, o diâmetro, m)]
+        self.do_parafuso: dict[tuple, object] = {}                # lugar → o grupo dele
         for g in (g for g in self.e.parafusos_metalicos if not g.so_furo):
             d = fb.PARAFUSOS[g.diametro][0] / 1000
             for x, lugar in zip(pa.pegas(self.e, g), g.lugares):
                 nos = []
+                self.do_parafuso[tuple(lugar)] = g
                 for i in x.ids:
                     ponto = np.array(x.cabeca) + np.array(g.direcao) * next((t0 + t1) / 2 for j, t0, t1 in x.trechos if j == i)
                     ks = [k for k, p in enumerate(self.prismas.get(i, ())) if p.trechos(ponto, g.direcao)]
@@ -480,9 +498,11 @@ class Verificador:
     def _cordoes(self, a, b, s: ps.SoldaMetalica, rs) -> list[cd.Grupo]:
         if s.tipo == ps.PARCIAL:
             raise cd.SemConta("penetração parcial sem a garganta efetiva")
+        if rs[0].rasgada:
+            return pr.grupos(a, b, s, rs)
         if rs[0].quina is not None:
             vizinhos = [p for i in sorted((self.presas[a.id] | self.presas[b.id]) - {a.id, b.id}) for p in self.prismas.get(i, ())]
-            return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos)
+            return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos, s.id in self.do_rasgo)
         return self.do_contato(a, b, s)
 
     @staticmethod
@@ -994,13 +1014,15 @@ class Verificador:
         achados = [(u, a, b, rs, mt.sem_o_da_folga(self, a, b, feito)) for u, a, b, rs, feito in achados]
         feitas = [self._no_contato(s, quem, *x) for x in achados]
         pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
-        return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito), a, b)))
+        return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito, s.lados), a, b)))
 
     @staticmethod
-    def _linhas(rs, feito) -> list[tuple]:
-        """Os cordões do contato; sem eles (penetração parcial, borda sem canto), o contorno do encosto."""
+    def _linhas(rs, feito, lados: str) -> list[tuple]:
+        """Os cordões do contato; sem eles (penetração parcial, borda sem canto), o contorno do encosto ou a linha em que a borda inclinada toca."""
         if not isinstance(feito, str):
             pontos = [(c.a, c.b) for c in feito[0].cordoes]
+        elif rs[0].quina is not None:
+            pontos = pi.linhas(rs, lados)
         else:
             pontos = [(r.ponto(a), r.ponto(b)) for r in rs for a, b in pairwise(r.poligono.exterior.coords)]
         return [(tuple(a.tolist()), tuple(b.tolist())) for a, b in pontos]
@@ -1085,18 +1107,22 @@ class Verificador:
             return pronta(*da_mesa)
         from estructo.aplicacoes import misula_na_alma as na
         acos, melhor, da_alma = (self.aco(a), self.aco(b)), None, []
+        na_alma, recuo = None, np.zeros(3)
         try:                                         # na alma do pilar, ela se dobra e só parte da mesa conta (D-4003)
-            if (na_alma := self.nas_mesmas_posicoes(lambda: na.da_viga(self, u, a, b, rs))) is not None:
+            if not rs[0].rasgada and (na_alma := self.nas_mesmas_posicoes(lambda: na.da_viga(self, u, a, b, rs))) is not None:
                 da_alma = [*na_alma.da_alma, *na.das_mesas(self, na_alma, feito, s.tipo, perna, s.eletrodo, acos)]
                 com_as_outras, texto = [na.grupo_que_conta(na_alma, g) for g in com_as_outras], "; ".join(x for x in (texto, na_alma.aviso) if x)
             from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
             if (na_parede := self.nas_mesmas_posicoes(lambda: ce.conferir(self, s, a, b, rs, pontas, feito, perna))) is not None:
                 da_alma += na_parede[0]
                 texto = "; ".join(x for x in (texto, na_parede[1]) if x)
+            if rs[0].rasgada and pr.na_ponta(a, b, rs) is not None:
+                do_tubo, recuo = self.nas_mesmas_posicoes(lambda: pr.conferir(self, a, b, rs, pontas))
+                da_alma += do_tubo
         except cd.SemConta as erro:
             return sem(SEM_CONTA, str(erro))
         for g in com_as_outras:
-            soma = self._somar(pontas, g.centro)
+            soma = self._somar(pontas, g.centro - recuo)
             if soma is None:
                 return sem(SEM_CONTA, FORA_DO_PORTICO)
             nomes, F, M = soma

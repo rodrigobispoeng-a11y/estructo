@@ -7,6 +7,7 @@ e a roda aproxima no cursor. Um clique do direito larga o traço.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, QTimer, Signal
@@ -21,6 +22,7 @@ from estructo.aplicacoes.cargas_em_3d import PESO_PROPRIO
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.vistas_trabalho import pela_face
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
 from estructo_ui.tema import CORES
 from estructo_ui.vista_trabalho import alcas as al
@@ -34,12 +36,15 @@ NO, MOVER = "no", "mover_no"
 CARGA_NO, CARGA_BARRA, CARGA_PLANO, EDITAR_CARGA = DE_CARGA = ("carga_no", "carga_barra", "carga_plano", "editar_carga")     # MET.35
 ESCOLHEM = (*qd.ESCOLHEM, CARGA_NO, CARGA_BARRA, EDITAR_CARGA)
 # o plano de carga fecha no primeiro ponto ou com Enter
-PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3, CARGA_PLANO: 1000, qd.PARAFUSOS: 2}
+PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3, CARGA_PLANO: 1000, qd.PARAFUSOS: 2,
+          qd.PLANO_2: 2, qd.PLANO_3: 3, qd.PLANO_FACE: 1}
+NA_FACE = (qd.PARAFUSOS, qd.PLANO_FACE)          # as que apontam uma face, e não um ponto do espaço
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX = 8.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
 PERFIL_PX = 22.0                              # pixels por metro a partir dos quais o corpo do perfil aparece
 SETA_PX = 38.0
+MEIO_PLANO_PX = 170.0                         # metade do quadrado que mostra o plano da face apontada
 MUITAS = 300
 PARCIAL_ATE = 40                              # peças que mudam de cor até o qual só se repinta em volta delas
 ASSENTA_MS = 150                              # sem girar a roda, até o corpo dos perfis voltar
@@ -319,7 +324,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
-        if self.ferramenta == qd.PARAFUSOS:
+        if self.ferramenta in NA_FACE:
             self._apontar_na_face((pos.x(), pos.y()))
             return
         self.apontado = None if self.ferramenta in ESCOLHEM and self.alca is None else e3.apontar(
@@ -346,7 +351,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         a = self.apontado
         if a is None:
             return ""
-        if self.ferramenta == qd.PARAFUSOS:
+        if self.ferramenta in NA_FACE:
             x, y = self.cursor_na_face
             return f"{self.face.nome}   x {1000 * x + 0.0:.0f}   y {1000 * y + 0.0:.0f} mm   {a.tipo}".rstrip()
         x, y, z = a.ponto
@@ -362,7 +367,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         p.drawPixmap(0, 0, self._fundo)
         self._destaque(p)
         self._centro_de_gravidade(p)
-        self._traco_do_grupo(p) if self.ferramenta == qd.PARAFUSOS else self._traco(p)
+        self._traco_do_grupo(p) if self.ferramenta in NA_FACE else self._traco(p)
         self._desenhar_alcas(p)
         self.simbolos.pintar(p)
         self.editor.pintar(p)
@@ -893,6 +898,18 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         p.setPen(qd._caneta(CORES.ambar, 1.4))  # noqa: SLF001
         p.drawPolygon(QPolygonF([self._t(q) for q in self.face.no_espaco]))
         p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.ferramenta == qd.PLANO_FACE:               # AS.9z: os eixos que o plano vai ter
+            if self.apontado is not None:
+                plano = replace(pela_face(vista), origem=self.apontado.ponto)
+                meio = MEIO_PLANO_PX / self.camera.escala
+                p.setBrush(fundo)
+                p.setPen(qd._caneta(CORES.ambar, 1.0, Qt.PenStyle.DashLine))  # noqa: SLF001
+                p.drawPolygon(QPolygonF([self._t(plano.no_espaco(i * meio, k * meio)) for i, k in ((-1, -1), (1, -1), (1, 1), (-1, 1))]))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                qd.desenhar_scu(p, plano, self._t, True)
+                q = self._t(self.apontado.ponto)
+                qd.QuadroVista._etiqueta(self, p, QPointF(q.x() + 16, q.y() + 44), f"Plano da face de {self.face.nome}")  # noqa: SLF001
+            return
         qd.desenhar_scu(p, vista, self._t, False)
         dados = [vista.no_plano(q)[:2] for q in self.marcados]
         p.setPen(Qt.PenStyle.NoPen)

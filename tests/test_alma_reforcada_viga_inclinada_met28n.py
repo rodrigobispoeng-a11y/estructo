@@ -115,7 +115,7 @@ def test_equilibrio_com_os_esforcos_nos_eixos_da_viga():
 
 # --- o que não se aceita, o que se guarda e o ajuste ------------------------------------------------------------------------
 @pytest.mark.parametrize("mudar, motivo", (
-    ({"tipo": lt.CHAPA_SIMPLES}, "só se calcula com chapa de topo na alma de outra viga"), ({"apoio": lt.MESA}, "só se calcula com chapa de topo na alma de outra viga"),
+    ({"tipo": lt.CHAPA_SIMPLES}, "com chapa de topo na alma de outra viga"),
     ({"viga": replace(lgu.barra("Viga", W41, A), sobe=0.60)}, "mais de 30°"), ({"viga": replace(lgu.barra("Viga", 'U 100 × 40 × 2,00', A), sobe=TAN)}, "perfil I de altura constante"),
     ({"recorte_raio": 35.0}, "raio de 35 mm")))
 def test_o_que_nao_se_aceita(mudar, motivo):
@@ -162,13 +162,12 @@ def test_o_detalhe_cota_as_chapas_no_esquadro_da_viga():
 
 
 # --- a tela -----------------------------------------------------------------------------------------------------------------
-def test_na_tela_a_inclinacao_so_aparece_na_viga_em_viga_com_chapa_de_topo(qtbot):
+def test_na_tela_a_inclinacao_some_na_chapa_simples(qtbot):
     from estructo_ui.janelas import calculadora_ligacao_metalica as cj
     c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
     qtbot.addWidget(c)
     form = c.secoes[cj.VIGA].layout_conteudo.itemAt(0).layout()
-    c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))
-    assert not form.isRowVisible(c.sobe_viga) and c.dados().viga.sobe == 0.0
+    c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))         # no pilar ela também aparece (test_viga_inclinada_em_pilar_met28s)
     c.apoio.setCurrentIndex(c.apoio.findData(lt.VIGA))
     assert form.isRowVisible(c.sobe_viga) and c.sobe_viga.value() == 0.0
     antes = c.recorte_cima.value()

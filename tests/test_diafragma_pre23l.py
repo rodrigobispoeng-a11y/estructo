@@ -100,7 +100,8 @@ def test_uma_laje_sem_capa_entre_as_que_tem():
     e.vento.v0 *= 2.0
     d = _direcoes(projeto, e, 90)[0]
     assert d.sem_capa == dg.CONECTORES and d.tem_sem_capa and not d.ok and d.tela > 0.0
-    assert dgd.da.do_edificio(projeto, e, [d]) == []
+    (arm,) = dgd.da.do_edificio(projeto, e, [d])              # PRE.23w: a planta sai, com o aviso
+    assert arm.mista and any("não levam a força do vento" in a for a in arm.avisos)
 
 
 def test_laje_alveolar_sem_capa():
@@ -113,15 +114,16 @@ def test_laje_alveolar_sem_capa():
     assert d.junta > 16.5 and dg.situacao(d) == "não atende: o graute das juntas não leva a força; preveja a capa"
 
 
-def test_piso_que_mistura_com_e_sem_capa_nao_vai_a_prancha():
+def test_piso_que_mistura_com_e_sem_capa_vai_a_prancha():
+    """Desde a PRE.23w (D-4214); antes, só o aviso."""
     projeto, e, pav = galpao()
     _alveolar(projeto, e, pav)
     lista = dg.verificar(projeto, e)
     pav.lajes[0].nervura.capa = 0.05
     docs, avisos = dgd.documentos(projeto, e, lista)
-    assert docs == [] and len(avisos) == 1 and "com capa e sem capa" in avisos[0]
+    assert len(docs) == 1 and not any("com capa e sem capa" in a for a in avisos)
     pagina = rp.pagina(SimpleNamespace(edificio=e, projeto=projeto, resultado=SimpleNamespace(lajes={}, diafragmas=lista)))
-    assert "Atende, pelo graute das juntas" in pagina and "Sem capa, o graute" in pagina
+    assert "Atende, pelo graute das juntas" in pagina and "Sem capa, o graute" in pagina and "ali não entra" not in pagina
 
 
 # --- em pedaços ----------------------------------------------------------------------------------------------------------

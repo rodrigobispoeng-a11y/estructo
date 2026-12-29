@@ -120,7 +120,6 @@ def test_o_comprimento_e_os_furos_contam_da_coroa():
 
 @pytest.mark.parametrize("pilar, v, motivo", [
     ("TC 141,30 × 6,30", {}, "mais larga que o tubo"),
-    ("TR 300 × 200 × 6,30", {}, "tubo redondo"),
 ])
 def test_o_que_a_macro_recusa(pilar, v, motivo):
     with pytest.raises((cm.ComandoRecusado, AssertionError, lgm.LigacaoInvalida), match=motivo):

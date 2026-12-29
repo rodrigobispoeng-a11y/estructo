@@ -23,7 +23,7 @@ from estructo.aplicacoes import nos_na_base as nb
 from estructo.aplicacoes.rigidez_no_portico import agrupadas
 from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_projeto as lgp
-from estructo_ui.ferramenta_isolada import DESATUALIZADO
+from estructo_ui.ferramenta_isolada import DESATUALIZADO, FALHA
 
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
 DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
@@ -71,6 +71,8 @@ class LigacaoVinculada(QObject):
         c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, self._com_a_oposta
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
+        if x.no == lgp.TRELICA:
+            c.sobra_do_apoio = self._sobra_do_apoio
         for w in (c.viga, c.pilar, c.banzo, c.mesa_de_baixo, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo, c.sobe_viga,
                   c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro, c.costas, c.fim_do_pilar):
             w.setEnabled(False)
@@ -80,7 +82,7 @@ class LigacaoVinculada(QObject):
         self.importar_bt.setToolTip("Põe ou refaz este detalhe em todos os nós da ligação, no 3D da estrutura")
         self.parecidos_bt.setToolTip("Os nós ainda sem ligação, de mesmos perfis e esforços parecidos, passam a usar este detalhe")
         self.rigidez_bt = QPushButton("Levar a rigidez ao pórtico")       # MET.43
-        self.rigidez_bt.setToolTip("A ponta da viga passa a ter no pórtico a rigidez desta ligação: engaste, rótula ou a mola da semirrígida. Os esforços mudam")
+        self.rigidez_bt.setToolTip("A ponta da viga, o pé do pilar, a emenda ou a cumeeira passa a ter no pórtico a rigidez desta ligação: engaste, rótula ou a mola da semirrígida. Os esforços mudam")
         for b, f in ((self.rigidez_bt, self.levar_rigidez), (self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
             b.setMinimumHeight(40)
             b.clicked.connect(lambda *_, f=f: f())
@@ -88,6 +90,7 @@ class LigacaoVinculada(QObject):
         self.parecidos_bt.hide()
         self.rigidez_bt.hide()
         c.pode_fechar = self.pode_fechar
+        c.impede = self._impede
         c.vai_calcular.connect(self._vai_calcular)
         c.calculada.connect(self._calculada)
         c.redesenhada.connect(self._redesenhada)
@@ -100,6 +103,11 @@ class LigacaoVinculada(QObject):
         lida = self.controle.leitura(pai=self.calc)
         self.calc._marcar_costas(lj.costas_do_mesmo_lado(lida, self.x))  # noqa: SLF001
         return lj.com_a_oposta(lida, self.x, casos)
+
+    def _sobra_do_apoio(self, p) -> float | None:
+        todos = self.controle.leitura(com_esforcos=False).por_pecas()
+        lugares = [q for x in self.x.lugares if (q := todos.get(tuple(x.pecas))) is not None]
+        return lp.sobra_dos(lugares, p) if lugares else None
 
     def _medidas_do_no(self, chapa: str) -> gp.Medidas:
         """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""
@@ -134,7 +142,9 @@ class LigacaoVinculada(QObject):
         self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
         self.calc.atualizar_previa()
         r = self.x.resultado
-        if r and r.get("assinatura") == lgp.assinatura(e):
+        if motivo := self._impede():
+            self.calc.estado.definir(FALHA, motivo)
+        elif r and r.get("assinatura") == lgp.assinatura(e):
             self.calc.estado.definir(DESATUALIZADO, f"calculada antes: {'atende' if r['ok'] else 'não atende'}, com "
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
@@ -230,6 +240,12 @@ class LigacaoVinculada(QObject):
         return True
 
     # --- os botões --------------------------------------------------------------------------------------------------------
+    def _impede(self) -> str:
+        """«Não verificada», com o motivo, quando a chapa de nó do modelo mudou a nervura ou a travessa que a conta teria inteira."""
+        y = self._pronta()
+        motivo = il.nao_verificada(self.controle.edificio, y) if y is not None else ""
+        return f"Não verificada: {motivo}" if motivo else ""
+
     def _vai_calcular(self) -> None:
         """A entrada do cálculo é a dos campos de agora, já com o que mudou no projeto."""
         if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
@@ -384,6 +400,8 @@ class LigacaoVinculada(QObject):
         self._sincronizar()
         if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
             self._nomear()
+            if self.calc.resultado is not None and (motivo := self._impede()):
+                self.calc._falhou(motivo)  # noqa: SLF001 — a chapa de nó lançada com a calculadora aberta
         self.mostrar()
         if self.controle.ligacao(self.x.id) is not None:
             self._ver_parecidos()

@@ -1,7 +1,6 @@
 """MET.22b5: a chapa de base do pilar para a chapa de nó do contraventamento que chega nela, e se as duas batem nos chumbadores (D-3405). Sem Qt."""
 from __future__ import annotations
 
-import copy
 import math
 from dataclasses import replace
 
@@ -22,6 +21,7 @@ MEDIDAS = 5.0                    # mm, de que as medidas da chapa de nó são m�
 PE_NA_BASE = 40.0                # mm, o menor pé da chapa de nó entre o pilar e o chumbador
 CHANFROS = (30.0, 20.0, 10.0, 0.0)           # mm, no canto do recorte em volta do chumbador
 DESCE = "a ponta desce até a placa de base: suba o nó no pilar"
+ACIMA_DA_PLACA = 15.0            # mm, da placa de base à chapa de nó que não se solda nela (D-4502)
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 
 
@@ -207,30 +207,36 @@ def na_lancada(edificio, x: lm.LigacaoMetalica, base: gl.Base) -> gl.Feito:
 
 def _na_lancada(edificio, x: lm.LigacaoMetalica, base: gl.Base) -> gl.Feito:
     """A chapa de nó da macro no pé do pilar com placa de base: como a típica, solda-se também na placa quando desce até ela, e contorna o chumbador que está no
-    plano dela (D-3757). Com medidas dadas que não deixam, fica como sem a placa, com o aviso."""
-    solta = copy.copy(x)
-    solta.parametros = {**x.parametros, "na_base": False}
+    plano dela (D-3757). A que não se solda para acima da placa e, com chumbador no caminho, acima dele (D-4502). Com medidas dadas que não deixam, fica como sem a placa, com o aviso."""
+    solda = lm.solda_na_base(lm.conferir(x.tipo, x.parametros))
+    livre = base if solda else replace(base, topo=base.topo + ACIMA_DA_PLACA / 1000, solda=False)
 
     def tenta(nivel=None):
-        feito = gl.gerar(edificio, solta, base=nivel)
-        return feito, acima(edificio, nivel or base, feito)
-    feito, motivo = tenta()
+        feito = gl.gerar(edificio, x, base=nivel, ve_a_placa=False)
+        if not solda and nivel is None and any(c.ponto(*p)[2] < livre.topo - 1e-6 for c in feito.chapas.values() for p in c.contorno):
+            return feito, DESCE
+        return feito, acima(edificio, nivel or base, feito) if solda or nivel is None else acima(edificio, replace(nivel, chumbadores=()), feito) or (
+            NO_CHUMBADOR if bate(base, edificio, feito) else "")
+    try:
+        feito, motivo = tenta()
+    except lm.LigacaoInvalida as erro:                       # sem a placa ela passaria da ponta do pilar
+        motivo = str(erro)
     if not motivo:
         return feito
     try:
         for folga in FOLGAS:
-            feito, motivo = tenta(replace(base, folga=float(folga)))
+            feito, motivo = tenta(replace(livre, folga=float(folga)))
             if not motivo:
                 return feito
         feito, motivo = tenta(por_cima(base))
         if not motivo:
-            for k in range(len(feito.nos)):
+            for k in range(len(feito.nos)) if solda else ():
                 descer(edificio, x.pecas[0], base, feito, k)
             return feito
     except lm.LigacaoInvalida as erro:
         motivo = motivo if motivo == NO_CHUMBADOR else str(erro)           # o recuo dado que não deixa subir esconderia o chumbador
-    feito = gl.gerar(edificio, solta)
-    feito.avisar(f"A chapa de nó não se soldou na placa de base: {motivo}.")
+    feito = gl.gerar(edificio, x, ve_a_placa=False)
+    feito.avisar(f"A chapa de nó não {'se soldou na' if solda else 'ficou acima da'} placa de base: {motivo}.")
     return feito
 
 
@@ -238,6 +244,6 @@ def na_placa_do_detalhe(edificio, x: lm.LigacaoMetalica, base: gl.Base) -> gl.Fe
     """A chapa de nó da macro `x` refeita sobre outra placa, a do detalhe da ligação; nada quando ela não se solda em placa nenhuma ou não se refaz."""
     try:
         v = lm.conferir(x.tipo, x.parametros)
-        return na_lancada(edificio, x, base) if v["na_base"] and v["forma"] == lm.JUSTA else None
+        return na_lancada(edificio, x, base) if lm.solda_na_base(v) else None
     except lm.LigacaoInvalida:
         return None

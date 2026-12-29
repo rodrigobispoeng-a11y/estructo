@@ -101,7 +101,7 @@ def test_forca_minima_em_todos_os_tipos():
     l = lt.sugerir(lt.EMENDA_L, lt.Barra("Barra", se.secao('L 3" × 5/16"'), ACO))
     l.casos = {"A": (30.0,)}
     assert barras(l) == {"Barra": pytest.approx(30.0)}
-    for tipo in (t for t in lt.TIPOS if t not in (lt.TRELICA, lt.CRUZAMENTO, lt.CONTORNO, lt.EMENDA_L)):
+    for tipo in (t for t in lt.TIPOS if t not in (*lt.COM_DIAGONAIS, lt.CRUZAMENTO, lt.CONTORNO, lt.EMENDA_L)):
         p = lt.sugerir(tipo, replace(PILAR, nome="Pilar de cima") if tipo == lt.EMENDA_PILAR else VIGA, PILAR)
         barra = (p.viga or p.pilar).nome
         for caso, f in (((20.0, 0.0, -30.0, 0.0, 0.0, 0.0), math.hypot(20, 30)), ((0.0, 0.0, -45.0, 0.0, 0.0, 0.0), None), ((0.0, 0.0, 0.0, 0.0, 20.0, 0.0), None)):

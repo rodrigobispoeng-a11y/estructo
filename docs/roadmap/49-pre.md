@@ -91,6 +91,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.10b3 Menos tempo e memória no processamento por etapas
   - [x] PRE.10d Combinações das etapas na lista «Resultado» da interação solo-estrutura e lista «Modelo» do visualizador em dia com as etapas. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2679)
   - [x] PRE.10e Aviso de resultado desatualizado no visualizador de esforços, em todos os modelos da lista. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2688)
+  - [ ] PRE.10f Etapas, o que ficou: flecha das lajes e perfis de aço por etapa, vento e laje na montagem do pilar, e medida numa obra grande
   - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)
 
 **D. Dimensionar a peça (concreto armado)**
@@ -151,8 +152,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 **E. Produzir e montar**
 
 - [ ] PRE.15 Agrupar peças iguais em fôrma e em armação (VP1, PP1, LP1), com a contagem; reusa «Igualar elementos»
-- [ ] PRE.16 Pranchas de fabricação no formato do TQS (pedido do Eng. Rodrigo, 24/12/2026: «detalhamento de fôrmas e armaduras dos
+- [x] PRE.16 Pranchas de fabricação no formato do TQS (pedido do Eng. Rodrigo, 24/12/2026: «detalhamento de fôrmas e armaduras dos
   elementos pré-moldados idêntico ao TQS»; passa à frente da fila), em partes:
+  _Conferido no código em 29/12/2026: PRE.16a a PRE.16g na main._
 - [x] PRE.16a Fôrma: viga em planta, elevação e seção; pilar em pé, em duas vistas, com níveis e cortes; quadro de volume e peso
   Feito em 24/12/2026: D-2788
 - [x] PRE.16b Armadura do pilar por peça inteira, ao lado da fôrma, com a tabela de ferros (com a parte da PRE.13 de que depende: armadura
@@ -169,6 +171,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.16g Barras e laços por dentro do estribo mais grosso da ponta, e costura abaixo das barras de cima
   Feito em 26/12/2026: D-3623
 - [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
+  _Em parte (29/12/2026): plantas de montagem das vigotas (PRE.8e) e dos painéis π (PRE.23a3), por pavimento. Faltam as vigas e os pilares, a
+  separação por etapa e a planilha._
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas
 
@@ -207,3 +211,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23u Laje π sem capa: barras que saem da mesa nas pontas do painel e ancoram na cinta, na prancha do painel e na planta do diafragma (D-4212)
 - [x] PRE.23v Diafragma sem capa: canto reentrante da cinta, com as barras na viga de dentro e bainhas nas duas direções do pilar do canto (D-4213)
 - [x] PRE.23w Diafragma do piso que mistura lajes com e sem capa: o aço na cinta em todo o piso, com a capa levando a força até ela (D-4214)
+- [ ] PRE.23x Viga L invertido de 60 × 80 com 9 m e 30 kN/m: primeiro estribo da aba × ganchos da ponta (`tools/bench/varrer_colisoes_vigas_pre.py
+  --abas`)
+- [ ] PRE.23y Diafragma: canto reentrante com capa curto demais depois do canto, que hoje só avisa (D-4102), e a planta do piso misto com três
+  alturas de laje, que vai a 1:100 e encosta textos

@@ -77,9 +77,11 @@ class Comparada:
     def diverge(self) -> bool:
         if not self.classe or self.modelo.do_apoio and self.classe == rl.RIGIDA:
             return False
-        if DO_MODELO[self.classe] != self.modelo.nome:
-            return True
-        return self.classe == rl.SEMIRRIGIDA and abs(self.fator(self.sj) - self.fator(self.modelo.k)) > FOLGA_DO_FATOR
+        iguais = DO_MODELO[self.classe] == self.modelo.nome
+        if self.classe != rl.SEMIRRIGIDA or not self.modelo.k:
+            return not iguais
+        # com mola nos dois lados valem os fatores: o cálculo chama de rotulada pela rigidez inicial, e a mola guarda a secante, que pode passar do limite
+        return abs(self.fator(self.sj) - self.fator(self.modelo.k)) > FOLGA_DO_FATOR
 
     @property
     def texto(self) -> str:

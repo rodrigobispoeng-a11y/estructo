@@ -346,6 +346,19 @@ def test_o_que_fica_fora(campos, texto):
     assert r.diferenca is None and texto in r.fora[0][1]
 
 
+def test_secante_abaixo_do_limite_de_rotulada_com_a_inicial_acima():
+    """O cálculo diz semirrígida pela rigidez inicial (0,8·E·I/L), e a mola que vai é a secante (0,4·E·I/L): levada, não diverge, e a repetição para."""
+    g = galpao()
+    sj = com_base(g, 0.4)
+    x = g.e.ligacoes_projeto[0]
+    x.resultado["rigidez"]["viga"]["sj_ini"] = 2 * sj
+    assert linha(g).classe == rl.SEMIRRIGIDA and linha(g).diverge
+    r = rep.repetir(g.projeto, g.e, calcular=placa_fixa(x.resultado))
+    assert r.estavel and r.vezes == 2
+    levar(g)
+    assert pilar(g).semirrigidas["base"]["sj"] == sj and not linha(g).diverge and rp.avisos_da_central(g.projeto, g.e) == []
+
+
 def test_o_pe_que_deixou_de_ser_base_nao_entra():
     g = galpao()
     com_base(g, 8.0)

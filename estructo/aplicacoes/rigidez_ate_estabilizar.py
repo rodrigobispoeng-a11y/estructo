@@ -70,7 +70,7 @@ def _momento(x: lgp.LigacaoDeProjeto) -> float:
 
 
 def _usado(c: rp.Comparada) -> float:
-    return {rp.ENGASTADA: 1.0, rp.ROTULADA: 0.0}.get(c.modelo.nome, c.fator(c.modelo.k) if c.modelo.k else 0.0)
+    return 1.0 if c.modelo.nome == rp.ENGASTADA else c.fator(c.modelo.k) if c.modelo.k else 0.0
 
 
 def _pedido(c: rp.Comparada) -> float:

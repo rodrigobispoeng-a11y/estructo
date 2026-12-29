@@ -31,7 +31,7 @@ from estructo.aco.parafuso_telha import (  # noqa: F401  (quem já lia a conta d
 from estructo.aco.secoes import secao
 from estructo.analitico.cargas import _Geometria
 from estructo.analitico.desaprumo import VENTO_NA_COBERTURA, VENTO_NA_PAREDE
-from estructo.analitico.vento_paredes import FOLHA_EM_PE, SEM_LONGARINA
+from estructo.analitico.vento_paredes import SEM_LONGARINA
 from estructo.modelo import aberturas_metalicas as ma
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
@@ -239,6 +239,7 @@ class Linha:
     do_vento: Callable[[float], float]      # m: a faixa que a conta do vento deu à barra nesta face, na posição t
     t: tuple[float, float]
     barras: dict[str, np.ndarray] = field(default_factory=dict)      # id → direção em que a telha sai do apoio
+    alem: float = 0.0                       # m: a telha solta do vão poligonal que passa desta borda (AS.9z3)
     perfis: list[tuple[float, float, str]] = field(default_factory=list)       # (de, até, perfil) de cada barra ao longo de t
 
 
@@ -248,6 +249,17 @@ def _dos_vaos(edificio, funcao: str) -> list:
     return [b for b in edificio.barras_metalicas if b.id in ids and b.funcao == funcao]
 
 
+def _solta(poligono, onde: float) -> float:
+    """m de telha entre a borda do retângulo em `onde` e o vão poligonal, na chapa em que ela é maior. Com telha de lado a lado, conta a mesma, como se não chegasse à outra borda."""
+    from shapely.geometry import LineString
+    x0, _z0, x1, _z1 = poligono.bounds
+    maior = 0.0
+    for x in {x + d for x, _z in poligono.exterior.coords for d in (-1e-4, 1e-4) if x0 < x + d < x1}:
+        _a, z0, _b, z1 = poligono.intersection(LineString([(x, -1e4), (x, 1e4)])).bounds
+        maior = max(maior, min(abs(z0 - onde), abs(z1 - onde)))
+    return maior
+
+
 def linhas_da_face(edificio, c, f, barras, maximo: float, recobrimento: float) -> list[Linha]:
     """Os apoios da face e, em cada vão, as bordas em que há uma barra."""
     t0, s0, t1, s1 = f.regiao.bounds
@@ -255,7 +267,7 @@ def linhas_da_face(edificio, c, f, barras, maximo: float, recobrimento: float) -
     cotas = [i.cota for i in edificio.instancias()] if na_parede else ()
     com_folha = {}
     for v in ma.vaos(edificio.conjuntos_metalicos) if na_parede and f.vaos else ():
-        com_folha.setdefault((round(v.z0, 2), round(v.z1, 2)), []).append(v.v["folha"] == FOLHA_EM_PE or bool(v.contorno))
+        com_folha.setdefault((round(v.z0, 2), round(v.z1, 2)), []).append(v.vento_na_verga)
 
     def z(s: float) -> float:
         return float(f.no_espaco(0.0, s, 0.0)[2])
@@ -298,7 +310,8 @@ def linhas_da_face(edificio, c, f, barras, maximo: float, recobrimento: float) -
     for n, (s, reacao) in enumerate(zip(f.apoios, reacao_da_telha(s0, s1, f.apoios, maximo, recobrimento))):
         antes, depois = f.apoios[n - 1] if n else None, f.apoios[n + 1] if n + 1 < len(f.apoios) else None
         linhas.append(Linha(s, n + 1, reacao, lambda t, s=s, antes=antes, depois=depois: faixa(s, antes, -1.0, t) + faixa(s, depois, 1.0, t), (t0, t1)))
-    for _a, _b, *lados in vaos:
+    for i, (_a, _b, *lados) in enumerate(vaos):
+        poligono = f.contornos.get(i)
         v0, v1 = (x.s for x in lados)
         for nova, fim, outros in zip(lados, (s0, s1), ([x for x in linhas if x.s < v0 - NA_LINHA], [x for x in linhas if x.s > v1 + NA_LINHA])):
             s = nova.s
@@ -314,6 +327,17 @@ def linhas_da_face(edificio, c, f, barras, maximo: float, recobrimento: float) -
                 x.reacao = max(x.reacao, reacao)
             if nova.barras:
                 bordas.append(nova)
+            if poligono is None or (alem := _solta(poligono, s)) < NA_LINHA or abs(fim - s) < NA_LINHA:
+                continue
+            # AS.9z3: a telha que passa da borda até o polígono, em balanço; a longarina seguinte leva a alavanca dele
+            dela = nova if nova.barras else min(linhas, key=lambda x: abs(x.s - s), default=None)
+            vizinha = min(outros, key=lambda x: abs(x.s - s), default=None)
+            alavanca = alem ** 2 / 2 / max(abs(vizinha.s - s), CURTO) if vizinha is not None else 0.0
+            nova.alem = alem
+            if dela is not None and (dela is nova or abs(dela.s - s) <= NA_LINHA):
+                dela.reacao += alem + alavanca
+            if vizinha is not None:
+                vizinha.reacao = max(vizinha.reacao, alavanca + abs(vizinha.s - s) / 2)
     for x in linhas:
         _casar(x, f, barras)
     return linhas + bordas

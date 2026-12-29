@@ -99,6 +99,40 @@ def test_as_medidas_digitadas_esticam_o_contorno():
     assert (vao.largura, vao.area) == pytest.approx((3.0, 1.5)) and vao.p[1] == pytest.approx(1.5)          # 2,5 + 0,5 − 3/2
 
 
+def parafusos(vertices, folha):
+    from estructo.aco import fixadores_telha as ft
+    from tests.test_calha_na_parede_as9q import _verificador
+    p, e = _galpao()
+    _vento(e, cpi_max=0.2, cpi_min=0.2)
+    f = _por(e, cj.FECHAMENTO, **LATERAL, linhas=0)
+    t = _por(e, cj.REVESTIR, base=[b.id for b in _das(e, f).values() if b.funcao == bm.LONGARINA])
+    abrir(e, lateral(), vertices, folha=folha)
+    (r,) = [x for x in ft.resultados(e, _verificador(p, e)._vento_nas_telhas) if x.macro_id == t.id]
+    return {x.barra: x for x in r.apoios}
+
+
+@pytest.mark.parametrize("folha", [cj.FOLHA_EM_PE, cj.FOLHA_NOS_LADOS, cj.SEM_FOLHA])
+def test_parafusos_da_verga_com_a_telha_ate_o_poligono(folha):
+    """A pressão é a do vão reto com a mesma folha. A longarina de 2,80 m fica a 0,30 m da verga: 0,15 m de telha; até o vértice do lado, mais 0,50 m em balanço, com
+    0,50²/(2 × 0,50) = 0,25 m de alavanca (o apoio a menos de 50 cm conta como a 50 cm)."""
+    reto = parafusos([(1.5, 1.5), (3.5, 1.5), (3.5, 2.5), (1.5, 2.5)], folha if folha != cj.SEM_FOLHA else cj.FOLHA_EM_PE)
+    losango = parafusos(LOSANGO, folha)
+    for b in ("AB1-V", "AB1-P"):
+        assert reto[b].reacao == pytest.approx(0.15) and losango[b].reacao == pytest.approx(0.15 + 0.50 + 0.25, abs=1e-3)
+        assert losango[b].pressao == pytest.approx(reto[b].pressao, rel=1e-3)
+
+
+@pytest.mark.parametrize("vertices, falta", [([(1.5, 0.0), (3.5, 0.0), (3.5, 2.0), (1.5, 2.0)], 2.0), ([(2.0, 0.0), (3.0, 0.0), (3.5, 2.0), (1.5, 2.0)], 1.0),
+                                             ([(2.5, 0.0), (3.5, 2.0), (1.5, 2.0)], 0.0)])
+def test_o_arremate_do_pe_para_no_vao(vertices, falta):
+    _p, e = _galpao()
+    f = _por(e, cj.FECHAMENTO, **LATERAL, linhas=0)
+    t = _por(e, cj.REVESTIR, base=[b.id for b in _das(e, f).values() if b.funcao == bm.LONGARINA], inferior=0.0, lateral=0.0)
+    antes = fc.paginar(e, t).faces[0].arremates["Pé da parede"]
+    abrir(e, lateral(), vertices, folha=cj.SEM_FOLHA)
+    assert antes - fc.paginar(e, t).faces[0].arremates["Pé da parede"] == pytest.approx(falta)
+
+
 # --- o que está embaixo do vão ---------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("x", [0.0, -0.35, 0.4])
 def test_no_plano_afastado_o_vao_vai_para_a_linha_da_parede(x):

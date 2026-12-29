@@ -40,6 +40,11 @@ class Vao:
         from shapely.geometry import Polygon
         return Polygon(self.contorno).area if self.contorno else self.largura * self.altura
 
+    @property
+    def vento_na_verga(self) -> bool:
+        """Se o vento do vão vai à verga e ao peitoril. No poligonal sem folha, vai: a telha que sobra entre ele e as peças em volta se prende nelas (AS.9z3)."""
+        return self.v["folha"] == cj.FOLHA_EM_PE or bool(self.contorno) and self.v["folha"] != cj.FOLHA_NOS_LADOS
+
     def na_parede(self, pe, u):
         """O polígono do vão em (ao longo da parede que começa em `pe`, cota)."""
         from shapely.geometry import Polygon

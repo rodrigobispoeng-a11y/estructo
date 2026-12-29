@@ -677,7 +677,7 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                         inteiro = vao.na_parede(pe, u).intersection(box(-1e4, pe_da_telha, 1e4, alto_da_telha))
                         contornos[len(vaos_na_telha)] = max(getattr(inteiro, "geoms", [inteiro]), key=lambda q: q.area)
                     vaos_na_telha.append((*x, z0, z1, vao.z0 <= max(pe[2], pe_da_telha) + NA_LINHA))
-            arremates = {"Pé da parede": x1 - x0 - sum(x[1] - x[0] for x in vaos_na_telha if x[4]), "Cantos": 0.0}
+            arremates = {"Pé da parede": x1 - x0 - sum(ar.no_pe(contornos.get(k), x) for k, x in enumerate(vaos_na_telha)), "Cantos": 0.0}
             cantos = []
             for x, y, sinal in ((x0, -esq, -1.0), (x1, largura + dir_, 1.0)):
                 if abs(x - y) <= PERTO:

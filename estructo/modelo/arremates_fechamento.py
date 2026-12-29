@@ -135,6 +135,15 @@ def _lados(poligono, no_pe: bool) -> list[tuple]:
     return [(p, q) for p, q in zip(pts, pts[1:]) if math.dist(p, q) > 1e-6 and not (no_pe and max(p[1], q[1]) - pe < 1e-6)]
 
 
+def no_pe(poligono, vao) -> float:
+    """m do pé da parede sem telha, por causa do vão que chega a ele."""
+    x0, x1, z0, _z1, chega = vao
+    if poligono is None or not chega:
+        return x1 - x0 if chega else 0.0
+    pts = list(poligono.exterior.coords)
+    return sum(math.dist(p, q) for p, q in zip(pts, pts[1:]) if max(p[1], q[1]) - z0 < 1e-6)
+
+
 def em_volta(poligono, vao) -> float:
     """m de arremate em volta do vão."""
     x0, x1, z0, z1, no_pe = vao

@@ -10,4 +10,6 @@ Pedido do Eng. Rodrigo de 29/12/2026: um comando exclusivo para criar aberturas 
 
 Testes: `tests/test_abertura_unica_as9z3.py`, com área, perímetro, peso e vento à mão. Capturas e GIF: `tools/bench/capturar_as9z3.py`.
 
+Revisão: os parafusos da verga e do peitoril passam a contar a telha em balanço até o polígono e a pressão certa com a folha «Nos lados»; o arremate do pé desconta só o que o vão abre no pé.
+
 Pendente: calha, rufo e cumeeira escolhendo as telhas.

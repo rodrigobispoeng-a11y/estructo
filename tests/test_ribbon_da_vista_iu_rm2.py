@@ -23,7 +23,8 @@ def aba(v) -> str:
 
 def test_toda_ferramenta_tem_lugar_escolhido(v):
     postos = [x.lstrip("*") for grupos in ft.ARRANJO.values() for ids in grupos.values() for x in ids]
-    assert set(v.acoes) <= set(postos) and set(v.acoes) == set(v.fita.botoes)
+    com_botao = set(v.acoes) - set(ft.SEM_BOTAO)            # AS.9z3: os vãos da cobertura e do piso saem do comando «Abertura»
+    assert com_botao <= set(postos) and com_botao == set(v.fita.botoes)
     assert not [x for x in postos if postos.count(x) > 1 and x != "selecionar"]
     assert v.fita.nomes_das_abas() == list(ft.ARRANJO)
 

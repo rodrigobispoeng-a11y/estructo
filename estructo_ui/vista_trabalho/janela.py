@@ -493,6 +493,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self._caixa_da_vista()
         if self.macro is None and self.tipo_da_macro and not self.quadro.marcados and self.modelo is None:
             self.painel.guardados[self.tipo_da_macro] = self.painel.valores()
+            if self.tipo_da_macro in mc.DE_ABERTURA:
+                self.tipo_da_macro = au.da_vista(self.edificio, vista)
             self._sugerir_repeticao()
             self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
@@ -903,9 +905,12 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     def _nova_abertura(self, tipo: str, pontos):
         """AS.9z3: a macro que abre o que está embaixo do vão; no piso metálico, o piso com mais uma abertura."""
+        from shapely.geometry import Polygon
         v, alvo = self.vista, au.procurar(self.edificio, self.vista, pontos)
         if alvo is not None and alvo.tipo == cj.PISO:
             novos = alvo.pontos[4:] or alvo.pontos
+            if Polygon([q[:2] for q in novos]).area < 1e-4:
+                raise cj.ConjuntoInvalido("marque a abertura em cima do piso, com os vértices em volta dela")
             return cj.com_aberturas(alvo.onde, [*alvo.onde.pontos[4:], *novos], [*cj.quantos_por_abertura(alvo.onde), len(novos)])
         if alvo is None and not v.vertical:
             raise cj.ConjuntoInvalido("não há cobertura, laje nem piso metálico embaixo do vão")

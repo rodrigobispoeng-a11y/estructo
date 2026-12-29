@@ -135,3 +135,16 @@ def test_prancha(simples):
     assert textos.count("capa 5 cm") == 2 and textos.count("sem capa") == 1
     assert not any("mesmo piso" in a for a in avisos)
     assert sum(o.ferro.quantidade for o in doc.objetos if o.ferro is not None) == len(arm.pontas) + sum(b.n for b in arm.bordas) + sum(x.n for x in arm.ligacoes)
+
+
+def test_altura_da_cinta_em_cada_viga_e_na_ligacao():
+    """Painéis de 20, capas de 5, 0 e 5, e 20 cm concretados no local: bastam na laje do meio e faltam 5 cm nas vigas que apoiam as das pontas. No P2, a cinta tem 25 de um lado e 20 do outro."""
+    projeto, e, pav, _l = misto(alturas=(0.20, 0.20))
+    for v in pav.vigas:
+        v.capa_h, v.capa_alma_h = 0.05, 0.15
+    arm = _armar((projeto, e, pav, dg.verificar(projeto, e)))
+    avisos = [a for a in arm.avisos if "mais baixa que a cinta" in a]
+    do_meio = next(v.nome for v in pav.vigas if v.pontos[0] == (10, 0) and v.pontos[1] == (20, 0))
+    assert len(avisos) == 1 and "cinta de 25 cm" in avisos[0] and do_meio not in avisos[0].split(":")[0].split(", ")
+    desenho = dgd._Desenho(e, pav, arm, 75)
+    assert sorted(desenho._alturas(next(x for x in arm.ligacoes if x.nome == "P2"))) == pytest.approx([0.20, 0.25])

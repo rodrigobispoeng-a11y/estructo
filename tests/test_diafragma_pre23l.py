@@ -123,7 +123,7 @@ def test_piso_que_mistura_com_e_sem_capa_vai_a_prancha():
     docs, avisos = dgd.documentos(projeto, e, lista)
     assert len(docs) == 1 and not any("com capa e sem capa" in a for a in avisos)
     pagina = rp.pagina(SimpleNamespace(edificio=e, projeto=projeto, resultado=SimpleNamespace(lajes={}, diafragmas=lista)))
-    assert "Atende, pelo graute das juntas" in pagina and "Sem capa, o graute" in pagina
+    assert "Atende, pelo graute das juntas" in pagina and "Sem capa, o graute" in pagina and "ali não entra" not in pagina
 
 
 # --- em pedaços ----------------------------------------------------------------------------------------------------------

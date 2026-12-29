@@ -26,11 +26,13 @@ from estructo.concreto import ancoragem as anc
 from estructo.lajes import diafragma_armadura as da
 from estructo.lajes import diafragma_pre as dg
 from estructo.lajes import ponta_pi
+from estructo.lajes.nervurada import TELAS_Q
 from estructo.modelo import alveolares as al
 from estructo.modelo.bainhas_da_capa import CONCRETO_NA_BAINHA
 
 BITOLAS = (10.0, 12.5, 16.0)
 ESTRIBO = 0.005                      # m, o da viga que envolve as barras
+FIO_NA_CINTA = 5.0                   # mm, da tela a mais que uma cinta de 16 cm ainda ancora (D-4214)
 ALTURA_NA_PI = 0.20                  # m: a π é alta, e a cinta fica só na parte de cima
 PONTA_DO_GANCHO = 8.0                # bitolas, a parte reta do de 90° (NBR 6118:2023, 9.4.2.3)
 EM_FRENTE = 0.02                     # m, de desalinhamento entre as juntas dos dois lados da viga
@@ -48,7 +50,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
     if any(x.tudo.symmetric_difference(piso.tudo).area > da.MESMA_LAJE for x in outros):
         return da.ArmaduraDoPiso(pav.id, 0.0, piso.fck, avisos=("a laje muda entre as repetições do pavimento, e a cinta não foi desenhada: separe-as em pavimentos "
                                                                 "diferentes",), cinta=True)
-    altura = min(min(x.nervura.painel.altura, ALTURA_NA_PI) if al.e_laje_pi(x) else x.nervura.painel.altura + float(x.nervura.capa) for x in piso.lajes)
+    altura = min(altura_no_painel(x) for x in piso.lajes)
     mista = any(c > 0.0 for _p, c in piso.capas)              # PRE.23w: a capa leva a força das juntas dela até a cinta, concretada junto
     avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}{f', pedaço {d.pedaco}' if d.pedaco else ''}: {d.motivo}; o aço dessa direção não está "
               "no desenho" for d in lista if d.motivo]
@@ -78,16 +80,22 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
         pontas += mais
         faltas += [nome + x for x in falta]
     avisos += da._vigas_sem_ligacao(vigas)  # noqa: SLF001
-    baixas = [v.nome for v in pav.vigas if float(getattr(v, "capa_h", 0.0) or 0.0) + float(getattr(v, "capa_alma_h", 0.0) or 0.0) < altura - 0.01
-              and _faixa_da_viga(v).intersection(faixa).area > 0.01]
-    if baixas:
-        avisos.append(f"{', '.join(baixas)}: no modelo, a parte concretada no local é mais baixa que a cinta de {altura * 100:.0f} cm. O topo da peça tem de ficar no "
+    baixas: dict[float, list] = {}
+    for v in pav.vigas:
+        eixo = LineString(v.pontos)                           # a cinta é tão alta quanto o painel mais alto que a viga apoia
+        pede = max((altura_no_painel(x) for x, (p, _c) in zip(piso.lajes, piso.capas) if p.buffer(0.05).intersection(eixo).length > 0.30), default=altura)
+        if float(getattr(v, "capa_h", 0.0) or 0.0) + float(getattr(v, "capa_alma_h", 0.0) or 0.0) < pede - 0.01 and _faixa_da_viga(v).intersection(faixa).area > 0.01:
+            baixas.setdefault(round(pede, 3), []).append(v.nome)
+    for pede, nomes in sorted(baixas.items()):
+        avisos.append(f"{', '.join(nomes)}: no modelo, a parte concretada no local é mais baixa que a cinta de {pede * 100:.0f} cm. O topo da peça tem de ficar no "
                       "fundo dos painéis")
     da_pi, falta = ponta_pi.no_piso(edificio, pav, piso, esperas)
     pontas += da_pi
     faltas += falta
     tela, nec, onde, falta = da._tela(valem, [(este, deles) for _nome, este, deles, _p in partes])  # noqa: SLF001
     faltas += falta
+    if mista and tela and TELAS_Q[tela][0] > FIO_NA_CINTA:
+        faltas.append(f"a cinta entre a laje com capa e a sem capa pode não ancorar a tela {tela} a mais: confira, ou leve a capa às duas")
     porque: dict[str, list] = {}
     for x in ligacoes:
         if x.motivo:
@@ -123,6 +131,11 @@ def _do_pilar(projeto, edificio, pav, pilar, piso, altura: float, lista, ocupada
         if desce - sobe >= (em_cima.bainha + embaixo.bainha) / 2.0 + CONCRETO_NA_BAINHA - 1e-6:
             return [em_cima, embaixo]
     return [sozinha, embaixo if embaixo.motivo else da.LigacaoDoPilar(pilar.id, pilar.nome, motivo=da.SEM_ALTURA)]
+
+
+def altura_no_painel(laje) -> float:
+    """m, da cinta ao lado dos painéis da `laje`, do nível do piso para baixo."""
+    return min(laje.nervura.painel.altura, ALTURA_NA_PI) if al.e_laje_pi(laje) else laje.nervura.painel.altura + float(laje.nervura.capa)
 
 
 def _faixa_da_viga(viga):
@@ -291,6 +304,8 @@ def _depois_do_canto(a, b, u, dentro, recuo: float, n: int, livre, pilares: dict
         g = LineString([p, q]).intersection(no_canto.inteiro)
         ate = max((q.length for q in getattr(g, "geoms", [g]) if q.length and q.distance(Point(p)) < 1e-3), default=0.0) - da.COBRIMENTO
         if ate < x[1]:
+            if x[1] > 30.0:
+                return "porque as juntas quase não têm folga para recebê-la"
             return f"porque a laje depois dele é curta: faltam {math.ceil((x[1] - max(ate, 0.0)) * 100.0)} cm para as juntas a receberem"
         quer[k] = min(x[0], ate), x[1], ate
     limites = [q if isinstance(q, tuple) else (0.0, 0.0, 0.0) for q in quer]

@@ -879,7 +879,8 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         f.cortar(viga, *e.corte(t), -e.X)
         _recortar(f, viga, e, t, cima, baixo, ate, raio)
         if e.em_pe and v["enrijecer"] and w.forma == "I" and (not na_alma or v["atras"]):
-            _enrijecer_o_apoio(obra, f, v, e, p, w, apoio, s, t * e.tan, na_alma)      # onde as mesas chegam à chapa
+            # onde cada conta os põe: no banzo curvo, na altura em que as mesas chegam à chapa (D-4064); na viga reta, à face do pilar (D-4376)
+            _enrijecer_o_apoio(obra, f, v, e, p, w, apoio, s, t * e.tan if getattr(obra.todas[viga][1], "flecha", 0.0) else 0.0, na_alma)
         if f.vista is None:
             f.vista = Vista(contorno, furos, [_secao_recortada(e.q, e.perfil(t), e.cos, (cima, baixo))], "Chapa de topo, vista da viga")
 
@@ -1039,7 +1040,7 @@ def _a_furar(obra: _Obra, f: Feito, lugares, direcao, furo: float, cantoneira: b
 
 
 def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, s: str, z: float, atras: bool = False, niveis: dict | None = None) -> None:
-    """Um par na altura de cada mesa da viga, da alma às pontas das mesas do pilar. `z`: mm que a viga inclinada sobe até onde acaba.
+    """Um par na altura de cada mesa da viga, da alma às pontas das mesas do pilar. `z`: mm que eles sobem com a viga, da face do apoio à chapa.
     `atras`: só a chapa do outro lado da alma, na viga que chega a ela. `niveis`: mm, a altura das duas mesas no pilar, quando uma delas é a da mísula."""
     from estructo.aco.fabricacao import CHAPAS_COMERCIAIS, entre_as_mesas, niveis_das_mesas
     t = v["t_enrijecedor"] or next((c for c in CHAPAS_COMERCIAIS if c >= p.tf - 0.4), CHAPAS_COMERCIAIS[-1])

@@ -51,6 +51,7 @@ class Face:
     bordas: list = field(default_factory=list)
     cantos: list = field(default_factory=list)
     vaos: list = field(default_factory=list)
+    contornos: dict = field(default_factory=dict)            # AS.9z3: índice em `vaos` → o polígono do vão que não é retangular
     domos: list = field(default_factory=list)                # AS.9d: no telhado, o `VaoDaCobertura` de cada um dos `vaos`; na área, o `VaoDoPiso` (AS.9s)
     calha: object = None                      # AS.9m: a do beiral
     rincao: object = None                     # AS.9o: a de entre esta água e a vizinha; fica na primeira das duas
@@ -664,13 +665,17 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                                   for x0, x1 in trechos])
             cheia = unary_union(alto) if contorno is not None and vm["vaos"] == cj.TODOS else unary_union(alto).intersection(faixas)
             buracos = [(x, vao) for vao in abertos if (x := na_parede(vao, pe, u, largura))]
-            regiao = cheia.difference(unary_union([box(x[0], vao.z0, x[1], vao.z1) for x, vao in buracos])) if buracos else cheia
+            regiao = cheia.difference(unary_union([vao.na_parede(pe, u) for _x, vao in buracos])) if buracos else cheia
             regiao = regiao.simplify(1e-4)
             x0, pe_da_telha, x1, alto_da_telha = regiao.bounds
+            contornos = {}                                    # AS.9z3: o vão poligonal, pela ordem dele em `vaos_na_telha`
             vaos_na_telha = []                                # (x0, x1, z0, z1, se o vão chega ao pé da telha)
             for x, vao in buracos:
                 z0, z1 = max(vao.z0, pe_da_telha), min(vao.z1, alto_da_telha)
                 if z1 - z0 > NA_LINHA:
+                    if vao.contorno:
+                        inteiro = vao.na_parede(pe, u).intersection(box(-1e4, pe_da_telha, 1e4, alto_da_telha))
+                        contornos[len(vaos_na_telha)] = max(getattr(inteiro, "geoms", [inteiro]), key=lambda q: q.area)
                     vaos_na_telha.append((*x, z0, z1, vao.z0 <= max(pe[2], pe_da_telha) + NA_LINHA))
             arremates = {"Pé da parede": x1 - x0 - sum(x[1] - x[0] for x in vaos_na_telha if x[4]), "Cantos": 0.0}
             cantos = []
@@ -679,11 +684,11 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                     _a, z0, _b, z1 = regiao.intersection(box(x - NO_CANTO, -1e4, x + NO_CANTO, 1e4)).bounds
                     cantos.append((x, sinal, _soma(pe, (0.0 if sinal < 0 else largura, u))[:2], z0, z1))
             if vaos_na_telha:
-                arremates["Contorno das aberturas"] = sum(2 * (b - a) + (q - p) * (1 if no_pe else 2) for p, q, a, b, no_pe in vaos_na_telha)
+                arremates["Contorno das aberturas"] = sum(ar.em_volta(contornos.get(k), x) for k, x in enumerate(vaos_na_telha))
             base = (pe[0], pe[1], 0.0)
             faces.append(_face(f"{m.nome}{'.' + r.rstrip('|') if r else ''}", [base, (*base[:2], 1.0)], [n], afastamento, u, regiao,
                                _sem_repetir(b.inicio[2] for b in minhas), arremates=arremates, pavimento_id=bm.pavimento_da_cota(edificio, topo), cantos=cantos,
-                               vaos=vaos_na_telha))
+                               vaos=vaos_na_telha, contornos=contornos))
     if not faces:
         raise ConjuntoInvalido("escolha as longarinas de um fechamento")
     return faces

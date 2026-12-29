@@ -255,7 +255,7 @@ def linhas_da_face(edificio, c, f, barras, maximo: float, recobrimento: float) -
     cotas = [i.cota for i in edificio.instancias()] if na_parede else ()
     com_folha = {}
     for v in ma.vaos(edificio.conjuntos_metalicos) if na_parede and f.vaos else ():
-        com_folha.setdefault((round(v.z0, 2), round(v.z1, 2)), []).append(v.v["folha"] == FOLHA_EM_PE)
+        com_folha.setdefault((round(v.z0, 2), round(v.z1, 2)), []).append(v.v["folha"] == FOLHA_EM_PE or bool(v.contorno))
 
     def z(s: float) -> float:
         return float(f.no_espaco(0.0, s, 0.0)[2])

@@ -211,6 +211,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
         self.mostrar_fora = False
         self.cores: dict[str, str] = {}          # do layer de cada peça de aço
         self.sem_nome: set[str] = set()          # montantes e diagonais das macros: o nome só com a barra escolhida, senão cobrem o desenho
+        self.vaos: list = []                     # AS.9z3: o contorno, no edifício, das aberturas que a vista mostra
         self.previa: list = []                   # pontas, no edifício, das barras que a macro vai criar
         self.grade_de_parafusos = None           # pontos no plano → lugares e raio, com o grupo ainda no cursor
         self.pontos_do_grupo, self.grupo_em_circulo = 1, False      # AS.7d: quantos cliques a distribuição dos furos e parafusos pede
@@ -459,6 +460,10 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
     def _pintar_fundo(self, p) -> None:
         self._referencias(p)
         self._pecas(p)
+        p.setPen(_caneta(CORES.texto_secundario, 1.4, Qt.PenStyle.DashLine))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for vao in self.vaos:
+            p.drawPolygon(QPolygonF([self.na_tela(self.conteudo.vista.no_plano(q)[:2]) for q in vao]))
 
     def _referencias(self, p) -> None:
         r = QRectF(self.rect())

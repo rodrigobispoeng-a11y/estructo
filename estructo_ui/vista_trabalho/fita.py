@@ -18,6 +18,7 @@ from estructo_ui.tema.qt import icone
 
 ESTRUTURA, CARGAS, FECHAMENTOS, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Cargas", "Fechamentos e escadas", "Peças e ajuste", "Ligações", "Conjuntos e listas"
 OUTRAS = "Outras ferramentas"
+SEM_BOTAO = (cj.ABRIR, cj.VAZAR)                                # AS.9z3: o comando «Abertura» acha o que está embaixo do vão
 _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as abas: volta dela não custa trocar de aba
 
 # aba → grupo → ids na ordem da tela; «*» marca o botão grande
@@ -37,7 +38,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     FECHAMENTOS: {
         **_SELECIONAR,
         "Telhas, painéis e pisos": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}", f"*{cj.PISO}"),
-        "Vãos": (f"*{cj.ABERTURA}", cj.ABRIR, cj.VAZAR),
+        "Vãos": (f"*{cj.ABERTURA}",),
         "Escadas": (f"*{cj.ESCADA}", cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
@@ -92,7 +93,7 @@ def abas(acoes: dict[str, QAction]) -> tuple[AbaRibbon, ...]:
         ids = {i.id for g in grupos for i in g.itens}
         prontas.append((nome, grupos, ids & postas))
         postas |= ids
-    if faltam := [x for x in acoes if x not in postas]:
+    if faltam := [x for x in acoes if x not in postas and x not in SEM_BOTAO]:
         prontas[-1][1].append(GrupoRibbon(OUTRAS, tuple(item(x) for x in faltam)))
     return tuple(AbaRibbon(nome, tuple(grupos), copias=frozenset(copias)) for nome, grupos, copias in prontas)
 
@@ -113,6 +114,8 @@ class FitaVistaTrabalho(Ribbon):
             for id_, botao in grupo.botoes.items():
                 self._copias.setdefault(id_, []).append(botao)
         for id_, acao in acoes.items():
+            if id_ in SEM_BOTAO:
+                continue
             for botao in self._copias[id_]:
                 botao.setToolTip(acao.toolTip())
                 botao.setCheckable(acao.isCheckable())

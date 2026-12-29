@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
@@ -31,6 +32,19 @@ class Vao:
     largura: float
     altura: float
     v: dict                                   # os parâmetros da macro
+    contorno: tuple = ()                      # AS.9z3: os vértices do vão poligonal, em (ao longo, para cima) a partir de `p`
+
+    @cached_property
+    def area(self) -> float:
+        """m² de telha que faltam."""
+        from shapely.geometry import Polygon
+        return Polygon(self.contorno).area if self.contorno else self.largura * self.altura
+
+    def na_parede(self, pe, u):
+        """O polígono do vão em (ao longo da parede que começa em `pe`, cota)."""
+        from shapely.geometry import Polygon
+        x, sinal = _escalar([a - b for a, b in zip(self.p, pe)], u), _escalar(self.u, u)
+        return Polygon([(x + sinal * q, self.z0 + z) for q, z in self.contorno or ((0.0, 0.0), (self.largura, 0.0), (self.largura, self.altura), (0.0, self.altura))])
 
     @property
     def z0(self) -> float:
@@ -58,22 +72,33 @@ def vaos(aberturas) -> list[Vao]:
     """Um por repetição de cada macro de abertura."""
     saida = []
     for c in aberturas:
-        if c.tipo != cj.ABERTURA or len(c.pontos) != 4:
+        if c.tipo != cj.ABERTURA or len(c.pontos) != 4 and len(c.pontos) < 7:
             continue
         v = {**cj.padroes(cj.ABERTURA), **c.parametros}
-        a, b, _topo_b, topo_a = c.pontos
+        a, b, _topo_b, topo_a = c.pontos[:4]
         if min(math.dist(a, b), math.dist(a, topo_a)) < 0.05 or abs(a[2] - b[2]) > NA_PAREDE or math.dist(a[:2], topo_a[:2]) > NA_PAREDE:
             raise ConjuntoInvalido("marque dois cantos opostos do vão, numa vista de pé")
         u, marcada = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2])
         largura, altura = v["largura"] or marcada, v["altura"] or topo_a[2] - a[2]
         if min(largura, altura) < MENOR:
             raise ConjuntoInvalido("a abertura tem pelo menos 30 cm de largura e de altura")
+        contorno = _contorno(c, a, u, largura / marcada, altura / (topo_a[2] - a[2]))
         pe = _soma(a, (v["andar"] + (marcada - largura) / 2, u), (v["subir"], (0.0, 0.0, 1.0)))
         n = _unitario(c.normal) if v["quantidade"] > 1 else (0.0, 0.0, 0.0)
         for r in range(v["quantidade"]):
             nome = f"{c.nome}.{r + 1}" if v["quantidade"] > 1 else c.nome
-            saida.append(Vao(nome, c.id, _soma(pe, (r * v["afastamento"], n)), u, largura, altura, v))
+            saida.append(Vao(nome, c.id, _soma(pe, (r * v["afastamento"], n)), u, largura, altura, v, contorno))
     return saida
+
+
+def _contorno(c, a, u, em_x: float, em_z: float) -> tuple:
+    if len(c.pontos) == 4:
+        return ()
+    from shapely.geometry import Polygon
+    q = tuple((em_x * _escalar([p - o for p, o in zip(w, a)], u), em_z * (w[2] - a[2])) for w in c.pontos[4:])
+    if not (forma := Polygon(q)).is_valid or forma.area < MENOR ** 2 / 2:
+        raise ConjuntoInvalido("o contorno da abertura se cruza ou é pequeno demais: marque os vértices em volta dela")
+    return q
 
 
 def na_parede(vao: Vao, pe, u, largura: float) -> tuple[float, float] | None:
@@ -204,7 +229,8 @@ def abertura(c, v: dict, barras, paredes, pilares=()) -> _Barras:
 
         def ponto(x, z, vao=vao):
             return _soma((vao.p[0], vao.p[1], z), (x, vao.u))
-        folha = v["peso"] * vao.altura if v["folha"] != cj.SEM_FOLHA else 0.0
+        folha = v["peso"] * vao.area / vao.largura if v["folha"] != cj.SEM_FOLHA else 0.0
+        folha += v["permanente"] * (vao.altura - vao.area / vao.largura)                # AS.9z3: a telha entre o polígono e as peças em volta
         com_peitoril = vao.z0 > pe + JUNTO
         telha = (acima[0] - vao.z1) / 2 if acima else 0.0
         saida.por(f"{prefixo}V", ponto(x0, vao.z1), ponto(x1, vao.z1), v["perfil"], bm.LONGARINA, (True, True), n,

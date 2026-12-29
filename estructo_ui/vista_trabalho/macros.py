@@ -20,8 +20,12 @@ DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA
             cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.VAZAR: "macro_abertura_piso", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
             cj.ESCADA: "macro_escada", cj.ESCADA_LU: "macro_escada_lu", cj.ESCADA_CENTRAL: "macro_escada_central", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
             cj.HELICOIDAL: "macro_escada_helicoidal", cj.PISO: "macro_piso"}
-CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura", cj.ABRIR: "Vão na cobertura", cj.VAZAR: "Vão no piso",
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
           cj.ESCADA_LU: "Escada L ou U", cj.ESCADA_CENTRAL: "Longarina central", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
+DE_ABERTURA = (cj.ABERTURA, cj.ABRIR, cj.VAZAR)             # AS.9z3: um comando só; a macro sai do que está embaixo do vão
+DO_VAO = ("Marque o vão em cima do que ele abre: na vista de pé, a parede; na planta, a cobertura, a laje de painéis ou o piso metálico. Retangular: dois cantos opostos. "
+          "Poligonal, nas paredes e no piso metálico: os vértices, e Enter fecha.")
+NO_TITULO = {cj.ABERTURA: "Abertura na parede"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -30,12 +34,12 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.FECHAMENTO: "Retangular: marque dois cantos opostos. Poligonal: marque os vértices e feche com Enter. Num plano de trabalho fora do eixo dos "
                        "pilares, a longarina encosta nesse plano.",
-        cj.ABERTURA: "Marque dois cantos opostos do vão, na vista da parede já fechada.",
-        cj.ABRIR: "Em planta, marque dois cantos opostos do vão, entre dois pórticos e sobre uma água só.",
+        cj.ABERTURA: DO_VAO,
+        cj.ABRIR: DO_VAO,
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
-        cj.VAZAR: "Na planta do piso, marque dois cantos opostos do vão, dentro de uma área de steel deck ou de painel.",
+        cj.VAZAR: DO_VAO,
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
         cj.ESCADA_LU: "Marque o pé e depois o rumo do primeiro lance: na planta, com a altura no painel; numa vista de lado, o segundo ponto na cota de "
                       "cima. A escada desliza até 1,5 m para encostar na viga em que chega. Com três lances, ela vira duas vezes.",
@@ -140,9 +144,10 @@ class PainelMacro(QFrame):
             das_aberturas.addWidget(botao)
         coluna.addLayout(das_aberturas)
         da_parede = QHBoxLayout()                          # AS.9z2
-        self.forma_parede = QComboBox(toolTip="Como se marca a parede na vista")
+        self._formas: dict[bool, str] = {}                  # a última da parede (True) e a do vão
+        self.forma_parede = QComboBox(toolTip="Como se marca a parede ou o vão na vista")
         self.forma_parede.addItems((cj.RETANGULAR, cj.POLIGONAL))
-        self.forma_parede.currentTextChanged.connect(lambda _t: (self._mostrar_os_que_valem(), self.formaDaParede.emit()))
+        self.forma_parede.currentTextChanged.connect(self._ao_trocar_forma)
         self.botao_parede = QPushButton("Marcar de novo", toolTip="Marque outra vez a parede na vista. Os valores do painel ficam.")
         self.botao_parede.clicked.connect(self.marcar_parede)
         da_parede.addWidget(self.forma_parede, 1)
@@ -168,7 +173,7 @@ class PainelMacro(QFrame):
             self._montar(tipo)
         self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
-        self.titulo.setText(f"{conjunto.nome}: {tipo[0].lower()}{tipo[1:]}" if conjunto is not None else tipo)
+        self.titulo.setText(f"{conjunto.nome}: {tipo[0].lower()}{tipo[1:]}" if conjunto is not None else NO_TITULO.get(tipo, tipo))
         chapas = tipo in cj.SEM_BARRAS
         self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
                           else self.AO_MUDAR)
@@ -182,11 +187,18 @@ class PainelMacro(QFrame):
         self.forma_abertura.setVisible(do_piso)
         self.botao_abertura.setVisible(do_piso)
         self.botao_sem_abertura.setVisible(do_piso and len(conjunto.pontos) > 4)
-        self.forma_parede.setVisible(tipo == cj.FECHAMENTO)
+        self.forma_parede.setVisible(tipo == cj.FECHAMENTO or tipo in DE_ABERTURA and conjunto is None)
+        if conjunto is None:
+            self.escolher_forma(self._formas.get(tipo == cj.FECHAMENTO, cj.RETANGULAR))
         self.botao_parede.setVisible(tipo == cj.FECHAMENTO and conjunto is not None)
         if tipo == cj.FECHAMENTO and conjunto is not None:
             self.escolher_forma(cj.POLIGONAL if len(conjunto.pontos) > 4 else cj.RETANGULAR)
         self._mostrar_os_que_valem()
+
+    def _ao_trocar_forma(self, forma: str) -> None:
+        self._formas[self.tipo == cj.FECHAMENTO] = forma
+        self._mostrar_os_que_valem()
+        self.formaDaParede.emit()
 
     def escolher_forma(self, forma: str) -> None:
         """A da parede mostrada, sem avisar como escolhida aqui."""

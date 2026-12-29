@@ -1740,7 +1740,7 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         from estructo.modelo import macros_secundarias as ms
         minhas = set(conjunto.barras.values())
         outras = [b for b in barras if b.id not in minhas]
-        if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4 and not (conjunto.tipo == FECHAMENTO and len(conjunto.pontos) >= 7):
+        if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4 and not (conjunto.tipo in (FECHAMENTO, ABERTURA) and len(conjunto.pontos) >= 7):
             raise ConjuntoInvalido("faltam pontos")
         saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos, _vaos_das(tercas, abertos, barras, pilares, conjuntos)) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares, conjuntos)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base, ma.vaos(aberturas)))

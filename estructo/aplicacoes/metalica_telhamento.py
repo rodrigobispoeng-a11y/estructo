@@ -514,7 +514,7 @@ def _vaos(f: _Folha, oc: mv.Ocupado, v: Vista, k: int, face) -> list[tuple]:
         no_meio = mv.Ocupado()                               # as marcas dos cortes; as linhas das chapas não entram no vão
         no_meio.caixas = oc.caixas
         cabe = w < abs(b[0] - a[0]) and alto > 8.0 * f.mm and not no_meio.peso(do_texto)
-        for p, q in ((a, b), (c, d)):                        # interrompidas em volta do texto
+        for p, q in ((a, b), (c, d)) if i not in face.contornos else ():     # interrompidas em volta do texto
             meia = np.subtract(q, p) / 2
             u = min((w / 2 + 1.5 * f.mm) / abs(meia[0]), 2.8 * f.mm / abs(meia[1])) if cabe else 0.0
             for ponta, s in ((p, -1.0), (q, 1.0)):
@@ -968,7 +968,7 @@ def _da_parede_em_corte(d: DaMacro, k: int, face) -> list[Corte]:
         ate = max((float(np.dot(1000 * np.array(p) - _mm_em(face, t, s), n)) for x, _m in d.arremates if x.face == k and x.tipo == ar.CANTOS
                    for aba in x.abas for p in aba), default=0.0)
         deitado("CANTO", t, s, (meia, (-max(160.0, ate + 40.0), 560.0)))
-    for x0, x1, z0, z1, no_pe in face.vaos[:1] if d.valores["rufo"] else ():
+    for x0, x1, z0, z1, no_pe in [x for i, x in enumerate(face.vaos) if i not in face.contornos][:1] if d.valores["rufo"] else ():
         meio = (x0 + x1) / 2
         em_pe("VERGA", z1, (z1 + 1e-3, min(z1 + 0.25, s1)), meio, ((-380.0, 220.0), (-150.0, 350.0)))
         if not no_pe:

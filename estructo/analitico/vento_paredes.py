@@ -303,7 +303,9 @@ def _aberto(f: Faixa, eixo: int, lado: int, borda: float, vao) -> _Aberto | None
     if max(abs(lado * w[eixo] - borda) for w in (p, q)) > NA_FACHADA or abs(p[1 - eixo] - q[1 - eixo]) < ma.MENOR / 2:
         return None
     x0, x1 = sorted((p[1 - eixo], q[1 - eixo]))
-    return _Aberto(x0, x1, vao.z0, vao.z1, vao.v["folha"], vao.nome)
+    # no vão poligonal sem folha sobra telha entre ele e as peças em volta: o vento do retângulo inteiro vai a elas (AS.9z3)
+    folha = FOLHA_EM_PE if vao.contorno and vao.v["folha"] not in (FOLHA_EM_PE, FOLHA_NOS_LADOS) else vao.v["folha"]
+    return _Aberto(x0, x1, vao.z0, vao.z1, folha, vao.nome)
 
 
 class Paredes:

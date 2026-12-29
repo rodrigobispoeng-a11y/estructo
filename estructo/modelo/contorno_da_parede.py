@@ -158,7 +158,8 @@ def com_o_contorno(vista, pontos) -> list:
         raise ConjuntoInvalido("o contorno da parede tem pelo menos três vértices")
     (x0, y0), (x1, y1) = (tuple(f(q[k] for q in nela) for k in (0, 1)) for f in (min, max))
     caixa = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    retangulo = len(nela) == 4 and all(min(math.dist(q, w) for w in caixa) <= 1e-3 for q in nela) and all(min(math.dist(q, w) for w in nela) <= 1e-3 for q in caixa)
+    retangulo = len(nela) == 4 and all(min(math.dist(q, w) for w in caixa) <= 1e-3 for q in nela) and all(min(math.dist(q, w) for w in nela) <= 1e-3 for q in caixa) \
+        and all(min(abs(p[0] - q[0]), abs(p[1] - q[1])) <= 1e-3 for p, q in zip(nela, (*nela[1:], nela[0])))
     return [vista.no_espaco(*q) for q in (caixa if retangulo else [*caixa, *nela])]
 
 

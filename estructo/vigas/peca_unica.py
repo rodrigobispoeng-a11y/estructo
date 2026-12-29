@@ -287,9 +287,7 @@ def _na_mesa_reta(n: int, phi: float, s: Secao, mesa: tuple[float, float], reta:
             saida.append(r)
             continue
         cima = _arranjo(n - k, phi, s.bw, c, phi_t, brita)
-        if cima is None or r.camadas + cima.camadas > CAMADAS:
-            break
-        if cima.por_camada[-1] < 2:
+        if cima is None or r.camadas + cima.camadas > CAMADAS or cima.por_camada[-1] < 2:
             continue
         ultima = r.barras[-1].prof
         sobe = max(ultima + phi / 10.0 + r.av_min, (reta - c) * 100.0 + phi / 20.0) - cima.barras[0].prof
@@ -397,11 +395,13 @@ def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
         return vistos[chave]
     de_baixo = [r for r in candidatos(s.baixo, s.h_baixo, s.misula_baixo, BITOLAS_BAIXO) if r.area >= as_min]
     melhor, motivo = None, "as barras de baixo não cabem na seção"
+    conferiu = resistiu = False                                         # algum arranjo: chegou à conta da flexão; passou nela
     for cima in candidatos(s.cima, s.h_cima, s.misula_cima, BITOLAS_CIMA):
         if melhor is not None and cima.area + (de_baixo[0].area if de_baixo else 0.0) >= melhor[0]:
             break
         if not cabem(cima, s.cima, s.h_cima, s.misula_cima, True):
-            motivo = "os ganchos das barras de cima não cabem na mesa"
+            if not conferiu:                                            # o que reprovou os que cabem diz mais (PRE.23s)
+                motivo = "os ganchos das barras de cima não cabem na mesa"
             continue
         for baixo in de_baixo:
             if melhor is not None and cima.area + baixo.area >= melhor[0]:
@@ -410,14 +410,16 @@ def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
                 continue
             arranjos = (baixo, cima)
             compressao, tracao_cima = _niveis(arranjos, s.h, True), _niveis(arranjos, s.h, False)
+            conferiu = True
             mrd, x = pu.flexao_simples(no_final, H, [(prof + acima, a) for prof, a in compressao], fck_final)
             if mrd < max(msd, minimo):
-                motivo = f"MSd = {max(msd, minimo):.0f} kN·m não cabe na seção"
+                motivo = motivo if resistiu else f"MSd = {max(msd, minimo):.0f} kN·m não cabe na seção"
                 continue
             util = H - baixo.prof_cg / 100.0
             if msd > 0.0 and _x_do_momento(no_final, util, fck_final, msd, x) > XD_MAX * util:
-                motivo = "a linha neutra passa de 0,45·d"
+                motivo = motivo if resistiu else "a linha neutra passa de 0,45·d"
                 continue
+            resistiu = True
             saque_p = pu.flexao_simples(em_cima, s.h, compressao, d.fck_saque)[0]
             saque_n = pu.flexao_simples(em_baixo, s.h, tracao_cima, d.fck_saque)[0]
             if saque_n < negativo:

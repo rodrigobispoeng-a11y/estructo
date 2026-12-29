@@ -19,10 +19,12 @@ def _pecas(p, e):
     return [(d.aplicacao["modelo_3d"], co.do_documento(d)) for d in docs if d.aplicacao["tipo"] == "viga_peca"], avisos
 
 
-def _com_capa(forma, b, h, vao, q):
+def _com_capa(forma, b, h, vao, q, **campos):
     p, e = _engastada(q=q, f=0.0, xs=(0.0, vao, 2 * vao), secao_peca=forma)
     for v in e.pavimentos[1].vigas:
         v.b, v.h = b, h
+        for campo, valor in campos.items():
+            setattr(v, campo, valor)
     return _pecas(p, e)
 
 
@@ -39,7 +41,7 @@ def _de_baixo(d):
 def test_camadas_de_cima_so_na_alma_e_sobre_o_estribo_da_aba():
     """L de 40 × 60, aba de 10 cm e alma de 28 a 40. O estribo da aba ø8 tem 10 − 2·2,5 = 5 cm e a face de cima a 7,5 do fundo: a segunda camada ø12,5
     assenta nele, a 7,5 + 1,25/2 = 8,125 cm, e a terceira sobe 1,25 + 2,0 de vão (18.3.2.2: ao menos 2 cm; 1,2 · 19 mm só vale na horizontal), 11,375.
-    A primeira segue com 9 barras a 2,5 + 1,0 + 0,625 = 4,125 cm (o estribo ø10 da ponta recua as barras). São as mesmas 13 ø12,5 que antes ocupavam a aba."""
+    A primeira segue com 9 barras a 2,5 + 1,0 + 0,625 = 4,125 cm (o estribo ø10 da ponta recua as barras). São 13 ø12,5, como quando ocupavam a aba."""
     pecas, _avisos = _com_capa("L invertido", 0.40, 0.60, 9.0, 30.0)
     assert pecas
     for d, c in pecas:
@@ -57,6 +59,33 @@ def test_ferros_da_ponta_sem_choque(forma, b, h, vao, q):
     pecas, _avisos = _com_capa(forma, b, h, vao, q)
     assert pecas
     for d, c in pecas:
+        _confere(d, c)
+
+
+@pytest.mark.parametrize("forma,b,h,campos", [
+    ("T invertido", 0.40, 0.60, {}), ("L invertido", 0.40, 0.60, {"peca_alma": 0.20}), ("T invertido", 0.30, 0.60, {"peca_hi": 0.12}),
+    ("L invertido", 0.60, 0.80, {"peca_hi": 0.15}), ("L invertido", 0.45, 0.60, {}), ("T invertido", 0.50, 0.60, {"peca_alma": 0.20}),
+    ("I", 0.35, 0.70, {})])
+def test_ponta_carregada_com_outras_abas_e_almas(forma, b, h, campos):
+    """Vão de 9 m e 30 kN/m: o laço da ponta sobe acima do ramo do estribo da aba, o primeiro estribo dela passa dos ganchos, a barra junto da perna do
+    estribo da alma não desce para a face de baixo e a alça passa sob o estribo da aba de 15 cm. Na I, os dois estribos que cruzavam um gancho."""
+    pecas, _avisos = _com_capa(forma, b, h, 9.0, 30.0, **campos)
+    assert pecas
+    for d, c in pecas:
+        _confere(d, c)
+
+
+@pytest.mark.parametrize("forma,b,campos,largas", [("L invertido", 0.50, {"peca_alma": 0.15, "peca_hi": 0.15}, {13, 8}),
+                                                   ("T invertido", 0.35, {"peca_alma": 0.20, "peca_hi": 0.20}, {8, 6})])
+def test_na_aba_grossa_a_segunda_camada_e_larga(forma, b, campos, largas):
+    """Aba de 15 cm: o estribo ø6,3 tem 10 cm por fora e a face de baixo do ramo de cima a 12,5 − 0,63 = 11,87 cm do fundo. A segunda camada ø10, a
+    4,25 + 1,0 + 2,0 = 7,25 cm, tem a face de cima a 7,75 e cabe dentro dele, na largura toda. Na de 20 cm sobra mais 5 cm."""
+    pecas, _avisos = _com_capa(forma, b, 0.60, 9.0, 30.0, **campos)
+    assert pecas
+    for d, c in pecas:
+        por_z = Counter(round(z, 5) for _phi, _u, z in _de_baixo(d))
+        assert set(por_z.values()) == largas and max(por_z) < campos["peca_hi"] - 0.025 - 0.0063 - 0.005
+        assert any(abs(u - (b if forma == "T invertido" else 0.0)) < 0.05 for _phi, u, z in _de_baixo(d) if z > 0.05)
         _confere(d, c)
 
 
@@ -79,9 +108,16 @@ def test_barra_do_meio_da_aba_vira_para_a_alma(dentes):
 
 def test_barras_que_so_cabem_na_aba_deixam_a_viga_sem_dimensionar():
     """L de 30 × 60, 9 m e 30 kN/m: pede 16 cm². A alma de 12 leva 2 barras por camada; na aba, o gancho da ø16 (19 cm) da segunda barra acabaria a menos
-    do cobrimento da face, e o da ø25 (33 cm) é maior que a peça. Antes saíam 6 barras na aba fora do estribo; agora a mensagem diz o que aumentar."""
+    do cobrimento da face, o da ø20 (26 cm) também, e o da ø25 (33 cm) é maior que a peça. Antes saíam 6 barras na aba fora do estribo; agora a mensagem diz o que aumentar."""
     pecas, avisos = _com_capa("L invertido", 0.30, 0.60, 9.0, 30.0)
-    assert not pecas and any("os ganchos das barras de baixo não cabem na aba" in a for a in avisos)
+    assert not pecas and any("as barras de baixo, com os ganchos, não cabem na aba" in a for a in avisos)
+
+
+def test_motivo_e_o_do_arranjo_que_chegou_mais_longe():
+    """T de 60 × 70, mesa de 15 cm sem mísula, 9 m e 20 kN/m: os arranjos que cabem passam na flexão e abrem fissuras demais. Os ganchos das barras de cima mais
+    grossas não cabem na mesa, mas não é por isso que a viga não passa."""
+    pecas, avisos = _com_capa("T", 0.60, 0.70, 9.0, 20.0, peca_ms=0.0, peca_hs=0.15)
+    assert not pecas and any("abertura de fissuras" in a for a in avisos) and not any("ganchos" in a for a in avisos)
 
 
 # --- a conta das direções, à mão -------------------------------------------------------------------------------------------------

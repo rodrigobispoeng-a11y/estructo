@@ -22,9 +22,11 @@ PASSO = 0.0002                          # m, das procuras de lugar
 PASSO_DA_ALTURA = 0.001                 # m, da procura de outra altura para o laço
 NA_DOBRA = 0.03                         # m, o mais que uma barra entra para assentar na dobra do estribo
 DESVIO_DO_LACO = 0.035                  # m, o mais que um laço sobe ou desce para passar entre as barras
+SOBE_SOBRE_A_ABA = 0.085                # m, o mesmo onde não há vão até ali: o laço passa por cima do ramo do estribo da aba (PRE.23s)
+ENCOSTA = 0.001                         # m, o que a nervura do laço entra na da barra em que ele encosta, no vão justo entre duas camadas
 FECHA_O_LACO = 0.005                    # m, o mais que a perna do laço entra antes de ele procurar outra altura (PRE.23h)
-ALCA_DESCE = 0.010                      # m, o mais que a alça desce além da prancha para passar sob o estribo da mesa (PRE.23r)
-AFASTA_ESTRIBO = 0.10                   # m, o mais que um estribo sai do lugar para não cruzar outro nem os ganchos
+ALCA_DESCE = 0.020                      # m, o mais que a alça desce além da prancha para passar sob o estribo da mesa (PRE.23r)
+AFASTA_ESTRIBO = 0.25                   # m, o mais que um estribo sai do lugar para não cruzar outro nem os ganchos (0,10 até a PRE.23s)
 MESMO = 1e-6
 
 
@@ -254,18 +256,31 @@ class _Montagem:
         meia = _diametro(b.bitola) / 2
         return self.cob + meia <= x <= self.L - self.cob - meia and not any(p < x < q for p, q in self.fora_da_secao([(u, z) for _x, u, z in b.pontos], meia))
 
-    def na_dobra(self, u: float, z: float, phi: float, x0: float, x1: float, sobe: tuple, senao: tuple = ()) -> tuple[float, float]:
+    def na_dobra(self, u: float, z: float, phi: float, x0: float, x1: float, sobe: tuple, senao: tuple = (), livre=None) -> tuple[float, float]:
         """O lugar da barra que assenta na dobra dos estribos por onde ela passa. `sobe`: os sentidos em z que ela pode tomar ao sair do
-        canto, +1, -1 ou 0; sem lugar neles, os de `senao`."""
+        canto, +1, -1 ou 0; sem lugar neles, os de `senao`. `livre`: se o lugar (u, z) serve também fora dos estribos; sem nenhum assim, não conta."""
         lados = self.lados(x0, x1)
         para = -_sinal(u - self.eixo)
-        for sentidos in (sobe, senao):
+        primeiro = None
+        # na aba, a barra junto da perna do estribo da alma também pode ficar do lado de fora dela (PRE.23s)
+        for lado, sentidos in ((para, sobe), (para, senao), (-para, (0.0,) if livre else ())):
             for k in range(int(NA_DOBRA / PASSO) + 1):
                 for dz in sentidos:
-                    p = u + para * k * PASSO, z + dz * k * PASSO
+                    p = u + lado * k * PASSO, z + dz * k * PASSO
                     if _cabe(p, phi, lados):
-                        return p
-        return u, z
+                        if livre is None or livre(p):
+                            return p
+                        primeiro = primeiro or p
+        return primeiro or (u, z)
+
+    def livre_das_barras(self, phi: float, x0: float, x1: float):
+        """O teste do lugar (u, z) de uma barra reta: tem o cobrimento da seção do meio da barra e não entra nas barras já postas (PRE.23s)."""
+        meia = _diametro(phi) / 2
+        postas = [((u, z), meia + _diametro(p) / 2) for u, z, p, a, b, _i in self.retas if a < x1 and b > x0]
+        contorno, folga = self.contorno((x0 + x1) / 2), self.cob + phi / 2000.0 - MESMO
+        faces = list(zip(contorno, (*contorno[1:], contorno[0])))
+        return lambda p: gs.dentro(contorno, p) and all(distancia_ponto_segmento(p, *f) >= folga for f in faces) and \
+            all(math.dist(p, q) >= junta - MESMO for q, junta in postas)
 
     def lados(self, x0: float, x1: float) -> list[tuple]:
         """As cápsulas, no plano da seção, dos estribos entre `x0` e `x1`."""
@@ -287,7 +302,8 @@ class _Montagem:
             sobe = 0.0 if cima is None else -1.0 if cima else 1.0
             x0, x1 = g["desde"], g["desde"] + itens[-1][4] + itens[-1][1] / 100.0
             u, z = self.na_dobra(u0, z0 + coluna[1], phi, x0, x1, (sobe,) if sobe else (1.0, -1.0),
-                                 (0.0, -sobe) if sobe else ())      # a segunda camada sob a diagonal do estribo da mesa (PRE.23r)
+                                 (0.0, -sobe) if sobe else (),      # a segunda camada sob a diagonal do estribo da mesa (PRE.23r)
+                                 self.livre_das_barras(phi, x0, x1))
             if sobe:
                 coluna[1] = z - z0
             anterior = None
@@ -535,11 +551,17 @@ def _deitadas(m: dict) -> list[float]:
 
 
 def _altura_livre(z: float, phi: float, outras, sentidos) -> float:
-    """A altura mais perto de `z` entre as barras `outras` [(z, meia espessura)]; sem vão para a nervura, a mais folgada delas."""
+    """A altura mais perto de `z` entre as barras `outras` [(z, meia espessura)]. Sem vão para a nervura, a mais folgada delas; se nela o laço entraria
+    mais que `ENCOSTA` em alguma, ele passa por cima (PRE.23s)."""
     def folga(v):
         return min((abs(v - o) - _diametro(phi) / 2 - meia for o, meia in outras), default=1.0)
-    lugares = [z + lado * k * PASSO for k in range(int(DESVIO_DO_LACO / PASSO) + 1) for lado in sentidos]
-    return next((v for v in lugares if folga(v) >= -MESMO), None) or max(lugares, key=folga)
+    perto, longe = ([z + lado * k * PASSO for k in range(int(d / PASSO) + 1) for lado in sentidos] for d in (DESVIO_DO_LACO, SOBE_SOBRE_A_ABA))
+    livre = next((v for v in perto if folga(v) >= -MESMO), None)
+    if livre is None:
+        livre = max(perto, key=folga)
+        if folga(livre) < -ENCOSTA:
+            livre = next((v for v in longe if folga(v) >= -MESMO), livre)
+    return livre
 
 
 def colocar(d: dict) -> tuple[list, list, set]:

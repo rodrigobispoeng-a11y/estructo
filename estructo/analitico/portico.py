@@ -504,7 +504,7 @@ class _Gerador:
                                    modificadores=mods_barra, trabalho=p.trabalho,
                                    inercia_faixas=inercia_faixas[1] if inercia_faixas else None)
                         if primeiro and s0 <= pg.TOL and lance.perfil and not biarticulado and len(self.barras) > antes:
-                            self._mola_da_placa_de_base(pilar, comprimento)
+                            self._mola_da_placa_de_base(p, comprimento)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
@@ -1939,7 +1939,7 @@ class _Gerador:
     def _mola_da_placa_de_base(self, pilar, comprimento: float) -> None:
         """MET.43c (D-4492): a mola da placa de base semirrígida no pé da última barra criada, a primeira do `pilar`."""
         m = pilar.semirrigidas.get(BASE_DO_PILAR)
-        if m:
+        if m and not pilar.base_articulada_portico:              # a articulada numa ocorrência só já solta o apoio
             self.barras[-1] = replace(self.barras[-1], articulacao_i=(ct.arred(self._fator_da_ligacao(-1, m["sj"], comprimento)), 0.0 if m.get("lateral_livre") else 1.0,
                                                                       1.0, 1.0, ct.arred(comprimento)))
 

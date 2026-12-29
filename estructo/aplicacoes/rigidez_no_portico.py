@@ -2,7 +2,7 @@
 ao pórtico. Sem Qt.
 
 O modelo tem a ponta engastada, rotulada ou com uma mola. `comparar` classifica cada ponta pela rigidez que a calculadora mediu e pelo vão dela
-(NBR 8800:2024, 6.1.2) e diz onde as duas não batem. `levar` só roda quando o usuário pede: a rígida engasta, a rotulada solta e a semirrígida põe a mola
+(NBR 8800:2024, 6.1.2) e diz onde as duas não batem. `levar` só roda quando o usuário pede: a rígida engasta, a rotulada solta (no pilar do pavimento, mola quase nula) e a semirrígida põe a mola
 Sj na ponta. Na viga do pavimento ela fica em `Viga.articulacoes`; na barra metálica, em `BarraMetalica.semirrigidas`; no pé do pilar do pavimento, em
 `Pilar.semirrigidas`. A da base fica na ponta da barra, em série com as molas da fundação.
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -28,6 +28,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.articulacao_trecho import abscissa, apoios_da_viga
 from estructo.modelo.ligacao_calculada import FOLGA_DO_FATOR
@@ -40,12 +41,14 @@ DEPOIS = "Os esforços mudam: atualize-os e calcule as ligações de novo"
 SEM_MOMENTO = "sem momento na ponta não há rigidez a medir"            # ou abaixo do piso com que a calculadora a mede (`ligacao_mef.MOMENTO_MINIMO`)
 MOSTRA = 6
 QUASE_SOLTA = 0.001                                  # × E·I/L, o piso da mola que faz as vezes de rótula
+GIRO_NO_EIXO = 0.01                                  # a parte do giro num eixo global a partir da qual soltá-lo solta a barra
 
 
 @dataclass(frozen=True)
 class NoModelo:
     nome: str                                        # ENGASTADA, ROTULADA ou SEMIRRIGIDA
     k: float = 0.0                                   # kN·m/rad, da mola
+    do_apoio: bool = False                           # digitada na base: pode ser a do solo, que a placa rígida não muda
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,7 @@ class Comparada:
 
     @property
     def diverge(self) -> bool:
-        if not self.classe:
+        if not self.classe or self.modelo.do_apoio and self.classe == rl.RIGIDA:
             return False
         if DO_MODELO[self.classe] != self.modelo.nome:
             return True
@@ -186,7 +189,9 @@ class _NoPeDaBarra(_NaBarra):
         super().__init__(barra, p)
         ponto = barra.inicio if self.lado == "inicio" else barra.fim
         no = next((n for n in edificio.nos_metalicos if n.presos is not None and math.dist(n.ponto, ponto) <= nm.MESMO_NO), None)
-        self.solto = no is not None and not all(no.presos[3:5])
+        # a flexão no plano da alma gira em torno da largura da seção; a de lado, em torno da altura
+        _x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
+        self.solto, self.lado_solto = (no is not None and any(abs(c) > GIRO_NO_EIXO and not preso for c, preso in zip(eixo, no.presos[3:])) for eixo in (largura, altura))
         if self.solto:
             self.recusa = f"o vínculo do nó {no.nome} solta o giro do pé: mude o vínculo antes"
 
@@ -199,33 +204,42 @@ class _NoPeDaBarra(_NaBarra):
         super().por(barra, c)
         if c.classe == rl.RIGIDA and livre:
             barra.semirrigidas[self.lado] = {"sj": c.sj, "lateral_livre": True}
+        if self.lado_solto and self.lado in barra.semirrigidas:                  # o nó já solta esse giro: soltá-lo também na barra deixaria o nó sem rigidez
+            barra.semirrigidas[self.lado]["lateral_livre"] = False
 
 
 class _NoPeDoPilar:
-    """O pé de um pilar metálico do pavimento."""
-    sem_momento, em_viga, lado, s = "", False, el.BASE_DO_PILAR, 0.0
+    """O pé de um pilar metálico do pavimento, como ele é na ocorrência do primeiro lance."""
+    em_viga, lado, s = False, el.BASE_DO_PILAR, 0.0
 
-    def __init__(self, edificio, pilar) -> None:
-        self.no_solo = not sobre_outro_pilar(edificio, pilar)                    # sobre outro pilar não há apoio, e «Articular a base» não vale no pórtico
-        self.mola = 0.0 if not self.no_solo or pilar.base_articulada_portico else pilar.mola_base_rotacao or 0.0
-        self.recusa = "o pilar tem mola de giro digitada na base: apague-a antes, para não contar duas" if self.mola else \
-            f"o pilar está no {pilar.grupo_perfil}: desagrupe antes" if pilar.grupo_perfil and self.no_solo and pilar.base_articulada_portico else ""
+    def __init__(self, leitura, pilar) -> None:
+        edificio = leitura.edificio
+        topo = next((t.topo for t in el.trechos_do_pilar(edificio, pilar)), None)
+        visto = pt.ler(pilar, topo.pavimento_id, topo.indice) if topo else pilar
+        no_solo = not sobre_outro_pilar(edificio, pilar)                         # sobre outro pilar não há apoio, e «Articular a base» não vale no pórtico
+        self.articulada = no_solo and bool(visto.base_articulada_portico)
+        self.mola = 0.0 if not no_solo or self.articulada else visto.mola_base_rotacao or 0.0
+        tirante = visto.trabalho == el.TRABALHO_PILAR[3] and _criterio(leitura, "portico_tirante_articulado") >= 0.5
+        self.sem_momento = "o pilar «Só tração (tirante)» é articulado nas duas pontas" if tirante else ""
+        self.recusa = "o pilar tem mola de giro digitada na base: se for a da placa, apague-a; se for a do solo, digite as duas em série, 1/(1/solo + 1/placa)" if self.mola else \
+            "o pilar tem exceção de «Articular a base» numa ocorrência do pavimento" if visto.base_articulada_portico != pilar.base_articulada_portico else \
+            f"o pilar está no {pilar.grupo_perfil}: desagrupe antes" if pilar.grupo_perfil and pilar.base_articulada_portico else ""
 
     def ler(self, pilar, ei: float, vao: float) -> NoModelo:
-        if self.no_solo and pilar.base_articulada_portico:
+        if self.articulada:
             return NoModelo(ROTULADA)
         m = pilar.semirrigidas.get(el.BASE_DO_PILAR)
-        k = self.mola or (m["sj"] if m else 0.0)
-        return _da_mola(k, ei, vao) if k else NoModelo(ENGASTADA)
+        molas = [k for k in (self.mola, m["sj"] if m else 0.0) if k]
+        if not molas:
+            return NoModelo(ENGASTADA)
+        return replace(_da_mola(1 / sum(1 / k for k in molas), ei, vao), do_apoio=len(molas) == 1 and bool(self.mola))
 
     def por(self, pilar, c: Comparada) -> None:
-        livre = self.no_solo and pilar.base_articulada_portico or bool(pilar.semirrigidas.get(el.BASE_DO_PILAR, {}).get("lateral_livre"))
-        solta = c.classe == rl.ROTULADA and self.no_solo and not pilar.grupo_perfil
-        pilar.semirrigidas = {}
-        if self.no_solo:
-            pilar.base_articulada_portico = solta
-        if not solta and (c.classe != rl.RIGIDA or livre):                       # a rotulada que não pode ser rótula fica com a mola dela, quase solta
-            pilar.semirrigidas = {el.BASE_DO_PILAR: {"sj": max(c.sj, QUASE_SOLTA * c.ei / c.vao), "lateral_livre": livre}}
+        """A rotulada também vai como mola: «Articular a base» soltaria o apoio e tiraria as molas da sondagem, até a vertical."""
+        livre = self.articulada or bool(pilar.semirrigidas.get(el.BASE_DO_PILAR, {}).get("lateral_livre"))
+        pilar.base_articulada_portico = False
+        pilar.semirrigidas = {} if c.classe == rl.RIGIDA and not livre else \
+            {el.BASE_DO_PILAR: {"sj": max(c.sj, QUASE_SOLTA * c.ei / c.vao), "lateral_livre": livre}}
 
 
 class _Modelo:
@@ -240,7 +254,7 @@ class _Modelo:
         """(a peça, a ponta dela)"""
         peca = self.pecas[p.peca][1]
         if x.no == lgp.BASE:
-            return peca, _NoPeDaBarra(self.leitura.edificio, peca, p) if isinstance(peca, bm.BarraMetalica) else _NoPeDoPilar(self.leitura.edificio, peca)
+            return peca, _NoPeDaBarra(self.leitura.edificio, peca, p) if isinstance(peca, bm.BarraMetalica) else _NoPeDoPilar(self.leitura, peca)
         if isinstance(peca, bm.BarraMetalica):
             return peca, _NaBarra(peca, p)
         if p.peca not in self.apoios:

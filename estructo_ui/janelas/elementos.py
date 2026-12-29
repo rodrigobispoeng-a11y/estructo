@@ -553,7 +553,7 @@ class AtributosPilar(_NaOcorrencia, _ComFlambagem):
     def get(self, chave: str, padrao: Any = None) -> Any:
         lido = self._ler_na_ocorrencia(chave)
         if lido is not _NADA:
-            return lido
+            return MOLA if chave == "base_articulada_portico" and not lido and _placa_com_mola(self) else lido
         if chave == "escopo":
             return self.escopo
         if chave in CAMPOS_FLAMBAGEM:

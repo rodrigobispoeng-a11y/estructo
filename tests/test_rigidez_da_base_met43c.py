@@ -22,6 +22,7 @@ from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.secoes import secao
 from estructo.analitico import articulacao as art
 from estructo.analitico import portico
+from estructo.analitico.molas_blocos import base_informada
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import rigidez_ate_estabilizar as rep
@@ -34,6 +35,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import nos_metalicos as nm
+from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import validar
 
 FORTE = E_ACO * secao(HP).ix                                 # kN·m², do pilar
@@ -198,11 +200,17 @@ def test_base_articulada_no_modelo(vezes, articulada, mola):
     assert not linha(g).diverge
 
 
-def test_rotulada_solta_a_base_engastada():
+@pytest.mark.parametrize("vezes", [0.3, 1e-9])
+def test_rotulada_vai_como_mola_e_nao_tira_as_da_sondagem(vezes):
+    """«Articular a base» contaria como base informada, e o pilar perderia as molas da sondagem, até a vertical."""
     g = galpao()
-    com_base(g, 0.3)
+    sj = com_base(g, vezes)
     levar(g)
-    assert pilar(g).base_articulada_portico and not pilar(g).semirrigidas and not linha(g).diverge
+    p = pilar(g)
+    assert not p.base_articulada_portico and not base_informada(p) and not linha(g).diverge
+    vao = g.e.ligacoes_projeto[0].entrada["vao"]
+    assert p.semirrigidas == {"base": {"sj": pytest.approx(max(sj, 0.001 * FORTE / vao)), "lateral_livre": False}}
+    assert resolvido(g)[1]
 
 
 def sobre_um_de_concreto(g) -> None:
@@ -214,18 +222,81 @@ def sobre_um_de_concreto(g) -> None:
     p.nasce_em = el.APOIOS_PILAR[3]
 
 
-@pytest.mark.parametrize("no_pedestal", [False, True])
-def test_rotulada_sem_poder_articular_vai_como_mola_quase_solta(no_pedestal):
-    """No grupo a articulação passaria aos outros pilares; sobre outro pilar, «Articular a base» não vale no pórtico."""
+def test_sobre_outro_pilar_a_mola_fica_depois_de_outra_edicao():
+    """Ali «Articular a base» não vale no pórtico. Marcada, ela apagaria a mola na edição seguinte."""
     g = galpao()
-    if no_pedestal:
-        sobre_um_de_concreto(g)
-        assert not any(o.elemento_id == pilar(g).id for v in resolvido(g)[0].vinculos for o in v.origem)
-    com_base(g, 0.3)
-    if not no_pedestal:
-        com(g, pilar(g).id, grupo_perfil="G1")
+    sobre_um_de_concreto(g)
+    com(g, pilar(g).id, base_articulada_portico=True)
+    assert not any(o.elemento_id == pilar(g).id for v in resolvido(g)[0].vinculos for o in v.origem)
+    com_base(g, 8.0)
+    assert linha(g).modelo.nome == rp.ENGASTADA
     levar(g)
-    assert pilar(g).semirrigidas and not any(p.base_articulada_portico for p in g.e.pilares) and not linha(g).diverge
+    com(g, pilar(g).id, nome="P20")
+    assert pilar(g).semirrigidas["base"]["lateral_livre"] is False and not pilar(g).base_articulada_portico and not linha(g).diverge
+
+
+def com_piso_repetido(g):
+    """O primeiro piso, em que chega o lance do pé, passa a valer duas vezes."""
+    g.e.pavimentos[1].repeticoes = 2
+    g.e.pavimentos[2].cota += g.e.pavimentos[1].pe_direito
+    return pt.chave(g.e.pavimentos[1].id, 1), pt.chave(g.e.pavimentos[1].id, 2)
+
+
+@pytest.mark.parametrize("no_pe", [True, False])
+def test_base_articulada_so_numa_ocorrencia(no_pe):
+    """Vale a exceção da ocorrência em que está o pé; a mola, com o giro de lado livre, não se soma ao apoio solto."""
+    g = galpao()
+    chaves = com_piso_repetido(g)
+    p = pilar(g)
+    p.excecoes = {chaves[0 if no_pe else 1]: {"base_articulada_portico": True}}
+    com_base(g, 8.0)
+    c = linha(g)
+    assert c.modelo.nome == (rp.ROTULADA if no_pe else rp.ENGASTADA) and c.diverge and bool(c.recusa) is no_pe
+    assert (levar(g).diferenca is None) is no_pe
+    pilar(g).semirrigidas = {"base": {"sj": 5000.0, "lateral_livre": True}}
+    barras_com_mola = [b for b in resolvido(g)[0].barras if b.articulacao_i]
+    assert len(barras_com_mola) == (0 if no_pe else 1)
+
+
+def test_a_mola_da_placa_nao_varia_por_ocorrencia():
+    g = galpao()
+    com_piso_repetido(g)
+    with pytest.raises(cm.ComandoRecusado):
+        pt.definir_na_ocorrencia(g.e, pilar(g).id, g.e.pavimentos[1].id, 1, semirrigidas={"base": {"sj": 1.0}})
+
+
+def test_tirante_nao_leva_momento_ao_pe():
+    g = galpao()
+    com_base(g, 8.0)
+    com(g, pilar(g).id, trabalho=el.TRABALHO_PILAR[3])
+    c = linha(g)
+    assert not c.classe and "tirante" in c.motivo and rp.levar(leitura(g)).diferenca is None
+
+
+@pytest.mark.parametrize("vezes, diverge", [(40.0, False), (8.0, True)])
+def test_mola_digitada_com_placa_rigida_nao_avisa(vezes, diverge):
+    """A digitada pode ser a do solo: a placa rígida não a muda."""
+    g = galpao()
+    com_base(g, vezes)
+    com(g, pilar(g).id, mola_base_rotacao=1000.0)
+    assert linha(g).diverge is diverge
+
+
+def test_digitada_depois_da_calculada_conta_em_serie():
+    """1/(1/5000 + 1/8000) = 3076,9 kN·m/rad"""
+    g = galpao()
+    com_base(g, 8.0)
+    com(g, pilar(g).id, semirrigidas={"base": {"sj": 5000.0, "lateral_livre": False}}, mola_base_rotacao=8000.0)
+    assert linha(g).modelo.k == pytest.approx(3076.923, rel=1e-6) and linha(g).diverge
+
+
+def test_pe_que_passa_a_nascer_em_viga_perde_a_mola():
+    g = galpao()
+    com(g, pilar(g).id, semirrigidas={"base": {"sj": 5000.0, "lateral_livre": False}})
+    com(g, pilar(g).id, nasce_em=el.APOIOS_PILAR[3])
+    assert pilar(g).semirrigidas
+    com(g, pilar(g).id, nasce_em="Viga")
+    assert pilar(g).semirrigidas == {}
 
 
 @pytest.mark.parametrize("campos, texto", [({"mola_base_rotacao": 9000.0}, "digitada"), ({"grupo_perfil": "G1", "base_articulada_portico": True}, "G1")])
@@ -281,6 +352,24 @@ def test_o_vinculo_do_no_manda_no_pe():
     assert c.modelo.nome == rp.ROTULADA and c.diverge and "N1" in levar(g).fora[0][1]
     g.e.nos_metalicos[0].vinculo = nm.ENGASTADO
     assert linha(g).modelo.nome == rp.ENGASTADA and levar(g).diferenca is not None
+
+
+@pytest.mark.parametrize("vezes", [8.0, 40.0])
+def test_no_que_solta_so_o_giro_de_lado_nao_e_rotula(vezes):
+    """Alma em X (a flexão gira em torno de Y): soltar RX é soltar o de lado, e soltar RY é soltar o pé."""
+    g = barras()
+    b = g.e.barras_metalicas[0]
+    b.angulo = 0.0 if abs(bm.eixos_locais(b.inicio, b.fim, 0.0)[2][0]) > 0.99 else math.pi / 2
+    no = nm.NoMetalico(ponto=(0.0, 0.0, 0.0), vinculo=nm.OUTRO, restricoes=(True, True, True, False, True, True))
+    g.e.nos_metalicos = [no]
+    com_base(g, vezes)
+    assert linha(g).modelo.nome == rp.ENGASTADA and not linha(g).recusa
+    com(g, b.id, articulada_inicio=True)
+    levar(g)
+    b = g.e.barras_metalicas[0]
+    assert not linha(g).diverge and not b.articulada_inicio and b.semirrigidas["inicio"]["lateral_livre"] is False
+    no.restricoes = (True, True, True, True, False, True)
+    assert linha(g).modelo.nome == rp.ROTULADA and "N1" in linha(g).recusa
 
 
 # --- o modelo -----------------------------------------------------------------------------------------------------------

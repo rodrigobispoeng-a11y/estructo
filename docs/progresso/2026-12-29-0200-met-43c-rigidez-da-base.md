@@ -5,5 +5,6 @@
 - No painel do pilar, «Articular a base» mostra «Semirrígida (…/rad)» quando a mola veio da ligação; escolher Sim ou Não a tira.
 - Testes: pórtico de um vão com mola nos pés, poste em balanço com a mola sozinha e em série com a do solo, e a repetição até o ponto em que placa e pórtico batem, tudo à mão.
 - Galpão pequeno, com elementos finitos de malha de 80 mm: a placa de base sugerida sai semirrígida, com 68 % do engaste. O momento no pé caiu de 29,4 para 24,5 kN·m, em 2 repetições.
+- Pavimento repetido: a mola não varia por ocorrência. A placa rotulada vai como mola quase nula, para o pilar não perder as molas da sondagem.
 - Tela conferida em `docs/capturas/met43c-*.png` (`tools/bench/capturar_met43c.py`).
 - Fila: emenda (MET.43d) e cumeeira (MET.43e).

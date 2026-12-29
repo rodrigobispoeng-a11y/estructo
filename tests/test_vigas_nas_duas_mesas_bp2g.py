@@ -158,7 +158,7 @@ def test_a_viga_que_passa_pelo_pilar_tem_um_detalhe_so_que_cabe_na_mesa_estreita
 
 class _Desiguais:
     """100 kN e 80 kN·m na viga que sai para +X do modelo; 20 % disso na que sai para −X."""
-    def no_lugar(self, x):
+    def no_lugar(self, x, _todos=()):
         v = [[0.0, 0.0, -100.0 * k, 0.0, 80.0 * k, 0.0] for k in (1.0 if p.X[0] > 0.5 else 0.2 for p in x.pontas)]
         return lp.Demanda(["C1"] * len(v), np.array(v), False, np.arange(len(v)))
 

@@ -95,4 +95,9 @@ def acoes(edificio, snap, resultados, combs: list, segunda_ordem: dict | None = 
     return cm.acoes_na_fundacao(snap, *no_portico(edificio, snap, resultados, combs, segunda_ordem))
 
 
-__all__ = ["acoes", "do_portico", "no_portico"]
+def como_a_base(c, da_base) -> tuple:
+    """As parcelas da combinação `c`, que repete outra com a carga concentrada do piso (D-4123), com os tirantes que afrouxam nessa outra. `da_base`: as parcelas dela."""
+    return (*c.parcelas, *(q for q in da_base if q[0].startswith(tf.PREFIXO)))
+
+
+__all__ = ["acoes", "como_a_base", "do_portico", "no_portico"]

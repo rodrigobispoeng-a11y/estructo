@@ -11,7 +11,8 @@ from estructo.aco.verificacao_edificio import Verificador
 
 def _soma(perfil: str, cargas, do_portico, torsor=None):
     calha = np.array([[[0.10, 0.20]], [[0.01, 0.02]], [[0.03, 0.04]]])                     # bimomento, T livre e T do empenamento × 1 combinação × 2 estações
-    falso = SimpleNamespace(torcao=lambda k, nome: None, _torcao=lambda k, p: do_portico, _esforcos=lambda k: torsor)
+    falso = SimpleNamespace(torcao=lambda k, nome: None, _torcao=lambda k, p: do_portico, _do_portico=lambda k: torsor, _em_todas=lambda k, q: q)
+    falso._torcao_do_portico = lambda k, p: Verificador._torcao_do_portico(falso, k, p)  # noqa: SLF001
     peca = SimpleNamespace(perfil=perfil, elemento=SimpleNamespace(cargas_3d=cargas))
     return calha, Verificador._com_a_do_portico(falso, 0, peca, calha)  # noqa: SLF001
 

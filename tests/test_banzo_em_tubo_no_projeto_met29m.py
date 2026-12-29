@@ -74,7 +74,7 @@ def _esforcos(perfil: str, antes, depois):
     e.da_peca, e._prontos = defaultdict(list, {"b": [0]}), {}
     barras = [SimpleNamespace(id="b1", no_i=0, no_j=1), SimpleNamespace(id="b2", no_i=1, no_j=2)]
     ests = [SimpleNamespace(barra=b, x=x) for b in ("b1", "b2") for x in (0.0, 1.0)]
-    e.v = SimpleNamespace(pecas=[SimpleNamespace(barras=barras)], _estacoes=[(ests,)], _esforcos=lambda _k: np.array([[antes, antes, depois, depois]], float))
+    e.v = SimpleNamespace(pecas=[SimpleNamespace(barras=barras)], _estacoes=[(ests,)], esforcos_nas_ligacoes=lambda _k: (np.array([[antes, antes, depois, depois]], float), ["ELU1"]))
     x = lp.Lugar(("b", "d"), lgp.TRELICA, (0.0, 0.0, 1.0), ("", perfil), barras=(lp.BarraDoNo(D48, 0.0),))
     return e, x
 
@@ -96,7 +96,7 @@ def test_a_compressao_entra_na_ligacao_do_projeto(monkeypatch):
     g = com_pilar(NO_PLANO, banzo=TQ, diagonal=D48)
     lida, meio = leitura(g), _meio(g)[:2]
     casos = {meio[0].pecas: (20.0, -20.0), meio[1].pecas: (15.0, -15.0)}
-    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda x: lp.Demanda(["ELU"], np.array([casos.get(x.pecas, (1.0, 1.0))])))
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda x, _todos=(): lp.Demanda(["ELU"], np.array([casos.get(x.pecas, (1.0, 1.0))])))
     usos = {meio[0].pecas: 0.204, meio[1].pecas: 0.357}
     monkeypatch.setattr(lida.esforcos, "compressao", lambda x: usos.get(x.pecas, 0.0))
     x = lj.nova(lida, meio)
@@ -148,7 +148,7 @@ def test_os_casos_escolhidos_cobrem_a_parede(angulos):
 def test_tubo_que_nao_se_le_no_portico(monkeypatch):
     """A sugestão das outras ligações segue; esta fica com esforços de exemplo, que a lista acusa."""
     lida = leitura(g := com_pilar(NO_PLANO, banzo=TQ, diagonal=D48))
-    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda x: lp.Demanda(["ELU"], np.full((1, len(x.barras)), 20.0)) if x.barras else None)
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda x, _todos=(): lp.Demanda(["ELU"], np.full((1, len(x.barras)), 20.0)) if x.barras else None)
     monkeypatch.setattr(lida.esforcos, "compressao", lambda _x: None)
     novas, _saem = lj.sugerir_grupos(lida)
     assert g.e and novas and {x.origem for x in novas if x.entrada["pilar"]["perfil"] == TQ} == {lgp.DE_EXEMPLO}
@@ -157,7 +157,7 @@ def test_tubo_que_nao_se_le_no_portico(monkeypatch):
 def test_ligacao_antiga_em_perfil_i_nao_muda(monkeypatch):
     """Guardada antes deste campo existir: atualizar os esforços não o cria, e o resultado continua valendo."""
     lida = leitura(g := com_pilar())
-    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda _x: lp.Demanda(["ELU"], np.array([(20.0, -20.0)])))
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda _x, _todos=(): lp.Demanda(["ELU"], np.array([(20.0, -20.0)])))
     x = lj.nova(lida, _meio(g)[:1])
     del x.entrada["uso_do_apoio"]
     assert "uso_do_apoio" not in lj.reler(lida, x).entrada
@@ -166,7 +166,7 @@ def test_ligacao_antiga_em_perfil_i_nao_muda(monkeypatch):
 def test_trocar_o_tubo_com_esforcos_digitados(monkeypatch):
     """A compressão digitada era a do tubo antigo: no novo vale a maior entre ela e a do pórtico."""
     lida = leitura(g := com_pilar(NO_PLANO, banzo=TQ, diagonal=D48))
-    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda _x: lp.Demanda(["ELU"], np.array([(20.0, -20.0)])))
+    monkeypatch.setattr(lida.esforcos, "no_lugar", lambda _x, _todos=(): lp.Demanda(["ELU"], np.array([(20.0, -20.0)])))
     monkeypatch.setattr(lida.esforcos, "compressao", lambda _x: 0.56)
     x = lj.nova(lida, _meio(g)[:1])
     x.origem, x.entrada["uso_do_apoio"] = lgp.DIGITADOS, 36.0

@@ -306,6 +306,7 @@ def editor_texto(pai):
 
     class EditorTextoMarcacao(QLineEdit):
         cancelado = Signal()
+        esc_proprio = True       # o filtro do Esc da janela principal (`teclas_globais`) deixa a tecla chegar aqui
 
         def event(self, evento):
             # digitando, toda tecla sem Ctrl/Alt é da caixa: o Esc cancela (não conclui a Marcação pelo atalho da

@@ -21,6 +21,8 @@ DEITADA = 0.02
 DE_TRELICA = ("Contraventamento", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")      # pedem chapa de nó
 _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
              lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
+             lm.TAMPA: ("Clique no perfil, perto da ponta que recebe a tampa",),
+             lm.DUAS: ("Clique no apoio: o pilar ou a viga entre as duas", "Clique na viga de um lado", "Clique na viga do outro lado"),
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
@@ -30,6 +32,8 @@ _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
              **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA},
              lm.SUPORTE: ("Clique na terça",), lm.SUPORTE_DA_LONGARINA: ("Clique na longarina",),
              lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"),
+             lm.NA_PONTA: ("Clique no perfil, perto da ponta a recortar",),
+             lm.ABERTURA: ("Clique no perfil, no ponto da abertura",),
              lm.MONTADA: ("Clique num dos perfis do detalhe guardado",), "": ("Clique na primeira peça", "Clique na segunda peça")}
 
 
@@ -86,7 +90,7 @@ def _preferidos(pecas) -> tuple[str, ...]:
         t, o = pecas[0]
         return (lm.BASE, lm.REFORCO) if t == ps.PILAR or t == ps.BARRA and o.funcao == PILAR else ()
     if len(pecas) > 2:
-        nas_pontas = (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.MESAS)
+        nas_pontas = (lm.TOPO, lm.SIMPLES, *((lm.DUAS,) if len(pecas) == 3 else ()), lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.MESAS)
         return (*((lm.EM_VOLTA,) if len(pecas) == 4 else ()), lm.NO, *nas_pontas) if barras else nas_pontas
     if any(t == ps.BARRA and (o.funcao in DE_TRELICA or perfil(o.perfil).forma.endswith("L")) for t, o in pecas):
         return lm.CRUZAMENTO, lm.NO, lm.TALAS, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA
@@ -116,7 +120,7 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
     if tipo == lm.SUPORTE and (em_i := [todas[i][1].nome for i in ordem if tn.e_terca_em_i(*todas[i])]):
         return f"{_e(em_i[:3])}{f' e mais {len(em_i) - 3}' if len(em_i) > 3 else ''}: a terça de perfil I não leva chapa, ela se apoia pela mesa de baixo. Use «{lm.SOBRE}»"
     ja = [x for x in edificio.ligacoes_metalicas if set(x.pecas) == set(ordem)]
-    if ja and not (tipo == lm.ENRIJECEDORES or tipo in lm.DE_EMENDA):
+    if ja and not (tipo in (lm.ENRIJECEDORES, lm.NA_PONTA, lm.ABERTURA, lm.TAMPA) or tipo in lm.DE_EMENDA):
         return f"{_e(nomes)} já {'tem' if len(nomes) == 1 else 'estão ligadas por'} {_e([x.nome for x in ja])}; clique na chapa para mudar"
     if tipo == lm.CRUZAMENTO and len(ordem) == 2:
         if fora := next((todas[i][1].nome for i in ordem if todas[i][0] != ps.BARRA), ""):
@@ -125,6 +129,8 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
             lc.normal_do_cruzamento(gl._Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=list(ordem))), *ordem)  # noqa: SLF001
         except LigacaoInvalida as erro:
             return str(erro)
+    if tipo == lm.DUAS and len(ordem) == 3:
+        return f"{_e(nomes[1:])} não chegam a lados opostos de {nomes[0]}, ou uma delas já tem ligação ali"
     if len(ordem) != 2:
         return "estas peças não formam esta ligação, ou já a têm"
     if tipo in lm.DE_PONTA:

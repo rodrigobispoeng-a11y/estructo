@@ -640,25 +640,30 @@ def _do_enrijecedor(v, pilar, q, x: _Faixa, vao: float) -> list[lig.Conferencia]
 
 
 def _compressao(v, pilar, viga, faixas: list[_Faixa]):
-    """(combinações, a maior compressão do pilar logo acima e logo abaixo da viga, em cada uma, sobre fy) no tubo; None se o pórtico não o tem. O nó do pórtico, onde o momento dele salta, não
-    fica no meio das mesas de fora com mísula nem com a viga inclinada: lê-se nele e nas duas mesas, para cima e para baixo."""
-    X, Y, Z = pilar.R.T
+    """`compressao_em`, no tubo com uma viga. O nó do pórtico, onde o momento dele salta, não fica no meio das mesas de fora com mísula nem com a viga inclinada: lê-se nele e nas duas mesas."""
     p, u = pilar.local(viga.origem), pilar.R.T @ viga.R[:, 0]
-    onde = [min(max(float(s), pilar.s0), pilar.s1) for s in (p[0] - p[1] / u[1] * u[0], *(x.s for x in faixas))]
+    return compressao_em(v, pilar, [min(max(float(s), pilar.s0), pilar.s1) for s in (p[0] - p[1] / u[1] * u[0], *(x.s for x in faixas))])
+
+
+def compressao_em(v, pilar, onde: list[float]):
+    """(combinações, a maior compressão do tubo nas alturas `onde`, para cima e para baixo, em cada uma, sobre fy); None se o pórtico não o tem."""
+    X, Y, Z = pilar.R.T
     secao, fy, lados = v.secao(pilar, onde[0]), v.aco(pilar).fy * af.KN, []
     wy, wz = (secao.wy, secao.wx) if pilar.virada else (secao.wx, secao.wy)        # em volta do y e do z da parede
     for o, k in ((pilar.origem + s * X, k) for s in dict.fromkeys(onde) for k in (1, -1)):
-        lida = v.esforcos._na_ponta(lp.Ponta(pilar.id, tuple(o), tuple(k * X), tuple(Y), tuple(k * Z)))  # noqa: SLF001
+        lida = v.ler(lp.Ponta(pilar.id, tuple(o), tuple(k * X), tuple(Y), tuple(k * Z)))
         if lida is None:
             return None
         nomes, q, _rotulada = lida
-        lados.append((nomes, (np.abs(q[:, 4]) / wy + np.abs(q[:, 5]) / wz - q[:, 0] / secao.area) / fy))
-    return lados[0][0], np.max([n for _nomes, n in lados], axis=0)
+        n = (np.abs(q[:, 4]) / wy + np.abs(q[:, 5]) / wz - q[:, 0] / secao.area) / fy
+        lados.append((nomes, n, n, None))
+    nomes, valores = v.alinhar(lados)                                              # o lance de cima e o de baixo podem ter combinações diferentes
+    return nomes, np.max([n for n, *_ in valores], axis=0)
 
 
-def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_misula: bool, placa: _Placa | None = None) -> tuple:
+def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_misula: bool, placa: _Placa | None = None, so: int | None = None) -> tuple:
     """(combinações, as faixas da viga nelas, [(conferência, combinação)], avisos, a parte da largura de cada mesa que leva a força). `mesas`: o nome da de cada faixa; `chapas`:
-    (espessura, fy) de cada uma, vazio com chapa de topo parafusada, que espalha a força."""
+    (espessura, fy) de cada uma, vazio com chapa de topo parafusada, que espalha a força. `so`: só as conferências dessa faixa."""
     p, s = _perfil(pilar), lida[1][0].s
     v0, v1 = sm.alturas(pilar, s)
     vao = v1 - v0 - 2 * p.tf / 1000
@@ -688,7 +693,7 @@ def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_m
     sem_a_normal = SEM_A_NORMAL if not no_tubo else "" if do_tubo else SEM_O_PILAR
     for qual, x in enumerate(faixas):
         dela = [y for y in faixas if y is not x]
-        if (feita := _da_alma(v, pilar, viga, vao, x, dela, outras, normal)) is None:
+        if so not in (None, qual) or (feita := _da_alma(v, pilar, viga, vao, x, dela, outras, normal)) is None:
             continue
         so_a_alma, k = feita
         escolhidas, aviso, erro = [(c, nomes[k]) for c in so_a_alma], sem_a_normal, None

@@ -28,6 +28,7 @@ NOMES = {"flexao": "Flexão", "flexao_lateral": "Flexão lateral", "torcao": "To
 LADOS = ("inicio", "fim")
 # GL local da ponta i para cada restrição (na ponta j, + 6)
 GL_DA_RESTRICAO = {"flexao": 4, "flexao_lateral": 5, "torcao": 3, "translacao": 0}
+SJ = "sj"                               # MET.43, em `Viga.articulacoes`: kN·m/rad da ligação de aço; o fator de flexão sai dela
 # restrições sem fator no TQS (só ligam e desligam): abaixo de 0,5 liberam, senão nada
 SO_LIGA_DESLIGA = ("translacao",)
 # distância máxima (m) entre o apoio da articulação e a ponta da barra escolhida (meia largura de pilar largo)
@@ -61,6 +62,11 @@ def rigidez_de_referencia(restricao: str, e: float, g: float, iy: float, iz: flo
     if restricao == "torcao":
         return g * jt / vao
     return 0.0                                # translação: sem mola, só liga e desliga (AT.2, D-2291)
+
+
+def fator_da_mola(sj: float, e: float, iy: float, vao: float) -> float:
+    """MET.43 (D-4490): o fator de flexão que dá na ponta a mola de `sj` kN·m/rad, com a inércia e o vão com que o solver a refaz."""
+    return sj / (sj + rigidez_de_referencia("flexao", e, 0.0, iy, 0.0, 0.0, vao))
 
 
 def molas_e_liberacoes(art: tuple, ponta_j: bool, e: float, g: float, iy: float, iz: float,

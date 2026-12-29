@@ -9,4 +9,5 @@
 - «Ajustar até passar» repete embaixo a fila de fora contando da mesa como ela está no corte a prumo.
 - Testes: `tests/test_viga_inclinada_em_pilar_met28s.py`, com contas à mão a 7 em 24, equilíbrio de forças e momento, comparação com o joelho sem mísula, dois lados, 3D e tela. Capturas: `tools/bench/capturar_met28s.py`.
 - Dependências: nenhuma nova.
-- Pendências: conferir o choque também entre chapa de topo de um lado da alma do pilar e outro tipo de ligação do outro, em ligações separadas; ok visual do Eng. Rodrigo; comparar um caso na alma do pilar com o CYPE Connect.
+- Ok visual do Eng. Rodrigo em 28/12/2026.
+- Pendências: conferir o choque também entre chapa de topo de um lado da alma do pilar e outro tipo de ligação do outro, em ligações separadas; comparar um caso na alma do pilar com o CYPE Connect.

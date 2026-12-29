@@ -36,7 +36,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     FECHAMENTOS: {
         **_SELECIONAR,
         "Telhas, painéis e pisos": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}", f"*{cj.PISO}"),
-        "Vãos": (f"*{cj.ABERTURA}",),
+        "Vãos": (f"*{cj.ABERTURA}", cj.ABRIR, cj.VAZAR),
         "Escadas": (f"*{cj.ESCADA}", cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
@@ -44,15 +44,16 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Chapas e parafusos": ("*chapa", "chapa_contorno", "parafusos"),
         "Soldas": ("soldar", "separar"),
         "Perfil": ("posicao", "curvar"),
-        "Ajuste": ("*aj_estender", lgm.ENCONTRO, "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
-        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
+        "Ajuste": ("*aj_estender", "aj_dividir", "aj_unir", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
+        "Recortar perfil": (lgm.ENCONTRO, lgm.NA_PONTA, lgm.ABERTURA, "aj_scu", "aj_cortar"),                                                  # MET.42
+        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_recortar", "ch_encontro", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
     },
     LIGACOES: {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
-        "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.DUAS, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO, lgm.TAMPA),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),
         "Biblioteca do escritório": ("biblioteca_ligacoes", lgm.MONTADA, "guardar_montada"),

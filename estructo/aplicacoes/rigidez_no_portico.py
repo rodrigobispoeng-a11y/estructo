@@ -262,14 +262,16 @@ class _NoEncontro:
 
     def ler(self, peca, ei: float, vao: float) -> NoModelo:
         lidos = [x for x in (self.na.ler(peca, ei, vao), self.na_outra.ler(self.outra, ei, vao)) if x.nome != ENGASTADA]
-        if len(lidos) < 2:
-            return lidos[0] if lidos else NoModelo(ENGASTADA)
+        if not lidos:
+            return NoModelo(ENGASTADA)
         if any(x.nome == ROTULADA for x in lidos):
             return NoModelo(ROTULADA)
-        return NoModelo(SEMIRRIGIDA, 1 / sum(1 / x.k for x in lidos))
+        k = 1 / sum(1 / x.k for x in lidos)
+        return NoModelo(ROTULADA if k * vao / ei <= rl.LIMITE_ROTULADA else SEMIRRIGIDA, k)
 
     def por(self, peca, c: Comparada) -> None:
-        self.na.por(peca, c)
+        """A rotulada também vai com a mola dela: a rótula deixaria cair a viga emendada no balanço."""
+        self.na.por(peca, replace(c, classe=rl.SEMIRRIGIDA, sj=max(c.sj, QUASE_SOLTA * c.ei / c.vao)) if c.classe == rl.ROTULADA else c)
 
 
 class _Modelo:

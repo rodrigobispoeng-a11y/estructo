@@ -24,6 +24,7 @@ from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import nos_na_base as nb
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -186,22 +187,32 @@ def vao_da_ponta(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
 
 
 def _pelas_emendas(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
-    """O vão a partir de `p`, passando pelas outras emendas até um apoio."""
-    total, vistas = 0.0, {x.pecas}
+    """O vão a partir de `p`, passando pelas outras emendas até um apoio ou até a ponta livre do balanço. As vigas e barras que a peça só recebe não são apoio dela."""
+    total, vistas, pecas = 0.0, {x.pecas}, ps.pecas(leitura.edificio)
+    e_pilar = lambda i: pecas[i][0] == ps.PILAR or getattr(pecas[i][1], "funcao", "") == bm.PILAR  # noqa: E731
     while True:
-        trecho, x, o = _ate_o_seguinte(leitura, x, p)
+        trecho, x, o = _ate_o_seguinte(leitura, x, p, lambda y, i=p.peca: y.no == lgp.EMENDA or y.no != lgp.TRELICA and (y.pecas[0] == i or e_pilar(y.pecas[0])))
+        if x is None:
+            return total + max(0.0, max(float((np.array(q) - np.array(p.o)) @ np.array(p.X)) for q in _extremos(leitura.edificio, pecas[p.peca][1])))
         total += trecho
-        if x is None or x.no != lgp.EMENDA or x.pecas in vistas:
+        if x.no != lgp.EMENDA or x.pecas in vistas:
             return total
         vistas.add(x.pecas)
         p = replace(p, peca=next(i for i in x.pecas if i != p.peca), o=o)
 
 
-def _ate_o_seguinte(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> tuple[float, lp.Lugar | None, tuple]:
-    """(a distância, o lugar e o ponto dele)."""
+def _extremos(edificio, peca) -> tuple:
+    if isinstance(peca, bm.BarraMetalica):
+        return peca.inicio, peca.fim
+    cota = next(p.cota for p in edificio.pavimentos if any(v is peca for v in p.vigas))
+    return tuple((*q[:2], cota) for q in (peca.pontos[0], peca.pontos[-1]))
+
+
+def _ate_o_seguinte(leitura: Leitura, x: lp.Lugar, p: lp.Ponta, para=lambda _y: True) -> tuple[float, lp.Lugar | None, tuple]:
+    """(a distância, o lugar e o ponto dele), do primeiro lugar em que `para` vale."""
     achados, o, X = [], np.array(p.o), np.array(p.X)
     for outro in leitura.lugares:
-        if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1:
+        if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1 or not para(outro):
             continue
         for q in outro.pontas or ():
             d = np.array(q.o) - o

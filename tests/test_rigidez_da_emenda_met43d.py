@@ -18,6 +18,7 @@ from estructo.analitico import portico
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import rigidez_ate_estabilizar as rep
 from estructo.aplicacoes import rigidez_no_portico as rp
+from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_projeto as lgp
 
@@ -89,11 +90,37 @@ def test_levar_poe_uma_mola_so_e_desfaz(virada):
     assert molas(g) == 0 and linha(g).diverge
 
 
-def test_rotulada_solta_uma_ponta_so():
-    g, *_ = emendada()
-    com_emenda(g, 0.3)
+@pytest.mark.parametrize("vezes", [0.3, 1e-9])
+@pytest.mark.parametrize("balanco", [False, True])
+def test_rotulada_vai_como_mola_e_o_balanco_nao_cai(vezes, balanco):
+    """Pilares em 0 e 6 m. No balanço, a viga vai a 9 m e a emenda fica em 7 m: L = 3 m, do pilar à ponta livre."""
+    g, b, outra = emendada(x=7.0 if balanco else L / 2)
+    if balanco:
+        outra.fim = (9.0, 0.0, H)
+    sj = com_emenda(g, vezes)
+    assert linha(g).vao == pytest.approx(3.0 if balanco else L, abs=0.05) and linha(g).classe == rl.ROTULADA
     levar(g)
-    assert sum(b.articulada_inicio + b.articulada_fim for b in g.e.barras_metalicas) == 1 and not linha(g).diverge
+    m, = (m for q in g.e.barras_metalicas for m in q.semirrigidas.values())
+    assert m["sj"] == pytest.approx(max(sj, 0.001 * EI / linha(g).vao)) and not linha(g).diverge
+    assert portico_resolvido(g.projeto, g.e, "teste", extras=False)[1]
+
+
+def test_o_vao_nao_para_na_viga_que_ela_recebe():
+    g, b, outra = emendada()
+    for k, x in enumerate((2.0, 4.0)):
+        g.e.barras_metalicas.append(bm.BarraMetalica(f"S{k}", inicio=(x, 0.0, H), fim=(x, 3.0, H), perfil=W, funcao=b.funcao, sem_peso_proprio=True))
+    com_emenda(g, 1.0)
+    assert sum(lgp.VIGA == x.no or not x.no for x in leitura(g).lugares) >= 2 and linha(g).vao == pytest.approx(L, abs=0.05)
+
+
+def test_o_vao_para_no_pilar_no_meio_da_peca():
+    """Pilares em 0, 6 e 12 m, a peça A de 0 a 8 m e a B de 8 a 12 m."""
+    g, b, outra = emendada(x=8.0)
+    outra.fim = (12.0, 0.0, H)
+    g.e.barras_metalicas.append(bm.BarraMetalica("P3", inicio=(12.0, 0.0, 0.0), fim=(12.0, 0.0, H), perfil=g.e.barras_metalicas[0].perfil, funcao=bm.PILAR,
+                                                 sem_peso_proprio=True))
+    com_emenda(g, 1.0)
+    assert linha(g).vao == pytest.approx(6.0, abs=0.3)
 
 
 @pytest.mark.parametrize("qual", [0, 1])

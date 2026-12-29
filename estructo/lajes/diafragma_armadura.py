@@ -9,7 +9,7 @@ Uma armadura por planta, com o maior de todas as repetições dela e de todas as
   na capa, para os lados em que há laje: As = √(N² + V²)/(µ·fyd) na junta do topo e, na face do pilar, a conta de cima;
 - junta: tela soldada a mais, só nas faixas em que a junta passa da dispensa.
 
-A laje sem capa leva esse aço na cinta sobre as vigas: `diafragma_cinta` (PRE.23n, D-4210).
+A viga que liga os pedaços da laje: `diafragma_viga` (PRE.23t, D-4211). A laje sem capa leva esse aço na cinta sobre as vigas: `diafragma_cinta` (PRE.23n, D-4210).
 
 Ancoragem e traspasse: NBR 6118:2023, 9.4.2 e 9.5.2, em boa aderência (a capa é concretada de uma vez e tem poucos cm).
 
@@ -52,6 +52,7 @@ TELA_ALEM = 0.30                     # m, da tela além da faixa que a pede
 COSSENO_MINIMO = 0.5
 MESMA_LAJE = 0.01                    # m²: até aqui, a laje de duas repetições é a mesma
 GRUPO = "ligação do piso com o pilar"
+SEM_ALTURA = "a altura da cinta não dá para as bainhas das duas direções, uma embaixo da outra: preveja a capa ou painéis mais altos"
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,8 @@ class BarrasDaBorda:
     traspasse: float
     curta: bool = False              # no canto reentrante, sem o comprimento para passar a força à fila vizinha
     largura: float = 0.0             # PRE.23n: m, da cinta; 0 = na capa
+    por_dentro: bool = False         # PRE.23v: depois de um canto reentrante, na cinta da viga de dentro, entre dois painéis
+    antes: float = 0.0               # e m, da linha da borda ao começo dela
 
     @property
     def adotada(self) -> float:
@@ -125,6 +128,7 @@ class LigacaoDoPilar:
     bainha: float = 0.0              # m, o diâmetro interno
     bainhas: tuple = ()              # `BainhaDaCapa`, uma por barra e repetição
     cruza: bool = False              # com a bainha de uma viga, na outra direção e na mesma altura
+    desce: float = 0.0               # PRE.23v: m, do meio da cinta para baixo, no pilar com bainhas nas duas direções; negativo, para cima
     esperas: tuple = ()              # PRE.23o: `EsperaDoTopo`, no pilar que termina no piso; `a`, `b`, `posicoes` e as bainhas ficam vazios
     motivo: str = ""                 # por que não se detalha
 
@@ -147,6 +151,8 @@ class BarraDaPonta:
     na_junta: float                  # m, da ponta do painel para dentro dela
     na_cinta: float                  # m, de concreto entre as pontas ou, com gancho, da ponta ao fim da barra
     gancho: tuple = ()
+    peca: str = ""                   # PRE.23u: do painel π, a barra que já vem na mesa dele
+    n: int = 0                       # quantas em cada ponta dele
 
     @property
     def pontos(self) -> list:
@@ -172,7 +178,9 @@ class ArmaduraDoPiso:
     onde: tuple = ()                 # polígonos (shapely) da tela a mais
     avisos: tuple = ()
     cinta: bool = False              # PRE.23n: laje sem capa, com o aço na cinta sobre as vigas
+    mista: bool = False              # PRE.23w: com capa em parte do piso; o aço vai todo na cinta
     pontas: tuple = ()               # `BarraDaPonta`
+    vigas: tuple = ()                # PRE.23t: `diafragma_viga.LigacaoDaViga`
 
 
 def _area(phi: float) -> float:
@@ -184,14 +192,15 @@ def _para_cima(v: float, passo: float = 0.05) -> float:
 
 
 def do_edificio(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -> list[ArmaduraDoPiso]:
-    """Uma por planta com painéis e diafragma verificado, toda com capa ou toda sem ela (na cinta, D-4210). `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
+    """Uma por planta com painéis e diafragma verificado: na capa ou, se alguma laje não a tem, na cinta (D-4210, D-4214). `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
     por_pav: dict[str, list] = {}
     for d in diafragmas or ():
         por_pav.setdefault(d.pavimento_id, []).append(d)
     from estructo.lajes import diafragma_cinta as dc
-    return [(_do_piso if capa else dc.do_piso)(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) for pav in edificio.pavimentos
-            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)
-            and (capa := com_capa(pav)) is not None]
+    from estructo.lajes import ponta_pi
+    esperas = ponta_pi.do_edificio(projeto, edificio, diafragmas)
+    return [_do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) if com_capa(pav) else dc.do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}, esperas) for pav in edificio.pavimentos
+            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)]
 
 
 def com_capa(pav) -> bool | None:
@@ -218,12 +227,11 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
         mais, falta = _bordas(este, pilares, deles)
         bordas += mais
         faltas += [f"pedaço {k}, {x}" if k else x for x in falta]
+    vigas, ocupadas = _das_vigas(projeto, edificio, pav, piso, capa, valem, bordas, pilares, ocupadas)
+    for _k, este, deles in partes:
         ligacoes += [_ligacao(projeto, edificio, pav, q, este, min(c for _p, c in este.capas), deles, ocupadas.get(q.id, ())) for q in edificio.pilares
                      if any(i == q.id for d in deles for i, _f in d.por_pilar)]
-    pior = max(valem, key=lambda d: d.viga_kn)
-    if pior.viga:
-        avisos.append(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(pior.viga_kn / dg.KN_POR_TF)} tf no plano ({pior.viga}): a ligação delas com os "
-                      "pilares não está neste desenho")
+    avisos += _vigas_sem_ligacao(vigas)
     sem_capa = [v.nome for v in pav.vigas if float(getattr(v, "capa_h", 0.0) or 0.0) <= 0.0]
     if sem_capa:
         avisos.append(f"{', '.join(sem_capa)}: viga sem capa no modelo. As barras passam por cima dela: preveja a capa sobre a viga")
@@ -233,16 +241,32 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
             porque.setdefault(x.motivo, []).append(x.nome)
     cruzam = [x.nome for x in ligacoes if x.cruza]
     if cruzam:
-        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a da armadura da capa da viga na mesma altura: desça as barras da viga")
+        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
-    nec = max(d.tela for d in valem)
-    tela, onde = "", ()
-    if nec > 0.0:
-        tela = next((t for t in sorted(TELAS_Q, key=area_tela) if area_tela(t) >= nec - 1e-9), "")
-        onde = tuple(p for _k, este, deles in partes for p in _onde_a_tela(este, deles))
-        if not tela:
-            avisos.append(f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa")  # noqa: SLF001
-    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)))
+    tela, nec, onde, falta = _tela(valem, [(este, deles) for _k, este, deles in partes])
+    avisos += falta
+    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)), vigas=tuple(vigas))
+
+
+def _das_vigas(projeto, edificio, pav, piso, altura: float, lista, bordas, pilares: dict, ocupadas: dict, cinta: bool = False) -> tuple[list, dict]:
+    """PRE.23t: (as ligações das vigas entre os pedaços, `ocupadas` com as bainhas delas)."""
+    from estructo.lajes import diafragma_viga as dv
+    vigas = dv.do_piso(projeto, edificio, pav, piso, altura, lista, bordas, pilares, ocupadas, cinta)
+    com = {k: list(v) for k, v in ocupadas.items()}
+    for b in (b for x in vigas for b in x.bainhas):
+        com.setdefault(b.pilar_id, []).append(b)
+    return vigas, com
+
+
+def _vigas_sem_ligacao(vigas) -> list[str]:
+    porque: dict[str, list] = {}
+    for x in vigas:
+        if x.motivo:
+            porque.setdefault(x.motivo, []).append(x)
+    cruzam = list(dict.fromkeys(nome for x in vigas for nome in x.cruza))
+    return [*([f"{', '.join(cruzam)}: a bainha da ligação da viga com a laje cruza a de outra viga na mesma altura: desça uma das duas"] if cruzam else []),
+            *(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(max(x.maior for x in deles) / dg.KN_POR_TF)} tf no plano "  # noqa: SLF001
+            f"({', '.join(dict.fromkeys(x.nome for x in deles))}): ligação delas não detalhada, {motivo}" for motivo, deles in porque.items())]
 
 
 # --- borda ---------------------------------------------------------------------------------------------------------------
@@ -456,8 +480,8 @@ def as_da_ligacao(n: float, v: float, faces: int) -> float:
     return (abs(n) + abs(v) / (faces * MU_PILAR)) / FYD * 10.0
 
 
-def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, corre: BarrasDaBorda | None = None, na: str = "capa") -> LigacaoDoPilar:
-    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam."""
+def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, corre: BarrasDaBorda | None = None, na: str = "capa", desce: float = 0.0) -> LigacaoDoPilar:
+    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam. `desce`: m, do meio da altura para baixo; negativo, para cima."""
     from estructo.geometria.solidos import PilarDeAco
     from estructo.modelo import pecas_pre_moldadas as pc
     from estructo.modelo import topo_na_capa
@@ -468,9 +492,11 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
     if getattr(pilar, "inclinado", False) or any(isinstance(p, PilarDeAco) for p in prismas):
         return replace(vazia, motivo="pilar inclinado ou de aço")
     raio = pc.diametro_do_furo(BITOLAS_LIGACAO[0] / 1000.0, pc._criterio("pre_moldados_furo_pino", edificio, projeto.criterios)) / 2.0  # noqa: SLF001
-    cotas = [(i.cota - capa / 2.0, i.cota) for i in edificio.instancias_de(pav.id)]
+    cotas = [(i.cota - capa / 2.0 - desce, i.cota) for i in edificio.instancias_de(pav.id)]
     topo = max(p.z1 for p in prismas)
     no_topo = any(topo - z < raio + CONCRETO_NA_BAINHA - 1e-3 for z, _n in cotas)
+    if no_topo and na == "cinta" and topo < cotas[0][1] - 1e-3:
+        return replace(vazia, motivo="o pilar termina abaixo do nível do piso e não tem altura para as bainhas da cinta: leve-o acima do piso ou, se ele para no fundo da capa, diminua-a")
     if no_topo:
         if len(cotas) > 1:
             return replace(vazia, motivo="o pilar termina numa das repetições do pavimento: separe-a, para a ligação do topo dele")
@@ -489,7 +515,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
     faces = [(min(p[k] for p in local), max(p[k] for p in local)) for k in (0, 1)]
     if Polygon(local).area < 0.98 * (faces[0][1] - faces[0][0]) * (faces[1][1] - faces[1][0]):
         return replace(vazia, motivo="a seção do pilar não é retangular")
-    casos = [(fx * c + fy * s, -fx * s + fy * c) for d in lista for k, f in d.por_pilar if k == pilar.id for fx, fy in f]
+    casos = [(fx * c + fy * s, -fx * s + fy * c) for d in lista for k, f in d.por_pilar if k == pilar.id for fx, fy in f] or [(0.0, 0.0)]
     if no_topo:
         return _no_topo(vazia, pilar, piso, capa, cotas[0][1] - topo, faces, canto, casos, float(edificio.pre_moldado.pilar.fck))
     fck_no_pilar = min(FCK_GRAUTE, float(edificio.pre_moldado.pilar.fck))
@@ -510,6 +536,9 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
         for phi in BITOLAS_LIGACAO:
             lb = traspasse(piso.fck, max(phi, corre.phi)) if corre else _para_cima(anc.lb(piso.fck, phi) / 1000.0)
             furo = pc.diametro_do_furo(phi / 1000.0, 2.0 * raio)
+            if desce and capa / 2.0 - abs(desce) - furo / 2.0 < CONCRETO_NA_BAINHA - 1e-6:
+                porque.append((1, SEM_ALTURA))
+                break
             r = COBRIMENTO + phi / 2000.0
 
             def na_laje(lados_, p, lb=lb, r=r, de=de, ate=ate, ponto=ponto):
@@ -534,7 +563,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
                     porque.append((1, f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"))
                     continue
                 if corre:
-                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]))
+                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]) + abs(desce))
                     if not all(na_laje(faces_com_laje, p, lb) for p in posicoes):
                         porque.append((2, "o traspasse com as barras da borda não cabe na cinta"))
                         continue
@@ -544,7 +573,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
                                 for z, nivel in cotas for p in posicoes)
                 meio = (posicoes[0] + posicoes[-1]) / 2.0
                 x = replace(vazia, n_kn=n_kn, v_kn=v_kn, necessaria=nec, phi=phi, n=n, eixo=eixo, posicoes=tuple(round(p - canto[1 - k], 4) for p in posicoes),
-                            a=ponto(pontas[0], meio), b=ponto(pontas[1], meio), ancoragem=lb, passa=len(faces_com_laje) == 2, bainha=furo, bainhas=bainhas, cruza=cruza)
+                            a=ponto(pontas[0], meio), b=ponto(pontas[1], meio), ancoragem=lb, passa=len(faces_com_laje) == 2, bainha=furo, bainhas=bainhas, cruza=cruza, desce=desce)
                 opcoes.append(((cruza, n * _area(phi) * x.comprimento), len(opcoes), x))
                 break
     return min(opcoes)[2] if opcoes else replace(vazia, motivo=min(porque)[1])
@@ -660,9 +689,19 @@ def _lugares(n: int, t0: float, t1: float, furo: float, ocupadas, canto: float, 
 
 
 # --- tela ----------------------------------------------------------------------------------------------------------------
+def _tela(lista, partes) -> tuple[str, float, tuple, list[str]]:
+    """(a tela a mais nas juntas da capa, cm²/m, onde, avisos). `partes`: [(piso, os diafragmas dele)]."""
+    nec = max(d.tela for d in lista)
+    if nec <= 0.0:
+        return "", nec, (), []
+    tela = next((t for t in sorted(TELAS_Q, key=area_tela) if area_tela(t) >= nec - 1e-9), "")
+    return (tela, nec, tuple(p for este, deles in partes for p in _onde_a_tela(este, deles)),
+            [] if tela else [f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa"])  # noqa: SLF001
+
+
 def _onde_a_tela(piso, lista) -> tuple:
-    """As faixas dos painéis em que a junta passa da dispensa, com `TELA_ALEM` de cada lado."""
-    paineis = unary_union([p for p, _c in piso.capas]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
+    """As faixas dos painéis com capa em que a junta passa da dispensa, com `TELA_ALEM` de cada lado."""
+    paineis = unary_union([p for p, c in piso.capas if c > 0.0]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     x0, y0, x1, y1 = paineis.bounds
     longe, faixas = math.dist((x0, y0), (x1, y1)) + abs(x0) + abs(y0) + abs(x1) + abs(y1), []
     for d in lista:
@@ -684,7 +723,6 @@ def bainhas(lista) -> dict[str, list]:
     """{id do pilar: [BainhaDaCapa]} das ligações."""
     saida: dict[str, list] = {}
     for x in lista:
-        for lig in x.ligacoes:
-            if lig.bainhas:
-                saida.setdefault(lig.pilar_id, []).extend(lig.bainhas)
+        for b in (b for lig in (*x.ligacoes, *x.vigas) for b in lig.bainhas):
+            saida.setdefault(b.pilar_id, []).append(b)
     return saida

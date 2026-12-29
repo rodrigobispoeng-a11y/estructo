@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 a D-4392).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 a D-4393).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -32,7 +32,7 @@ from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.ligacoes_modelo import dos_perfis
+from estructo.modelo.ligacoes_modelo import dos_perfis, soldas_do_rasgo
 
 ATENDE, NAO_ATENDE, SEM_CONTA, SEM_ESFORCO = "Atende", "Não atende", "Não verificada", "Sem esforço"
 SITUACOES = (NAO_ATENDE, SEM_CONTA, SEM_ESFORCO, ATENDE)          # da que pede atenção para a que não pede
@@ -230,6 +230,10 @@ class Verificador:
         for i in (*(p.id for p in self.e.pilares), *linhas):
             mesmos[linhas.get(i, i)].add(i)
         return {i: q for q, ids in mesmos.items() for i in ids}, mesmos
+
+    @cached_property
+    def do_rasgo(self) -> set[str]:
+        return soldas_do_rasgo(self.e)
 
     @cached_property
     def presas(self) -> dict[str, set]:
@@ -500,7 +504,7 @@ class Verificador:
             return pr.grupos(a, b, s, rs)
         if rs[0].quina is not None:
             vizinhos = [p for i in sorted((self.presas[a.id] | self.presas[b.id]) - {a.id, b.id}) for p in self.prismas.get(i, ())]
-            return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos)
+            return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos, s.id in self.do_rasgo)
         return self.do_contato(a, b, s, rs)
 
     @staticmethod
@@ -1012,13 +1016,15 @@ class Verificador:
         achados = [(u, a, b, rs, mt.sem_o_da_folga(self, a, b, feito)) for u, a, b, rs, feito in achados]
         feitas = [self._no_contato(s, quem, *x) for x in achados]
         pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
-        return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito), a, b)))
+        return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito, s.lados), a, b)))
 
     @staticmethod
-    def _linhas(rs, feito) -> list[tuple]:
-        """Os cordões do contato; sem eles (penetração parcial, borda sem canto), o contorno do encosto."""
+    def _linhas(rs, feito, lados: str) -> list[tuple]:
+        """Os cordões do contato; sem eles (penetração parcial, borda sem canto), o contorno do encosto ou a linha em que a borda inclinada toca."""
         if not isinstance(feito, str):
             pontos = [(c.a, c.b) for c in feito[0].cordoes]
+        elif rs[0].quina is not None:
+            pontos = pi.linhas(rs, lados)
         else:
             pontos = [(r.ponto(a), r.ponto(b)) for r in rs for a, b in pairwise(r.poligono.exterior.coords)]
         return [(tuple(a.tolist()), tuple(b.tolist())) for a, b in pontos]

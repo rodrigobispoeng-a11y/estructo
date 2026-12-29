@@ -245,7 +245,7 @@ def descricao_pilar(edificio: Edificio, objetos=()) -> DescricaoObjeto:
         Propriedade("folga_negativa", "Folga −", "Grelha", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1),
         Propriedade("puncao_obrigatoria", "Armadura de punção obrigatória", "Grelha", ESCOLHA, opcoes=SIM_NAO),
         # D-185: a base do pórtico é por pilar (aba Pórtico do TQS), vazio = critérios do pórtico, 0 = restrito
-        Propriedade("base_articulada_portico", "Articular a base", "Pórtico", ESCOLHA, opcoes=SIM_NAO),
+        Propriedade("base_articulada_portico", "Articular a base", "Pórtico", ESCOLHA, opcoes=(*SIM_NAO, *_mola_da_placa(objetos))),
         Propriedade("mola_base_horizontal", "Mola da base em X e Y", "Pórtico", NUMERO,
                     grandeza="forca_por_comprimento", minimo=0.0, obrigatorio=False),
         Propriedade("mola_base_torcao", "Mola da base em torno de Z (por rad)", "Pórtico", NUMERO, grandeza="momento",
@@ -553,11 +553,13 @@ class AtributosPilar(_NaOcorrencia, _ComFlambagem):
     def get(self, chave: str, padrao: Any = None) -> Any:
         lido = self._ler_na_ocorrencia(chave)
         if lido is not _NADA:
-            return lido
+            return MOLA if chave == "base_articulada_portico" and not lido and _placa_com_mola(self) else lido
         if chave == "escopo":
             return self.escopo
         if chave in CAMPOS_FLAMBAGEM:
             return self._ler_flambagem(chave)
+        if chave == "base_articulada_portico" and _placa_com_mola(self):
+            return MOLA
         if chave == "perfil":
             return getattr(self._lance(), "perfil", "")
         if chave == "perfil_familia":
@@ -602,6 +604,9 @@ class AtributosPilar(_NaOcorrencia, _ComFlambagem):
     def __setitem__(self, chave: str, valor: Any) -> None:
         if chave == "escopo":
             self.escopo = valor
+        elif chave == "base_articulada_portico":
+            if valor != MOLA:                                                      # MET.43c: a mola só vem da ligação calculada
+                self.pilar.base_articulada_portico, self.pilar.semirrigidas = valor, {}
         elif chave in CAMPOS_FLAMBAGEM:
             lance = self._lance()
             if lance is not None:
@@ -2405,11 +2410,24 @@ MOLA = "mola"                    # MET.43: a ponta com a mola da ligação calcu
 
 def _mola_da_ligacao(objetos, ponta: str) -> tuple:
     """A opção da ponta semirrígida, que só a ligação calculada põe: aparece quando alguma das barras a tem."""
-    molas = {b.semirrigidas[ponta]["sj"] for o in objetos if (b := getattr(o, "obj", None)) is not None and bm.mola_na_ponta(b, ponta)}
+    return _opcao_da_mola({b.semirrigidas[ponta]["sj"] for o in objetos if (b := getattr(o, "obj", None)) is not None and bm.mola_na_ponta(b, ponta)}, "Semirrígido")
+
+
+def _placa_com_mola(o) -> dict | None:
+    """MET.43c: a mola da placa de base no pilar metálico do adaptador `o`."""
+    p = getattr(o, "pilar", None)
+    return p.semirrigidas.get(el.BASE_DO_PILAR) if p is not None and not p.base_articulada_portico and p.lances and p.lances[0].perfil else None
+
+
+def _mola_da_placa(objetos) -> tuple:
+    return _opcao_da_mola({m["sj"] for o in objetos if (m := _placa_com_mola(o))}, "Semirrígida")
+
+
+def _opcao_da_mola(molas: set[float], nome: str) -> tuple:
     if not molas:
         return ()
     k = f" ({formatar_grandeza(molas.pop(), 'momento', 0, com_unidade=True)}/rad)" if len(molas) == 1 else " da ligação"
-    return ((f"Semirrígido{k}", MOLA),)
+    return ((f"{nome}{k}", MOLA),)
 
 
 def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:

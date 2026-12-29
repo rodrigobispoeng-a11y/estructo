@@ -81,6 +81,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import lotes_aco as la
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas
@@ -172,6 +173,8 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
         return [], f.avisos
     if obra.verificadas:
         f.avisos = [x for x in (*(x for x in f.avisos if x != fb.SEM_RESISTENCIA), lv.aviso(obra.verificadas)) if x]
+    if sem := lgi.texto_sem_calculo(edificio):
+        f.avisos.append(sem)
     o = obra.o
     o.norte = norte
     itens = inventario(obra)
@@ -495,6 +498,13 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     return doc
 
 
+def _nota_sem_calculo(edificio, x: fb.Trelica, numero: dict) -> str:
+    """AS.4r: o apoio do banzo curvo em perfil I, que se desenha e ainda não se calcula, pelas posições do quadro."""
+    pos = {b.id: numero[id(b)] for _k, b in x.barras}
+    onde = dict.fromkeys(f"posição {pos[c.banzo]} " + (f"com a {pos[c.apoio]}" if c.apoio in pos else "no pilar") for c in lgi.cantos_sem_calculo(edificio) if c.banzo in pos)
+    return f"LIGAÇÃO SEM VERIFICAÇÃO: {'; '.join(onde)}. Confira a resistência antes de fabricar." if onde else ""
+
+
 def _chegam_no_meio(m, para, diagonais) -> bool:
     """Alguma diagonal parte do ponto `m` para o lado de `para`."""
     return any(math.dist(m, a) < 0.02 and (b[0] - a[0]) * para[0] + (b[1] - a[1]) * para[1] > 0 for q in diagonais for a, b in (q, q[::-1]))
@@ -629,7 +639,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else []),
-             *dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.cortadas.get(b.id, ()))]
+             *dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.cortadas.get(b.id, ())),
+             *([sem] if (sem := _nota_sem_calculo(o.edificio, x, numero)) else [])]
     for k, nota in enumerate(notas):
         f.texto(N_QUADRO, nota, (x0, y0 - (2.0 + 2.0 * k) * t), alinhar="esquerda")
     topo = f.caixa()[3]

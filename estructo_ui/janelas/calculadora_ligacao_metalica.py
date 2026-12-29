@@ -2181,12 +2181,12 @@ class CalculadoraLigacaoMetalica(QWidget):
             for w, v in ((self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.no_x, p.no_x), (self.passo_chapa, p.passo_chapa), (self.cobre, p.cobre), (self.n_banzo, p.n_banzo),
                          (self.gabarito_banzo, p.gabarito_banzo or 0.0)):
                 w.setValue(v)
+            if (k := lt.a_outra_metade(p)) is not None:
+                self.barras.item(k, 3).setText(str(p.diagonais[k].n))
         if p.tipo == lt.CANTO:
             for w, v in ((self.entre_furos, p.entre_furos), (self.ponta, p.ponta), (self.cobre, p.cobre)):
                 w.setValue(v)
             self.d_no.setCurrentIndex(max(self.d_no.findData(p.furos_mesa.d), 0))
-            if (k := lt.a_outra_metade(p)) is not None:
-                self.barras.item(k, 3).setText(str(p.diagonais[k].n))
         self.diametro.setCurrentIndex(max(self.diametro.findData(furos.d), 0))
         if furos.classe != self.classe.currentData():
             self._listar_meios(classe=furos.classe)

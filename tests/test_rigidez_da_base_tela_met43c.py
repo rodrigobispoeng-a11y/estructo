@@ -40,3 +40,12 @@ def test_painel_do_pilar_mostra_a_mola_e_a_escolha_a_tira(j):  # noqa: F811
     a[campo.chave] = False
     assert p.semirrigidas == {} and a.get(campo.chave) is False
     assert len(next(q for q in descricao_pilar(e, [a]).propriedades if q.chave == campo.chave).opcoes) == 2
+
+
+def test_repetir_vale_so_com_a_base_escolhida(j, qtbot):  # noqa: F811
+    lista = j.ligacoes.abrir_lista()
+    lista.sugerir_bt.click()
+    qtbot.waitUntil(lista.botoes["repetir"].isEnabled)
+    base = next(x for x in edificio(j).ligacoes_projeto if x.no == lgp.BASE)
+    lista.arvore.setCurrentItem(item_da(lista, base.nome))
+    assert lista.escolhidas_ids() == [base.id] and lista.botoes["repetir"].isEnabled()

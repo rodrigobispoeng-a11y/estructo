@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import rigidez_no_portico as rp
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, aplicar_estilo, botao_principal
@@ -277,7 +278,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.botoes["separar"].setEnabled(len(ids) == 1 and bool(nos) and len(nos) < len(self.controle.ligacao(ids[0]).lugares))
         self.botoes["esforcos"].setEnabled(bool(self.controle.edificio.ligacoes_projeto))
         self.botoes["rigidez"].setEnabled(any(i in self._divergem for i in ids) if ids else bool(self._divergem))
-        self.botoes["repetir"].setEnabled(any(x.no in lgp.COM_OPOSTA and x.origem != lgp.DE_EXEMPLO and (not ids or x.id in ids) for x in self.controle.edificio.ligacoes_projeto))
+        self.botoes["repetir"].setEnabled(any(x.no in rp.COM_RIGIDEZ and x.origem != lgp.DE_EXEMPLO and (not ids or x.id in ids) for x in self.controle.edificio.ligacoes_projeto))
         self.botoes["apagar"].setEnabled(bool(ids))
 
     def _lugares_livres(self) -> list[lp.Lugar]:

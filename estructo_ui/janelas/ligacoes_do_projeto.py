@@ -99,7 +99,7 @@ class JanelaLigacoesDoProjeto(QWidget):
                 ("esforcos", "Atualizar esforços", "Lê de novo o pórtico. O resultado fica valendo onde os esforços não mudaram", self.atualizar_esforcos),
                 ("rigidez", "Levar a rigidez ao pórtico", "Onde a ligação calculada não é a do modelo, a ponta da viga, o pé do pilar ou a emenda passa a ter a dela: engaste, "
                  "rótula ou a mola da semirrígida. Vale para as escolhidas ou, sem escolha, para todas. Os esforços mudam", lambda: controle.levar_rigidez(self.escolhidas_ids() or None)),
-                ("repetir", "Repetir até estabilizar", "Atualiza os esforços, calcula as ligações de viga e as bases e leva a rigidez delas ao pórtico, quantas vezes for preciso até ela parar "
+                ("repetir", "Repetir até estabilizar", "Atualiza os esforços, calcula as ligações de viga, as bases e as emendas e leva a rigidez delas ao pórtico, quantas vezes for preciso até ela parar "
                  "de mudar. Vale para as escolhidas ou, sem escolha, para todas", lambda: controle.repetir_rigidez(self.escolhidas_ids() or None, self)),
                 ("apagar", "Apagar", "Tira do projeto as ligações escolhidas. O que já está no 3D fica", self.apagar)):
             b = self.botoes[nome] = QPushButton(texto)

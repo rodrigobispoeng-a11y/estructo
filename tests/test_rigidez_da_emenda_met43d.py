@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 from test_ligacoes_do_projeto_met29 import W, _com_emenda, galpao
-from test_rigidez_da_base_met43c import leitura, levar, placa_fixa
+from test_rigidez_da_base_met43c import com_piso_repetido, leitura, levar, placa_fixa
 from test_rigidez_no_portico_met43 import E_ACO, EI, H, L, com, ic, no_eixo, portico_de_barras
 
 from estructo.aco import rigidez_ligacao as rl
@@ -22,13 +22,15 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_projeto as lgp
 
 
-def emendada(virada: bool = False):
+def emendada(virada: bool = False, x: float = L / 2, trocada: bool = False):
     """O pórtico de barras com a viga em duas peças, emendadas no meio do vão."""
     g, b = portico_de_barras()
-    b.fim = (L / 2, 0.0, H)
-    pontas = [(L / 2, 0.0, H), (L, 0.0, H)]
+    b.fim = (x, 0.0, H)
+    pontas = [(x, 0.0, H), (L, 0.0, H)]
     outra = bm.BarraMetalica("B2", inicio=pontas[virada], fim=pontas[not virada], perfil=W, funcao=b.funcao, carga_permanente=10.0, sem_peso_proprio=True)
     g.e.barras_metalicas.append(outra)
+    if trocada:
+        g.e.barras_metalicas[2:] = [outra, b]
     return g, b, outra
 
 
@@ -72,7 +74,7 @@ def test_classe_da_emenda(vezes, classe, diverge):
     g, *_ = emendada()
     com_emenda(g, vezes)
     c = linha(g)
-    assert (c.classe, c.diverge, c.modelo.nome, c.vao) == (classe, diverge, rp.ENGASTADA, pytest.approx(L / 2, abs=0.2))
+    assert (c.classe, c.diverge, c.modelo.nome, c.vao) == (classe, diverge, rp.ENGASTADA, pytest.approx(L, abs=0.05))
 
 
 @pytest.mark.parametrize("virada", [False, True])
@@ -119,7 +121,6 @@ def test_mola_nas_duas_pontas_conta_em_serie():
 
 
 def test_emenda_das_vigas_do_pavimento():
-    """O vão vai da emenda ao pilar da V9, 4 m; a mola fica na articulação do início dela."""
     g = galpao()
     pecas = _com_emenda(g)
     sj = com_emenda(g, 8.0)
@@ -127,6 +128,41 @@ def test_emenda_das_vigas_do_pavimento():
     vigas = [v for v in g.e.pavimentos[1].vigas if v.articulacoes]
     assert len(vigas) == 1 and vigas[0].id in pecas and vigas[0].articulacoes[0]["sj"] == sj and molas(g) == 1
     assert not linha(g).diverge and rp.avisos_da_central(g.projeto, g.e) == []
+
+
+@pytest.mark.parametrize("trocada", [False, True])
+@pytest.mark.parametrize("vezes, classe", [(0.45, rl.ROTULADA), (0.6, rl.SEMIRRIGIDA), (24.0, rl.SEMIRRIGIDA), (25.5, rl.RIGIDA)])
+def test_a_classe_nao_depende_da_ordem_nem_do_lugar_da_emenda(trocada, vezes, classe):
+    """Perto do pilar, com L o vão inteiro de 6 m."""
+    g, *_ = emendada(x=5.0, trocada=trocada)
+    com_emenda(g, vezes)
+    assert (linha(g).classe, linha(g).vao) == (classe, pytest.approx(L, abs=0.05))
+
+
+def test_o_vao_passa_por_duas_emendas():
+    g, b, outra = emendada(x=2.0)
+    outra.fim = (4.5, 0.0, H)
+    g.e.barras_metalicas.append(bm.BarraMetalica("B3", inicio=(4.5, 0.0, H), fim=(L, 0.0, H), perfil=W, funcao=b.funcao, sem_peso_proprio=True))
+    lida = leitura(g)
+    emendas = [x for x in lida.lugares if x.no == lgp.EMENDA]
+    assert len(emendas) == 2 and all(lj.vao_da_ponta(lida, x, x.pontas[0]) == pytest.approx(L, abs=0.05) for x in emendas)
+
+
+def test_mola_na_ponta_da_outra_peca_nao_avisa_que_sobrou():
+    g, b, outra = emendada()
+    sj = com_emenda(g, 8.0)
+    dona = {linha(g).peca}
+    com(g, *({b.id, outra.id} - dona), semirrigidas={"fim" if outra.id in dona else "inicio": {"sj": sj}})
+    assert not linha(g).diverge and rp.avisos_da_central(g.projeto, g.e) == []
+
+
+def test_emenda_no_pavimento_repetido():
+    g = galpao()
+    _com_emenda(g)
+    com_piso_repetido(g)
+    com_emenda(g, 8.0)
+    levar(g)
+    assert len([v for v in g.e.pavimentos[1].vigas if v.articulacoes]) == 1 and molas(g) == 2 and not linha(g).diverge
 
 
 def test_a_repeticao_leva_a_emenda():

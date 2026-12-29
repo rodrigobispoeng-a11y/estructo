@@ -71,6 +71,7 @@ class Comparada:
     recusa: str = ""                                 # por que ela não pode ir ao pórtico
     rigida: float = rl.LIMITE_RIGIDA                 # × E·I/L, de onde a ligação conta como rígida
     no: str = ""                                     # de `ligacoes_projeto.NOS`
+    outra: tuple = ()                                # na emenda, (peça, lado, s) da outra ponta
 
     def fator(self, k: float) -> float:
         return art.fator_da_mola(k, 1.0, self.ei, self.vao)
@@ -255,6 +256,7 @@ class _NoEncontro:
 
     def __init__(self, na, outra, na_outra, nome: str) -> None:
         self.na, self.outra, self.na_outra, self.lado, self.s = na, outra, na_outra, na.lado, na.s
+        self.outra_ponta = (outra.id, na_outra.lado, na_outra.s)
         self.sem_momento = na.sem_momento or na_outra.sem_momento
         self.recusa = na.recusa or (f"a ponta de {nome} neste encontro não está engastada: engaste-a antes, porque a mola é uma só" if na_outra.ler(outra, 1.0, 1.0).nome != ENGASTADA else "")
 
@@ -354,7 +356,7 @@ def comparadas(leitura: lj.Leitura, ids=None, reprovadas: bool = False) -> list[
                 classe = rl.Rigidez("", rl.XZ, vao, 0.0, 0.0, medida["sj"], medida["sj_ini"], limite * ei / vao, rl.LIMITE_ROTULADA * ei / vao).classe if medida else ""
                 # a mesma ponta nas várias ocorrências do pavimento entra uma vez
                 saida.setdefault((x.id, p.peca, na.lado, round(na.s, 3)), (Comparada(
-                    x.id, x.nome, nome, p.peca, na.lado, na.s, vao, na.ler(peca, ei, vao), classe, min(medida["sj"], medida["sj_ini"]) if medida else 0.0, ei, motivo, na.recusa, limite, x.no), peca, na))
+                    x.id, x.nome, nome, p.peca, na.lado, na.s, vao, na.ler(peca, ei, vao), classe, min(medida["sj"], medida["sj_ini"]) if medida else 0.0, ei, motivo, na.recusa, limite, x.no, getattr(na, "outra_ponta", ())), peca, na))
     return list(saida.values())
 
 
@@ -438,8 +440,8 @@ def avisos_da_central(projeto, edificio) -> list:
     if divergem := [c for c in linhas if c.diverge]:
         saida.append(Aviso("ACO-08", AVISO, f"rigidez da ligação diferente da do pórtico: {agrupadas(divergem)}. Leve a rigidez ao pórtico em «Ligações do projeto» ou mude o "
                            "detalhe.", None, ESTRUTURA_METALICA))
-    valem = [c for c in linhas if c.classe]
-    if soltas := [nome for nome, i, lado, s in molas if not any(c.peca == i and c.lado == lado and math.isclose(c.s, s, abs_tol=art.TOLERANCIA_PONTA) for c in valem)]:
+    valem = [q for c in linhas if c.classe for q in ((c.peca, c.lado, c.s), c.outra) if q]
+    if soltas := [nome for nome, i, lado, s in molas if not any((peca, no_lado) == (i, lado) and math.isclose(em, s, abs_tol=art.TOLERANCIA_PONTA) for peca, no_lado, em in valem)]:
         saida.append(Aviso("ACO-09", AVISO, f"mola de ligação no pórtico sem ligação calculada em dia que a justifique: {resumo(soltas)}. Calcule a ligação de novo ou volte "
                            "a ponta a engastada ou articulada.", None, ESTRUTURA_METALICA))
     return saida

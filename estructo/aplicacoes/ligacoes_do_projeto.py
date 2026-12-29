@@ -177,7 +177,28 @@ def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
 
 
 def vao_da_ponta(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
-    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro."""
+    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro. Na emenda, o vão da viga inteira, dos dois lados dela (D-4493): não depende de qual das
+    duas peças foi lançada antes."""
+    if x.no != lgp.EMENDA:
+        return _ate_o_seguinte(leitura, x, p)[0]
+    outra = next(i for i in x.pecas if i != p.peca)
+    return _pelas_emendas(leitura, x, p) + _pelas_emendas(leitura, x, replace(p, peca=outra, X=tuple(-c for c in p.X)))
+
+
+def _pelas_emendas(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
+    """O vão a partir de `p`, passando pelas outras emendas até um apoio."""
+    total, vistas = 0.0, {x.pecas}
+    while True:
+        trecho, x, o = _ate_o_seguinte(leitura, x, p)
+        total += trecho
+        if x is None or x.no != lgp.EMENDA or x.pecas in vistas:
+            return total
+        vistas.add(x.pecas)
+        p = replace(p, peca=next(i for i in x.pecas if i != p.peca), o=o)
+
+
+def _ate_o_seguinte(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> tuple[float, lp.Lugar | None, tuple]:
+    """(a distância, o lugar e o ponto dele)."""
     achados, o, X = [], np.array(p.o), np.array(p.X)
     for outro in leitura.lugares:
         if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1:
@@ -186,8 +207,8 @@ def vao_da_ponta(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
             d = np.array(q.o) - o
             adiante = float(d @ X)
             if adiante > 0.5 and float(np.linalg.norm(d - adiante * X)) < 1.0:
-                achados.append(adiante)
-    return min(achados, default=0.0)
+                achados.append((adiante, outro, q.o))
+    return min(achados, key=lambda a: a[0], default=(0.0, None, p.o))
 
 
 def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, dif: lp.DoisLados | None) -> tuple[dict, str]:

@@ -406,7 +406,7 @@ class _Paineis:
             p = pilar.local(np.concatenate(c.faces[:2]))
             if p[:, 0].max() <= ss[0] or p[:, 0].min() >= ss[-1] or np.ptp(p[:, 2]) < 0.5 * h or not sm.entre_as_mesas(pilar, c):
                 continue
-            if nome := CHAPA if n[1] > 0.95 else DIAGONAL if n[1] < 0.05 and 0.20 < n[0] <= 0.95 else "":
+            if nome := CHAPA if n[1] > 0.95 else DIAGONAL if dp.de_traves(pilar, c) else "":
                 yield c, y, p, nome
 
     def _anotar(self, pilar, ss, situacao: str, motivo: str) -> None:

@@ -10,6 +10,7 @@ import math
 import numpy as np
 import pytest
 from test_alma_do_pilar_met25f import _paineis
+from test_joelho_dois_lados_3d_as4k import dois_vaos, por
 from test_joelho_e_cumeeira_as4h import portico
 from test_macros_que_faltam_met38f import ligar
 from test_reforco_da_alma_met25g import BRACO, FILETE, VAO, A, _chi, _no
@@ -174,7 +175,7 @@ def test_a_alma_que_basta_dispensa_a_diagonal():
 def test_o_no_ja_dimensionado_na_calculadora_responde_pela_diagonal(monkeypatch):
     g, _b, pilar = _no()
     _em_bisel(g, pilar, AS_DUAS)
-    monkeypatch.setattr(ap._Paineis, "_na_calculadora", lambda *_a: True)                     # noqa: SLF001
+    monkeypatch.setattr(ap._Paineis, "_na_calculadora", lambda *_a: True)
     assert not _paineis(g) and _ditas(g) == {(sm.SEM_ESFORCO, dp.NA_CALCULADORA)}
 
 
@@ -188,9 +189,39 @@ def test_longe_do_no_ninguem_confere_a_diagonal():
     """2 m abaixo da viga não há painel: a chapa inclinada leva força, e não se sabe quanta (D-3929)."""
     g, _b, pilar = _no()
     _em_bisel(g, pilar, AS_DUAS, z=1.5)
-    ditas = _ditas(g)
-    assert not _paineis(g)[0].reforcos and not {m for _s, m in ditas} & {dp.NO_QUADRO, dp.SEM_ELA}
-    assert sm.SEM_CONTA in {s for s, _m in ditas}
+    assert not _paineis(g)[0].reforcos and {s for s, _m in _ditas(g)} == {sm.SEM_CONTA}
+
+
+@pytest.mark.parametrize("com_diagonal", [False, True])
+def test_enrijecedor_em_penetracao_total_da_o_mesmo_nas_duas_ordens(com_diagonal):
+    """O quadro dos nós lê a solda do enrijecedor, e a da diagonal lê o quadro: uma não pode chamar a outra em círculo."""
+    from test_soldas_do_modelo_met25b import _enrijecido
+    ditas = []
+    for antes in (False, True):
+        g, b, s, _altura = _enrijecido()
+        b.carga_permanente = 40.0
+        s.tipo, s.perna, s.lados = ps.TOTAL, 0.0, ps.DOIS_LADOS
+        if com_diagonal:
+            _em_bisel(g, g.e.pilares[0], AS_DUAS)
+        v = _no_portico(g)
+        if antes:
+            ap.verificar(v)
+        ditas.append(([(f.situacao, f.motivo, f.aproveitamento) for f in v.todas_as_soldas()], [(x.situacao, x.aproveitamento) for x in ap.verificar(v)]))
+    assert ditas[0] == ditas[1] and len(ditas[0][1]) == 1 and sum(a is not None for _s, _m, a in ditas[0][0]) == 3           # a viga e os dois enrijecedores
+
+
+def test_joelho_de_dois_lados_em_que_o_quadro_recusa_a_diagonal():
+    """No joelho de dois lados as pontas chegam aos enrijecedores, e o par com o pilar só tem o filete: ele também fica sem conta."""
+    g = dois_vaos()
+    g.V1.carga_permanente = g.V2.carga_permanente = 40.0
+    g.V3.carga_permanente = 1.0
+    por(g, g.V2)
+    por(g, g.V3, diagonal=True)
+    v = _no_portico(g)
+    das = {c.id for c in g.e.chapas_metalicas if ".ED" in c.nome}
+    feitas = [v.uma(s, i) for s in g.e.soldas_metalicas for i in s.secundarias if das & {s.principal, i}]
+    recusado = any(x.situacao == sm.NAO_ATENDE and any(r.nome == ap.DIAGONAL and not r.vrd for r in x.reforcos) for x in ap.verificar(v))
+    assert das and recusado and {f.situacao for f in feitas} == {sm.SEM_CONTA} and all("quadro dos nós" in f.motivo for f in feitas)
 
 
 def test_diagonal_da_macro_recusada_nao_sai_sem_esforco():

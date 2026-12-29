@@ -12,6 +12,7 @@ from test_alma_do_pilar_met25f import BRACO, VRD, _duas_aguas, _limpo, _paineis,
 from test_reforco_da_alma_met25g import FILETE, _no
 from test_reforco_da_alma_met25h import FAIXA, IV, VS, _alma, _cruzeta
 
+from estructo.aplicacoes import diagonal_do_painel as dp
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
@@ -336,9 +337,9 @@ def test_joelho_no_pilar_variavel(tg):
     assert gl.gerar(g.e, x).avisos == []
     soldas = _soldas(g)
     assert soldas["A", "RA1.RAA"].motivo == sm.NA_ALMA
-    # a diagonal, em bisel, encosta inteira na mesa a menos de 60°: o filete não vale ali, e a solda dela pede penetração total (D-4353); as outras têm conta
-    sem_conta = {k[1]: s.motivo for k, s in soldas.items() if k[0] == "A" and s.situacao == sm.SEM_CONTA}
-    assert set(sem_conta) == {"JO1.ED1", "JO1.ED2"} and all("penetração total" in m for m in sem_conta.values())
+    # a diagonal vai com penetração total nas pontas, onde o filete não vale (D-4353), e a alma com a chapa de reforço atende sem ela
+    assert not [k for k, s in soldas.items() if k[0] == "A" and s.situacao == sm.SEM_CONTA]
+    assert {soldas["A", f"JO1.ED{k}"].motivo for k in (1, 2)} == {dp.SEM_ELA}
 
 
 @pytest.mark.parametrize("perfil", [VS, IV])

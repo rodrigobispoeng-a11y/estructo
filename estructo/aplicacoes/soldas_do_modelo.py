@@ -1092,7 +1092,7 @@ class Verificador:
                 if pf.perfil(pilar.nome).forma not in ("I", "U"):
                     return sem(SEM_CONTA, OUTRO_PILAR)
                 return sem(SEM_CONTA, FORA_DO_PORTICO) if any(self._da_ponta(m.no) is None for m in perto) else sem(SEM_ESFORCO, SEM_FORCA)
-            if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
+            if da_mesa is None and (rs[0].quina is not None or dp.a_diagonal(self, a, b) is not None):         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
                 from estructo.aplicacoes import chapa_em_pe_no_tubo as ce

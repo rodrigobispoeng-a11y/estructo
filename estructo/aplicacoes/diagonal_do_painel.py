@@ -9,10 +9,11 @@ from estructo.aco import cordoes as cd
 from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import GAMA_A1
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
 NO_QUADRO = "a força da diagonal se confere na alma do pilar, no quadro dos nós"
 SEM_ELA = "a alma do pilar atende sem contar com a diagonal, no quadro dos nós"
-NA_CALCULADORA = "a ligação dimensionada em «Ligações do projeto» já tem a diagonal"
+NA_CALCULADORA = "a alma do pilar já foi verificada na ligação dimensionada em «Ligações do projeto»"
 RECUSADA = "o quadro dos nós não conta com a diagonal: {}"
 
 
@@ -28,16 +29,31 @@ def contato(edificio, s: ps.SoldaMetalica, a, b):
     if tem_as_duas(edificio, a.id, b.id) and (quinas := pi.regioes(a, b)):
         rs = quinas if s.tipo == ps.TOTAL else [r for r in cd.regioes(a, b) if all(abs(float(r.normal @ q.quina.m)) < 0.7 for q in quinas if q.quina is not None)]
         return (rs, a, b) if rs else None
-    return Verificador._contato(a, b)  # noqa: SLF001
+    return Verificador._contato(a, b)
+
+
+def de_traves(pilar, chapa) -> bool:
+    """Se a chapa corta a alma do perfil na diagonal: em pé nela, entre o enrijecedor deitado e o que corre ao longo do perfil."""
+    n = np.abs(chapa.R[:, 0] @ pilar.R)
+    return bool(n[1] < 0.05 and 0.20 < n[0] <= 0.95)
+
+
+def a_diagonal(v, a, b):
+    """Das duas chapas ou peças de uma solda, a que é uma diagonal entre as mesas de um I ou U com penetração total em alguma ponta; None se nenhuma é."""
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    for chapa in (x for x in (a, b) if not x.nome):
+        for i in sorted(v.juntas[chapa.id]):
+            if any(p.nome and pf.perfil(p.nome).forma in ("I", "U") and de_traves(p, chapa) and sm.entre_as_mesas(p, chapa) and any(pontas(v, p, chapa))
+                   for p in v.prismas.get(i, ())):
+                return chapa
+    return None
 
 
 def da_solda(v, a, b) -> tuple[str, str] | None:
-    """(situação, motivo) da solda entre `a` e `b` se uma delas é uma diagonal que o quadro dos nós viu; None nas outras chapas inclinadas, que continuam sem conta (D-3929)."""
-    if all(x.nome for x in (a, b)) or not any(x.tipo == ps.TOTAL and (x.principal, y) in ((a.id, b.id), (b.id, a.id)) for x in v.e.soldas_metalicas for y in x.secundarias):
-        return None
+    """(situação, motivo) da solda entre `a` e `b` se uma delas é uma diagonal que o quadro dos nós viu. O quadro lê as soldas dos enrijecedores: só a diagonal o consulta."""
     from estructo.aplicacoes import alma_do_pilar as ap
-    vistas = ap.das_diagonais(v)
-    return next((vistas[x.id] for x in (a, b) if not x.nome and x.id in vistas), None)
+    chapa = a_diagonal(v, a, b)
+    return None if chapa is None else ap.das_diagonais(v).get(chapa.id)
 
 
 def pontas(v, pilar, chapa) -> tuple[float, float]:

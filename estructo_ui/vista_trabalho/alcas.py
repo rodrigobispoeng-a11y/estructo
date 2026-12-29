@@ -574,6 +574,8 @@ class ModoAlcas:
             if solda is None:
                 self.solda_escolhida = None
             soldas, texto = [solda] if solda is not None else [], self._sobre_a_solda(solda)[0] if solda is not None else ""
+        if self.quadro.unifilar:                              # IU.EX3: a ligação não aparece; o painel dela continua
+            edicao, soldas, solda, texto, so_esta = None, [], None, "", None
         self.quadro.editor.definir(edicao, soldas, solda, texto, so_esta)
         if self.quadro.ferramenta == qd.SELECIONAR and (x is not None or solda is not None):
             self.rotulo_instrucao.setText((DA_SOLDA if solda.filete else SEM_PERNA) if solda is not None else INSTRUCAO if edicao is not None else self._instrucao_de_escolher())
@@ -585,7 +587,7 @@ class ModoAlcas:
         if self.layers is not None:                           # a ligação aberta no painel pode estar com as peças ocultas
             caixas = [c for c in caixas if not c.pecas or any(map(self.layers.visivel, c.pecas))]
         for quadro in (self.quadro_plano, self.quadro_3d):
-            quadro.editor.caixas = caixas
+            quadro.editor.caixas = [] if quadro.unifilar else caixas
         self.quadro.update()
 
     def _esquecer_caixas(self) -> None:
@@ -594,7 +596,7 @@ class ModoAlcas:
             quadro.editor.apontada = None
 
     def _caixa_sob_o_cursor(self, projetar, q) -> cx.Caixa | None:
-        achadas = self._todas_as_caixas.achar(self.edificio, projetar, q, CAIXA_PX)
+        achadas = self._todas_as_caixas.achar(self.edificio, projetar, q, CAIXA_PX) if not self.quadro.unifilar else []
         if not achadas:
             return None
         c = self.quadro.conteudo

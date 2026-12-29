@@ -17,7 +17,7 @@ import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes 
 
 from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
-from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_BARRA, TIPOS_DE_LIGACAO, UNIFILAR, WIREFRAME,
+from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_BARRA, TIPOS_DE_LIGACAO, TIPOS_FORA_DO_UNIFILAR, UNIFILAR, WIREFRAME,
                                EstiloVisualizacao, pintura)
 from estructo.geometria.pecas_de_aco import TIPO_CHAPA
 from estructo.geometria.solidos import COR_ACO
@@ -309,6 +309,7 @@ class RendererVTK:
         self.lote_unifilar = Lote(("", "unifilar"))
         self.ler_unifilar = None                 # quem tem o modelo diz quais são (`Cena3D.unifilar`)
         self._unifilar = None                    # `aplicacoes.unifilar.Unifilar`; None: o modelo mudou
+        self._sem_ligacoes, self._chapas_a_vista = False, frozenset()
         self._em_linha: frozenset[str] = frozenset()     # elementos trocados pela linha
         self._unifilar_sujo = False
         self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
@@ -772,8 +773,14 @@ class RendererVTK:
         self._corte_sujo = self._corte_sujo or bool(self._planos)
 
     # --- unifilar (IU.EX3) --------------------------------------------------------------------------------------------
+    def sem_a_ligacao(self, p) -> bool:
+        """`p` é de uma ligação, que o unifilar não mostra."""
+        return self._sem_ligacoes and p.tipo in TIPOS_FORA_DO_UNIFILAR and p.elemento_id not in self._chapas_a_vista
+
     def _so_a_linha(self, p) -> bool:
-        """A peça de aço que o estilo unifilar mostra só pela linha."""
+        """O que o estilo unifilar não mostra em corpo: a peça de aço, que vira linha, e a ligação, que sai."""
+        if self.sem_a_ligacao(p):
+            return True
         if p.elemento_id not in self._em_linha:
             return False
         from estructo.aplicacoes.unifilar import vira_linha
@@ -786,7 +793,7 @@ class RendererVTK:
     def _trocar_corpos_por_linhas(self) -> None:
         """Lê as linhas, se o modelo mudou, e refaz só os lotes das peças que passam a linha ou voltam ao corpo."""
         ligado = self.exibicao == UNIFILAR and self.ler_unifilar is not None
-        if ligado and self._unifilar is not None or not ligado and not self._em_linha and self.lote_unifilar.solido is None:
+        if ligado and self._unifilar is not None or not ligado and not self._sem_ligacoes and not self._em_linha and self.lote_unifilar.solido is None:
             return
         if ligado:
             self._unifilar, self._unifilar_sujo = self.ler_unifilar(), True
@@ -794,10 +801,13 @@ class RendererVTK:
             self._tirar(self.lote_unifilar)
             self._unifilar = None
         antes, self._em_linha = self._em_linha, self._unifilar.ids if ligado else frozenset()
-        mudaram = antes ^ self._em_linha
-        if mudaram:
+        chapas = self._unifilar.chapas if ligado else frozenset()
+        mudaram, trocou = antes ^ self._em_linha | chapas ^ self._chapas_a_vista, ligado != self._sem_ligacoes
+        self._chapas_a_vista, self._sem_ligacoes = chapas, ligado
+        if mudaram or trocou:
             for lote in self.lotes.values():
-                if lote.chave[1] in TIPOS_DE_BARRA and any(p.elemento_id in mudaram for p in lote.prismas.values()):
+                if lote.chave[1] in TIPOS_FORA_DO_UNIFILAR and trocou or lote.chave[1] in (*TIPOS_DE_BARRA, *TIPOS_FORA_DO_UNIFILAR) and any(
+                        p.elemento_id in mudaram for p in lote.prismas.values()):
                     lote.sujo = True
             self._transparente_sujo = self._corte_sujo = self._selecao_suja = True
 

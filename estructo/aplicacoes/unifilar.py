@@ -1,6 +1,7 @@
 """Estilo «Unifilar» do 3D (IU.EX3, pedido do Eng. Rodrigo de 29/12/2026): cada peça de aço pela linha dela, com os nós e os apoios. Sem Qt e sem VTK.
 
-A linha é a do cálculo, a mesma da vista de trabalho (`aplicacoes.vista_de_trabalho.pecas`). O concreto, as chapas e os parafusos ficam como são.
+A linha é a do cálculo, a mesma da vista de trabalho (`aplicacoes.vista_de_trabalho.pecas`). As ligações (chapas, parafusos e soldas) não aparecem, só o
+símbolo do tipo de apoio (pedido de 29/12/2026, 11h37 UTC). O concreto fica como é.
 """
 from __future__ import annotations
 
@@ -23,9 +24,29 @@ class Unifilar:
     nos: tuple[tuple[Ponto3, frozenset[str]], ...] = ()            # (ponto, ids das peças que chegam)
     apoios: tuple[tuple[Ponto3, str, frozenset[str]], ...] = ()    # (ponto, vínculo, ids)
 
+    chapas: frozenset[str] = frozenset()                           # ids das que continuam à vista (`chapas_a_vista`)
+
     @property
     def ids(self) -> frozenset[str]:
         return frozenset(s.elemento_id for s, _linha in self.linhas)
+
+
+def chapas_a_vista(edificio) -> frozenset[str]:
+    """As chapas que não são de ligação: o piso, o degrau e as outras peças das macros de escada, piso e guarda-corpo."""
+    das_macros = {i for c in edificio.conjuntos_metalicos for i in c.criadas.values()}
+    return frozenset(c.id for c in edificio.chapas_metalicas if c.id in das_macros or c.grade or c.xadrez or c.madeira or c.concreto)
+
+
+def apoios(e) -> list[tuple[Ponto3, str, frozenset[str]]]:
+    """(ponto, vínculo, peças que chegam) dos nós apoiados da `estrutura_3d.Estrutura`; o que o cálculo apoia sozinho é engastado."""
+    saida = []
+    for k, n in enumerate(e.nos):
+        vinculo = n.guardado.vinculo if n.guardado is not None else nm.AUTOMATICO
+        if vinculo == nm.AUTOMATICO and k in e.apoiam:
+            vinculo = nm.ENGASTADO
+        if vinculo not in (nm.AUTOMATICO, nm.LIVRE):
+            saida.append((n.ponto, vinculo, frozenset(n.pecas)))
+    return saida
 
 
 def vira_linha(solido) -> bool:
@@ -46,20 +67,12 @@ def do_edificio(edificio, solidos: dict[str, list], com_nos: bool = True) -> Uni
         if candidatos:
             meio = x.peca.em(0.5)
             linhas.append((min(candidatos, key=lambda s: _distancia(meio, s.caixa)), x.peca.linha))
+    chapas = chapas_a_vista(edificio)
     if not com_nos:
-        return Unifilar(tuple(linhas))
-    ids, nos, apoios = {s.elemento_id for s, _linha in linhas}, [], []
-    for k, n in enumerate(e.nos):
-        chegam = frozenset(n.pecas)
-        if chegam and not chegam & ids or not chegam and n.guardado is None:
-            continue
-        nos.append((n.ponto, chegam))
-        vinculo = n.guardado.vinculo if n.guardado is not None else nm.AUTOMATICO
-        if vinculo == nm.AUTOMATICO and k in e.apoiam:
-            vinculo = nm.ENGASTADO
-        if vinculo not in (nm.AUTOMATICO, nm.LIVRE):
-            apoios.append((n.ponto, vinculo, chegam))
-    return Unifilar(tuple(linhas), tuple(nos), tuple(apoios))
+        return Unifilar(tuple(linhas), chapas=chapas)
+    ids = {s.elemento_id for s, _linha in linhas}
+    nos = [(n.ponto, frozenset(n.pecas)) for n in e.nos if (not ids.isdisjoint(n.pecas) if n.pecas else n.guardado is not None)]
+    return Unifilar(tuple(linhas), tuple(nos), tuple(x for x in apoios(e) if not x[2] or x[2] & ids), chapas)
 
 
 def _distancia(p, caixa) -> float:

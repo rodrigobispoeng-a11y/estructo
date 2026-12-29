@@ -108,10 +108,10 @@ class ModoSoldar:
 
     def _reler_simbolos(self) -> None:
         marcas = ss.marcas(self.edificio)
-        self._ids_dos_simbolos = frozenset(i for m in marcas for i in m.soldas)
+        self._ids_dos_simbolos = frozenset(i for m in marcas for i in m.soldas) if not self.quadro.unifilar else frozenset()
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.simbolos.marcas, quadro.simbolos.sob = marcas, ""
-            quadro.simbolos.ligados = self.layers is None or self.layers.ligado("soldas")
+            quadro.simbolos.ligados = not quadro.unifilar and (self.layers is None or self.layers.ligado("soldas"))
 
     def _largar_soldar(self) -> None:
         self.soldando = False

@@ -30,19 +30,20 @@ HACHURAS = ("Sem hachura", "Diagonal", "Diagonal cruzada", "Horizontal", "Vertic
 # «rendered» = opaco; «shaded wireframe» = transparente; «show only selected» = raio X (o escolhido fica opaco);
 # «wireframe» = wireframe.
 OPACO, TRANSPARENTE, RAIO_X, WIREFRAME, SO_LIGACOES = "opaco", "transparente", "raio_x", "wireframe", "ligacoes"
-UNIFILAR = "unifilar"            # IU.EX3: cada peça de aço pela linha dela (`aplicacoes.unifilar`); o resto como no opaco
+UNIFILAR = "unifilar"            # IU.EX3: cada peça de aço pela linha dela (`aplicacoes.unifilar`), sem as ligações; o resto como no opaco
 EXIBICOES: dict[str, tuple[str, str]] = {          # chave → (rótulo, dica)
     OPACO: ("Faces opacas", "Faces cheias e arestas"),
     TRANSPARENTE: ("Transparente", "Faces translúcidas, com as arestas de trás à mostra"),
     RAIO_X: ("Raio X", "Tudo quase invisível, menos o que estiver selecionado"),
     WIREFRAME: ("Wireframe", "Só as arestas, sem as faces"),
     SO_LIGACOES: ("Só ligações opacas", "Chapas, parafusos, chumbadores e consolos opacos; o restante transparente"),
-    UNIFILAR: ("Unifilar", "Cada peça de aço por uma linha na cor do layer, com os nós e os apoios"),
+    UNIFILAR: ("Unifilar", "Cada peça de aço por uma linha na cor do layer, com os nós e o tipo de apoio, sem as ligações"),
 }
 # (opacidade da face, opacidade da aresta) do que não está em destaque; face 0 = não se desenha
 PINTURA_DA_EXIBICAO = {OPACO: (1.0, 1.0), TRANSPARENTE: (0.35, 1.0), RAIO_X: (0.07, 0.30), WIREFRAME: (0.0, 1.0),
                        SO_LIGACOES: (0.08, 0.35), UNIFILAR: (1.0, 1.0)}
 TIPOS_DE_BARRA = ("Pilar", "Viga", "Barra metálica")                  # os sólidos que a linha do unifilar substitui
+TIPOS_FORA_DO_UNIFILAR = ("Chapa metálica", "Parafusos", "Solda", "Furos")
 TIPOS_DE_LIGACAO = ("Chapa metálica", "Parafusos", "Consolo")          # os chumbadores são do tipo «Parafusos»
 
 

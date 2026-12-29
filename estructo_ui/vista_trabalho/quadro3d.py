@@ -677,7 +677,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
             vinculo = n.guardado.vinculo if n.guardado is not None else nm.AUTOMATICO
             if vinculo != nm.AUTOMATICO or k in self.conteudo.apoiam:
                 soltar()
-                self._apoio(p, QPointF(x, y), *((vinculo, QColor(CORES.texto)) if vinculo != nm.AUTOMATICO else (nm.ENGASTADO, QColor(CORES.texto_secundario))))
+                qd.desenhar_apoio(p, QPointF(x, y), *((vinculo, QColor(CORES.texto)) if vinculo != nm.AUTOMATICO else (nm.ENGASTADO, QColor(CORES.texto_secundario))))
             d, este = 4.5 if dentro else 2.8, (CORES.selecao_vista if dentro else CORES.texto, dentro or bool(n.pecas))
             if este != estilo:
                 soltar()
@@ -686,24 +686,6 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         soltar()
         self._ocupados.quadrados(self.camera.em_bloco(self.conteudo.dos_nos)[0], 5.0)
         p.setBrush(Qt.BrushStyle.NoBrush)
-
-    def _apoio(self, p, q: QPointF, vinculo: str, cor: QColor) -> None:
-        """Os símbolos da estática: hachura no engaste, triângulo na articulação, losango no personalizado e anel no livre."""
-        x, y = q.x(), q.y() + 3
-        p.setPen(qd._caneta(cor, 1.5))  # noqa: SLF001
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        if vinculo == nm.LIVRE:
-            p.drawEllipse(q, 7, 7)
-            return
-        if vinculo == nm.ARTICULADO:
-            p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x - 8, y + 12), QPointF(x + 8, y + 12)]))
-            y += 12
-        elif vinculo == nm.OUTRO:
-            p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x - 7, y + 7), QPointF(x, y + 14), QPointF(x + 7, y + 7)]))
-            return
-        p.drawLine(QPointF(x - 11, y), QPointF(x + 11, y))
-        for i in range(-2, 4):
-            p.drawLine(QPointF(x + 4 * i - 1, y), QPointF(x + 4 * i - 5, y + 5))
 
     def _cargas(self, p) -> None:
         """As forças de cada nó como setas na direção real; os momentos, no texto. O valor segue a regra dos outros rótulos."""

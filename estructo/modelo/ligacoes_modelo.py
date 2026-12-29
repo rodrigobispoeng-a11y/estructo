@@ -1384,6 +1384,11 @@ def deu_lugar(x: LigacaoMetalica) -> bool:
     return _com_reforcos(x) and (any(k[:2] == "SG" for k in x.criadas) or sum(k[:2] in ("NV", "TV") and "/" not in k for k in x.criadas) < inteiras)
 
 
+def soldas_do_rasgo(edificio) -> set[str]:
+    """As da travessa na chapa de nó. De um lado só, o cordão fica na face da travessa em que a borda do rasgo encosta (D-4502)."""
+    return {i for x in edificio.ligacoes_metalicas if x.tipo == BASE for k, i in x.criadas.items() if k[:2] == "SG"}
+
+
 def _com_os_avisos_do_no(edificio, dif):
     """MET.20z: o que muda na placa de base por causa da chapa de nó, que pode ser a única das duas que a tela mostra. Na cópia do pilar não se repete."""
     entradas = [e for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (e.objeto or e.depois).tipo in (NO, BASE)]

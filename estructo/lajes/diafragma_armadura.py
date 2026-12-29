@@ -52,6 +52,7 @@ TELA_ALEM = 0.30                     # m, da tela além da faixa que a pede
 COSSENO_MINIMO = 0.5
 MESMA_LAJE = 0.01                    # m²: até aqui, a laje de duas repetições é a mesma
 GRUPO = "ligação do piso com o pilar"
+SEM_ALTURA = "a altura da cinta não dá para as bainhas das duas direções, uma embaixo da outra: preveja a capa ou painéis mais altos"
 
 
 @dataclass(frozen=True)
@@ -127,7 +128,7 @@ class LigacaoDoPilar:
     bainha: float = 0.0              # m, o diâmetro interno
     bainhas: tuple = ()              # `BainhaDaCapa`, uma por barra e repetição
     cruza: bool = False              # com a bainha de uma viga, na outra direção e na mesma altura
-    desce: float = 0.0               # PRE.23v: m, abaixo do meio da cinta, com a ligação da outra direção em cima
+    desce: float = 0.0               # PRE.23v: m, do meio da cinta para baixo, no pilar com bainhas nas duas direções; negativo, para cima
     esperas: tuple = ()              # PRE.23o: `EsperaDoTopo`, no pilar que termina no piso; `a`, `b`, `posicoes` e as bainhas ficam vazios
     motivo: str = ""                 # por que não se detalha
 
@@ -485,7 +486,7 @@ def as_da_ligacao(n: float, v: float, faces: int) -> float:
 
 
 def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, corre: BarrasDaBorda | None = None, na: str = "capa", desce: float = 0.0) -> LigacaoDoPilar:
-    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam. `desce`: m, do meio da altura para baixo."""
+    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam. `desce`: m, do meio da altura para baixo; negativo, para cima."""
     from estructo.geometria.solidos import PilarDeAco
     from estructo.modelo import pecas_pre_moldadas as pc
     from estructo.modelo import topo_na_capa
@@ -538,8 +539,8 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
         for phi in BITOLAS_LIGACAO:
             lb = traspasse(piso.fck, max(phi, corre.phi)) if corre else _para_cima(anc.lb(piso.fck, phi) / 1000.0)
             furo = pc.diametro_do_furo(phi / 1000.0, 2.0 * raio)
-            if desce and capa / 2.0 - desce - furo / 2.0 < CONCRETO_NA_BAINHA - 1e-6:
-                porque.append((1, "a altura da cinta não dá para as bainhas das duas direções, uma embaixo da outra: preveja a capa ou painéis mais altos"))
+            if desce and capa / 2.0 - abs(desce) - furo / 2.0 < CONCRETO_NA_BAINHA - 1e-6:
+                porque.append((1, SEM_ALTURA))
                 break
             r = COBRIMENTO + phi / 2000.0
 
@@ -565,7 +566,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
                     porque.append((1, f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"))
                     continue
                 if corre:
-                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]) + desce)
+                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]) + abs(desce))
                     if not all(na_laje(faces_com_laje, p, lb) for p in posicoes):
                         porque.append((2, "o traspasse com as barras da borda não cabe na cinta"))
                         continue

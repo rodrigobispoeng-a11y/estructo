@@ -27,6 +27,7 @@ from estructo.lajes import diafragma_armadura as da
 from estructo.lajes import diafragma_pre as dg
 from estructo.lajes import ponta_pi
 from estructo.modelo import alveolares as al
+from estructo.modelo.bainhas_da_capa import CONCRETO_NA_BAINHA
 
 BITOLAS = (10.0, 12.5, 16.0)
 ESTRIBO = 0.005                      # m, o da viga que envolve as barras
@@ -35,7 +36,9 @@ PONTA_DO_GANCHO = 8.0                # bitolas, a parte reta do de 90° (NBR 611
 EM_FRENTE = 0.02                     # m, de desalinhamento entre as juntas dos dois lados da viga
 VAO_MINIMO = 0.10                    # m, de barra entre dois pilares
 RECUO_NO_CANTO = 0.40                # m, da borda, até onde se procura a cinta da viga de dentro em linha com ela
-DEGRAUS = (0.04, 0.05, 0.06)         # m, da ligação de uma direção para baixo da outra, no mesmo pilar
+DEGRAUS = ((-0.03, 0.04), (-0.04, 0.04), (-0.04, 0.05), (-0.05, 0.05))         # m, do meio da cinta às bainhas de cada direção, no mesmo pilar
+ENTRE_FILAS = 0.03                   # m, entre os eixos de barras de duas filas na mesma cinta
+DE_TRAVES = 0.35                     # m, o que o traspasse com a ligação do pilar cresce, no máximo, pela distância entre as barras
 MAIOR_VIGA = 1.5                     # m, entre as pontas de painéis em frente
 
 
@@ -86,6 +89,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
     for x in ligacoes:
         if x.motivo:
             porque.setdefault(x.motivo, []).append(x.nome)
+    porque = {k: list(dict.fromkeys(v)) for k, v in porque.items()}
     cruzam = [x.nome for x in ligacoes if x.cruza]
     if cruzam:
         avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
@@ -103,15 +107,19 @@ def _sem_os_outros(piso, pilares: dict, dele: str):
 
 def _do_pilar(projeto, edificio, pav, pilar, piso, altura: float, lista, ocupadas, correm) -> list:
     """A ligação do pilar e, quando ele interrompe a cinta nas duas direções, a segunda embaixo dela, só com a força da borda."""
-    saida = [da._ligacao(projeto, edificio, pav, pilar, piso, altura, lista, ocupadas, next(iter(correm), None), "cinta")]  # noqa: SLF001
-    for corre in correm[1:]:
-        ja = [*ocupadas, *(b for x in saida for b in x.bainhas)]
-        for desce in DEGRAUS:
-            x = da._ligacao(projeto, edificio, pav, pilar, piso, altura, (), ja, corre, "cinta", desce)  # noqa: SLF001
-            if x.motivo or not x.cruza:
-                break
-        saida.append(x)
-    return saida
+    def ligar(casos, corre, desce=0.0, ja=()):
+        return da._ligacao(projeto, edificio, pav, pilar, piso, altura, casos, [*ocupadas, *ja], corre, "cinta", desce)  # noqa: SLF001
+    sozinha = ligar(lista, next(iter(correm), None))
+    if len(correm) < 2 or sozinha.motivo:
+        return [sozinha]
+    for sobe, desce in DEGRAUS:
+        em_cima = ligar(lista, correm[0], sobe)
+        embaixo = ligar((), correm[1], desce, em_cima.bainhas)
+        if em_cima.motivo or embaixo.motivo:
+            break
+        if desce - sobe >= (em_cima.bainha + embaixo.bainha) / 2.0 + CONCRETO_NA_BAINHA - 1e-6:
+            return [em_cima, embaixo]
+    return [sozinha, embaixo if embaixo.motivo else da.LigacaoDoPilar(pilar.id, pilar.nome, motivo=da.SEM_ALTURA)]
 
 
 def _faixa_da_viga(viga):
@@ -131,25 +139,61 @@ def _bordas(inteiro, cinta, pilares: dict, lista, fck: float) -> tuple[list, dic
     todos = da.lados(inteiro)
     feitas, passam, avisos = [], {}, []
     folga = min((d.biela - d.junta for d in lista), default=0.0)                 # kN/m, que as juntas ainda levam
-    for k, (a, b, u, dentro, nec, z, alem) in da._com_aco(todos, lista).items():  # noqa: SLF001
-        no_canto = _NoCanto(alem, folga, inteiro) if any(v is not None for v in alem) else None
-        x = _do_lado(a, b, u, dentro, nec, z, cinta, pilares, fck, no_canto)
-        onde = da._onde(a, b, inteiro)  # noqa: SLF001
-        if isinstance(x, str) and no_canto is not None:
-            avisos.append(f"borda {onde}: a força das barras não passa do canto reentrante, {x}")
-            x = _do_lado(a, b, u, dentro, nec, z, cinta, pilares, fck, None)
-        if isinstance(x, str):
-            avisos.append(f"borda {onde}: {x}")
-            continue
+
+    def aceitar(x, dentro):
         barras, no_meio = x
-        feitas += barras
+        feitas.extend(barras)
         for i in no_meio:
             ja = next((q for q in passam.setdefault(i, []) if abs(q.dentro[0] * dentro[0] + q.dentro[1] * dentro[1]) > 0.7), None)
             if ja is None:
                 passam[i].append(barras[0])
             elif barras[0].necessaria > ja.necessaria:
                 passam[i][passam[i].index(ja)] = barras[0]
+    com_aco = da._com_aco(todos, lista)  # noqa: SLF001
+    filas = _em_linha(com_aco, folga)
+    for fila in sorted(filas, key=lambda f: len(f) > 1 or any(v is not None for v in com_aco[f[0]][6])):       # as do canto por último: desviam das outras
+        a, b, u, dentro, nec, z, alem = com_aco[fila[0]]
+        no_canto = None
+        if len(fila) > 1 or any(v is not None for v in alem):
+            deles = [com_aco[k] for k in fila]
+            no_canto = _NoCanto([alem[0], deles[-1][6][1]], folga, inteiro)
+            juntos = [((q[0][0] - a[0]) * u[0] + (q[0][1] - a[1]) * u[1], (q[1][0] - a[0]) * u[0] + (q[1][1] - a[1]) * u[1]) for q in deles]
+            x = _do_lado(a, deles[-1][1], u, dentro, max(q[4] for q in deles), min(q[5] for q in deles), cinta, pilares, fck, no_canto, feitas, juntos)
+            if not isinstance(x, str):
+                aceitar(x, dentro)
+                continue
+            avisos.append(f"borda {da._onde(a, b, inteiro)}: a força das barras não passa do canto reentrante, {x}")  # noqa: SLF001
+        for k in fila:
+            a, b, u, dentro, nec, z, _alem = com_aco[k]
+            x = _do_lado(a, b, u, dentro, nec, z, cinta, pilares, fck, None, feitas)
+            if isinstance(x, str):
+                avisos.append(f"borda {da._onde(a, b, inteiro)}: {x}")  # noqa: SLF001
+            else:
+                aceitar(x, dentro)
     return feitas, {i: sorted(v, key=lambda q: -q.necessaria) for i, v in passam.items()}, avisos
+
+
+def _em_linha(com_aco: dict, folga: float) -> list[list]:
+    """Os lados que levam uma fila só de barras: os que ficam em linha, dos dois lados de uma parte mais larga do piso, e cujas barras se encontrariam nela."""
+    def entra(q, k):                                          # m, no máximo, para dentro da parte larga
+        return max(q[6][k], q[4] * da.FYD / 10.0 / max(folga, 1.0)) + 2.0
+    saida = [[k] for k in com_aco]
+    for k, (a, b, u, dentro, *_r) in com_aco.items():
+        frente = []
+        for i, (c, _d, _u, para, *_s) in com_aco.items():
+            ao_longo, de_lado = (sum((c[j] - b[j]) * v[j] for j in (0, 1)) for v in (u, dentro))
+            if i != k and dentro[0] * para[0] + dentro[1] * para[1] > 0.9994 and abs(de_lado) < 0.02 and ao_longo > 0.0:
+                frente.append((ao_longo, i))
+        if not frente or com_aco[k][6][1] is None:
+            continue
+        ao_longo, i = min(frente)
+        if com_aco[i][6][0] is None or ao_longo > entra(com_aco[k], 1) + entra(com_aco[i], 0):
+            continue
+        x, y = next(f for f in saida if k in f), next(f for f in saida if i in f)
+        if x is not y and x[-1] == k and y[0] == i:
+            x += y
+            saida.remove(y)
+    return saida
 
 
 @dataclass(frozen=True)
@@ -165,11 +209,11 @@ class _NoCanto:
         return [None if x is None else (lt + recuo + max(x, passa), lt + recuo + passa) for x in self.alem]
 
 
-def _do_lado(a, b, u, dentro, nec: float, z: float, cinta, pilares: dict, fck: float, no_canto: _NoCanto | None):
+def _do_lado(a, b, u, dentro, nec: float, z: float, cinta, pilares: dict, fck: float, no_canto: _NoCanto | None, feitas=(), juntos=()):
     """([BarrasDaBorda] de vão em vão, os pilares entre eles), com a menor área que cabe na cinta; ou por que não se arma. Com `no_canto`, elas passam dos cantos
-    reentrantes."""
-    melhor, porque = None, "não há cinta entre a borda e os painéis"
-    if no_canto is not None and no_canto.folga <= 0.0:
+    reentrantes. `feitas`: as filas já prontas, de que elas desviam. `juntos`: [(s0, s1)] dos lados que a fila cobre, a partir de `a`; em branco, ele todo."""
+    melhor, apertada, porque = None, "", "não há cinta entre a borda e os painéis"
+    if no_canto is not None and no_canto.folga <= 0.0 and any(v is not None for v in no_canto.alem):
         return "porque as juntas não têm folga para recebê-la"
     livre = cinta.buffer(-da.COBRIMENTO, join_style=2)
     if pilares:
@@ -186,6 +230,8 @@ def _do_lado(a, b, u, dentro, nec: float, z: float, cinta, pilares: dict, fck: f
                     vaos = _vaos(a, b, u, dentro, recuo, n, livre, pilares)
                 else:
                     vaos = _depois_do_canto(a, b, u, dentro, recuo, n, livre, pilares, no_canto, pede * da.FYD / 10.0, lt)
+                if not isinstance(vaos, str) and any(_encostam(a, u, dentro, recuo, n, s0, s1, x) for s0, s1 in vaos[0] for x in feitas):
+                    vaos = apertada = f"{'porque ' if no_canto else ''}a cinta é estreita para as duas filas de barras que se encontram nela: diminua a entrada dos painéis na viga"
                 feito = feito if feito is not None and isinstance(vaos, str) else (vaos, pede, recuo)
             vaos, pede, recuo = feito
             if isinstance(vaos, str):
@@ -196,16 +242,28 @@ def _do_lado(a, b, u, dentro, nec: float, z: float, cinta, pilares: dict, fck: f
                     melhor = (n * da._area(phi), n), phi, recuo, pede, vaos  # noqa: SLF001
                 break
     if melhor is None:
-        return porque
+        return apertada or porque
     (_as, n), phi, recuo, pede, (trechos, no_meio) = melhor
     lt, saida, comprimento = da.traspasse(fck, phi), [], math.dist(a, b)
     for s0, s1 in trechos:
         p, q = (tuple(round(a[i] + dentro[i] * recuo + u[i] * s, 4) for i in (0, 1)) for s in (s0, s1))
         meio = (s0 + s1) / 2.0
-        por_dentro = not 0.0 <= meio <= comprimento
+        por_dentro = not any(t0 <= meio <= t1 for t0, t1 in juntos or [(0.0, comprimento)])
         antes, largura = _na_viga_de_dentro(a, u, dentro, meio, recuo, cinta) if por_dentro else (0.0, _largura(a, u, dentro, meio, cinta))
         saida.append(da.BarrasDaBorda(p, q, dentro, recuo, pede, phi, n, da.dividir(math.dist(p, q), lt), lt, largura=largura, por_dentro=por_dentro, antes=antes))
     return sorted(saida, key=lambda x: x.por_dentro), no_meio
+
+
+def _encostam(a, u, dentro, recuo: float, n: int, s0: float, s1: float, feita) -> bool:
+    """Se as `n` barras de `s0` a `s1` ficam a menos de `ENTRE_FILAS` das de uma fila paralela."""
+    if abs(u[0] * feita.dentro[0] + u[1] * feita.dentro[1]) > 0.02:
+        return False
+    ss, ds = zip(*(tuple(sum((p[i] - a[i]) * v[i] for i in (0, 1)) for v in (u, dentro)) for p in (feita.a, feita.b)))
+    if min(max(ss), s1) - max(min(ss), s0) < -ENTRE_FILAS:
+        return False
+    sinal = 1.0 if dentro[0] * feita.dentro[0] + dentro[1] * feita.dentro[1] > 0.0 else -1.0
+    delas = [ds[0] + sinal * i * da.ENTRE_BARRAS for i in range(feita.n)]
+    return any(abs(recuo + i * da.ENTRE_BARRAS - d) < ENTRE_FILAS - 1e-6 for i in range(n) for d in delas)
 
 
 def _na_viga_de_dentro(a, u, dentro, s: float, recuo: float, cinta) -> tuple[float, float]:
@@ -245,8 +303,8 @@ def _depois_do_canto(a, b, u, dentro, recuo: float, n: int, livre, pilares: dict
             if not ate:
                 continue
             ponta, do_fim = (vaos[0], vaos[0][0]) if k == 0 else (vaos[-1], total - vaos[-1][1])
-            if do_fim > 0.01 and alem[k] - do_fim < basta - 1e-6 or (len(vaos) > 1 and ponta[1] - ponta[0] < lt - 1e-6):
-                novo = min(alem[k] + max(do_fim, 0.0) + lt, ate)     # para num pilar ou logo depois dele: passa adiante
+            if do_fim > 0.01 and alem[k] - do_fim < basta - 1e-6 or (len(vaos) > 1 and ponta[1] - ponta[0] < lt + DE_TRAVES - 1e-6):
+                novo = min(alem[k] + max(do_fim, 0.0) + lt + DE_TRAVES, ate)     # para num pilar ou logo depois dele: passa adiante
                 if novo <= alem[k] + 1e-6:
                     if alem[k] - do_fim >= basta - 1e-6:
                         continue
@@ -284,9 +342,18 @@ def _vaos(a, b, u, dentro, recuo: float, n: int, livre, pilares: dict):
         p, q = (tuple(a[i] + u[i] * s for i in (0, 1)) for s in (s0, s1))
         trecho = Polygon([*(tuple(x[i] + dentro[i] * recuo for i in (0, 1)) for x in (p, q)), *(tuple(x[i] + dentro[i] * fim for i in (0, 1)) for x in (q, p))])
         return [k for k, x in pilares.items() if x.intersection(trecho).area > 1e-6]
+
+    def so_pilares(s0, s1, deles) -> bool:
+        """Se, fora os pilares e o cobrimento deles, a cinta não é interrompida."""
+        fora = unary_union([pilares[k].buffer(da.COBRIMENTO + 0.005, join_style=2) for k in deles])
+        for d in (recuo, fim):
+            linha = LineString([tuple(a[i] + u[i] * s + dentro[i] * d for i in (0, 1)) for s in (s0, s1)])
+            if linha.difference(fora).difference(livre).length > 0.01:
+                return False
+        return True
     for (_s0, s1), (t0, _t1) in zip(vaos, vaos[1:]):
         deles = pilares_entre(s1, t0)
-        if not deles:
+        if not deles or not so_pilares(s1, t0, deles):
             return "um painel ou uma abertura interrompe a cinta"
         no_meio += deles
     for s0, s1, ponta in ((0.0, vaos[0][0], 0.0), (vaos[-1][1], comprimento, comprimento)):

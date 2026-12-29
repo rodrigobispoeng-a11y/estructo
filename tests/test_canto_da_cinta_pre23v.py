@@ -72,13 +72,13 @@ def test_piso_mais_curto_que_a_fila_vizinha(em_l):
 
 
 def test_pilar_do_canto_leva_bainhas_nas_duas_direcoes(em_l):
-    """A cinta de 20 cm: as da primeira direção no meio, a 10 do topo, e as da outra a 14. As da segunda levam só a borda. Traspasse: 0,70, mais 23 cm entre a barra em x = 9,88 e a da
+    """A cinta de 20 cm: as da primeira direção a 7 do topo e as da outra a 14: 7 − 3,8 = 3,2 cm de concreto entre as bainhas. As da segunda levam só a borda. Traspasse: 0,70, mais 23 cm entre a barra em x = 9,88 e a da
     borda em 10,11, mais os 4 cm de altura: 0,97, que vai a 1,00."""
     _p, e, pav, _l, arm = em_l
     primeira, segunda = _p6(arm)
     assert {primeira.eixo, segunda.eixo} == {"u", "v"} and not (primeira.motivo or segunda.motivo or primeira.cruza or segunda.cruza)
     cota = e.instancias_de(pav.id)[0].cota
-    assert {round(cota - b.cota, 3) for b in primeira.bainhas} == {0.10} and {round(cota - b.cota, 3) for b in segunda.bainhas} == {0.14}
+    assert {round(cota - b.cota, 3) for b in primeira.bainhas} == {0.07} and {round(cota - b.cota, 3) for b in segunda.bainhas} == {0.14}
     assert (segunda.n_kn, segunda.v_kn) == (0.0, 0.0) and segunda.necessaria == pytest.approx(_dentro(arm, False).necessaria)
     assert segunda.ancoragem == pytest.approx(1.00) and segunda.comprimento == pytest.approx(2.40)
     assert len(da.bainhas([arm])[primeira.pilar_id]) == primeira.n + segunda.n
@@ -148,6 +148,91 @@ def test_prancha(em_l):
     assert sum(t.startswith("CINTA DE DENTRO") for t in textos) == 2 and any("nas duas direções" in t for t in textos)
     assert not any("reentrante" in a for a in avisos)
     assert sum(o.ferro.quantidade for o in doc.objetos if o.ferro is not None) == len(arm.pontas) + sum(b.n for b in arm.bordas) + sum(x.n for x in arm.ligacoes)
+
+
+def test_planta_nao_diminui_por_causa_dos_detalhes(em_l):
+    """A planta fica em 1:75, com os detalhes em 1:25."""
+    projeto, e, _pav, lista, _arm = em_l
+    (doc,), _avisos = dgd.documentos(projeto, e, lista)
+    assert any("1:75, DETALHES 1:25" in o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")
+
+
+def piso_de_blocos(blocos, apoio=0.12, angulo=90.0):
+    """Um piso de retângulos (x0, y0, x1, y1), cada um uma laje, com pilar de 40 em cada quina e viga de 40 em cada lado."""
+    projeto, e, pav = galpao()
+    fund, e.pilares, pav.vigas, pav.lajes = e.pavimentos[0], [], [], []
+    quinas = sorted({(x, y) for x0, y0, x1, y1 in blocos for x in (x0, x1) for y in (y0, y1)}, key=lambda q: (q[1], q[0]))
+    for i, (x, y) in enumerate(quinas, 1):
+        q = el.Pilar(f"P{i}", x=float(x), y=float(y), nasce_pavimento_id=fund.id, morre_pavimento_id=pav.id, insercao=el.INSERCOES_PILAR[0], altura_fundacao=0.60)
+        el.sincronizar_lances(e, q)
+        for lance in q.lances:
+            lance.b = lance.h = 0.40
+        e.pilares.append(q)
+    lados = dict.fromkeys(x for x0, y0, x1, y1 in blocos for x in (((x0, y0), (x1, y0)), ((x0, y1), (x1, y1)), ((x0, y0), (x0, y1)), ((x1, y0), (x1, y1))))
+    pav.vigas = [el.Viga(f"V{i}", pontos=list(p), b=0.40, h=0.90) for i, p in enumerate(lados, 1)]
+    pav.lajes = [el.Laje(f"L{i}", contorno=[(a, b), (c, b), (c, d), (a, d)], espessura=0.12) for i, (a, b, c, d) in enumerate(blocos, 1)]
+    secao = al.secao_por_medidas("LA20", 1.20, 0.20, 6, 0.15, 0.15)
+    cm.Historico(projeto).executar(al.distribuir_nas_lajes(e, [x.id for x in pav.lajes], secao, 0.0, angulo, al.CriteriosPaineis(ate=al.ENTRADA, apoio=apoio)))
+    return projeto, e, pav
+
+
+def _blocos(blocos, apoio=0.12, angulo=90.0):
+    projeto, e, pav = piso_de_blocos(blocos, apoio, angulo)
+    (arm,) = da.do_edificio(projeto, e, dg.verificar(projeto, e))
+    return e, pav, arm
+
+
+def _linhas(b):
+    return [LineString([(p[0] + b.dentro[0] * i * da.ENTRE_BARRAS, p[1] + b.dentro[1] * i * da.ENTRE_BARRAS) for p in (b.a, b.b)]) for i in range(b.n)]
+
+
+FORMAS = {"T": [(0, 0, 10, 8), (10, 0, 20, 8), (20, 0, 30, 8), (10, 8, 20, 14)],
+          "U": [(0, 0, 10, 8), (10, 0, 20, 8), (20, 0, 30, 8), (0, 8, 10, 14), (20, 8, 30, 14)],
+          "cruz": [(0, 8, 10, 16), (10, 8, 20, 16), (20, 8, 30, 16), (10, 0, 20, 8), (10, 16, 20, 24)],
+          "Z": [(0, 0, 10, 8), (10, 0, 20, 8), (10, 8, 20, 14), (20, 8, 30, 14)]}
+
+
+@pytest.mark.parametrize("angulo", [0.0, 90.0])
+def test_texto_da_ligacao_fora_da_viga(angulo):
+    """No piso em T, a chamada de cada barra de pilar começa fora das faixas de 40 cm das vigas."""
+    from shapely.geometry import LineString, Point
+    e, pav, arm = _blocos(FORMAS["T"], angulo=angulo)
+    vigas = [LineString(v.pontos) for v in pav.vigas]
+    ferros = dgd._Desenho(e, pav, arm, 75)._das_ligacoes()
+    assert ferros
+    for f in ferros:
+        assert min(v.distance(Point(f.chamada_externa)) for v in vigas) >= 0.20
+
+
+@pytest.mark.parametrize("angulo", [0.0, 90.0])
+@pytest.mark.parametrize("forma", list(FORMAS))
+def test_filas_nao_se_encontram_no_mesmo_lugar(forma, angulo):
+    """Em cada viga, as barras de filas paralelas ficam a 3 cm ou mais entre eixos, e nenhuma barra é mais curta que o traspasse."""
+    _e, _pav, arm = _blocos(FORMAS[forma], angulo=angulo)
+    barras = [(b, x) for b in arm.bordas for x in _linhas(b)]
+    paralelas = [x.distance(y) for i, (b, x) in enumerate(barras) for c, y in barras[:i] if abs(b.dentro[0] * c.dentro[0] + b.dentro[1] * c.dentro[1]) > 0.9]
+    assert min(paralelas) >= 0.03 - 1e-6 and min(b.comprimento for b in arm.bordas) >= 0.70
+
+
+def test_piso_em_t_tem_uma_fila_na_viga_do_meio():
+    """As duas bordas de cima, em linha, formam uma fila só: de pilar a pilar também na viga do meio, de 10,23 a 19,77, entre as pontas dos painéis, em y = 8,05."""
+    _e, _pav, arm = _blocos(FORMAS["T"])
+    assert not any("reentrante" in a for a in arm.avisos)
+    em_cima = sorted(sorted((b.a[0], b.b[0])) for b in arm.bordas if b.a[1] == pytest.approx(8.05) and b.b[1] == pytest.approx(8.05))
+    assert em_cima == [pytest.approx(x) for x in ([0.23, 9.77], [10.23, 19.77], [20.23, 29.77])]
+
+
+def test_piso_em_z_sem_largura_para_as_duas_filas_avisa():
+    """A 90° a cinta do meio tem 16 cm: 10 livres. Cabem três barras a 5 cm, e as duas filas, em sentidos opostos, pedem quatro."""
+    _e, _pav, arm = _blocos(FORMAS["Z"])
+    assert sum("estreita para as duas filas" in a for a in arm.avisos) == 1
+
+
+def test_faixa_concretada_nao_esconde_painel():
+    """Vãos de 3 m: a faixa que sobra ao lado de cada painel não conta como cinta corrida. A fila recua para entre as pontas dos painéis, de pilar a pilar."""
+    _e, _pav, arm = _blocos([(0, 0, 3, 8), (3, 0, 6, 8), (6, 0, 9, 8), (9, 0, 19, 8), (0, 8, 3, 14), (3, 8, 6, 14), (6, 8, 9, 14)])
+    dentro = [b for b in arm.bordas if b.por_dentro and abs(b.dentro[1]) > 0.9]
+    assert dentro and all(b.a[1] == pytest.approx(8.05) and b.largura == pytest.approx(0.16, abs=3e-3) and b.comprimento >= 1.05 - 0.01 for b in dentro)
 
 
 def test_sem_canto_nada_muda():

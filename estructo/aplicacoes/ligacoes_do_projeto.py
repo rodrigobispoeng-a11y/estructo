@@ -178,27 +178,35 @@ def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
 
 
 def vao_da_ponta(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
-    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro. Na emenda, o vão da viga inteira, dos dois lados dela (D-4493): não depende de qual das
-    duas peças foi lançada antes."""
-    if x.no != lgp.EMENDA:
+    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro. Na emenda e na cumeeira, o vão da viga inteira, dos dois lados delas (D-4493 e
+    D-4494): não depende de qual das duas peças foi lançada antes."""
+    if x.no not in lgp.DE_DUAS:
         return _ate_o_seguinte(leitura, x, p)[0]
+    return _pelas_emendas(leitura, x, p) + _pelas_emendas(leitura, x, _na_outra(leitura, x, replace(p, X=tuple(-c for c in p.X))))
+
+
+def _na_outra(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> lp.Ponta:
+    """`p` na outra peça de `x`. Na emenda ela segue a mesma reta; na cumeeira, desce a outra água."""
     outra = next(i for i in x.pecas if i != p.peca)
-    return _pelas_emendas(leitura, x, p) + _pelas_emendas(leitura, x, replace(p, peca=outra, X=tuple(-c for c in p.X)))
+    if x.no == lgp.CUMEEIRA:
+        ate = max(np.array(_extremos(leitura.edificio, ps.pecas(leitura.edificio)[outra][1])) - np.array(p.o), key=np.linalg.norm)
+        p = replace(p, X=tuple(float(c) for c in ate / np.linalg.norm(ate)))
+    return replace(p, peca=outra)
 
 
 def _pelas_emendas(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
-    """O vão a partir de `p`, passando pelas outras emendas até um apoio ou até a ponta livre do balanço. As vigas e barras que a peça só recebe não são apoio dela."""
+    """O vão a partir de `p`, passando pelas outras emendas e pela cumeeira até um apoio ou até a ponta livre do balanço. As vigas e barras que a peça só recebe não são apoio dela."""
     total, vistas, pecas = 0.0, {x.pecas}, ps.pecas(leitura.edificio)
     e_pilar = lambda i: pecas[i][0] == ps.PILAR or getattr(pecas[i][1], "funcao", "") == bm.PILAR  # noqa: E731
     while True:
-        trecho, x, o = _ate_o_seguinte(leitura, x, p, lambda y, i=p.peca: y.no == lgp.EMENDA or y.no != lgp.TRELICA and (y.pecas[0] == i or e_pilar(y.pecas[0])))
+        trecho, x, o = _ate_o_seguinte(leitura, x, p, lambda y, i=p.peca: y.no in lgp.DE_DUAS or y.no != lgp.TRELICA and (y.pecas[0] == i or e_pilar(y.pecas[0])))
         if x is None:
             return total + max(0.0, max(float((np.array(q) - np.array(p.o)) @ np.array(p.X)) for q in _extremos(leitura.edificio, pecas[p.peca][1])))
         total += trecho
-        if x.no != lgp.EMENDA or x.pecas in vistas:
+        if x.no not in lgp.DE_DUAS or x.pecas in vistas:
             return total
         vistas.add(x.pecas)
-        p = replace(p, peca=next(i for i in x.pecas if i != p.peca), o=o)
+        p = _na_outra(leitura, x, replace(p, o=o))
 
 
 def _extremos(edificio, peca) -> tuple:

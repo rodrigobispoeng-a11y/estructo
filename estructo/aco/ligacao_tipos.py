@@ -531,7 +531,7 @@ def _caber_entre_as_mesas(p: Parametros, largura: float, o_que: str) -> None:
     """Na alma do pilar, o que encosta nela tem de caber na parte reta; na do pilar de altura variável, na altura da viga em que ele é mais estreito."""
     baixo, cima = _reta(p.pilar.secao)
     if p.pilar.cone and p.viga is not None:
-        perde = abs(p.pilar.cone) * p.viga.secao.h / 2
+        perde = abs(p.pilar.cone) * p.viga.na_face.h / 2
         baixo, cima = baixo + perde, cima - perde
     if p.apoio == ALMA and largura / 2 > min(-baixo, cima) + 1e-6:
         raise LigacaoInvalida(f"{o_que} ({1000 * largura:.0f} mm) não cabe entre as mesas do pilar: a parte reta da alma tem {1000 * (cima - baixo):.0f} mm")
@@ -572,11 +572,11 @@ def _apoiar(p: Parametros, g: Ligacao, fim: float | None = None) -> float:
     """O perfil de apoio, preso nas duas pontas, com 1,25 altura dele para cada lado da ligação; devolve o x da face em que ela encosta. `fim`: o z em que
     ele acaba, com a ponta solta."""
     s, nome = p.pilar.secao, p.pilar.nome
-    h = p.altura_chapa / 1000 if p.viga is None else max(b for b, _ in _mesas(p.viga.secao)) if p.apoio == VIGA else p.viga.secao.h
+    h = p.altura_chapa / 1000 if p.viga is None else max(b for b, _ in _mesas(p.viga.secao)) if p.apoio == VIGA else p.viga.na_face.h
     if p.outra is not None and p.apoio == VIGA:
         h = max(h, *(b for b, _ in _mesas(p.outra.viga.secao)))
     elif p.outra is not None:
-        h = max(h, p.outra.viga.secao.h + 2 * abs(altura_da_outra(p)))
+        h = max(h, p.outra.viga.na_face.h + 2 * abs(altura_da_outra(p)))
     H = max(h + 2 * 1.25 * s.h, 0.0 if p.apoio == VIGA else 4 * s.h) / 2
     for q, dz in ((p, 0.0), *([(replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar), abs(altura_da_outra(p)))] if p.outra is not None else [])):
         if q.contra is not None:
@@ -1031,9 +1031,15 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         (fundo, _), (_, cima) = topo.no_trecho(0.0, p.t_chapa / 1000), topo.por_fora(0.0, p.t_chapa / 1000)
         dentro = 5 * round((1000 * min(-fundo, topo.no_trecho(0.0, p.t_chapa / 1000)[1]) - tf - borda - 10) / 5)
         zs = [-dentro, dentro, 5 * round((1000 * cima + borda + 10) / 5)]
+        if viga.sobe:                                                                       # a mesa inclinada chega mais perto da porca
+            fundo, cima = bordas_na_chapa(p)
+            longe, perto = max(-fundo, cima) + _avanco(viga, d), min(-fundo, cima) - _avanco(viga, d)
+            dentro = 5 * round((perto - 1000 * max(t for _, t in _mesas(viga.na_face)) - borda - 10) / 5)
+            zs = [-dentro, dentro, 5 * round((longe + borda + 10) / 5)]
+            p.sobra_sup, sobra_inf = (2 * borda + 10 + 5.0 * math.ceil((longe - x) / 5 - 1e-6) for x in (cima, -fundo))
         if 2 * dentro < entre:
             zs = zs[2:] + [-zs[2]]
-            p.sobra_inf = p.sobra_sup
+            p.sobra_inf = sobra_inf if viga.sobe else p.sobra_sup
         p.furos = Furacao(d, posicoes=[(y, z) for z in zs for y in (-gabarito / 2, gabarito / 2)])
     elif tipo in (CHAPA_SIMPLES, EMENDA_TALAS, CANTONEIRAS):
         n = max(1, min(6, int((reta - 2 * borda - 5) // entre) + 1))
@@ -1150,6 +1156,28 @@ def _meio_das_mesas(s: SecaoAco, dz: float = 0.0) -> list[tuple[float, float]]:
     return [(dz + 500 * (s.h - ts), 1000 * ts), (dz - 500 * (s.h - ti), 1000 * ti)]
 
 
+def _avanco(b: Barra, d: float) -> float:
+    """mm, quanto a mesa da viga inclinada sobe ou desce ao longo da porca e da ponta do parafuso `d`."""
+    return 1.6 * d * abs(b.sobe)
+
+
+def _mesas_junto_da_porca(p: Parametros, dz: float = 0.0) -> list[tuple[float, float]]:
+    """`_meio_das_mesas` da viga de `p` ao longo da porca que fica na chapa de topo dela: na inclinada, a faixa a prumo que cada mesa ocupa ali."""
+    if not p.viga.sobe:
+        return _meio_das_mesas(p.viga.secao, dz)
+    anda = _avanco(p.viga, p.furos.d)
+    meio = dz + p.viga.sobe * p.t_chapa + math.copysign(anda / 2, p.viga.sobe)
+    return [(z, t + anda) for z, t in _meio_das_mesas(p.viga.na_face, meio)]
+
+
+def bordas_na_chapa(p: Parametros) -> tuple[float, float]:
+    """mm, do eixo da viga ao fundo e ao topo dela, de onde contam as sobras da chapa de topo."""
+    if p.viga.sobe:
+        fundo, topo = p.viga.cunha.faces(p.t_chapa / 1000)
+        return 1000 * fundo, 1000 * topo
+    return -500 * p.viga.secao.h, 500 * p.viga.secao.h
+
+
 def _livre_de(z: float, d: float, chapas) -> bool:
     """A cabeça ou a porca em `z` não toca as chapas horizontais (altura, espessura), com 2 mm de sobra."""
     return all(abs(z - q) >= 0.866 * d + t / 2 + 2 for q, t in chapas)
@@ -1197,17 +1225,17 @@ def _casar_cantoneiras(p: Parametros, o: Parametros, dz: float) -> Parametros:
 
 def _casar_chapas_de_topo(p: Parametros, o: Parametros, dz: float) -> Parametros:
     """Na chapa da outra viga, os furos de `p` que ela cobre e os dela que a de `p` não cobre."""
-    d, h, borda = p.furos.d, 500 * o.viga.secao.h, 5 * round(1.75 * p.furos.d / 5 + 0.49)
+    d, borda, (fundo, topo), (baixo, cima) = p.furos.d, 5 * round(1.75 * p.furos.d / 5 + 0.49), bordas_na_chapa(o), bordas_na_chapa(p)
     ys = sorted({y for y, _ in p.furos.posicoes})
-    inf, sup = -500 * p.viga.secao.h - p.sobra_inf - dz, 500 * p.viga.secao.h + p.sobra_sup - dz
-    ficam = [(y, z) for y, z in p.furos.posicoes if _livre_de(z, d, _meio_das_mesas(o.viga.secao, dz))]
+    inf, sup = baixo - p.sobra_inf - dz, cima + p.sobra_sup - dz
+    ficam = [(y, z) for y, z in p.furos.posicoes if _livre_de(z, d, _mesas_junto_da_porca(o, dz))]
     daqui = sorted({z - dz for _, z in ficam})
     for z in daqui:                                         # a fila que pega a borda da outra chapa entra nela
-        if h < z < h + o.sobra_sup + d:
-            o.sobra_sup = max(o.sobra_sup, z + borda - h)
-        elif -h - o.sobra_inf - d < z < -h:
-            o.sobra_inf = max(o.sobra_inf, -h - z + borda)
-    zs = [z for z in daqui if -h - o.sobra_inf < z < h + o.sobra_sup]
+        if topo < z < topo + o.sobra_sup + d:
+            o.sobra_sup = max(o.sobra_sup, z + borda - topo)
+        elif fundo - o.sobra_inf - d < z < fundo:
+            o.sobra_inf = max(o.sobra_inf, fundo - z + borda)
+    zs = [z for z in daqui if fundo - o.sobra_inf < z < topo + o.sobra_sup]
     zs += [z for z in sorted({z for _, z in o.furos.posicoes}) if (z < inf - d or z > sup + d) and all(abs(z - q) >= 2.7 * d for q in zs)]
     if len(zs) < 2 or len(daqui) < 2:
         raise LigacaoInvalida("sobra menos de duas filas de parafusos em comum nas chapas dos dois lados: mude o desnível")
@@ -1310,15 +1338,17 @@ def _livrar_dos_enrijecedores(p: Parametros, o: Parametros, dz: float) -> None:
     if o.tipo != TOPO or not p.enrijecedores:
         return
     d, borda, feitas = o.furos.d, 5 * round(1.75 * o.furos.d / 5 + 0.49), {}
-    fixas, mesas = [(z - dz, t) for z, t in daqui], [z for z, _ in _meio_das_mesas(o.viga.secao)]
+    # da mesa, 1,5 d do meio da espessura e, na inclinada, o que ela anda ao longo da porca
+    fixas = [(z - dz, t) for z, t in daqui]
+    mesas = [(z, 1.5 * d + (t - reta) / 2) for (z, t), (_, reta) in zip(_mesas_junto_da_porca(o), _meio_das_mesas(o.viga.secao))]
     linhas = sorted({z for _, z in o.furos.posicoes})
     for z in linhas:
         outras = [feitas.get(q, q) for q in linhas if q != z]
         feitas[z] = next((c for k in range(16) for c in (z + 5 * k, z - 5 * k) if _livre_de(c, d, fixas) and all(abs(c - q) >= 2.7 * d for q in outras)
-                          and all((c - q) * (z - q) > 0 and abs(c - q) >= 1.5 * d for q in mesas)), z)
+                          and all((c - q) * (z - q) > 0 and abs(c - q) >= longe for q, longe in mesas)), z)
     o.furos.posicoes = [(y, feitas[z]) for y, z in o.furos.posicoes]
-    h = 500 * o.viga.secao.h
-    o.sobra_sup, o.sobra_inf = max(o.sobra_sup, max(feitas.values()) + borda - h), max(o.sobra_inf, borda - h - min(feitas.values()))
+    fundo, topo = bordas_na_chapa(o)
+    o.sobra_sup, o.sobra_inf = max(o.sobra_sup, max(feitas.values()) + borda - topo), max(o.sobra_inf, borda + fundo - min(feitas.values()))
 
 
 def _perna_da_mesa(s: SecaoAco) -> float:
@@ -1788,7 +1818,7 @@ def _soldada(p: Parametros, g: Ligacao) -> None:
     face = _apoiar(p, g)
     _caber_entre_as_mesas(p, max(b for b, _ in _mesas(p.viga.secao)), "a viga")
     _ponta_da_viga(p, g, face, face)
-    g.soldas += soldas_de_topo(p, p.viga, face * X, _no_apoio(p), "")
+    g.soldas += [_levada(s, face) for s in _soldas_na_ponta(p, p.viga, p.viga.cunha, 0.0, _no_apoio(p), "")]
 
 
 def _simples(p: Parametros, g: Ligacao) -> None:

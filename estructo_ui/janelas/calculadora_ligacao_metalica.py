@@ -149,6 +149,8 @@ NOTA_REFORCO = ("Reforço da alma (D-4048): a alma não se solda na chapa de top
                 "Quando a torção governa, alongá-las para dentro da viga ajuda mais que engrossá-las.")
 NOTA_INCLINADA = ("Viga inclinada (D-4371): os esforços são nos eixos dela, com N ao longo da viga e Vz no esquadro, onde o eixo cruza a face da alma da viga de apoio. As alturas do recorte se "
                   "medem no esquadro da viga, e o comprimento, na horizontal, da alma do apoio à quina mais próxima.")
+NOTA_INCLINADA_NO_PILAR = ("Viga inclinada em pilar (D-4376): os esforços são nos eixos dela, com N ao longo da viga e Vz no esquadro, onde o eixo cruza a face do pilar. As sobras da chapa e as "
+                           "alturas dos parafusos se medem a prumo, e os enrijecedores ficam onde as mesas da viga encontram o pilar.")
 NOTA_DOIS_LADOS = ("Vigas dos dois lados (D-3236): os esforços das duas têm de ser da mesma combinação, cada uma nos eixos dela. Momentos de sinais contrários somam no painel da "
                    "alma do pilar; confira também o caso em que só um lado está carregado.")
 NOTA_PORTICO = ("Pórtico (D-3350): os esforços são os da viga na chapa de ligação, nos eixos inclinados dela. A flambagem lateral da viga, com o travamento da mesa de baixo "
@@ -616,7 +618,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
         teto = math.floor(1000 * vi.limite()) / 10
         self.sobe_viga = campo_numero(-teto, teto, 0, 1, "%")
-        self.sobe_viga.setToolTip("Da viga com a horizontal: positiva quando ela sobe saindo da ligação. Muda o recorte e as chapas sugeridas")
+        self.sobe_viga.setToolTip("Da viga com a horizontal: positiva quando ela sobe saindo da ligação. Muda as medidas sugeridas")
 
         self.vao = campo_numero(0.5, 60, 5, 2, "m")
         self.vao.setToolTip("Vão da viga, ou altura do pilar na base, que classifica a ligação em rígida, semirrígida ou rotulada")
@@ -1426,8 +1428,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._listar_misulas()
 
     def _inclinavel(self) -> bool:
-        """A viga dos campos pode chegar inclinada: perfil I de altura constante com chapa de topo na alma de outra viga."""
-        return self.tipo.currentData() == lt.TOPO and self._apoio() == lt.VIGA and self._modelo_na_viga() is None and secao(self.viga.currentText()).forma == "I" and not pf.medidas_do_variavel(self.viga.currentText())
+        """A viga dos campos pode chegar inclinada: perfil I de altura constante, com os tipos e apoios de `vi.ONDE`."""
+        return self._apoio() in vi.ONDE.get(self.tipo.currentData(), ()) and self._modelo_na_viga() is None and secao(self.viga.currentText()).forma == "I" and not pf.medidas_do_variavel(self.viga.currentText())
 
     def _reforcavel(self, t: str) -> bool:
         """A chapa na alma é da ponta recortada com chapa de topo."""
@@ -2030,7 +2032,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         la, casos = replace(self._la, mesa_de_baixo=self._a_outra_na_de_baixo(), **self._soldadas()), dict.fromkeys(self._casos(), (0.0,) * 6)
         if la.apoio != apoio:
             la = replace(la, desnivel=0.0, dentro=la.dentro and apoio == lt.ALMA)
-        if la.viga.sobe and (t, apoio) != (lt.TOPO, lt.VIGA):
+        if la.viga.sobe and apoio not in vi.ONDE.get(t, ()):
             la = replace(la, viga=replace(la.viga, sobe=0.0))
             self._preenchendo, antes = True, self._preenchendo          # a desta viga sai junto: na volta, as duas recomeçam niveladas
             self.sobe_viga.setValue(0.0)
@@ -3247,8 +3249,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             notas.append(("", NOTA_RECORTE))
             if any(p.nome.startswith(lt.CHAPA_DA_ALMA) for p in r.ligacao.pecas):
                 notas.append(("", NOTA_REFORCO))
-            if any(b.sobe for b in (self._barras()[0], *([self._la.viga] if self._dois() else []))):
-                notas.append(("", NOTA_INCLINADA))
+        if any(b.sobe for b in (self._barras()[0], *([self._la.viga] if self._dois() else [])) if b is not None):
+            notas.append(("", NOTA_INCLINADA if self._apoio() == lt.VIGA else NOTA_INCLINADA_NO_PILAR))
         if self._apoio_em_tubo():
             notas.append(("", NOTA_APOIO_EM_TUBO.format(uso=f"{self.uso_do_apoio.value():.0f} %")))
         t = self.tipo.currentData()

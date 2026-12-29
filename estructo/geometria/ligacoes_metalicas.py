@@ -2425,7 +2425,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             pe = v["pe"] or f.auto["pe"]
             for placa, para_cima in meios[len(soldados):]:   # D-4502: acima da placa de base em que ela não se solda
                 k = float(ao_longo @ para_cima)
-                s0 = k * max(k * s0, placa.face + pe / 2)
+                if abs(k) > 0.5:                                 # no pilar; o trecho na viga do canto corre a prumo do outro
+                    s0 = max(k * s0, placa.face + pe / 2) / k
             if len(soldados) == 1:
                 s0 = medidas_redondas.arredondar(s0, v["medidas"] or 0.0)
             if len(soldados) == 1:                              # no canto de dois perfis, a face do outro corta o que sobra

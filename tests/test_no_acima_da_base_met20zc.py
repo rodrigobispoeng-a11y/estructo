@@ -2,6 +2,7 @@
 
 Oráculos: a trigonometria do rasgo e da ponta do tubo, à mão. Topo da placa de base a 50 + 25 = 75 mm; travessa de 12,5, a 83,5 mm do eixo; tubo de 88,9 de (0; 0) a (6; 4) m.
 """
+import copy
 import math
 import sys
 from pathlib import Path
@@ -156,3 +157,21 @@ def test_com_a_retangular_a_base_das_travessas_se_calcula():
     assert _situacao(o).nome == il.NAO_VERIFICADA and "atualize os esforços" in _situacao(o).motivo
     o.e.ligacoes_projeto = [lj.calcular(lj.reler(_leitura(o.p, o.e), o.e.ligacoes_projeto[0], mudam_os_nos=True))]
     assert _situacao(o).nome == il.NO_3D and o.e.ligacoes_projeto[0].resultado["ok"]
+
+
+def test_com_viga_no_canto_o_trecho_soldado_na_viga_acompanha_a_barra():
+    """Só o trecho no pilar sobe por causa da placa de base. Na viga, o soldado continua centrado no começo da barra, que recua, e acaba à mesma distância além dele."""
+    na_viga = []
+    for com in (False, True):
+        o = _Obra()
+        o.diagonal.inicio, o.diagonal.fim = (0.0, 0.0, 0.225), (6.0, 0.0, 2.727)
+        viga = copy.deepcopy(o.e.pavimentos[1].vigas[0])
+        viga.id, viga.nome, viga.perfil, viga.b, viga.h, viga.dfs = "aaaa" + viga.id[4:], "V99", "W 150 × 13,0", 0.1, 0.148, -0.225
+        o.e.pavimentos[0].vigas.append(viga)
+        if com:
+            o.base(diametro='2"', no_comprimento=2, espessura=25.0)
+        o.lancar(lm.NO, o.diagonal.id, viga.id, prender=lm.SOLDADA, medidas=5.0, forma=lm.ENVOLVE)
+        ponta = next(a[0] for i, a, _b, _n in o.a(lm.NO).cortes if i == o.diagonal.id)
+        na_viga.append((max(x for x, z in o.contorno if abs(z - 225.0) < 0.05) - 1000 * ponta, ponta))
+    (sem, antes), (com_placa, depois) = na_viga
+    assert depois > antes + 0.05 and sem > 50.0 and com_placa == pytest.approx(sem, abs=0.1)

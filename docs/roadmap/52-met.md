@@ -454,7 +454,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.6j Piso metálico: a borda da abertura rente à junta vai até a peça do outro lado dela (D-4433); o requadro de perfil trocado à mão sobe e desce com o piso (D-4434); aviso do
   grampo perdido ao lançar a ligação (D-4435); os furos e o aço dados à mão nas chapas ficam quando o piso se refaz (D-4436); o montante do guarda-corpo fora da ponta recortada da viga
   (D-4437); e o piso gerado uma vez só ao se refazer (D-4438)
-- [ ] AS.6k Piso metálico: a abertura de viés com guarda-corpo perde de 0,3 a 1,1 % da carga do piso nas vigas; e a viga do pavimento que chega ao requadro passa a se apoiar nele no pórtico
+- [x] AS.6k Piso metálico: a abertura de viés com guarda-corpo não perde mais carga do piso (D-4439), e a viga de aço do pavimento que acaba no requadro se apoia nele no
+  pórtico, na grelha da planta e na consistência (D-4510)
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)

@@ -1,0 +1,182 @@
+"""AS.9z4: calha, rufo e cumeeira criados à mão, escolhendo uma ou duas águas da telha (pedido do Eng. Rodrigo de 29/12/2026).
+
+Oráculos: a calha lançada à mão numa água tem de ser igual à que a macro da telha põe com os mesmos valores (AS.9m a AS.9q, com as contas à mão nos testes delas), e não mexe
+nas outras águas. Comprimentos à mão: terças de 15 m e telha passando 10 cm de cada ponta, 15,20 m; a peça é 7850 kg/m³ × 0,5 mm × o desenvolvimento.
+"""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from estructo.modelo import arremates_da_agua as ada
+from estructo.modelo import arremates_fechamento as ar
+from estructo.modelo import cargas_da_calha as cc
+from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import fechamentos as fc
+from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
+from tests.test_arremates_as9c import _telhado
+from tests.test_calha_entre_aguas_as9o import naves
+from tests.test_macros_metalicas_met20d import _por
+
+
+def telhado(**v):
+    p, e, _tercas, telha = _telhado(**v)
+    return p, e, telha
+
+
+def por(e, tipo, *quais, **v):
+    aguas = ada.aguas(e)
+    return _por(e, tipo, base=sorted(i for k in quais for i in aguas[k].tercas), **v)
+
+
+def dos_tipos(e, telha, *tipos) -> list:
+    return [x for x in fc.paginar(e, telha).pecas if x.tipo in tipos]
+
+
+def medidas(pecas) -> list:
+    return sorted((x.tipo, x.face, round(x.comprimento, 6), round(x.massa, 6)) for x in pecas)
+
+
+# --- calha ------------------------------------------------------------------------------------------------------------
+def test_a_calha_de_uma_agua_e_a_mesma_da_macro_da_telha():
+    _p, inteira, tl = telhado(calha=cj.RETANGULAR)
+    _p, e, telha = telhado()
+    por(e, cj.CALHAR, 0)
+    todas, so_uma = dos_tipos(inteira, tl, *ar.DA_CALHA), dos_tipos(e, telha, *ar.DA_CALHA)
+    assert so_uma and {x.face for x in so_uma} == {0} and {x.face for x in todas} == {0, 1}
+    assert medidas(so_uma) == medidas([x for x in todas if x.face == 0])
+    # a telha da água 1 entra na calha; a da 2 fica como estava
+    com, sem, da_macro = (fc.paginar(x, t).faces for x, t in ((e, telha), telhado()[1:], (inteira, tl)))
+    assert com[0].regiao.bounds == pytest.approx(da_macro[0].regiao.bounds) and com[1].regiao.bounds == pytest.approx(sem[1].regiao.bounds)
+
+
+def test_duas_aguas_num_clique_so_e_o_peso_nas_tercas():
+    _p, inteira, _tl = telhado(calha=cj.RETANGULAR, calha_b=0.30)
+    _p, e, _telha = telhado()
+    por(e, cj.CALHAR, 0, 1, calha_b=0.30)
+    a, b = (sorted((round(x.permanente, 6), round(x.variavel, 6), tuple(round(q, 6) for q in x.ponto)) for x in cc.do_edificio(q)[0]) for q in (inteira, e))
+    assert a == b and len(a) > 20 and sum(x[1] for x in b) == pytest.approx(2 * 15.2 * 10 * 0.30 * 0.15, rel=1e-3)
+
+
+def test_calha_entre_as_duas_aguas_do_meio():
+    """Largura de 40 cm sem nada digitado, a da macro da telha; vale escolher as duas águas ou só uma delas."""
+    _p, inteira, _tr, tl = naves()
+    esperado = medidas(dos_tipos(inteira, tl, *ar.DA_CALHA))
+    for quais in ((1, 2), (1,), (2,)):
+        _p, e, _tr, tl = naves(telha={"rincao": cj.SEM_CALHA})
+        por(e, cj.CALHAR, *quais)
+        assert medidas(dos_tipos(e, tl, *ar.DA_CALHA)) == esperado
+        (r,) = [f.rincao for f in fc.paginar(e, tl).faces if f.rincao]
+        assert r.v["calha_b"] == pytest.approx(0.40)
+
+
+def test_sem_uma_terca_de_cada_lado_a_calha_e_recusada():
+    _p, e, _tr, _tl = naves(tercas={"calha": cj.UMA}, telha={"rincao": cj.SEM_CALHA})
+    with pytest.raises(cm.ComandoRecusado, match="uma terça de cada lado"):
+        por(e, cj.CALHAR, 1, 2)
+    assert not [c for c in e.conjuntos_metalicos if c.tipo == cj.CALHAR]
+
+
+# --- rufo e cumeeira ----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("quais", [(0,), (1,), (0, 1)])
+def test_cumeeira_no_encontro_das_duas_aguas(quais):
+    """Aba de 40 cm de cada lado: 15,20 m × 0,80 m × 3,925 kg/m²."""
+    _p, e, telha = telhado(aba=0.0)
+    assert not dos_tipos(e, telha, ar.CUMEEIRA)
+    por(e, cj.RUFAR, *quais, aba=0.40)
+    (x,) = dos_tipos(e, telha, ar.CUMEEIRA)
+    assert (x.comprimento, x.desenvolvimento) == pytest.approx((15.2, 0.80)) and x.massa == pytest.approx(15.2 * 0.80 * 3.925, rel=1e-3)
+
+
+def test_sem_digitar_a_aba_valem_30_cm_e_os_rufos_dos_lados_nao_mudam():
+    _p, e, telha = telhado(aba=0.0)
+    lados = medidas(dos_tipos(e, telha, ar.LATERAIS))
+    por(e, cj.RUFAR, 0)
+    assert dos_tipos(e, telha, ar.CUMEEIRA)[0].desenvolvimento == pytest.approx(0.60) and medidas(dos_tipos(e, telha, ar.LATERAIS)) == lados
+
+
+def test_apagar_devolve_o_que_a_telha_tem():
+    _p, e, telha = telhado(aba=0.20)
+    c = por(e, cj.RUFAR, 0, aba=0.40)
+    assert dos_tipos(e, telha, ar.CUMEEIRA)[0].desenvolvimento == pytest.approx(0.80)
+    cm.aplicar(e, cm.apagar(e, [c.id], propagar=True))
+    assert dos_tipos(e, telha, ar.CUMEEIRA)[0].desenvolvimento == pytest.approx(0.40)
+
+
+# --- a macro ------------------------------------------------------------------------------------------------------------
+def test_a_mesma_borda_nao_recebe_duas():
+    _p, e, _telha = telhado()
+    c = por(e, cj.RUFAR, 0)
+    with pytest.raises(cm.ComandoRecusado, match=f"{c.nome} já está nesta borda"):
+        por(e, cj.RUFAR, 1)
+    por(e, cj.CALHAR, 0)
+    with pytest.raises(cm.ComandoRecusado, match="já está nesta borda"):
+        por(e, cj.CALHAR, 0, 1)
+    por(e, cj.CALHAR, 1)
+
+
+def test_mudar_os_valores_e_reabrir_o_arquivo():
+    p, e, telha = telhado()
+    c = copy.deepcopy(por(e, cj.CALHAR, 0))
+    c.parametros["calha_b"] = 0.35
+    cm.aplicar(e, cj.lancar(e, c))
+    lido = de_dicionario(para_dicionario(p)).edificios[0]
+    (calha,) = [f.calha for f in fc.paginar(lido, telha).faces if f.calha]
+    assert calha.v["calha_b"] == pytest.approx(0.35)
+
+
+def test_segue_as_tercas_refeitas():
+    """Terças mais juntas: a calha fica na mesma água, com o comprimento de sempre."""
+    p, e, telha = telhado()
+    por(e, cj.CALHAR, 0)
+    antes = [x.comprimento for x in dos_tipos(e, telha, ar.CALHA)]
+    tercas = copy.deepcopy(next(c for c in e.conjuntos_metalicos if c.tipo == cj.TERCAS))
+    tercas.parametros["perfil"] = "Ue 250 × 85 × 25 × 2,65"
+    cm.aplicar(e, cj.lancar(e, tercas))
+    assert [x.comprimento for x in dos_tipos(e, telha, ar.CALHA)] == pytest.approx(antes)
+
+
+def test_sem_telha_ou_sem_agua():
+    _p, e, telha = telhado()
+    base = sorted(ada.aguas(e)[0].tercas)
+    cm.aplicar(e, cm.apagar(e, [telha.id]))
+    with pytest.raises(cm.ComandoRecusado, match="coberta por telha"):
+        _por(e, cj.CALHAR, base=base)
+
+
+# --- a tela -------------------------------------------------------------------------------------------------------------
+def test_clicar_nas_aguas(qtbot):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from estructo_ui.janela_principal import JanelaPrincipal
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.show()
+    p, e, telha = telhado(aba=0.0)
+    janela.definir_projeto(p)
+    w = janela.abrir_macro_metalica(cj.RUFAR)
+    qtbot.waitExposed(w)
+    QTest.qWait(200)                                         # o primeiro desenho enquadra a vista
+    assert not w.vista.vertical and len(w.quadro.areas) == 2 and not w.painel.botao_aplicar.isEnabled()
+
+    def clicar(x, y):
+        QTest.mouseClick(w.quadro, Qt.MouseButton.LeftButton, pos=w.quadro.na_tela(w.vista.no_plano((x, y, 0.0))[:2]).toPoint())
+        QTest.qWait(30)
+    clicar(3.0, 7.0)
+    assert [q[2] for q in w.quadro.areas].count(True) == 1 and w.painel.botao_aplicar.isEnabled() and "Cumeeira: 15,2 m" in w.painel.resumo.text()
+    clicar(9.0, 7.0)
+    assert all(q[2] for q in w.quadro.areas)
+    clicar(3.0, 7.0)                                          # de novo: sai
+    assert [q[2] for q in w.quadro.areas].count(True) == 1
+    assert w.aplicar_macro() and w.macro.tipo == cj.RUFAR and not w.quadro.areas
+    assert len(dos_tipos(e, telha, ar.CUMEEIRA)) == 1
+    w.usar(cj.CALHAR)
+    clicar(30.0, 30.0)
+    assert not w._das_aguas and "coberta por telha" in w.statusBar().currentMessage()
+    clicar(3.0, 7.0)
+    assert w.aplicar_macro() and w.macro.tipo == cj.CALHAR
+    w.apagar_macro()
+    assert [c.tipo for c in e.conjuntos_metalicos if c.tipo in cj.DE_AGUA] == [cj.RUFAR]

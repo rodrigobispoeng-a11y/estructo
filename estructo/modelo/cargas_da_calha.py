@@ -105,7 +105,7 @@ def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[
     cargas, empuxos, falhas = [], [], []
     tercas = None
     for c in edificio.conjuntos_metalicos:
-        if c.tipo != cj.COBRIR or not fc.com_calha(c.parametros):
+        if c.tipo != cj.COBRIR or not fc.com_calha(edificio, c):
             continue
         try:
             calhas = fc.calhas_do_telhado(edificio, c)

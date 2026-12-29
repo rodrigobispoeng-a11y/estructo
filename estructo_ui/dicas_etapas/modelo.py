@@ -56,6 +56,8 @@ DICAS = {
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.telhas": "Cobre as terças com telha de aço ou termoacústica: chapas cortadas, emendas sobre as terças, peso e quantidade. " + CTRL_Z,
+    "metalica.calha": "Clique numa ou em duas águas da telha: a calha vai no ponto mais baixo, no beiral ou entre as duas, com suportes, condutores e peso. " + CTRL_Z,
+    "metalica.rufo": "Clique numa ou em duas águas da telha: a peça vai no ponto mais alto, rufo na borda livre ou cumeeira no encontro. " + CTRL_Z,
     "metalica.telhas_parede": "Reveste a parede do fechamento com telha, painel Wall, placa cimentícia, Glasroc ou painel isotérmico, com os recortes das "
                               "portas e janelas. " + CTRL_Z,
     "metalica.steel_deck": "Lança steel deck, painel Wall ou outra chapa numa área marcada por dois cantos, de apoio a apoio. " + CTRL_Z,

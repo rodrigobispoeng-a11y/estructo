@@ -18,6 +18,7 @@ DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
             cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.VAZAR: "macro_abertura_piso", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
+            cj.CALHAR: "macro_calha", cj.RUFAR: "macro_cumeeira",
             cj.ESCADA: "macro_escada", cj.ESCADA_LU: "macro_escada_lu", cj.ESCADA_CENTRAL: "macro_escada_central", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
             cj.HELICOIDAL: "macro_escada_helicoidal", cj.PISO: "macro_piso"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
@@ -38,6 +39,8 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.ABRIR: DO_VAO,
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
+        cj.CALHAR: "Clique numa água da telha ou nas duas que se encontram. A calha vai no ponto mais baixo: no beiral ou entre as duas.",
+        cj.RUFAR: "Clique numa água da telha ou nas duas que se encontram. A peça vai no ponto mais alto: rufo na borda livre, cumeeira no encontro.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
         cj.VAZAR: DO_VAO,
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
@@ -51,6 +54,7 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.HELICOIDAL: "Na planta, marque o centro do poste e depois onde ela começa. Numa vista de lado, o pé e o topo do poste.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento.",
+          cj.CALHAR: "Clique dentro de uma água coberta por telha.", cj.RUFAR: "Clique dentro de uma água coberta por telha.",
           cj.GUARDA_CORPO: "Escolha um piso metálico, vigas ou longarinas de escada."}
 SEM_SOLTAR = (cj.ESCADA, cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
@@ -176,11 +180,12 @@ class PainelMacro(QFrame):
         self.titulo.setText(f"{conjunto.nome}: {tipo[0].lower()}{tipo[1:]}" if conjunto is not None else NO_TITULO.get(tipo, tipo))
         chapas = tipo in cj.SEM_BARRAS
         self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
+                          else "Mude os valores e aplique. Apagada, volta o que a macro da telha tiver." if tipo in cj.DE_AGUA
                           else self.AO_MUDAR)
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR, cj.VAZAR, *SEM_SOLTAR) and not chapas)        # sem a macro a parede, as terças e a laje se fechariam
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR, cj.VAZAR, *cj.DE_AGUA, *SEM_SOLTAR) and not chapas)        # sem a macro a parede, as terças e a laje se fechariam
         self.botao_apagar.setVisible(conjunto is not None)
         self.botao_padrao.setVisible(tipo in _COM_MODELO)
         do_piso = conjunto is not None and tipo == cj.PISO

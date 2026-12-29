@@ -50,6 +50,9 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                          "exaustor", "alçapão", "lanternim", "requadro", "telhado", "shaft", "furo", "piso", "steel deck", "painel Wall", "macro")),
                             _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
                                palavras=("telha", "calha", "condutor", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                            _p("metalica.calha", "Calha", "macro_calha",                                  # AS.9z4
+                               palavras=("telha", "beiral", "rincão", "água", "condutor", "chuva", "pluvial", "macro")),
+                            _p("metalica.rufo", "Rufo ou cumeeira", "macro_cumeeira", palavras=("telha", "arremate", "água", "cobertura", "macro")),
                             _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
                                palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
                             _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",

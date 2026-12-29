@@ -7,6 +7,7 @@ s ao longo da chapa. O recorte é feito nesse plano, e `Face.no_espaco` leva os 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -14,12 +15,13 @@ import numpy as np
 from estructo.analitico import aguas_pluviais as ap
 from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import aberturas_piso
+from estructo.modelo import arremates_da_agua as ada
+from estructo.modelo import arremates_fechamento as ar
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import contorno_da_parede as cp
 from estructo.modelo import encosto_longarinas as el
 from estructo.modelo import produtos_fechamento as pr
-from estructo.modelo import arremates_fechamento as ar
 from estructo.modelo import calha_central, calhas
 from estructo.modelo.conjuntos_metalicos import PERTO, ConjuntoInvalido, _escalar, _soma, _unitario
 
@@ -60,6 +62,10 @@ class Face:
     paralelas: list = field(default_factory=list)            # AS.9k: as peças ao longo das chapas; nelas, `s` é a posição em t e `t0` e `t1` são em s
     travessas: list = field(default_factory=list)            # AS.9s: as do requadro dos vãos, em que as chapas também se apoiam
     barrotes: list = field(default_factory=list)             # as do requadro ao longo das chapas, como as `paralelas`
+    tercas: frozenset = frozenset()                          # AS.9z4: no telhado, os ids das terças que são só desta água
+    v_alto: dict = field(default_factory=dict)               # as abas do rufo ou da cumeeira lançados à mão nela
+    de_baixo: tuple = ()                                     # os ids das calhas lançadas à mão na borda de baixo; mais de um: repetidas
+    de_cima: tuple = ()
     falhas: dict = field(default_factory=dict)               # id da abertura → por que ela não vale nesta área
 
     def __post_init__(self) -> None:
@@ -281,11 +287,17 @@ def _largura_do_perfil(b) -> float:
 def calhas_do_telhado(edificio, conjunto) -> list[calhas.Calha]:
     """AS.9p: as calhas de uma telha de cobertura, sem paginar as chapas; AS.9o: as de entre as águas também."""
     v = cj.conferir(conjunto.tipo, conjunto.parametros)
-    return [x for f in _aguas_do_telhado(edificio, conjunto, v) for x in (f.calha, f.rincao) if x] if com_calha(v) else []
+    return [x for f in _aguas_do_telhado(edificio, conjunto, v) for x in (f.calha, f.rincao) if x] if com_calha(edificio, conjunto) else []
 
 
-def com_calha(v: dict) -> bool:
-    return any(v.get(k, cj.SEM_CALHA) != cj.SEM_CALHA for k in ("calha", "rincao"))
+def aguas_de(edificio, conjunto) -> list[Face]:
+    """AS.9z4: as águas de uma telha de cobertura, sem paginar as chapas."""
+    return _aguas_do_telhado(edificio, conjunto, cj.conferir(conjunto.tipo, conjunto.parametros))
+
+
+def com_calha(edificio, conjunto) -> bool:
+    v = conjunto.parametros
+    return ada.tem_calha(edificio, conjunto) or any(v.get(k, cj.SEM_CALHA) != cj.SEM_CALHA for k in ("calha", "rincao"))
 
 
 def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
@@ -309,7 +321,8 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         s, z = (p[1] + q[1]) / 2, (p[2] + q[2]) / 2
         linha = next((x for x in linhas if math.dist(x[:2], (s, z)) <= NA_LINHA), None)
         if linha is None:
-            linhas.append(linha := [s, z, [], _altura_do_perfil(b) / 2])
+            linhas.append(linha := [s, z, [], _altura_do_perfil(b) / 2, set()])
+        linha[4].add(b.id)
         linha[2].append((min(p[0], q[0]), max(p[0], q[0])))
     linhas.sort()
     abertos = [x for x in ac.do_edificio(edificio) if any(m.id == x.tercas for m in macros)]
@@ -330,8 +343,22 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         for ponta, lado in ((a[0], 0), (a[-1], 1)):
             de_cima.setdefault(ponta, []).append((lado, _rumo(linhas, a, lado)))
     paredes, faces = el.do_edificio(edificio), []
-    baixos = {a: ate_a_calha(filas, min(a)) for a in map(tuple, curtas)} if v["rincao"] != cj.SEM_CALHA else {}
-    baixos = {a: x for a, x in baixos.items() if x is not None}
+    # AS.9z4: as terças só de cada água, e as calhas, os rufos e as cumeeiras lançados à mão nelas
+    vezes = Counter(i for a in aguas for i in a)
+    proprias = [frozenset(q for i in a if vezes[i] == 1 or all(vezes[j] > 1 for j in a) for q in linhas[i][4]) for a in aguas]
+    das_aguas = [ada.das_tercas(edificio, ids) for ids in proprias]
+    par_de = {ponta: tuple(curta) for curta in curtas for ponta in (curta[0], curta[-1])}
+
+    def a_mao(tipo: str, ponta: int, lado: int) -> list:
+        """As lançadas na borda de `ponta`, por qualquer das águas que se encontram nela."""
+        pontas = par_de.get(ponta, (ponta,))
+        achadas = {m.id: (m, x) for a, delas in zip(aguas, das_aguas) if a[lado] in pontas for m, x in delas if m.tipo == tipo}
+        return list(achadas.values())
+    v_baixos = {}                                            # os valores da calha de cada par do ponto baixo
+    for curta in map(tuple, curtas):
+        dela = a_mao(cj.CALHAR, curta[0], 0)
+        if (dela or v["rincao"] != cj.SEM_CALHA) and ate_a_calha(filas, min(curta)) is not None:
+            v_baixos[curta] = ada.entre_aguas(v, dela[0][1]) if dela else v
     dos_lados: dict[tuple, list] = {}                        # AS.9o: os dois lados de cada calha entre águas: (face, Beiral, distância, cota, largura da terça)
     for n, agua in enumerate(aguas, 1):
         caminho = [_soma((0.0, 0.0, linhas[i][1]), (linhas[i][0], w)) for i in agua]
@@ -350,9 +377,10 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
                 d = el.saliencia(paredes, _soma((0.0, 0.0, 0.0), (t_meio, u), (linhas[agua[-i]][0], w)), tuple(para_la * (1 - 2 * i) * x for x in w))
                 passa[i] += max(0.0, d or 0.0) / max(0.2, math.hypot(*trechos[-i][:2]))
 
-        beiral = None
-        if livre[0] and v["calha"] != cj.SEM_CALHA:          # AS.9m: a telha acaba dentro da calha
-            beiral = _beiral(edificio, v, linhas[agua[0]], caminho, trechos[0], normais[0], u, tercas)
+        beiral, embaixo, em_cima = None, a_mao(cj.CALHAR, agua[0], 0), a_mao(cj.RUFAR, agua[-1], -1)
+        v_beiral = ada.do_beiral(v, embaixo[0][1]) if embaixo else v
+        if livre[0] and v_beiral["calha"] != cj.SEM_CALHA:   # AS.9m: a telha acaba dentro da calha
+            beiral = _beiral(edificio, v_beiral, linhas[agua[0]], caminho, trechos[0], normais[0], u, tercas)
             cos = math.hypot(*trechos[0][:2])
             passa[0] = (beiral.fim_da_telha - beiral.afastamento * abs(trechos[0][2])) / max(0.2, cos)
 
@@ -366,9 +394,9 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
                     d, x = abs(linhas[curta[0]][0] - linhas[curta[-1]][0]), ate_o_encontro(filas, min(curta))
                     ate = d / 2 if x is None else x if ponta == min(curta) else d - x
                     passa[i] = ate / max(0.2, math.hypot(*trechos[-i][:2]))
-                    if tuple(curta) in baixos and i == 0:    # AS.9o: a telha acaba dentro da calha
+                    if tuple(curta) in v_baixos and i == 0:    # AS.9o: a telha acaba dentro da calha
                         lado = _lado_da_calha(edificio, linhas[ponta], caminho, trechos[0], normais[0], u, tercas)
-                        passa[0] = (calha_central.fim_da_telha(v, ate) - lado.afastamento * abs(trechos[0][2])) / max(0.2, math.hypot(*trechos[0][:2]))
+                        passa[0] = (calha_central.fim_da_telha(v_baixos[tuple(curta)], ate) - lado.afastamento * abs(trechos[0][2])) / max(0.2, math.hypot(*trechos[0][:2]))
                         lados.append((tuple(curta), lado, ate))
         caixas, larguras, bordas = [], [], []
         for k, (i, j) in enumerate(zip(agua, agua[1:])):
@@ -414,18 +442,20 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             b.projecao += passa[1] * math.hypot(*trechos[-1][:2])                    # da terça do alto ao fim da telha
             b.subida += passa[1] * abs(trechos[-1][2])
         if beiral is not None:
-            calha = calhas.Calha(v, beiral)
+            calha = calhas.Calha(v_beiral, beiral)
         for curta, lado, ate in lados:
             dos_lados.setdefault(curta, []).append((len(faces), lado, ate, ate * lado.tangente, _largura_na_linha(linhas[agua[0]], caminho[0], tercas)))
         faces.append(_face(f"Água {n}", caminho, normais, linhas[agua[0]][3], u, regiao, ss, arremates=arremates, pavimento_id=pav, bordas=bordas, calha=calha,
                            vaos=[(t0, t1, s0, s1, False) for (t0, s0, t1, s1), _x in domos], domos=[x for _q, x in domos],
+                           tercas=proprias[n - 1], v_alto=ada.do_alto(v, em_cima[0][1]) if em_cima else {}, de_cima=tuple(m.id for m, _x in em_cima) if alto else (),
+                           de_baixo=tuple(m.id for m, _x in embaixo) if beiral is not None or any(agua[0] in curta for curta in v_baixos) else (),
                            inclinacao=min(abs(d[2]) / max(1e-9, math.hypot(d[0], d[1])) for d in trechos)))
-    for par in dos_lados.values():
+    for curta, par in dos_lados.items():
         if len(par) == 2:
             (k, a, da, za, la), (_k, b, db, zb, lb) = par
             origem = _soma(a.origem, (da, a.fora))
             pilares = _pilares_na_linha(edificio, origem, u, a.fora)
-            faces[k].rincao = calha_central.CalhaCentral(v, a, b, (da, db), (za, zb), (la, lb), pilares)
+            faces[k].rincao = calha_central.CalhaCentral(v_baixos[curta], a, b, (da, db), (za, zb), (la, lb), pilares)
             faces[k].rincao.vizinhas = _ao_longo_da_linha(edificio, faces[k].rincao.beiral)
             for f in (faces[k], faces[_k]):                  # a telha para na calha: não há mais o rincão contado em metros
                 f.arremates.pop("Calha", None)
@@ -852,7 +882,7 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
     if conjunto.tipo == cj.COBRIR and v["rincao"] != cj.SEM_CALHA and not any(f.rincao for f in p.faces):
         saida.append("Não há onde pôr a calha entre águas. Ela fica entre duas águas retas que se encontram na mesma altura, com uma terça de cada lado: "
                      "uma só macro de terças nas duas, com «Uma de cada lado» em «Na calha entre águas».")
-    if todas and v["chuva"] == ap.CHUVA_SEM_DADOS and (planta := sum(x.area for x in todas)) > ap.AREA_SEM_DADOS:
+    if (planta := sum(x.area for x in todas if x.v["chuva"] == ap.CHUVA_SEM_DADOS)) > ap.AREA_SEM_DADOS:
         saida.append(f"Chuva de 150 mm/h numa cobertura de {num(planta, 0)} m²: a NBR 10844 só a aceita sem dados do local até 100 m².")
     if p.produto.laje_minima and v["laje"] < p.produto.laje_minima - 1e-6:
         saida.append(f"A laje com {p.produto.nome} tem {num(100 * p.produto.laje_minima, 0)} cm ou mais.")

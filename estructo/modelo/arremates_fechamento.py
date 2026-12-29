@@ -83,7 +83,7 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
             if x.v["gola"]:
                 saida.append(_contorno(f, k, vao, x.v["aba"], alto, x.v["gola"]))
         for tipo, *dados in f.bordas:
-            aba = v["aba"] if tipo == CUMEEIRA else v["rufo"]
+            aba = {**v, **(f.v_alto if tipo != LATERAIS else {})}["aba" if tipo == CUMEEIRA else "rufo"]
             if not aba:
                 continue
             if tipo == LATERAIS:

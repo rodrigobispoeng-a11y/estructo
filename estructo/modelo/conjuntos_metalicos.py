@@ -2525,6 +2525,19 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
                     raise ConjuntoInvalido(f"{outro.nome}: {erro}") from None
             if outro in de_novo:
                 vistas[outro.id] = {i: b for i, b in agora.items() if i not in depois} if outro.id in trocados else antigas
+        if any(c.tipo in DE_AGUA for c in edificio.conjuntos_metalicos):                                  # AS.9z4: a peça fica na água dela
+            from estructo.modelo import arremates_da_agua as ada
+            depois = copy.copy(edificio)
+            depois.barras_metalicas = list(agora.values())
+            depois.conjuntos_metalicos = [trocados.get(c.id, c) for c in edificio.conjuntos_metalicos]
+            if feitas := ada.acompanhar(edificio, depois, {i for i, c in trocados.items() if c.tipo == TERCAS}):
+                trocados.update((c.id, c) for c in feitas)
+                depois.conjuntos_metalicos = [trocados.get(c.id, c) for c in edificio.conjuntos_metalicos]
+            if recado is not None:
+                ja = ada.sem_lugar(edificio)
+                for i, texto in ada.sem_lugar(depois).items():
+                    if i not in ja:
+                        recado.dizer(texto)
         if do_edificio["aberturas"]:
             from estructo.modelo import aberturas_metalicas as ma
             ma.conferir_apoios([agora[i] for c in trocados.values() if c.tipo in (FECHAMENTO, ABERTURA) for i in c.barras.values()], agora.values(),

@@ -543,7 +543,7 @@ def _contornos_dos_arremates(f: _Folha, oc: mv.Ocupado, v: Vista) -> list[tuple]
             volta = [(float(np.dot(p, direita)), float(np.dot(p, cima))) for p in (aba[0] for aba in x.abas)]
             f.prim(N_FURO, "Polilinha", volta, fechada=True)
             alvo = volta[int(np.argmax([math.dist(q, centro) for q in volta]))]
-            saida.append((f"{marca} Ø{1000 * d.valores['condutor_d']:.0f}", alvo, tuple(float(z) or 1.0 for z in np.sign(np.subtract(alvo, centro)))))
+            saida.append((f"{marca} Ø{1000 * _valores_da_calha(d, x)['condutor_d']:.0f}", alvo, tuple(float(z) or 1.0 for z in np.sign(np.subtract(alvo, centro)))))
             continue
         abas = []
         for aba in x.abas:
@@ -996,10 +996,20 @@ def corpos(edificio, macros: list[DaMacro]) -> list:
     return saida
 
 
+def _valores_da_calha(d: DaMacro, x) -> dict:
+    """Os valores da calha de que a peça sai: os da macro dela, se foi lançada à mão (AS.9z4)."""
+    face = d.p.faces[x.face]
+    calhas = [c for c in (face.calha, face.rincao) if c]
+    if len(calhas) == 2:                                     # a mesma água com as duas: a do suporte ou condutor mais perto
+        p = np.mean([q for aba in x.abas for q in aba], axis=0)[:2]
+        calhas.sort(key=lambda c: abs(float(np.dot(p - np.array(c.beiral.origem[:2]), c.beiral.fora[:2]))))
+    return calhas[0].v if calhas else d.valores
+
+
 def _do_arremate(d: DaMacro, x, marca: str) -> str:
     texto = f"{marca}  {ar.NOMES[x.tipo].upper()}{x.medida}"
     if x.tipo in ar.DE_BARRA:
-        texto += f" A CADA {_int(d.valores['suportes'])} mm"
+        texto += f" A CADA {_int(_valores_da_calha(d, x)['suportes'])} mm"
     return texto
 
 

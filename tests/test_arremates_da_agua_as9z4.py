@@ -127,15 +127,86 @@ def test_mudar_os_valores_e_reabrir_o_arquivo():
     assert calha.v["calha_b"] == pytest.approx(0.35)
 
 
-def test_segue_as_tercas_refeitas():
-    """Terças mais juntas: a calha fica na mesma água, com o comprimento de sempre."""
-    p, e, telha = telhado()
-    por(e, cj.CALHAR, 0)
-    antes = [x.comprimento for x in dos_tipos(e, telha, ar.CALHA)]
-    tercas = copy.deepcopy(next(c for c in e.conjuntos_metalicos if c.tipo == cj.TERCAS))
-    tercas.parametros["perfil"] = "Ue 250 × 85 × 25 × 2,65"
-    cm.aplicar(e, cj.lancar(e, tercas))
-    assert [x.comprimento for x in dos_tipos(e, telha, ar.CALHA)] == pytest.approx(antes)
+def mudar(e, tipo, **v):
+    c = copy.deepcopy(next(c for c in e.conjuntos_metalicos if c.tipo == tipo))
+    c.parametros.update(v)
+    dif = cj.lancar(e, c)
+    cm.aplicar(e, dif)
+    return dif
+
+
+def soma_por_x(e) -> dict:
+    """{x da calha, m: o peso dela, kN}"""
+    saida: dict = {}
+    for c in cc.do_edificio(e)[0]:
+        x = round(c.ponto[0], 1)
+        saida[x] = saida.get(x, 0.0) + c.permanente + c.variavel
+    return {x: pytest.approx(q, rel=1e-3) for x, q in sorted(saida.items())}
+
+
+@pytest.mark.parametrize("painel", [1.0, 3.0])
+@pytest.mark.parametrize("agua", [0, 1])
+def test_a_calha_fica_na_agua_dela_com_outro_numero_de_tercas(painel, agua):
+    """O id da terça é o do lugar dela na macro: mudado o painel da tesoura, o mesmo id cai na outra água."""
+    _p, e, telha = telhado()
+    por(e, cj.CALHAR, agua)
+    antes, n = soma_por_x(e), sum(b.funcao == "Terça" for b in e.barras_metalicas)
+    assert len(antes) == 1
+    dif = mudar(e, cj.TESOURA, painel=painel)
+    assert sum(b.funcao == "Terça" for b in e.barras_metalicas) != n
+    assert soma_por_x(e) == antes and {x.face for x in dos_tipos(e, telha, ar.CALHA)} == {agua} and not ada.sem_lugar(e)
+    cm.reverter(e, dif)
+    assert soma_por_x(e) == antes
+
+
+@pytest.mark.parametrize("espacamento", [0.8, 3.0])
+@pytest.mark.parametrize("tipo, agua", [(cj.CALHAR, 0), (cj.CALHAR, 3), (cj.RUFAR, 0), (cj.RUFAR, 3)])
+def test_naves_com_as_tercas_por_espacamento(espacamento, tipo, agua):
+    por_espaco = next(p for p in cj.PARAMETROS[cj.TERCAS] if p.chave == "posicao").opcoes[1]
+    _p, e, _tr, telha = naves(tercas={"posicao": por_espaco, "espacamento": 1.5}, telha={"rincao": cj.SEM_CALHA, "aba": 0.0})
+    c = por(e, tipo, agua)
+
+    def onde():
+        return [k for k, f in enumerate(fc.aguas_de(e, telha)) if c.id in (*f.de_baixo, *f.de_cima)]
+    antes = onde()
+    assert agua in antes
+    mudar(e, cj.TERCAS, espacamento=espacamento)
+    assert onde() == antes
+
+
+def test_perdida_a_borda_ha_aviso():
+    """Uma terça só no meio: a calha entre as águas não tem mais lugar, não vai para o beiral e se diz isso ao mudar, na telha e na análise."""
+    _p, e, _tr, telha = naves(telha={"rincao": cj.SEM_CALHA})
+    c = por(e, cj.CALHAR, 1, 2)
+    dif = mudar(e, cj.TERCAS, calha=cj.UMA)
+    assert not dos_tipos(e, telha, *ar.DA_CALHA) and any(c.nome in t and "não tem mais lugar" in t for t in dif.avisos)
+    assert any(c.nome in t for t in fc.paginar(e, telha).avisos)
+    cargas, falhas = cc.do_edificio(e)
+    assert not cargas and [i for i, _t in falhas] == [c.id]
+    mudar(e, cj.TERCAS, calha=cj.DUAS)                         # volta a ter lugar
+    assert dos_tipos(e, telha, ar.CALHA) and not ada.sem_lugar(e)
+
+
+def test_apagada_a_telha_ha_aviso_e_a_nova_encontra_a_mesma_agua():
+    _p, e, telha = telhado()
+    por(e, cj.CALHAR, 1)
+    antes = soma_por_x(e)
+    cm.aplicar(e, cm.apagar(e, [telha.id]))
+    assert len(cc.do_edificio(e)[1]) == 1
+    mudar(e, cj.TESOURA, painel=1.0)                          # sem telha, também segue a água
+    tercas = next(c for c in e.conjuntos_metalicos if c.tipo == cj.TERCAS)
+    _por(e, cj.COBRIR, base=list(tercas.barras.values()))
+    assert list(soma_por_x(e)) == list(antes)
+
+
+def test_a_prancha_le_os_valores_da_calha_lancada():
+    from tests.test_prancha_telhamento_as9b import _docs, _textos
+    v = dict(calha=cj.RETANGULAR, calha_b=0.30, condutor_d=0.15, suportes=0.70)
+    p, _e, _telha = telhado(**v)
+    q, e, _telha = telhado()
+    por(e, cj.CALHAR, 0, 1, **v)
+    a, b = ({n: sorted(_textos(d)) for n, d in _docs(x, x.edificios[0]).items()} for x in (p, q))
+    assert a == b and any("A CADA 700 mm" in t for x in b.values() for t in x) and any("Ø150" in t for x in b.values() for t in x)
 
 
 def test_sem_telha_ou_sem_agua():

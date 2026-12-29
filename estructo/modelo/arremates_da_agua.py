@@ -93,6 +93,70 @@ def no_ponto(todas: list[Agua], vista, x: float, y: float) -> Agua | None:
     return max(achadas, key=lambda q: q[0])[1] if achadas else None
 
 
+def sem_lugar(edificio) -> dict[str, str]:
+    """{id: o aviso} das que já não têm onde ficar: a telha saiu, ou a borda das águas dela mudou."""
+    minhas = [c for c in edificio.conjuntos_metalicos if c.tipo in cj.DE_AGUA]
+    if not minhas:
+        return {}
+    postas = {i for a in aguas(edificio) for i in (*a.face.de_baixo, *a.face.de_cima)}
+    return {c.id: f"{c.nome} não tem mais lugar: a água dela ficou sem telha ou a borda mudou. A peça não sai na lista nem no desenho"
+                  f"{' e o peso dela não entra na análise' if c.tipo == cj.CALHAR else ''}. Apague-a e lance de novo na água certa."
+            for c in minhas if c.id not in postas}
+
+
+def _das_macros_de_tercas(edificio, ids) -> dict[str, list]:
+    """{id da macro de terças: as águas dela}, com ou sem telha em cima."""
+    from estructo.modelo import fechamentos as fc
+    saida = {}
+    for m in edificio.conjuntos_metalicos:
+        if m.id in ids:
+            try:
+                saida[m.id] = fc.aguas_de(edificio, cj.ConjuntoMetalico(tipo=cj.COBRIR, nome=m.nome, base=list(m.barras.values())))
+            except ConjuntoInvalido:
+                saida[m.id] = []
+    return saida
+
+
+def _a_mesma(antes: list, k: int, depois: list) -> int | None:
+    """Qual das águas de depois é a de antes: na mesma ordem, se são tantas quantas eram; senão, a que cobre o meio dela e cai para o mesmo lado."""
+    from shapely.geometry import Point, Polygon
+    if len(antes) == len(depois):
+        return k
+
+    def em_planta(f):
+        nela = Polygon([q[:2] for q in contorno(Agua("", f))])
+        a, b = f.no_espaco([0.0, 0.0], [0.0, 1.0], [0.0, 0.0])
+        return nela, b[:2] - a[:2]
+    forma, desce = em_planta(antes[k])
+    meio = Point(forma.centroid)
+    return next((j for j, (x, d) in enumerate(map(em_planta, depois)) if x.contains(meio) and float(d @ desce) > 0), None)
+
+
+def acompanhar(antes, depois, mudadas: set[str]) -> list:
+    """As calhas, os rufos e as cumeeiras com as terças novas das águas deles. O id da terça é o do lugar dela na macro: refeita com outro número de linhas, o mesmo id passa
+    para outra água. `mudadas`: as macros de terças refeitas."""
+    minhas = [c for c in depois.conjuntos_metalicos if c.tipo in cj.DE_AGUA]
+    if not minhas or not mudadas:
+        return []
+    velhas, novas, saida = _das_macros_de_tercas(antes, mudadas), _das_macros_de_tercas(depois, mudadas), []
+    delas = {i: {b for x in (antes, depois) for m in x.conjuntos_metalicos if m.id == i for b in m.barras.values()} for i in mudadas}
+    for c in minhas:
+        base = set(c.base)
+        for ident, faces in velhas.items():
+            quais = [k for k, f in enumerate(faces) if base & f.tercas]
+            if not quais:
+                continue
+            base -= delas[ident]
+            for k in quais:
+                if (j := _a_mesma(faces, k, novas[ident])) is not None:
+                    base |= novas[ident][j].tercas
+        if base != set(c.base):
+            c = copy.deepcopy(c)
+            c.base = sorted(base)
+            saida.append(c)
+    return saida
+
+
 def pecas(edificio, conjunto) -> list:
     """Os arremates que saem desta macro, com ela no edifício ou ainda por lançar; `ConjuntoInvalido` com o motivo quando não sai nenhum."""
     from estructo.modelo import arremates_fechamento as ar

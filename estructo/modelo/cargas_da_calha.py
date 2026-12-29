@@ -104,6 +104,10 @@ def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[
     """(as cargas nas terças, os empuxos nas longarinas, as falhas)."""
     cargas, empuxos, falhas = [], [], []
     tercas = None
+    if any(c.tipo == cj.CALHAR for c in edificio.conjuntos_metalicos):
+        from estructo.modelo import arremates_da_agua as ada
+        sem, das_calhas = ada.sem_lugar(edificio), {c.id for c in edificio.conjuntos_metalicos if c.tipo == cj.CALHAR}
+        falhas += [(i, texto.rstrip(".")) for i, texto in sem.items() if i in das_calhas]
     for c in edificio.conjuntos_metalicos:
         if c.tipo != cj.COBRIR or not fc.com_calha(edificio, c):
             continue

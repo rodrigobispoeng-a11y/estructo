@@ -9,4 +9,8 @@ Pedido do Eng. Rodrigo de 29/12/2026: criar as calhas, os rufos e as cumeeiras �
 Testes: `tests/test_arremates_da_agua_as9z4.py`: a calha à mão é igual à da macro da telha, só na água escolhida; comprimentos e massa da cumeeira à mão. Capturas e GIF:
 `tools/bench/capturar_as9z4.py`.
 
+Revisão, 1ª rodada: a peça mudava de água quando as terças eram refeitas com outro número, sumia sem aviso ao perder a borda, e a prancha lia os valores da telha. Corrigidos, com teste.
+
 Pendente: rufo lateral, encontro com alvenaria e platibanda, contrarrufo e chapim.
+
+AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo na tela das calhas, dos rufos e das cumeeiras.

@@ -9,3 +9,4 @@
 - Oráculos: pesos da Regional, da Isoeste e da Brasilit. Hipóteses na D-3761.
 - Fica para depois: perfis Z, cartola e os U e Ue do banco que a biblioteca não tem (MET.9e, D-3041).
 - Revisão independente: reprovou a conta de flexão na 100/952 e na 35/1050, fora dos limites da norma, e o peso molhado do fibrocimento; corrigidos.
+- Telas aprovadas pelo Eng. Rodrigo em 29/12/2026.

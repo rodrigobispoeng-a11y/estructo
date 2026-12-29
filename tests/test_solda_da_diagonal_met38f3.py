@@ -1,0 +1,159 @@
+"""MET.38f3: a diagonal da alma do joelho vai com penetração total nas pontas em bisel e filete na alma, e o painel conta a ponta que os chanfros deixam.
+
+Contas à mão com a diagonal do HP 250 × 62,0 de `test_reforco_da_alma_met25g` (110 × 12,5 mm, 53,2° com a horizontal) e com a do joelho da biblioteca.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+
+import pytest
+from test_alma_do_pilar_met25f import _paineis
+from test_macros_que_faltam_met38f import ligar
+from test_reforco_da_alma_met25g import BRACO, FILETE, VAO, A, _chi, _no
+from test_soldas_do_modelo_met25b import _ret, _soldar
+
+from estructo.aco import ponta_inclinada as pi
+from estructo.aplicacoes import alma_do_pilar as ap
+from estructo.aplicacoes import diagonal_do_painel as dp
+from estructo.aplicacoes import soldas_do_modelo as sm
+from estructo.aplicacoes import soldas_no_desenho as sd
+from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import pecas_soldadas as ps
+
+CORTE = 25.0                                                              # mm, o chanfro dos dois cantos da alma
+Z = 3.5
+
+
+@pytest.fixture(scope="module")
+def joelho():
+    return ligar("joelho-reforco-diagonal")
+
+
+def _das_diagonais(e, x):
+    diagonais = {i for k, i in x.criadas.items() if k in ("ED1", "ED2")}
+    return diagonais, [s for s in e.soldas_metalicas if diagonais & set(s.ids)]
+
+
+def test_a_macro_lanca_penetracao_total_nas_pontas_e_filete_na_alma(joelho):
+    e, x, ids, _h = joelho
+    pilar, (diagonais, soldas) = ids[0], _das_diagonais(e, x)
+    assert len(diagonais) == 2
+    for d in diagonais:
+        dela = [s for s in soldas if d in s.ids]
+        no_pilar = [s for s in dela if pilar in s.ids]
+        assert sorted(s.tipo for s in no_pilar) == sorted((ps.TOTAL, ps.FILETE))
+        [no_enrijecedor] = [s for s in dela if pilar not in s.ids]
+        assert no_enrijecedor.tipo == ps.TOTAL and no_enrijecedor.perna == 0.0
+    # os enrijecedores continuam só com filete
+    outras = [s for s in e.soldas_metalicas if s.tipo == ps.TOTAL and not diagonais & set(s.ids)]
+    assert not outras
+
+
+def test_nenhuma_solda_da_diagonal_sai_sem_conta(joelho):
+    e, x, _ids, h = joelho
+    v, (diagonais, soldas) = sm.Verificador(h.projeto, e), _das_diagonais(e, x)
+    v.esforcos = {}                                                       # sem pórtico tudo sairia «Não verificada»
+    for s in soldas:
+        for i in s.secundarias:
+            if diagonais & {s.principal, i}:
+                feita = v.uma(s, i)
+                assert feita.situacao == sm.SEM_ESFORCO and feita.motivo == dp.NO_QUADRO, (s.nome, feita.motivo)
+
+
+def test_cada_solda_se_desenha_no_lugar_dela(joelho):
+    e, x, ids, _h = joelho
+    diagonais, _soldas = _das_diagonais(e, x)
+    vistas = {(v.tipo, v.par): v for v in sd.da_ligacao(e, x)}
+    d = next(iter(sorted(diagonais)))
+    c = next(c for c in e.chapas_metalicas if c.id == d)
+    ponta = next(math.dist(c.contorno[k], c.contorno[(k + 1) % len(c.contorno)]) for k, _g in c.biseis)
+    todas = [v for v in vistas.values() if v.tipo == ps.TOTAL and d in v.par and ids[0] not in v.par]
+    assert todas and all(math.dist(*linha) == pytest.approx(ponta, rel=0.06) for v in todas for linha in v.linhas)
+    # o filete corre ao longo da alma: vertical e horizontal ao mesmo tempo, no plano dela
+    do_pilar = [v for v in sd.da_peca(e, d) if v.tipo == ps.FILETE and ids[0] in v.par]
+    [f] = do_pilar
+    inclinadas = [linha for linha in f.linhas if abs(linha[0][0] - linha[1][0]) > 0.05 and abs(linha[0][2] - linha[1][2]) > 0.05]
+    assert inclinadas
+
+
+def test_as_pontas_que_o_painel_conta_sao_as_do_contorno(joelho):
+    """Cada ponta: largura menos o chanfro × espessura × fy/1,10; a alma, dois filetes de 5·√2 mm no trecho reto."""
+    e, x, ids, h = joelho
+    v = sm.Verificador(h.projeto, e)
+    d = x.criadas["ED1"]
+    c = next(c for c in e.chapas_metalicas if c.id == d)
+    [q], pilar = v.prismas[d], v.prismas[ids[0]][0]
+    larguras = [1000 * math.dist(c.contorno[k], c.contorno[(k + 1) % len(c.contorno)]) for k, _g in c.biseis]
+    fy = min(v.aco(q).fy, v.aco(pilar).fy)
+    a, b = dp.pontas(v, pilar, q)
+    assert sorted((a, b)) == pytest.approx(sorted(larg * c.espessura * fy / 1.10 / 1000 for larg in larguras), rel=1e-3)
+
+
+# --- no painel ----------------------------------------------------------------------------------------------------------
+def _em_bisel(g, pilar, soldas, corte=CORTE, t=12.5, b=0.110):
+    """O par de diagonais com os dois cantos da alma cortados e as pontas rentes às mesas. `soldas`: (tipo, perna) de cada uma."""
+    L = math.hypot(VAO, BRACO)
+    graus = math.degrees(math.acos(VAO / L))
+    for k in (1, -1):
+        c = _ret(f"D{k}", (0.0, k * (0.00525 + b / 2), Z), (0.0, 1.0, 0.0), (VAO / L, 0.0, BRACO / L), b, L, t)
+        q, y, h = corte / 1000, b / 2, L / 2
+        contorno = [(-y, q - h), (q - y, -h), (y, -h), (y, h), (q - y, h), (-y, h - q)]      # a alma em x = −b/2
+        c.contorno, c.aco = contorno if k > 0 else [(-m, n) for m, n in reversed(contorno)], A.nome
+        lados = [j for j, (m, n) in enumerate(zip(c.contorno, (*c.contorno[1:], c.contorno[0]))) if abs(m[1] - n[1]) < 1e-9]
+        for sinais in itertools.product((1, -1), repeat=2):               # o sinal que deixa cada ponta rente à mesa dela
+            c.biseis = [(j, x * graus) for j, x in zip(lados, sinais)]
+            if len(pi.regioes(pa.prismas(g.e, {pilar.id})[0], pa.da_chapa(c))) == 2:
+                break
+        else:
+            raise AssertionError("a ponta não encosta nas mesas")
+        g.e.chapas_metalicas.append(c)
+        for tipo, perna in soldas:
+            _soldar(g, pilar.id, c.id, perna=perna, lados=ps.DOIS_LADOS)
+            g.e.soldas_metalicas[-1].tipo = tipo
+
+
+def _nc():
+    b, t, L = 110, 12.5, 1000 * math.hypot(VAO, BRACO)
+    return _chi(b * t, t * (115.25 ** 3 - 5.25 ** 3) / 3, 0.75 * L) * b * t * 345 / 1.1 / 1000
+
+
+COS = VAO / math.hypot(VAO, BRACO)
+
+
+def test_so_a_penetracao_total_leva_o_que_o_chanfro_deixa():
+    g, _b, pilar = _no()
+    _em_bisel(g, pilar, [(ps.TOTAL, 0.0)])
+    [x] = _paineis(g)
+    ponta = (110 - 25) * 12.5 * 345 / 1.10 / 1000                         # 333,2 kN, menos que a chapa comprimida
+    assert ponta < _nc()
+    assert x.reforcos[0].nome == ap.DIAGONAL and x.reforcos[0].vrd == pytest.approx(2 * ponta * COS, rel=2e-3)
+
+
+def test_o_filete_da_alma_soma_metade_de_cada_lado():
+    g, _b, pilar = _no()
+    _em_bisel(g, pilar, [(ps.TOTAL, 0.0), (ps.FILETE, 3.0)], corte=60.0)
+    [x] = _paineis(g)
+    ponta = 50 * 12.5 * 345 / 1.10 / 1000                                 # 196,0 kN
+    r = x.reforcos[0].vrd / (2 * COS)
+    # dois cordões de 3 mm, com o trecho reto da alma menos os cantos: entre 0,20 e 0,31 m, e metade deles de cada lado
+    assert ponta + 3 * FILETE * 0.20 < r < ponta + 3 * FILETE * 0.31 < _nc()
+
+
+def test_so_com_filete_a_diagonal_em_bisel_nao_conta():
+    g, _b, pilar = _no()
+    _em_bisel(g, pilar, [(ps.FILETE, 8.0)])
+    [x] = _paineis(g)
+    assert "penetração total" in x.reforcos[0].motivo
+
+
+# --- na prancha ---------------------------------------------------------------------------------------------------------
+def test_o_simbolo_diz_as_duas_soldas(joelho):
+    """Um símbolo por marca: o de penetração total nas pontas, com o filete da alma na cauda."""
+    from estructo.aplicacoes import metalica_desenho as md
+    e, _x, _ids, _h = joelho
+    docs, _avisos = md.documentos(e)
+    caudas = [str((o.anotacao.conteudo or {}).get("cauda", "")) for d in docs for o in d.objetos
+              if o.anotacao is not None and o.anotacao.tipo == "Solda" and isinstance(o.anotacao.conteudo, dict)]
+    da_diagonal = [c for c in caudas if "PENETRAÇÃO TOTAL" in c]
+    assert da_diagonal and all("NAS PONTAS" in c and "FILETE 5 NA ALMA, 2 LADOS" in c for c in da_diagonal)

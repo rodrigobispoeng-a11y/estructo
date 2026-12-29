@@ -21,9 +21,11 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.secoes import secao
+from estructo.aplicacoes import diagonal_do_painel as dp
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.aplicacoes.pilares_do_modelo import portico_resolvido
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -191,6 +193,19 @@ def test_joelho_com_as_medidas_da_calculadora(g):
             em_pe = np.degrees(np.arcsin(max(abs(float(np.array(e)[2])) for e in (c.u, c.v))))
             assert em_pe > 60 and [abs(b) for _k, b in c.biseis] == pytest.approx([90 - em_pe], abs=0.01)
         assert eds and not [a for a in cf.conferir(g.e) if any(c.nome in a.nomes for c in eds)]
+        # as duas pontas em penetração total, a do esquadro também: largura · t · fy / 1,10 (MET.38f3)
+        v = sm.Verificador(g.projeto, g.e)
+        [pilar] = [q for i in v.juntas[eds[0].id] for q in v.prismas[i] if q.nome]
+        for c in eds:
+            assert sorted(dp.pontas(v, pilar, v.prismas[c.id][0])) == pytest.approx(sorted(_pontas(c, v.aco(v.prismas[c.id][0]).fy)), rel=0.01)
+
+
+def _pontas(c, fy) -> list[float]:
+    """kN: os dois lados da chapa de través à maior medida dela, no contorno."""
+    q = np.array(c.contorno)
+    k = int(np.argmax(np.ptp(q, axis=0)))
+    larguras = [np.ptp(q[np.abs(q[:, k] - x) < 1e-6, 1 - k]) for x in (q[:, k].min(), q[:, k].max())]
+    return [b * c.espessura * fy / 1.10 for b in larguras]
 
 
 def _espessuras(g, m) -> dict[str, float]:

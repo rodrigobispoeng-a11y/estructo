@@ -1398,13 +1398,20 @@ def _por_solda(f: _Folha, oc, d: Desenho, nome: str, espec: dict, alvo, joelho=N
 def _soldas_do_editor(o, c) -> dict:
     """MET.30: {marca da peça: especificação do símbolo de solda}, pela AWS A2.4 (`desenho.simbolos_metalica`)."""
     from estructo.desenho import simbolos_metalica as sm
-    saida = {}
-    for s in _lista_de_soldas(c):
-        filete = s.tipo == ps.FILETE
+    saida, soldas = {}, _lista_de_soldas(c)
+    marca = lambda s: o.f.chapas.get(s.peca) or str(s.peca)  # noqa: E731
+    na_alma = {marca(s): s for s in soldas if s.tipo == ps.FILETE and s.perna and getattr(s.peca, "biseis", ())}
+    com_as_duas = {marca(s) for s in soldas if s.tipo == ps.TOTAL} & set(na_alma)        # a diagonal do painel (MET.38f3)
+    for s in soldas:
+        filete, nome = s.tipo == ps.FILETE, marca(s)
+        if filete and nome in com_as_duas:
+            continue
         q = sm.lado("Filete", tamanho=_mm(s.perna) if s.perna else "", **({"comprimento": _mm(s.trecho), "passo": _mm(s.passo)} if s.passo else {})) if filete else sm.lado("Meio V (bisel)")
         cauda = "\n".join(x for x in ("" if filete else s.tipo.upper(), "" if s.eletrodo == ps.ELETRODOS[0] else s.eletrodo) if x)   # E70XX: nota geral
-        saida[o.f.chapas.get(s.peca) or str(s.peca)] = sm.solda(q, dict(q) if s.lados == ps.DOIS_LADOS else None, contorno=s.lados == ps.CONTORNO,
-                                                                cauda=cauda)
+        if nome in com_as_duas:
+            filetes = na_alma[nome]
+            cauda = f"{cauda} NAS PONTAS\nFILETE {_mm(filetes.perna)} NA ALMA{', 2 LADOS' if filetes.lados == ps.DOIS_LADOS else ''}"
+        saida[nome] = sm.solda(q, dict(q) if s.lados == ps.DOIS_LADOS else None, contorno=s.lados == ps.CONTORNO, cauda=cauda)
     return saida
 
 

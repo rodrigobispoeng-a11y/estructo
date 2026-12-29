@@ -17,6 +17,7 @@ from estructo.aco import cordoes as cd
 from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes as lig
 from estructo.aplicacoes import chapa_de_reforco as cr
+from estructo.aplicacoes import diagonal_do_painel as dp
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import misula_no_pilar as mp
 from estructo.aplicacoes import soldas_do_modelo as sm
@@ -402,7 +403,8 @@ class _Paineis:
         b, t = sm.largura_da_chapa(pilar, c), c.s1 - c.s0
         if not all(x.ok for x in fl.medidas_do_enrijecedor(b, t, secao, max(m.b for m in dela), max(m.tf for m in dela))):
             raise cd.SemConta(SEM_MEDIDAS)
-        solda = sum(math.inf if perna is None else min(cd.resistencia_do_metal_da_solda(g, perna, eletrodo) for g in grupos)
+        nas_pontas = dp.pontas(self.v, pilar, c)      # em bisel, a penetração total está só nelas; a força entra por uma e sai pela outra
+        solda = 2 * min(nas_pontas) + sum((0.0 if any(nas_pontas) else math.inf) if perna is None else min(cd.resistencia_do_metal_da_solda(g, perna, eletrodo) for g in grupos)
                     for grupos, perna, eletrodo in self.v.cordoes_no(pilar, c))
         if not solda:
             raise cd.SemConta(SEM_SOLDA)

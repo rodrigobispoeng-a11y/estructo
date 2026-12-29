@@ -295,20 +295,25 @@ def _misula(p: Parametros, g: Ligacao, c: _Chega, k: int, na: str, prefixo: str)
 
 
 def _entre_as_mesas(p: Parametros, g: Ligacao, nome: str, barra: Barra, t: float, a: np.ndarray, c: np.ndarray, pecas: tuple[str, str], normal: np.ndarray) -> None:
-    """Duas chapas, uma de cada lado da alma de `barra`, da face de dentro de uma mesa (`a`) à da outra (`c`), soldadas nelas e na alma."""
+    """Duas chapas, uma de cada lado da alma de `barra`, da face de dentro de uma mesa (`a`) à da outra (`c`), soldadas nelas e na alma.
+    Na diagonal, os cordões param nos cantos da alma, chanfrados como os dos enrijecedores: ao longo dela, no esquadro da peça em que cada ponta chega (D-4353)."""
     s = barra.secao
     larg = (min(b for b, _ in _mesas(s)) - s.tw) / 2
     v = (c - a) / np.linalg.norm(c - a)
+    q = p.chanfro / 1000 if "Diagonal" in nome else 0.0
+    if q > 0.8 * larg:
+        raise LigacaoInvalida(f"o chanfro de {p.chanfro:.0f} mm não deixa lugar para a solda da diagonal do painel")
+    da_ponta = [q / max(abs(float(v @ (X if mesa.startswith(barra.nome) else Z))), 0.5) * v for mesa in pecas]
     normal = normal - (normal @ v) * v
     normal = normal / np.linalg.norm(normal)
     faces = (("de um lado", normal), ("do outro", -normal))
     for lado, txt in ((-1, "esquerdo"), (1, "direito")):
         y0, peca = lado * s.tw / 2 * Y, f"{nome} {txt}"
         g.pecas.append(Peca(peca, [_faixa(a + y0, c + y0, lado * larg * Y)], t / 1000, p.aco_chapa))
-        _soldar(p, g, f"{peca}, na alma", peca, f"{barra.nome} alma", a + y0, c + y0, faces, p.solda_alma)
+        _soldar(p, g, f"{peca}, na alma", peca, f"{barra.nome} alma", a + y0 + da_ponta[0], c + y0 - da_ponta[1], faces, p.solda_alma)
         for ponta, mesa in ((a, pecas[0]), (c, pecas[1])):
             na_mesa = mesa.startswith(barra.nome)           # senão, no enrijecedor do mesmo lado
-            _soldar(p, g, f"{peca}, {'na ' + mesa.removeprefix(barra.nome).strip() if na_mesa else 'no enrijecedor'}", peca, mesa if na_mesa else f"{mesa} {txt}", ponta + y0, ponta + y0 + lado * larg * Y, faces, p.solda_alma)
+            _soldar(p, g, f"{peca}, {'na ' + mesa.removeprefix(barra.nome).strip() if na_mesa else 'no enrijecedor'}", peca, mesa if na_mesa else f"{mesa} {txt}", ponta + y0 + lado * q * Y, ponta + y0 + lado * larg * Y, faces, p.solda_alma)
 
 
 def _nervuras(p: Parametros, g: Ligacao, c: _Chega, na: str, prefixo: str) -> None:

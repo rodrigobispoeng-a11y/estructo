@@ -529,7 +529,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.38f [validação] Macros que faltavam na biblioteca: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, duas vigas no mesmo apoio (uma chapa de cada
   lado ou uma só que atravessa o tubo) e a ponta em bisel da diagonal da alma do joelho (D-4350 a D-4353). A emenda de pilar com talas e calços é da MET.14l
 - [x] MET.38f2 Cálculo do tubo parafusado na chapa de nó (de um lado ou sanduíche) e da chapa que atravessa o tubo, na aba «Soldas» (D-4354, D-4355)
-- [ ] MET.38f3 [validação] Penetração total nas pontas da diagonal do joelho e chanfros dela na conta (D-4353)
+- [x] MET.38f3 Penetração total nas pontas da diagonal do joelho e chanfros dela na conta (D-4353)
 - [ ] MET.38f4 Rasgo no pilar lançado em planta (D-4352); bisel da diagonal no Tekla (D-4353); o joelho entre duas barras sai na prancha com o nome de contraventamento
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)

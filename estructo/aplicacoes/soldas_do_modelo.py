@@ -23,6 +23,7 @@ from estructo.aco import ligacoes as lig
 from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
+from estructo.aplicacoes import diagonal_do_painel as dp
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ponta_rasgada as pr
 from estructo.geometria import boca_de_lobo as bl
@@ -433,7 +434,7 @@ class Verificador:
                 for k, a in enumerate(self.prismas.get(s.principal, ())):
                     for q, b in enumerate(self.prismas.get(i, ())):
                         no_rasgo = pr.regioes(self.ligados, a, b)
-                        achado = (no_rasgo, a, b) if no_rasgo else self._contato(a, b)
+                        achado = (no_rasgo, a, b) if no_rasgo else dp.contato(self.e, s, a, b)
                         if achado is None:
                             continue
                         rs, a_, b_ = achado
@@ -499,14 +500,14 @@ class Verificador:
         if rs[0].quina is not None:
             vizinhos = [p for i in sorted((self.presas[a.id] | self.presas[b.id]) - {a.id, b.id}) for p in self.prismas.get(i, ())]
             return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos)
-        return self.do_contato(a, b, s)
+        return self.do_contato(a, b, s, rs)
 
     @staticmethod
-    def do_contato(a, b, s: ps.SoldaMetalica) -> list[cd.Grupo]:
+    def do_contato(a, b, s: ps.SoldaMetalica, rs=None) -> list[cd.Grupo]:
         """Os cordões das faces que se encostam."""
         if s.tipo == ps.PARCIAL:
             raise cd.SemConta("penetração parcial sem a garganta efetiva")
-        feito = cd.grupos(a, b, ps.DOIS_LADOS if s.tipo == ps.TOTAL else s.lados)
+        feito = cd.grupos(a, b, ps.DOIS_LADOS if s.tipo == ps.TOTAL else s.lados, rs)
         if s.tipo == ps.TOTAL and any(c.sobreposta for g in feito for c in g.cordoes):
             raise cd.SemConta("penetração total em peças sobrepostas")
         return feito
@@ -1042,6 +1043,8 @@ class Verificador:
             return SoldaVerificada(s.id, quem, ATENDE if ok else NAO_ATENDE, "", (*lista, *minima), caso, avisos=(*avisos, *([texto] if texto else [])), **medidas)
         if self.esforcos is None:
             return sem(SEM_CONTA, SEM_PORTICO)
+        if dp.da_solda(self, a, b):
+            return sem(SEM_ESFORCO, dp.NO_QUADRO)
         if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
         from estructo.aplicacoes import mesas_no_tubo as mt

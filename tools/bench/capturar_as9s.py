@@ -64,7 +64,7 @@ if __name__ == "__main__":
     w.raise_()
     w.abrir_vista(next(v for v in w.vistas if v.nome == "Cobertura"))
     w.caixa_fora.setChecked(True)
-    marque = "Aço › Vão no piso: marque dois cantos do vão em planta"
+    marque = "Aço › Abertura: marque dois cantos do vão em planta"
     da_janela(w, marque, 1600)
     for cantos, texto, nome in VAOS:
         j.abrir_macro_metalica(cj.VAZAR)                     # lançado um, a ferramenta volta a selecionar

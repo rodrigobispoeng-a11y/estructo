@@ -34,6 +34,8 @@ CORRENTES, FECHAMENTO, MAOS, ABERTURA = "Linhas de corrente", "Fechamento", "Mã
 COBRIR, REVESTIR, AREA = "Telhas da cobertura", "Telhas e painéis da parede", "Steel deck e painéis"          # AS.9a
 ABRIR = "Abertura na cobertura"           # AS.9d
 VAZAR = "Abertura no piso"                # AS.9s: no steel deck e nos painéis; pode não ter barra nenhuma
+CALHAR, RUFAR = "Calha", "Rufo ou cumeeira"       # AS.9z4, em `arremates_da_agua`: nas bordas das águas escolhidas; quem monta as peças é a telha
+DE_AGUA = (CALHAR, RUFAR)
 SEM_BARRAS = (COBRIR, REVESTIR, AREA)                   # as chapas saem de `fechamentos`, do modelo de agora
 ESCADA, GUARDA_CORPO = "Escada", "Guarda-corpo"             # AS.5, geometria em `macros_escada` e `macros_guarda_corpo`
 PISO = "Piso metálico"                        # AS.6, geometria em `macros_piso`: chapas, parafusos e soldas; barra, só a nervura de cantoneira e o requadro
@@ -41,11 +43,11 @@ MARINHEIRO = "Escada marinheiro"                            # AS.10, em `macros_
 HELICOIDAL = "Escada helicoidal"                            # AS.10b, em `macros_helicoidal`
 ESCADA_LU = "Escada em L ou U"                              # AS.11, em `macros_escada_giro`
 ESCADA_CENTRAL = "Escada de longarina central"               # AS.11d, em `macros_escada_central`
-TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ABERTURA, ABRIR, *SEM_BARRAS, VAZAR, ESCADA, GUARDA_CORPO, MARINHEIRO,
+TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ABERTURA, ABRIR, *SEM_BARRAS, *DE_AGUA, VAZAR, ESCADA, GUARDA_CORPO, MARINHEIRO,
          HELICOIDAL, PISO, ESCADA_LU, ESCADA_CENTRAL)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF", ABERTURA: "AB", ABRIR: "AC",
-            COBRIR: "TL", REVESTIR: "TP", AREA: "PN", VAZAR: "AP", ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH", PISO: "PM", ESCADA_LU: "EL", ESCADA_CENTRAL: "EV"}
-POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, COBRIR, REVESTIR, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
+            COBRIR: "TL", REVESTIR: "TP", AREA: "PN", CALHAR: "CA", RUFAR: "RF", VAZAR: "AP", ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH", PISO: "PM", ESCADA_LU: "EL", ESCADA_CENTRAL: "EV"}
+POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, COBRIR, REVESTIR, *DE_AGUA, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
 COM_EIXOS = (TERCAS, COBERTURA, MAOS, TESOURA, PILAR, VERTICAL)       # guardam os giros e espelhos da planta em `eixos`
 POR_CANTOS = (VERTICAL, FECHAMENTO, ABERTURA, ABRIR, AREA, VAZAR, PISO)           # os quatro cantos do painel
 DAO_CARGA = (TERCAS, ABRIR, FECHAMENTO, ABERTURA)              # as que põem nas barras a carga da telha
@@ -374,6 +376,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                         "momento no pilar."),
         Parametro("inverter", "Trocar o lado de fora", False, se=(("encosto", (POR_FORA_DO_PILAR,)),),
                   ajuda="O lado de fora é achado no lançamento, pelos pilares que ficam atrás da parede. Ligue se ela saiu para o lado errado."),
+        _medida("afastar", "Afastar do pilar", 0.0, maximo=1.0, se=(("encosto", (POR_FORA_DO_PILAR,)),),
+                ajuda="Da face do pilar à longarina. A telha segue. Zero encosta; o suporte da longarina, quando é maior, vale no lugar dela."),
         Parametro("topo", "Longarina no alto do painel", False, ajuda="Ligue quando não há viga nem banzo no alto do painel."),
         _medida("vao_maximo", "Vão da longarina até", 6.0, 1.0, 30.0, ajuda="Vão maior entre pilares ganha montantes de fechamento."),
         Parametro("oitao", "Subir até a cobertura", True, ajuda="No oitão: montantes e longarinas seguem acima do painel até a viga de cobertura ou o "
@@ -774,6 +778,19 @@ PARAMETROS[ESCADA_LU] = (                                    # AS.11
     _perfil("pilarete", "Pilaretes", "TQ 100 × 4,75", ajuda="Tubo quadrado, engastado no pé. No patamar preso no edifício, só do lado sem apoio."),
     *_da_escada("pe"), *(replace(p, se=(("pe", (CHUMBADO, COM_CANTONEIRAS)),)) for p in _da_escada("t_pe", "graute")),         # os pilaretes são de placa
     *_da_escada("cantoneira_pe"), replace(*_da_escada("chumbador"), padrao='5/8"'), *_da_escada("t_topo", "parafuso_topo", "permanente", "variavel"))
+
+def _da_telha(*chaves) -> tuple[Parametro, ...]:
+    return tuple(replace(p, se=()) for k in chaves for p in PARAMETROS[COBRIR] if p.chave == k)
+
+
+PARAMETROS[CALHAR] = (                                       # AS.9z4: os mesmos da telha, para as águas escolhidas
+    replace(*_da_telha("calha"), rotulo="Formato", padrao=RETANGULAR, opcoes=(RETANGULAR, INCLINADA), ajuda="No beiral, por fora da parede. Entre duas águas é sempre retangular."),
+    replace(*_da_telha("calha_b"), padrao=None, automatico=True, ajuda="Vazio: 25 cm no beiral e 40 cm entre duas águas."),
+    replace(*_da_telha("calha_a"), ajuda="No beiral, a do lado de fora."), *_da_telha("calha_i", "suportes"),
+    replace(*_da_telha("apoio"), ajuda="Só no beiral. Na parede, a barra escora na longarina do alto, até 60 cm abaixo da calha, e quase tira a torção da terça."),
+    *_da_telha("suporte", "pingadeira", "condutor_d", "condutor_cada", "chuva"))
+PARAMETROS[RUFAR] = (_medida("aba", "Aba", None, 0.05, 1.0, automatico=True, ajuda="De cada lado na cumeeira; no alto livre, sobre a telha e para baixo. Vazio: 30 cm na cumeeira e "
+                                                                                  "20 cm no rufo."),)
 
 PARAMETROS[ESCADA_CENTRAL] = (                               # AS.11d
     *_da_escada("subida", "altura", "medida", "piso"), replace(*_da_escada("largura"), rotulo="Largura do degrau", ajuda="De ponta a ponta."),
@@ -1725,6 +1742,8 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
     v = conferir(conjunto.tipo, conjunto.parametros)
     if conjunto.tipo in SEM_BARRAS:
         return {}
+    if conjunto.tipo in DE_AGUA:
+        return _Barras()
     conjuntos = edificio.conjuntos_metalicos if conjuntos is None and edificio is not None else conjuntos or ()
     if conjunto.tipo == VAZAR:                                             # AS.9s: o vão pequeno não tem barra nenhuma
         from estructo.modelo import aberturas_piso as ap
@@ -1742,7 +1761,7 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         from estructo.modelo import macros_secundarias as ms
         minhas = set(conjunto.barras.values())
         outras = [b for b in barras if b.id not in minhas]
-        if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4:
+        if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4 and not (conjunto.tipo in (FECHAMENTO, ABERTURA) and len(conjunto.pontos) >= 7):
             raise ConjuntoInvalido("faltam pontos")
         saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos, _vaos_das(tercas, abertos, barras, pilares, conjuntos)) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares, conjuntos)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base, ma.vaos(aberturas)))
@@ -1916,7 +1935,7 @@ def inteiros(edificio, ids) -> list[str]:
     longarinas em que se apoia. No piso valem também as chapas."""
     ids = set(ids)
     existem = {b.id for b in (*edificio.barras_metalicas, *edificio.chapas_metalicas)} if edificio.conjuntos_metalicos else set()
-    saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection(c.base if c.tipo in SEM_BARRAS else _pecas_que_a_mostram(c))) and vivas <= ids]
+    saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection(c.base if c.tipo in (*SEM_BARRAS, *DE_AGUA) else _pecas_que_a_mostram(c))) and vivas <= ids]
     pisos = {c.id for c in saida if c.tipo == PISO}
     saida += [c for c in edificio.conjuntos_metalicos if c.tipo == GUARDA_CORPO and pisos.intersection(c.base) and all(c is not x for x in saida)]      # AS.6d: o lançado no piso vai com ele
     ids_das_barras = [i for c in saida for i in c.barras.values() if i in existem and i not in ids]
@@ -2337,6 +2356,9 @@ def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False,
     (`_ajustar_coberturas`). `recado`: o `edicoes_no_piso.Recado` que recebe o que há a avisar."""
     if conjunto.tipo in SEM_BARRAS:
         return _lancar_chapas(edificio, copy.deepcopy(conjunto))
+    if conjunto.tipo in DE_AGUA:
+        from estructo.modelo import arremates_da_agua as ada
+        return ada.lancar(edificio, copy.deepcopy(conjunto))
     novo = all(c.id != conjunto.id for c in edificio.conjuntos_metalicos)
     return _mudar(edificio, f"{'Criar' if novo else 'Alterar'} {conjunto.nome}", copy.deepcopy(conjunto), manter_perfis=manter_perfis, como_estao=como_estao,
                   origem=origem, recado=recado)
@@ -2543,7 +2565,7 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
                     for i in feito.barras.values():
                         agora.pop(i, None)
                     agora.update({i: antigas[i] for i in outro.barras.values() if i in antigas})
-            if outro.id in trocados or outro.tipo in SEM_BARRAS or \
+            if outro.id in trocados or outro.tipo in (*SEM_BARRAS, *DE_AGUA) or \
                     outro.tipo == GUARDA_CORPO and no_piso(outro, edificio.conjuntos_metalicos):                               # AS.6d: segue o piso
                 continue
             # as terças e o contraventamento que ainda vão se refazer: as barras de antes não contam como nó nem ocupam o lugar
@@ -2577,6 +2599,19 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
                     raise ConjuntoInvalido(f"{outro.nome}: {erro}") from None
             if outro in de_novo:
                 vistas[outro.id] = {i: b for i, b in agora.items() if i not in depois} if outro.id in trocados else antigas
+        if any(c.tipo in DE_AGUA for c in edificio.conjuntos_metalicos):                                  # AS.9z4: a peça fica na água dela
+            from estructo.modelo import arremates_da_agua as ada
+            depois = copy.copy(edificio)
+            depois.barras_metalicas = list(agora.values())
+            depois.conjuntos_metalicos = [trocados.get(c.id, c) for c in edificio.conjuntos_metalicos]
+            if feitas := ada.acompanhar(edificio, depois, {i for i, c in trocados.items() if c.tipo == TERCAS}):
+                trocados.update((c.id, c) for c in feitas)
+                depois.conjuntos_metalicos = [trocados.get(c.id, c) for c in edificio.conjuntos_metalicos]
+            if recado is not None:
+                ja = ada.sem_lugar(edificio)
+                for i, texto in ada.sem_lugar(depois).items():
+                    if i not in ja:
+                        recado.dizer(texto)
         if do_edificio["aberturas"]:
             from estructo.modelo import aberturas_metalicas as ma
             ma.conferir_apoios([agora[i] for c in trocados.values() if c.tipo in (FECHAMENTO, ABERTURA) for i in c.barras.values()], agora.values(),

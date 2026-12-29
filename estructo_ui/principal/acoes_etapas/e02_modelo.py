@@ -41,11 +41,11 @@ ACOES = (
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.abertura", lambda j: j.abrir_macro_metalica("Porta ou janela")),
-    ("metalica.abertura_cobertura", lambda j: j.abrir_macro_metalica("Abertura na cobertura")),  # AS.9d
     ("metalica.telhas", lambda j: j.abrir_macro_metalica("Telhas da cobertura")),  # AS.9a
+    ("metalica.calha", lambda j: j.abrir_macro_metalica("Calha")),  # AS.9z4
+    ("metalica.rufo", lambda j: j.abrir_macro_metalica("Rufo ou cumeeira")),
     ("metalica.telhas_parede", lambda j: j.abrir_macro_metalica("Telhas e painéis da parede")),
     ("metalica.steel_deck", lambda j: j.abrir_macro_metalica("Steel deck e painéis")),
-    ("metalica.abertura_piso", lambda j: j.abrir_macro_metalica("Abertura no piso")),  # AS.9s
     ("metalica.lista_chapas", lambda j: j.abrir_lista_de_chapas()),
     ("metalica.laje_mista", lambda j: j.abrir_laje_mista()),                 # AS.9f
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),

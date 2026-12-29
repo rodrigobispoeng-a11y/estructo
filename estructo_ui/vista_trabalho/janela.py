@@ -22,12 +22,16 @@ from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.aplicacoes.solidos_prontos import SolidosProntos
 from estructo.geometria import simbolo_de_solda as sb
+from estructo.modelo import abertura_unica as au
+from estructo.modelo import arremates_da_agua as ada
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import edicao_especial as ee
 from estructo.modelo import conjunto_de_pecas as cp
+from estructo.modelo import contorno_da_parede as cdp
+from estructo.modelo import encosto_longarinas as el
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
@@ -97,6 +101,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.vistas: list[vt.VistaTrabalho] = []
         self.vista = None
         self.tipo_da_macro = ""
+        self._das_aguas: frozenset[str] = frozenset()      # as terças das escolhidas
+        self._aguas: list = []                             # AS.9z4: as da cobertura, com a calha ou o rufo na mão
         self._por_diferenca = False
         self.conferencia = None                            # AS.1: a janela da conferência aberta sobre esta
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
@@ -158,6 +164,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.abrir_abertura.connect(self.marcar_abertura)
         self.painel.tirar_abertura.connect(self.tirar_abertura)
+        self.painel.formaDaParede.connect(self._trocar_forma_da_parede)
+        self.painel.marcar_parede.connect(self.marcar_parede)
         self._abertura = ""                                # AS.6: a forma da abertura do piso mostrado a que os pontos pertencem
         self.painel.listar.connect(self.listar_chapas)
         self.painel.verificar_laje.connect(lambda: self.abrir_laje_mista(self))
@@ -440,12 +448,12 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
                 item.setData(0, PAPEL, v)
                 pai.addChild(item)
             pai.setExpanded(True)
-        if chapas := [c for c in self.edificio.conjuntos_metalicos if c.tipo in cj.SEM_BARRAS]:       # AS.9a
+        if chapas := [c for c in self.edificio.conjuntos_metalicos if c.tipo in (*cj.SEM_BARRAS, *cj.DE_AGUA)]:       # AS.9a
             pai = QTreeWidgetItem(["Telhas e painéis"])
             pai.setFlags(Qt.ItemFlag.ItemIsEnabled)
             self.arvore.addTopLevelItem(pai)
             for c in chapas:
-                item = QTreeWidgetItem([f"{c.nome}: {c.parametros.get('produto', '')}"])
+                item = QTreeWidgetItem([f"{c.nome}: {c.parametros.get('produto', c.tipo.lower())}"])
                 item.setIcon(0, icone(mc.DESENHOS[c.tipo]))
                 item.setToolTip(0, "Abre os valores desta macro")
                 item.setData(0, PAPEL, c)
@@ -488,6 +496,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self._caixa_da_vista()
         if self.macro is None and self.tipo_da_macro and not self.quadro.marcados and self.modelo is None:
             self.painel.guardados[self.tipo_da_macro] = self.painel.valores()
+            if self.tipo_da_macro in mc.DE_ABERTURA:
+                self.tipo_da_macro = au.da_vista(self.edificio, vista)
             self._sugerir_repeticao()
             self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
@@ -517,6 +527,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if self.vista is None:
             return
+        self.quadro.vaos = au.contornos(self.edificio, self.vista)
         self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra(),
                                                 solidos=self._solidos.ler(self.edificio)), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
@@ -619,7 +630,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self._usar_ligacao(ferramenta)
             return
         macro, self._abertura = ferramenta in cj.TIPOS, ""
-        if ferramenta == cj.PISO and self.vista is not None and self.vista.vertical:                 # só se marca na planta
+        if ferramenta in (cj.PISO, *cj.DE_AGUA) and self.vista is not None and self.vista.vertical:                 # só se marca na planta
             self._ir_para_a_planta()
         if ferramenta == lgr.LIGAR:
             self.ligar_pecas()
@@ -636,7 +647,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.quadro.definir_ferramenta((qd.MACRO_NAS_BARRAS if ferramenta in cj.POR_BARRAS else qd.MACRO) if macro else ferramenta)
         self.quadro.marcados = []
         self.macro = None
-        self.tipo_da_macro = ferramenta if macro else ""
+        tipo = au.da_vista(self.edificio, self.vista) if ferramenta == cj.ABERTURA else ferramenta
+        self.tipo_da_macro = tipo if macro else ""
         self.painel.setVisible(macro)
         self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and (not self.em_3d or ferramenta == qd.PARAFUSOS))
         if ferramenta in qd.DE_PECAS:
@@ -652,7 +664,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if macro:
             self._sugerir_repeticao()
-            self.painel.abrir(ferramenta)
+            self.painel.abrir(tipo)
+            self._das_aguas = frozenset()
             self.definir_selecao(self._barras_de_apoio(self.selecao) if ferramenta in cj.POR_BARRAS else ())
         self._atualizar_previa()
         self.acoes[ferramenta].setChecked(True)
@@ -662,6 +675,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.rotulo_instrucao.setText(INSTRUCAO[ferramenta])
         if ferramenta == qd.PARAFUSOS:
             self._ao_mudar_as_pecas()
+        if ferramenta == cj.FECHAMENTO or tipo in mc.DE_ABERTURA:
+            self._trocar_forma_da_parede()
         self._direta_pela_selecao()
 
     def _instrucao_de_escolher(self) -> str:
@@ -671,6 +686,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     def _nova_macro(self, pontos=()):
         """A macro dos valores do painel, nos pontos dados ou sobre as barras escolhidas."""
         tipo, v = self.tipo_da_macro, self.vista
+        if tipo == cj.FECHAMENTO:
+            return el.pelo_plano(self.edificio, cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, self._da_parede(pontos), v.u, v.normal, [], self.painel.valores()))
+        if tipo in mc.DE_ABERTURA:
+            return self._nova_abertura(tipo, pontos)
         if tipo in cj.POR_CANTOS and len(pontos) == 2:
             pontos = cj.painel_da_vista(v, *pontos)
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
@@ -682,7 +701,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             pontos = sorted(pontos, key=lambda p: round(p[2], 3))
             if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
                 valores["subida"] = cj.PELA_ALTURA
-        base = sorted(self.selecao) if tipo in cj.POR_BARRAS else []
+        base = sorted(self._das_aguas if tipo in cj.DE_AGUA else self.selecao) if tipo in cj.POR_BARRAS else []
         if tipo == cj.GUARDA_CORPO and (piso := self._piso_de(base)) is not None:
             base = [piso.id]
         return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(p) for p in pontos], v.u, v.normal, base, valores)
@@ -736,6 +755,14 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self._abertura:
             q = cj.circulo(a, b) if self._abertura == cj.CIRCULAR else cj.painel_da_vista(self.vista, a, b)
             return list(zip(q, (*q[1:], q[0])))
+        if self.tipo_da_macro in mc.DE_ABERTURA:
+            q = cj.painel_da_vista(self.vista, a, b)
+            try:
+                nova = self._nova_macro([a, b])
+                previa = self._previa_de(nova) if nova.tipo != cj.PISO else []
+            except cj.ConjuntoInvalido:
+                previa = []
+            return previa or list(zip(q, (*q[1:], q[0])))
         return self._previa_de(self._nova_macro([a, b]))
 
     @staticmethod
@@ -759,17 +786,22 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         """O que o painel vai criar ou como a macro vai ficar, com a conta de barras e a massa."""
         previa, todas, resumo, pode = [], None, "", False
         tipo = self.macro.tipo if self.macro is not None else self.tipo_da_macro
-        if self.macro is not None or tipo in cj.POR_BARRAS and self.selecao:
+        self._aguas = ada.aguas(self.edificio) if self.macro is None and tipo in cj.DE_AGUA else []
+        self.quadro.areas = [(ada.contorno(a), a.face.nome, a.tercas <= self._das_aguas) for a in self._aguas]
+        if self.macro is not None or (self._das_aguas if tipo in cj.DE_AGUA else tipo in cj.POR_BARRAS and self.selecao):
             conjunto = replace(self.macro, parametros=self.painel.valores()) if self.macro is not None else self._nova_macro()
             try:
                 if not self.painel.valido():
                     raise cj.ConjuntoInvalido("corrija os valores marcados")
                 chapas = fc.paginar(self.edificio, conjunto) if tipo in cj.SEM_BARRAS else None
+                da_agua = ada.pecas(self.edificio, conjunto) if tipo in cj.DE_AGUA else None
                 feitas = self._barras_de(conjunto) if chapas is None else None
                 barras = list(feitas.values()) if feitas is not None else []
                 pode = self.macro is None or conjunto.parametros != self.macro.parametros
                 previa = self._tracos(feitas) if pode and feitas is not None else []
-                if chapas is not None:
+                if da_agua is not None:
+                    previa, resumo = [lado for x in da_agua for q in x.abas for lado in zip(q, (*q[1:], q[0]))], ada.resumo(da_agua)
+                elif chapas is not None:
                     previa, todas = self._linhas_das_chapas(chapas)                 # também a que já existe: ela não está no desenho das barras
                     resumo = (f"{len(chapas.chapas)} chapas, {formatar_numero(chapas.area, 1)} m², {formatar_numero(chapas.massa, 0)} kg"
                               f" ({formatar_numero(chapas.peso, 3)} kN/m²)."
@@ -813,7 +845,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return False
         sem_carga = [e.objeto.nome for e in dif.apagados if e.tipo == "BarraMetalica" and conjunto.tipo == cj.VAZAR and (e.objeto.carga_permanente or e.objeto.carga_variavel)]
         modelo = self._largar_escada()
-        if modelo is None or not modelo.do_usuario:        # os valores de um padrão do usuário são só dele
+        if self.painel.tipo == conjunto.tipo and (modelo is None or not modelo.do_usuario):        # os valores de um padrão do usuário são só dele
             self.painel.guardados[conjunto.tipo] = self.painel.valores()
         self.tipo_da_macro = ""
         self.quadro.definir_ferramenta(qd.SELECIONAR)      # criada, a macro fica escolhida para ajustar
@@ -862,7 +894,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self.painel.abrir(conjunto.tipo, conjunto)
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}
-                self.definir_selecao(conjunto.base if conjunto.tipo in cj.SEM_BARRAS else
+                self.definir_selecao(conjunto.base if conjunto.tipo in (*cj.SEM_BARRAS, *cj.DE_AGUA) else
                                      {*conjunto.barras.values(), *(chapas.intersection(conjunto.criadas.values()) if conjunto.tipo == cj.PISO else ())})
         self._atualizar_previa()
 
@@ -877,6 +909,63 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.rotulo_instrucao.setText({cj.POLIGONAL: "Marque os vértices da abertura. Enter fecha, Esc desiste.",
                                        cj.CIRCULAR: "Marque o centro e um ponto da borda da abertura. Esc desiste."}
                                       .get(self._abertura, "Marque dois cantos opostos da abertura. Esc desiste."))
+
+    # --- a parede de fechamento por retângulo ou poligonal (AS.9z2) ------------------------------------------------------
+    def _da_parede(self, pontos) -> list:
+        return cj.painel_da_vista(self.vista, *pontos) if len(pontos) == 2 else cdp.com_o_contorno(self.vista, pontos)
+
+    def _nova_abertura(self, tipo: str, pontos):
+        """AS.9z3: a macro que abre o que está embaixo do vão; no piso metálico, o piso com mais uma abertura."""
+        from shapely.geometry import Polygon
+        v, alvo = self.vista, au.procurar(self.edificio, self.vista, pontos)
+        if alvo is not None and alvo.tipo == cj.PISO:
+            novos = alvo.pontos[4:] or alvo.pontos
+            if Polygon([q[:2] for q in novos]).area < 1e-4:
+                raise cj.ConjuntoInvalido("marque a abertura em cima do piso, com os vértices em volta dela")
+            return cj.com_aberturas(alvo.onde, [*alvo.onde.pontos[4:], *novos], [*cj.quantos_por_abertura(alvo.onde), len(novos)])
+        if alvo is None and not v.vertical:
+            raise cj.ConjuntoInvalido("não há cobertura, laje nem piso metálico embaixo do vão")
+        tipo, cantos = (alvo.tipo, alvo.pontos) if alvo is not None else (cj.ABERTURA, self._da_parede(pontos))
+        valores = self.painel.valores() if self.painel.tipo == tipo else dict(self.painel.guardados[tipo])
+        return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(q) for q in cantos], v.u, v.normal, [], valores)
+
+    def _trocar_forma_da_parede(self) -> None:
+        """A ferramenta de marcar segue a forma escolhida no painel; numa parede já criada, só depois de «Marcar de novo»."""
+        do_vao = self.tipo_da_macro in mc.DE_ABERTURA and not self._abertura
+        if self.tipo_da_macro != cj.FECHAMENTO and not do_vao and not self._abertura:
+            return
+        poligonal = self.painel.forma_parede.currentText() == cj.POLIGONAL
+        if self._abertura:
+            self._abertura = self.painel.forma_parede.currentText()
+        self.quadro.definir_ferramenta(qd.CONTORNO if poligonal else qd.MACRO)
+        self.quadro.marcados = []
+        self.rotulo_instrucao.setText(f"Marque os vértices {'do vão' if do_vao else 'da parede'}. Enter, ou clicar no primeiro, fecha. Esc desiste." if poligonal else
+                                      f"Marque dois cantos opostos {'do vão' if do_vao else 'da parede'}. Esc desiste.")
+
+    def marcar_parede(self) -> None:
+        if self.macro is None or self.vista is None:
+            return
+        if not self._na_vista_da_parede(self.vista) and (outra := next((v for v in self.vistas if self._na_vista_da_parede(v)), None)) is not None:
+            self.abrir_vista(outra)
+        if not self._na_vista_da_parede(self.vista):
+            self.avisar("Abra uma vista no plano da parede para marcar de novo.")
+            return
+        self._abertura = self.painel.forma_parede.currentText()
+        self._trocar_forma_da_parede()
+
+    def _na_vista_da_parede(self, vista) -> bool:
+        ds = [vista.no_plano(p)[2] for p in self.macro.pontos[:4]]
+        return vista.vertical and max(ds) - min(ds) < 0.01 and abs(ds[0]) <= el.NO_PLANO_DA_VISTA
+
+    def _refazer_parede(self, pontos) -> None:
+        macro = self.macro
+        try:
+            nova = replace(macro, pontos=self._da_parede(pontos), u=self.vista.u, normal=self.vista.normal, fora="", parametros=self.painel.valores())
+        except cj.ConjuntoInvalido as erro:
+            self.avisar(f"Não feito: {erro}.")
+            return
+        self._fim_da_abertura()
+        self._lancar_macro(el.pelo_plano(self.edificio, nova))
 
     def _ir_para_a_planta(self, z: float | None = None) -> None:
         """A de cima ou a mais perto da cota `z`."""
@@ -930,6 +1019,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self.tipo_da_macro == cj.REVESTIR:
             paredes = [set(c.barras.values()) for c in self.edificio.conjuntos_metalicos if c.tipo == cj.FECHAMENTO]
             return {b.id for b in self.edificio.barras_metalicas if b.funcao == bm.LONGARINA and any(b.id in p and p & ids for p in paredes)}
+        if self.tipo_da_macro in cj.DE_AGUA:
+            return set()
         if self.tipo_da_macro in (cj.CORRENTES, cj.COBRIR):
             tercas = {b.id for b in self.edificio.barras_metalicas if b.funcao == TERCA}
             for c in self.edificio.conjuntos_metalicos:
@@ -1000,10 +1091,15 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self._pontos_do_ajuste(pontos)
             return
         if ferramenta in (qd.MACRO, qd.CONTORNO) and self._abertura:
-            self._abrir_no_piso(pontos)
+            (self._refazer_parede if self.macro.tipo == cj.FECHAMENTO else self._abrir_no_piso)(pontos)
             return
-        if ferramenta == qd.MACRO:
-            self._lancar_macro(self._nova_macro(pontos))
+        if ferramenta == qd.MACRO or ferramenta == qd.CONTORNO and self.tipo_da_macro in (cj.FECHAMENTO, *mc.DE_ABERTURA):
+            try:
+                nova = self._nova_macro(pontos)
+            except cj.ConjuntoInvalido as erro:
+                self.avisar(f"Não feito: {erro}.")
+                return
+            self._lancar_macro(nova)
             return
         if ferramenta in qd.DE_PECAS:
             self.lancar_peca(ferramenta, [self.vista.no_plano(p)[:2] for p in pontos])
@@ -1353,6 +1449,15 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if self.ajuste:
             self._pecas_do_ajuste([ident])
+            return
+        if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS and self.tipo_da_macro in cj.DE_AGUA:
+            # AS.9z4: conta a água debaixo do cursor, com ou sem peça nela, e as terças valem mesmo escondidas na vista
+            agua = ada.no_ponto(self._aguas, self.vista, *self.quadro.no_plano(self.quadro.onde_clicou))
+            if agua is None:
+                self.avisar(mc.ESCOLHA[self.tipo_da_macro])
+            else:
+                self._das_aguas ^= agua.tercas
+            self._atualizar_previa()
             return
         if self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:
             do_clique = self._barras_de_apoio({ident})

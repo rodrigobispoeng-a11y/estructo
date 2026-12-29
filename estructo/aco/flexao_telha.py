@@ -439,6 +439,8 @@ def _chapa(chapa, linhas, f, presas: str) -> Telha:
             continue
         if all(abs(x.s - s) >= ft.CURTO for s in firmes):
             firmes[x.s], mesas[x.s] = x, min((_mesa(perfil) for _de, _ate, perfil in x.perfis), default=0.0)
+        elif x.alem > PONTA:                                 # AS.9z3: a telha passa da borda até o vão poligonal, em balanço
+            continue
         elif firmes and not min(firmes) < x.s < max(firmes):
             a, b = (max(a, min(firmes)), b) if x.s < min(firmes) else (a, min(b, max(firmes)))
     if presas in (cj.NO_PE, cj.PE_E_ALTO) and abs(a - f.regiao.bounds[1]) < 1e-3:

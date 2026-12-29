@@ -51,7 +51,7 @@ def test_comando_novo_sem_lugar_no_arranjo_nao_some():
 
 # rótulos dos PRs das frentes que ainda não chegaram à main: a aba tem de caber já com eles
 DE_OUTRAS_FRENTES = {
-    "metalica.abertura": "Porta ou janela", "metalica.posicao": "Posição do perfil", "metalica.conferir_modelo": "Conferir modelo",
+    "metalica.abertura": "Abertura", "metalica.posicao": "Posição do perfil", "metalica.conferir_modelo": "Conferir modelo",
     "metalica.telhas": "Telhas da cobertura", "metalica.telhas_parede": "Telhas da parede", "metalica.steel_deck": "Steel deck e painéis",
     "metalica.escada": "Escada metálica", "metalica.escada_lu": "Escada em L ou U", "metalica.escada_central": "Longarina central", "metalica.escada_marinheiro": "Escada marinheiro",
     "metalica.escada_helicoidal": "Escada helicoidal", "metalica.laje_mista": "Laje de steel deck", "metalica.curvar": "Curvar perfil",

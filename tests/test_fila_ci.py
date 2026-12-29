@@ -1379,6 +1379,15 @@ def test_sem_lote_esperando_pre_teste_como_antes(tmp_path):
     assert _passo_afetados(tmp_path / "b", "2/3", 1800, 0, 0) == {"PYTEST_N": "3", "MUITOS_AFETADOS": "1"}
 
 
+def test_mais_de_150_afetados_tambem_em_duas_metades(tmp_path):
+    """29/12/2026 (#2953): 295 arquivos afetados, com os testes de ligação por elementos finitos; 4 processos passaram dos
+    15 GB e o runner caiu. Pré-teste médio também roda com 3 processos e em duas metades; até 150 arquivos, como antes."""
+    for i, (linhas, espera, sai) in enumerate(((295, 0, {"PYTEST_N": "3", "MUITOS_AFETADOS": "1"}), (150, 0, {}),
+                                               (295, 2, {"PYTEST_N": "3", "MUITOS_AFETADOS": "1"}))):
+        (tmp_path / str(i)).mkdir()
+        assert _passo_afetados(tmp_path / str(i), "1/3", linhas, espera, 0) == sai
+
+
 def test_parte_pulada_nao_instala_nem_testa():
     texto = (RAIZ / ".github" / "workflows" / "testes.yml").read_text(encoding="utf-8")
     pre = texto.split("\n  pre-teste:\n", 1)[1].split("\n  fila-pr:\n", 1)[0]

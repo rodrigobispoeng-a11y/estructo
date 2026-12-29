@@ -50,7 +50,7 @@ from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
 from estructo.modelo.apoio_no_lado import preso_no_lado
-from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
+from estructo.modelo.elementos import (APOIOS_PILAR, BASE_DO_PILAR, LAJES_DE_PAINEIS, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
                                        pendura_a_viga, plantas_do_pilar, so_compatibiliza, trecho_em, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.pre_moldado import fck_do_pilar, fck_final_da_peca
@@ -499,10 +499,12 @@ class _Gerador:
                     # D-4235 (OBRA-9, FOR*MSE.GRE do TQS V25): o desnível do topo também não encurta o lance do Σ(1/Lᵢ)
                     self.p1_lance_da_barra[(ni, nj)] = hi - lo + (z_piso - z1 if hi >= comprimento - pg.TOL else 0.0)
                     if not laminas:
-                        rot = ROTULA_YZ if biarticulado else LIVRE
+                        rot, antes = ROTULA_YZ if biarticulado else LIVRE, len(self.barras)
                         self.barra("portico", ni, nj, v_ref, secao, mat, [o], lib_i=rot, lib_j=rot,
                                    modificadores=mods_barra, trabalho=p.trabalho,
                                    inercia_faixas=inercia_faixas[1] if inercia_faixas else None)
+                        if primeiro and s0 <= pg.TOL and lance.perfil and not biarticulado and len(self.barras) > antes:
+                            self._mola_da_placa_de_base(p, comprimento)
                         return
                     # U.11d (D-232, D-363): uma barra por lâmina no centro dela, ligada aos nós do centroide em cada
                     # nível por trecho rígido (offset da seção 5 do MODELO-ANALITICO; elo rígido como em McGuire,
@@ -1929,6 +1931,18 @@ class _Gerador:
         """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
         return self.ligacoes_da_planta(self._pav_id, self.barras[criadas[0][0]].origem[0].ocorrencia).get(v.id)
 
+    def _fator_da_ligacao(self, k: int, sj: float, vao: float) -> float:
+        """MET.43 (D-4490): o fator da barra de aço `k` que dá a mola de rigidez `sj`."""
+        b = self.barras[k]
+        return articulacao.fator_da_mola(sj, 1000 * self.materiais[b.material_id].e_proprio, self.secoes[b.secao_id].iy * dict(b.modificadores)["ELS"][1], vao)
+
+    def _mola_da_placa_de_base(self, pilar, comprimento: float) -> None:
+        """MET.43c (D-4492): a mola da placa de base semirrígida no pé da última barra criada, a primeira do `pilar`."""
+        m = pilar.semirrigidas.get(BASE_DO_PILAR)
+        if m and not pilar.base_articulada_portico:              # a articulada numa ocorrência só já solta o apoio
+            self.barras[-1] = replace(self.barras[-1], articulacao_i=(ct.arred(self._fator_da_ligacao(-1, m["sj"], comprimento)), 0.0 if m.get("lateral_livre") else 1.0,
+                                                                      1.0, 1.0, ct.arred(comprimento)))
+
     def articulacoes_em_trecho(self, v, criadas) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778): cada `Viga.articulacoes` vai à ponta da
         barra do trecho que começa («inicio») ou termina («fim») no apoio da abscissa s, como (f_flexão, f_lateral,
@@ -1965,6 +1979,8 @@ class _Gerador:
             vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
             campo = "articulacao_i" if lado == "inicio" else "articulacao_j"
             campos = {}
+            if a.get(articulacao.SJ) and v.perfil:           # MET.43
+                a = {**a, "flexao": self._fator_da_ligacao(k, a[articulacao.SJ], max(vao, 1e-3))}
             if articulacao.articulada(a):
                 campos[campo] = (*(ct.arred(f) for f in articulacao.fatores(a)), ct.arred(max(vao, 1e-3)))
             if a.get(lig.CALCULADA) and (mudou := calculada.fator_velho(a, arts, self.secoes[self.barras[k].secao_id], vao, fck_da_peca)):

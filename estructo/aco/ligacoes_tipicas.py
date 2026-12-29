@@ -135,7 +135,7 @@ def _pares(edificio, cobertos) -> list[_Par]:
     todas = {i: o for i, (t, o) in ps.pecas(edificio).items() if t in (ps.PILAR, ps.VIGA) and i not in cobertos}
     pilares = [p for p in edificio.pilares if p.id in todas]
     vigas = [v for v in vigas if v.id in todas]
-    ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
+    ja = {p for x in edificio.ligacoes_metalicas for p in x.pontas}
     soldadas = {frozenset((s.principal, i)) for s in edificio.soldas_metalicas if s.uniao != ps.OBRA for i in s.secundarias}
     pares: list[_Par] = []
     with gl.muitas(edificio, gl.MUITAS + 1):

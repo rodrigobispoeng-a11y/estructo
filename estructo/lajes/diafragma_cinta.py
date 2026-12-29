@@ -45,7 +45,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
         avisos.append("as juntas não levam a força do vento: veja o relatório das peças pré-moldadas")
     pilares = dg.secoes_dos_pilares(edificio, [i.cota for i in edificio.instancias_de(pav.id)])
     faixa = _cinta(piso)
-    bordas, ligacoes, pontas, faltas = [], [], [], []
+    bordas, ligacoes, pontas, faltas, partes = [], [], [], [], []
     for k in sorted({d.pedaco for d in valem}):
         este, deles = piso.so(k), [d for d in valem if d.pedaco == k]
         nome = f"pedaço {k}, " if k else ""
@@ -53,6 +53,11 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
         mais, passam, falta = _bordas(inteiro, este.tudo, pilares, deles, este.fck)
         bordas += mais
         faltas += [nome + x for x in falta]
+        partes.append((nome, este, deles, passam))
+    da_cinta = copy.copy(piso)
+    da_cinta.tudo = faixa.intersection(piso.tudo)
+    vigas, ocupadas = da._das_vigas(projeto, edificio, pav, da_cinta, altura, valem, bordas, pilares, ocupadas, True)  # noqa: SLF001
+    for nome, este, deles, passam in partes:
         com_forca = {i for d in deles for i, _f in d.por_pilar}
         ligacoes += [da._ligacao(projeto, edificio, pav, q, _sem_os_outros(este, pilares, q.id), altura, deles, ocupadas.get(q.id, ()), passam.get(q.id), "cinta")  # noqa: SLF001
                      for q in edificio.pilares if q.id in com_forca]
@@ -61,10 +66,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
         mais, falta = _pontas(este, pilares, max(d.junta for d in deles))
         pontas += mais
         faltas += [nome + x for x in falta]
-    pior = max(valem, key=lambda d: d.viga_kn)
-    if pior.viga:
-        avisos.append(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(pior.viga_kn / dg.KN_POR_TF)} tf no plano ({pior.viga}): a ligação delas com os "  # noqa: SLF001
-                      "pilares não está neste desenho")
+    avisos += da._vigas_sem_ligacao(vigas)  # noqa: SLF001
     baixas = [v.nome for v in pav.vigas if float(getattr(v, "capa_h", 0.0) or 0.0) + float(getattr(v, "capa_alma_h", 0.0) or 0.0) < altura - 0.01
               and _faixa_da_viga(v).intersection(faixa).area > 0.01]
     if baixas:
@@ -78,9 +80,10 @@ def do_piso(projeto, edificio, pav, lista, ocupadas) -> da.ArmaduraDoPiso:
             porque.setdefault(x.motivo, []).append(x.nome)
     cruzam = [x.nome for x in ligacoes if x.cruza]
     if cruzam:
-        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a da armadura da capa da viga na mesma altura: desça as barras da viga")
+        avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
-    return da.ArmaduraDoPiso(pav.id, altura, piso.fck, tuple(bordas), tuple(ligacoes), avisos=tuple(dict.fromkeys(avisos)), cinta=True, pontas=tuple(pontas))
+    return da.ArmaduraDoPiso(pav.id, altura, piso.fck, tuple(bordas), tuple(ligacoes), avisos=tuple(dict.fromkeys(avisos)), cinta=True, pontas=tuple(pontas),
+                              vigas=tuple(vigas))
 
 
 def _sem_os_outros(piso, pilares: dict, dele: str):

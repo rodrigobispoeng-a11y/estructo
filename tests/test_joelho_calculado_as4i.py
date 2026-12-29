@@ -11,10 +11,12 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+
 from test_joelho_e_cumeeira_as4h import COLUNA, H, S, V, VIGA, W, portico
 from test_ligacoes_do_projeto_met29 import chapa, dimensionada, do_projeto, furos_na_chapa, importar, lados, macro
 
 from estructo import criterios as cr
+from estructo.aco import conferencia_modelo as cf
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
@@ -183,6 +185,12 @@ def test_joelho_com_as_medidas_da_calculadora(g):
         assert _espessuras(g, m) == {"CH": 22.4, "MM": 12.5, "MA": 9.5, "EV": 8.0, "EN": 12.5, "ED": 9.5, "TP": 12.5}
         pernas = {s.perna for s in g.e.soldas_metalicas if s.id in m.criadas.values()}
         assert {8.0, 6.0} <= {round(q if q > 1 else 1000 * q, 1) for q in pernas}
+        # a diagonal é mais em pé que 60°: a ponta de cima, que pediria bisel maior que o limite, fica no esquadro e recuada, com a quina na mesa (D-4353)
+        eds = [c for c in g.e.chapas_metalicas if c.id in m.criadas.values() and ".ED" in c.nome]
+        for c in eds:
+            em_pe = np.degrees(np.arcsin(max(abs(float(np.array(e)[2])) for e in (c.u, c.v))))
+            assert em_pe > 60 and [abs(b) for _k, b in c.biseis] == pytest.approx([90 - em_pe], abs=0.01)
+        assert eds and not [a for a in cf.conferir(g.e) if any(c.nome in a.nomes for c in eds)]
 
 
 def _espessuras(g, m) -> dict[str, float]:

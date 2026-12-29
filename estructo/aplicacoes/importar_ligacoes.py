@@ -28,6 +28,7 @@ from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_assento as la
 from estructo.geometria import ligacoes_portico as gp
 from estructo.geometria import medidas_redondas
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -162,6 +163,8 @@ def _na_chapa_de_topo(p: lt.Parametros) -> dict:
 
 
 def _topo(p: lt.Parametros) -> dict:
+    if p.na_viga is not None:
+        raise NaoVaiAo3D("a chapa de topo do 3D ainda não tem as chapas de compensação nem a chapa frontal com nervura")
     if p.apoio != lt.VIGA:
         return {**_na_chapa_de_topo(p), **_enrijecer(p)}
     v = {**_na_chapa_de_topo(p), **_recortes(p)}
@@ -305,10 +308,11 @@ def _trelica(p: lt.Parametros) -> dict:
     comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
              "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None}
     if lt.com_tubos(p):
-        comum.update(prender=lgm.NO_BANZO_DUPLO if banzo else lgm.SOLDADA, cobre=p.cobre)
-        if not banzo:
+        com_furos = any(d.barra.secao.forma not in lt.TUBOS for d in p.diagonais)
+        comum.update(prender=lgm.NO_BANZO_DUPLO if banzo or com_furos else lgm.SOLDADA, cobre=p.cobre)
+        if not banzo and not com_furos:
             return comum
-    if not lt.com_tubos(p) or outra is not None:             # com a alma em tubo, os números só valem para a outra metade do banzo
+    if not lt.com_tubos(p) or outra is not None or not banzo:             # com a alma em tubo, os números só valem para o banzo que chega como barra
         comum.setdefault("prender", lgm.PARAFUSADA)
         comum.update(quantidade=min(12, *(d.n for d in p.diagonais)), quantidades=uma(d.n for d in p.diagonais),
                      gabaritos=uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais))
@@ -383,7 +387,7 @@ class Situacao:
 def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
     """O que mudou no lugar desde o cálculo; vazio quando o encontro e os perfis são os da entrada. `agora`: o lugar lido do modelo."""
     if agora is None:
-        return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar"
+        return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar, ou o apoio passou a acabar perto dele. Apague a ligação e crie outra"
     if agora.no != x.no:
         return agora.motivo or f"o nó mudou de tipo: agora é {NOME_DO_NO[agora.no]}"
     dela = next((q for q in x.lugares if tuple(q.pecas) == agora.pecas), None)
@@ -427,6 +431,9 @@ def _mudou_a_trelica(e: dict, agora: Lugar) -> str:
         return "o banzo passou a acabar no nó" if agora.banzo_acaba else "o banzo passou a seguir além do nó"
     if e["apoio"] != agora.apoio or len(e["diagonais"]) != len(agora.barras):
         return "o nó tem outras barras ou passou a outra face do apoio"
+    usou = e.get("fim_do_pilar")
+    if agora.fim_do_pilar is not None and (usou is None or (sobra := agora.sobra(lt.cantos_da_chapa(gd.ler(e)))) < usou - 2.5):
+        return f"o apoio acaba {agora.fim_do_pilar if usou is None else sobra:.0f} mm acima da chapa de nó, e o cálculo usou {'o que segue' if usou is None else f'{usou:.0f} mm'}"
     for d, b in zip(e["diagonais"], agora.barras):
         if (d["perfil"], d["pecas"]) != (b.peca, b.pecas):
             return f"o perfil no nó é {b.perfil}, e o cálculo usou {d['pecas'] if d['pecas'] > 1 else ''}{d['perfil']}"
@@ -714,6 +721,13 @@ SEM_CALCULO = {A_DIMENSIONAR: "a calcular", NAO_ATENDE: "não atende", DESATUALI
 
 
 def avisos_da_central(projeto, edificio) -> list:
+    """As ligações do 3D sem cálculo aceito."""
+    from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
+    sem = lgi.texto_sem_calculo(edificio)
+    return _dos_porticos(projeto, edificio) + ([Aviso("ACO-08", AVISO, sem, None, ESTRUTURA_METALICA)] if sem else [])
+
+
+def _dos_porticos(projeto, edificio) -> list:
     """Os joelhos e as cumeeiras do 3D que não são um detalhe calculado, em dia e que atende: as medidas de partida da macro são só as usuais."""
     from estructo.avisos import AVISO, ESTRUTURA_METALICA, Aviso
     macros = [m for m in edificio.ligacoes_metalicas if m.tipo in lgm.DE_PORTICO]

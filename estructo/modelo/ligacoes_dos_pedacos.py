@@ -24,6 +24,7 @@ RASANTE = 0.01                    # seno ao quadrado: abaixo disto, e com menos 
 LADO_A_LADO = 0.02               # m
 FORA_DO_LUGAR = 0.002            # m que uma chapa pode andar quando a ligação se refaz no pedaço
 REPETEM = (lm.ENRIJECEDORES, lm.ABERTURA)                 # as que têm vários iguais num espaçamento
+NAS_PONTAS = (lm.NA_PONTA, lm.TAMPA)                       # as que dizem em que ponta da peça estão
 COM_POSICAO = (*REPETEM, *lm.DE_EMENDA, lm.MONTADA)          # as que se medem do começo da peça
 
 
@@ -369,7 +370,7 @@ def _presas(edificio, ids) -> bool:
 
 
 def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
-    if x.tipo == lm.NA_PONTA:
+    if x.tipo in NAS_PONTAS:
         return _partir_na_ponta(conta, x, peca)
     lugares = _posicoes(conta.antes, x) if x.pecas == [peca.id] and x.id in {y.id for y in conta.antes.ligacoes_metalicas} else []
     if x.tipo in lm.DE_EMENDA and lugares:
@@ -428,7 +429,16 @@ def _partir_repetidas(conta: _Conta, x, peca: _Peca, lugares) -> None:
         dona = None
 
 
+def _nas_pontas_de_agora(x) -> None:
+    """A tampa da peça espelhada conta a ponta de antes do espelho (D-4245); passa a contar a de agora."""
+    if x.invertidas:
+        v = lm.completos(x)
+        x.parametros = {**x.parametros, "ponta": {lm.NO_INICIO: lm.NO_FIM, lm.NO_FIM: lm.NO_INICIO}.get(v["ponta"], v["ponta"])}
+        x.invertidas = []
+
+
 def _partir_na_ponta(conta: _Conta, x, peca: _Peca) -> None:
+    _nas_pontas_de_agora(x)
     total = _abscissa(peca.linha, peca.linha[-1])
     v = lm.completos(x)
     pontas = {lm.NO_INICIO: next((i for i, a, _b in peca.pedacos if a < TOL), None), lm.NO_FIM: next((i for i, _a, b in peca.pedacos if b > total - TOL), None)}
@@ -535,7 +545,7 @@ def ao_unir(edificio, dif, ids, fica_id: str):
         if len(dentro) > 1 and x.tipo not in lm.SUPORTES:
             nomes = [conta.todos[i].nome for i in dentro]
             raise cm.ComandoRecusado(f"{x.nome} prende {lm._nomes(nomes)}: apague-a antes de unir")  # noqa: SLF001
-        if x.tipo == lm.NA_PONTA:
+        if x.tipo in NAS_PONTAS:
             _unir_na_ponta(conta, x, linha, fica)
             continue
         if lugares := _posicoes(edificio, x):
@@ -566,7 +576,8 @@ def ao_unir(edificio, dif, ids, fica_id: str):
 
 
 def _unir_na_ponta(conta: _Conta, x, linha, fica) -> None:
-    """O recorte da ponta livre continua nela; o da ponta que entrou no encontro sai."""
+    """O recorte da ponta livre continua nela; o da ponta que entrou no encontro sai. A tampa, também."""
+    _nas_pontas_de_agora(x)
     velha, v = _linha(conta.todos[x.pecas[0]]), lm.completos(x)
     pontas = []
     for nome, p in ((lm.NO_INICIO, velha[0]), (lm.NO_FIM, velha[-1])):
@@ -576,7 +587,7 @@ def _unir_na_ponta(conta: _Conta, x, linha, fica) -> None:
     if not pontas:
         conta.saem.append(x.id)
         return
-    if any(a != b for a, b in pontas) and v["inclina_largura"]:
+    if any(a != b for a, b in pontas) and v.get("inclina_largura"):
         raise cm.ComandoRecusado(f"{x.nome} inclina a ponta de uma peça lançada no sentido contrário: apague-a antes e lance de novo depois")
     nova = lm.NAS_DUAS_PONTAS if len(pontas) > 1 else pontas[0][1]
     if nova != v["ponta"]:

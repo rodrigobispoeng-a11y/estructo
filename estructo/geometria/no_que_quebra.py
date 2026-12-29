@@ -52,6 +52,8 @@ def gerar(obra, v: dict, f, principal: str, outra: tuple, ids: list[str], outros
         q = obra.de[i][0]
         if pf.perfil(q.nome).forma == "R":                  # a chapa de ponta ou de olhal dela (MET.39b e MET.39c) só vai na chapa de nó das barras que seguem
             raise LigacaoInvalida(f"{obra.nome(i)} é {'cabo de aço' if pf.do_cabo(q.nome) else 'barra redonda'}, que não se prende na chapa em que o banzo acaba: escolha outro nó")
+        if v["prender"] == lm.PARAFUSADA and pf.perfil(q.nome).forma in pf.FECHADAS:          # a chapa parafusada na ponta do tubo (MET.38f), também só lá
+            raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado, em «{lm.NO_BANZO_DUPLO}»")
         k, (p, n) = (k1, gl._pontas(q)[k1]) if i == j else min(enumerate(gl._pontas(q)), key=lambda x: math.dist(x[1][0], O))
         if math.dist(p, O) > 0.25:
             raise LigacaoInvalida(f"{obra.nome(i)} não chega ao fim de {obra.nome(principal)}")

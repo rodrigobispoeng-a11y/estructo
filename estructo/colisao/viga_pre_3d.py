@@ -16,14 +16,17 @@ from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
 from estructo.desenho.barra import pino_minimo
 from estructo.geometria.poligonos import distancia_ponto_segmento
+from estructo.vigas import gancho_na_secao as gs
 
 PASSO = 0.0002                          # m, das procuras de lugar
 PASSO_DA_ALTURA = 0.001                 # m, da procura de outra altura para o laço
 NA_DOBRA = 0.03                         # m, o mais que uma barra entra para assentar na dobra do estribo
 DESVIO_DO_LACO = 0.035                  # m, o mais que um laço sobe ou desce para passar entre as barras
+SOBE_SOBRE_A_ABA = 0.085                # m, o mesmo onde não há vão até ali: o laço passa por cima do ramo do estribo da aba (PRE.23s)
+ENCOSTA = 0.001                         # m, o que a nervura do laço entra na da barra em que ele encosta, no vão justo entre duas camadas
 FECHA_O_LACO = 0.005                    # m, o mais que a perna do laço entra antes de ele procurar outra altura (PRE.23h)
-ALCA_DESCE = 0.010                      # m, o mais que a alça desce além da prancha para passar sob o estribo da mesa (PRE.23r)
-AFASTA_ESTRIBO = 0.10                   # m, o mais que um estribo sai do lugar para não cruzar outro nem os ganchos
+ALCA_DESCE = 0.020                      # m, o mais que a alça desce além da prancha para passar sob o estribo da mesa (PRE.23r)
+AFASTA_ESTRIBO = 0.25                   # m, o mais que um estribo sai do lugar para não cruzar outro nem os ganchos (0,10 até a PRE.23s)
 MESMO = 1e-6
 
 
@@ -144,6 +147,18 @@ class _Gancho:
         livre = self.raio - junta
         return self.raio - math.sqrt(max(livre * livre - max(self.raio - fora, 0.0) ** 2, 0.0)) - junta if fora < self.raio else 0.0
 
+    def dobra_no_ramo(self, ramo, junta: float) -> float:
+        """m além da face do gancho até onde a dobra avança junto do `ramo` ((u, z), (u, z)) de um estribo; `junta`: a distância entre os eixos que não
+        se tocam."""
+        reto, avanca = math.dist(self.barra, self.fim), 0.0
+        for k in range(41):
+            t = self.raio * k / 40.0                                    # m, do trecho reto da barra, ao longo do gancho
+            perto = distancia_ponto_segmento(tuple(p + (q - p) * t / reto for p, q in zip(self.barra, self.fim)), *ramo)
+            if perto < junta:
+                eixo = self.raio - math.sqrt(self.raio ** 2 - (self.raio - t) ** 2)
+                avanca = max(avanca, eixo + math.sqrt(junta * junta - perto * perto) - junta)
+        return avanca
+
 
 class _Montagem:
     def __init__(self, d: dict):
@@ -199,8 +214,11 @@ class _Montagem:
             # na alma baixa as caudas das duas mesas se encontram: uma fica ao lado da outra
             ao_lado = [(o, (folga + _diametro(p)) / 2) for outra, p, xs in mesas if _se_encontram(outra, linha, (folga + _diametro(p)) / 2) for o in xs]
             mesas.append((linha, m["phi"], []))
-            for i in range(m["quantidade"]):
-                x = self.lugar_do_estribo(m["s0"] + passo * (i + 0.5), linha, m["phi"], postos, folga, ao_lado)
+            lugares: dict[int, float] = {}
+            for i in sorted(range(m["quantidade"]), key=lambda i: min(i, m["quantidade"] - 1 - i)):     # das pontas, onde estão os ganchos, para o meio
+                vizinhos = [(o, 2 * folga) for o in lugares.values()]   # com as caudas ou os ganchos, cada um ocupa dois φ
+                lugares[i] = self.lugar_do_estribo(m["s0"] + passo * (i + 0.5), linha, m["phi"], postos, folga, [*ao_lado, *vizinhos])
+            for _i, x in sorted(lugares.items()):
                 mesas[-1][2].append(x)
                 pontos = [(x + (meia if 2 * k >= len(linha) else -meia), u, z) for k, (u, z) in enumerate(linha)]
                 self.nova(m["marca"], pontos, m["phi"], m["aco"], uso="estribo", papel="estribo", fechada=not m["misula"])
@@ -213,9 +231,12 @@ class _Montagem:
         for k in (0, 1):
             da_ponta = x if k == 0 else self.L - x
             for g in self.ganchos[k]:
-                if abs(g.dentro - da_ponta) < 2 * AFASTA_ESTRIBO and any(
-                        _entre_segmentos(g.barra, g.fim, a, b) < (g.meia + meia) / b3.FATOR_ENVOLVENTE - MESMO for a, b in lados):
-                    de, ate = g.dentro - 2 * g.meia - _FOLGA - meia, g.dentro + _FOLGA + meia
+                junta = g.meia + meia
+                cruzados = [q for q in lados if gs.entre_segmentos(g.barra, g.fim, *q) < junta / b3.FATOR_ENVOLVENTE - MESMO]
+                if cruzados and abs(g.dentro - da_ponta) < 2 * AFASTA_ESTRIBO:
+                    # a dobra ainda ocupa o lugar atrás do gancho onde o ramo passa perto da barra (PRE.23s)
+                    dobra = max(g.dobra_no_ramo(q, junta) for q in lados)
+                    de, ate = g.dentro - 2 * g.meia - _FOLGA - meia, g.dentro + _FOLGA + meia + dobra
                     cruza.append((de, ate) if k == 0 else (self.L - ate, self.L - de))
         junto = [(o, meia + _diametro(p) / 2 + folga - MESMO) for o, p in postos if abs(o - x) < 2 * AFASTA_ESTRIBO]
         junto += [(o, entre - MESMO) for o, entre in ao_lado if abs(o - x) < 2 * AFASTA_ESTRIBO]
@@ -235,18 +256,31 @@ class _Montagem:
         meia = _diametro(b.bitola) / 2
         return self.cob + meia <= x <= self.L - self.cob - meia and not any(p < x < q for p, q in self.fora_da_secao([(u, z) for _x, u, z in b.pontos], meia))
 
-    def na_dobra(self, u: float, z: float, phi: float, x0: float, x1: float, sobe: tuple, senao: tuple = ()) -> tuple[float, float]:
+    def na_dobra(self, u: float, z: float, phi: float, x0: float, x1: float, sobe: tuple, senao: tuple = (), livre=None) -> tuple[float, float]:
         """O lugar da barra que assenta na dobra dos estribos por onde ela passa. `sobe`: os sentidos em z que ela pode tomar ao sair do
-        canto, +1, -1 ou 0; sem lugar neles, os de `senao`."""
+        canto, +1, -1 ou 0; sem lugar neles, os de `senao`. `livre`: se o lugar (u, z) serve também fora dos estribos; sem nenhum assim, não conta."""
         lados = self.lados(x0, x1)
         para = -_sinal(u - self.eixo)
-        for sentidos in (sobe, senao):
+        primeiro = None
+        # na aba, a barra junto da perna do estribo da alma também pode ficar do lado de fora dela (PRE.23s)
+        for lado, sentidos in ((para, sobe), (para, senao), (-para, (0.0,) if livre else ())):
             for k in range(int(NA_DOBRA / PASSO) + 1):
                 for dz in sentidos:
-                    p = u + para * k * PASSO, z + dz * k * PASSO
+                    p = u + lado * k * PASSO, z + dz * k * PASSO
                     if _cabe(p, phi, lados):
-                        return p
-        return u, z
+                        if livre is None or livre(p):
+                            return p
+                        primeiro = primeiro or p
+        return primeiro or (u, z)
+
+    def livre_das_barras(self, phi: float, x0: float, x1: float):
+        """O teste do lugar (u, z) de uma barra reta: tem o cobrimento da seção do meio da barra e não entra nas barras já postas (PRE.23s)."""
+        meia = _diametro(phi) / 2
+        postas = [((u, z), meia + _diametro(p) / 2) for u, z, p, a, b, _i in self.retas if a < x1 and b > x0]
+        contorno, folga = self.contorno((x0 + x1) / 2), self.cob + phi / 2000.0 - MESMO
+        faces = list(zip(contorno, (*contorno[1:], contorno[0])))
+        return lambda p: gs.dentro(contorno, p) and all(distancia_ponto_segmento(p, *f) >= folga for f in faces) and \
+            all(math.dist(p, q) >= junta - MESMO for q, junta in postas)
 
     def lados(self, x0: float, x1: float) -> list[tuple]:
         """As cápsulas, no plano da seção, dos estribos entre `x0` e `x1`."""
@@ -259,6 +293,7 @@ class _Montagem:
         lista = [(g, u, z) for g in self.d["barras"] for u, z in g["lugares"]]
         ordem = {False: 0, True: 1, None: 2}
         lista.sort(key=lambda x: (ordem[x[0]["em_cima"]], round(x[2] if not x[0]["em_cima"] else altura - x[2], 4), -abs(x[1] - self.eixo)))
+        lista = self.na_ordem_dos_ganchos(lista)
         colunas: dict[tuple, list] = {}                                 # (em cima, u) → [camadas, quanto a de canto saiu do lugar em z]
         for g, u, _z in lista:
             colunas.setdefault((g["em_cima"], round(u, 4)), [0, 0.0])[0] += 1
@@ -267,7 +302,8 @@ class _Montagem:
             sobe = 0.0 if cima is None else -1.0 if cima else 1.0
             x0, x1 = g["desde"], g["desde"] + itens[-1][4] + itens[-1][1] / 100.0
             u, z = self.na_dobra(u0, z0 + coluna[1], phi, x0, x1, (sobe,) if sobe else (1.0, -1.0),
-                                 (0.0, -sobe) if sobe else ())      # a segunda camada sob a diagonal do estribo da mesa (PRE.23r)
+                                 (0.0, -sobe) if sobe else (),      # a segunda camada sob a diagonal do estribo da mesa (PRE.23r)
+                                 self.livre_das_barras(phi, x0, x1))
             if sobe:
                 coluna[1] = z - z0
             anterior = None
@@ -282,6 +318,31 @@ class _Montagem:
                 if anterior is not None:
                     self.contatos.add(frozenset((anterior.id, b.id)))
                 anterior = b
+
+    def na_ordem_dos_ganchos(self, lista) -> list:
+        """A mesma lista, com as barras de cada camada na ordem em que o gancho de nenhuma encontra as já postas: as seguintes param atrás dele. Na aba o
+        gancho deitado passa pelas vizinhas, e a barra que só tem esse jeito vai antes delas (PRE.23s)."""
+        camadas: dict[tuple, list] = {}
+        for x in lista:
+            camadas.setdefault((x[0]["em_cima"], round(x[2], 4)), []).append(x)
+        saida = []
+        for (cima, _z), resta in camadas.items():
+            if cima is None:
+                saida += resta
+                continue
+            junta = max(_diametro(x[0]["phi"]) for x in resta)
+            saida += [resta[k] for k in gs.ordem([x[1:] for x in resta], [self.direcoes_dos_ganchos(*x) for x in resta], junta)[0]]
+        return saida
+
+    def direcoes_dos_ganchos(self, g: dict, u: float, z: float) -> list[list]:
+        """Em cada ponta da peça em que a barra tem gancho, os fins dele que cabem no concreto."""
+        r, sobe, itens = g["phi"] / 2000.0, -1.0 if g["em_cima"] else 1.0, g["itens"]
+        pontas = ((g["desde"], itens[0][2]), (g["desde"] + itens[-1][4] + itens[-1][1] / 100.0, itens[-1][3]))
+        return [gs.direcoes(self.contorno(x), u, z, dobra / 100.0 - r, self.cob + r, -(_sinal(u - self.eixo) or 1.0), sobe) for x, dobra in pontas if dobra]
+
+    def contorno(self, x: float):
+        """O da seção a `x` m da ponta inicial."""
+        return next(q for s0, s1, q in self.d["trechos"] if s0 - MESMO <= x <= s1 + MESMO)
 
     def ao_lado(self, u: float, z: float, phi: float, sobe: float, vizinhas, lados) -> tuple[float, float]:
         """O lugar da barra emendada, encostada na outra: para dentro da seção ou para o meio dela, onde não entra nos estribos (`lados`) e, entre os
@@ -324,9 +385,18 @@ class _Montagem:
         para o meio da peça."""
         reto, para = abs(dobra) - phi / 2000.0, -(_sinal(u - self.eixo) or 1.0)
         x = x if ponta == 0 else self.L - x
-        contorno = next(q for s0, s1, q in self.d["trechos"] if s0 - MESMO <= x <= s1 + MESMO)
+        contorno = self.contorno(x)
         outras = [((a, b), (_diametro(p) + _diametro(phi)) / 2) for a, b, p, x0, x1, _i in self.retas if x0 - 0.10 < x < x1 + 0.10]
-        cob = self.cob + phi / 2000.0 - 0.002
+        fins = [fim for fim in gs.direcoes(contorno, u, z, reto, self.cob + phi / 2000.0, para, _sinal(dobra))
+                if all(distancia_ponto_segmento(p, (u, z), fim) >= junta for p, junta in outras)]
+        if fins:
+            # o deitado fica entre os ramos do estribo da mesa quando pode, e o estribo não precisa sair do lugar por ele
+            deitado = abs(fins[0][1] - z) < reto / 2
+            ramos = [v for m in self.d["mesas"] if not m["misula"] for v in _deitadas(m)] if deitado else []
+            return next((fim for fim in fins if abs(fim[1] - z) < reto / 2 and all(
+                (v - fim[1]) * (v - z) > 0.0 and min(abs(v - fim[1]), abs(v - z)) >= _diametro(phi) / 2 + _diametro(self.d["mesas"][0]["phi"]) / 2 for v in ramos)),
+                fins[0]) if ramos else fins[0]
+        cob = self.cob + phi / 2000.0 - 0.002                           # sem lugar, até 2 mm dentro do cobrimento, e o verificador aponta
         for graus in range(90, -1, -10):
             g = math.radians(graus)
             fim = u + para * reto * math.cos(g), z + math.copysign(reto * math.sin(g), dobra)
@@ -418,18 +488,9 @@ class _Montagem:
 _FOLGA = 0.003                                                          # m, entre o gancho e a barra que fica atrás dele
 
 
-def _entre_segmentos(a, b, c, d) -> float:
-    def lado(p, q, r):
-        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    if lado(a, b, c) * lado(a, b, d) < 0.0 and lado(c, d, a) * lado(c, d, b) < 0.0:
-        return 0.0
-    return min(distancia_ponto_segmento(a, c, d), distancia_ponto_segmento(b, c, d), distancia_ponto_segmento(c, a, b),
-               distancia_ponto_segmento(d, a, b))
-
-
 def _se_encontram(linha, outra, junta: float) -> bool:
     """Os estribos de mesa abertos `linha` e `outra`, no mesmo plano, passam a menos de `junta` um do outro?"""
-    return any(_entre_segmentos(a, b, c, d) < junta - MESMO for a, b in zip(linha, linha[1:]) for c, d in zip(outra, outra[1:]))
+    return any(gs.entre_segmentos(a, b, c, d) < junta - MESMO for a, b in zip(linha, linha[1:]) for c, d in zip(outra, outra[1:]))
 
 
 def _cabe(p, phi: float, lados) -> bool:
@@ -490,11 +551,17 @@ def _deitadas(m: dict) -> list[float]:
 
 
 def _altura_livre(z: float, phi: float, outras, sentidos) -> float:
-    """A altura mais perto de `z` entre as barras `outras` [(z, meia espessura)]; sem vão para a nervura, a mais folgada delas."""
+    """A altura mais perto de `z` entre as barras `outras` [(z, meia espessura)]. Sem vão para a nervura, a mais folgada delas; se nela o laço entraria
+    mais que `ENCOSTA` em alguma, ele passa por cima (PRE.23s)."""
     def folga(v):
         return min((abs(v - o) - _diametro(phi) / 2 - meia for o, meia in outras), default=1.0)
-    lugares = [z + lado * k * PASSO for k in range(int(DESVIO_DO_LACO / PASSO) + 1) for lado in sentidos]
-    return next((v for v in lugares if folga(v) >= -MESMO), None) or max(lugares, key=folga)
+    perto, longe = ([z + lado * k * PASSO for k in range(int(d / PASSO) + 1) for lado in sentidos] for d in (DESVIO_DO_LACO, SOBE_SOBRE_A_ABA))
+    livre = next((v for v in perto if folga(v) >= -MESMO), None)
+    if livre is None:
+        livre = max(perto, key=folga)
+        if folga(livre) < -ENCOSTA:
+            livre = next((v for v in longe if folga(v) >= -MESMO), livre)
+    return livre
 
 
 def colocar(d: dict) -> tuple[list, list, set]:

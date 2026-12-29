@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
 SEM_LUGAR = "estas peças já têm esta ligação, ou não a formam"
 DO_LUGAR = frozenset({"posicao", "ponta"})                    # diz onde a ligação fica na peça, não como ela é
@@ -89,6 +90,38 @@ def sem_calculo(edificio) -> dict[tuple, str]:
     """As peças → o que dizer da macro que está nelas sem ser o detalhe de uma ligação calculada: a escrava não herda o resultado da mestre (D-3471)."""
     segue = {x.id: g.mestre.nome for g in grupos(edificio) for x in g.escravas}
     return {q: f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "") for q, x in _fora_do_projeto(edificio).items()}
+
+
+@dataclass(frozen=True)
+class CantoSemCalculo:
+    """AS.4r (D-4060): a ponta de um perfil I curvo no apoio, que o programa detalha e ainda não calcula."""
+    banzo: str
+    apoio: str
+    macros: tuple[lgm.LigacaoMetalica, ...]
+
+
+def cantos_sem_calculo(edificio) -> list[CantoSemCalculo]:
+    curvos = {b.id for b in edificio.barras_metalicas if b.flecha and pf.perfil(b.perfil).forma == "I"}
+    dona, juntas = donas(edificio) if curvos else {}, {}
+    for x in edificio.ligacoes_metalicas if curvos else ():
+        if x.id in dona or x.problema:
+            continue
+        pares = [(x.pecas[0], x.pecas[1])] if x.tipo in lgm.DE_PONTA else [(i, x.pecas[0]) for i in x.pecas[1:]] if x.tipo == lgm.NO else []
+        for banzo, apoio in pares:
+            if banzo in curvos:
+                juntas.setdefault((banzo, apoio), []).append(x)
+    return [CantoSemCalculo(*q, tuple(xs)) for q, xs in juntas.items()]
+
+
+def texto_sem_calculo(edificio, cabem: int = 6) -> str:
+    """Vazio quando não há nenhum."""
+    cantos = cantos_sem_calculo(edificio)
+    if not cantos:
+        return ""
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
+    lista = [f"{' e '.join(x.nome for x in c.macros)} ({nomes.get(c.banzo, '?')} com {nomes.get(c.apoio, '?')})" for c in cantos]
+    return ("ligação sem verificação, perfil I curvo no apoio: " + ", ".join(lista[:cabem]) + (f" e mais {len(lista) - cabem}" if len(lista) > cabem else "") +
+            ". O programa detalha e não calcula: confira a resistência antes de fabricar.")
 
 
 def seguem_o_projeto(edificio) -> dict[tuple, tuple]:
@@ -178,10 +211,15 @@ def _onde(edificio, x: lgm.LigacaoMetalica) -> tuple:
 
 def _mesmo_lugar(edificio, a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
     """Se as duas não cabem juntas: a mesma ponta no mesmo apoio, o mesmo pé, a mesma emenda ou o mesmo nó."""
-    if a.tipo in lgm.DE_PONTA:
-        return b.tipo in lgm.DE_PONTA and a.pecas[:2] == b.pecas[:2]
+    if a.pontas or b.pontas:
+        return bool(a.pontas & b.pontas)
     if set(a.pecas) != set(b.pecas) or a.tipo != b.tipo and not {a.tipo, b.tipo} <= set(lgm.DE_EMENDA):
         return False
+    if a.tipo == lgm.TAMPA:
+        # a ponta conta do começo de antes do espelho (D-4245)
+        trocada = {lgm.NO_INICIO: lgm.NO_FIM, lgm.NO_FIM: lgm.NO_INICIO}
+        p, q = (trocada.get(onde, onde) if x.invertidas else onde for x in (a, b) for onde in (lgm.completos(x)["ponta"],))
+        return p == q or lgm.NAS_DUAS_PONTAS in (p, q)
     if len(a.pecas) == 1 and a.tipo != lgm.BASE:     # numa peça só cabem várias, em posições diferentes
         return _onde(edificio, a) == _onde(edificio, b)
     return True
@@ -203,7 +241,7 @@ def copias(edificio, modelo: lgm.LigacaoMetalica, ids, seguir: bool = False, tro
         ja = next((y for y in edificio.ligacoes_metalicas if _mesmo_lugar(edificio, x, y)), None)
         if ja is not None and ja.id in (modelo.id, mestre.id):
             continue
-        if ja is not None and not trocar:
+        if ja is not None and (not trocar or set(x.pecas) != set(ja.pecas)):      # a de duas vigas não toma o lugar da de uma
             fora.append(f"{ja.nome} já está nestas peças")
             continue
         if ja is not None and ja.id in dona:

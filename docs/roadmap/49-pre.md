@@ -195,7 +195,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23h «Ferros em 3D» da viga I de alma de 12 cm sem trecho maciço na ponta abre: o laço desvia da diagonal do estribo da mesa na alma (D-3624)
 - [x] PRE.23q Vigas I, L e T invertidos: em «Ferros em 3D», a alça de içamento grossa passa ao lado da barra do meio e dos estribos na alma de 12 cm (D-4100), e os estribos da aba baixa e do dente largo ficam com o cobrimento (D-3624)
 - [x] PRE.23r Viga I pré-moldada em «Ferros em 3D»: sem choque entre os estribos das duas mesas, a segunda camada, a barra emendada, os laços e a alça, com capa e acima de 12 m (D-3624 e D-4100)
-- [ ] PRE.23s Vigas L e T invertidos em «Ferros em 3D» com carga alta ou capa: gancho de barra que sai do concreto na aba e estribo da mesa que cruza barra (D-3624)
+- [x] PRE.23s Vigas L e T invertidos: segunda camada só na alma, por cima do estribo da aba, e ganchos que cabem no concreto, no cálculo, na prancha e em «Ferros em 3D» (D-3624)
 - [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
 - [x] PRE.23j Diafragma nas pranchas: barras de borda, tela a mais nas juntas e ligação com o pilar por bainhas (D-4102 a D-4104)
 - [x] PRE.23l Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados (D-4105 e D-4106)
@@ -203,3 +203,4 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23n Laje alveolar e π sem capa no lançamento e na tabela do fabricante, com a cinta de contorno e as barras da ponta dos painéis na prancha (D-4109, D-4210)
 - [x] PRE.23o Diafragma: ligação do piso no topo do pilar que termina nele (cobertura), com barras do pilar dobradas na capa, na fôrma e na armação do pilar (D-4108)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)
+- [x] PRE.23t Diafragma: ligação da viga que passa pelo vazio entre pedaços de laje, com barras na capa e bainhas nos pilares, na prancha e na fôrma (D-4211)

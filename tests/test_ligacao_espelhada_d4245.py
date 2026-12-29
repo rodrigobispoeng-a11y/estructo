@@ -107,7 +107,11 @@ CASOS = [*((tipo, pecas, {"lado": lado}) for tipo in (lgm.SIMPLES, lgm.CANTONEIR
          *((lgm.EMENDA_TOPO, (peca,), {"posicao": 900.0, "sobra_cima": 90.0, "sobra_baixo": 20.0}) for peca in (
              _barra("B1", (4.0, 20.0, 3.0), (4.0, 25.0, 3.0), U), "v3", "p1")),
          *((lgm.BASE, (peca,), {"desvio_x": 25.0, "desvio_y": 40.0, "largura": 450.0, "comprimento": 600.0}) for peca in (
-             _montante(), _montante(0.6), _barra("B3", (4.0, 20.0, 0.0), (4.0, 20.0, 6.0), U), "p1"))]
+             _montante(), _montante(0.6), _barra("B3", (4.0, 20.0, 0.0), (4.0, 20.0, 6.0), U), "p1")),
+         # MET.38f: a tampa numa ponta só, que não pode passar para a outra, e as duas vigas, com o lado da alma e o recorte
+         *((lgm.TAMPA, (peca,), {"ponta": ponta}) for ponta in (lgm.NO_INICIO, lgm.NO_FIM) for peca in (_viga(), _viga(U), _montante(0.6), "v3", "p1")),
+         *((lgm.DUAS, (_viga(perfil), _apoio(), _barra("B5", (4.0, 20.0, 3.0), (4.0, 16.0, 3.0), perfil)), {"lado": lado, "recorte_cima": 40.0, "recorte_baixo": 0.0})
+           for perfil in (W, U) for lado in LADOS[:2])]
 
 
 @pytest.mark.parametrize("reta, refletir", PLANOS, ids=["x", "y", "diagonal"])

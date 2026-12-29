@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import rigidez_no_portico as rp
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import CabecalhoFerramenta, aplicar_estilo, botao_principal
@@ -85,7 +86,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.vazia = QLabel(VAZIA, wordWrap=True)
         self.vazia.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.botoes: dict[str, QPushButton] = {}
-        linha = QHBoxLayout()
+        linha, do_portico = QHBoxLayout(), QHBoxLayout()
         for nome, texto, dica, funcao in (
                 ("dimensionar", "Dimensionar", "Abre a ligação escolhida na calculadora, ou cria a dos nós escolhidos. O duplo clique faz o mesmo", self.dimensionar),
                 ("calcular", "Calcular as que faltam", "Calcula em sequência as ligações ainda sem resultado", lambda: controle.calcular(self.escolhidas_ids() or None, self)),
@@ -96,11 +97,15 @@ class JanelaLigacoesDoProjeto(QWidget):
                  "Os esforços deles entram na conta", self.por),
                 ("separar", "Separar", "Os nós escolhidos saem para uma ligação nova", self.separar),
                 ("esforcos", "Atualizar esforços", "Lê de novo o pórtico. O resultado fica valendo onde os esforços não mudaram", self.atualizar_esforcos),
+                ("rigidez", "Levar a rigidez ao pórtico", "Onde a ligação calculada não é a do modelo, a ponta da viga, o pé do pilar, a emenda ou a cumeeira passa a ter a dela: engaste, "
+                 "rótula ou a mola da semirrígida. Vale para as escolhidas ou, sem escolha, para todas. Os esforços mudam", lambda: controle.levar_rigidez(self.escolhidas_ids() or None)),
+                ("repetir", "Repetir até estabilizar", "Atualiza os esforços, calcula as ligações de viga, as bases, as emendas e as cumeeiras e leva a rigidez delas ao pórtico, quantas vezes for preciso até ela parar "
+                 "de mudar. Vale para as escolhidas ou, sem escolha, para todas", lambda: controle.repetir_rigidez(self.escolhidas_ids() or None, self)),
                 ("apagar", "Apagar", "Tira do projeto as ligações escolhidas. O que já está no 3D fica", self.apagar)):
             b = self.botoes[nome] = QPushButton(texto)
             b.setToolTip(dica)
             b.clicked.connect(lambda *_, f=funcao: f())
-            linha.addWidget(b)
+            (do_portico if nome in ("esforcos", "rigidez", "repetir") else linha).addWidget(b)
         self.menu_biblioteca = QMenu(self)              # AS.3
         self.menu_biblioteca.aboutToShow.connect(self._montar_menu_da_biblioteca)
         b = self.botoes["biblioteca"] = QPushButton("Biblioteca")
@@ -108,6 +113,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         b.setMenu(self.menu_biblioteca)
         linha.addWidget(b)
         linha.addStretch(1)
+        do_portico.addStretch(1)
         self.aviso = QLabel(wordWrap=True)
         pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
         self.nota = QLabel(wordWrap=True)              # D-3262
@@ -120,6 +126,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         coluna.addWidget(self.vazia)
         coluna.addWidget(t, 1)
         coluna.addLayout(linha)
+        coluna.addLayout(do_portico)
         coluna.addWidget(self.nota)
         coluna.addWidget(self.aviso)
         raiz = QVBoxLayout(self)
@@ -144,6 +151,10 @@ class JanelaLigacoesDoProjeto(QWidget):
         t.blockSignals(True)
         t.clear()
         ocupados, contas = set(), {}
+        self._divergem: dict[str, dict[str, str]] = {}               # MET.43: ligação → nó → o que não bate
+        divergem = [c for c in self.controle.rigidezes() if c.diverge]
+        for c in divergem:
+            self._divergem.setdefault(c.ligacao, {})[c.onde] = c.texto[:1].upper() + c.texto[1:]
         por_pecas = lida.por_pecas()
         for x in e.ligacoes_projeto:
             s = il.situacao(e, x, chave, self.controle.j.projeto, por_pecas)
@@ -166,7 +177,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             for q, texto in zip(x.lugares, lj.nomes_dos_lugares(e, [q.pecas for q in x.lugares])):
                 chave_do_lugar = tuple(q.pecas)
                 ocupados.add(chave_do_lugar)
-                item.addChild(self._no(f"{texto} (girada 180°)" if q.girada else texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x))
+                item.addChild(self._no(f"{texto} (girada 180°)" if q.girada else texto, chave_do_lugar, lida, por_pecas.get(chave_do_lugar), x, rigidez=self._divergem.get(x.id, {}).get(texto, "")))
             item.setExpanded(abertos.get(x.id, len(e.ligacoes_projeto) <= 4))
         soltos, sem_calculo = [x for x in lida.lugares if x.pecas not in ocupados], lgi.sem_calculo(e)
         for titulo, deles in (("Nós sem ligação", [x for x in soltos if x.calculavel]),
@@ -194,9 +205,13 @@ class JanelaLigacoesDoProjeto(QWidget):
             (il.NAO_ATENDE, "não atende", "não atendem"), (il.NAO_VERIFICADA, "não verificada", "não verificadas"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
         lados = [x.nome for x in e.ligacoes_projeto if lj.falta_o_outro_lado(lida, x)]
-        self.nota.setText(f"{', '.join(lados)}: há viga do outro lado do apoio fora da conta. Junte as duas ligações ou confira à parte "
-                          "a alma do apoio com as duas vigas juntas." if lados else "")
-        self.nota.setVisible(bool(lados))
+        notas = [f"{', '.join(lados)}: há viga do outro lado do apoio fora da conta. Junte as duas ligações ou confira à parte "
+                 "a alma do apoio com as duas vigas juntas."] if lados else []
+        if divergem:
+            nomes = list(dict.fromkeys(c.nome for c in divergem))
+            notas.append(f"{', '.join(nomes)}: a rigidez calculada não é a que o pórtico usa na ponta da viga, no pé do pilar, na emenda ou na cumeeira. Leve a rigidez ao pórtico ou mude o detalhe.")
+        self.nota.setText("\n".join(notas))
+        self.nota.setVisible(bool(notas))
         self.importar_bt.setEnabled(contas.get(il.PRONTA, 0) > 0)
         self.botoes["calcular"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) > 0)
         self.botoes["ajustar"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) + contas.get(il.NAO_ATENDE, 0) > 0)
@@ -208,16 +223,18 @@ class JanelaLigacoesDoProjeto(QWidget):
             yield pai
             yield from (pai.child(j) for j in range(pai.childCount()))
 
-    def _no(self, texto: str, pecas: tuple, lida, lugar, ligacao, no_3d: str = "") -> QTreeWidgetItem:
-        """`no_3d`: a macro lançada neste nó sem passar pelo cálculo (MET.29e)."""
+    def _no(self, texto: str, pecas: tuple, lida, lugar, ligacao, no_3d: str = "", rigidez: str = "") -> QTreeWidgetItem:
+        """`no_3d`: a macro lançada neste nó sem passar pelo cálculo (MET.29e). `rigidez`: o que ela não tem de igual ao modelo (MET.43)."""
         d = lida._demandas.get(pecas)  # noqa: SLF001 (só o que já foi lido: a lista não espera o pórtico)
         motivo = lugar.motivo if lugar is not None else "o nó não existe mais"
         if ligacao is not None:
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(_perfil({"perfil": q, "sobe": lugar.medida(k).sobe}) for k, q in enumerate(lugar.perfis) if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores, len(lugar.barras) if lugar is not None else _barras_do_no(ligacao)) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo) if q)])
+                                _maiores(d.valores, len(lugar.barras) if lugar is not None else _barras_do_no(ligacao)) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo, rigidez) if q)])
         item.setData(0, PAPEL, pecas)
+        if rigidez:
+            item.setForeground(5, QBrush(QColor(CORES.ambar)))
         return item
 
     @staticmethod
@@ -260,6 +277,8 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.botoes["por"].setText(f"Pôr em {recebe.nome}" if recebe is not None else "Pôr na ligação")
         self.botoes["separar"].setEnabled(len(ids) == 1 and bool(nos) and len(nos) < len(self.controle.ligacao(ids[0]).lugares))
         self.botoes["esforcos"].setEnabled(bool(self.controle.edificio.ligacoes_projeto))
+        self.botoes["rigidez"].setEnabled(any(i in self._divergem for i in ids) if ids else bool(self._divergem))
+        self.botoes["repetir"].setEnabled(any(x.no in rp.COM_RIGIDEZ and x.origem != lgp.DE_EXEMPLO and (not ids or x.id in ids) for x in self.controle.edificio.ligacoes_projeto))
         self.botoes["apagar"].setEnabled(bool(ids))
 
     def _lugares_livres(self) -> list[lp.Lugar]:

@@ -208,6 +208,7 @@ FRENTES_DO_MODELO = ((CONSISTENCIA, "estructo.avisos", "avisos_de_consistencia")
                      (ESTRUTURA_METALICA, "estructo.modelo.barras_de_aco", "avisos_da_central"),       # MET.20b
                      (ESTRUTURA_METALICA, "estructo.aplicacoes.numerar_pecas", "avisos_da_central"),   # AS.2b
                      (ESTRUTURA_METALICA, "estructo.aplicacoes.importar_ligacoes", "avisos_da_central"),       # AS.4i
+                     (ESTRUTURA_METALICA, "estructo.aplicacoes.rigidez_no_portico", "avisos_da_central"),      # MET.43
                      (CONFERENCIA_DO_ACO, "estructo.aco.conferencia_modelo", "avisos_da_central"),      # AS.1b
                      (CONFERENCIA, "estructo.conferencia", "avisos_da_conferencia"),   # FR.1 (D-1060)
                      # LP.8b (D-1270): cabos das lajes protendidas × passiva gravada (só pavimento com cabos e plantas)

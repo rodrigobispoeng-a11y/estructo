@@ -24,7 +24,8 @@ _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as ab
 ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     ESTRUTURA: {
         **_SELECIONAR,
-        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos", "plano2", "plano3"),
+        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos"),
+        "Plano de trabalho": ("*plano_face", "plano2", "plano3"),
         "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
         "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
     },
@@ -52,8 +53,8 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
-        "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.DUAS, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO, lgm.TAMPA),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),
         "Biblioteca do escritório": ("biblioteca_ligacoes", lgm.MONTADA, "guardar_montada"),

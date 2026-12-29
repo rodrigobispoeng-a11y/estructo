@@ -44,6 +44,7 @@ from estructo.fundacoes import radier_estacas as res
 from estructo.geometria import poligonos as pg
 from estructo.modelo import pavimento_tipo as pt
 from estructo.vigas import entrada as ve
+from estructo.modelo.requadros_na_planta import MOTIVO_APOIO as MOTIVO_NO_REQUADRO
 
 TOL = 1e-3            # m: nós coincidentes
 TOL_EIXO = 0.50       # m: distância em planta do nó da grelha ao eixo da mesma viga no pórtico (excentricidade)
@@ -1738,7 +1739,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
         for v in g.vinculos:
             if v.no in curtas:
                 continue
-            if v.no not in mapa or any(o.motivo == "apoio_viga_grelha" for o in v.origem):
+            if v.no not in mapa or any(o.motivo in ("apoio_viga_grelha", MOTIVO_NO_REQUADRO) for o in v.origem):      # D-4510: o requadro é do pórtico
                 continue
             n = m.nos[mapa[v.no]]
             if any(o.motivo == rampas.MOTIVO_APOIO_RAMPA for o in v.origem):      # D-2910: fica no nó, nunca num pilar perto

@@ -104,6 +104,33 @@ def test_outra_terca_inteira_junto_do_no_dispensa_o_aviso():
     assert not [a for a in ac.avisos(e) if "escora" in a]
 
 
+def test_ao_lancar_diz_antes_o_que_o_vao_corta():
+    e, *_ = _com_x(None, escoras=True)
+    c = cj.ConjuntoMetalico("AC1", cj.ABRIR, list(NO_X), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    (aviso,) = ac.ao_lancar(e, c)
+    assert "TR1-3" in aviso
+    cm.aplicar(e, cj.lancar(e, c))
+    assert [a for a in ac.avisos(e) if "escora" in a] == [aviso]
+
+
+def test_o_painel_da_abertura_diz_o_que_ela_corta(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, e, base, _t = _de_aco_cheio()
+    _por(e, cj.COBERTURA, base=base, paineis=2)
+    janela = JanelaPrincipal()
+    qtbot.addWidget(janela)
+    janela.show()
+    janela.definir_projeto(p)
+    w = janela.abrir_macro_metalica(cj.ABRIR)
+    qtbot.waitExposed(w)
+    w.abrir_vista(next(v for v in w.vistas if v.nome == "Cobertura"))
+    w._pontos_marcados(w.quadro.ferramenta, [(2.5, 2.0, 6.0), (3.5, 3.0, 6.0)])
+    assert "AC1 corta a terça TR1-3" in w.painel.resumo.text()
+    w.painel.campos["andar"].definir_valor(5.0)
+    w.painel.mudou.emit()                  # no vão do meio não há X
+    assert "TR1-3" not in w.painel.resumo.text()
+
+
 # --- o que foi posto à mão ----------------------------------------------------------------------------------------------
 def _alto(e, t, mais=0.4, **outros):
     n = copy.deepcopy(_agora(e, t))

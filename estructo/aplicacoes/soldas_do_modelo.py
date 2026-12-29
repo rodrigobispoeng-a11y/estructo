@@ -257,6 +257,15 @@ class Verificador:
         return saida
 
     @cached_property
+    def contatos(self) -> dict[str, list]:
+        """{peça: [(prisma, prisma, regiões)]}: onde ela se solda."""
+        saida = defaultdict(list)
+        for _u, a, b, rs, _feito in (x for achados in self.das_soldas.values() for x in achados):
+            for i in {a.id, b.id}:
+                saida[i].append((a, b, rs))
+        return saida
+
+    @cached_property
     def nas_faces(self) -> dict[str, list]:
         """{peça: [(a outra, os pontos em que ela se solda, a normal) ou (a chapa, [o lugar do parafuso], None)]}: o que se prende em cada uma."""
         saida = defaultdict(list)

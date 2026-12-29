@@ -295,3 +295,53 @@ def test_duas_filas_na_borda_minima_e_o_tubo_sem_forca():
     assert _de(feitas["peça 1", "CR1"], "Distância mínima do furo à borda").ok
     feitas, *_ = _verificar("no-tubo-sanduiche", _axial(0.0))
     assert feitas["peça 1", "CR1"].situacao == sm.SEM_ESFORCO
+
+
+def test_a_chapa_em_que_outra_barra_se_solda_de_topo_nao_segura_a_de_no(monkeypatch):
+    """O nó da cantoneira, com ela trocada por um tubo soldado de topo numa chapa da borda de cima: os mesmos 282,7 mm até o pilar, com K = 1,2."""
+    e, ids, projeto = _montar(monkeypatch, [((0, 0, 0), (0, 0, 2.4), W200, "Pilar"), ((0, 0, 1.2), (1.8, 0, 1.7), TQ80, "Diagonal"),
+                                            ((0, 0, 1.2), (1.8, 0, 2.2), 'L 3" × 1/4"', "Diagonal")], "no-soldado", [(0, 1, 2)], espessura=6.3)
+    ch, x, outra = e.chapas_metalicas[0], e.ligacoes_metalicas[0], e.barras_metalicas[2]
+    a, b = (np.array(ch.ponto(*ch.contorno[k])) for k in (1, 2))
+    borda = float(np.linalg.norm(b - a))
+    t = (b - a) / borda
+    n = np.cross((0.0, 1.0, 0.0), t)
+    n = n if n[2] > 0 else -n
+    mesa = copy.deepcopy(ch)
+    mesa.id, mesa.nome, mesa.espessura, mesa.u, mesa.v = "mesa", "MS", 12.5, tuple(t), (0.0, 1.0, 0.0)
+    mesa.origem = tuple((a + b) / 2 + 0.00625 * n)
+    mesa.contorno = [(-borda / 2, -0.06), (borda / 2, -0.06), (borda / 2, 0.06), (-borda / 2, 0.06)]
+    e.chapas_metalicas.append(mesa)
+    comeca = (a + b) / 2 + 0.0125 * n
+    outra.inicio, outra.fim, outra.perfil = tuple(comeca), tuple(comeca + 1.5 * n), TQ80
+    x.desvios.clear()
+    x.cortes[:] = [q for q in x.cortes if q[0] != outra.id]
+    for s in e.soldas_metalicas:
+        s.secundarias = [i for i in s.secundarias if i != outra.id]
+    e.soldas_metalicas += [ps.SoldaMetalica(principal=ch.id, secundarias=["mesa"], perna=5.0, lados=ps.DOIS_LADOS), ps.SoldaMetalica(principal="mesa", secundarias=[outra.id], perna=5.0)]
+    u = np.array([1.8, 0.0, 0.5]) / math.hypot(1.8, 0.5)
+    [s] = _do_tubo(e, projeto, ids, [np.zeros(3), -60.0 * u, np.zeros(3)])
+    c = _de(s, "Normal e flexão, chapa de nó")
+    assert _passo(c, "K") == 1.2 and _passo(c, "L") == pytest.approx(282.7, abs=1.0) and s.situacao == sm.NAO_ATENDE
+
+
+def test_a_chapa_de_no_parafusada_no_pe_do_pilar(monkeypatch):
+    """Soldada na placa de base e parafusada numa chapa do pilar, a 50 mm do pé: o parafuso não se confere, e a ligação não sai «Atende»."""
+    monkeypatch.setattr(fg, "_barras", lambda _m: [((0, 0, 0), (0, 0, 2.4), W200, "Pilar"), ((0, 0, 0.05), (1.8, 0, 0.9), TQ80, "Diagonal")])
+    m, da_base = ct.POR_ID["no-soldado"], next(q for q in ct.MODELOS if q.tipo == lm.BASE)
+    projeto, e, ids = fg.exemplo(m)
+    h = cm.Historico(projeto)
+    h.executar(lm.lancar(e, lp.candidatas(e, lm.BASE, ids[:1], {**da_base.parametros(), "comprimento": 500.0})))
+    h.executar(lm.lancar(e, lp.candidatas(e, lm.NO, ids, m.parametros())))
+    ch = next(c for c in e.chapas_metalicas if c.id == e.ligacoes_metalicas[1].criadas["CH"])
+    tala = copy.deepcopy(ch)
+    tala.id, tala.nome, tala.origem = "tala", "TL", tuple(np.array(ch.origem) + (0.0, 0.0095, 0.0))
+    e.chapas_metalicas.append(tala)
+    for s in e.soldas_metalicas:
+        if set(s.ids) == {ids[0], ch.id}:
+            s.principal, s.secundarias = ids[0], ["tala"]
+    z = np.mean([ch.ponto(*q)[2] for q in ch.contorno])
+    e.parafusos_metalicos.append(ps.ParafusosMetalicos(lugares=[(0.125, 0.0047, float(z))], direcao=(0.0, 1.0, 0.0)))
+    u = np.array([1.8, 0.0, 0.85]) / math.hypot(1.8, 0.85)
+    [s] = _do_tubo(e, projeto, ids, [(0.0, 0.0, -50.0), 60.0 * u])
+    assert s.situacao == sm.SEM_CONTA and s.motivo == pr.PARAFUSADA

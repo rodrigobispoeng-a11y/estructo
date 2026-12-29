@@ -30,7 +30,7 @@ TOTAL = "a chapa no rasgo do tubo se solda com filetes, e não com penetração 
 FECHADO = "a chapa encosta no tubo num ângulo fechado demais para o filete"
 OUTRO_JEITO = "a chapa do tubo não se prende como nas ligações que o programa confere: encostada na chapa de nó ou entre duas chapas"
 SEM_APOIO = "a chapa de nó não se solda em nada que a segure, e o caminho da força daí em diante não se confere"
-PARAFUSADA = "a chapa de nó também se parafusa no que a segura, e essa parte da ligação não se confere"
+PARAFUSADA = "a chapa de nó se parafusa no que a segura, e essa parte da ligação não se confere"
 UM_PARAFUSO = "a barra gira num parafuso só: a força fora do eixo dela não tem quem a segure"
 SEM_ARRANJO = "os parafusos não formam filas ao longo do tubo"
 OBLONGO = "furo oblongo na chapa do tubo"
@@ -180,22 +180,21 @@ def _largura(contorno, x: float, sentido: int, comprimento: float, entre: float,
     return largura
 
 
-def _apoios(v, quadro: _Quadro, chapa, tubo) -> tuple:
-    """Os trechos em que a borda da chapa se solda no que a segura, no plano dela. A barra soldada de lado nela, a que chega de topo e o tubo rasgado são outras barras do nó."""
-    saida = []
-    for achados in v.das_soldas.values():
-        for _u, a, b, rs, _feito in achados:
-            if chapa not in (a, b) or tubo in (a, b):
+def _apoios(v, quadro: _Quadro, chapa, tubo) -> tuple[tuple, set]:
+    """(os trechos em que a borda da chapa se solda no que a segura, no plano dela, as barras a que eles levam). A barra soldada de lado nela, a que chega de topo e o tubo rasgado são outras barras do nó."""
+    saida, barras = [], set()
+    for a, b, rs in v.contatos[chapa.id]:
+        if tubo in (a, b):
+            continue
+        outra = b if chapa is a else a
+        for r in rs:
+            if abs(float(r.normal @ chapa.R[:, 0])) > 0.5 or (_chega(outra, a, b, rs, r) if outra.nome else not _segura(v, outra, chapa)):
                 continue
-            outra = b if chapa is a else a
-            for r in rs:
-                chega = na_ponta(a, b, rs) is not None if r.rasgada else bool(outra.nome) and r.na_ponta[0 if outra is a else 1]
-                if chega or abs(float(r.normal @ chapa.R[:, 0])) > 0.5 or not _segura(v, outra, chapa):
-                    continue
-                x0, y0, x1, y1 = r.poligono.bounds
-                meio = ((x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2)) if x1 - x0 > y1 - y0 else (((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1))
-                saida.append(tuple(map(tuple, quadro.xw([r.ponto(q) for q in meio]))))
-    return tuple(saida)
+            barras |= {outra.id} if outra.nome else {x[0] for x in _alcanca(v, outra.id, chapa.id)}
+            x0, y0, x1, y1 = r.poligono.bounds
+            meio = ((x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2)) if x1 - x0 > y1 - y0 else (((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1))
+            saida.append(tuple(map(tuple, quadro.xw([r.ponto(q) for q in meio]))))
+    return tuple(saida), barras
 
 
 def _alcanca(v, de: str, sem: str) -> set:
@@ -213,17 +212,35 @@ def _alcanca(v, de: str, sem: str) -> set:
     return achados
 
 
+def _chega(barra, a, b, rs, r) -> bool:
+    """Se a barra acaba nesta solda, de topo ou rasgada: ela é que se apoia na chapa."""
+    return na_ponta(a, b, rs) is not None if r.rasgada else r.na_ponta[0 if barra is a else 1]
+
+
 def _segura(v, peca, sem) -> bool:
-    """Se é um perfil ou uma chapa presa em algum, ou no concreto: a nervura solta não segura nada."""
-    return bool(peca.nome) or bool(_alcanca(v, peca.id, sem.id))
+    """Se por esta chapa se chega ao concreto ou à lateral de uma barra: a nervura solta e a chapa em que outra barra do nó se solda de topo não seguram nada."""
+    visto, fila = {sem.id}, [peca.id]
+    if any(x[-1] == "concreto" for x in _alcanca(v, peca.id, sem.id)):
+        return True
+    while fila:
+        i = fila.pop()
+        visto.add(i)
+        for a, b, rs in v.contatos[i]:
+            outra = b if a.id == i else a
+            if outra.nome and any(not _chega(outra, a, b, rs, r) for r in rs):
+                return True
+            if not outra.nome and outra.id not in visto:
+                fila.append(outra.id)
+    return False
 
 
-def _so_de_barras(v, no, dela: set) -> None:
-    """`cd.SemConta` se a chapa de nó se parafusa no que a segura, e não só nas outras barras: essa parte do caminho não se confere aqui. `dela`: as peças da ligação desta barra."""
+def _so_de_barras(v, no, dela: set, apoiam: set) -> None:
+    """`cd.SemConta` se a chapa de nó se parafusa no que a segura, e não só nas outras barras: essa parte do caminho não se confere aqui. `dela`: as peças da ligação desta barra;
+    `apoiam`: as barras em que ela se solda, porque perto da ponta do pilar o lugar não diz se ele acaba ali."""
     vizinhos = {x for u in v.de.get((no.id, 0), ()) for x in (u.a, u.b)}
     for i in {i for ids, _lugar, _d in v.parafusos_da.get(no.id, ()) for i in ids} - {no.id} - dela:
         presos = {x for x in vizinhos if x[0] == i} if any(p.nome for p in v.prismas.get(i, ())) else _alcanca(v, i, no.id)
-        if any(x[-1] in ("meio", "concreto") for x in presos):
+        if any(x[-1] in ("meio", "concreto") or x[0] in apoiam for x in presos):
             raise cd.SemConta(PARAFUSADA)
 
 
@@ -242,11 +259,14 @@ def _parafusos(v, quadro: _Quadro, chapa, outras: set) -> _Furos | None:
 def _caminho(v, quadro: _Quadro, tubo, chapa) -> tuple:
     """(chapa do tubo ou None, chapa de nó, chapas de fora, [furos])."""
     conjuntos = {frozenset(set(ids) - {chapa.id}) for ids, _lugar, _d in v.parafusos_da.get(chapa.id, ())}
-    if not conjuntos or _apoios(v, quadro, chapa, tubo):                       # a que se solda no apoio, ou só se solda, é a de nó
-        _so_de_barras(v, chapa, set())
+    trechos, barras = _apoios(v, quadro, chapa, tubo)
+    if not conjuntos or trechos:                       # a que se solda no apoio, ou só se solda, é a de nó
+        _so_de_barras(v, chapa, set(), barras)
         return None, chapa, (), []
     if v.juntas[chapa.id] - {tubo.id}:
         raise cd.SemConta(OUTRO_JEITO)
+    if any(p.nome for ids in conjuntos for i in ids for p in v.prismas.get(i, ())):
+        raise cd.SemConta(PARAFUSADA)
     unica = lambda i: v.prismas[i][0] if len(v.prismas.get(i, ())) == 1 and not v.prismas[i][0].nome else None  # noqa: E731
     outras = next(iter(conjuntos))
     if len(conjuntos) != 1 or any(unica(i) is None for i in outras):
@@ -292,9 +312,10 @@ def conferir(v, a, b, rs, pontas: list[tuple]) -> tuple[list[tuple], np.ndarray]
     if p.forma == "TR":
         contas.lista.append((lig.Conferencia(CURTA, "NBR 16239, 5.1.1", round(comprimento, 1), round(entre, 1), "mm", False), contas.nomes[0]))
 
+    apoios, barras = _apoios(v, quadro, no, tubo)
     if lingua is not None:
-        _so_de_barras(v, no, {chapa.id, *(f.id for f in fora)})
-    if not (apoios := _apoios(v, quadro, no, tubo)):
+        _so_de_barras(v, no, {chapa.id, *(f.id for f in fora)}, barras)
+    if not apoios:
         raise cd.SemConta(SEM_APOIO)
     contorno_no = quadro.contorno(no)
     apoiada = cn.Chapa(tuple(map(tuple, contorno_no)), _espessura(no), v.aco(no), apoios, 0.0)

@@ -215,6 +215,16 @@ def test_duas_calhas_que_a_tesoura_junta_na_mesma_borda():
     assert any(b.nome in t and "mesma borda" in t for t in nave_2(contornos[1]).avisos)
 
 
+def test_a_calha_de_varias_aguas_que_perde_uma_borda_avisa():
+    """Uma calha só, entre as águas 2 e 3 e no beiral da 4: com uma terça só no meio, fica o beiral e se avisa do resto."""
+    _p, e, _tr, telha = naves(telha={"rincao": cj.SEM_CALHA})
+    c = por(e, cj.CALHAR, 1, 2, 3)
+    assert not ada.sem_lugar(e) and len(soma_por_x(e)) > 1
+    dif = mudar(e, cj.TERCAS, calha=cj.UMA)
+    assert {x.face for x in dos_tipos(e, telha, ar.CALHA)} == {3}
+    assert any(c.nome in t and "numa das águas" in t for t in dif.avisos) and [i for i, _t in cc.do_edificio(e)[1]] == [c.id]
+
+
 def test_na_previa_da_telha_nova_nao_ha_aviso():
     _p, e, telha = telhado()
     por(e, cj.CALHAR, 0)

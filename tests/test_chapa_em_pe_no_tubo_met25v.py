@@ -302,7 +302,7 @@ def test_a_nervura_da_placa_de_base_nao_leva_barra(pilar):
 
 @pytest.mark.parametrize("pilar", [RETANGULAR, REDONDO])
 def test_a_diagonal_rasgada_na_chapa_de_no(pilar):
-    """A solda da diagonal na chapa não se lê, mas a chapa leva a força dela ao tubo: não pode sair «Sem esforço»."""
+    """Desde a MET.38f2 a solda da diagonal no rasgo se lê (D-4354): a chapa leva à parede do tubo os 50 kN de lado e os 30 ao longo dele, pela ponta da diagonal."""
     g, p, (b,) = _ligar(pilar)
     for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
         getattr(g.e, nome).clear()
@@ -312,4 +312,7 @@ def test_a_diagonal_rasgada_na_chapa_de_no(pilar):
     cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.NO, [p.id, d.id], {"prender": "Soldada"})))
     v = _verificador_falso(g, {d.id: ([50.0, 0.0, 30.0], [0.0] * 3)}, True)
     [x] = _no_tubo(v, p)
-    assert x.situacao == sm.SEM_CONTA and x.motivo == ce.SEM_CAMINHO
+    [flexao] = [c for c in x.conferencias if c.titulo == "Flexão da parede do tubo"]
+    [puncao] = [c for c in x.conferencias if c.titulo == "Punção da parede do tubo"]
+    assert next(q.valor for q in flexao.passos if q.simbolo == "N") == pytest.approx(50.0, abs=0.01)
+    assert next(q.valor for q in puncao.passos if q.simbolo == "V") == pytest.approx(30.0, abs=0.2)

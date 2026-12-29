@@ -1,6 +1,7 @@
 """MET.38f2: o cálculo das macros de tubo (D-4351 e D-4352). As contas à mão usam a NBR 8800:2024 (γa1 1,10, γa2 1,35, γw2 1,35) e a NBR 16239:2013."""
 from __future__ import annotations
 
+import copy
 import math
 from types import SimpleNamespace
 
@@ -11,9 +12,15 @@ from test_soldas_do_modelo_met25b import _verificador_falso
 
 from estructo.aco import tubo_na_chapa as tn
 from estructo.aco.materiais import aco
+from estructo.aplicacoes import catalogo_ligacoes as ct
+from estructo.aplicacoes import ligar_pecas as lp
+from estructo.aplicacoes import ponta_rasgada as pr
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lm
+from estructo.modelo import pecas_soldadas as ps
+from estructo_ui.vista_trabalho import figura_da_ligacao as fg
 
 A36 = aco("ASTM A36")                                        # fy 250, fu 400
 
@@ -194,3 +201,97 @@ def test_o_que_nao_se_confere_diz_por_que():
     v = _verificador_falso(SimpleNamespace(projeto=h.projeto, e=e), {i: ((0.0, 0.0, 50.0), (0.0, 0.0, 0.0)) for i in ids}, True)
     s = next(s for s in v.todas_as_soldas() if set(s.pecas) == {ids[1], x.criadas["CR1"]})
     assert s.situacao != sm.ATENDE
+
+
+# --- o que a revisão achou ----------------------------------------------------------------------------------------------
+W200, TQ80 = "W 200 × 46,1", "TQ 80 × 4,75"
+
+
+def _montar(monkeypatch, barras, ident: str, nos, **valores):
+    """(edifício, ids, projeto) das `barras` [(início, fim, perfil, função)], com uma ligação da macro `ident` em cada grupo de `nos`."""
+    monkeypatch.setattr(fg, "_barras", lambda _m: barras)
+    m = ct.POR_ID[ident]
+    projeto, e, ids = fg.exemplo(m)
+    h = cm.Historico(projeto)
+    for no in nos:
+        h.executar(lm.lancar(e, lp.candidatas(e, m.tipo, [ids[k] for k in no], {**m.parametros(), **valores})))
+    return e, ids, projeto
+
+
+def _do_tubo(e, projeto, ids, forcas, chapa: str = ""):
+    v = _verificador_falso(SimpleNamespace(projeto=projeto, e=e), {i: (f, (0.0, 0.0, 0.0)) for i, f in zip(ids, forcas)}, True)
+    feitas = [s for s in v.todas_as_soldas() if ids[1] in s.pecas and chapa in ("", *s.pecas)]
+    assert feitas
+    return feitas
+
+
+@pytest.mark.parametrize("ident", ["no-soldado", "no-tubo-rasgada", "no-tubo-sanduiche"])
+def test_o_tubo_com_chapa_nas_duas_pontas(monkeypatch, ident):
+    """Os rasgos das duas pontas ficam no mesmo plano, e o de uma não encosta na chapa da outra."""
+    e, ids, projeto = _montar(monkeypatch, [((0, 0, 0), (0, 0, 3.0), W200, "Pilar"), ((0, 0, 0.6), (3.0, 0, 2.4), TQ80, "Diagonal"), ((3.0, 0, 0), (3.0, 0, 3.0), W200, "Pilar")],
+                              ident, [(0, 1), (2, 1)])
+    u = np.array([3.0, 0.0, 1.8]) / math.hypot(3.0, 1.8)
+    feitas = _do_tubo(e, projeto, ids, [np.zeros(3), 20.0 * u, np.zeros(3)])
+    assert len(feitas) == 2 and all(s.situacao == sm.ATENDE and s.conferencias for s in feitas)
+
+
+def test_a_cantoneira_na_chapa_de_no_nao_a_segura(monkeypatch):
+    """Chapa de 6,3 com o tubo e uma cantoneira soldados. Só o pilar a segura: K = 1,2 e os 282,7 mm até ele. KL/r = 1,2·282,7/1,8187 = 186,5; λ0 = 2,099; χ = 0,877/λ0² = 0,199;
+    Whitmore 164,3 mm: 0,199·164,3·6,3·250/1,1 = 46,8 kN para 60."""
+    e, ids, projeto = _montar(monkeypatch, [((0, 0, 0), (0, 0, 2.4), W200, "Pilar"), ((0, 0, 1.2), (1.8, 0, 1.7), TQ80, "Diagonal"),
+                                            ((0, 0, 1.2), (1.8, 0, 2.2), 'L 3" × 1/4"', "Diagonal")], "no-soldado", [(0, 1, 2)], espessura=6.3)
+    eixos = [np.array(q) / np.linalg.norm(q) for q in ((1.8, 0.0, 0.5), (1.8, 0.0, 1.0))]
+    [s] = _do_tubo(e, projeto, ids, [np.zeros(3), *(-60.0 * u for u in eixos)])
+    c = _de(s, "Normal e flexão, chapa de nó")
+    assert _passo(c, "K") == 1.2 and _passo(c, "L") == pytest.approx(282.7, abs=1.0)
+    assert c.aproveitamento == pytest.approx(60 / 46.8, rel=0.01) and s.situacao == sm.NAO_ATENDE
+
+
+def test_a_nervura_na_chapa_do_tubo_nao_a_faz_de_no():
+    e, x, ids, h = ligar("no-tubo-rasgada")
+    c = next(c for c in e.chapas_metalicas if c.id == x.criadas["CR1"])
+    n = copy.deepcopy(c)
+    n.id, n.nome, n.espessura, n.v = "nervura", "NV", 6.3, (0.0, 1.0, 0.0)
+    n.origem = tuple(np.array(c.origem) + 0.04 * np.array(c.v))
+    n.contorno = [(0.0, 0.00475), (0.14, 0.00475), (0.14, 0.055), (0.0, 0.055)]
+    e.chapas_metalicas.append(n)
+    e.soldas_metalicas.append(ps.SoldaMetalica(principal=c.id, secundarias=[n.id], perna=5.0, lados=ps.DOIS_LADOS))
+    [s] = _do_tubo(e, h.projeto, ids, [(0.0, 0.0, 0.0), (0.0, 0.0, 70.0), (0.0, 0.0, 0.0)], c.id)
+    assert s.situacao == sm.SEM_CONTA and s.motivo == pr.OUTRO_JEITO
+
+
+def test_a_chapa_de_no_presa_so_por_parafusos():
+    """Sem a solda no pilar, com um parafuso na mesa dele: nenhum dos tubos sai «Atende»."""
+    e, x, ids, h = ligar("no-tubo-rasgada", prender=lm.SOLDADA)
+    e.soldas_metalicas[:] = [s for s in e.soldas_metalicas if ids[0] not in s.ids]
+    e.parafusos_metalicos.append(ps.ParafusosMetalicos(lugares=[(0.14, 0.0, 1.2)], direcao=(0.0, 1.0, 0.0)))
+    [s] = _do_tubo(e, h.projeto, ids, [(0.0, 0.0, 0.0), (50.0, 0.0, 0.0), (50.0, 0.0, 0.0)])
+    assert s.situacao == sm.SEM_CONTA
+
+
+def test_a_borda_se_mede_no_caminho_mais_curto():
+    """Canto a 45°: 28,3 mm no eixo do furo são 20 até a borda."""
+    assert pr._borda_mais_perto([(0, 0), (100, 0), (100, 100), (28.284, 100), (0, 71.716)], [(28.284, 71.716)]) == pytest.approx(20.0, abs=0.01)  # noqa: SLF001
+
+
+def test_a_solda_do_tubo_quadrado_tem_pelo_menos_a_largura_dele():
+    """NBR 16239, 5.1.1: 70 mm no TQ 80 não servem."""
+    feitas, *_ = _verificar("no-tubo-sanduiche", _axial(50.0), entra=70.0)
+    s = feitas["peça 1", "CR1"]
+    assert s.situacao == sm.NAO_ATENDE and [c.titulo for c in s.conferencias if not c.ok] == [pr.CURTA]
+
+
+def test_um_parafuso_so_nao_segura_momento():
+    e, x, ids, h = ligar("no-tubo-sanduiche")
+    g = next(g for g in e.parafusos_metalicos if g.id == x.criadas["PF1"])
+    g.lugares = [g.lugares[0], g.lugares[-1]]
+    v = _verificador_falso(SimpleNamespace(projeto=h.projeto, e=e), {ids[1]: ((5.0, 0.0, 0.0), (0.0, 0.9, 0.0))})
+    s = next(s for s in v.todas_as_soldas() if ids[1] in s.pecas)
+    assert s.situacao == sm.SEM_CONTA and s.motivo == pr.UM_PARAFUSO
+
+
+def test_duas_filas_na_borda_minima_e_o_tubo_sem_forca():
+    feitas, *_ = _verificar("no-tubo-sanduiche", _axial(100.0), gabaritos="60")
+    assert _de(feitas["peça 1", "CR1"], "Distância mínima do furo à borda").ok
+    feitas, *_ = _verificar("no-tubo-sanduiche", _axial(0.0))
+    assert feitas["peça 1", "CR1"].situacao == sm.SEM_ESFORCO

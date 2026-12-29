@@ -18,15 +18,20 @@ from estructo.aco import tubo_na_chapa as tn
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
+CURTA = "Comprimento da solda ao longo do tubo, pelo menos a largura dele"
 NO_MEIO = 0.002                  # m, do meio da chapa ao meio do rasgo
 NA_PONTA = 0.005                 # m, do começo do rasgo ao fim do tubo
 ABERTA = 30.0                    # graus que o canto entre a chapa e a parede do tubo redondo passa de 90 (D-3350)
 ALINHADOS = 1.0                  # mm, dos furos de uma fila
 TORCE = 0.05                     # da torção que a chapa mais fina aguenta: até aqui se despreza
+SEM_FORCA = 0.01                 # kN e kN·m
+SOLTO = 0.01                     # kN·m, o momento que um parafuso só não segura
 TOTAL = "a chapa no rasgo do tubo se solda com filetes, e não com penetração total"
 FECHADO = "a chapa encosta no tubo num ângulo fechado demais para o filete"
 OUTRO_JEITO = "a chapa do tubo não se prende como nas ligações que o programa confere: encostada na chapa de nó ou entre duas chapas"
-SEM_APOIO = "a chapa de nó não tem solda em que se apoiar"
+SEM_APOIO = "a chapa de nó não se solda em nada que a segure, e o caminho da força daí em diante não se confere"
+PARAFUSADA = "a chapa de nó também se parafusa no que a segura, e essa parte da ligação não se confere"
+UM_PARAFUSO = "a barra gira num parafuso só: a força fora do eixo dela não tem quem a segure"
 SEM_ARRANJO = "os parafusos não formam filas ao longo do tubo"
 OBLONGO = "furo oblongo na chapa do tubo"
 TORCIDA = "a barra chega torcida à chapa, e a ligação não se confere com torção"
@@ -52,7 +57,7 @@ def regioes(ligados: dict, a, b) -> list[cd.Regiao]:
             r, corte = r / np.linalg.norm(r), LineString(na_chapa[:, 1:]).intersection(Polygon(chapa.secao))
             o = p - float(tubo.local(p)[0]) * X
             for g in getattr(corte, "geoms", [corte]):
-                if g.geom_type != "LineString":
+                if g.geom_type != "LineString" or g.is_empty:              # os da outra ponta, no mesmo plano
                     continue
                 s = [float(tubo.local(chapa.origem + chapa.R[:, 1:] @ np.array(c))[0]) for c in g.coords]
                 s0, s1 = max(min(s), tubo.s0), min(max(s), tubo.s1)
@@ -156,7 +161,13 @@ def _ate_a_borda(contorno, p, d) -> float:
     if not chapa.contains(Point(p)):
         raise cd.SemConta(FORA_DA_CHAPA)
     corte = chapa.intersection(LineString([p, np.add(p, 1e4 * np.array(d, float))]))
-    return max(g.length for g in getattr(corte, "geoms", [corte]) if g.distance(Point(p)) < 1e-6)
+    return round(max(g.length for g in getattr(corte, "geoms", [corte]) if g.distance(Point(p)) < 1e-6), 3)
+
+
+def _borda_mais_perto(contorno, pontos) -> float:
+    """mm, em qualquer direção."""
+    from shapely.geometry import Point, Polygon
+    return round(min(Polygon(contorno).exterior.distance(Point(p)) for p in pontos), 3)
 
 
 def _largura(contorno, x: float, sentido: int, comprimento: float, entre: float, minima: float = 0.0) -> float:
@@ -170,20 +181,50 @@ def _largura(contorno, x: float, sentido: int, comprimento: float, entre: float,
 
 
 def _apoios(v, quadro: _Quadro, chapa, tubo) -> tuple:
-    """Os trechos em que a chapa de nó se solda nas outras peças, no plano dela; no nó só de tubos, os cordões dos outros tubos."""
-    nas_outras, nos_tubos = [], []
+    """Os trechos em que a borda da chapa se solda no que a segura, no plano dela. A barra soldada de lado nela, a que chega de topo e o tubo rasgado são outras barras do nó."""
+    saida = []
     for achados in v.das_soldas.values():
         for _u, a, b, rs, _feito in achados:
             if chapa not in (a, b) or tubo in (a, b):
                 continue
+            outra = b if chapa is a else a
             for r in rs:
+                chega = na_ponta(a, b, rs) is not None if r.rasgada else bool(outra.nome) and r.na_ponta[0 if outra is a else 1]
+                if chega or abs(float(r.normal @ chapa.R[:, 0])) > 0.5 or not _segura(v, outra, chapa):
+                    continue
                 x0, y0, x1, y1 = r.poligono.bounds
                 meio = ((x0, (y0 + y1) / 2), (x1, (y0 + y1) / 2)) if x1 - x0 > y1 - y0 else (((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1))
-                trecho = tuple(map(tuple, quadro.xw([r.ponto(q) for q in meio])))
-                (nos_tubos if r.rasgada and na_ponta(a, b, rs) is not None else nas_outras).append(trecho)
-    if not (saida := nas_outras or nos_tubos):
-        raise cd.SemConta(SEM_APOIO)
+                saida.append(tuple(map(tuple, quadro.xw([r.ponto(q) for q in meio]))))
     return tuple(saida)
+
+
+def _alcanca(v, de: str, sem: str) -> set:
+    """As barras (com a ponta ou o meio em que se prendem) e o concreto a que se chega da peça `de` por soldas, parafusos e chapas, sem passar pela chapa `sem`."""
+    visto, achados, fila = {sem}, set(), [de]
+    while fila:
+        i = fila.pop()
+        visto.add(i)
+        for no in ((i, k) for k in range(len(v.prismas.get(i, ())))):
+            for x in (x for u in v.de.get(no, ()) for x in (u.a, u.b)):
+                if len(x) != 2:
+                    achados.add(x)
+                elif x[0] not in visto:
+                    fila.append(x[0])
+    return achados
+
+
+def _segura(v, peca, sem) -> bool:
+    """Se é um perfil ou uma chapa presa em algum, ou no concreto: a nervura solta não segura nada."""
+    return bool(peca.nome) or bool(_alcanca(v, peca.id, sem.id))
+
+
+def _so_de_barras(v, no, dela: set) -> None:
+    """`cd.SemConta` se a chapa de nó se parafusa no que a segura, e não só nas outras barras: essa parte do caminho não se confere aqui. `dela`: as peças da ligação desta barra."""
+    vizinhos = {x for u in v.de.get((no.id, 0), ()) for x in (u.a, u.b)}
+    for i in {i for ids, _lugar, _d in v.parafusos_da.get(no.id, ()) for i in ids} - {no.id} - dela:
+        presos = {x for x in vizinhos if x[0] == i} if any(p.nome for p in v.prismas.get(i, ())) else _alcanca(v, i, no.id)
+        if any(x[-1] in ("meio", "concreto") for x in presos):
+            raise cd.SemConta(PARAFUSADA)
 
 
 def _parafusos(v, quadro: _Quadro, chapa, outras: set) -> _Furos | None:
@@ -201,8 +242,11 @@ def _parafusos(v, quadro: _Quadro, chapa, outras: set) -> _Furos | None:
 def _caminho(v, quadro: _Quadro, tubo, chapa) -> tuple:
     """(chapa do tubo ou None, chapa de nó, chapas de fora, [furos])."""
     conjuntos = {frozenset(set(ids) - {chapa.id}) for ids, _lugar, _d in v.parafusos_da.get(chapa.id, ())}
-    if not conjuntos or v.presas[chapa.id] - {tubo.id}:                        # soldada também no nó, ou só no tubo: é a de nó
+    if not conjuntos or _apoios(v, quadro, chapa, tubo):                       # a que se solda no apoio, ou só se solda, é a de nó
+        _so_de_barras(v, chapa, set())
         return None, chapa, (), []
+    if v.juntas[chapa.id] - {tubo.id}:
+        raise cd.SemConta(OUTRO_JEITO)
     unica = lambda i: v.prismas[i][0] if len(v.prismas.get(i, ())) == 1 and not v.prismas[i][0].nome else None  # noqa: E731
     outras = next(iter(conjuntos))
     if len(conjuntos) != 1 or any(unica(i) is None for i in outras):
@@ -229,8 +273,8 @@ def conferir(v, a, b, rs, pontas: list[tuple]) -> tuple[list[tuple], np.ndarray]
     tubo, chapa = _quem(a, b)
     quadro = _Quadro(tubo, na_ponta(a, b, rs), chapa.R[:, 0])
     quadro.o = quadro.o + float((chapa.origem + (chapa.s0 + chapa.s1) / 2 * chapa.R[:, 0] - quadro.o) @ quadro.n) * quadro.n       # no meio da chapa
-    if v._somar(pontas, quadro.o) is None:  # noqa: SLF001
-        return [], nada                                                        # quem chama diz que a barra não está no pórtico
+    if (lida := v._somar(pontas, quadro.o)) is None or max(np.abs(q).max() for q in lida[1:]) < SEM_FORCA:  # noqa: SLF001
+        return [], nada                                                        # quem chama diz que a barra não está no pórtico ou que chega sem força
     lingua, no, fora, furos = _caminho(v, quadro, tubo, chapa)
     contas = _Conta(v, quadro, pontas)
 
@@ -245,9 +289,15 @@ def conferir(v, a, b, rs, pontas: list[tuple]) -> tuple[list[tuple], np.ndarray]
     contas.maior(lambda n: _com_nome(lig.rasgamento_em_bloco(n, 2 * comprimento * t, 2 * comprimento * t, entre * t, da_chapa.fy, da_chapa.fu), "Rasgamento da chapa junto do tubo"),
                  contas.traciona)
     contas.lista.append((pt.do_rasgado(por_fora, p.tw), contas.nomes[0]))
+    if p.forma == "TR":
+        contas.lista.append((lig.Conferencia(CURTA, "NBR 16239, 5.1.1", round(comprimento, 1), round(entre, 1), "mm", False), contas.nomes[0]))
 
+    if lingua is not None:
+        _so_de_barras(v, no, {chapa.id, *(f.id for f in fora)})
+    if not (apoios := _apoios(v, quadro, no, tubo)):
+        raise cd.SemConta(SEM_APOIO)
     contorno_no = quadro.contorno(no)
-    apoiada = cn.Chapa(tuple(map(tuple, contorno_no)), _espessura(no), v.aco(no), _apoios(v, quadro, no, tubo), 0.0)
+    apoiada = cn.Chapa(tuple(map(tuple, contorno_no)), _espessura(no), v.aco(no), apoios, 0.0)
     if lingua is None:
         largura = _largura(contorno_no, 0.0, 1, comprimento, entre)
         k = cn.K_CANTO if cn._em_canto(apoiada) else cn.K_UMA_BORDA  # noqa: SLF001
@@ -333,6 +383,8 @@ class _Conta:
         r = g.xw - c
         j = float((r ** 2).sum())
         m = 1000 * self.v._somar(self.pontas, self.q.ponto(*c))[2] @ self.q.n  # noqa: SLF001
+        if j <= 1e-6 and np.abs(m).max() > 1000 * SOLTO:
+            raise cd.SemConta(UM_PARAFUSO)
         gira = m[:, None] / j if j > 1e-6 else np.zeros((len(m), 1))
         return np.hypot(self.N[:, None] / len(r) - gira * r[None, :, 1], self.V[:, None] / len(r) + gira * r[None, :, 0]).max(1)
 
@@ -362,4 +414,4 @@ class _Conta:
         ponta = min(_ate_a_borda(contorno, p, (float(sai), 0.0)) for p in g.xw if abs(p[0] - (xs[-1] if sai > 0 else xs[0])) < ALINHADOS)
         self.maior(lambda n: tn.rasgamento(f"Rasgamento em bloco, {nome}", n, t, aco, ponta + xs[-1] - xs[0], len(xs), len(ws), g.furo + cn.ALEM_DO_FURO, ws[-1] - ws[0], de_lado),
                    parte * self.traciona)
-        self.lista.append((lig.distancia_a_borda(min(ao_longo, de_lado), g.d), self.nomes[0]))
+        self.lista.append((lig.distancia_a_borda(_borda_mais_perto(contorno, g.xw), g.d), self.nomes[0]))

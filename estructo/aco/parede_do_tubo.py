@@ -34,6 +34,7 @@ class Parede:
     chapa: float                         # espessura da chapa
     comprimento: float                   # soldado
     uso: float = 0.0                     # maior compressão no tubo junto do nó ÷ fy/γa1
+    passante: bool = False               # a chapa atravessa o tubo e se solda nas duas paredes
 
 
 def fator_da_compressao(redondo: bool, uso: float) -> float:
@@ -52,6 +53,7 @@ def forca_resistente(p: Parede) -> float:
     if p.redondo:
         return 5 * k * (1 + 0.25 * _comprimento_que_vale(p) / p.largura)
     livre = 1 - p.chapa / p.largura
+    k *= 2 if p.passante else 1                                  # a Tabela 21 não traz a passante: no redondo fica a chapa de um lado só, a menor (D-4355)
     return k / max(livre, 0.01) * (2 * p.comprimento / p.largura + 4 * math.sqrt(max(0.0, livre)))
 
 

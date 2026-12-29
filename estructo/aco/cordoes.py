@@ -47,6 +47,7 @@ class Regiao:
     na_ponta: tuple[bool, bool]                      # a face é a do corte do perfil ou da chapa?
     abertura: float = 0.0                            # graus entre as duas faces: a borda da chapa na mesa inclinada
     quina: object = None                             # `ponta_inclinada.Quina`: só uma quina da borda toca a face (D-3928)
+    rasgada: bool = False                            # a chapa passa no rasgo desta parede do tubo: `aplicacoes.ponta_rasgada` (D-4354)
 
     @property
     def normal(self) -> np.ndarray:

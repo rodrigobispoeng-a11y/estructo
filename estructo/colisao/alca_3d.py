@@ -44,10 +44,11 @@ def _lugar(x: float, y: float, phi: float, r: float, ponta: float, fundo: float,
     em_pe = _estribos(barras, y, da_ponta)
     ramos = [(q, b.diametro() / 2000.0) for b in barras if b.papel == "estribo" for q in (min(p[1] for p in b.pontos), max(p[1] for p in b.pontos))]
     para_o_lado = sorted((k * 0.001 for k in range(-round(ANDA * 1000), round(ANDA * 1000) + 1)), key=lambda v: (abs(v), -v * prefere))
-    passos = sorted((k * 0.001 for k in range(-int(min(para_fora, ANDA) * 1000 + 1e-6), round(ANDA * 1000) + 1)), key=lambda dx: (abs(dx), -dx))
     pernas = _pernas(r, phi, ponta, fundo)
     ao_longo = _ao_longo(barras, pernas, phi, da_ponta, x)
-    for folga in APERTADAS:
+    # ela só anda mais que `ANDA` onde não teria lugar nenhum, como entre as pernas de um tirante comprido (PRE.23r)
+    for anda, folga in [(q, f) for q in (ANDA, 2 * ANDA) for f in APERTADAS]:
+        passos = sorted((k * 0.001 for k in range(-int(min(para_fora, anda) * 1000 + 1e-6), round(anda * 1000) + 1)), key=lambda dx: (abs(dx), -dx))
         for v in para_o_lado:
             if any(abs(y + v - q) < phi / 2 + rb + folga for q, rb in ramos):
                 continue
@@ -109,8 +110,8 @@ def _travessas(barras, y: float, phi: float, ponta: float) -> list[tuple[float, 
 def _falta_nos_estribos(r: float, phi: float, em_pe, pernas, travessas, x: float):
     """m da ponta → quanto a alça ali entra nos estribos (zero ou menos, nada): as duas pernas em pé passam ao lado deles e as deitadas
     (`pernas`, no plano da alça) não encontram as `travessas`."""
-    perto = [t for t in travessas if abs(t[0] - x) < max(u for u, _z in pernas) + 2 * ANDA]
-    em_pe = [t for t in em_pe if abs(t[0] - x) < r + 2 * ANDA]
+    perto = [t for t in travessas if abs(t[0] - x) < max(u for u, _z in pernas) + 3 * ANDA]
+    em_pe = [t for t in em_pe if abs(t[0] - x) < r + 3 * ANDA]
 
     def falta(q: float) -> float:
         ao_lado = max((phi / 2 + re + FOLGA_DO_GANCHO - abs(q + lado * r - xe) for xe, re in em_pe for lado in (-1.0, 1.0)), default=0.0)
@@ -180,3 +181,14 @@ def afastar_estribos(alcas, barras, comprimento: float, contatos=(), pode_ficar=
         dx = next((d for d in passos if d and (pode_ficar is None or pode_ficar(b, x + d)) and livre(d)), 0.0)
         saida[k] = replace(b, pontos=tuple((p[0] + dx, p[1], p[2]) for p in b.pontos))
     return saida
+
+
+def encontram(alcas, barras, contatos=()) -> bool:
+    """Alguma alça ainda encontra outra barra?"""
+    from estructo.colisao import ocorrencias as oc
+    for alca in alcas:
+        x0, x1 = (f(p[0] for p in alca.pontos) for f in (min, max))
+        perto = [b for b in barras if max(p[0] for p in b.pontos) > x0 - AFASTA and min(p[0] for p in b.pontos) < x1 + AFASTA]
+        if any(alca.id in o.ids for o in oc.interpenetracoes([alca, *perto], tuple(contatos))):
+            return True
+    return False

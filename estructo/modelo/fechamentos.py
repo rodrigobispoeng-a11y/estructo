@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.analitico import aguas_pluviais as ap
+from estructo.modelo import aberturas_cobertura as ac
+from estructo.modelo import aberturas_piso
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import encosto_longarinas as el
@@ -48,11 +50,15 @@ class Face:
     bordas: list = field(default_factory=list)
     cantos: list = field(default_factory=list)
     vaos: list = field(default_factory=list)
+    domos: list = field(default_factory=list)                # AS.9d: no telhado, o `VaoDaCobertura` de cada um dos `vaos`; na área, o `VaoDoPiso` (AS.9s)
     calha: object = None                      # AS.9m: a do beiral
     rincao: object = None                     # AS.9o: a de entre esta água e a vizinha; fica na primeira das duas
     obliquas: list[str] = field(default_factory=list)        # peças que cruzam a área sem ser paralelas a nenhum lado: não recebem carga
     donos: list = field(default_factory=list)                # AS.9f: os `Apoio` da área, para a carga e a verificação da laje
     paralelas: list = field(default_factory=list)            # AS.9k: as peças ao longo das chapas; nelas, `s` é a posição em t e `t0` e `t1` são em s
+    travessas: list = field(default_factory=list)            # AS.9s: as do requadro dos vãos, em que as chapas também se apoiam
+    barrotes: list = field(default_factory=list)             # as do requadro ao longo das chapas, como as `paralelas`
+    falhas: dict = field(default_factory=dict)               # id da abertura → por que ela não vale nesta área
 
     def __post_init__(self) -> None:
         self._p, self._n = np.array(self.pontos, dtype=float), np.array(self.normais, dtype=float)
@@ -107,6 +113,7 @@ class Chapa:
     comprimento: float
     area: float
     inteira: bool                             # sem corte na largura nem recorte
+    translucida: bool = False                 # AS.9d
 
 
 @dataclass
@@ -120,11 +127,23 @@ class Paginacao:
     avisos: list[str]
     concreto: float = 0.0                     # m³
     pecas: list = field(default_factory=list)                # os arremates
+    prfv: pr.Variante | None = None           # AS.9d: a da telha translúcida
+
+    def da_chapa(self, c: Chapa) -> pr.Variante:
+        return self.prfv if c.translucida else self.variante
+
+    def nome_da(self, c: Chapa) -> str:
+        return f"{TRANSLUCIDA}, {self.produto.nome}, {self.prfv.nome}" if c.translucida else f"{self.produto.nome}, {self.variante.nome}"
+
+    @property
+    def faixa_de_luz(self) -> float:
+        """A parte da área das chapas que é translúcida."""
+        return sum(c.area for c in self.chapas if c.translucida) / sum(c.area for c in self.chapas)
 
     @property
     def massa(self) -> float:
         """kg, com os recobrimentos no comprimento."""
-        return sum(c.area for c in self.chapas) * self.variante.peso
+        return sum(c.area * self.da_chapa(c).peso for c in self.chapas)
 
     @property
     def peso(self) -> float:
@@ -151,6 +170,22 @@ def fiadas(s0: float, s1: float, apoios, maximo: float, recobrimento: float) -> 
     return [*saida, (s, s1)]
 
 
+def tem_luz(v: dict) -> bool:
+    return v.get("translucida") == cj.COM_TRANSLUCIDA and v["linha"] == pr.TELHA
+
+
+def colunas_de_luz(v: dict, colunas: int) -> set[int]:
+    """AS.9d: as colunas translúcidas, uma a cada tantas e no meio da folga que sobra, nunca as das pontas, que levam o rufo e a sucção maior."""
+    if not tem_luz(v) or colunas < 3:
+        return set()
+    cada = v["translucida_cada"]
+    quantas = max(1, round(colunas / cada))
+    while quantas > 1 and (quantas - 1) * cada > colunas - 3:
+        quantas -= 1
+    primeira = (colunas - 1 - (quantas - 1) * cada) // 2
+    return {primeira + i * cada for i in range(quantas)}
+
+
 def _cortar(k: int, face: Face, v: dict, produto: pr.Produto) -> list[Chapa]:
     from shapely.geometry import box
     from shapely.prepared import prep
@@ -166,7 +201,7 @@ def _cortar(k: int, face: Face, v: dict, produto: pr.Produto) -> list[Chapa]:
     colunas = max(1, math.ceil((t1 - t0) / produto.util - 1e-6))
     if colunas * len(linhas[0]) > MAXIMO_DE_CHAPAS:
         raise ConjuntoInvalido(f"passa de {MAXIMO_DE_CHAPAS} chapas; divida a área")
-    pronta, saida = prep(face.regiao), []
+    pronta, saida, luz = prep(face.regiao), [], colunas_de_luz(v, colunas)
     for j in range(colunas):
         a, b = t0 + j * produto.util, t0 + (j + 1) * produto.util
         for i, (p, q) in enumerate(linhas[j % len(linhas)]):
@@ -179,7 +214,7 @@ def _cortar(k: int, face: Face, v: dict, produto: pr.Produto) -> list[Chapa]:
                 cheia = parte.area > (x1 - x0) * (y1 - y0) - 1e-6
                 inteira = cheia and x1 - x0 > produto.util - 1e-4 and (not produto.em_placas or y1 - y0 > maximo - 1e-4)
                 saida.append(Chapa(k, a, i, tuple(parte.exterior.coords)[:-1], tuple(tuple(f.coords)[:-1] for f in parte.interiors),
-                                   x1 - x0, y1 - y0, parte.area, inteira))
+                                   x1 - x0, y1 - y0, parte.area, inteira, j in luz))
     return saida
 
 
@@ -256,7 +291,8 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
     from shapely.ops import unary_union
 
     from estructo.modelo.macros_secundarias import _aguas, _horizontal, ate_a_calha, ate_o_encontro, na_cumeeira
-    tercas = [b for b in _das_mesmas_macros(edificio, c.base, cj.TERCAS, "Terça")[0] if _horizontal(b)]
+    tercas, macros = _das_mesmas_macros(edificio, c.base, cj.TERCAS, "Terça")
+    tercas = [b for b in tercas if _horizontal(b)]
     if not tercas:
         raise ConjuntoInvalido("escolha as terças")
     u = _unitario([q - p for p, q in zip(tercas[0].inicio, tercas[0].fim)])
@@ -274,6 +310,13 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             linhas.append(linha := [s, z, [], _altura_do_perfil(b) / 2])
         linha[2].append((min(p[0], q[0]), max(p[0], q[0])))
     linhas.sort()
+    abertos = [x for x in ac.do_edificio(edificio) if any(m.id == x.tercas for m in macros)]
+    for x in abertos:                                        # AS.9d: a terça cortada no vão conta inteira aqui; o vão sai da telha depois
+        ts = sorted(_escalar(x.ponto(t, x.s0), u) for t in (x.a0, x.a1))
+        for linha in linhas:
+            _t, s, h = x.local(_soma((0.0, 0.0, linha[1]), (linha[0], w)))
+            if x.s0 < s < x.s1 and abs(h) <= NA_LINHA and any(abs(p - q) <= NA_LINHA for par in linha[2] for p in par for q in ts):
+                linha[2].append(tuple(ts))
     filas = [x[:2] for x in linhas]
     aguas = _aguas(filas) if len(filas) > 1 else []
     curtas = [a for a in aguas if na_cumeeira(filas, a)]
@@ -342,6 +385,9 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         regiao = unary_union(caixas)
         if regiao.is_empty:
             continue
+        domos = [(q, x) for x in abertos if (q := _na_agua(x, caminho, trechos, normais, ss, u))]
+        if domos:
+            regiao = regiao.difference(unary_union([box(*q) for q, _x in domos]))
         arremates = {"Beiral" if livre[0] else "Calha": larguras[0], "Laterais": 2 * (ss[-1] + sum(passa))}
         alto = None
         if livre[1]:
@@ -355,6 +401,8 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             bordas += [[alto, a, b, ate, tangente] for a, b in comuns]
         if not livre[0]:
             arremates["Calha"] /= 2
+        if domos:
+            arremates[ar.CONTORNO] = sum(2 * (t1 - t0 + s1 - s0) for (t0, s0, t1, s1), _x in domos)
         pav, calha = bm.pavimento_da_cota(edificio, max(linhas[i][1] for i in agua)), None
         for b in (beiral, *(x[1] for x in lados)):
             if b is None:
@@ -368,6 +416,7 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         for curta, lado, ate in lados:
             dos_lados.setdefault(curta, []).append((len(faces), lado, ate, ate * lado.tangente, _largura_na_linha(linhas[agua[0]], caminho[0], tercas)))
         faces.append(_face(f"Água {n}", caminho, normais, linhas[agua[0]][3], u, regiao, ss, arremates=arremates, pavimento_id=pav, bordas=bordas, calha=calha,
+                           vaos=[(t0, t1, s0, s1, False) for (t0, s0, t1, s1), _x in domos], domos=[x for _q, x in domos],
                            inclinacao=min(abs(d[2]) / max(1e-9, math.hypot(d[0], d[1])) for d in trechos)))
     for par in dos_lados.values():
         if len(par) == 2:
@@ -379,6 +428,17 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             for f in (faces[k], faces[_k]):                  # a telha para na calha: não há mais o rincão contado em metros
                 f.arremates.pop("Calha", None)
     return faces
+
+
+def _na_agua(x, caminho, trechos, normais, ss, u) -> tuple[float, float, float, float] | None:
+    """(t0, s0, t1, s1) do vão da cobertura nesta água, nas medidas dela; None quando ele está em outra."""
+    meio = x.ponto((x.t0 + x.t1) / 2, (x.s0 + x.s1) / 2)
+    for a, d, n, s, ate in zip(caminho, trechos, normais, ss, ss[1:]):
+        if abs(_escalar([p - q for p, q in zip(meio, a)], n)) <= NA_LINHA and 0.0 <= _escalar([p - q for p, q in zip(meio, a)], d) <= ate - s:
+            cantos = [x.ponto(x.t0, x.s0), x.ponto(x.t1, x.s1)]
+            ts, dela = sorted(_escalar(p, u) for p in cantos), sorted(s + _escalar([i - j for i, j in zip(p, a)], d) for p in cantos)
+            return ts[0], dela[0], ts[1], dela[1]
+    return None
 
 
 def _largura_na_linha(linha, eixo, tercas) -> float:
@@ -638,6 +698,7 @@ def areas(edificio, c, v: dict) -> list[Face]:
     a, b, _c, d = c.pontos
     if min(math.dist(a, b), math.dist(a, d)) < 0.3:
         raise ConjuntoInvalido("marque dois cantos opostos da área")
+    aberturas = [x for x in edificio.conjuntos_metalicos if x.tipo == cj.VAZAR]
     u, w = _unitario([q - p for p, q in zip(a, b)]), _unitario([q - p for p, q in zip(a, d)])
     lados, n = (math.dist(a, b), math.dist(a, d)), bm._vetorial(u, w)  # noqa: SLF001
     n = n if n[2] > 1e-6 or abs(n[2]) <= 1e-6 and _escalar(n, c.normal) >= 0 else tuple(-x + 0.0 for x in n)
@@ -649,10 +710,37 @@ def areas(edificio, c, v: dict) -> list[Face]:
         # as chapas atravessam os apoios que mais correm na área; sem apoio, o lado menor
         em_u = {cj.HORIZONTAL_DA_VISTA: True, cj.VERTICAL_DA_VISTA: False}.get(v["sentido"], total[0] > total[1] if any(total) else lados[0] < lados[1])
         s, t, ls, lt, apoios, paralelas = (u, w, *lados, *nos_eixos) if em_u else (w, u, *lados[::-1], *nos_eixos[::-1])
-        faces.append(_face(f"Área {r.rstrip('|') or 1}", [o, _soma(o, (ls, s))], [n], v["afastar"], t, box(0.0, 0.0, lt, ls),
+        regiao, achados = box(0.0, 0.0, lt, ls), None
+        if aberturas and abs(n[2]) > 1 - 1e-3:               # AS.9s
+            tortas = lambda t0, s0, t1, s1, o=o, em_u=em_u: _obliquas(edificio, o, u, w, n, lados, (s0, t0, s1, t1) if em_u else (t0, s0, t1, s1))  # noqa: E731
+            achados = aberturas_piso.na_face(aberturas, v["linha"] == pr.DECK, o, t, s, n, (lt, ls), apoios, paralelas, tortas)
+            for x in achados.vaos:
+                resta = regiao.difference(box(x.t0, x.s0, x.t1, x.s1))
+                if resta.is_empty or resta.geom_type != "Polygon" or max(abs(p - q) for p, q in zip(resta.bounds, regiao.bounds)) > 1e-6:
+                    achados.falhas[x.id] = f"{x.nome} {'toma a área inteira' if resta.is_empty else 'divide a área em duas ou tira um lado inteiro dela'}: mude os cantos da área"
+                    continue
+                regiao = resta
+            achados.vaos = [x for x in achados.vaos if x.id not in achados.falhas]
+        faces.append(_face(f"Área {r.rstrip('|') or 1}", [o, _soma(o, (ls, s))], [n], v["afastar"], t, regiao,
                            _sem_repetir(x.s for x in apoios), arremates={"Perímetro": 2 * (ls + lt)}, donos=apoios, paralelas=paralelas, obliquas=_obliquas(edificio, o, u, w, n, lados),
                            pavimento_id=bm.pavimento_da_cota(edificio, max(o[2], _soma(o, (ls, s))[2]))))
+        if achados is not None:
+            _abrir_a_area(faces[-1], achados, edificio)
     return faces
+
+
+def _abrir_a_area(face: Face, achados, edificio) -> None:
+    """AS.9s: os vãos e as barras do requadro deles na face."""
+    face.domos, face.falhas = achados.vaos, achados.falhas
+    face.vaos = [(x.t0, x.t1, x.s0, x.s1) for x in achados.vaos]
+    for x in achados.vaos:
+        travessas, barrotes = aberturas_piso.da_face(face, x, edificio.barras_metalicas)
+        face.travessas += travessas
+        face.barrotes += barrotes
+    if achados.vaos:                                         # o contorno que cai na borda da área já está no perímetro dela
+        face.arremates[ar.CONTORNO] = face.regiao.length - face.arremates["Perímetro"]
+        if face.arremates[ar.CONTORNO] <= 1e-6:
+            del face.arremates[ar.CONTORNO]
 
 
 def _pecas_sob_a_area(edificio):
@@ -692,9 +780,10 @@ def _apoios_da_area(edificio, o, u, w, n, lados) -> tuple[list[Apoio], list[Apoi
     return saida
 
 
-def _obliquas(edificio, o, u, w, n, lados) -> list[str]:
+def _obliquas(edificio, o, u, w, n, lados, caixa=None) -> list[str]:
+    """`caixa`: só as que cruzam este retângulo em (u, w)."""
     from shapely.geometry import LineString, box
-    dentro, saida = box(NA_LINHA, NA_LINHA, lados[0] - NA_LINHA, lados[1] - NA_LINHA), []
+    dentro, saida = box(*caixa) if caixa else box(NA_LINHA, NA_LINHA, lados[0] - NA_LINHA, lados[1] - NA_LINHA), []
     for p, q, folga, _tipo, peca, *_ in _pecas_sob_a_area(edificio):
         w0, w1 = ([a - b for a, b in zip(z, o)] for z in (p, q))
         a, b = ((_escalar(x, u), _escalar(x, w)) for x in (w0, w1))
@@ -715,7 +804,7 @@ def paginar(edificio, conjunto) -> Paginacao:
         raise ConjuntoInvalido("nenhuma chapa com estes valores")
     apoio = max((b - a for f in faces for a, b in zip(f.apoios, f.apoios[1:])), default=0.0)
     area = sum(f.regiao.area for f in faces)
-    p = Paginacao(produto, variante, faces, chapas, area, apoio, [])
+    p = Paginacao(produto, variante, faces, chapas, area, apoio, [], prfv=pr.translucida(produto, v["translucida_e"]) if tem_luz(v) else None)
     if produto.concreto:
         p.concreto = area * max(0.0, v["laje"] - produto.concreto)
     p.pecas = ar.montar(edificio, conjunto, v, produto, variante, faces)
@@ -739,6 +828,17 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append(f"Apoios a até {num(p.apoio, 2)} m; o fabricante limita este produto a {num(p.variante.apoio, 2)} m.")
     if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < INCLINACAO_MINIMA - 1e-3 and not any(len(f.pontos) > 2 for f in p.faces):
         saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede 5 % ou mais.")
+    if conjunto.tipo == cj.COBRIR:
+        saida += ac.sem_lugar(edificio)
+    if conjunto.tipo == cj.AREA:                             # AS.9s
+        saida += [a for f in p.faces for a in (*(f"{texto[0].upper()}{texto[1:]}." for texto in f.falhas.values()), *aberturas_piso.avisos_da_face(f, edificio.barras_metalicas))]
+    if p.prfv:
+        if p.faixa_de_luz > LUZ_MAXIMA + 5e-4:
+            saida.append(f"A telha translúcida ocupa {num(100 * p.faixa_de_luz, 0)} % da cobertura; o fabricante indica de 10 a 20 %.")
+        if any(x.fiada for x in p.chapas if x.translucida):
+            pede = 0.14 if all(0.176 <= f.inclinacao <= 0.364 for f in p.faces) else 0.20                   # tan de 10° e de 20°
+            if v["recobrimento"] < pede - 1e-6:
+                saida.append(f"Recobrimento de {num(100 * v['recobrimento'], 0)} cm na emenda; a telha translúcida pede {num(100 * pede, 0)} cm nesta inclinação.")
     todas = [x for f in p.faces for x in (f.calha, f.rincao) if x]
     saida += dict.fromkeys(a for x in todas for a in x.avisos())
     if conjunto.tipo == cj.COBRIR and v["rincao"] != cj.SEM_CALHA and not any(f.rincao for f in p.faces):
@@ -756,7 +856,8 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
     return saida
 
 
-CONECTOR = "Conector"
+CONECTOR, TRANSLUCIDA = "Conector", "Telha translúcida"
+LUZ_MAXIMA = 0.20                             # AS.9d: da área da cobertura, manual da Fortlev
 
 
 # --- lista ----------------------------------------------------------------------------------------------------------
@@ -797,13 +898,13 @@ def _chave_da_forma(aneis) -> tuple:
 
 def grupos(p: Paginacao) -> list[tuple[float, float, str, list[Chapa]]]:
     """[(comprimento, largura, corte, chapas iguais)], na ordem das marcas; iguais ao centímetro, com a medida da maior, em mm. As recortadas só se juntam
-    com a mesma forma (AS.9b)."""
+    com a mesma forma (AS.9b); as translúcidas vêm no fim (AS.9d)."""
     saida: dict[tuple, list[Chapa]] = {}
     for c in p.chapas:
         corte = corte_da(c)
         chave = _chave_da_forma(forma(p.faces[c.face], c, p.produto.util)) if corte == "Recortada" else ()
-        saida.setdefault((-round(c.comprimento, 2), -round(c.largura, 2), corte, chave), []).append(c)
-    return [(round(max(c.comprimento for c in xs), 3), round(max(c.largura for c in xs), 3), chave[2], xs) for chave, xs in sorted(saida.items(), key=lambda g: g[0])]
+        saida.setdefault((c.translucida, -round(c.comprimento, 2), -round(c.largura, 2), corte, chave), []).append(c)
+    return [(round(max(c.comprimento for c in xs), 3), round(max(c.largura for c in xs), 3), chave[3], xs) for chave, xs in sorted(saida.items(), key=lambda g: g[0])]
 
 
 def grupos_de_arremates(p: Paginacao) -> list[tuple[float, float, list]]:
@@ -836,7 +937,7 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
         arremates[c.nome] = p.arremates()
         for k, (comprimento, largura, corte, xs) in enumerate(grupos(p), 1):
             area = sum(x.area for x in xs)
-            itens.append(Item(f"{c.nome}-{k}", c.nome, f"{p.produto.nome}, {p.variante.nome}", len(xs), largura, comprimento, corte, area, area * p.variante.peso))
+            itens.append(Item(f"{c.nome}-{k}", c.nome, p.nome_da(xs[0]), len(xs), largura, comprimento, corte, area, area * p.da_chapa(xs[0]).peso))
         for k, (comprimento, largura, xs) in enumerate(grupos_de_arremates(p), 1):
             massa = sum(x.massa for x in xs)
             itens.append(Item(f"{c.nome}-A{k}", c.nome, xs[0].nome, len(xs), largura, comprimento, ARREMATE, sum(x.area for x in xs), massa))
@@ -859,4 +960,5 @@ def descrever(edificio, conjunto) -> str:
         p = paginar(edificio, conjunto)
     except ConjuntoInvalido as erro:
         return f"sem chapas: {erro}."
-    return f"{p.produto.nome}, {p.variante.nome}: {len(p.chapas)} chapas, {num(p.area, 1)} m², {num(p.massa, 0)} kg."
+    return f"{p.produto.nome}, {p.variante.nome}: {len(p.chapas)} chapas, {num(p.area, 1)} m², {num(p.massa, 0)} kg." + (
+        f" Translúcida em {num(100 * p.faixa_de_luz, 0)} % da área." if p.prfv else "")

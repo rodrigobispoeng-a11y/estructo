@@ -97,7 +97,7 @@ def _sem_desenho(classe_e_campos, fora=()):
     `fora`; nas exceções do pavimento-tipo, também sem os campos de desenho (como `processamento.sem_desenho`)."""
     from estructo.processamento import CAMPOS_DE_DESENHO
     classe, campos = classe_e_campos
-    limpo = {k: v for k, v in campos.items() if k not in CAMPOS_DE_DESENHO and k != "revisao" and k not in fora and (v or k not in ("cargas_3d", "flambagem"))}
+    limpo = {k: v for k, v in campos.items() if k not in CAMPOS_DE_DESENHO and k != "revisao" and k not in fora and (v or k not in ("cargas_3d", "flambagem", "semirrigidas"))}
     if isinstance(limpo.get("excecoes"), dict):
         limpo["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in limpo["excecoes"].items()}
@@ -132,12 +132,18 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             cargas, falhas = csd.do_edificio(edificio)
             if cargas or falhas:
                 campos["cargas_steel_deck"] = _puro((cargas, falhas))
+            from estructo.analitico import carga_concentrada_piso
+            if concentradas := carga_concentrada_piso.para_a_chave(edificio):          # AS.9i5
+                campos["carga_concentrada_piso"] = _puro(concentradas)
             from estructo.modelo import cargas_da_calha
             if calhas := cargas_da_calha.assinatura(edificio):           # AS.9p
                 campos["cargas_da_calha"] = calhas
             from estructo.modelo import vigas_mistas
             if mistas := vigas_mistas.assinatura(edificio):              # AS.9g
                 campos["vigas_mistas"] = mistas
+                from estructo.aco import barras_viga_mista
+                if barras := barras_viga_mista.assinatura(edificio):     # AS.9l5
+                    campos["barras_viga_mista"] = barras
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

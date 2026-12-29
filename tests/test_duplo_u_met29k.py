@@ -123,10 +123,10 @@ def test_no_com_dois_u(banzo, perfis, sobe):
 
 
 def test_tesoura_toda_de_dois_u():
-    """Os montantes nascem com as costas no plano da tesoura, e todo nó em que o banzo passa inteiro vai ao 3D."""
+    """Os montantes nascem com as costas no plano da tesoura, e todo nó em que o banzo passa inteiro, e a cumeeira, vai ao 3D."""
     g = tesoura(banzo_superior=BANZO_U, banzo_inferior=BANZO_U, montante=DUPLO, diagonal=DUPLO)
     meus = em_banzo(g)
-    assert len(meus) == 13 and all(x.calculavel and x.entre_as_duas == 8.0 for x in meus), [x.motivo for x in meus]
+    assert len(meus) == 14 and all(x.calculavel and x.entre_as_duas == 8.0 for x in meus), [x.motivo for x in meus]
     lida = leitura(g)
     for x in meus:
         aprovada(g, lj.nova(lida, [x], nomes=[q.nome for q in g.e.ligacoes_projeto]))
@@ -158,7 +158,7 @@ def test_barras_dos_dois_lados_do_banzo_duplo(banzo):
 
 @pytest.mark.parametrize("giro", (0.0, 30.0, 60.0))
 def test_contraventamento_no_no_nao_e_barra_do_outro_lado(giro):
-    """Tesoura girada em planta, com uma cantoneira horizontal e perpendicular a ela em cada nó: os 13 nós continuam valendo."""
+    """Tesoura girada em planta, com uma cantoneira horizontal e perpendicular a ela em cada nó: os 14 nós continuam valendo."""
     g, a = galpao(), math.radians(giro)
     c, s = math.cos(a), math.sin(a)
     v = {"banzo_superior": BANZO_U, "banzo_inferior": BANZO_U, "montante": DUPLO, "diagonal": DUPLO}
@@ -168,7 +168,7 @@ def test_contraventamento_no_no_nao_e_barra_do_outro_lado(giro):
         n = np.array(x.ponto)
         for lado in (-1, 1):
             g.e.barras_metalicas.append(bm.BarraMetalica(f"C{k}{lado}", inicio=tuple(n), fim=tuple(n + 1.5 * lado * np.array([-s, c, 0.0])), perfil=L2))
-    assert {x.pecas for x in antes} <= {x.pecas for x in nos(g)} and len(antes) == 13
+    assert {x.pecas for x in antes} <= {x.pecas for x in nos(g)} and len(antes) == 14
 
 
 def test_as_outras_macros_recusam():

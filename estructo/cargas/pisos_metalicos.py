@@ -57,7 +57,8 @@ def pecas(c, chapas: dict, vigas, edificio) -> list[tuple[str, object, object, l
             eixos = O, np.array(q.u), np.array(q.v), float(O[2])
             local = lambda p: (float((np.array((*p[:2], O[2])) - O) @ eixos[1]), float((np.array((*p[:2], O[2])) - O) @ eixos[2]))
             formas = cortes(float(O[2]), q.espessura / 1000.0)
-            aberturas = [Polygon([local(p) for p in q.contorno]) for q in cj.aberturas(c)] if formas else []
+            aberturas = [mp.abertura_na_peca(Polygon([local(p) for p in x.contorno]), forma) if x.circulo is None else Polygon([local(p) for p in x.contorno])
+                         for x in cj.aberturas(c)] if formas else []
             postes = [mp.em_volta(x, local, folga, aberturas) for x in formas]
             saida.append((k, q, forma, mp.peca(k, forma, postes, aberturas, mp.apoios(vigas, *eixos, forma), mp.ao_longo(vigas, *eixos)).faixas))
     return saida

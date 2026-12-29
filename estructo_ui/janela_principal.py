@@ -4490,7 +4490,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def unir_vigas(self) -> bool:
         """J.15j: Vigas › Unir com duas vigas escolhidas que se encontram pela ponta: vira uma só e a de maior numeração
         sai (Ctrl+Z separa de novo)."""
-        from estructo.modelo import comandos as cm
+        from estructo.modelo.edicao_especial import unir_duas_vigas
         e = self._edificio_de_trabalho()
         if e is None:
             return False
@@ -4499,7 +4499,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if len(vigas) != 2:
                 raise ComandoRecusado("escolha duas vigas que se encontram pela ponta")
             a, b = sorted(vigas)
-            dif = cm.unir_vigas(e, a, b)
+            dif = unir_duas_vigas(e, a, b)
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Unir vigas: {recusa}", 6000)
             return False
@@ -4547,11 +4547,14 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            niveis = diferenca.niveis
+            niveis, avisos = diferenca.niveis, diferenca.avisos
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
             if diferenca.niveis != niveis:            # AS.2d: quem ajusta monta a diferença de novo
                 from dataclasses import replace
                 diferenca = replace(diferenca, niveis=niveis)
+            if avisos and avisos != diferenca.avisos[:len(avisos)]:
+                from dataclasses import replace
+                diferenca = replace(diferenca, avisos=tuple(dict.fromkeys((*avisos, *diferenca.avisos))))
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4568,7 +4571,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
         self.layers.avisar_criados(edificio, diferenca)
+        self._avisar_do_comando(diferenca)
         return True
+
+    def _avisar_do_comando(self, diferenca) -> None:
+        """AS.6j: o que o comando mudou além do pedido, como o grampo do piso que perdeu o lugar. Depois do texto de quem o deu, que tomaria a barra."""
+        if diferenca.avisos:
+            QTimer.singleShot(0, self, lambda: self.ligacoes.avisar(" ".join(diferenca.avisos)))
 
     def executar_dominio_ia(self, diferenca, chave, origem: str) -> None:
         """M.2b (ADR-0008, 4): a diferença pedida pela IA entra como qualquer ação do usuário, pelo `ComandoDominio`
@@ -4584,7 +4593,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is not None:
             if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
                 raise ComandoRecusado(motivo)
+            avisos = diferenca.avisos
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))
+            if avisos and avisos != diferenca.avisos[:len(avisos)]:
+                from dataclasses import replace
+                diferenca = replace(diferenca, avisos=tuple(dict.fromkeys((*avisos, *diferenca.avisos))))
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()
@@ -4592,6 +4605,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                                        origem=origem))
         self.statusBar().showMessage(diferenca.descricao, 4000)
         self.realcar_ia([e.id for e in (*diferenca.criados, *diferenca.alterados)])
+        self._avisar_do_comando(diferenca)
 
     def realcar_ia(self, ids) -> None:
         """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta, no 3D e na árvore, e é nele que o Delete, o
@@ -6856,6 +6870,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Diagramas da viga (18/11/2026, proposta 06 com os ajustes do Eng. Rodrigo): M, V, T e w por combinação da
         viga escolhida (na planta ou na árvore; sem escolha, a primeira do pavimento atual), com a barra e os apoios
         alinhados. Usa o processamento da grelha do pavimento; processa se ainda não houver."""
+        from estructo.analitico.steel_deck_por_ocorrencia import com_as_outras
         from estructo.vigas import diagramas as dg
         from estructo_ui.janelas.diagramas_viga import JanelaDiagramasViga
         e = self._edificio_de_trabalho()
@@ -6877,7 +6892,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             return None
         self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         try:
-            dados = dg.montar(proc, viga_id)
+            dados = dg.montar(com_as_outras(self.projeto, e, proc), viga_id)
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 8000)
             return None
@@ -7758,7 +7773,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             except (ValueError, KeyError, TypeError):
                 self.central = av.Central()
             self.central_edificio_id = e.id
-        av.montar_central(self.projeto, e, None, self.central)     # P.13c: as frentes do modelo
+        guardado = getattr(self, "resultado_global", None)
+        metalicas = getattr(guardado[1], "metalicas", None) if guardado and guardado[0] == e.id else None
+        # P.13c: as frentes do modelo; AS.9t e AS.9v: e a telha e os fixadores dela, que são os de agora com o vento do processamento
+        av.montar_central(self.projeto, e, {av.PERFIS_DE_ACO: metalicas} if getattr(metalicas, "vento_nas_telhas", None) or getattr(metalicas, "fatores_da_telha", None) else None,
+                          self.central)
         self.central_avisos.mostrar(self.central, {p.id: p.nome for p in e.pavimentos})
         self._atualizar_marcadores()
         if mostrar:

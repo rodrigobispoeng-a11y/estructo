@@ -33,9 +33,38 @@ ESCALA = 10
 MEIA_LAJE = 450.0            # mm mostrados de cada lado da viga
 NOTAS = ("Pinos com cabeça de aço com ruptura de 415 MPa ou mais, soldados por arco elétrico à mesa através da fôrma; qualificar a solda antes (AWS D1.1).",
          "Prender a fôrma à mesa a cada 45 cm ou menos.",
-         "Vigas calculadas sem escoramento durante a concretagem.",
          "Armadura de costura (CA-50) em cima da fôrma, atravessando a viga, com a área do relatório Perfis de aço.",
          "Com a borda da laje a menos de 30 cm, armadura em laço em volta dos pinos, com a área do mesmo relatório.")
+SEM_ESCORA = "Vigas calculadas sem escoramento durante a concretagem."
+COM_ESCORA = "{}scoradas, com as escoras encostadas e sem folga, até o concreto chegar a 75 % do fck."
+
+
+def _notas(trechos, todos) -> tuple[str, ...]:
+    """AS.9l: a nota da escora diz quais vigas a têm. A viga em duas áreas, só uma escorada, é escorada em alguns vãos ou em nenhum.
+    `todos`: com os trechos sem pino próprio."""
+    com_pinos, por = {(t.apoio.id, t.apoio.ocorrencia) for t in trechos}, {}
+    for t in todos:
+        if t.mista and (t.apoio.id, t.apoio.ocorrencia) in com_pinos:
+            por.setdefault((t.apoio.nome, t.apoio.id, t.apoio.ocorrencia), set()).add(t.escorada)
+
+    def nomes(de) -> str:
+        return ", ".join(sorted({k[0] for k, v in por.items() if v == de}, key=_natural))
+    com, sem, partes = nomes({True}), nomes({False}), nomes({True, False})
+    if not com and not partes:
+        escora = (SEM_ESCORA,)
+    elif not sem and not partes:
+        escora = (COM_ESCORA.format("Vigas e"),)
+    else:
+        escora = (*([COM_ESCORA.format(f"{com}: e")] if com else []),
+                  *([f"{partes}: escoradas só nos vãos que o relatório Perfis de aço indica."] if partes else []),
+                  *(["As outras vigas são calculadas sem escoramento durante a concretagem."] if sem else []))
+    return (*NOTAS[:2], *escora, *NOTAS[2:])
+
+
+def _natural(nome: str) -> list:
+    return [int(q) if q.isdigit() else q for q in re.split(r"(\d+)", nome)]
+
+
 NA_ONDA = "Nas vigas ao longo das chapas, a posição do pino na onda muda de viga para viga: ver a planta dos pinos."
 
 
@@ -45,7 +74,8 @@ def _perfil(edificio, t) -> str:
 
 def documento(edificio, tabela):
     """None quando nenhuma viga tem pinos. `tabela`: a que desenha os quadros da lista de material."""
-    trechos = [t for t in mistas.trechos(edificio)[0] if t.linhas]
+    todos = mistas.trechos(edificio)[0]
+    trechos = [t for t in todos if t.linhas]
     if not trechos:
         return None
     f = _Folha(ESCALA)
@@ -59,7 +89,7 @@ def documento(edificio, tabela):
         y = fundo - 22.0 * f.mm
     f.em(0.0, 0.0)
     por: dict[tuple, int] = {}
-    for t in sorted(trechos, key=lambda t: [int(q) if q.isdigit() else q for q in re.split(r"(\d+)", t.apoio.nome)]):
+    for t in sorted(trechos, key=lambda t: _natural(t.apoio.nome)):
         chave = (t.apoio.nome, perfis[t.apoio.id], str(tipos.index((t.igual, perfis[t.apoio.id])) + 1), t.pino.removeprefix("Pino com cabeça "),
                  f"{t.linha} a cada {_mm(t.passo * 1000)} mm")
         por[chave] = por.get(chave, 0) + t.quantos
@@ -70,7 +100,7 @@ def documento(edificio, tabela):
                     f"TOTAL {total} PINOS, {sum(t.quantos * mistas.massa_do_pino(t.d, t.hcs) for t in trechos):.1f} kg".replace(".", ","))
     yq -= 8.0 * f.mm
     f.texto(N_QUADRO, "NOTAS", (x, yq), altura_mm=SUBTITULO_MM, alinhar="esquerda")
-    linhas = [("    " if j else f"{k}. ") + q for k, nota in enumerate((*NOTAS, *([NA_ONDA] if any(t.ao_longo for t in trechos) else [])), 1) for j, q in enumerate(sd.quebrar(nota, 74))]
+    linhas = [("    " if j else f"{k}. ") + q for k, nota in enumerate((*_notas(trechos, todos), *([NA_ONDA] if any(t.ao_longo for t in trechos) else [])), 1) for j, q in enumerate(sd.quebrar(nota, 74))]
     for k, q in enumerate(linhas):
         f.texto(N_QUADRO, q, (x, yq - (5.0 + 3.8 * k) * f.mm), alinhar="esquerda")
     return _documento(f, NOME, LIGACOES, 998)

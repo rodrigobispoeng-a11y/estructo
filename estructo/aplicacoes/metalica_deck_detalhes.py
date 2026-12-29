@@ -8,6 +8,7 @@ import numpy as np
 from shapely.geometry import LineString, Polygon
 
 from estructo.aco import armadura_laje_mista as al
+from estructo.aco import carga_concentrada_deck as cc
 from estructo.aplicacoes import metalica_steel_deck as dk
 from estructo.aplicacoes import metalica_viga_mista as vm
 from estructo.aplicacoes import metalica_vistas as mv
@@ -29,6 +30,7 @@ from estructo.aplicacoes.metalica_folha import (
     _mm,
     _tracejar,
 )
+from estructo.desenho import simbolos_metalica as sm
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import perfis_metalicos as pf
@@ -182,8 +184,10 @@ class _Corte:
         self.f.cadeia([0.0, self.hf, self.ht], lambda v: (a, v), (-1.0, 0.0), COTA_1)
         self.f.medida((a, 0.0), (a, self.ht), (-1.0, 0.0), COTA_2)
 
-    def tela(self, trechos, alvo: float) -> float:
-        """O fio no plano e os de frente. Devolve a altura."""
+    def tela(self, trechos, alvo: float, de_traves: bool = False, chamar: float | None = None) -> float:
+        """O fio no plano e os de frente, e as barras da carga concentrada. `de_traves`: o corte atravessa as nervuras. `chamar`: a face direita do corte
+        em que a chamada delas cabe. Devolve a altura."""
+        self._distribuicao(trechos, de_traves, chamar)
         f, x = self.f, self.x
         y = self.ht - x.cobrimento * 1000 - 4.0
         malha = al.TELAS_Q[x.tela][1] * 10
@@ -193,6 +197,21 @@ class _Corte:
                 f.prim(N_FURO, "Círculo", [f.p((a + 20 + k * malha, y - 3.0))], raio=2.2 / 1000)
         _nota(f, [f"TELA {x.tela}"], (alvo, y), (alvo / ESCALA, self.alto + 9.0), -1.0)
         return y
+
+    def _distribuicao(self, trechos, de_traves: bool, chamar: float | None) -> None:
+        f, b = self.f, self.x.distribuicao                                    # AS.9i
+        if b is None:
+            return
+        y, r = self.hf + cc.SOBRE_A_FORMA * 1000 + b.phi / 2, b.phi / 2
+        for p, q in trechos:
+            if de_traves:
+                f.anel(mv.N_CHUMBADOR, [(p, y - r), (q, y - r), (q, y + r), (p, y + r)])
+                continue
+            for k in range(int((q - p - 60) / (b.passo * 1000)) + 1):
+                f.prim(mv.N_CHUMBADOR, "Círculo", [f.p((q - 30 - k * b.passo * 1000, y))], raio=r / 1000)
+        if chamar is not None:
+            fim = trechos[-1][1] - (0.0 if de_traves else 30.0)
+            _nota(f, ["DISTRIBUIÇÃO", f"ø{dk._bitola(b.phi)} c/{_mm(b.passo * 100)}"], (fim, y), (chamar / ESCALA + 8.0, y / ESCALA), 1.0)
 
     def barra(self, barra, a: float, b: float, y: float, onde: float, interrompida=None) -> None:
         z, (p, q) = y - 9.0, (a, b)
@@ -264,7 +283,7 @@ def cortes(o, todas):
     for x in todas:
         tipos.setdefault((x.produto.nome, x.valores["laje"], x.tela, x.phi, x.passo, x.valores["viga_mista"], x.valores["conector_d"], x.valores["conector_h"],
                           x.valores["conector_linha"], x.valores["conector_linha_ao_longo"],
-                          tuple(sorted({(a.phi, a.passo) for a in x.apoios if a.balanco}))), []).append(x)
+                          tuple(sorted({(a.phi, a.passo) for a in x.apoios if a.balanco})), x.distribuicao and (x.distribuicao.phi, x.distribuicao.passo)), []).append(x)
     y = 0.0
     for xs in tipos.values():
         nomes = ", ".join(dict.fromkeys(a.macro.nome for a in xs))
@@ -304,7 +323,7 @@ def _apoio_interno(xs):
         _ao_longo(c.f, c.produto, -MEIO, MEIO)
         _apoiado(c, a, peca, meia, MEIO)
         c.concreto(-MEIO, MEIO)
-        y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60)
+        y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60, chamar=MEIO)
         barra = next((b for b in x.apoios if b.nome == a.nome), None)
         if barra is not None:
             c.barra(barra, max(-MEIO + 15, -barra.antes * 1000), min(MEIO - 15, barra.depois * 1000), y, 14.0)
@@ -376,7 +395,7 @@ def _ao_lado(o, xs):
                 _prender(f, v[0], fixar)
                 _nota(f, _na_mesa(v[0]), (fixar[0] - 1, -14.0), (fixar[0] / ESCALA - 6.0, -12.0), -1.0)
         c.concreto(esq, 0.0, (True, False))
-        c.tela([(esq + 15, -25.0)], esq + 40)
+        c.tela([(esq + 15, -25.0)], esq + 40, True)
         c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, presa, v[0] if v else None)
         c.altura(esq)
         c.forma(esq + 60, ate=(-v[1] - meia) / ESCALA - 5.0 if v else 1e9, y=c.hf)
@@ -409,7 +428,7 @@ def _paralela(o, xs):
             _prender(f, peca, fixar)
             _nota(f, _na_mesa(peca), (fixar[0] - 1, -14.0), (min(-14.0, fixar[0] / ESCALA - 6.0), -12.0), -1.0)
         c.concreto(-esq, direita)
-        y = c.tela([(-esq + 15, direita - 15)], -esq + (60 if esq == MEIO else 20))
+        y = c.tela([(-esq + 15, direita - 15)], -esq + (60 if esq == MEIO else 20), True, direita)
         c.barra(barra, max(-esq + 15, -barra.antes * 1000), min(direita - 15, barra.depois * 1000), y, 14.0)
         c.altura(-esq)
         c.forma(-esq + 60, ate=-4.0)
@@ -453,7 +472,7 @@ def _emenda(o, xs):
             _grossa(f, [(u, s), (u, c.hf + s)], 0.6)
         _apoiado(c, a, peca, meia, MEIO, -de_la / ESCALA - 4.0)
         c.concreto(-MEIO, MEIO)
-        y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60)
+        y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60, chamar=MEIO)
         if (barra := next((b for b in x.apoios if b.nome == a.nome), None)) is not None:
             c.barra(barra, max(-MEIO + 15, -barra.antes * 1000), min(MEIO - 15, barra.depois * 1000), y, 14.0)
         f.cadeia([-de_la, 0.0, de_ca], lambda v: (v, 0.0), (0.0, -1.0), 17.0)
@@ -587,16 +606,8 @@ def _solda_do_pino(f: _Folha, o, x: al.DaArea, a, x0: float, y: float) -> float:
     xs = c.pinos(a.id) or [0.0]
     d = _pino(x)[0] * 1000
     alvo = f.p((xs[-1] + d / 2, 2.0))
-    px, py, t = f.x0 + 36.0 * f.mm, f.y0 - 9.0 * f.mm, f.t
-    f.seta(N_SOLDA, (px, py), alvo)
-    f.prim(N_SOLDA, "Linha", [(px, py), (px + 10 * t, py)])
-    f.prim(N_SOLDA, "Polilinha", [(px, py), (px, py + 2.0 * t), (px + 1.2 * t, py + 1.5 * t), (px, py + 1.0 * t)])
-    cx, r = px + 8.0 * t, 0.75 * t
-    f.prim(N_SOLDA, "Círculo", [(cx, py - r)], raio=r)
-    for s in (-1, 1):
-        f.prim(N_SOLDA, "Linha", [(cx - 0.7 * r, py - r - 0.7 * s * r), (cx + 0.7 * r, py - r + 0.7 * s * r)])
-    f.texto(N_SOLDA, f"ø{x.valores['conector_d']}", (cx - 1.5 * t, py - r), alinhar="direita")
-    f.texto(N_SOLDA, "SOLDA DE PINO, AWS D1.1", (px, py - 3.4 * t), alinhar="esquerda")
+    f.solda(N_SOLDA, alvo, (f.x0 + 36.0 * f.mm, f.y0 - 9.0 * f.mm),
+            sm.solda(sm.lado("Pino", tamanho=f"ø{x.valores['conector_d']}"), obra=True, cauda="SOLDA DE PINO,\nAWS D1.1"))
     f.sublinhado("FIXAÇÃO DO PINO", (x0, y), f"1:{ESCALA}")
     return f.caixa()[2]
 

@@ -27,14 +27,15 @@ _DO_TOPO = ("largura", "sobra_cima", "sobra_baixo")
 _DO_PORTICO = ("sobra_cima", "sobra_baixo", "sobra_lado")
 
 # na ordem: quando dois mexem no mesmo lado da chapa, a alça é do primeiro
-PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLES: ("largura", "altura"), lm.CANTONEIRAS: ("altura",), lm.BASE: ("largura", "comprimento"),
+PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLES: ("largura", "altura"), lm.DUAS: ("largura", "altura"), lm.TAMPA: ("sobra",), lm.CANTONEIRAS: ("altura",), lm.BASE: ("largura", "comprimento"),
             lm.TALAS: ("largura", "altura", "na_mesa", "colunas", "posicao"), lm.NO: ("largura", "altura", "quantidade", "cobre"),
             lm.ENRIJECEDORES: ("largura", "altura", "posicao"), lm.JOELHO: _DO_PORTICO, lm.CUMEEIRA: _DO_PORTICO,
             lm.MESAS: ("largura_cima", "largura_baixo", "comprimento", "largura", "altura"), lm.EM_VOLTA: ("solda_primeira", "solda_segunda"),
             lm.REFORCO: ("alem_cima", "alem_baixo")}              # a largura vai de mesa a mesa do pilar
-NA_ALMA = (lm.SIMPLES, lm.CANTONEIRAS)                         # as linhas se contam na altura da chapa, livre na alma
+_CHAPA_SIMPLES = (lm.SIMPLES, lm.DUAS)
+NA_ALMA = (*_CHAPA_SIMPLES, lm.CANTONEIRAS)                         # as linhas se contam na altura da chapa, livre na alma
 NA_ALTURA = {"sobra_cima", "sobra_baixo", "altura"}           # mudam a altura em que cabem as linhas de parafusos
-CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
+CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.DUAS: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
              lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",), lm.MESAS: ("na_mesa", "linhas"),
              lm.CRUZAMENTO: ("na_primeira", "na_segunda"), lm.EM_VOLTA: ("quantidade",)}
 ROTULOS = {"linhas": "Linhas", "colunas": "Colunas", "na_mesa": "Na mesa", "na_largura": "Na largura", "no_comprimento": "No comprimento",
@@ -115,7 +116,7 @@ def abrir(edificio, x: lm.LigacaoMetalica, parametros: dict, peca: str) -> Edica
 def completar(edificio, x: lm.LigacaoMetalica, ed: Edicao) -> Edicao:
     """As alças, as cotas e as contagens da peça de `ed`."""
     peca, feito = ed.peca, ed.feito
-    if peca in feito.chapas and peca.startswith("M") and x.tipo in lm.DE_PORTICO:
+    if peca in feito.chapas and peca.startswith("M") and x.tipo in (*lm.DE_PORTICO, lm.VIGA_SOLDADA):
         ed.peca = da_alma = peca.replace("MM", "MA", 1)      # a mesa da mísula se mede pela alma dela
         if da_alma in feito.chapas:
             _da_misula(edificio, x, ed)
@@ -390,10 +391,10 @@ def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
         elif tipo in _NAS_LINHAS:
             meio = (len(vaos) - 1) / 2
             for k, (a, b) in enumerate(zip(xs, xs[1:])):
-                cota(eixo, a, b, "entre_colunas" if tipo == lm.CANTONEIRAS else "passo_colunas" if tipo == lm.SIMPLES or k != meio else "gabarito", "Entre as colunas")
+                cota(eixo, a, b, "entre_colunas" if tipo == lm.CANTONEIRAS else "passo_colunas" if tipo in _CHAPA_SIMPLES or k != meio else "gabarito", "Entre as colunas")
             if tipo == lm.CANTONEIRAS and not vaos:           # na aba da alma, a partir do apoio
                 cota(eixo, q.min[eixo], xs[0], *(("", "Da quina ao furo") if ed.peca.startswith("PA") else ("furo_na_viga", "Do apoio ao furo")))
-            if tipo == lm.SIMPLES:
+            if tipo in _CHAPA_SIMPLES:
                 cota(eixo, xs[-1], q.max[eixo], "borda_h", "À borda, no comprimento")
         else:
             entre = {lm.BASE: ("passo_x", "passo_y")}.get(tipo, ("passo", "gabarito" if ed.peca.startswith("PM") else "passo"))[eixo]

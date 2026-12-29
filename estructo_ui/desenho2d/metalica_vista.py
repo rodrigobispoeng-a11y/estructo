@@ -1,7 +1,8 @@
 """A vista do editor de desenho das peças metálicas (MET.30): a do editor de armaduras com o que a fabricação pede.
 
 A corrente de cotas e a chamada se escolhem inteiras; a corrente tem um grip em cada ponto medido e um na linha; a tag e o símbolo de solda, também
-os que a folha gerou, têm um em cada ponta, em cada dobra, no texto e no meio da linha, e o texto se arrasta de qualquer ponto dele; a prévia
+os que a folha gerou, têm um em cada ponta, em cada dobra, no texto e no meio da linha, e o texto se arrasta de qualquer ponto dele, assim
+como o trecho horizontal da solda, que vai a qualquer lugar com a ponta parada; a prévia
 mostra a cota, o símbolo ou a marca como vão ficar; o duplo clique e o botão direito levam às propriedades.
 
 Com o mouse em cima de uma vista da peça aparece a moldura dela; o botão direito nela abre as propriedades da vista (MET.30d)."""
@@ -30,6 +31,7 @@ class VistaMetalica(VistaDocumento):
     _no_menu = ""                                # a vista em que se abriu o menu
     _pelo_texto = False
     _folga_do_arrasto = (0.0, 0.0)               # do cursor ao ponto do texto, quando se pega a tag pelo texto
+    _pelo_trecho = False                         # pegou o símbolo de solda pelo trecho horizontal: a folga é até o meio dele
 
     # --- a moldura de cada vista (MET.30d) ----------------------------------------------------------------------------
     vista_sob_o_mouse, _moldura, _molduras, _movendo = "", None, ((), {}), False
@@ -165,6 +167,8 @@ class VistaMetalica(VistaDocumento):
             if not (escolhida := self._chamada_escolhida()):
                 raise cd.ComandoRecusado("escolha a tag inteira")
             dx, dy = self._folga_do_arrasto
+            if self._pelo_trecho:
+                return fm.mover_o_trecho(self.doc, escolhida, (ponto[0] + dx, ponto[1] + dy))
             return fm.mover_da_chamada(self.doc, escolhida, k, (ponto[0] + dx, ponto[1] + dy))
         if ident != self.CORRENTE:
             return super()._dif_do_grip(ident, k, ponto, **opcoes)
@@ -189,13 +193,15 @@ class VistaMetalica(VistaDocumento):
         self.selecionar([ident])
         self._arrasto_vertice = (self.CHAMADA, len(d.pontos) - 1, QPointF(pos))
         self._pelo_texto = True
-        self._folga_do_arrasto = d.pontos[-1][0] - p[0], d.pontos[-1][1] - p[1]
+        self._pelo_trecho = d.tipo == "Solda"
+        x, y = sm.meio_do_trecho(d, self.doc.escala / 1000.0) if self._pelo_trecho else d.pontos[-1]
+        self._folga_do_arrasto = x - p[0], y - p[1]
         return True
 
     def clique_esquerdo(self, pos, somar: bool = False) -> None:
         livre = not (self.modo_plotagem or somar or self._grip_preso or self._escolha is not None or self.ferramenta is not None)
         if livre:
-            self._folga_do_arrasto = (0.0, 0.0)
+            self._folga_do_arrasto, self._pelo_trecho = (0.0, 0.0), False
             no_grip = self.vertices_do_grip() is not None and self.indice_do_grip(pos, self.grips_vertice) is not None
             if not no_grip and self._pega_pelo_texto(pos):
                 return

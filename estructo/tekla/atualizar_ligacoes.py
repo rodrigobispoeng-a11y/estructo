@@ -174,7 +174,7 @@ def _mudar(plano, tipo: str, meu, a, x, nome: str) -> None:
     mudou = []
     if tipo == "ChapaMetalica":
         if not mesma_chapa(meu, x):
-            mudou += ["origem", "u", "v", "contorno", "espessura", "posicao", "furos"]
+            mudou += ["origem", "u", "v", "contorno", "espessura", "posicao", "furos", "biseis"]              # o bisel não vem do Tekla, e era das bordas de antes
         elif not mesmos_furos(meu, x):
             depois.furos = [(*(round(c, 6) for c in meu.no_plano(x.ponto(a, b))[:2]), d) for a, b, d in x.furos]
         if x.aco != meu.aco:
@@ -310,7 +310,7 @@ def _dos_componentes(plano, trazidos) -> None:
         nova.nome = lm.proximo_nome(plano.e, x.tipo, nomes)
         nomes.append(nova.nome)
         nova.pecas, nova.criadas = pecas, criadas
-        nova.cortes, nova.recortes, nova.desvios = ([(aqui(i), *resto) for i, *resto in q] for q in (x.cortes, x.recortes, x.desvios))
+        nova.cortes, nova.recortes, nova.desvios, nova.vazios = ([(aqui(i), *resto) for i, *resto in q] for q in (x.cortes, x.recortes, x.desvios, x.vazios))
         for c in plano.criados:
             chave = next((k for k, i in criadas.items() if i == c.id), None)
             if chave is not None:

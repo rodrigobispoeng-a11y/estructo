@@ -1929,6 +1929,11 @@ class _Gerador:
         """PRE.6a (ADR-0022): as ligações da viga pré-moldada nesta ocorrência; None na viga moldada no local."""
         return self.ligacoes_da_planta(self._pav_id, self.barras[criadas[0][0]].origem[0].ocorrencia).get(v.id)
 
+    def _fator_da_ligacao(self, k: int, sj: float, vao: float) -> float:
+        """MET.43 (D-4490): o fator da barra de aço `k` que dá a mola de rigidez `sj`."""
+        b = self.barras[k]
+        return articulacao.fator_da_mola(sj, 1000 * self.materiais[b.material_id].e_proprio, self.secoes[b.secao_id].iy * dict(b.modificadores)["ELS"][1], vao)
+
     def articulacoes_em_trecho(self, v, criadas) -> None:
         """AT.1 (D-2290, «Articular um trecho» do TQS, docs.tqs.com.br doc. 3778): cada `Viga.articulacoes` vai à ponta da
         barra do trecho que começa («inicio») ou termina («fim») no apoio da abscissa s, como (f_flexão, f_lateral,
@@ -1965,6 +1970,8 @@ class _Gerador:
             vao = articulacao.vao_do_trecho(s, lado, apoios, comprimento)
             campo = "articulacao_i" if lado == "inicio" else "articulacao_j"
             campos = {}
+            if a.get(articulacao.SJ) and v.perfil:           # MET.43
+                a = {**a, "flexao": self._fator_da_ligacao(k, a[articulacao.SJ], max(vao, 1e-3))}
             if articulacao.articulada(a):
                 campos[campo] = (*(ct.arred(f) for f in articulacao.fatores(a)), ct.arred(max(vao, 1e-3)))
             if a.get(lig.CALCULADA) and (mudou := calculada.fator_velho(a, arts, self.secoes[self.barras[k].secao_id], vao, fck_da_peca)):

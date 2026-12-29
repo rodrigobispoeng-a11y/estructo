@@ -47,9 +47,11 @@ Momento: Moment connection (130), Bolted moment connection (134), Moment connect
 
 O calço do 134 e a ligação na alma do pilar ficam de fora.
 
-## MET.14i2 Chapa de topo com chapas de mesa
+## MET.14i2 Chapa de topo com chapas de mesa (feito em 27/12/2026)
 
 Chapa de topo: Double plate (50), Partial stiff end plate (65), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112).
+
+Três arranjos: chapas de compensação dos dois lados da alma recortada (111, 112), chapa frontal com nervura por fora das mesas da viga de apoio (65) e duas vigas com chapas de topo parafusadas uma na outra em cima do pilar (50). Ficam de fora os enrijecedores deitados, calços, a chapa de baixo e a nervura parcial do 65; as chapas com orelhas e a folga entre elas do 50; o chanfro de fora das chapas do 111.
 
 ## MET.14j Contraventamentos (feito em 26/12/2026)
 
@@ -64,9 +66,15 @@ Chapa de topo: Seating cap plate (2), Bolted cap plate (27), Stiffened end plate
 Quatro arranjos: cantoneira de assento, console de chapas (com nervuras ou em I), chapa grossa soldada e viga por cima do pilar ou de outra viga, com calço. O MET.14k2 fez as duas vigas na mesma tampa (39) e a viga
 inclinada (37). O assento em T (1049) é o console de uma nervura com a ponta da altura dela. Ficam para o MET.14k4: a cantoneira dobrada no ângulo e o furo oblongo (74, 75), grampos (36), o perfil HQ do 97 e dois perfis lado a lado (28). O Stub connection (119) é a emenda com chapa de topo, já calculada.
 
-## MET.14l Emendas de pilar, cantoneira e viga caixão
+## MET.14l Emendas de pilar, cantoneira e viga caixão (feito em 26/12/2026, menos o que ficou para o MET.14l2)
 
 Chapa de topo: Spacer plate (48), End plate detail (1002), Connection plate (1026) · Emendas: Column splice (42), Box girder splice (45), Diagonal splice (53), Moose splice (125), Column splice (132), Stub (133), Column site weld splice (137), 2L Splice (152), L splice (175), Parallel L profiles (176) · Perfil soldado: Batten plates (S85), Twin profile connection plate (1046).
+
+Pilar: talas nas mesas (por fora, por dentro ou dos dois lados) e na alma, com calços quando os perfis têm alturas diferentes (42, 125 e 132), ou uma chapa de topo em cada pilar (133, 1002, 1026).
+Cantoneira: cobrejunta de cantoneira por fora ou por dentro, chapas nas duas abas, ou traspasse (53, 175, 176). O Spacer plate (48) é calço de montagem e não tem conta própria.
+Viga caixão e tubo retangular (MET.14l2a, só o cálculo): chapas nas quatro faces, soldadas embaixo e parafusadas em cima (45), e solda de topo na obra com orelhas de montagem (137). Os diafragmas internos ficam de fora.
+Com chapa no meio (MET.14l2b, só o cálculo): chapa divisória entre os dois pilares, com cantoneiras nas almas (132), e duas cantoneiras com chapa entre as abas e, se preciso, outra nas abas livres (152).
+Travessas (MET.14l2c, só o cálculo): chapas soldadas ou parafusadas nas mesas de dois perfis afastados (S85) e a chapa entre dois perfis encostados, em cantoneiras ou U (1046).
 
 ## MET.14m Variantes da chapa simples
 

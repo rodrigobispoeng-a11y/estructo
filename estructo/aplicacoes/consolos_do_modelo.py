@@ -156,10 +156,12 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
             na_grelha[x.nome] = momento_la(Curva(x.nome, x.tipo, x.x, x.v), Curva(x.nome, x.tipo, x.x, x.m))
     reacoes = [maior_das_duas(*no_ponto_de_apoio(aqui, c), no_ponto_de_apoio(la, c)[1] if la is not None else na_grelha.get(c.nome, 0.0))
                + da_laje.get(c.nome, 0.0) for c in combinacoes]
+    # D-4225: as combinações do pórtico não são as da grelha (com vento, o mesmo número é outra combinação): vale a maior parcela da laje
+    maior_da_laje = max(da_laje.values(), default=0.0)
     momentos = {m.combinacao: m for m in diagramas.grandezas["M"].curvas}
     for v in diagramas.grandezas["V"].curvas:
         if v.tipo == ELU and (m := momentos.get(v.combinacao)) is not None:
-            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + da_laje.get(v.combinacao, 0.0))
+            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + maior_da_laje)
     return max(reacoes, default=0.0)
 
 
@@ -300,13 +302,14 @@ def completar_grelhas(projeto, edificio, grelhas: dict, plantas) -> list[str]:
 def leitor_de_reacoes(projeto, edificio, assentos):
     """A função (planta, grelha, id da viga, id do apoio, centro dele no eixo, lado) → kN, a reação de cálculo da peça que chega («antes») ou
     sai («depois») do apoio. Os diagramas de cada viga são montados uma vez."""
+    from estructo.analitico.steel_deck_por_ocorrencia import com_as_outras
     from estructo.vigas import diagramas as dg
     pilares, montados = {q.id for q in edificio.pilares}, {}
     pontas_no_apoio = {(a.apoio_id, a.viga_id, a.lado) for a in assentos}
     com_a_laje = pc._criterio("pre_moldados_consolo_laje_no_pilar", edificio, projeto.criterios) >= 0.5
 
     def reacao(pav, proc, viga_id: str, apoio_id: str, s_centro: float, lado: str) -> float:
-        chave = (pav.id, viga_id)
+        chave, proc = (pav.id, viga_id), com_as_outras(projeto, edificio, proc)
         if chave not in montados:
             montados[chave] = dg.montar(proc, viga_id)
         d = montados[chave]

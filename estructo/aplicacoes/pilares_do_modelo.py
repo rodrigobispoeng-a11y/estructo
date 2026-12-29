@@ -819,6 +819,7 @@ class PorticoResolvido(tuple):
         memória entre globais); os fatores prontos das vigas vão, como antes."""
         estado = dict(self.__dict__)
         estado.pop("favt_dos_porticos", None)
+        estado.pop("carga_concentrada_nas_vigas", None)                    # AS.9i4: refaz-se onde o pórtico chegar
         return estado
 
 
@@ -882,7 +883,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import sobrecarga_reduzida as sr
     from estructo.fundacoes.blocos.cargas import ELU
-    from estructo.pilares.dimensionamento import com_o_quase_permanente, unir_lances_sem_travamento
+    from estructo.pilares.dimensionamento import com_o_quase_permanente, lances_unidos, unir_lances_sem_travamento
     portico = portico if portico is not None else portico_resolvido(projeto, edificio, "pilares")
     snap, dos_casos, combs, avisos = portico
     avisos = list(avisos)
@@ -909,6 +910,9 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     de_aco = {(p.id, lc.pavimento_id) for p in edificio.pilares for lc in p.lances if lc.perfil}
     if de_aco:
         esforcos = [x for x in esforcos if (x.pilar, x.lance.partition("#")[0]) not in de_aco]
+    from estructo.analitico import carga_concentrada_piso
+    esforcos += carga_concentrada_piso.nos_pilares(edificio, snap, combs, esforcos, cm.coeficientes_do_projeto(projeto, edificio)[0].gama_q,
+                                                   lances_unidos(projeto, edificio, esforcos), carga_concentrada_piso.dos_outros(portico))                                  # AS.9i4 (D-4220)
     from estructo.aplicacoes import etapas_no_calculo as ec
     esforcos += [x for x in ec.esforcos_dos_pilares(portico) if (x.pilar, x.lance.partition("#")[0]) not in de_aco]      # PRE.10
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
@@ -1147,6 +1151,7 @@ class AcoesNasFundacoes(NamedTuple):
 
 def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFundacoes:
     """As `AcoesNasFundacoes` das combinações de `finalidades`, nessa ordem de grupos."""
+    from estructo.analitico import carga_concentrada_piso
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import sobrecarga_reduzida as sr
     snap, resultados, combs, avisos = portico
@@ -1162,7 +1167,10 @@ def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFund
     das_etapas, acoes_das_etapas = ec.nas_fundacoes(portico, finalidades)                                               # PRE.10
     todas, acoes = [*todas, *das_etapas], {**acoes, **acoes_das_etapas}
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
-    return AcoesNasFundacoes(todas, acoes, tipos, tuple(avisos))
+    coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+    novas, mais, dos_casos = carga_concentrada_piso.na_fundacao(edificio, snap, todas, acoes, tipos, coef.gama_q, psi[1],
+                                                                carga_concentrada_piso.dos_outros(portico))      # AS.9i3 (D-4129)
+    return AcoesNasFundacoes([*todas, *novas], {**acoes, **mais}, {**tipos, **dos_casos}, tuple(avisos))
 
 
 def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico=None):

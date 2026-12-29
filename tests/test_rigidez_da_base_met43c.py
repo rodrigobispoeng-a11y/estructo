@@ -321,7 +321,8 @@ def test_ponta_recusada_no_meio_da_repeticao_nao_estabiliza(monkeypatch):
 
     def init(self, leitura, p):
         original(self, leitura, p)
-        self.recusa = self.recusa or ("não pode mais" if p.semirrigidas else "")
+        if p.semirrigidas:                                    # a mola foi posta e o pé continua solto
+            self.recusa, self.articulada = "não pode mais", True
     monkeypatch.setattr(rp._NoPeDoPilar, "__init__", init)
     r = rep.repetir(g.projeto, g.e, calcular=placa_fixa(g.e.ligacoes_projeto[0].resultado))
     assert not r.estavel and any("não pode mais" in t for t in r.abertas)

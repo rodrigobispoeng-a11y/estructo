@@ -222,6 +222,23 @@ def test_piso_em_t_tem_uma_fila_na_viga_do_meio():
     assert em_cima == [pytest.approx(x) for x in ([0.23, 9.77], [10.23, 19.77], [20.23, 29.77])]
 
 
+@pytest.mark.parametrize("vaos", [(4, 6, 4), (4, 6, 14), (8, 8, 6), (10, 10, 10)])
+def test_borda_nunca_fica_sem_barra_e_sem_aviso(vaos):
+    """Piso em Z: ao longo de cada lado que pede aço há barra em pelo menos 60 % dele (o resto são os pilares), ou sai aviso da borda."""
+    from shapely.geometry import LineString
+    x1, x2, x3 = vaos[0], vaos[0] + vaos[1], sum(vaos)
+    projeto, e, pav = piso_de_blocos([(0, 8, x1, 14), (x1, 0, x2, 8), (x1, 8, x2, 14), (x2, 0, x3, 8)])
+    lista = dg.verificar(projeto, e)
+    (arm,) = da.do_edificio(projeto, e, lista)
+    com_aviso = any(a.startswith("borda") for a in arm.avisos)
+    lados = da._com_aco(da.lados(dg.Piso(e, pav, 1).tudo), lista).values()
+    assert lados
+    for a, b, _u, dentro, *_resto in lados:
+        faixa = LineString([a, b]).buffer(0.45, cap_style=2)
+        dela = sum(faixa.intersection(LineString([x.a, x.b])).length for x in arm.bordas if x.dentro[0] * dentro[0] + x.dentro[1] * dentro[1] > 0.99)
+        assert com_aviso or dela >= 0.6 * LineString([a, b]).length
+
+
 def test_piso_em_z_sem_largura_para_as_duas_filas_avisa():
     """A 90° a cinta do meio tem 16 cm: 10 livres. Cabem três barras a 5 cm, e as duas filas, em sentidos opostos, pedem quatro."""
     _e, _pav, arm = _blocos(FORMAS["Z"])

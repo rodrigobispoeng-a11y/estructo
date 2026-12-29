@@ -343,12 +343,12 @@ def _vaos(a, b, u, dentro, recuo: float, n: int, livre, pilares: dict):
         trecho = Polygon([*(tuple(x[i] + dentro[i] * recuo for i in (0, 1)) for x in (p, q)), *(tuple(x[i] + dentro[i] * fim for i in (0, 1)) for x in (q, p))])
         return [k for k, x in pilares.items() if x.intersection(trecho).area > 1e-6]
 
-    def so_pilares(s0, s1, deles) -> bool:
-        """Se, fora os pilares e o cobrimento deles, a cinta não é interrompida."""
+    def so_pilares(s0, s1, deles, folga=0.01) -> bool:
+        """Se, fora os pilares e o cobrimento deles, a cinta não é interrompida por mais que a `folga`, m."""
         fora = unary_union([pilares[k].buffer(da.COBRIMENTO + 0.005, join_style=2) for k in deles])
         for d in (recuo, fim):
             linha = LineString([tuple(a[i] + u[i] * s + dentro[i] * d for i in (0, 1)) for s in (s0, s1)])
-            if linha.difference(fora).difference(livre).length > 0.01:
+            if linha.difference(fora).difference(livre).length > folga:
                 return False
         return True
     for (_s0, s1), (t0, _t1) in zip(vaos, vaos[1:]):
@@ -358,7 +358,7 @@ def _vaos(a, b, u, dentro, recuo: float, n: int, livre, pilares: dict):
         no_meio += deles
     for s0, s1, ponta in ((0.0, vaos[0][0], 0.0), (vaos[-1][1], comprimento, comprimento)):
         deles = pilares_entre(s0, s1)
-        if s1 - s0 > da.DENTE + da.COBRIMENTO and not deles:
+        if s1 - s0 > da.DENTE + da.COBRIMENTO and not (deles and so_pilares(s0, s1, deles, da.DENTE + da.COBRIMENTO)):
             return "um painel ou uma abertura interrompe a cinta"
         if len(deles) > 1:                                    # encostados no do canto: só ele fica na ponta da cinta
             canto = Point(a[0] + u[0] * ponta, a[1] + u[1] * ponta)

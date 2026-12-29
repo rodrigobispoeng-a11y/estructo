@@ -449,7 +449,7 @@ class _Desenho:
             notas.append("Pilar que termina neste piso: a peça para no fundo da capa, que passa por cima dela. As barras saem do topo do pilar e estão na prancha dele, "
                          "fora da tabela desta. Dobrar na capa, a 90°, depois de montar as lajes; limpar e molhar o topo antes de concretar.")
         if any(not x.motivo and not x.esperas for x in a.ligacoes):
-            notas.append(f"Ligação com o pilar: barras retas por bainhas corrugadas na fôrma dele, no meio da {'cinta' if a.cinta else 'capa'}; grautear com fck de pelo menos {n(da.FCK_GRAUTE, 0)} MPa.")
+            notas.append(f"Ligação com o pilar: barras retas por bainhas corrugadas na fôrma dele, no meio da {'cinta' if a.cinta else 'capa'}{', menos no pilar do canto reentrante' if any(x.desce for x in a.ligacoes) else ''}; grautear com fck de pelo menos {n(da.FCK_GRAUTE, 0)} MPa.")
         if any(x.desce for x in a.ligacoes):
             notas.append("Pilar no canto reentrante: as bainhas passam nas duas direções, as de uma embaixo das da outra, nas alturas dos cortes.")
         if any(not x.motivo for x in a.ligacoes):
@@ -478,7 +478,8 @@ class _Desenho:
         if any(b.peca for b in a.pontas):
             notas.append("Ponta dos painéis DUPLO T: esperas que já vêm na mesa, na prancha de cada painel e fora da tabela desta. Ficam na cinta, por cima das barras dela.")
         if any(not b.peca for b in a.pontas):
-            notas.append("Ponta dos painéis: uma barra em cada junta, no meio da altura" + ("; o gancho fica deitado na cinta, por cima das barras dela." if any(b.gancho for b in a.pontas) else "."))
+            notas.append("Ponta dos painéis: uma barra em cada junta, no meio da altura" + ("; o gancho fica deitado na cinta, por cima das barras dela." if any(b.gancho for b in a.pontas) else ".")
+                         + (" As retas, no apoio do meio, passam por cima das barras da cinta." if any(b.por_dentro for b in a.bordas) and any(not b.peca and not b.gancho for b in a.pontas) else ""))
         return notas
 
     # --- detalhes ------------------------------------------------------------------------------------------------------------

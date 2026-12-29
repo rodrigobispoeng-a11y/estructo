@@ -263,10 +263,10 @@ def _caminho(v, quadro: _Quadro, tubo, chapa) -> tuple:
     if not conjuntos or trechos:                       # a que se solda no apoio, ou só se solda, é a de nó
         _so_de_barras(v, chapa, set(), barras)
         return None, chapa, (), []
-    if v.juntas[chapa.id] - {tubo.id}:
-        raise cd.SemConta(OUTRO_JEITO)
     if any(p.nome for ids in conjuntos for i in ids for p in v.prismas.get(i, ())):
         raise cd.SemConta(PARAFUSADA)
+    if v.juntas[chapa.id] - {tubo.id}:
+        raise cd.SemConta(OUTRO_JEITO)
     unica = lambda i: v.prismas[i][0] if len(v.prismas.get(i, ())) == 1 and not v.prismas[i][0].nome else None  # noqa: E731
     outras = next(iter(conjuntos))
     if len(conjuntos) != 1 or any(unica(i) is None for i in outras):

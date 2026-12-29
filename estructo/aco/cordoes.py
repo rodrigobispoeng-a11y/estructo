@@ -322,10 +322,10 @@ def _no_raio(prisma, *pontos) -> bool:
     return any(all(float(np.linalg.norm(v - prisma.local(q)[1:])) < NA_BORDA for q in pontos) for v in dentro)
 
 
-def grupos(a, b, lados: str) -> list[Grupo]:
-    """Os cordões entre os prismas `a` e `b`. Mais de um grupo: jeitos diferentes de ler «dois lados», e vale o pior."""
+def grupos(a, b, lados: str, rs: list[Regiao] | None = None) -> list[Grupo]:
+    """Os cordões entre os prismas `a` e `b`, em todos os contatos ou só nos `rs`. Mais de um grupo: jeitos diferentes de ler «dois lados», e vale o pior."""
     from shapely.geometry import LineString
-    rs = regioes(a, b)
+    rs = regioes(a, b) if rs is None else rs
     if not rs:
         return []
     opcoes: list[list[Cordao]] = [[]]

@@ -14,6 +14,7 @@ import numpy as np
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import cordoes as cd
 from estructo.aco import ponta_inclinada as pi
+from estructo.aplicacoes import diagonal_do_painel as dp
 from estructo.aplicacoes.puxar_ligacao import feito_com
 from estructo.aplicacoes.soldas_do_modelo import Verificador, na_curva
 from estructo.geometria import pecas_de_aco as pa
@@ -76,7 +77,7 @@ def _vistas(edificio, soldas) -> list[SoldaVista]:
     for s in soldas:
         linhas = []
         for i in s.secundarias:
-            linhas += ([r for a in prismas.get(s.principal, ()) for b in prismas.get(i, ()) for r in na_curva(ligados, _linhas(a, b, s), a, b)]
+            linhas += ([r for a in prismas.get(s.principal, ()) for b in prismas.get(i, ()) for r in na_curva(ligados, _linhas(edificio, a, b, s), a, b)]
                        or _na_borda(edificio, prismas, s.principal, i))
         if linhas:
             minima = cs.perna_minima(edificio, s.principal, s.secundarias)
@@ -84,15 +85,15 @@ def _vistas(edificio, soldas) -> list[SoldaVista]:
     return saida
 
 
-def _linhas(a, b, s: ps.SoldaMetalica) -> list[tuple]:
-    achado = Verificador._contato(a, b)  # noqa: SLF001
+def _linhas(edificio, a, b, s: ps.SoldaMetalica) -> list[tuple]:
+    achado = dp.contato(edificio, s, a, b)
     if achado is None:
         return []
     regioes, a, b = achado
     if any(r.quina is not None for r in regioes):
         return [(_t(p), _t(q)) for p, q in pi.linhas(regioes, s.lados)]
     try:
-        return [(_t(c.a), _t(c.b)) for c in Verificador.do_contato(a, b, s)[0].cordoes]
+        return [(_t(c.a), _t(c.b)) for c in Verificador.do_contato(a, b, s, regioes)[0].cordoes]
     except cd.SemConta:                               # sem conta na verificação, mas a solda existe: o contorno do contato
         return [(_t(r.ponto(p)), _t(r.ponto(q))) for r in regioes for p, q in cd._retas(r.poligono)]  # noqa: SLF001
 

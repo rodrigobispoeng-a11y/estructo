@@ -547,8 +547,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.38f [validação] Macros que faltavam na biblioteca: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, duas vigas no mesmo apoio (uma chapa de cada
   lado ou uma só que atravessa o tubo) e a ponta em bisel da diagonal da alma do joelho (D-4350 a D-4353). A emenda de pilar com talas e calços é da MET.14l
 - [x] MET.38f2 Cálculo do tubo parafusado na chapa de nó (de um lado ou sanduíche) e da chapa que atravessa o tubo, na aba «Soldas» (D-4354, D-4355)
-- [ ] MET.38f3 [validação] Penetração total nas pontas da diagonal do joelho e chanfros dela na conta (D-4353)
+- [x] MET.38f3 Penetração total nas pontas da diagonal do joelho e chanfros dela na conta (D-4353)
 - [ ] MET.38f4 Rasgo no pilar lançado em planta (D-4352); bisel da diagonal no Tekla (D-4353); o joelho entre duas barras sai na prancha com o nome de contraventamento
+- [ ] MET.38f5 Diagonal do joelho afastada do canto na conta da alma: a faixa que ela não cruza conferida sozinha (D-4356)
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
 - [x] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)
@@ -614,6 +615,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)
 - [x] AS.9y Terça com calha e guarda-corpo ou escada marinheiro juntos: as torções somadas, também com as das peças do contorno do vão (D-4131)
 - [x] AS.9z Plano de trabalho pela face de uma peça ou por pontos no 3D, aberto em 2D, com os pontos presos no plano (D-4132)
+- [x] AS.9z2 Fechamento por retângulo ou poligonal fechada no plano de trabalho, com afastamento do pilar (D-4133)
+- [x] AS.9z3 Abertura num comando só, por retângulo ou poligonal fechada, em parede, cobertura, laje de painéis e piso metálico (D-4134)
+- [x] AS.9z4 Calha, rufo e cumeeira criados à mão, escolhendo uma ou duas águas da telha (D-4135)
+- [ ] AS.9z5 Rufo lateral e arremates no encontro com alvenaria ou platibanda: contrarrufo, chapim e pé da parede
 
 **L. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
 

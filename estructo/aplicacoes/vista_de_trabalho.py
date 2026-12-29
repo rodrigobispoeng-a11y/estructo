@@ -184,12 +184,13 @@ def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float
     todas = pecas(edificio) if mostra is None else list(filter(mostra, pecas(edificio)))
     pontas = np.array([(p.a, p.b) for p in todas], float).reshape(-1, 3)
     pontas = np.column_stack([_na_direcao(pontas, vista, e) for e in (vista.u, vista.v, vista.normal)]).tolist()
+    afastadas = {b.id: b for b in edificio.barras_metalicas if b.desloc_lateral or b.desloc_altura}
     for p, (xa, ya, da), (xb, yb, db) in zip(todas, pontas[::2], pontas[1::2]):
         if p.arco:
             vistas.append((p, "curva", _da_curva(edificio, p, vista, solidos, profundidade, plano), None))
             corpos.append([])
             continue
-        if abs(da) <= profundidade and abs(db) <= profundidade:
+        if abs(da) <= profundidade and abs(db) <= profundidade or p.id in afastadas and _perfil_no_plano(afastadas[p.id], da, db, vista, profundidade):
             situacao, a, b = "no plano", (xa, ya), (xb, yb)
             if math.dist(a, b) <= TOL_NO_PLANO:                  # curta e perpendicular ao plano
                 situacao = "cruza"
@@ -223,6 +224,13 @@ def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float
         c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
     c.capturas = _capturas(c, divisoes)
     return c
+
+
+def _perfil_no_plano(b, da: float, db: float, vista: VistaTrabalho, profundidade: float) -> bool:
+    """AS.9z2: a longarina encostada no pilar tem a linha no eixo dele; na vista ela está onde o perfil está."""
+    if abs(da - db) > TOL_NO_PLANO:
+        return False
+    return abs(da + escalar(bm.deslocamento(b), vista.normal)) - max(bm.meias_medidas(b.perfil, 0)) <= profundidade
 
 
 def _da_curva(edificio, p: Peca, vista: VistaTrabalho, solidos: dict, profundidade: float, plano: str) -> list[NaVista]:

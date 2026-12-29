@@ -23,6 +23,7 @@ from estructo.aco import ligacoes as lig
 from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
+from estructo.aplicacoes import diagonal_do_painel as dp
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ponta_rasgada as pr
 from estructo.geometria import boca_de_lobo as bl
@@ -211,6 +212,7 @@ class Verificador:
         self._feitas: dict[tuple[str, str], SoldaVerificada] = {}
         self._tampas: dict[tuple, bool] = {}
         self._com_a_mesa: set[str] = set()           # os enrijecedores cuja solda traz a força da mesa da viga
+        self.paineis: tuple | None = None            # o que `alma_do_pilar` já fez com estes esforços
         with pa.lendo(edificio):
             for p in cd.inteiros(pa.prismas(edificio)):
                 self.prismas[p.id].append(p)
@@ -437,7 +439,7 @@ class Verificador:
                 for k, a in enumerate(self.prismas.get(s.principal, ())):
                     for q, b in enumerate(self.prismas.get(i, ())):
                         no_rasgo = pr.regioes(self.ligados, a, b)
-                        achado = (no_rasgo, a, b) if no_rasgo else self._contato(a, b)
+                        achado = (no_rasgo, a, b) if no_rasgo else dp.contato(self.e, s, a, b)
                         if achado is None:
                             continue
                         rs, a_, b_ = achado
@@ -503,14 +505,14 @@ class Verificador:
         if rs[0].quina is not None:
             vizinhos = [p for i in sorted((self.presas[a.id] | self.presas[b.id]) - {a.id, b.id}) for p in self.prismas.get(i, ())]
             return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos, s.id in self.do_rasgo)
-        return self.do_contato(a, b, s)
+        return self.do_contato(a, b, s, rs)
 
     @staticmethod
-    def do_contato(a, b, s: ps.SoldaMetalica) -> list[cd.Grupo]:
+    def do_contato(a, b, s: ps.SoldaMetalica, rs=None) -> list[cd.Grupo]:
         """Os cordões das faces que se encostam."""
         if s.tipo == ps.PARCIAL:
             raise cd.SemConta("penetração parcial sem a garganta efetiva")
-        feito = cd.grupos(a, b, ps.DOIS_LADOS if s.tipo == ps.TOTAL else s.lados)
+        feito = cd.grupos(a, b, ps.DOIS_LADOS if s.tipo == ps.TOTAL else s.lados, rs)
         if s.tipo == ps.TOTAL and any(c.sobreposta for g in feito for c in g.cordoes):
             raise cd.SemConta("penetração total em peças sobrepostas")
         return feito
@@ -1048,6 +1050,8 @@ class Verificador:
             return SoldaVerificada(s.id, quem, ATENDE if ok else NAO_ATENDE, "", (*lista, *minima), caso, avisos=(*avisos, *([texto] if texto else [])), **medidas)
         if self.esforcos is None:
             return sem(SEM_CONTA, SEM_PORTICO)
+        if (da_diagonal := dp.da_solda(self, a, b)) is not None:
+            return sem(*da_diagonal)
         if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
         from estructo.aplicacoes import mesas_no_tubo as mt
@@ -1094,7 +1098,7 @@ class Verificador:
                 if pf.perfil(pilar.nome).forma not in ("I", "U"):
                     return sem(SEM_CONTA, OUTRO_PILAR)
                 return sem(SEM_CONTA, FORA_DO_PORTICO) if any(self._da_ponta(m.no) is None for m in perto) else sem(SEM_ESFORCO, SEM_FORCA)
-            if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
+            if da_mesa is None and (rs[0].quina is not None or dp.a_diagonal(self, a, b) is not None):         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
                 from estructo.aplicacoes import chapa_em_pe_no_tubo as ce

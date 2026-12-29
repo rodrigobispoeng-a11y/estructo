@@ -854,22 +854,27 @@ def _soldas(f: Feito, g: mef.Ligacao, soldas: list, chaves: dict[str, str], ids:
     de_cada: dict[tuple, dict] = {}
     for w in soldas:
         a, b = (ids.get(g.peca(k).barra) or chaves[k] for k in (w.de, w.na))
+        # as pontas da diagonal, em bisel, chegam num ângulo em que o filete não vale; ao longo da alma, ela fica com o filete (D-4353)
+        tipo = ps.TOTAL if "Diagonal" in w.de and not w.na.endswith(" alma") else ps.FILETE
         if a in ids.values() and b not in ids.values() or a in ids.values() and b in ids.values() and w.na.startswith(PILAR):
             principal, outra = a, b
         elif b in ids.values():
             principal, outra = b, a
+        elif tipo == ps.TOTAL:                               # o símbolo sai na diagonal, e não no enrijecedor
+            principal, outra = b, a
         else:
             principal, outra = sorted((a, b), key=lambda c: (not c.startswith("CH"), not c.startswith("MM"), c))
-        x = de_cada.setdefault((principal, outra), {"perna": 0.0, "duas": False})
-        x["perna"] = max(x["perna"], round(w.perna, 1))
+        x = de_cada.setdefault((principal, outra, tipo), {"perna": 0.0})
+        x["perna"] = max(x["perna"], round(w.perna, 1)) if tipo == ps.FILETE else 0.0
     grupos: dict[tuple, list[str]] = {}
-    for (principal, outra), x in de_cada.items():
+    for (principal, outra, tipo), x in de_cada.items():
         duas = principal in ids.values() and outra in ids.values()
         # na união soldada, a chapa vai de fábrica na primeira barra e a segunda se solda na obra
         na_obra = duas or soldada and outra.startswith("CH") and principal != next(iter(ids.values()))
-        grupos.setdefault((principal, x["perna"], ps.OBRA if na_obra else ps.FABRICA, ps.CONTORNO if duas or outra.startswith("CH") else ps.DOIS_LADOS), []).append(outra)
-    for k, ((principal, perna, uniao, lados), outras) in enumerate(grupos.items(), 1):
-        f.soldar(f"S{k}{s}", principal, outras, {**v, "solda": ps.FILETE, "perna": perna, "lados": lados}, uniao)
+        lados = ps.CONTORNO if duas or outra.startswith("CH") else ps.DOIS_LADOS
+        grupos.setdefault((principal, tipo, x["perna"], ps.OBRA if na_obra else ps.FABRICA, lados), []).append(outra)
+    for k, ((principal, tipo, perna, uniao, lados), outras) in enumerate(grupos.items(), 1):
+        f.soldar(f"S{k}{s}", principal, outras, {**v, "solda": tipo, "perna": perna, "lados": lados}, uniao)
 
 
 def _viga_e_pilar(obra: _Obra) -> tuple[str, str]:

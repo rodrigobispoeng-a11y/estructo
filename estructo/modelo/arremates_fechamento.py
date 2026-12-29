@@ -83,7 +83,7 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
             if x.v["gola"]:
                 saida.append(_contorno(f, k, vao, x.v["aba"], alto, x.v["gola"]))
         for tipo, *dados in f.bordas:
-            aba = v["aba"] if tipo == CUMEEIRA else v["rufo"]
+            aba = {**v, **(f.v_alto if tipo != LATERAIS else {})}["aba" if tipo == CUMEEIRA else "rufo"]
             if not aba:
                 continue
             if tipo == LATERAIS:
@@ -128,6 +128,38 @@ def _contorno(f, k: int, vao, aba: float, alto: float, sobe: float) -> Arremate:
     return Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), aba + abs(sobe), abas, k, (round(x1 - x0, 2), round(z1 - z0, 2)))
 
 
+def _lados(poligono, no_pe: bool) -> list[tuple]:
+    """Os lados do vão que levam arremate, no sentido em que a telha fica à direita; o que está no pé da telha não leva."""
+    from shapely.geometry.polygon import orient
+    pts, pe = list(orient(poligono).exterior.coords), poligono.bounds[1]
+    return [(p, q) for p, q in zip(pts, pts[1:]) if math.dist(p, q) > 1e-6 and not (no_pe and max(p[1], q[1]) - pe < 1e-6)]
+
+
+def no_pe(poligono, vao) -> float:
+    """m do pé da parede sem telha, por causa do vão que chega a ele."""
+    x0, x1, z0, _z1, chega = vao
+    if poligono is None or not chega:
+        return x1 - x0 if chega else 0.0
+    pts = list(poligono.exterior.coords)
+    return sum(math.dist(p, q) for p, q in zip(pts, pts[1:]) if max(p[1], q[1]) - z0 < 1e-6)
+
+
+def em_volta(poligono, vao) -> float:
+    """m de arremate em volta do vão."""
+    x0, x1, z0, z1, no_pe = vao
+    return 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2) if poligono is None else sum(math.dist(*x) for x in _lados(poligono, no_pe))
+
+
+def _do_poligono(f, k: int, vao, poligono, aba: float, alto: float) -> Arremate:
+    """AS.9z3: como `_contorno`, um lado de cada vez: a aba sobre a telha, para fora do vão, e a que entra na borda dele."""
+    abas = []
+    for (xa, za), (xb, zb) in (lados := _lados(poligono, vao[4])):
+        comp = math.dist((xa, za), (xb, zb))
+        nx, nz = aba * (zb - za) / comp, aba * (xa - xb) / comp                         # para fora do vão
+        abas += [_quadro(f, [xa, xb, xb + nx, xa + nx], [za, zb, zb + nz, za + nz], [alto] * 4), _quadro(f, [xa, xb, xb, xa], [za, zb, zb, za], [alto, alto, alto - aba, alto - aba])]
+    return Arremate(CONTORNO, f.pavimento_id, sum(math.dist(*x) for x in lados), 2 * aba, abas, k, (round(vao[1] - vao[0], 2), round(vao[3] - vao[2], 2)))
+
+
 def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate]:
     aba, saida = v["rufo"], []
     vizinhas = _paredes_do_lado(edificio, conjunto, v, alto, faces)
@@ -154,7 +186,8 @@ def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate
                 saida.append(Arremate(CANTOS, f.pavimento_id, b - a, 2 * aba, [_quadro(f, [onde, onde, dentro, dentro], [a, b, b, a], [alto] * 4),
                                                                               _quadro(f, [onde] * 4, [a, b, b, a], [alto, alto, fundo, fundo])], k))
         f.arremates[CANTOS] = metros
-        saida += [_contorno(f, k, vao, aba, alto, -aba) for vao in (f.vaos if aba else ())]
+        saida += [_contorno(f, k, vao, aba, alto, -aba) if i not in f.contornos else _do_poligono(f, k, vao, f.contornos[i], aba, alto)
+                  for i, vao in enumerate(f.vaos if aba else ())]
     return saida
 
 

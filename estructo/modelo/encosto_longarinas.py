@@ -41,7 +41,7 @@ class Plano:
     face: float                               # m, da linha à face de fora dos pilares
     altura: float                             # m, a maior altura de seção das longarinas
     pontas: tuple[float, float]               # m, quanto a longarina passa da linha no canto, até a face do pilar
-    folga: float = 0.0                        # m, da face à longarina, a do suporte dela (MET.9q)
+    folga: float = 0.0                        # m, da face à longarina: a do suporte dela (MET.9q) ou o afastamento pedido (AS.9z2)
 
 
 def por_fora(c) -> bool:
@@ -121,7 +121,7 @@ def folgas_do(edificio) -> dict[str, float]:
 def planos(paredes, barras, pilares, folgas=None) -> list[Plano]:
     """As paredes das macros de fechamento com a longarina por fora. `barras`: todas as do edifício; `pilares`: os `Apoio` dele; `folgas`: as dos
     suportes, e a parede toda acompanha a maior."""
-    paredes = [c for c in paredes if por_fora(c) and len(c.pontos) == 4]
+    paredes = [c for c in paredes if por_fora(c) and len(c.pontos) >= 4]
     if not paredes:
         return []
     por_id = {b.id: b for b in barras}
@@ -129,7 +129,7 @@ def planos(paredes, barras, pilares, folgas=None) -> list[Plano]:
     apoios = [*pilares, *_das_barras(por_id.values())]
     saida = []
     for c in paredes:
-        a, b, _tb, topo = c.pontos
+        a, b, _tb, topo = c.pontos[:4]
         v = {**cj.padroes(c.tipo), **c.parametros}
         u, largura = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2])
         for (r, desvio), sinal in zip(cj._repeticoes(v, c.normal), lados(c, por_id.values(), pilares)):  # noqa: SLF001
@@ -154,11 +154,12 @@ def planos(paredes, barras, pilares, folgas=None) -> list[Plano]:
             alturas = [2 * bm.meias_medidas(por_id[i].perfil, 0)[1] for k, i in c.barras.items()
                        if k.startswith(r) and i in por_id and por_id[i].funcao == bm.LONGARINA] or [2 * bm.meias_medidas(v["perfil"], 0)[1]]
             # a parede que segue além do canto divide o pilar com a vizinha
-            plano = Plano(c.id, r, pe, u, largura, n, face, max(alturas), (0.0 if antes else t0, 0.0 if depois else t1))
+            plano = Plano(c.id, r, pe, u, largura, n, face, max(alturas), (0.0 if antes else t0, 0.0 if depois else t1), v["afastar"])
             if folgas:                                     # cada repetição é uma parede; a verga e o peitoril nela também contam
                 minhas = {i for k, i in c.barras.items() if k.startswith(r)}
                 plano = replace(plano, folga=max((f for i, f in folgas.items() if i in minhas or i in por_id and i not in dos_fechamentos
                                                   and _na_parede(por_id[i], plano)), default=0.0))
+                plano = replace(plano, folga=max(plano.folga, v["afastar"]))
             saida.append(plano)
     return saida
 
@@ -314,3 +315,36 @@ def completar_diferenca(edificio, dif):
         if antes is not None:
             alterados[b.id] = Entrada(b.id, "BarraMetalica", "", antes=antes, depois=copy.deepcopy(b))
     return replace(dif, alterados=tuple(alterados.values())) if mudou else dif
+
+
+NO_PLANO_DA_VISTA = 1.0      # m: a parede marcada num plano até aqui do eixo dos pilares é deles
+
+
+def pelo_plano(edificio, c):
+    """AS.9z2: a parede marcada num plano de trabalho fora do eixo dos pilares, como a face deles. Os pontos vão para o eixo, em que as longarinas se
+    apoiam, e o plano marcado passa a ser o da face de dentro delas: dá o lado de fora e o afastamento do pilar. No eixo, `c` volta como veio."""
+    if c.tipo != cj.FECHAMENTO or len(c.pontos) < 4:
+        return c
+    a, b, _tb, topo = c.pontos[:4]
+    largura = math.dist(a[:2], b[:2])
+    if largura < NA_LINHA or abs(a[2] - b[2]) > NA_LINHA:
+        return c
+    u = _unitario((b[0] - a[0], b[1] - a[1], 0.0))
+    n = (-u[1], u[0], 0.0)
+    if _escalar(n, c.normal) < 0:
+        n = (u[1], -u[0], 0.0)
+    pilares, distancias = pilares_do(edificio), []
+    for x in (*pilares, *_das_barras(edificio.barras_metalicas)):
+        w = (x.eixo[0] - a[0], x.eixo[1] - a[1], 0.0)
+        if -NA_LINHA <= _escalar(w, u) <= largura + NA_LINHA and x.z1 > a[2] + NA_LINHA and x.z0 < topo[2] - NA_LINHA:
+            distancias.append(_escalar(w, n))
+    d = min(distancias, key=abs, default=0.0)
+    if not 1e-3 < abs(d) <= NO_PLANO_DA_VISTA:
+        return c
+    anda = [d * x for x in n]
+    if abs(d) <= NA_LINHA:                                   # o plano é o do alinhamento, em que um pilar pode sair até 5 cm: não diz qual é o lado de fora
+        return replace(c, pontos=[tuple(q + w for q, w in zip(p, anda)) for p in c.pontos])
+    no_eixo = replace(c, pontos=[tuple(q + w for q, w in zip(p, anda)) for p in c.pontos], fora="-" if d > 0 else "+", barras={},
+                      parametros={**c.parametros, "encosto": cj.POR_FORA_DO_PILAR, "inverter": False, "afastar": 0.0})
+    plano = planos([no_eixo], edificio.barras_metalicas, pilares)[0]
+    return replace(no_eixo, barras=c.barras, parametros={**no_eixo.parametros, "afastar": round(max(0.0, abs(d) - plano.face), 4)})

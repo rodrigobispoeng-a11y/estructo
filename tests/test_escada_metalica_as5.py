@@ -325,12 +325,12 @@ def test_grade_nas_listas_e_fora_do_corte():
 
 
 def test_painel_monta_todas_as_macros(qtbot):
-    from estructo_ui.vista_trabalho.macros import SEM_SOLTAR, PainelMacro
+    from estructo_ui.vista_trabalho.macros import NO_TITULO, SEM_SOLTAR, PainelMacro
     painel = PainelMacro()
     qtbot.addWidget(painel)
     for tipo in cj.TIPOS:
         painel.abrir(tipo)
-        assert painel.valido() and painel.titulo.text() == tipo
+        assert painel.valido() and painel.titulo.text() == NO_TITULO.get(tipo, tipo)
         assert cj.conferir(tipo, painel.valores()) == cj.conferir(tipo, cj.padroes(tipo))
     assert SEM_SOLTAR == (cj.ESCADA, cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)
 

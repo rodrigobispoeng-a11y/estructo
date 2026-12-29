@@ -303,7 +303,7 @@ def _entre_as_mesas(p: Parametros, g: Ligacao, nome: str, barra: Barra, t: float
     q = p.chanfro / 1000 if "Diagonal" in nome else 0.0
     if q > 0.8 * larg:
         raise LigacaoInvalida(f"o chanfro de {p.chanfro:.0f} mm não deixa lugar para a solda da diagonal do painel")
-    da_ponta = [q / max(abs(float(v @ (X if mesa.startswith(barra.nome) else Z))), 0.5) * v for mesa in pecas]
+    da_ponta = [q / abs(float(v @ (X if mesa.startswith(barra.nome) else Z))) * v if q else 0.0 * v for mesa in pecas]
     normal = normal - (normal @ v) * v
     normal = normal / np.linalg.norm(normal)
     faces = (("de um lado", normal), ("do outro", -normal))

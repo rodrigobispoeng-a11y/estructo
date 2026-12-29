@@ -9,10 +9,11 @@ from estructo.aco import cordoes as cd
 from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import GAMA_A1
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo import perfis_metalicos as pf
 
 NO_QUADRO = "a força da diagonal se confere na alma do pilar, no quadro dos nós"
-INCLINADA = (0.20, 0.95)                             # cosseno entre a normal da chapa e a altura do pilar
+SEM_ELA = "a alma do pilar atende sem contar com a diagonal, no quadro dos nós"
+NA_CALCULADORA = "a ligação dimensionada em «Ligações do projeto» já tem a diagonal"
+RECUSADA = "o quadro dos nós não conta com a diagonal: {}"
 
 
 def tem_as_duas(edificio, a: str, b: str) -> bool:
@@ -30,28 +31,19 @@ def contato(edificio, s: ps.SoldaMetalica, a, b):
     return Verificador._contato(a, b)  # noqa: SLF001
 
 
-def e_diagonal(pilar, chapa) -> bool:
-    if not pilar.nome or chapa.nome or pf.perfil(pilar.nome).forma not in ("I", "U"):
-        return False
-    from estructo.aplicacoes import soldas_do_modelo as sm
-    n = np.abs(chapa.R[:, 0] @ pilar.R)
-    return bool(n[1] < 0.05 and INCLINADA[0] < n[0] <= INCLINADA[1] and sm.entre_as_mesas(pilar, chapa))
-
-
-def da_solda(v, a, b) -> bool:
-    """Se a solda entre `a` e `b` é de uma diagonal com as pontas em penetração total: a força dela sai do painel da alma, e não daqui."""
-    for chapa in (x for x in (a, b) if not x.nome):
-        for i in v.juntas[chapa.id]:
-            for pilar in v.prismas.get(i, ()):
-                if e_diagonal(pilar, chapa) and all(pontas(v, pilar, chapa)) and v._so_no_pilar(pilar, chapa):  # noqa: SLF001
-                    return True
-    return False
+def da_solda(v, a, b) -> tuple[str, str] | None:
+    """(situação, motivo) da solda entre `a` e `b` se uma delas é uma diagonal que o quadro dos nós viu; None nas outras chapas inclinadas, que continuam sem conta (D-3929)."""
+    if all(x.nome for x in (a, b)) or not any(x.tipo == ps.TOTAL and (x.principal, y) in ((a.id, b.id), (b.id, a.id)) for x in v.e.soldas_metalicas for y in x.secundarias):
+        return None
+    from estructo.aplicacoes import alma_do_pilar as ap
+    vistas = ap.das_diagonais(v)
+    return next((vistas[x.id] for x in (a, b) if not x.nome and x.id in vistas), None)
 
 
 def pontas(v, pilar, chapa) -> tuple[float, float]:
-    """kN, o que a penetração total de cada ponta inclinada da chapa leva: a seção que chega ali, com os cantos já cortados (Tabela 9: o metal-base), 0 na ponta sem ela."""
+    """kN, o que a penetração total de cada ponta inclinada da chapa leva: a seção que chega ali, com os cantos já cortados (6.2.5: o metal-base), 0 na ponta sem ela."""
     ao_longo = np.cross(chapa.R[:, 0], pilar.R[:, 1])
-    meio, saida = np.concatenate(chapa.faces[:2]).mean(0), [0.0, 0.0]
+    meio, toca, fy = np.concatenate(chapa.faces[:2]).mean(0), [0.0, 0.0], [v.aco(chapa).fy] * 2
     for s in v.e.soldas_metalicas:
         if s.tipo != ps.TOTAL or chapa.id not in s.ids:
             continue
@@ -59,14 +51,14 @@ def pontas(v, pilar, chapa) -> tuple[float, float]:
             if chapa.id not in (s.principal, i):
                 continue
             for _u, a, b, rs, feito in v.das_soldas[(s.id, i)]:
-                if isinstance(feito, str) or rs[0].quina is None or not (a.id == chapa.id or b.id == chapa.id):
+                if isinstance(feito, str):
                     continue
-                fy = min(v.aco(a).fy, v.aco(b).fy)
                 for k in (r.quina for r in rs if r.quina is not None):
                     lado = int(float((k.trechos[0][0] - meio) @ ao_longo) > 0)
-                    toca = min(sum(float(np.linalg.norm(q - p)) for p, q in k.trechos), _largura(chapa, ao_longo if lado else -ao_longo))
-                    saida[lado] += toca * (chapa.s1 - chapa.s0) * fy / GAMA_A1 * 1000.0
-    return saida[0], saida[1]
+                    toca[lado] += sum(float(np.linalg.norm(q - p)) for p, q in k.trechos)
+                    fy[lado] = min(fy[lado], v.aco(a).fy, v.aco(b).fy)
+    # duas soldas na mesma ponta não passam da seção da chapa
+    return tuple(min(toca[k], _largura(chapa, ao_longo * (1 if k else -1))) * (chapa.s1 - chapa.s0) * fy[k] / GAMA_A1 * 1000.0 for k in (0, 1))
 
 
 def _largura(chapa, para: np.ndarray) -> float:

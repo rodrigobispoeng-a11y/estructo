@@ -113,6 +113,7 @@ class _Paineis:
         self.onde = np.array([p.origem + (p.s0 if f == 0 else p.s1) * p.R[:, 0] for i, k, f in self.pontas for p in (v.prismas[i][k],)]).reshape(-1, 3)
         self.alcance = np.array([0.15 + pf.perfil(v.prismas[i][k].nome).h / 1000 for i, k, _f in self.pontas])
         self.dimensionadas = self._da_calculadora()
+        self.diagonais: dict[str, tuple[str, str]] = {}       # chapa: (situação, motivo) das soldas dela (MET.38f3)
 
     def _da_calculadora(self) -> dict[tuple, tuple]:
         """{(viga, pilar): (ligação, se ela tem as vigas dos dois lados)} das que atendem, com os esforços deste pórtico e com todo o painel na conta."""
@@ -228,7 +229,10 @@ class _Paineis:
         uma = {m.no: m for m in mesas}
         lidas = {no: self._da_viga(m) for no, m in uma.items()}
         rigidas = [no for no, x in lidas.items() if x is None or x]
-        if not rigidas or self._na_calculadora(pilar, rigidas):
+        if not rigidas:
+            return None
+        if self._na_calculadora(pilar, rigidas):
+            self._anotar(pilar, [m.s for m in mesas], sm.SEM_ESFORCO, dp.NA_CALCULADORA)
             return None
         meio = pilar.origem + (min(m.s for m in mesas) + max(m.s for m in mesas)) / 2 * pilar.R[:, 0]
         quem = pilar.id, tuple(dict.fromkeys(no[0] for no in rigidas)), float(meio[2])
@@ -280,6 +284,11 @@ class _Paineis:
         reforcos = () if c.ok else self._reforcos(pilar, secoes[0], ss, dela, nas_chapas)
         if any(x.vrd for x in reforcos):
             c, caso = pior(reforcos)
+        dela_ = next((x for x in reforcos if x.nome == DIAGONAL), None)
+        if dela_ is not None and not dela_.vrd:
+            self._anotar(pilar, ss, sm.SEM_ESFORCO if c.ok else sm.SEM_CONTA, dp.SEM_ELA if c.ok else dp.RECUSADA.format(dela_.motivo))
+        else:
+            self._anotar(pilar, ss, sm.SEM_ESFORCO, dp.SEM_ELA if dela_ is None else dp.NO_QUADRO)
         return Painel(*quem, sm.ATENDE if c.ok else sm.NAO_ATENDE, "", (c,), caso, reforcos, das_mesas)
 
     # -- a força de cada mesa (D-3923)
@@ -383,18 +392,28 @@ class _Paineis:
     def _reforcos(self, pilar, secao, ss: list[float], dela, nas_chapas: bool) -> tuple[fl.Reforco, ...]:
         """Um por tipo de reforço que o painel tem. `nas_chapas`: as de reforço também levam a força das mesas."""
         achados: dict[str, list[tuple[bool, fl.Reforco]]] = {CHAPA: [], DIAGONAL: []}
+        for c, y, p, nome in self._no_painel(pilar, secao.h, ss):
+            try:
+                vrd, passos = cr.no_cortante(cr.medir(self.v, pilar, c, [ss[0], ss[-1]]), nas_chapas) if nome == CHAPA else self._diagonal(pilar, c, p, secao, ss, dela)
+                achados[nome].append((bool(y > 0), fl.Reforco(nome, vrd, passos=passos)))
+            except cd.SemConta as motivo:
+                achados[nome].append((bool(y > 0), fl.Reforco(nome, motivo=str(motivo))))
+        return tuple(r for nome, x in achados.items() if (r := cr.dos_dois_lados(nome, x)) is not None)
+
+    def _no_painel(self, pilar, h: float, ss: list[float]):
+        """(chapa, de que lado da alma, os cantos nos eixos do pilar, o tipo) das que reforçam a alma entre as alturas `ss`."""
         for c, (_s, y, _z), n in cr.soldadas(self.v, pilar):
             p = pilar.local(np.concatenate(c.faces[:2]))
-            if p[:, 0].max() <= ss[0] or p[:, 0].min() >= ss[-1] or np.ptp(p[:, 2]) < 0.5 * secao.h or not sm.entre_as_mesas(pilar, c):
+            if p[:, 0].max() <= ss[0] or p[:, 0].min() >= ss[-1] or np.ptp(p[:, 2]) < 0.5 * h or not sm.entre_as_mesas(pilar, c):
                 continue
-            nome = CHAPA if n[1] > 0.95 else DIAGONAL if n[1] < 0.05 and 0.20 < n[0] <= 0.95 else ""
-            if nome:
-                try:
-                    vrd, passos = cr.no_cortante(cr.medir(self.v, pilar, c, [ss[0], ss[-1]]), nas_chapas) if nome == CHAPA else self._diagonal(pilar, c, p, secao, ss, dela)
-                    achados[nome].append((bool(y > 0), fl.Reforco(nome, vrd, passos=passos)))
-                except cd.SemConta as motivo:
-                    achados[nome].append((bool(y > 0), fl.Reforco(nome, motivo=str(motivo))))
-        return tuple(r for nome, x in achados.items() if (r := cr.dos_dois_lados(nome, x)) is not None)
+            if nome := CHAPA if n[1] > 0.95 else DIAGONAL if n[1] < 0.05 and 0.20 < n[0] <= 0.95 else "":
+                yield c, y, p, nome
+
+    def _anotar(self, pilar, ss, situacao: str, motivo: str) -> None:
+        """O que as soldas das diagonais deste painel, presas só no pilar, dizem; no pilar emendado no nó, vale o pior dos trechos."""
+        for c, _y, _p, nome in self._no_painel(pilar, pf.perfil(pilar.nome).h / 1000, sorted(ss)):
+            if nome == DIAGONAL and self.v._so_no_pilar(pilar, c) and self.diagonais.get(c.id, (sm.SEM_ESFORCO,))[0] != sm.SEM_CONTA:  # noqa: SLF001
+                self.diagonais[c.id] = situacao, motivo
 
     def _diagonal(self, pilar, c, p, secao, ss, dela):
         """5.7.7.3: a chapa de través, de uma mesa da viga à outra."""
@@ -417,7 +436,22 @@ class _Paineis:
 
 def verificar(v: sm.Verificador, checar=None) -> list[Painel]:
     """Um painel por nó de pilar que recebe viga engastada na mesa. `v`: o das soldas, com os esforços do pórtico."""
-    return _Paineis(v).todos(checar)
+    return _feitos(v, checar)[0]
+
+
+def _feitos(v: sm.Verificador, checar=None) -> tuple[list[Painel], dict[str, tuple[str, str]]]:
+    if v.paineis is None:
+        x = _Paineis(v)
+        v.paineis = x.todos(checar), x.diagonais
+    return v.paineis
+
+
+def das_diagonais(v: sm.Verificador) -> dict[str, tuple[str, str]]:
+    """{chapa: (situação, motivo)} das diagonais da alma nos nós, para a solda delas."""
+    try:
+        return _feitos(v)[1]
+    except (ArithmeticError, LookupError, ValueError, TypeError):      # sem o quadro, a solda fica «Não verificada»
+        return {}
 
 
 def nomes(edificio, x: Painel) -> tuple[str, str]:

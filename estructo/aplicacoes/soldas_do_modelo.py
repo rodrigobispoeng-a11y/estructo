@@ -212,6 +212,7 @@ class Verificador:
         self._feitas: dict[tuple[str, str], SoldaVerificada] = {}
         self._tampas: dict[tuple, bool] = {}
         self._com_a_mesa: set[str] = set()           # os enrijecedores cuja solda traz a força da mesa da viga
+        self.paineis: tuple | None = None            # o que `alma_do_pilar` já fez com estes esforços
         with pa.lendo(edificio):
             for p in cd.inteiros(pa.prismas(edificio)):
                 self.prismas[p.id].append(p)
@@ -1043,8 +1044,8 @@ class Verificador:
             return SoldaVerificada(s.id, quem, ATENDE if ok else NAO_ATENDE, "", (*lista, *minima), caso, avisos=(*avisos, *([texto] if texto else [])), **medidas)
         if self.esforcos is None:
             return sem(SEM_CONTA, SEM_PORTICO)
-        if dp.da_solda(self, a, b):
-            return sem(SEM_ESFORCO, dp.NO_QUADRO)
+        if (da_diagonal := dp.da_solda(self, a, b)) is not None:
+            return sem(*da_diagonal)
         if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
         from estructo.aplicacoes import mesas_no_tubo as mt

@@ -531,6 +531,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.38f2 Cálculo do tubo parafusado na chapa de nó (de um lado ou sanduíche) e da chapa que atravessa o tubo, na aba «Soldas» (D-4354, D-4355)
 - [x] MET.38f3 Penetração total nas pontas da diagonal do joelho e chanfros dela na conta (D-4353)
 - [ ] MET.38f4 Rasgo no pilar lançado em planta (D-4352); bisel da diagonal no Tekla (D-4353); o joelho entre duas barras sai na prancha com o nome de contraventamento
+- [ ] MET.38f5 Diagonal do joelho afastada do canto na conta da alma: a faixa que ela não cruza conferida sozinha (D-4356)
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
 - [x] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)

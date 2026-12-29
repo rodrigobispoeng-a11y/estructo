@@ -17,6 +17,7 @@ from estructo.aco import ligacoes as lig
 from estructo.aco import parede_do_tubo as pt
 from estructo.aco.materiais import GAMA_A1, GAMA_A2
 from estructo.aplicacoes import misula_na_alma as na
+from estructo.aplicacoes import ponta_rasgada as pr
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.geometria import chapa_na_curva as cc
 from estructo.geometria.pecas_de_aco import PrismaDeAco
@@ -42,6 +43,7 @@ class _Chapa:
     chapa: PrismaDeAco
     s0: float                    # m, o trecho encostado, ao longo do tubo
     s1: float
+    passante: bool = False       # atravessa o tubo e se solda nas duas paredes (D-4355)
 
 
 def _no_y(tubo, Y: np.ndarray) -> na.ParedeDoTubo:
@@ -62,6 +64,11 @@ def achar(a, b, rs) -> _Chapa | None:
         if chapa.nome or not tubo.nome or pf.perfil(tubo.nome).forma not in na.DE_TUBO or not rs or rs[0].quina is not None:
             continue
         X, n = tubo.R[:, 0], rs[0].normal
+        if rs[0].rasgada:
+            if pr.na_ponta(a, b, rs) is not None:
+                return None
+            w, trechos = _no_y(tubo, n), [r.poligono.bounds for r in rs]
+            return _Chapa(w, na._perfil(w).b / 2000, chapa, min(q[0] for q in trechos), max(q[2] for q in trechos), True)  # noqa: SLF001
         if abs(n @ X) > 0.02 or abs(chapa.R[:, 0] @ np.cross(X, n)) < DE_FRENTE:
             continue
         redondo = pf.perfil(tubo.nome).forma == "TC"
@@ -109,6 +116,8 @@ def leva_barra(v, a, b, rs) -> bool:
 
 def _livre(v, x: _Chapa) -> float:
     """m, da chapa à ponta do tubo ou ao meio do caminho até a peça mais perto na mesma parede: cada uma fica com a parte dela. `cd.SemConta` se há outra na altura da chapa."""
+    if x.passante:                                               # a parede em que sobra menos
+        return min(_livre(v, replace(x, passante=False, face=f)) for f in (x.face, -x.face))
     w, lado = x.parede, math.copysign(1.0, x.face)
     pe, topo = v.extremos(w.real)
     longe = [x.s0 - pe, topo - x.s1]
@@ -135,11 +144,11 @@ def conferir(v, s, a, b, rs, pontas: list[tuple], grupos: list[cd.Grupo], perna:
     if not pontas:
         return None
     if (x := achar(a, b, rs)) is None:
-        if pela_borda(a, b, rs) and (lida := v._somar(pontas, rs[0].ponto(rs[0].poligono.centroid.coords[0]))) and max(np.abs(q).max() for q in lida[1:]) >= sm.MIUDO:  # noqa: SLF001
+        if not rs[0].rasgada and pela_borda(a, b, rs) and (lida := v._somar(pontas, rs[0].ponto(rs[0].poligono.centroid.coords[0]))) and max(np.abs(q).max() for q in lida[1:]) >= sm.MIUDO:  # noqa: SLF001
             raise cd.SemConta(INCLINADA)
         return None
     w, p, h = x.parede, na._perfil(x.parede), x.s1 - x.s0  # noqa: SLF001
-    centro = w.origem + w.R @ np.array([(x.s0 + x.s1) / 2, x.face, float(sm.meio_da_chapa(w, x.chapa)[2])])
+    centro = w.origem + w.R @ np.array([(x.s0 + x.s1) / 2, 0.0 if x.passante else x.face, float(sm.meio_da_chapa(w, x.chapa)[2])])
     if (lida := v._somar(pontas, centro)) is None:  # noqa: SLF001
         return None                                              # quem chama diz que a barra não está no pórtico
     nomes, F, M = lida
@@ -165,7 +174,7 @@ def conferir(v, s, a, b, rs, pontas: list[tuple], grupos: list[cd.Grupo], perna:
     perto = min(af.flexao_da_alma(vao, t0, t, h, aco.fy, ponta, ponta, True) / af.flexao_da_alma(vao, t0, t, h, aco.fy, engastada=True), 1.0)
     fator = perto * (af.AO_LADO if ao_lado else 1.0)
 
-    base = pt.Parede(w.redondo, p.h, p.b, p.tw, aco.fy, aco.fu, 1000 * t, 1000 * h)
+    base = pt.Parede(w.redondo, p.h, p.b, p.tw, aco.fy, aco.fu, 1000 * t, 1000 * h, passante=x.passante)
     solicita = np.array([pt.forca_equivalente(base, float(q), float(m)) for q, m in zip(N, Mip)])
     kp = np.array([pt.fator_da_compressao(w.redondo, GAMA_A1 * float(q)) for q in n])
     k = int((solicita / kp + de_lado * pt.forca_resistente(base)).argmax())
@@ -175,16 +184,18 @@ def conferir(v, s, a, b, rs, pontas: list[tuple], grupos: list[cd.Grupo], perna:
     flexao = replace(flexao, sd=flexao.sd + float(de_lado[k]) * flexao.rd, rd=flexao.rd * fator, passos=(*flexao.passos, *extra))
     ao_longo = np.hypot(V, np.abs(H) + 6 * np.abs(Mt) / h)       # a força de lado e a torção também correm na parede, junto da solda
     j = int(np.hypot(np.abs(N) + 6 * np.abs(Mip) / h, ao_longo).argmax())
-    corte = pt.verificar(base, float(N[j]), float(ao_longo[j]), float(Mip[j]))[1]
+    paredes = 2 if x.passante else 1                             # cada uma leva a metade
+    corte = pt.verificar(base, *(float(q[j]) / paredes for q in (N, ao_longo, Mip)))[1]
 
     tabela = pt.TAB_REDONDO if w.redondo else pt.TAB_RETANGULAR
     limites = pt.disposicoes(base)
     if em_x:                                                     # NBR 16239, 6.2.1 c
         limites = [replace(c, rd=max(c.rd, p.h / 40)) if c.titulo == pt.ESBELTEZ else c for c in limites]
-    limites.append(lig.Conferencia(CHAPA_GROSSA, tabela, 1000 * t, aco.fu / da_chapa.fy * p.tw, "mm", passos=(
-        lig.Passo("t do tubo", p.tw, "mm"), lig.Passo("fu do tubo", aco.fu, "MPa"), lig.Passo("fy da chapa", da_chapa.fy, "MPa"))))
+    if not x.passante:                                           # a que atravessa não fura uma parede só
+        limites.append(lig.Conferencia(CHAPA_GROSSA, tabela, 1000 * t, aco.fu / da_chapa.fy * p.tw, "mm", passos=(
+            lig.Passo("t do tubo", p.tw, "mm"), lig.Passo("fu do tubo", aco.fu, "MPa"), lig.Passo("fy da chapa", da_chapa.fy, "MPa"))))
     if s.tipo == ps.FILETE:
-        limites.append(_ductil(grupos, h, perna, s.eletrodo, aco, da_chapa, p.tw, 1000 * t))
+        limites.append(_ductil(grupos, paredes * h, perna, s.eletrodo, aco, da_chapa, p.tw, 1000 * t))
     avisos = [*([] if normal else [SEM_O_TUBO]), SO_A_CALCULADORA]
     return [(flexao, nomes[k]), (corte, nomes[j]), *((c, nomes[k]) for c in limites)], "; ".join(avisos)
 

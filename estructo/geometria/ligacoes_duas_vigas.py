@@ -116,7 +116,8 @@ def _numa_chapa_so(obra, v: dict, f, apoio: str, e, o, s: str, s2: str) -> None:
     for x in (0.0, fundo):
         parede = np.array(c.origem) + x / 1000.0 * e.X
         f.rasgar(apoio, parede + z0 / 1000.0 * e.Z, parede + z1 / 1000.0 * e.Z, e.Y, v["espessura"])
-    f.avisar("A chapa que atravessa o tubo ainda não entra no cálculo da ligação: as medidas são de partida.")
+    f.avisar("As medidas são de partida: a solda da chapa que atravessa o tubo e a parede dele se conferem na aba «Soldas», com o edifício processado; os parafusos e a chapa, na "
+             "calculadora, como a chapa simples de cada viga.")
 
 
 def _cabe_no_tubo(obra, f, apoio: str, w, e, c, t: float, z0: float, z1: float) -> None:

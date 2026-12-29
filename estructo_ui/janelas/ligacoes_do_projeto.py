@@ -85,7 +85,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.vazia = QLabel(VAZIA, wordWrap=True)
         self.vazia.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.botoes: dict[str, QPushButton] = {}
-        linha = QHBoxLayout()
+        linha, do_portico = QHBoxLayout(), QHBoxLayout()
         for nome, texto, dica, funcao in (
                 ("dimensionar", "Dimensionar", "Abre a ligação escolhida na calculadora, ou cria a dos nós escolhidos. O duplo clique faz o mesmo", self.dimensionar),
                 ("calcular", "Calcular as que faltam", "Calcula em sequência as ligações ainda sem resultado", lambda: controle.calcular(self.escolhidas_ids() or None, self)),
@@ -98,11 +98,13 @@ class JanelaLigacoesDoProjeto(QWidget):
                 ("esforcos", "Atualizar esforços", "Lê de novo o pórtico. O resultado fica valendo onde os esforços não mudaram", self.atualizar_esforcos),
                 ("rigidez", "Levar a rigidez ao pórtico", "Onde a ligação calculada não é a do modelo, a ponta da viga passa a ter a dela: engaste, rótula ou a "
                  "mola da semirrígida. Vale para as escolhidas ou, sem escolha, para todas. Os esforços mudam", lambda: controle.levar_rigidez(self.escolhidas_ids() or None)),
+                ("repetir", "Repetir até estabilizar", "Atualiza os esforços, calcula as ligações de viga e leva a rigidez delas ao pórtico, quantas vezes for preciso até ela parar "
+                 "de mudar. Vale para as escolhidas ou, sem escolha, para todas", lambda: controle.repetir_rigidez(self.escolhidas_ids() or None, self)),
                 ("apagar", "Apagar", "Tira do projeto as ligações escolhidas. O que já está no 3D fica", self.apagar)):
             b = self.botoes[nome] = QPushButton(texto)
             b.setToolTip(dica)
             b.clicked.connect(lambda *_, f=funcao: f())
-            linha.addWidget(b)
+            (do_portico if nome in ("esforcos", "rigidez", "repetir") else linha).addWidget(b)
         self.menu_biblioteca = QMenu(self)              # AS.3
         self.menu_biblioteca.aboutToShow.connect(self._montar_menu_da_biblioteca)
         b = self.botoes["biblioteca"] = QPushButton("Biblioteca")
@@ -110,6 +112,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         b.setMenu(self.menu_biblioteca)
         linha.addWidget(b)
         linha.addStretch(1)
+        do_portico.addStretch(1)
         self.aviso = QLabel(wordWrap=True)
         pintar(self.aviso, lambda: f"color:{CORES.texto_secundario};")
         self.nota = QLabel(wordWrap=True)              # D-3262
@@ -122,6 +125,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         coluna.addWidget(self.vazia)
         coluna.addWidget(t, 1)
         coluna.addLayout(linha)
+        coluna.addLayout(do_portico)
         coluna.addWidget(self.nota)
         coluna.addWidget(self.aviso)
         raiz = QVBoxLayout(self)
@@ -273,6 +277,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         self.botoes["separar"].setEnabled(len(ids) == 1 and bool(nos) and len(nos) < len(self.controle.ligacao(ids[0]).lugares))
         self.botoes["esforcos"].setEnabled(bool(self.controle.edificio.ligacoes_projeto))
         self.botoes["rigidez"].setEnabled(any(i in self._divergem for i in ids) if ids else bool(self._divergem))
+        self.botoes["repetir"].setEnabled(any(x.no in lgp.COM_OPOSTA and x.origem != lgp.DE_EXEMPLO and (not ids or x.id in ids) for x in self.controle.edificio.ligacoes_projeto))
         self.botoes["apagar"].setEnabled(bool(ids))
 
     def _lugares_livres(self) -> list[lp.Lugar]:

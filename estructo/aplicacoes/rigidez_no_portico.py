@@ -31,6 +31,7 @@ ENGASTADA, ROTULADA, SEMIRRIGIDA = "engastada", "rotulada", "semirrígida"
 DO_MODELO = {rl.RIGIDA: ENGASTADA, rl.ROTULADA: ROTULADA, rl.SEMIRRIGIDA: SEMIRRIGIDA}       # classe calculada → a ponta que a representa
 SEM_MOLA = ("Terça", *bm.PASSAM, *bm.SECUNDARIAS, *bm.DA_ESCADA, bm.NERVURA, bm.REQUADRO)
 DEPOIS = "Os esforços mudam: atualize-os e calcule as ligações de novo"
+SEM_MOMENTO = "sem momento na ponta não há rigidez a medir"            # ou abaixo do piso com que a calculadora a mede (`ligacao_mef.MOMENTO_MINIMO`)
 MOSTRA = 6
 
 
@@ -183,14 +184,14 @@ class _Modelo:
 
 
 # --- a comparação -------------------------------------------------------------------------------------------------------
-def _medida(x: lgp.LigacaoDeProjeto, lado: int) -> tuple[dict, str]:
-    """(a rigidez que vale para a viga do `lado`, por que não há)."""
+def _medida(x: lgp.LigacaoDeProjeto, lado: int, reprovadas: bool = False) -> tuple[dict, str]:
+    """(a rigidez que vale para a viga do `lado`, por que não há). `reprovadas`: também a da ligação que não atende, no meio da repetição (D-4491)."""
     r = x.resultado
     if x.origem == lgp.DE_EXEMPLO:
         return {}, "os esforços são de exemplo"
     if not r or r.get("assinatura") != lgp.assinatura(x.entrada):
         return {}, "falta calcular com os dados de agora"
-    if not r.get("ok"):
+    if not r.get("ok") and not reprovadas:
         return {}, "a ligação não atende"
     if "rigidez" not in r:
         return {}, "calculada antes de a rigidez ser guardada: calcule de novo"
@@ -198,7 +199,7 @@ def _medida(x: lgp.LigacaoDeProjeto, lado: int) -> tuple[dict, str]:
     if x.dois_detalhes:
         lidas = {k: v for k, v in lidas.items() if k == ("outra" if lado else "viga")}
     if not lidas:
-        return {}, "sem momento na ponta não há rigidez a medir"
+        return {}, SEM_MOMENTO
     lidas = [v for v in lidas.values() if v["medida"]]
     # um detalhe só para as vigas dos dois lados: vale a menor
     return ({**min(lidas, key=lambda v: v["sj"]), "sj_ini": min(v["sj_ini"] for v in lidas)}, "") if lidas else ({}, "o giro da ligação não se mede neste detalhe")
@@ -206,10 +207,10 @@ def _medida(x: lgp.LigacaoDeProjeto, lado: int) -> tuple[dict, str]:
 
 def comparar(leitura: lj.Leitura, ids=None) -> list[Comparada]:
     """As pontas de viga de cada ligação do projeto (todas ou só as de `ids`)."""
-    return [c for c, _peca, _na in _comparadas(leitura, ids)]
+    return [c for c, _peca, _na in comparadas(leitura, ids)]
 
 
-def _comparadas(leitura: lj.Leitura, ids=None) -> list[tuple]:
+def comparadas(leitura: lj.Leitura, ids=None, reprovadas: bool = False) -> list[tuple]:
     """(a comparada, a peça, a ponta dela no modelo)"""
     e, saida = leitura.edificio, {}
     if not any(x.no in lgp.COM_OPOSTA for x in e.ligacoes_projeto):
@@ -222,7 +223,7 @@ def _comparadas(leitura: lj.Leitura, ids=None) -> list[tuple]:
             lugar = todos.get(tuple(q.pecas))
             if lugar is None:
                 continue
-            medida, motivo = _medida(x, q.lado)
+            medida, motivo = _medida(x, q.lado, reprovadas)
             if medida and (mudou := il.mudou_no_lugar(x, lugar)):
                 medida, motivo = {}, mudou
             lida = medida, motivo
@@ -251,7 +252,7 @@ def levar(leitura: lj.Leitura, ids=None) -> Levadas:
     """A diferença, desfeita de uma vez, que dá a cada ponta que diverge a rigidez calculada."""
     e, r = leitura.edificio, Levadas()
     novas: dict[str, object] = {}
-    for c, peca, na in _comparadas(leitura, ids):
+    for c, peca, na in comparadas(leitura, ids):
         if not c.classe:
             if ids is not None:                      # sem escolha vão as que têm o que levar: as outras não são notícia
                 r.fora.append((c.onde, c.motivo))
@@ -263,12 +264,16 @@ def levar(leitura: lj.Leitura, ids=None) -> Levadas:
             r.ligacoes.append(c.nome)
     r.fora, r.ligacoes = list(dict.fromkeys(r.fora)), list(dict.fromkeys(r.ligacoes))
     if novas:
-        campos = {bm.BarraMetalica: ("articulada_inicio", "articulada_fim", "semirrigidas")}
-        alterados = [q for i, n in novas.items() for q in cm.alterar(e, i, **{c: getattr(n, c) for c in campos.get(
-            type(n), ("articulacoes", "engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim"))}).alterados]
         r.diferenca = cm.Diferenca(f"Levar ao pórtico a rigidez de {', '.join(r.ligacoes) if len(r.ligacoes) <= 3 else f'{len(r.ligacoes)} ligações'}",
-                                   e.id, alterados=tuple(alterados))
+                                   e.id, alterados=alteradas(e, novas))
     return r
+
+
+def alteradas(edificio, novas: dict[str, object]) -> tuple:
+    """As alterações que dão às peças do edifício as pontas das `novas` (id → a peça já mudada)."""
+    da_viga, da_barra = ("articulacoes", "engaste_inicio", "engaste_fim", "fixidez_inicio", "fixidez_fim"), ("articulada_inicio", "articulada_fim", "semirrigidas")
+    return tuple(q for i, n in novas.items() for q in cm.alterar(
+        edificio, i, **{c: getattr(n, c) for c in (da_barra if isinstance(n, bm.BarraMetalica) else da_viga)}).alterados)
 
 
 # --- os avisos ----------------------------------------------------------------------------------------------------------

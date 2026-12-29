@@ -383,6 +383,9 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         el.sincronizar_perfil(depois)
     if tipo == "BarraMetalica" and depois.semirrigidas and "semirrigidas" not in campos:      # MET.43: a ponta que passa a rótula perde a mola
         depois.semirrigidas = {k: m for k, m in depois.semirrigidas.items() if not getattr(depois, f"articulada_{k}")}
+    if tipo == "Pilar" and depois.semirrigidas and "semirrigidas" not in campos and (
+            depois.base_articulada_portico or depois.nasce_em != obj.nasce_em and depois.nasce_em in el.APOIOS_PILAR[1:3]):      # MET.43c: em viga ou laje não há placa de base
+        depois.semirrigidas = {}
     if tipo == "BarraMetalica" and {"inicio", "fim"} & set(campos):       # MET.9i
         for ponta in (depois.inicio, depois.fim):
             if not (isinstance(ponta, (tuple, list)) and len(ponta) == 3
@@ -460,7 +463,7 @@ FORA_DA_COPIA = {
           "deslocamento_texto", "deslocamento_titulo_nascimento",
           "angulo_texto", "grupo_perfil"},              # MET.21h: o pincel não põe nem tira ninguém do grupo
     # ângulo e inserção (ponto fixo) também são posição em planta: copiá-los moveria ou giraria o destino (revisão M1)
-    "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances", "cargas_3d"},
+    "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances", "cargas_3d", "semirrigidas"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade", "cargas_3d"},          # MET.35: a carga tem posição na peça
     "Laje": {"contorno", "furos", "estacas", "vigas_contorno", "ponto_titulo", "marcas_nivel",
              "cargas_lineares", "rampa", "rampa_apoiada", "nivel_inicio", "nivel_fim",

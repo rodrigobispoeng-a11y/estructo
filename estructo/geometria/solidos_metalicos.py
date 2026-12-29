@@ -331,19 +331,22 @@ def _entre_ligacoes(barra, x) -> list[Trecho]:
     reta = tuple(d.tolist()) if p is None or not p.alturas else tuple(eixos_locais(barra.inicio, barra.fim)[0])
     if x is None or not x.cortes:
         return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta, giro=giro)]
-    limites, antes, fim = [], [], (L, reta)
+    limites, corta, cresce, fim = [], [], [], (L, reta)
     for p, q, n in x.cortes:
         s, t = (float((np.array(c) - a) @ d) for c in (p, q))
         cos = float(np.array(n) @ d)
         normal = tuple((np.array(n) * math.copysign(1.0, cos)).tolist()) if abs(cos) > COSSENO_DO_CORTE else reta
-        # a barra que acaba antes da chapa ou do apoio segue até o corte (MET.28c, MET.34)
+        # a barra que acaba antes da chapa ou do apoio segue até o corte (MET.28c, MET.34); de dois na mesma ponta, o que mais a leva (AS.4r)
         if t < s <= pg.TOL:
-            antes.append((s, normal))
-        elif t > s > L and s - L <= ESTICA:
+            (cresce if s < -pg.TOL else corta).append((s, normal))
+            continue
+        if t > s > L and s - L <= ESTICA:
             fim = max(fim, (s, normal), key=lambda c: c[0])
+            continue
         limites.append((s, t, normal, reta) if s < t else (t, s, reta, normal))        # (começo, fim, normal no começo, no fim)
     # a emenda corta dos dois lados com o mesmo esquadro
-    saida, (s, ns), (L, nf) = [], max(antes, key=lambda c: c[0], default=(0.0, reta)), fim
+    inicio = max(corta, key=lambda c: c[0]) if corta else min(cresce, key=lambda c: c[0], default=(0.0, reta))
+    saida, (s, ns), (L, nf) = [], inicio, fim
     for s0, s1, n0, n1 in sorted(limites, key=lambda c: c[0]):
         if s0 - s > SOBRA:
             saida.append((s, s0, ns, n0))
@@ -741,7 +744,7 @@ def faixas_do_pilar(cortes, topo: float) -> tuple[list, tuple[float, float]]:
     faixas, novo = [], topo
     for a, b, _n in cortes:
         if b[2] > a[2] and b[2] > topo and abs(a[2] - topo) <= ESTICA:
-            novo = a[2]
+            novo = a[2] if novo == topo else max(novo, a[2])
         else:
             faixas.append(tuple(sorted((a[2], b[2]))))
     return faixas, (topo, novo)

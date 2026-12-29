@@ -84,7 +84,7 @@ def cargas(edificio) -> list[CargaDePiso]:
 
 
 def sem_apoio(edificio) -> list[tuple[object, float, float]]:
-    """[(macro, kN de permanente, kN de sobrecarga)] das peças que não assentam em viga nenhuma: ninguém sabe onde elas pesam."""
+    """[(macro, kN de permanente, kN de sobrecarga)] das peças que não assentam em viga nenhuma nem têm uma por perto: ninguém sabe onde elas pesam."""
     return _ler(edificio)[1]
 
 
@@ -107,7 +107,12 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
                 base = np.array(chapa.origem) - (0.0, 0.0, chapa.espessura / 2000.0)
                 deitada = mp.deitada_em(fs, vigas, base, np.array(chapa.u), np.array(chapa.v), float(base[2]))
                 if not deitada:
-                    perdido += forma.area
+                    perto = _mais_perto(forma, vigas, base, d, w)
+                    if perto is None:
+                        perdido += forma.area
+                    else:
+                        linhas.setdefault(perto, []).extend(_projetadas(perto, forma, fs, O, d, w))
+                    continue
                 meio = (forma.bounds[1] + forma.bounds[3]) / 2                 # o pedaço que ficou em cima de uma viga pesa nela
                 for viga, s0, s1 in deitada:
                     linhas.setdefault(viga, []).append((*(O + s * d + meio * w for s in (s0, s1)), forma.area / sum(b - a for _v, a, b in deitada)))
@@ -138,6 +143,35 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
         if perdido:
             soltas.append((c, g * perdido, q * perdido))
     return saida, soltas
+
+
+def _mais_perto(forma, vigas, base, d, w):
+    """AS.6k (D-4439): a viga em que pesa a peça que não assenta em duas nem inteira numa: a que ela mais pisa ou, se não pisa nenhuma, a de mesa mais
+    perto, a até `RECORTE`. None: não há viga ali, e não se sabe onde ela pesa."""
+    from shapely.geometry import LineString
+
+    from estructo.modelo import macros_piso as mp
+    achadas = []
+    for v in vigas:
+        if abs(v.topo - float(base[2])) <= mp.NIVEL and math.dist(v.a, v.b) > 1e-6:
+            mesa = LineString([(float((np.array(p) - base[:2]) @ d), float((np.array(p) - base[:2]) @ w)) for p in (v.a, v.b)]).buffer(v.meia, cap_style=2)
+            if (longe := mesa.distance(forma)) <= mp.RECORTE:
+                achadas.append((round(longe, 6), -round(mesa.intersection(forma).area, 6), v.id, v.ocorrencia, v))
+    return min(achadas, key=lambda x: x[:4])[-1] if achadas else None
+
+
+def _projetadas(viga, forma, fs, O, d, w) -> list[tuple]:
+    """[(a, b, m de largura carregada)]: a área da peça inteira na `viga`, faixa por faixa, no trecho dela em frente a cada uma."""
+    p, eixo = np.array(viga.a, float), np.subtract(viga.b, viga.a)
+    comprimento = float(np.linalg.norm(eixo))
+    eixo, medida, saida = eixo / comprimento, sum(f.largura * (f.b - f.a) for f in fs), []
+    for f in fs:
+        s = [float((O + x * d + t * w - p) @ eixo) for x in (f.a, f.b) for t in (f.t0, f.t1)]
+        s0, s1 = (min(max(x, 0.0), comprimento) for x in (min(s), max(s)))
+        if s1 - s0 < 0.02:                                   # fora do trecho da viga: na ponta dela
+            s0, s1 = (max(0.0, s1 - 0.02), s1) if s1 >= comprimento - 1e-9 else (s0, min(comprimento, s0 + 0.02))
+        saida.append((p + s0 * eixo, p + s1 * eixo, f.largura * (f.b - f.a) * forma.area / medida / (s1 - s0)))
+    return saida
 
 
 BALANCO = 0.15                   # m além do eixo do apoio: até aqui é a beira da peça na mesa dele

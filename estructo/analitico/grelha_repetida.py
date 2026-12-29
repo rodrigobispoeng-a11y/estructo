@@ -13,7 +13,8 @@ próprias funções deles, com as cotas medidas do andar:
 - as seções T das vigas pelo pórtico das mesas;
 - as ligações das vigas pré-moldadas (PRE.6a), com o ponto de apoio (PRE.6b), que dependem dos pilares que terminam no andar;
 - o somatório de cargas da ocorrência (peso próprio depois do recorte dos encontros, cargas lançadas, vazios);
-- as pontas de escada que chegam ao andar e as cargas delas.
+- as pontas de escada que chegam ao andar e as cargas delas;
+- as pontas de viga apoiadas nos requadros do piso metálico (AS.6k).
 A geometria, os critérios, o fck e o resto da planta são os mesmos objetos nas repetições. Números iguais nas 9 casas do
 contrato (`contrato.CASAS`, a mesma medida do hash das grelhas): a cota de cada andar deixa ruído de 1e-16 nas
 subtrações.
@@ -34,6 +35,7 @@ from estructo.analitico import contrato as ct
 from estructo.analitico import rampas
 from estructo.cargas import pisos_metalicos
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.requadros_na_planta import pontas_nos_requadros
 
 # assinaturas já calculadas neste processo de trabalho: cada tarefa do global abre o seu contexto, e o modelo do processo
 # não muda (`vigas.processamento.iniciar_processo`)
@@ -154,7 +156,8 @@ def assinatura(projeto, edificio, pavimento_id: str, ocorrencia: int, memo: dict
     g.ler_vigas()
     mesas = _fixo({v: [(s0, s1, s.id) for s0, s1, s in trechos] for v, trechos in g.mesas_do_portico().items()})
     tudo = (_excecoes(edificio, pavimento_id, ocorrencia), pilares, mesas,
-            _fixo(g.ligacoes_da_planta()), _cargas(edificio, somar(ocorrencia)), escadas, _pisos(edificio, g))
+            _fixo(g.ligacoes_da_planta()), _cargas(edificio, somar(ocorrencia)), escadas, _pisos(edificio, g),
+            _fixo(pontas_nos_requadros(edificio, pav, ocorrencia)))
     return hashlib.sha256(repr(tudo).encode("utf-8")).hexdigest()
 
 

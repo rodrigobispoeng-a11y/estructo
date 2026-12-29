@@ -22,9 +22,14 @@ from estructo.modelo.macros_escada import ALEM, CORTE, Z, _acima, _chumbar, cota
 from estructo.modelo.perfis_metalicos import catalogo, perfil
 
 JUNTO = 0.05                             # m entre as pontas de dois apoios seguidos
+ATE_O_CANTO = 0.10                       # m, no máximo, da ponta do apoio ao cruzamento do eixo dele com o do seguinte
+CHUMBADOR_RENTE = "chumbador_rente"      # nas medidas, só durante o lançamento: ver `_ao_chumbador`
+ENTRE_AS_PLACAS = 0.005                  # m, das placas dos dois lados de um canto
 MESMA_RETA = math.cos(math.radians(1.0))
 BALAUSTRE = (0.025, 6.35)                # m e mm: a barra chata em pé
 SOBRE_O_PISO = 0.010                     # m, do piso ao rodapé
+EM_VOLTA_DA_PLACA = 5.0                  # mm, do recorte do rodapé à placa do montante e à solda em cima dela
+DENTE = 20.0                             # mm: a sobra do rodapé mais estreita que isto, entre dois recortes ou até a ponta, sai com eles
 LONGE_DA_PONTA = 0.09                    # m, do fim do aço ao montante, para a placa caber
 LONGE_DO_JOELHO = 0.12                   # m, do montante à dobra do apoio
 LONGE_DA_DOBRA = 0.06                    # m, do montante à dobra dos tubos: mais perto, o pedaço de tubo até ela não chega a existir
@@ -211,6 +216,28 @@ def _linhas(apoios: list[Apoio]) -> list[list[Apoio]]:
     return saida
 
 
+def _fechar_cantos(grupos: list[list[Apoio]], volta: bool) -> None:
+    """Leva as pontas dos apoios de dois panos ao cruzamento das linhas deles: a viga que passa do canto ou para antes dele, e a de concreto, que vai até a
+    face da outra, desencontravam os tubos, o rodapé e as placas (AS.11p). A inclinação de cada um não muda. A linha do pano é a do primeiro apoio."""
+    n = len(grupos)
+    for i in range(n if volta else n - 1):
+        um, outro = grupos[i], grupos[(i + 1) % n]
+        x, y, d, e = um[-1], outro[0], um[0].rumo, outro[0].rumo
+        seno = float(d[0] * e[1] - d[1] * e[0])
+        if x.na_ponta is not None or x.serve is not None or abs(seno) < 1e-3:
+            continue
+        w = y.a - um[0].a
+        canto = um[0].a + float(w[0] * e[1] - w[1] * e[0]) / seno * d
+        alem, antes = float((canto - x.b)[:2] @ d[:2]), float((canto - y.a)[:2] @ e[:2])         # m a mais no fim de x e a menos no começo de y
+        if not 1e-6 < max(abs(alem), abs(antes)) <= ATE_O_CANTO:
+            continue
+        ao_longo = [(q.b - q.a) / float((q.b - q.a) @ g) for q, g in ((x, d), (y, e))]
+        um[-1] = replace(x, b=x.b + alem * ao_longo[0], faltam=(x.faltam[0], max(0.0, x.faltam[1] + alem)))
+        y = outro[0]
+        outro[0] = replace(y, a=y.a + antes * ao_longo[1], faltam=(max(0.0, y.faltam[0] - antes), y.faltam[1]),
+                           sem_mesa=tuple((de - antes, ate - antes) for de, ate in y.sem_mesa))             # o recorte não anda com a ponta
+
+
 # --- um pano: os apoios da linha que seguem no mesmo rumo em planta ------------------------------------------------------
 class _Pano:
     def __init__(self, apoios: list[Apoio], v: dict) -> None:
@@ -225,6 +252,7 @@ class _Pano:
             self.y = apoios[0].costas * (apoios[0].largura / 2 + (v["t_placa"] + perfil(v["montante"]).h / 2) / 1000)
         self.O = apoios[0].a + self.y * self.w
         self.de, self.ate = 0.0, 0.0                         # onde a linha dobra em planta: m a menos no começo e a mais no fim, com o afastamento
+        self.do_canto = [0.0, 0.0]                           # m, do canto em planta ao montante, em cada ponta
         self.lado = lado
         s = [0.0]
         for x in apoios:
@@ -298,6 +326,8 @@ class _Pano:
         for das_pontas, proibidas in ((p, juntas(faixas)) for faixas in ([*joelhos, *recortes], *([joelhos] if recortes else ())) for p in ([max(v["ponta"], x + LONGE_DA_PONTA if x else 0.0) for x in faltam], [x + LONGE_DA_PONTA for x in faltam], [self.L / 2] * 2)):
             ponta, fim = das_pontas
             ponta, fim = max(ponta, self.de + LONGE_DA_PONTA if self.de > 0 else 0.0), max(fim, LONGE_DA_PONTA - self.ate if self.ate < 0 else 0.0)
+            if das_pontas != [self.L / 2] * 2:               # no pano que não tem lugar para as placas dos dois cantos, o do meio fica
+                ponta, fim = max(ponta, self.do_canto[0]), max(fim, self.do_canto[1])
             livres = self._livres(ponta, self.L - fim, proibidas)
             if livres:
                 break
@@ -370,7 +400,9 @@ def _panos(linha: list[Apoio], v: dict) -> list[_Pano]:
         else:
             saida.append(atual)
             atual = [x]
-    return [_Pano(p, v) for p in (*saida, atual)]
+    saida.append(atual)
+    _fechar_cantos(saida, len(saida) > 2 and bool(np.linalg.norm(linha[-1].b - linha[0].a) <= JUNTO))
+    return [_Pano(p, v) for p in saida]
 
 
 # --- a macro --------------------------------------------------------------------------------------------------------
@@ -396,6 +428,8 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
             raise ConjuntoInvalido("esta escada já tem guarda-corpo: mude o dela em «Na longarina central», para um lado ou os dois")
         linhas = _linhas(_apoios(c, barras, edificio, conjuntos))
         np_.subir_ao_piso(linhas, edificio, conjuntos)
+    if any(not x.perfil and medidas_da_placa(v, "")[2] / 1000 + 2 * abs(v["desvio"]) > x.largura + 1e-6 for linha in linhas for x in linha):
+        v = {**v, CHUMBADOR_RENTE: True}
     total, das_pontas = 0.0, []
     try:
         for i, linha in enumerate(linhas):
@@ -403,9 +437,11 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
             panos = _panos(linha, v)
             for a, b in zip(panos, panos[1:]):
                 a.ate, b.de = _encontro(a, b, a.y, b.y)
+                a.do_canto[1] = b.do_canto[0] = _longe_do_canto(a, b, v)
             volta = len(panos) > 2 and np.linalg.norm(linha[-1].b - linha[0].a) <= JUNTO             # a linha que fecha não tem ponta
             if volta:
                 panos[-1].ate, panos[0].de = _encontro(panos[-1], panos[0], panos[-1].y, panos[0].y)
+                panos[-1].do_canto[1] = panos[0].do_canto[0] = _longe_do_canto(panos[-1], panos[0], v)
             chegou: dict[str, str] = {}
             for j, pano in enumerate(panos):
                 nome = letra + (f"{j + 1}." if len(panos) > 1 else "")
@@ -460,8 +496,9 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         u = (np.array(saida[ch].fim) - np.array(saida[ch].inicio)) / saida[ch].comprimento
         f.cortar(ch, ponta - n * CORTE * u, ponta + n * ALEM * u, n * junto)
 
-    def corrida(chave, de, ate, acima, qual, da_ponta, na_ponta, y=0.0, q=q):
-        """Os tubos paralelos ao piso de `de` a `ate`, com esquadria onde a inclinação muda; as pontas param a tantos metros do eixo do montante."""
+    def corrida(chave, de, ate, acima, qual, da_ponta, na_ponta, y=0.0, q=q, cantos=None):
+        """Os tubos paralelos ao piso de `de` a `ate`, com esquadria onde a inclinação muda; as pontas param a tantos metros do eixo do montante.
+        `cantos`: quais pontas vão até a dobra em planta; sem ele, as que chegam às do pano."""
         pedacos, feitas = q.pedacos(de, ate), []
         for k, (a, b, (z, m)) in enumerate(pedacos):
             A, B = q.ponto(a, y, z + m * a + acima), q.ponto(b, y, z + m * b + acima)
@@ -483,12 +520,13 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
             feitos[ch] = (a, b)
             feitas.append(ch)
         base = chave.partition(".")[0]
-        if feitas and antes is not None and de == s0:
+        no_comeco, no_fim = cantos or (de == s0, ate == s1)
+        if feitas and antes is not None and no_comeco:
             esquadria_em_planta(feitas[0], np.array(saida[feitas[0]].inicio), -1.0, antes)
             q.comecos[base] = feitas[0]
             if base in chegou and math.dist(saida[chegou[base]].fim, saida[feitas[0]].inicio) < 0.002:
                 f.soldar(f"{nome}SX{base}", chegou[base], [feitas[0]], {"perna": 0.0, "lados": ps.CONTORNO}, ps.OBRA)
-        if feitas and depois is not None and ate == s1:
+        if feitas and depois is not None and no_fim:
             esquadria_em_planta(feitas[-1], np.array(saida[feitas[-1]].fim), 1.0, depois)
             chega[base] = feitas[-1]
         return feitas
@@ -499,6 +537,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     if not de_cima:
         raise ConjuntoInvalido("um trecho é curto demais para o guarda-corpo")
     do_apoio: dict[str, list[str]] = {}
+    placas = []                                              # as que o rodapé pode encontrar
     for k, s in enumerate(postes, 1):
         x, z_apoio, m_apoio = q.apoio(s)
         z, m = q.trecho(s)
@@ -525,13 +564,14 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         pares.setdefault(tubo_em(de_cima, s), []).append(ch)
         if chapa:
             _placa(f, q, v, nome, k, s, x, pe, normal, cos * (q.d + m_apoio * Z), poste, ch)
+            placas.append((s, pe, m_apoio, x))
         else:
             do_apoio.setdefault(x.id, []).append(ch)
     for k, (ident, ms) in enumerate(do_apoio.items(), 1):
         f.de_fora.add(ident)
         f.soldar(f"{nome}SA{k}", ident, ms, {"perna": v["perna"], "lados": ps.CONTORNO}, ps.OBRA)
     if v["corrimao_baixo"] == cj.NA_ESCADA and any(x.lado for x in q.apoios):
-        _corrimao_baixo(f, q, v, nome, postes, meio_poste_h, d_topo, corrida, pares, antes is None, depois is None)
+        _corrimao_baixo(f, q, v, nome, postes, meio_poste_h, d_topo, corrida, pares, antes, depois)
     embaixo = v["rodape"] / 1000 + (SOBRE_O_PISO if v["rodape"] else 0.0)
     vaos = list(zip(postes, postes[1:]))
     if v["fechar"] == cj.TRAVESSAS_:
@@ -586,8 +626,11 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
             if passa >= h:
                 continue
             baixo = passa + SOBRE_O_PISO
-            f.chapa(f"{nome}RD{k}", q.ponto(a, y, z + m * a), q.d, Z,
-                    [(1000 * x, 1000 * (m * x + o)) for x, o in ((0.0, baixo), (b - a, baixo), (b - a, baixo + h), (0.0, baixo + h))], t, v["aco"])
+            contorno = [(1000 * x, 1000 * (m * x + o)) for x, o in ((0.0, baixo), (b - a, baixo), (b - a, baixo + h), (0.0, baixo + h))]
+            contorno = _acima_dos_apoios(contorno, q, a, z + m * a)
+            if not contorno:
+                continue
+            f.chapa(f"{nome}RD{k}", q.ponto(a, y, z + m * a), q.d, Z, _sem_as_placas(contorno, placas, v, a, z + m * a, 1000 * abs(y) - t / 2), t, v["aco"])
             for i, s in enumerate(postes, 1):
                 if a - 1e-6 <= s <= b + 1e-6:
                     pares.setdefault(f"{nome}M{i}", []).append(f"{nome}RD{k}")
@@ -620,20 +663,25 @@ def _alem_da_escada(q: _Pano, de: float, ate: float, alem: float, antes: bool, d
     return linha, de, ate
 
 
-def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, d: float, corrida, pares: dict, antes: bool, depois: bool) -> None:
+def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, d: float, corrida, pares: dict, antes: _Pano | None, depois: _Pano | None) -> None:
     """O corrimão da escada (NBR 9050, 6.9; NBR 9077), do lado de dentro: um tubo igual ao de cima em cada altura, com um suporte em L de chapa em cada
-    montante. Passa `ALEM_DO_POSTE` do primeiro e do último e, onde a escada acaba, segue em nível."""
+    montante. Passa `ALEM_DO_POSTE` do primeiro e do último; onde a escada acaba segue em nível, e no canto em planta encontra o do outro lado (AS.11p)."""
     y = q.lado * (meio_poste + LIVRE_DO_CORRIMAO + d / 2)
     if v["altura_baixo"] > v["altura"] - d:
         raise ConjuntoInvalido("o corrimão mais baixo ficou no de cima: baixe a altura dele")
     if v["corrimao_70"] and v["altura_baixo"] < ALTURA_DO_SEGUNDO + 2 * d:
         raise ConjuntoInvalido("os dois corrimãos mais baixos se tocam: suba o primeiro ou tire o de 0,70 m")
     de, ate = max(postes[0] - ALEM_DO_POSTE, 0.002), min(postes[-1] + ALEM_DO_POSTE, q.L - 0.002)
-    linha, de, ate = _alem_da_escada(q, de, ate, v["alem"], antes, depois)
+    cantos = tuple(p is not None and p.lado == q.lado and any(x.lado for x in p.apoios) for p in (antes, depois))
+    if cantos[0]:
+        de = _encontro(antes, q, antes.y + y, q.y + y)[1]
+    if cantos[1]:
+        ate = q.L + _encontro(q, depois, q.y + y, depois.y + y)[0]
+    linha, de, ate = _alem_da_escada(q, de, ate, v["alem"], antes is None, depois is None)
     pedacos = linha.pedacos(de, ate)
     borda, eixo, meia, H = 1000 * meio_poste, 1000 * abs(y), HASTE_DO_SUPORTE / 2, ALTURA_DO_SUPORTE
     for tubo, suporte, altura in (("CI", "CS", v["altura_baixo"]), *((("CJ", "CU", ALTURA_DO_SEGUNDO),) if v["corrimao_70"] else ())):
-        corrida(tubo, de, ate, altura - d / 2, "corrimao", 0.0, 0.0, y, linha)
+        corrida(tubo, de, ate, altura - d / 2, "corrimao", 0.0, 0.0, y, linha, cantos)
         for k, s in enumerate(postes, 1):
             qual, embaixo = _fundo_do_tubo(pedacos, s, altura - d / 2, d)
             f.chapa(f"{nome}{suporte}{k}", q.ponto(s, 0.0, embaixo), q.lado * q.w, Z,
@@ -643,6 +691,71 @@ def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, 
             pares.setdefault(f"{nome}{tubo}{'.' + str(qual + 1) if len(pedacos) > 1 else ''}", []).append(f"{nome}{suporte}{k}")
 
 
+def _acima_dos_apoios(contorno: list, q: _Pano, s0: float, z0: float) -> list:
+    """mm, a partir do ponto (s0, z0) da linha do piso: o contorno do rodapé, cortado onde o apoio sobe até ele. Perto do joelho da escada a longarina do
+    patamar passa da linha dos degraus (AS.11p). A tira com menos de `DENTE` em cima do apoio sai; vazio quando não sobra nada."""
+    from shapely.geometry import Polygon
+    chapa = Polygon(contorno)
+    esquerda, embaixo, direita, _topo = chapa.bounds
+    retas = [q._reta(x, x.alto) for x in q.apoios]  # noqa: SLF001
+    lugares = [[a, b] for a, b in zip(q.s, q.s[1:])]
+    for k, (um, outro) in enumerate(zip(retas, retas[1:])):
+        if outro[1] - um[1] > 1e-3:                          # no joelho que sobe, o de cima começa onde as faces se cruzam, antes ou depois da junta
+            junta = min(max((um[0] - outro[0]) / (outro[1] - um[1]), q.s[k + 1] - LONGE_DO_JOELHO), q.s[k + 1] + LONGE_DO_JOELHO)
+            lugares[k][1], lugares[k + 1][0] = max(junta, q.s[k + 1]), min(junta, q.s[k + 1])
+    lugares[0][0], lugares[-1][1] = -math.inf, math.inf
+    cortou = False
+    for (z, m), (a, b) in zip(retas, lugares):
+        a, b = max(esquerda, 1000 * (a - s0)), min(direita, 1000 * (b - s0))
+        if b - a < 1.0:
+            continue
+        za, zb = (1000 * (z + m * s0 - z0 + SOBRE_O_PISO) + m * p - 0.1 for p in (a, b))
+        corte = Polygon([(a, min(embaixo, za, zb) - 10.0), (b, min(embaixo, za, zb) - 10.0), (b, zb), (a, za)])
+        if chapa.intersection(corte).area > 1.0:
+            chapa, cortou = chapa.difference(corte), True
+    if not cortou:
+        return contorno
+    # o que é mais estreito que `DENTE` some ao encolher e não volta ao crescer
+    chapa = chapa.buffer(-DENTE / 2, join_style="mitre", mitre_limit=20.0).buffer(DENTE / 2, join_style="mitre", mitre_limit=20.0)
+    chapa = max(getattr(chapa, "geoms", [chapa]), key=lambda g: g.area)
+    return [(float(p), float(o)) for p, o in chapa.simplify(0.05).exterior.coords[:-1]]
+
+
+def _sem_as_placas(contorno: list, placas, v: dict, s0: float, z0: float, perto: float) -> list:
+    """mm, a partir do ponto (s0, z0) da linha do piso: o contorno do rodapé com um recorte embaixo em cada placa de montante que sobe até ele (AS.11n).
+    `placas`: [(s, cota da face de cima, inclinação, apoio)], de um lado para o outro; `perto`: mm, do meio da placa à face do rodapé."""
+    from shapely.geometry import Polygon, box
+    chapa = inteira = Polygon(contorno)
+    esquerda, _z, direita, _topo = chapa.bounds
+    antes = esquerda                                         # onde acaba o último recorte: daí ao seguinte, ou à ponta, não fica um dente estreito
+    for s, pe, m, x in placas:
+        ao_longo, _borda, larg = medidas_da_placa(v, x.perfil)
+        if perto >= larg / 2:
+            continue
+        cos = 1.0 / math.hypot(1.0, m)
+        meio, alto = 1000 * (s - s0), 1000 * (pe - z0)
+
+        def ate(a, b, cima, meio=meio, alto=alto, m=m):
+            z = [alto + cima + m * (p - meio) for p in (a, b)]
+            baixo = min(chapa.bounds[1], *z) - 10.0
+            return Polygon([(a, baixo), (b, baixo), (b, z[1]), (a, z[0])])
+        desce = v["t_placa"] * abs(m) * cos                  # a quina de baixo da placa inclinada passa da de cima
+        a, b = (meio + lado * (ao_longo * cos + (desce if lado * m > 0 else 0.0)) for lado in (-1, 1))
+        if chapa.intersection(ate(a, b, v["perna"] / cos)).area < 1.0:
+            continue
+        a, b = a - EM_VOLTA_DA_PLACA, b + EM_VOLTA_DA_PLACA
+        a, b = antes if a - antes < DENTE else a, direita if direita - b < DENTE else b
+        corte, antes = ate(a, b, (v["perna"] + EM_VOLTA_DA_PLACA) / cos), b
+        chapa = chapa.difference(corte)
+        em_cima = inteira.intersection(box(a, _z, b, inteira.bounds[3])).difference(corte)
+        if chapa.geom_type != "Polygon" or em_cima.area < DENTE * (b - a):
+            raise ConjuntoInvalido(f"a placa do montante corta o rodapé quase inteiro, com menos de {DENTE:.0f} mm em cima dela: aumente a altura dele ou diminua a espessura da placa")
+    if chapa is inteira:
+        return contorno
+    # sem os pontos repetidos e os do meio de um lado reto, que sobram onde dois recortes se juntam
+    return [(float(p), float(q)) for p, q in chapa.simplify(0.05).exterior.coords[:-1]]
+
+
 def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:
     """m, da dobra dos apoios ao encontro das linhas `ya` à esquerda de `a` e `yb` à esquerda de `b`: ao longo de cada uma. Com o mesmo afastamento,
     y·tan(θ/2) a menos em cada lado de uma dobra à esquerda."""
@@ -650,6 +763,26 @@ def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:
     if abs(seno) < 1e-6:                                     # a linha que fecha no meio de um lado
         return 0.0, 0.0
     return (ya * cos - yb) / seno, (ya - yb * cos) / seno
+
+
+def _longe_do_canto(a: _Pano, b: _Pano, v: dict) -> float:
+    """m, do canto ao montante, para que a placa de um lado não encontre a do outro nem o rodapé dele: cada uma fica do seu lado da bissetriz (AS.11p).
+    Sem placa em cima do apoio, valem só os suportes do corrimão mais baixo. O piso metálico e a longarina central têm a regra deles."""
+    if v["fixacao"] == cj.NA_ALMA:
+        return 0.0
+    cos = float(a.d @ b.d)
+    if cos < -0.99:
+        return 0.0
+    tangente, saida = math.sqrt(max(0.0, 1 - cos) / (1 + cos)), 0.0                              # tan(θ/2)
+    for q, x in ((a, a.apoios[-1]), (b, b.apoios[0])):
+        if x.serve is None and x.na_ponta is None and (not x.perfil or v["fixacao"] == cj.COM_PLACA):
+            ao_longo, _borda, larg = medidas_da_placa(v, x.perfil)
+            saida = max(saida, (ao_longo + larg / 2 * tangente) / 1000 + abs(q.y) * tangente + ENTRE_AS_PLACAS / 2)
+        if v["corrimao_baixo"] == cj.NA_ESCADA and x.lado and q.lado * float(a.d[0] * b.d[1] - a.d[1] * b.d[0]) > 0.0:
+            # do lado de dentro do canto, os suportes do corrimão mais baixo
+            y = perfil(v["montante"]).h / 2 + 1000 * LIVRE_DO_CORRIMAO + (perfil(v["corrimao"]).h + HASTE_DO_SUPORTE) / 2
+            saida = max(saida, (y * tangente + CHAPA_DO_SUPORTE / 2) / 1000 + abs(q.y) * tangente + ENTRE_AS_PLACAS / 2)
+    return saida
 
 
 def _no_canto(a: _Pano, b: _Pano, t: float) -> tuple[float, float]:
@@ -705,8 +838,18 @@ def medidas_da_placa(v: dict, do_apoio: str) -> tuple[float, float, float]:
     from estructo.aco.fabricacao import PARAFUSOS
     poste, d = perfil(v["montante"]), PARAFUSOS[v["diametro"]][0]
     borda = max(25.0, _acima(1.75 * d))
-    larg = max(_acima(poste.h), 5.0 * math.floor(perfil(do_apoio).b / 5.0)) if do_apoio else 2 * (_acima(poste.h / 2 + d + 10.0) + borda)
+    larg = max(_acima(poste.h), 5.0 * math.floor(perfil(do_apoio).b / 5.0)) if do_apoio else \
+        2 * max(_acima(poste.h / 2 + d + 10.0) + borda, _acima(_ao_chumbador(v) + 1.75 * d))
     return _acima(poste.b / 2 + d + 10.0) + borda, borda, larg
+
+
+def _ao_chumbador(v: dict) -> float:
+    """mm, do meio do montante ao chumbador, para o lado: com o rodapé rente ao montante, a chave tem de girar entre os dois (AS.11p).
+    `CHUMBADOR_RENTE` em `v`: a viga é estreita para isso, e ele fica no lugar mínimo."""
+    from estructo.aco.conferencia_modelo import raio_da_chave
+    from estructo.aco.fabricacao import PARAFUSOS
+    d, meio = PARAFUSOS[v["diametro"]][0], perfil(v["montante"]).h / 2
+    return max(_acima(meio + d + 10.0), math.ceil(meio + v["t_rodape"] + raio_da_chave(d)) if v["rodape"] and not v.get(CHUMBADOR_RENTE) else 0.0)
 
 
 def parafusos_da_placa(v: dict, do_apoio: str) -> tuple[float, float]:
@@ -746,7 +889,7 @@ def _placa(f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, pe: floa
     else:
         if larg / 1000 + 2 * abs(v["desvio"]) > x.largura + 1e-6:
             raise ConjuntoInvalido("a viga de concreto é estreita para a placa do montante")
-        furos = [(i * (ao_longo - borda), j * (larg / 2 - borda)) for i in (-1, 1) for j in (-1, 1)]
+        furos = [(i * (ao_longo - borda), j * _ao_chumbador(v)) for i in (-1, 1) for j in (-1, 1)]
     f.chapa(f"{nome}PL{k}", centro, rumo, q.w, [(-ao_longo, -larg / 2), (ao_longo, -larg / 2), (ao_longo, larg / 2), (-ao_longo, larg / 2)], t, v["aco"])
     f.soldar(f"{nome}SM{k}", ch, [f"{nome}PL{k}"], {"perna": v["perna"], "lados": ps.CONTORNO})
     lugares = [centro + (i * rumo + j * q.w + t / 2 * normal) / 1000 for i, j in furos]

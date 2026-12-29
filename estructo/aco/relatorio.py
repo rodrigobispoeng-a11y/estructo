@@ -9,6 +9,7 @@ from html import escape
 from estructo import unidades as un
 from estructo.aco.verificacao_edificio import SUPORTE_DA_LONGARINA, LigacaoVerificada, PerfilVerificado, ResultadoMetalicas, SuporteVerificado
 from estructo.modelo import flambagem as fl
+from estructo.modelo.ligacoes_iguais import texto_sem_calculo
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
 SOLDA_NAO_ATENDE, SOLDA_SEM_CONTA = "MET-04", "MET-05"
@@ -337,6 +338,8 @@ def pagina(ctx) -> str:
         por_tipo[p.tipo].append(p)
     corpo = ["<h1>Perfis de aço</h1>", "<p class='sub'>NBR 8800:2024 e, nos perfis dobrados, NBR 14762:2010. " + escape(mensagem(r).partition(": ")[2]) + ".</p>"]
     corpo += [f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(a)}</span></p>" for a in r.avisos if not a.startswith("S6-")]
+    if sem := texto_sem_calculo(ctx.edificio):
+        corpo.append(f"<p><span style='color:{rr.COR['aviso']}; font-weight:600'>{escape(sem[0].upper() + sem[1:])}</span></p>")
     ordem = {"Pilar": 0, "Pilar treliçado": 1, "Viga": 1.5}
     for tipo, lista in sorted(por_tipo.items(), key=lambda t: (ordem.get(t[0], 2), t[0])):
         linhas, com_local = [], any(p.local for p in lista)

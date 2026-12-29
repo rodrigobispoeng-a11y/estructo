@@ -20,6 +20,7 @@ from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
+from estructo.aplicacoes.rigidez_no_portico import agrupadas
 from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import DESATUALIZADO
@@ -78,11 +79,14 @@ class LigacaoVinculada(QObject):
         self.guardar_bt.setToolTip("Guarda o detalhe no projeto sem calcular. O Calcular já guarda")
         self.importar_bt.setToolTip("Põe ou refaz este detalhe em todos os nós da ligação, no 3D da estrutura")
         self.parecidos_bt.setToolTip("Os nós ainda sem ligação, de mesmos perfis e esforços parecidos, passam a usar este detalhe")
-        for b, f in ((self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
+        self.rigidez_bt = QPushButton("Levar a rigidez ao pórtico")       # MET.43
+        self.rigidez_bt.setToolTip("A ponta da viga passa a ter no pórtico a rigidez desta ligação: engaste, rótula ou a mola da semirrígida. Os esforços mudam")
+        for b, f in ((self.rigidez_bt, self.levar_rigidez), (self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
             b.setMinimumHeight(40)
             b.clicked.connect(lambda *_, f=f: f())
             c.cabecalho.adicionar_acao(b)
         self.parecidos_bt.hide()
+        self.rigidez_bt.hide()
         c.pode_fechar = self.pode_fechar
         c.vai_calcular.connect(self._vai_calcular)
         c.calculada.connect(self._calculada)
@@ -272,6 +276,21 @@ class LigacaoVinculada(QObject):
         self.mostrar()
         return feito
 
+    def levar_rigidez(self) -> bool:
+        textos = []
+        self.controle.avisou.connect(textos.append)
+        feito = self.controle.levar_rigidez([self.x.id])
+        self.controle.avisou.disconnect(textos.append)
+        self.mensagem = " ".join(textos)
+        self.mostrar()
+        return feito
+
+    def _ver_rigidez(self) -> str:
+        """MET.43: o que a ligação guardada tem de diferente do pórtico."""
+        divergem = [c for c in self.controle.rigidezes([self.x.id]) if c.diverge]
+        self.rigidez_bt.setVisible(bool(divergem))
+        return f"<b>Rigidez diferente da do pórtico:</b> {agrupadas(divergem, nos=False)}." if divergem else ""
+
     def _ver_parecidos(self) -> None:
         lida = self.controle.leitura(com_esforcos=False)
         duas = not self.x.dois_detalhes and lj.tem_as_duas(lida, self.x)
@@ -316,6 +335,7 @@ class LigacaoVinculada(QObject):
         existe = self.controle.ligacao(self.x.id) is not None
         for b in (self.guardar_bt, self.importar_bt):
             b.setEnabled(existe)
+        self.rigidez_bt.hide()
         if not existe:
             c.faixa.texto.setText(f"{self.x.nome} saiu do projeto: o cálculo continua aqui, sem vínculo com o modelo.")
             return
@@ -351,6 +371,8 @@ class LigacaoVinculada(QObject):
             texto.append("As vigas dos dois lados do apoio estão na mesma conta, " + ("cada uma com o seu detalhe." if self.x.dois_detalhes else "com um detalhe só."))
         if self._dois_lados:
             texto.append("Há viga do outro lado do apoio fora desta conta: a alma dele com as duas juntas fica para conferir à parte.")
+        if rigidez := self._ver_rigidez():
+            texto.append(rigidez)
         if self.mensagem:
             texto.append(self.mensagem)
         self.importar_bt.setEnabled(pode)

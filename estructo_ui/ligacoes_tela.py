@@ -293,6 +293,28 @@ class ControleLigacoes(QObject):
         self.avisar(" ".join([texto, *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if viradas else [])]))
         return sum(1 for _x, a in feitas if a.ok)
 
+    def rigidezes(self, ids=None) -> list:
+        """MET.43: o que cada ponta de viga ligada é pelo cálculo e pelo modelo."""
+        from estructo.aplicacoes import rigidez_no_portico as rp
+        return rp.comparar(self.leitura(com_esforcos=False), ids)
+
+    def levar_rigidez(self, ids=None) -> bool:
+        """MET.43: põe na ponta das vigas a rigidez calculada das ligações."""
+        from estructo.aplicacoes import rigidez_no_portico as rp
+        try:
+            r = rp.levar(self.leitura(com_esforcos=False), ids)
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não feito: {recusa}.")
+            return False
+        feito = r.diferenca is not None and self.executar(r.diferenca)
+        partes = [f"Rigidez de {', '.join(r.ligacoes[:6])}{f' e mais {len(r.ligacoes) - 6}' if len(r.ligacoes) > 6 else ''} levada ao pórtico em "
+                  f"{_conta(r.pontas, 'ponta de viga', 'pontas de viga')}. {rp.DEPOIS}."] if feito else [] if r.diferenca is not None else ["Nenhuma rigidez a levar."]
+        if r.fora:
+            partes.append(f"Ficaram fora: {rp.resumo(f'{n}, {m}' for n, m in r.fora)}.")
+        if partes:
+            self.avisar(" ".join(partes))
+        return feito
+
     def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):
         """(`conta` de cada ligação em `situacoes`, as que nem se calculam); (None, []) quando não há nenhuma. Cancelar fica com as já feitas."""
         from estructo.aplicacoes import importar_ligacoes as il

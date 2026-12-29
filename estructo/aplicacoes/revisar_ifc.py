@@ -921,7 +921,7 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
             era = daqui[novo.id]
             cargas = _cargas_com_o_peso(r, era, novo)
             if _troca_de_ponta(r, era, novo):
-                era.articulada_inicio, era.articulada_fim = era.articulada_fim, era.articulada_inicio
+                era.articulada_inicio, era.articulada_fim, era.semirrigidas = era.articulada_fim, era.articulada_inicio, bm.molas_viradas(era.semirrigidas)
             era.cargas_3d = _nos_eixos_da_nova(r, era.cargas_3d, era, novo) if cargas is None else cargas
         if novo.id not in r.continuam:
             copia.barras_metalicas.append(replace(novo, nome=next(livres)))

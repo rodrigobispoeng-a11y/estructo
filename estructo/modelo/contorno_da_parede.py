@@ -279,7 +279,7 @@ def _longarinas(saida, r: str, v: dict, k: Contorno, trechos, abertos, travessas
         livre = max(livre, k.alto(sum(meio) / 2) - filas[-1][0])
         inteiras.append((x0, x1, [z for z, p in filas if len(p) == 1 and p[0][0] <= x0 + PERTO and p[0][1] >= x1 - PERTO]))
     if sem:
-        saida.avisos.append(f"{sem} trecho{'s' if sem > 1 else ''} de longarina sem barra na borda inclinada em que se apoiar, que não {'entraram' if sem > 1 else 'entrou'}")
+        saida.avisos.append(f"{sem} trecho{'s' if sem > 1 else ''} de longarina sem pilar, montante ou barra na borda em que se apoiar, que não {'entraram' if sem > 1 else 'entrou'}")
     if livre > v["espacamento"] + PERTO:
         saida.avisos.append(f"a telha fica com {livre:.2f} m livres acima da última longarina".replace(".", ","))
     return inteiras

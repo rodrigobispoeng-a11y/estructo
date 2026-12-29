@@ -339,9 +339,11 @@ def pelo_plano(edificio, c):
         if -NA_LINHA <= _escalar(w, u) <= largura + NA_LINHA and x.z1 > a[2] + NA_LINHA and x.z0 < topo[2] - NA_LINHA:
             distancias.append(_escalar(w, n))
     d = min(distancias, key=abs, default=0.0)
-    if not NA_LINHA < abs(d) <= NO_PLANO_DA_VISTA:
+    if not 1e-3 < abs(d) <= NO_PLANO_DA_VISTA:
         return c
     anda = [d * x for x in n]
+    if abs(d) <= NA_LINHA:                                   # o plano é o do alinhamento, em que um pilar pode sair até 5 cm: não diz qual é o lado de fora
+        return replace(c, pontos=[tuple(q + w for q, w in zip(p, anda)) for p in c.pontos])
     no_eixo = replace(c, pontos=[tuple(q + w for q, w in zip(p, anda)) for p in c.pontos], fora="-" if d > 0 else "+", barras={},
                       parametros={**c.parametros, "encosto": cj.POR_FORA_DO_PILAR, "inverter": False, "afastar": 0.0})
     plano = planos([no_eixo], edificio.barras_metalicas, pilares)[0]

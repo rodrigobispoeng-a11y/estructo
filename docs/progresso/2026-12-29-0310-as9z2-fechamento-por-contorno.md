@@ -10,4 +10,6 @@ Pedido do Eng. Rodrigo de 29/12/2026: inserir o fechamento por um retângulo ou 
 
 Testes: `tests/test_contorno_da_parede_as9z2.py`, com áreas, encontros na borda inclinada, peso e faixas de vento à mão. Capturas e GIF: `tools/bench/capturar_as9z2.py`.
 
+Revisão: duas correções, com teste (o vento nas longarinas a mais de 25 cm do pilar; a parede marcada a poucos centímetros do eixo).
+
 Pendente: a abertura num comando só e os arremates escolhendo as telhas.

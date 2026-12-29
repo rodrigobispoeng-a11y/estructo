@@ -339,6 +339,8 @@ class Paredes:
             if b.origem and b.origem[0].elemento_id in nomes:
                 pi, pj, _comp = geo.trecho(b.id)
                 longarinas.setdefault(b.origem[0].elemento_id, []).append((b, pi, pj))
+        # a parede afastada do pilar é da fachada em que está a linha dela (AS.9z2)
+        self._lancadas = {b.id: (b.inicio, b.fim) for b in edificio.barras_metalicas if b.desloc_lateral or b.desloc_altura} if nomes else {}
         vaos = ma.vaos(edificio.conjuntos_metalicos) if nomes else []
         self._contornos = cp.das_longarinas(edificio) if nomes else {}   # AS.9z2
         self.lados: list[list[_Area]] = []                  # de cada fachada, as ombreiras em que a folha se apoia, com meia largura
@@ -371,6 +373,11 @@ class Paredes:
             self.avisos.append(f"Longarinas sem pressão do vento, por não estarem numa fachada, ou na horizontal: {_lista(fora)}.")
         self.avisos = list(dict.fromkeys(self.avisos))
 
+    def _na_fachada(self, f: Faixa, eixo: int, lado: int, borda: float, ident: str, pontas) -> bool:
+        """Se a peça, onde está ou na linha em que foi lançada, é desta fachada."""
+        lancada = [f.no_plano(*q[:2]) for q in self._lancadas.get(ident, ())]
+        return any(qs and all(abs(lado * q[eixo] - borda) <= NA_FACHADA for q in qs) for qs in (pontas, lancada))
+
     def _das_longarinas(self, f: Faixa, eixo: int, lado: int, borda: float, longarinas: dict, levam: set,
                         abertos=()) -> list[_Area]:
         """Cada longarina leva até o meio das vizinhas de cima e de baixo; a de baixo até o meio do pé da parede e a de cima até o meio do
@@ -379,7 +386,7 @@ class Paredes:
         minhas = []                                         # (x0, x1, z, id)
         for ident, bs in longarinas.items():
             pontas = [(*f.no_plano(q[0], q[1]), q[2]) for _b, i, j in bs for q in (i, j)]
-            if any(abs(lado * p[eixo] - borda) > NA_FACHADA for p in pontas) or max(p[2] for p in pontas) - min(p[2] for p in pontas) > 0.10:
+            if not self._na_fachada(f, eixo, lado, borda, ident, pontas) or max(p[2] for p in pontas) - min(p[2] for p in pontas) > 0.10:
                 continue
             xs = [p[1 - eixo] for p in pontas]
             if max(xs) - min(xs) > 0.05:
@@ -443,7 +450,7 @@ class Paredes:
             perto = []
             for b, i, j in prumos:
                 p = f.no_plano(*(sum(w) / 2 for w in zip(i[:2], j[:2])))
-                if abs(lado * p[eixo] - borda) <= NA_FACHADA and abs(p[1 - eixo] - x) <= ma.NO_APOIO + 0.05:
+                if abs(p[1 - eixo] - x) <= ma.NO_APOIO + 0.05 and self._na_fachada(f, eixo, lado, borda, b.origem[0].elemento_id, [p]):
                     perto.append((abs(p[1 - eixo] - x), b, i, j))
             menor = min((p[0] for p in perto), default=0.0)
             barras = tuple(p[1:] for p in perto if p[0] <= menor + 0.05)

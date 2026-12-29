@@ -101,7 +101,7 @@ def test_sem_barra_na_borda_inclinada_a_longarina_nao_entra():
     pontos = cp.com_o_contorno(OITAO_V, [OITAO_V.no_espaco(*q) for q in EMPENA])
     c = cj.ConjuntoMetalico("FE1", cj.FECHAMENTO, pontos, OITAO_V.u, OITAO_V.normal, [], {"espacamento": 1.1, "primeira": 1.2, "linhas": 0})
     feitas = cj.gerar(c, e.barras_metalicas, **cj.entorno(e))
-    assert not [k for k, b in feitas.items() if b.funcao == bm.LONGARINA and b.inicio[2] > 6.1] and "sem barra na borda inclinada" in " ".join(feitas.avisos)
+    assert not [k for k, b in feitas.items() if b.funcao == bm.LONGARINA and b.inicio[2] > 6.1] and "sem pilar, montante ou barra na borda" in " ".join(feitas.avisos)
 
 
 def test_degrau_ganha_montante_na_borda_de_pe():
@@ -200,9 +200,9 @@ def test_vento_para_no_contorno():
     areas = [a for x in vpa.Paredes(e, pdm.portico_resolvido(p, e)[0]).areas for a in x if a.barras and a.barras[0][0].origem[0].elemento_id in longarinas]
     baixas = [a for a in areas if a.x0 >= 7.5 - 1e-6 or a.x1 <= -7.5 + 1e-6]
     assert baixas and max(a.z1 for a in baixas) == pytest.approx(3.0)
-    altas = sorted({round(a.z, 3) for a in baixas})
-    acima = [a for a in baixas if a.z == pytest.approx(altas[-1])]
-    assert all(a.z0 == pytest.approx((altas[-1] + altas[-2]) / 2) and a.z1 == pytest.approx(3.0) for a in acima)
+    assert sorted({round(a.z, 3) for a in baixas}) == [1.2, 2.8]
+    acima = [a for a in baixas if a.z == pytest.approx(2.8)]
+    assert all(a.z0 == pytest.approx(2.0) and a.z1 == pytest.approx(3.0) for a in acima)
     assert sum(a.x1 - a.x0 for a in acima) == pytest.approx(7.5, abs=0.01)
 
 
@@ -219,8 +219,32 @@ def test_vento_na_borda_inclinada():
     areas = [a for x in vpa.Paredes(e, pdm.portico_resolvido(p, e)[0]).areas for a in x if a.barras and a.barras[0][0].origem[0].elemento_id in longarinas]
     do_vento = sum((a.x1 - a.x0) * (a.z1 - a.z0) for a in areas)
     # sem o que fica com os pilares: meio pé (0,60 m em toda a largura) e, no trecho alto, metade do que sobra acima da última
-    ultima = max(a.z for a in areas)
-    assert do_vento == pytest.approx(75.0 - 15 * 0.6 - 5 * (6.0 - ultima) / 2, rel=0.01)
+    assert max(a.z for a in areas) == pytest.approx(4.4)
+    assert do_vento == pytest.approx(75.0 - 15 * 0.6 - 5 * (6.0 - 4.4) / 2, rel=0.01)
+
+
+@pytest.mark.parametrize("afastar", [0.0, 0.3, 0.5, 1.0])
+def test_a_parede_afastada_leva_o_mesmo_vento(afastar):
+    """15 m × 6 m, com a primeira a 1,20 e a última a 4,40 m: das duas fica com o pilar a metade que falta até o pé e até o alto. 15 × (5,20 − 0,60)."""
+    from estructo.analitico import vento_paredes as vpa
+    from tests.test_macros_metalicas_met20e import _vento, pdm
+    p, e = _galpao()
+    _vento(e, cpi_max=0.2, cpi_min=0.2)
+    _por(e, cj.FECHAMENTO, **LATERAL, afastar=afastar, linhas=0)
+    paredes = vpa.Paredes(e, pdm.portico_resolvido(p, e)[0])
+    assert sum((a.x1 - a.x0) * (a.z1 - a.z0) for x in paredes.areas for a in x) == pytest.approx(69.0) and not paredes.avisos
+
+
+@pytest.mark.parametrize("afastar", [0.0, 0.5])
+def test_a_ombreira_da_parede_afastada_leva_a_folha(afastar):
+    from estructo.analitico import vento_paredes as vpa
+    from tests.test_macros_metalicas_met20e import _vento, pdm
+    p, e = _galpao()
+    _vento(e, cpi_max=0.2, cpi_min=0.2)
+    _por(e, cj.FECHAMENTO, **LATERAL, afastar=afastar, linhas=0)
+    _por(e, cj.ABERTURA, [(0.0, 6.0, 0.0), (0.0, 9.0, 0.0), (0.0, 9.0, 3.0), (0.0, 6.0, 3.0)], u=LATERAL_V.u, normal=LATERAL_V.normal, folha=cj.FOLHA_NOS_LADOS)
+    paredes = vpa.Paredes(e, pdm.portico_resolvido(p, e)[0])
+    assert any(paredes.lados) and not [a for a in paredes.avisos if "ombreira" in a]
 
 
 # --- o plano de trabalho fora do eixo ---------------------------------------------------------------------------------------
@@ -236,6 +260,15 @@ def test_a_parede_marcada_num_plano_encosta_nele(x, fora, folga):
     assert plano.fora[0] == pytest.approx(fora) and plano.folga == pytest.approx(max(0.0, folga - plano.face), abs=1e-4)
     if folga:                                                # a face de dentro da longarina está no plano marcado
         assert plano.face + plano.folga == pytest.approx(folga, abs=1e-4)
+
+
+@pytest.mark.parametrize("x", [0.003, 0.03, -0.045])
+def test_a_poucos_centimetros_do_eixo_so_vai_para_ele(x):
+    _p, e = _galpao()
+    vista = vt.por_dois_pontos((x, 0.0, 0.0), (x, 15.0, 0.0))
+    c = cj.ConjuntoMetalico("FE1", cj.FECHAMENTO, cj.painel_da_vista(vista, (x, 0.0, 0.0), (x, 15.0, H)), vista.u, vista.normal, [], {"encosto": cj.NO_EIXO})
+    d = el.pelo_plano(e, c)
+    assert all(q[0] == pytest.approx(0.0) for q in d.pontos) and d.parametros == c.parametros and d.fora == c.fora
 
 
 def test_parede_no_eixo_ou_longe_fica_como_veio():

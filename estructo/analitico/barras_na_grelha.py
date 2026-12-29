@@ -12,6 +12,7 @@ e não em `cargas.carregar_grelha`.
 """
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import replace
 
@@ -23,11 +24,13 @@ from estructo.analitico import contrato as ct
 from estructo.geometria import poligonos as pg
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.ids import ordem_estavel
+from estructo.modelo.requadros_na_planta import MOTIVO_APOIO as MOTIVO_NO_REQUADRO
 
 MOTIVO = "barra_na_viga"
 COMPONENTES = (2, 3, 4)            # FZ, MX e MY globais; as forças no plano do piso e MZ não entram na grelha
 DESPREZIVEL = 1e-6                 # kN e kN·m
 FOLGA_EM_PLANTA, FOLGA_NA_ALTURA = 0.10, 1.5         # m: `vigas_com_aco` acha a mais, nunca a menos
+NA_PONTA = 0.25                    # m: da ponta da viga na grelha ao eixo do requadro que a apoia, no máximo a meia mesa e a folga
 DO_ACO = (bs.MOTIVO, bs.MOTIVO_DO_NO)
 
 
@@ -174,6 +177,17 @@ def carregar(edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, ocorrencia:
                                diagnosticos=diagnosticos))
 
 
+def _presos_nos_requadros(snap) -> dict[str, list[tuple[tuple[float, float], tuple[bool, ...]]]]:
+    """{viga: [(ponto, restrições)]} dos apoios da grelha nos requadros do piso metálico."""
+    saida = defaultdict(list)
+    for v in snap.vinculos:
+        if v.origem and v.origem[0].motivo == MOTIVO_NO_REQUADRO:
+            n = snap.no(v.no)
+            for o in v.origem:
+                saida[o.elemento_id].append(((n.x, n.y), v.restricoes))
+    return saida
+
+
 def _concentradas(pav, snap, ocorrencia: int, do_portico: dict, diag: list) -> list[ct.CargaConcentrada]:
     vigas, por_ponto, novas = {v.id: v for v in pav.vigas}, defaultdict(dict), []
     for chave, valores in do_portico.items():
@@ -187,8 +201,12 @@ def _concentradas(pav, snap, ocorrencia: int, do_portico: dict, diag: list) -> l
     for b in snap.barras:
         if b.tipo == "grelha_viga":
             barras[b.origem[0].elemento_id].append(b.id)
+    presos = _presos_nos_requadros(snap)
     for (viga, x, y), por_caso in por_ponto.items():
         v = vigas[viga]
+        for q, restricoes in presos.get(viga, ()):               # D-4510: ali a grelha tem o apoio, e a reação é dele
+            if math.dist(q, (x, y)) <= NA_PONTA:
+                por_caso = {caso: np.where(restricoes, 0.0, f) for caso, f in por_caso.items()}
         perto = [(round(d, 9), geo.ordem(i), i, t, p) for i in barras[viga] for t, p, d in (cg._projecao(geo, i, (x, y)),)]             # noqa: SLF001
         if not perto:
             diag.append(ct.Diagnostico("aviso", "K4-BARRA-SEM-VIGA", f"{v.nome}: a grelha não tem barra desta viga; a carga do aço que se apoia nela fica "

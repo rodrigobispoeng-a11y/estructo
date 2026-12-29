@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.basicas import caixa as _caixa
+from estructo.modelo import requadros_na_planta as rp
 
 TOL_CONTATO = 1e-3
 
@@ -305,11 +306,12 @@ def vigas_soltas(edificio, pav) -> list[str]:
     (3) o eixo cruza ou toca o eixo de outra viga (grelha). Limitação (D-48): o apoio não é seguido até um pilar;
     duas vigas que só se apoiam uma na outra passam. K.9a3: a viga de um nível auxiliar só se apoia em viga do mesmo
     nível e nos pilares que passam pela cota do nível (`_secoes_no_nivel`). O banzo do pilar treliçado metálico e a barra «Pilar» contam como pilar.
+    AS.6k: a viga de aço que acaba no requadro de uma abertura do piso metálico se apoia nele (`requadros_na_planta`).
 
     MS.4 (11/12/2026, modelador sem travar): (1) e (3) só leem as vigas da planta e ficam guardados pelo valor delas
     (`_apoiadas_em_vigas`); mover um pilar refaz só o (2) das vigas que não se apoiam em outra."""
     apoiadas = _apoiadas_em_vigas(pav)
-    secoes_do_nivel = None
+    secoes_do_nivel = requadros = None
     caixas_do_nivel: dict = {}
     soltas = []
     for v in pav.vigas:
@@ -332,6 +334,10 @@ def vigas_soltas(edificio, pav) -> list[str]:
         if any(ponta_na_face(v, fim, s, linha) is not None for fim in (0, -1)
                for linha in (secao_da_ponta(v, fim),) for s in secoes):
             continue                                   # a seção da ponta encosta na face de um pilar
+        if requadros is None:
+            requadros = rp.requadros_da_planta(edificio, pav)
+        if requadros and all(rp.pontas_da_viga(edificio, pav, v, requadros, i.indice) for i in edificio.instancias_de(pav.id)):
+            continue                                   # no pavimento que se repete, o requadro existe em todas as repetições
         soltas.append(v.id)
     return soltas
 
@@ -737,7 +743,8 @@ def _chave_da_planta(edificio, pav, indices: dict) -> tuple:
             assinaturas(getattr(pav, "blocos", ())), assinaturas(getattr(pav, "sapatas", ())),
             assinaturas(getattr(pav, "tubuloes", ())),
             assinaturas(getattr(pav, "muros", ())), assinaturas(pav.niveis_auxiliares), assinaturas(getattr(pav, "escadas", ())),
-            assinaturas(_pilares_da_planta(edificio, pav, indices)), _secoes_dos_trelicados(edificio, pav))
+            assinaturas(_pilares_da_planta(edificio, pav, indices)), _secoes_dos_trelicados(edificio, pav),
+            tuple((b.inicio, b.fim, b.perfil) for b in rp.requadros_da_planta(edificio, pav)))
 
 
 def chave_da_planta(edificio, pav) -> tuple:

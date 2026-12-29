@@ -45,12 +45,14 @@ CONTORNO = "contorno"                                       # idem: a chapa hori
 ASSENTO, SOBRE = "assento", "sobre"                           # montados em `ligacao_assento` (MET.14k, D-3357)
 EMENDA_PILAR, EMENDA_L = "emenda_pilar", "emenda_l"          # montadas em `ligacao_emendas` (MET.14l, D-4270)
 JOELHO, CUMEEIRA = "joelho", "cumeeira"                      # montados em `ligacao_portico` (MET.14h, D-3350)
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO, EMENDA_PILAR)
+CANTO = "canto"                                             # montado em `ligacao_canto` (AS.4s, D-4063)
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO, CANTO, EMENDA_PILAR)
+COM_DIAGONAIS = (TRELICA, CANTO)                            # as barras são as da treliça
 SEM_VIGA = (BASE, TRELICA, CRUZAMENTO)
 SO_BARRAS = (TRELICA, CRUZAMENTO, CONTORNO)                           # os esforços são a normal de cada barra
 EMENDAS = (EMENDA_TOPO, EMENDA_TALAS)
 DE_PORTICO = (JOELHO, CUMEEIRA)
-SEM_ALTURA_VARIAVEL = (TRELICA, CHAPAS_DE_MESA, CRUZAMENTO, CONTORNO, ASSENTO, SOBRE, EMENDA_PILAR, EMENDA_L)
+SEM_ALTURA_VARIAVEL = (TRELICA, CANTO, CHAPAS_DE_MESA, CRUZAMENTO, CONTORNO, ASSENTO, SOBRE, EMENDA_PILAR, EMENDA_L)
 CIMA, BAIXO, NENHUMA = "cima", "baixo", "nenhuma"            # a mesa que segue reta na viga de altura variável (AS.4j, D-3694)
 RETAS = {CIMA: "A de cima", BAIXO: "A de baixo", NENHUMA: "Nenhuma, abre dos dois lados"}
 QUEBRA_NA_TALA = 0.005                                      # m/m, 1,5 mm em 300: até aí a tala reta assenta nas duas mesas (D-3695)
@@ -97,6 +99,7 @@ TIPOS = {
     CONTORNO: "Contraventamento horizontal, chapa em volta do pilar",
     JOELHO: "Joelho de pórtico, com mísula",
     CUMEEIRA: "Cumeeira ou viga quebrada",
+    CANTO: "Canto de treliça, com chapa de topo e chapa de nó",
 }
 
 
@@ -961,6 +964,9 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         if reforcos is not None and reforcos.nervuras:
             ligacao_reforcos().sugerir_na_base(p, reforcos.nervuras)
         return p
+    if tipo == CANTO:
+        from estructo.aco import ligacao_canto
+        return ligacao_canto.sugerir(viga, pilar, diagonais or [])
     _recusar_o_t(tipo, viga)
     if mesa_de_baixo and pilar is not None and apoio == MESA:
         p = sugerir(tipo, viga, _virado(pilar), d_max, diagonais, apoio, desnivel, dentro, mesas=mesas, assento=assento)
@@ -1463,11 +1469,11 @@ def montar(p: Parametros) -> Ligacao:
     if barra is None:
         raise LigacaoInvalida("o cruzamento não tem diagonais")
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra), raios=concordancia.da_ligacao(p), eletrodos={q.fw: q.eletrodo for q in (p.outra, p) if q is not None and q.eletrodo})
-    if p.tipo in SO_BARRAS and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
+    if p.tipo in (*SO_BARRAS, CANTO) and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
         g.media_solda = min(g.media_solda, 0.025)           # a peça única concentra a força na chapa: é o que chega à solda do programa de referência (D-3235)
     g.vao = p.vao or g.vao
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
-                BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico, CHAPAS_DE_MESA: ligacao_mesas().montar,
+                BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico, CANTO: _de_canto, CHAPAS_DE_MESA: ligacao_mesas().montar,
                 ASSENTO: ligacao_assento().montar_assento, SOBRE: ligacao_assento().montar_sobre,
                 EMENDA_PILAR: ligacao_emendas().montar_pilar, EMENDA_L: ligacao_emendas().montar_cantoneira,
                 CRUZAMENTO: ligacao_contravento().montar_cruzamento, CONTORNO: ligacao_contravento().montar_contorno}[p.tipo]
@@ -1520,6 +1526,11 @@ def _conferir_a_altura(p: Parametros) -> None:
 def _de_portico(p: Parametros, g: Ligacao) -> None:
     from estructo.aco import ligacao_portico
     ligacao_portico.montar(p, g)
+
+
+def _de_canto(p: Parametros, g: Ligacao) -> None:
+    from estructo.aco import ligacao_canto
+    ligacao_canto.montar(p, g)
 
 
 def altura_da_outra(p: Parametros) -> float:
@@ -1895,7 +1906,7 @@ def _fora_da_chapa(d: Diagonal) -> float:
 
 
 def com_tubos(p: Parametros) -> bool:
-    return p.tipo == TRELICA and any(d.barra.secao.forma in TUBOS for d in p.diagonais)
+    return p.tipo in COM_DIAGONAIS and any(d.barra.secao.forma in TUBOS for d in p.diagonais)
 
 
 def _borda(p: Parametros) -> float:
@@ -2257,11 +2268,14 @@ def excentrica(d: Diagonal, t: float, lados) -> np.ndarray:
     return lados[0][0] * (t / 2 + s.xg) * Y if d.pecas == 1 else 0 * Y
 
 
-def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None:
-    """Os tubos rasgados na ponta, com a chapa no plano do eixo e quatro cordões, nos dois lados de cada parede cortada."""
+def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa], pes=None) -> None:
+    """Os tubos rasgados na ponta, com a chapa no plano do eixo e quatro cordões, nos dois lados de cada parede cortada. `pes`: os trechos (a, b) em que a chapa se solda
+    nos perfis; nada = o da primeira solda."""
     from shapely.geometry import LineString, Polygon
     t, contorno = p.t_chapa / 1000, g.peca(CHAPA_DE_NO).poligonos[0][:, [0, 2]]
-    if g.soldas:
+    if pes:
+        no_apoio = []
+    elif g.soldas:
         no_apoio = [np.array(q)[[0, 2]] for q in (g.soldas[0].a, g.soldas[0].b)]
     elif p.banzo_acaba:                                      # nas duas metades do banzo, a última fila de cada uma
         no_apoio = []
@@ -2269,7 +2283,7 @@ def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None
         no_apoio = [(max(b.centro[0] for b in g.parafusos), f(b.centro[2] for b in g.parafusos)) for f in (min, max)]
     else:                                                    # no banzo T, a solda de topo na ponta da alma
         no_apoio = [q for q in contorno if q[0] < min(contorno[:, 0]) + 1e-6]
-    pes = [tuple(tuple(1000 * np.array(q)) for q in no_apoio)]
+    pes = [tuple(tuple(1000 * np.array(x)[[0, 2]]) for x in q) for q in pes] if pes else [tuple(tuple(1000 * np.array(q)) for q in no_apoio)]
     if p.banzo_acaba:
         face, pes = _costas_do_banzo(p.pilar.secao)[1], []
         for q in (_metades_do_banzo(p, face)[0], barras[a_outra_metade(p)]):

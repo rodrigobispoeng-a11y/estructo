@@ -61,7 +61,7 @@ def test_copia_do_de_fabrica_da_o_mesmo(nome):
     a, b = pr.PRODUTOS[nome], pr.produtos()["Cópia"]
     assert replace(b, nome=nome, deck=()) == pp.ProdutoProprio(**vars(a)) and "Cópia" in pr.da_linha(a.linha) and pr.espessuras("Cópia") == pr.espessuras(nome)
     for v in a.variantes:
-        assert pp.nome_da_variante(a.linha, v.e, v.nucleo) == v.nome and b.secao(v) == a.secao(v)
+        assert pp.nome_da_variante(a.linha, v.e, v.nucleo, a.isolante) == v.nome and b.secao(v) == a.secao(v)
         if a.linha == pr.DECK:
             de, da_copia = ct.DE_FABRICA[nome, v.nome], ct.de_partida("Cópia", v.nome)
             assert replace(da_copia, fonte="") == replace(de, fonte="", tabela=())

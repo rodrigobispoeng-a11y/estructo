@@ -637,7 +637,7 @@ def _linhas_das_chapas(d: DaMacro, chapas, translucidas: bool = False) -> tuple[
 def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float, requadros=(), ligacao: str = "", nas_bordas=()) -> None:
     d, mm = v.d, f.mm
     linhas, total = _linhas_das_chapas(d, chapas)
-    _d, y = tabela(f, x0, y, f"{'PAINÉIS' if d.p.produto.linha not in (pr.TELHA, pr.TERMICA) else 'TELHAS'} - {mt.caixa_alta(d)}", COLUNAS, linhas,
+    _d, y = tabela(f, x0, y, f"{'PAINÉIS' if d.p.produto.linha not in pr.TELHAS else 'TELHAS'} - {mt.caixa_alta(d)}", COLUNAS, linhas,
                    f"TOTAL {len(chapas) - sum(c.translucida for c in chapas)} CHAPAS, {_dec(total, 1)} kg")
     if n := sum(c.translucida for c in chapas):
         linhas, total = _linhas_das_chapas(d, chapas, True)

@@ -724,8 +724,8 @@ def areas(edificio, c, v: dict) -> list[Face]:
             achados = aberturas_piso.na_face(aberturas, v["linha"] == pr.DECK, o, t, s, n, (lt, ls), apoios, paralelas, tortas)
             for x in achados.vaos:
                 resta = regiao.difference(box(x.t0, x.s0, x.t1, x.s1))
-                if resta.geom_type != "Polygon" or max(abs(p - q) for p, q in zip(resta.bounds, regiao.bounds)) > 1e-6:
-                    achados.falhas[x.id] = f"{x.nome} divide a área em duas ou tira um lado inteiro dela: mude os cantos da área"
+                if resta.is_empty or resta.geom_type != "Polygon" or max(abs(p - q) for p, q in zip(resta.bounds, regiao.bounds)) > 1e-6:
+                    achados.falhas[x.id] = f"{x.nome} {'toma a área inteira' if resta.is_empty else 'divide a área em duas ou tira um lado inteiro dela'}: mude os cantos da área"
                     continue
                 regiao = resta
             achados.vaos = [x for x in achados.vaos if x.id not in achados.falhas]

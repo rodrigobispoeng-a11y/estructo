@@ -32,7 +32,8 @@ FIXOS = {"id", "nome", "revisao", "excecoes", "apoios", "vigas_contorno", "laje_
          "regiao"}                      # PRE.9: a etapa diz até que piso a região está montada
 # o pilar atravessa várias plantas: posição, giro, inserção e apoio na base não variam por ocorrência
 # (mudá-los numa ocorrência seria outro pilar; registro no PROGRESSO do H.3)
-FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma", "topo_dx", "topo_dy", "estiramento"}
+FIXOS_PILAR = {"x", "y", "angulo", "insercao", "nasce_em", "inclinado", "forma", "topo_dx", "topo_dy", "estiramento",
+               "semirrigidas"}          # MET.43c: a placa de base é uma só
 CAMPOS_DO_LANCE = ("b", "h")
 
 

@@ -239,6 +239,7 @@ class Ligacao:
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     tubos: list[TuboRasgado] = field(default_factory=list)
     apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+    cortado: str = ""                                       # o apoio que acaba acima do trecho da análise: a ponta dele é solta, e no desenho é uma ruptura
     da_norma: list = field(default_factory=list)            # o que a malha não confere, com `verificar`, `disposicoes` e as `paredes` de tubo que recebem solda (MET.14l2)
     inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
     presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas

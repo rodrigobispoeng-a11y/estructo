@@ -103,6 +103,14 @@ def tirantes_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list
     return saida
 
 
+def sobre_outro_pilar(edificio, pilar) -> bool:
+    """D-1420: se o pilar nasce em cima de outro; a base dele não tem vínculo próprio no pórtico."""
+    if pilar.nasce_em != APOIOS_PILAR[3] or (base := _secao_da_base(edificio, pilar)) is None:
+        return False
+    return any(pg.area_comum(base, list(caixa_do_pilar(q, lance, topo=True))) > pg.TOL ** 2 for q in edificio.pilares
+               if q.id != pilar.id and (lance := q.lance(pilar.nasce_pavimento_id)) is not None)
+
+
 def ao_lado_do_de_baixo(edificio, pilar) -> bool:
     """D-3150 (OBRA-13, FOR0003M.GRE e FOR0004M.GRE do TQS V22): o pilar que nasce sobre outro pilar (seções com área comum, como na
     D-1420), com o centro fora da seção de todos os que chegam ali de baixo e em cima de uma viga de transição «Sempre» que o

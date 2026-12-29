@@ -780,6 +780,34 @@ def test_a_forca_do_chumbador_nao_vai_para_a_barra_de_mesmo_nome(redesenhada):
     assert [(c.grupo, c.nome) for c in vl.com_etiqueta(corpos, {"B1": "x", "B2": "y"})] == [(vl.CHUMBADORES, "B1"), (vl.CHUMBADORES, "B2")]
 
 
+def test_a_ponta_da_barra_fica_fora_da_conta_e_o_chumbador_diz_que_e_um(redesenhada, monkeypatch):
+    """MET.20za: a barra só aparece no desenho. Não leva a cor de «até 60 %», que é da peça verificada, e a legenda diz o que é a cor dela."""
+    _p, _e, x = redesenhada
+    q = gd.ler(x.entrada)
+    no, = q.nos
+    vl, _g, corpos = _corpos_da_vista(replace(q, nos=(replace(no, barras=tuple(replace(b, nome=f"B{k + 1}") for k, b in enumerate(no.barras))),)))
+    uso = {(c.grupo, c.nome): 0.0 for c in corpos if (c.grupo, c.nome) not in ((vl.PERFIS, "B1"), (vl.PERFIS, "B2"), (vl.CONCRETO, "Argamassa"))}
+    cores = {(c.grupo, c.nome): vl.cor_da_peca(c, uso) for c in corpos}
+    assert {k for k, cor in cores.items() if cor == vl.FORA_DA_CONTA} == {(vl.PERFIS, "B1"), (vl.PERFIS, "B2")}
+    assert vl.FORA_DA_CONTA not in {cor for _, cor, _ in vl.FAIXAS_USO} and cores[vl.CHUMBADORES, "B1"] == vl.cor_do_uso(0.0)
+    textos = []
+    monkeypatch.setattr(vl.cena, "com_textos", lambda pontos, t, com=vl.cena.com_textos: textos.extend(t) or com(pontos, t))
+    from PySide6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])
+    v = vl.VistaLigacao()
+    try:
+        v.mostrar(corpos, uso)
+        legenda = [a.GetInput() for a in v._legenda_atores if hasattr(a, "GetInput")]  # noqa: SLF001
+        assert "fora da conta" in legenda
+        v.mostrar([c for c in corpos if (c.grupo, c.nome) in uso], uso)
+        assert "fora da conta" not in [a.GetInput() for a in v._legenda_atores if hasattr(a, "GetInput")]  # noqa: SLF001
+        v.mostrar(corpos, uso)
+        v.escrever({"B1": "B1: 10 kN"})
+        assert textos == [" Chumbador B1: 10 kN "]
+    finally:
+        v.close()
+
+
 # --- a tela -------------------------------------------------------------------------------------------------------------
 def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no(qtbot):
     pytest.importorskip("PySide6")

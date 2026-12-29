@@ -203,3 +203,4 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23n Laje alveolar e π sem capa no lançamento e na tabela do fabricante, com a cinta de contorno e as barras da ponta dos painéis na prancha (D-4109, D-4210)
 - [x] PRE.23o Diafragma: ligação do piso no topo do pilar que termina nele (cobertura), com barras do pilar dobradas na capa, na fôrma e na armação do pilar (D-4108)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)
+- [x] PRE.23t Diafragma: ligação da viga que passa pelo vazio entre pedaços de laje, com barras na capa e bainhas nos pilares, na prancha e na fôrma (D-4211)

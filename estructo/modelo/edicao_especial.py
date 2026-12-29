@@ -207,6 +207,7 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
         nome = _perfil_do_trecho(barra, s0, s1)
         return {"inicio": ponto(s0), "fim": ponto(s1), "articulada_inicio": barra.articulada_inicio and s0 <= TOL,
                 "articulada_fim": barra.articulada_fim and s1 >= total - TOL,
+                "semirrigidas": {k: dict(m) for k, m in barra.semirrigidas.items() if (s0 <= TOL if k == "inicio" else s1 >= total - TOL)},      # MET.43
                 "ponta_inicio": barra.ponta_inicio if s0 <= TOL else 0.0,
                 "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0, "perfil": nome, "cargas_3d": c3.recortar(barra.cargas_3d, s0, s1, total),      # MET.35
                 "grupo_perfil": barra.grupo_perfil if nome == barra.perfil else ""}          # com outro perfil, sai do grupo (MET.21h)
@@ -299,8 +300,8 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
             raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm giros da seção diferentes: iguale antes de unir")
         if math.dist(bm.deslocamento(copy.replace(b, perfil=fica.perfil)), bm.deslocamento(fica)) > 1e-6:          # MET.32; na altura variável, o do mesmo perfil
             raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm posições diferentes em relação à linha: iguale antes de unir")
-        pontas = sorted(((abscissa(b.inicio), b.inicio, b.articulada_inicio, b.ponta_inicio),
-                         (abscissa(b.fim), b.fim, b.articulada_fim, b.ponta_fim)))
+        pontas = sorted(((abscissa(b.inicio), b.inicio, b.articulada_inicio, b.ponta_inicio, b.semirrigidas.get("inicio")),
+                         (abscissa(b.fim), b.fim, b.articulada_fim, b.ponta_fim, b.semirrigidas.get("fim"))))
         trechos.append((pontas[0], pontas[1], b))
     trechos.sort(key=lambda t: t[0][0])
     for (_a, fim, b), (inicio, _b, c) in zip(trechos, trechos[1:]):
@@ -311,13 +312,14 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
     if do_perfil and do_perfil["perfil"] != fica.perfil:
         do_perfil["grupo_perfil"] = ""
     cargas, ate = [], 0.0                                # MET.35: medidas do começo da barra unida
-    for (inicio, _p, _a, _r), _fim, b in trechos:
+    for (inicio, _p, _a, _r, _m), _fim, b in trechos:
         n = b.comprimento
         dela = c3.invertidas(b.cargas_3d, n) if abscissa(b.inicio) > inicio + TOL else b.cargas_3d
         cargas, ate = (c3.unir(cargas, ate, dela, n) if ate else copy.deepcopy(dela)), ate + n
     campos, como = _transpasses_da_uniao(edificio, [(inicio[0] - primeira[0], b) for inicio, _fim, b in trechos], primeira[1], eixo)
     dif = cm.alterar(edificio, fica.id, cargas_3d=cargas, flambagem=flambagem.juntos([b.flambagem for b in barras]), inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
-                     ponta_inicio=primeira[3], ponta_fim=ultima[3], **do_perfil, **campos)
+                     ponta_inicio=primeira[3], ponta_fim=ultima[3], semirrigidas={k: m for k, m in (("inicio", primeira[4]), ("fim", ultima[4])) if m},
+                     **do_perfil, **campos)
     indices = {b.id: k for k, b in enumerate(edificio.barras_metalicas)}
     saem = tuple(cm.Entrada(b.id, "BarraMetalica", "", indices[b.id], b) for b in barras if b is not fica)
     return cm.Diferenca(f"Unir {len(barras)} barras em {fica.nome}{como}", edificio.id, alterados=dif.alterados, apagados=saem)

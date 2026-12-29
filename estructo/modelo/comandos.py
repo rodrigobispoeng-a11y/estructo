@@ -381,6 +381,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         if "perfil" not in campos and any(campos.get(k) not in (None, [], getattr(obj, k)) for k in ("b", "h", "secoes_trecho")):
             raise ComandoRecusado(f"{obj.nome}: a seção é a do perfil {depois.perfil}; troque o perfil")
         el.sincronizar_perfil(depois)
+    if tipo == "BarraMetalica" and depois.semirrigidas and "semirrigidas" not in campos:      # MET.43: a ponta que passa a rótula perde a mola
+        depois.semirrigidas = {k: m for k, m in depois.semirrigidas.items() if not getattr(depois, f"articulada_{k}")}
     if tipo == "BarraMetalica" and {"inicio", "fim"} & set(campos):       # MET.9i
         for ponta in (depois.inicio, depois.fim):
             if not (isinstance(ponta, (tuple, list)) and len(ponta) == 3
@@ -469,7 +471,7 @@ FORA_DA_COPIA = {
     "Sapata": {"origem", "angulo", "pilares", "sondagem"},         # P.6i1: como o bloco
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
-    "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d"},      # MET.9i: o transpasse é do apoio
+    "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d", "semirrigidas"},      # MET.9i: o transpasse é do apoio
     "CargaDePlano": {"pontos", "reparticao"},
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas", "aba"},
     "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},

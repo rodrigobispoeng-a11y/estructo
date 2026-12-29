@@ -14,6 +14,7 @@ from test_recorte_no_encontro_met34 import W310, barra, fabricada, fechada, malh
 from estructo.aco.conjuntos_soldados import faces_do_perfil
 from estructo.aplicacoes.metalica_folha import _arestas
 from estructo.geometria.solidos import solidos_do_elemento
+from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo.arquivo_provisorio import abrir, salvar
 
@@ -150,3 +151,15 @@ def test_boca_de_lobo_com_rasgo_na_outra_ponta(g):  # noqa: F811
     def faixa(raio):
         return 6 * math.sqrt(raio ** 2 - 36) + raio ** 2 * math.asin(6 / raio)
     assert antes.volume_exato - s.volume_exato == pytest.approx((faixa(RO) - faixa(RI)) * 100 * 1e-9, rel=0.02)
+
+
+@pytest.mark.parametrize("plano, giro", [(60.0, 15.0), (75.0, 30.0)])
+def test_tubos_finos_do_mesmo_diametro_vao_para_a_fabrica(g, plano, giro):  # noqa: F811
+    """A geratriz do lado encosta na borda do outro tubo: o arredondamento da fabricação não pode tirá-la de lá (AS.11n)."""
+    fino, t = "TC 42,20 × 3,00", math.radians(plano)
+    grande = barra(g, "B1", (20.0, 0.0, 10.0), (26.0, 0.0, 10.0), fino)
+    chega = barra(g, "B2", (23.0, 0.0, 10.0), (23.0 + 2.5 * math.cos(t), 2.5 * math.sin(t), 10.0), fino)
+    cm.aplicar(g.e, cm.alterar(g.e, chega.id, angulo=math.radians(giro)))
+    fazer(g, lgm.ENCONTRO, chega, grande)
+    # a ponta mais comprida para, no máximo, onde a parede toca o tubo; a peça tem de caber entre o eixo e a ponta livre
+    assert 2500.0 - 2 * 21.1 / math.sin(t) < fabricada(g, chega).comprimento < 2500.0

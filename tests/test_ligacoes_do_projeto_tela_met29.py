@@ -140,7 +140,7 @@ def test_criar_pelo_no_calcular_e_importar(j, qtbot, monkeypatch):
 def _aprovado(g):
     from types import SimpleNamespace
     v = SimpleNamespace(conferencia=SimpleNamespace(aproveitamento=0.5), caso=next(iter(g.casos)))
-    return SimpleNamespace(ok=True, maximos=lambda: {"Chapas": v})
+    return SimpleNamespace(ok=True, casos=[], maximos=lambda: {"Chapas": v})
 
 
 def test_a_tela_le_e_devolve_todos_os_tipos(j, qtbot):

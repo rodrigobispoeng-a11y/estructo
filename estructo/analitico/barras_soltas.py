@@ -393,12 +393,24 @@ class BarrasSoltas:
                 perfis = _perfis_no_trecho(pecas, s0, s1)
                 solta_i = s0 == cortes[0] and (b.articulada_inicio or ni in self.pe_articulado) and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and (b.articulada_fim or nj in self.pe_articulado) and (b.id, s1) not in presas
+                antes = len(g.barras)
                 g.barra("portico", ni, nj, bm.eixos_em(b, (s0 + s1) / 2)[2],
                         g.secao_de_aco(perfis[0], ct.arred(bm.fracao(b, (s0 + s1) / 2)) if variavel else None), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else
                         aco.perfis_juntos(perfis))
+                if b.semirrigidas and len(g.barras) > antes:
+                    self._molas_das_ligacoes(b, s0 == cortes[0] and not solta_i, s1 == cortes[-1] and not solta_j)
+
+    def _molas_das_ligacoes(self, b, no_inicio: bool, no_fim: bool) -> None:
+        """MET.43 (D-4490): as molas das ligações semirrígidas nas pontas da última barra criada, que é de `b`."""
+        g, L, campos = self.g, bm.desenvolvimento(b), {}
+        for vale, lado, campo in ((no_inicio, "inicio", "articulacao_i"), (no_fim, "fim", "articulacao_j")):
+            if vale and (m := bm.mola_na_ponta(b, lado)):
+                campos[campo] = (ct.arred(g._fator_da_ligacao(-1, m["sj"], L)), 0.0 if m.get("lateral_livre") else 1.0, 1.0, 1.0, ct.arred(L))  # noqa: SLF001
+        if campos:
+            g.barras[-1] = replace(g.barras[-1], **campos)
 
     def _fundacoes(self, nos) -> None:
         """Os pés de barra que a fundação conta como pilar: o do banzo do pilar treliçado (D-3146) e o do prumo (D-3430)."""

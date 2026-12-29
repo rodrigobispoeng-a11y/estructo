@@ -7,12 +7,10 @@ Em `Parametros`: `viga` é o banzo; `pilar`, o apoio; `t_chapa` e `furos`, os da
 de nó; `altura_chapa`, o menor pé dela em cada perfil. Cada caso traz os seis esforços do banzo e, depois deles, o N de cada uma das `diagonais`."""
 from __future__ import annotations
 
-import math
 from dataclasses import replace
 
 import numpy as np
 
-from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import Ligacao, LigacaoInvalida, Peca

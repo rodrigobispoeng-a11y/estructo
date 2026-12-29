@@ -252,13 +252,13 @@ def test_a_viga_agrupada_e_a_terca_ficam_fora():
     assert repetir(g, com_lei(lambda _m: 6 * EI / L, contas=contas)).situacao == re_.SEM_LIGACAO and not contas
 
 
-def test_a_base_recebe_os_esforcos_novos_e_pede_calculo():
+def test_a_base_fora_da_escolha_recebe_os_esforcos_novos_e_pede_calculo():
     g = montado()
     lida = leitura(g)
     base = lj.nova(lida, [next(q for q in lida.lugares if q.no == lgp.BASE)], nomes=[x.nome for x in g.e.ligacoes_projeto])
     base.resultado = {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(base.entrada)}
     g.h.executar(lgp.guardar(g.e, base))
-    r = repetir(g, com_lei(lambda _m: 3 * EI / L))
+    r = repetir(g, com_lei(lambda _m: 3 * EI / L), ids=[x.id for x in g.e.ligacoes_projeto if x.no != lgp.BASE])
     assert r.estavel and len(r.a_calcular) == 1
     g.h.executar(r.diferenca)
     x = next(x for x in g.e.ligacoes_projeto if x.no == lgp.BASE)

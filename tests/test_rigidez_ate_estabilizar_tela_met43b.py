@@ -38,9 +38,10 @@ def test_estavel_vai_ao_modelo_num_desfazer_so(j, lista, qtbot, monkeypatch):  #
     lista.botoes["repetir"].click()
     w = janela(j)
     assert "estabilizou em 2 repetições" in w.estado.text() and w.usar_bt.isHidden()
-    vigas = [x for x in edificio(j).ligacoes_projeto if x.no == lgp.MESA]
-    assert w.tabela.topLevelItemCount() == len(vigas)
-    linhas = [w.tabela.topLevelItem(0).child(k) for k in range(2)]
+    entram = [x for x in edificio(j).ligacoes_projeto if x.no in (lgp.MESA, lgp.BASE)]
+    assert w.tabela.topLevelItemCount() == len(entram)
+    da_viga = next(i for k in range(len(entram)) if (i := w.tabela.topLevelItem(k)).text(0) == next(x.nome for x in entram if x.no == lgp.MESA))
+    linhas = [da_viga.child(k) for k in range(2)]
     assert linhas[0].text(1) == "engastada" and linhas[0].text(2).startswith("semirrígida, ") and linhas[1].text(1) == linhas[1].text(2) == linhas[0].text(2)
     assert len(molas(j)) == 1
     w.close()

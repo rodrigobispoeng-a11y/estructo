@@ -1,4 +1,4 @@
-"""MET.43b (D-4491): repete os esforços do pórtico e o cálculo das ligações até a rigidez das pontas de viga parar de mudar. Sem Qt.
+"""MET.43b (D-4491): repete os esforços do pórtico e o cálculo das ligações até a rigidez das pontas de viga e das bases parar de mudar. Sem Qt.
 
 A mola menor alivia a ligação, e a ligação menos carregada fica mais rígida: o ponto em que as duas batem se acha por repetição. Tudo corre numa cópia do
 edifício; o modelo só muda pela diferença de `Repeticao.diferenca`, desfeita de uma vez.
@@ -94,11 +94,11 @@ class _Ponta:
         a, r = outro
         f = b + (a - b) * falta / (falta - r)
         k = f / (1 - f) * 3 * c.ei / c.vao                                      # `f` fica entre dois fatores diferentes, logo abaixo de 1
-        return replace(c, classe=rl.SEMIRRIGIDA, sj=float(f"{k:.6g}")) if rl.LIMITE_ROTULADA < k * c.vao / c.ei < rl.LIMITE_RIGIDA else c
+        return replace(c, classe=rl.SEMIRRIGIDA, sj=float(f"{k:.6g}")) if rl.LIMITE_ROTULADA < k * c.vao / c.ei < c.rigida else c
 
 
 def _participam(leitura: lj.Leitura, ids, r: Repeticao) -> set[str]:
-    """As ligações que se repetem: as que têm ponta de viga capaz de receber a mola."""
+    """As ligações que se repetem: as que têm ponta de viga ou pé de pilar capaz de receber a mola."""
     dela: dict[str, list] = {}
     for c, _peca, na in rp.comparadas(leitura, ids):
         dela.setdefault(c.ligacao, []).append((c, na))
@@ -111,7 +111,7 @@ def _participam(leitura: lj.Leitura, ids, r: Repeticao) -> set[str]:
 
 def repetir(projeto, edificio, ids=None, limite: int = LIMITE, avanco: Callable | None = None, checar: Callable | None = None,
             esforcos: Callable = esforcos_do_portico, calcular: Callable = lj.calcular) -> Repeticao:
-    """Repete até `limite` vezes: esforços do pórtico, cálculo das ligações que mudaram e a rigidez delas nas vigas. Para quando nenhuma ponta diverge
+    """Repete até `limite` vezes: esforços do pórtico, cálculo das ligações que mudaram e a rigidez delas nas pontas. Para quando nenhuma ponta diverge
     (`rigidez_no_portico.Comparada.diverge`). A última repetição nunca muda o pórtico depois do cálculo: esforços e resultados são do mesmo modelo.
     `ids`: só estas ligações. `avanco(vez, feito, texto)`, com `feito` de 0 a 1 dentro da repetição; `checar()` para tudo pela exceção que levanta."""
     from estructo.execucao_global import chave_do_portico
@@ -119,7 +119,7 @@ def repetir(projeto, edificio, ids=None, limite: int = LIMITE, avanco: Callable 
     p = copy.deepcopy(projeto)
     e = next(q for q in p.edificios if q.id == edificio.id)
     r, vistos, pontas, participam, mudadas, medidas = Repeticao(SEM_LIGACAO), set(), {}, None, set(), set()
-    calculaveis = {x.id for x in e.ligacoes_projeto if x.no in lgp.COM_OPOSTA and (ids is None or x.id in ids)}
+    calculaveis = {x.id for x in e.ligacoes_projeto if x.no in rp.COM_RIGIDEZ and (ids is None or x.id in ids)}
     if not calculaveis:
         return r
     for vez in range(1, max(1, limite) + 1):
@@ -212,7 +212,7 @@ def _fechar(r: Repeticao, leitura: lj.Leitura, edificio, linhas, participam: set
     elif r.estavel and r.reprovadas:
         r.situacao = NAO_ATENDE
     r.fora = list(dict.fromkeys(r.fora))
-    for k, x in enumerate(e.ligacoes_projeto):               # a base, a emenda e as outras também recebem os esforços do pórtico final
+    for k, x in enumerate(e.ligacoes_projeto):               # a emenda e as outras também recebem os esforços do pórtico final
         if x.id not in participam:
             try:
                 y = lj.reler(leitura, x)
@@ -238,7 +238,7 @@ def titulo(r: Repeticao) -> str:
             NO_LIMITE: f"A rigidez ainda muda depois de {vezes}",
             ALTERNA: f"A rigidez não estabiliza: vai e volta entre os mesmos valores ({vezes})",
             SEM_MEDIDA: f"Falta a rigidez de uma ligação: a repetição não se confirma ({vezes})",
-            SEM_LIGACAO: "Não há ligação de ponta de viga para repetir"}[r.situacao]
+            SEM_LIGACAO: "Não há ligação de ponta de viga nem base de pilar para repetir"}[r.situacao]
 
 
 def explicacao(r: Repeticao) -> list[str]:

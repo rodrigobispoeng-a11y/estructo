@@ -56,9 +56,9 @@ def test_a_aba_segue_a_ferramenta_usada_por_outro_caminho(v):
 def test_plano_e_3d_trocam_as_ferramentas(v):
     def a_vista(id_):
         return not v.fita.botoes[id_].isHidden()
-    assert a_vista("plano2") and a_vista("plano3") and not a_vista("no") and not a_vista("mover_no")
+    assert a_vista("plano2") and a_vista("plano3") and a_vista("plano_face") and not a_vista("no") and not a_vista("mover_no")
     v.abrir_3d()
-    assert not a_vista("plano2") and not a_vista("plano3") and a_vista("no") and a_vista("mover_no")
+    assert a_vista("plano2") and a_vista("plano3") and a_vista("plano_face") and a_vista("no") and a_vista("mover_no")
 
 
 def test_a_biblioteca_abre_pela_ribbon(v):

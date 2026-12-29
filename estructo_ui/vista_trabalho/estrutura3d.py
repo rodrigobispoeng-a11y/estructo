@@ -33,11 +33,14 @@ from estructo_ui.vista_trabalho.fita import acao_da_fita
 from estructo_ui.vista_trabalho.quadro3d import DE_CARGA, MOVER, NO, Quadro3D
 
 EM_3D = "3d"                                    # o que o item «Estrutura 3D» da árvore guarda
-SO_3D = (NO, MOVER)
+SO_3D = (NO, MOVER, qd.PLANO_FACE)
 INSTRUCAO = {qd.SELECIONAR: "Clique num nó ou numa barra, ou arraste uma janela. Ctrl soma, Delete apaga. O botão direito gira.",
              qd.BARRA: "Marque os nós em sequência. O traço prende em X, Y e Z; Shift só anda neles. Esc ou o botão direito larga.",
              NO: "Marque o lugar do nó, ou digite x;y;z.",
              qd.PARAFUSOS: "Aponte a face da chapa ou do perfil.",
+             qd.PLANO_2: "Plano vertical: marque dois pontos. Ele abre em 2D.",
+             qd.PLANO_3: "Plano por três pontos, em qualquer inclinação. Ele abre em 2D.",
+             qd.PLANO_FACE: "Clique na face da chapa ou do perfil. O plano dela abre em 2D.",
              MOVER: "Clique no nó e depois no lugar novo. As barras ligadas vão junto."}
 DICA_COORDENADA = "Em metros: x;y;z, ou x;y no nível escolhido; @dx;dy;dz a partir do último ponto; ou só o comprimento, na direção do cursor."
 NA_FACE = "x;y ou @dx;dy na face", "Em metros: x;y a partir do canto da face apontada, onde estão os eixos, ou @dx;dy a partir do último ponto."      # AS.7e
@@ -413,11 +416,9 @@ class Modo3D:
     def _trocar_quadro(self, em_3d: bool) -> None:
         self.em_3d = em_3d
         self.pilha.setCurrentWidget(self.quadro)
-        for w in (self.posicao, *self.botoes.values(), self.caixa_fora):
+        for w in (self.posicao, *self.botoes.values(), self.caixa_fora, self.caixa_no_plano):
             w.setVisible(not em_3d)
-        for nome in (qd.PLANO_2, qd.PLANO_3):              # marcados na planta; no 3D dão lugar ao nó
-            self.acoes[nome].setVisible(not em_3d)
-        for nome in SO_3D:
+        for nome in (NO, MOVER):
             self.acoes[nome].setVisible(em_3d)
         self.acoes["tabela_nos"].setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
@@ -427,7 +428,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, qd.PARAFUSOS, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, qd.PARAFUSOS, qd.PLANO_2, qd.PLANO_3, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in (*SO_3D, *DE_CARGA):
             ferramenta = qd.SELECIONAR
@@ -437,7 +438,7 @@ class Modo3D:
         self.usar(ferramenta)
 
     def _dica_da_coordenada(self, ferramenta: str) -> None:
-        texto, dica = self._dica_plana if not self.em_3d else NA_FACE if ferramenta == qd.PARAFUSOS else ("x;y;z ou @dx;dy;dz ou L", DICA_COORDENADA)
+        texto, dica = self._dica_plana if not self.em_3d else NA_FACE if ferramenta == qd.PARAFUSOS else ("", INSTRUCAO[ferramenta]) if ferramenta == qd.PLANO_FACE else ("x;y;z ou @dx;dy;dz ou L", DICA_COORDENADA)
         self.coordenada.setPlaceholderText(texto)
         self.coordenada.setToolTip(dica)
 
@@ -528,6 +529,8 @@ class Modo3D:
                 self.quadro_3d.update()
         elif self.ajuste:
             self._pontos_do_ajuste(pontos)
+        elif ferramenta in qd.DE_PLANO:
+            self._criar_plano(ferramenta, pontos)
         elif ferramenta == qd.PARAFUSOS:
             vista = self.quadro_3d.face.vista
             self.lancar_peca(ferramenta, [vista.no_plano(p)[:2] for p in pontos], vista)
@@ -592,6 +595,10 @@ class Modo3D:
         self.quadro_3d.update()
 
     def _ponto_digitado_3d(self) -> None:
+        if self.quadro_3d.ferramenta == qd.PLANO_FACE:       # AS.9z
+            self.coordenada.clear()
+            self.avisar("O plano pela face se escolhe clicando nela. Para digitar os pontos, use o plano por 2 ou 3 pontos.")
+            return
         if self.quadro_3d.ferramenta == qd.SELECIONAR and self.quadro_3d.alca is None:
             self.usar(qd.BARRA)
         face = self.quadro_3d.face if self.quadro_3d.ferramenta == qd.PARAFUSOS else None

@@ -24,7 +24,8 @@ _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as ab
 ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     ESTRUTURA: {
         **_SELECIONAR,
-        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos", "plano2", "plano3"),
+        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos"),
+        "Plano de trabalho": ("*plano_face", "plano2", "plano3"),
         "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
         "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
     },

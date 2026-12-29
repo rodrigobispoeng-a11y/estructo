@@ -54,6 +54,7 @@ from estructo.geometria import solidos
 from estructo.geometria.solidos import caixa_do_pilar
 from estructo.fundacoes import kv_nspt
 from estructo.modelo import ligacoes_pre_moldadas as lig
+from estructo.modelo import requadros_na_planta as rp
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.apoio_no_lado import preso_no_lado
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
@@ -7212,6 +7213,66 @@ class _Gerador:
                     self.vinculo(no, ct.OrigemAnalitica(viga.id, viga.revisao, "apoio", None, self.k, 1,
                                                         rampas.MOTIVO_APOIO_VIGA_INCLINADA), None)
 
+    def apoiar_vigas_nos_requadros(self) -> None:
+        """D-4510 (AS.6k): a ponta da viga de aço que se apoia no requadro de uma abertura ganha apoio em Z, com giro livre, porque o requadro só existe no
+        pórtico; a carga que ela leva a ele desce pelo pórtico. A que se apoia neles nas duas pontas fica também presa à torção numa delas, e a
+        que só tem aquele apoio, engastada nele, como no pórtico. As que acabam no mesmo ponto não passam momento uma à outra. No Modelo VI o pórtico tem o
+        requadro, e `modelo_vi` deixa estes apoios de fora."""
+        achados = {} if self.nivel else rp.pontas_nos_requadros(self.ed, self.pav, self.k)
+        if not achados:
+            return
+        chegam = defaultdict(list)
+        for k, b in enumerate(self.barras):
+            for n in (b.no_i, b.no_j):
+                chegam[n].append(k)
+        presos, acabam, nos_da = {v.no for v in self.vinculos.values()}, defaultdict(dict), {}
+        for viga, _r, eixo in self.vigas:
+            minhas = nos_da[viga.id] = sorted(n for n, x in chegam.items() for k in x
+                                              if self.barras[k].tipo == "grelha_viga" and self.barras[k].origem[0].elemento_id == viga.id)
+            for fim in achados.get(viga.id, ()) if minhas else ():
+                no = min(minhas, key=lambda n: math.dist(self.nos[n]["xyz"][:2], eixo[fim]))
+                acabam[no].setdefault(viga.id, (viga, fim))
+
+        def segura(viga_id, no) -> bool:
+            """Se o nó apoia a viga: vínculo, peça que não é viga nem laje, ou viga que passa por ele. A que também acaba ali não segura (`barras_soltas._tem_apoio`)."""
+            vezes = defaultdict(int)
+            for b in (self.barras[k] for k in chegam[no]):
+                if b.tipo not in ("grelha_viga", "grelha_laje"):
+                    return True
+                if b.tipo == "grelha_viga" and b.origem[0].elemento_id != viga_id:
+                    vezes[b.origem[0].elemento_id] += 1
+            return no in presos or any(x > 1 for x in vezes.values())
+        so_esta = {(v, no) for no, vigas in acabam.items() for v in vigas if not any(n != no and (v in acabam.get(n, ()) or segura(v, n)) for n in nos_da[v])}
+        # sem as pontas que um pilar ou uma viga que passa ali já segura
+        pontas = {no: [k for k in chegam[no] if self.barras[k].tipo == "grelha_viga"] for no, vigas in acabam.items()
+                  if no not in presos and all(self.barras[k].tipo == "grelha_laje" or self.barras[k].origem[0].elemento_id in vigas for k in chegam[no])}
+        engasta = {no for no in pontas if any((v, no) in so_esta for v in acabam[no])}
+        torcao = {}                                          # nó → (viga que ele prende à torção, a outra ponta dela)
+        for viga, _r, _eixo in self.vigas:
+            minhas = sorted((no for no in pontas if viga.id in acabam[no]), key=lambda n: (len(acabam[n]), n))
+            livre = next((no for no in minhas if no not in torcao), None)
+            if len(minhas) > 1 and livre is not None and not engasta & set(minhas):
+                torcao[livre] = viga.id, next(n for n in minhas if n != livre)
+        for no, barras in pontas.items():
+            vigas, (dona, outra) = acabam[no], torcao.get(no, (None, None))
+            origens = [ct.OrigemAnalitica(v.id, v.revisao, "apoio", None, self.k, 1, rp.MOTIVO_APOIO) for v, _fim in vigas.values()]
+            self.vinculo(no, origens[0], None)
+            mudancas = {"origem": tuple(origens)}
+            if no in engasta:
+                mudancas["restricoes"] = (False, False, True, True, True, False)
+            elif dona is not None:
+                (x0, y0), (x1, y1) = (self.nos[n]["xyz"][:2] for n in (no, outra))
+                c, s = ((x1 - x0) / math.dist((x0, y0), (x1, y1)), (y1 - y0) / math.dist((x0, y0), (x1, y1)))
+                mudancas |= {"unidade_molas": "kN·m/rad", "molas": (("RX", rp.K_TORCAO * c * c), ("RY", rp.K_TORCAO * s * s)),
+                             "acopladas": (("RX", "RY", rp.K_TORCAO * c * s),)}
+            ident = ct.id_curto("V", no)
+            self.vinculos[ident] = replace(self.vinculos[ident], **mudancas)
+            soltas = [k for k in barras if (x := vigas[self.barras[k].origem[0].elemento_id]) and (x[0].id, no) not in so_esta and x[0].id != dona
+                      and not (x[0].engaste_fim if x[1] else x[0].engaste_inicio)]
+            for k in soltas[no not in engasta and len(soltas) == len(barras):]:          # uma fica presa ao nó, para o giro dele ter rigidez
+                b, campo = self.barras[k], "liberacoes_i" if self.barras[k].no_i == no else "liberacoes_j"
+                self.barras[k] = replace(b, **{campo: tuple(x or y for x, y in zip(getattr(b, campo), (False, False, False, False, True, False)))})
+
     def molas_base_elastica(self) -> None:
         """BE.1 (D-2090, medido no FOR0001M.GRE da 01-TOPO-FUND1 da OBRA-7, TQS V26): laje sobre base elástica («BEL k,
         kx, ky» na dimensão da laje do LDF; `Laje.base_elastica`). O TQS põe uma mola vertical de valor k (tf/m) em CADA
@@ -7448,6 +7509,7 @@ class _Gerador:
         self.molas_base_elastica()
         self.apoiar_rampas()
         self.apoiar_vigas_inclinadas()
+        self.apoiar_vigas_nos_requadros()
         self.ligar_macicas_as_nervuradas()
         self.ligar_pelas_bordas()
         self.articular_bordas_das_lajes()

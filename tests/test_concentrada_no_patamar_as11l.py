@@ -101,6 +101,13 @@ def test_com_o_guarda_corpo_o_pior_lugar_sai_do_meio():
     (revisão da AS.11l). Só no meio e nas pontas daria 0,94."""
     p, e = _mezanino()
     _guarda_corpo(e, _escada(e), horizontal=1.7)
+    # os montantes do patamar nos lugares para os quais o pórtico foi refeito, antes de a AS.11p os afastar do canto
+    onde = {"1.M6": (4.185, -3.1092), "1.M7": (4.185, -3.6945), "2.M1": (4.122, -3.79448), "2.M2": (3.39, -3.79448), "2.M3": (2.658, -3.79448), "2.M4": (1.926, -3.79448),
+            "3.M1": (1.85902, -3.69448), "3.M2": (1.85902, -3.0985)}
+    movidos = [b for b in e.barras_metalicas if b.nome.removeprefix("GC1-") in onde]
+    assert len(movidos) == len(onde)
+    for b in movidos:
+        b.inicio, b.fim = ((*onde[b.nome.removeprefix("GC1-")], q[2]) for q in (b.inicio, b.fim))
     linhas = {x.nome: x for x in _verificar(p, e).perfis}
     assert max(linhas[f"EL1-T{k}"].aproveitamento for k in (1, 2, 3)) < 1.0
     assert linhas["EL1-travessas"].aproveitamento == pytest.approx(1.032, abs=0.01)

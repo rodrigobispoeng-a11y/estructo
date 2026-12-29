@@ -9,21 +9,23 @@ from dataclasses import asdict, fields, replace
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_tipos as lt
-from estructo.aco.ligacao_assento import Assento
 from estructo.aco.ligacao_emendas import Emenda
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
 from estructo.aco.ligacao_mesas import Mesas
 from estructo.aco.ligacao_portico import Portico
 from estructo.aco.ligacao_reforcos import Reforcos
+from estructo.aco.ligacao_topo_viga import NaViga
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "cone_outro", "livres", "cortes",
-             "contra", "assento", "reforcos", "chave_cruz", "emenda", "vizinhas", "nos", "cantos_vivos")
+             "contra", "assento", "reforcos", "chave_cruz", "emenda", "na_viga", "vizinhas", "nos", "cantos_vivos")
+DAS_CHAPAS = ("chapas", "t_topo", "t_pe", "pe", "sobra_topo", "inclinacao_outra")               # do `Assento`, só das duas vigas com chapas de topo em cima do pilar
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name not in ("barra", "redonda"))
 DA_MET14L2 = ("etapa", "faces", "nas_mesas", "recuo", "divisoria", "gabarito", "na_livre", "sobe")
 
@@ -54,7 +56,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         p = replace(p, cone_outro=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
-    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO, lt.EMENDA_PILAR, lt.EMENDA_L):
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO, lt.EMENDA_PILAR, lt.EMENDA_L) and not ass.com_chapas(p):
         p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
     if a is not None:
@@ -85,7 +87,9 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         d["diagonais"] = [{**da_barra(x.barra), "angulo": x.angulo, "n": x.n, "gabarito": x.gabarito, "pecas": x.pecas, **({"redonda": asdict(x.redonda)} if x.redonda else {})}
                           for x in p.diagonais]
     if p.assento is not None:
-        d["assento"] = asdict(p.assento)
+        d["assento"] = {c: x for c, x in asdict(p.assento).items() if p.assento.chapas or c not in DAS_CHAPAS}
+    if p.na_viga is not None:
+        d["na_viga"] = asdict(p.na_viga)
     if p.reforcos:
         d["reforcos"] = asdict(p.reforcos)
     if p.tipo == lt.BASE and p.chave_cruz:
@@ -154,8 +158,11 @@ def ler(d: dict) -> lt.Parametros:
             campos = {f.name for f in fields(Mesas)}
             v["mesas"] = Mesas(**{**{k: x for k, x in m.items() if k in campos}, "furos_tampa": dos(m.get("furos_tampa"))})
         if q := d.get("assento"):
-            campos = {f.name for f in fields(Assento)}
-            v["assento"] = Assento(**{k: x for k, x in q.items() if k in campos})
+            campos = {f.name for f in fields(ass.Assento)}
+            v["assento"] = ass.Assento(**{k: x for k, x in q.items() if k in campos})
+        if q := d.get("na_viga"):
+            campos = {f.name for f in fields(NaViga)}
+            v["na_viga"] = NaViga(**{k: x for k, x in q.items() if k in campos})
         if q := d.get("reforcos"):
             campos = {f.name for f in fields(Reforcos)}
             v["reforcos"] = Reforcos(**{k: x for k, x in q.items() if k in campos})

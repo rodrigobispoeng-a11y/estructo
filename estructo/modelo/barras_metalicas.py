@@ -47,6 +47,7 @@ CURVAM = (FUNCOES[0], "Viga de cobertura", "Banzo", "Banzo inferior")           
 FLECHA_MINIMA = 0.001            # m
 TRECHO_CURVO = math.radians(5.0)          # ângulo de cada trecho reto do arco no pórtico e nos desenhos
 _MESMO_PONTO = 0.02
+AO_LONGO = 0.4                   # seno: abaixo de 24 graus a viga corre ao longo do requadro, e não chega nele (como na D-4190)
 COTA_MAXIMA = 1.0e4              # m: acima disto é valor digitado errado
 
 
@@ -116,9 +117,9 @@ def herdar_as_molas(b: BarraMetalica, velha: BarraMetalica) -> None:
             setattr(b, f"articulada_{lado}", False)
 
 
-def _molas_invalidas(molas) -> bool:
+def molas_invalidas(molas, pontas=PONTAS) -> bool:
     return not isinstance(molas, dict) or not all(
-        lado in PONTAS and isinstance(m, dict) and isinstance(k := m.get("sj"), (int, float)) and math.isfinite(k) and k > 0 for lado, m in molas.items())
+        lado in pontas and isinstance(m, dict) and isinstance(k := m.get("sj"), (int, float)) and math.isfinite(k) and k > 0 for lado, m in molas.items())
 
 
 def erro_na_contraflecha(valor, comprimento: float) -> str:
@@ -204,7 +205,7 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("cargas", "carga inválida.")
     if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
         erro("flambagem", defeito)
-    if _molas_invalidas(b.semirrigidas):
+    if molas_invalidas(b.semirrigidas):
         erro("semirrigidas", "rigidez da ligação inválida.")
     if b.cargas_3d:
         from estructo.modelo.cargas_3d import problemas_da_peca
@@ -438,6 +439,27 @@ def abscissa_de(b: BarraMetalica, p) -> float:
         return a.abscissa(p)
     n = b.comprimento
     return min(n, max(0.0, sum((u - v) * (w - v) for u, v, w in zip(p, b.inicio, b.fim)) / n))
+
+
+def requadro_que_recebe(requadros, ponto, rumo, z0: float, z1: float) -> tuple[BarraMetalica, float, float] | None:
+    """AS.6k (D-4510): (a barra do requadro em que se apoia a viga que acaba em `ponto`, a abscissa nela, os m em planta da ponta ao eixo dela). `rumo`: o da viga,
+    em planta; `z0` a `z1`: a altura que ela ocupa. A ponta cai na mesa, entre as pontas da barra, e a viga não corre ao longo dela."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    cat, achados = catalogo(), []
+    for k, b in enumerate(requadros):
+        if b.funcao != REQUADRO or b.perfil not in cat or (comprimento := b.comprimento) < COMPRIMENTO_MINIMO:
+            continue
+        ux, uy = ((b.fim[i] - b.inicio[i]) / comprimento for i in (0, 1))
+        x, y = ponto[0] - b.inicio[0], ponto[1] - b.inicio[1]
+        s, longe = x * ux + y * uy, abs(ux * y - uy * x)
+        meia = cat[b.perfil].h / 2000
+        if (longe <= cat[b.perfil].b / 2000 + _MESMO_PONTO and _MESMO_PONTO < s < comprimento - _MESMO_PONTO
+                and abs(ux * rumo[1] - uy * rumo[0]) > AO_LONGO * math.hypot(*rumo[:2]) and b.inicio[2] - meia < z1 and b.inicio[2] + meia > z0):
+            achados.append((longe, k, b, s))
+    if not achados:
+        return None
+    longe, _k, b, s = min(achados, key=lambda x: x[:2])
+    return b, s, longe
 
 
 def eixos_em(b: BarraMetalica, s: float) -> tuple[Ponto3, Ponto3, Ponto3]:

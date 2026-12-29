@@ -817,8 +817,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
                         resumo = " ".join([feitas.resumo, (f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, " if barras else "") + (f"{len(criadas)} chapas, " if criadas else "") +
                                            f"{formatar_numero(massa, 0)} kg", *(a[:1].upper() + a[1:] for a in feitas.avisos)]).strip()
                         if tipo == cj.ABRIR:
+                            from estructo.modelo import aberturas_cobertura as ac
                             tracos, na_borda = self._na_borda_da_cobertura(conjunto)
                             previa, resumo = previa + tracos, resumo + ("." if na_borda else "") + na_borda
+                            resumo = "\n".join([resumo, *ac.ao_lancar(self.edificio, conjunto)])                      # D-4049
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)

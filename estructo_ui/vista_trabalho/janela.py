@@ -78,6 +78,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
     rotulosMudaram = Signal(bool)                # MET.27
+    unifilarMudou = Signal(bool)                 # IU.EX3
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
     def __init__(self, projeto, edificio, executor, pai=None, layers_de=None, conjunto=None) -> None:
@@ -253,6 +254,12 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             quadro.update()
         self.rotulosMudaram.emit(ligado)
 
+    def _mostrar_unifilar(self, ligado: bool) -> None:
+        for quadro in (self.quadro_plano, self.quadro_3d):
+            quadro.unifilar = ligado
+            quadro.update()
+        self.unifilarMudou.emit(ligado)
+
     def _campos_do_perfil(self) -> None:
         """A série, o perfil e os extremos das próximas peças, ao lado de «Lançar perfil»."""
         padrao = ba.PADRAO["modelagem.viga"]
@@ -300,12 +307,18 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         rotulos = QToolButton()
         rotulos.setDefaultAction(self.acao_rotulos)
         rotulos.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.acao_unifilar = QAction(icone("estilo_3d_unifilar"), "Unifilar", self, checkable=True,
+                                     toolTip="Mostra cada barra só pela linha dela, na cor do layer. Nós, apoios, cargas, chapas e parafusos continuam à vista.")
+        self.acao_unifilar.toggled.connect(self._mostrar_unifilar)
+        unifilar = QToolButton()
+        unifilar.setDefaultAction(self.acao_unifilar)
+        unifilar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         from estructo_ui.edicao_especial_tela import EdicaoEspecial      # IU.TM2
         self.especial = EdicaoEspecial(self, lambda: self.edificio, lambda: sorted(self.selecao), self.executor, self.avisar)
         self.botao_editar = QToolButton(text="Editar peças", enabled=False, popupMode=QToolButton.ToolButtonPopupMode.InstantPopup,
                                         toolTip="Dividir, unir, ajustar a ponta e copiar para outros pavimentos")
         self.botao_editar.setMenu(self.especial.menu_das_barras(self.botao_editar))
-        botoes = [self.botao_editar, rotulos]
+        botoes = [self.botao_editar, unifilar, rotulos]
         for texto, desenho, funcao in (("Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()), ("Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
                                        ("Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
             botoes.append(QToolButton(icon=icone(desenho), toolTip=texto))

@@ -474,7 +474,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
                     ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
                                                      "e estilos de visualização"),
-                    ("exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe ou só as ligações opacas"),
+                    ("exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe, só as ligações opacas ou unifilar"),
                     ("corte", "plano_corte", "Corte: plano pela face, planos em Z, X, Y e livre, caixa de corte e corte da planta"),
                     ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
@@ -516,7 +516,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     _menu_exibicao: QMenu | None = None
 
     def menu_exibicao(self) -> QMenu:
-        """Os cinco estilos, com a tecla de cada um: o mesmo menu na barra flutuante e na da janela 3D."""
+        """Os estilos, com a tecla de cada um: o mesmo menu na barra flutuante e na da janela 3D."""
         if self._menu_exibicao is not None:
             return self._menu_exibicao
         from PySide6.QtGui import QActionGroup

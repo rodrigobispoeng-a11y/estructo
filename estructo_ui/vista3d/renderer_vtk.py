@@ -17,7 +17,7 @@ import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (fábrica do OpenGL: antes 
 
 from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPACIDADE_TRANSPARENTE, CaixaCorte, Camera, Corte,
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
-from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_LIGACAO, WIREFRAME,
+from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_BARRA, TIPOS_DE_LIGACAO, UNIFILAR, WIREFRAME,
                                EstiloVisualizacao, pintura)
 from estructo.geometria.pecas_de_aco import TIPO_CHAPA
 from estructo.geometria.solidos import COR_ACO
@@ -102,6 +102,8 @@ RECUO_BRILHO_CORTE_TRIMBLE = 200.0
 COR_PREVIA = (0.95, 0.55, 0.10)        # prévia fantasma do lançamento (J.2g): laranja translúcido
 OPACIDADE_PREVIA = 0.35
 LARGURA_CAIXA = 1.6                   # px: a caixa da ligação (MET.40)
+COR_NO, COR_NO_ESCURO = (0.12, 0.15, 0.20), (0.88, 0.90, 0.92)                          # dos nós e apoios no unifilar
+LARGURA_UNIFILAR, LARGURA_REALCE_UNIFILAR, PONTO_DO_NO = 3.0, 8.0, 6.0          # px (IU.EX3)
 RAIO_ESCOLHA = 5                      # px: tolerância do clique (barra fina entre muitas)
 # pré-seleção (Eng. Rodrigo, 27/11/2026: «ao aproximar o mouse de uma barra no 3D, gere o brilho de pré-seleção»): o
 # elemento sob o cursor fica com a cor dele clareada em direção ao branco, contorno claro e mais grosso, na frente
@@ -220,6 +222,17 @@ def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
 TIPO_DOS_PARAFUSOS, CABECA_DO_PARAFUSO = "Parafusos", 0.03          # m: a do parafuso de 3/4
 
 
+def _trechos(linhas) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Das linhas de vértices: (pontos, pares de índices, de que linha é cada par)."""
+    pontos, pares, donos, n = [], [], [], 0
+    for k, linha in enumerate(linhas):
+        pontos += linha
+        pares += [(n + i, n + i + 1) for i in range(len(linha) - 1)]
+        donos += [k] * (len(linha) - 1)
+        n += len(linha)
+    return np.array(pontos, float), np.array(pares, np.int64).reshape(-1, 2), np.array(donos, np.int64)
+
+
 def cor_propria(p) -> tuple | None:
     """MET.22f: a das chapas e dos parafusos, na frente da cor do layer do elemento de que fazem parte."""
     return getattr(p, "cor_propria", None)
@@ -292,6 +305,12 @@ class RendererVTK:
         self.opacidade_modelos = 1.0             # fatia 2: fator de opacidade de todos os elementos
         self.estilo = EstiloVisualizacao()
         self.exibicao = OPACO                    # estilo de exibição da vista (`estilo3d.EXIBICOES`)
+        # IU.EX3, o estilo unifilar: `solido` do lote são as linhas das peças (é nelas que se clica), `linhas`, os nós e os apoios
+        self.lote_unifilar = Lote(("", "unifilar"))
+        self.ler_unifilar = None                 # quem tem o modelo diz quais são (`Cena3D.unifilar`)
+        self._unifilar = None                    # `aplicacoes.unifilar.Unifilar`; None: o modelo mudou
+        self._em_linha: frozenset[str] = frozenset()     # elementos trocados pela linha
+        self._unifilar_sujo = False
         self.lotes_corte: list[Lote] = []        # I.6c: seção cortada, um lote por plano do corte
         self._corte_sujo = False
         self._textura = None
@@ -516,6 +535,7 @@ class RendererVTK:
         lote.prismas[prisma.id] = prisma
         lote.sujo = True
         self.local[prisma.id] = chave
+        self._unifilar = None
         self._marcar_especiais(prisma, getattr(prisma, "opacidade", 1.0) < 1.0)
 
     def _lote_da_peca(self, prisma, chave: tuple) -> tuple:
@@ -543,6 +563,7 @@ class RendererVTK:
         lote = self.lotes[chave]
         p = lote.prismas.pop(prisma_id)
         lote.sujo = True
+        self._unifilar = None
         self._marcar_especiais(p, getattr(p, "opacidade", 1.0) < 1.0)
 
     def definir_previa(self, prismas) -> None:
@@ -557,7 +578,7 @@ class RendererVTK:
 
     def definir_selecao(self, ids: frozenset[str]) -> None:
         self.selecao = frozenset(ids)
-        self._selecao_suja = True
+        self._selecao_suja = self._unifilar_sujo = True
 
     def definir_caixas(self, linhas, cor: tuple) -> None:
         """MET.40: as arestas, [(a, b)], das caixas das ligações escolhidas, na camada de cima: não tapam o clique nas peças."""
@@ -582,7 +603,7 @@ class RendererVTK:
         """MET.26: a cor da seleção enquanto ela é um conjunto de fábrica inteiro; None volta à de sempre."""
         if cor != self.cor_conjunto:
             self.cor_conjunto = cor
-            self._selecao_suja = True
+            self._selecao_suja = self._unifilar_sujo = True
 
     def definir_cores_vivas(self, ligado: bool) -> None:
         """Acabamento do metal colorido (cor por bitola): refaz os lotes de metal."""
@@ -613,7 +634,9 @@ class RendererVTK:
         prismas = [] if ident is None else [
             p for todos in self.lotes.values() for p in todos.prismas.values()
             if (p.elemento_id == ident or peca_de(p) == ident) and not na_chave(p, self.escondidos)
-            and self.estados.get(p.pavimento_id, NORMAL) != OCULTO]
+            and self.estados.get(p.pavimento_id, NORMAL) != OCULTO and not self._so_a_linha(p)]
+        if self.exibicao == UNIFILAR:
+            self._realcar_unifilar()
         brilho = []
         for p in prismas:
             base = valor_da_chave(p, self.cores, getattr(p, "cor", None)) or COR_PRESELECAO
@@ -645,6 +668,7 @@ class RendererVTK:
             self._planos.append(vp)
         for lote in self._todos_os_lotes():
             self._aplicar_corte(lote)
+        self._realcar_unifilar()
         self._corte_sujo = True
         if self.selecao_contorno:
             self._selecao_suja = True             # a silhueta da seleção também é cortada
@@ -674,6 +698,7 @@ class RendererVTK:
                 lote.sujo = True
         if not mudaram:
             return
+        self._unifilar_sujo = True
         # os lotes com cópia das peças: o transparente (também pelo material e pela transparência dos modelos), o do vulto e o da
         # seleção, que tinge a cor da peça; sem isto, ficavam com a cor antiga
         if any(na_chave(p, mudaram) for lote in (self.lote_transparente, self.lote_contexto) for p in lote.prismas.values()):
@@ -686,6 +711,7 @@ class RendererVTK:
         """Ocultar e isolar tiram o elemento do lote dele; transparente vai para um lote à parte, com a opacidade
         de cada um (VIS-07). Só os lotes com elementos que mudaram são refeitos."""
         escondidos, transparentes = frozenset(escondidos), frozenset(transparentes)
+        self._unifilar = None                    # o layer dos nós pode ter mudado
         opacidades = dict(opacidades or {})
         mudaram = (escondidos ^ self.escondidos) | (transparentes ^ self.transparentes)
         opacidade_mudou = opacidades != self.opacidades
@@ -710,6 +736,7 @@ class RendererVTK:
         if not mudaram:
             return
         self.apagados = frozenset(ids)
+        self._unifilar_sujo = True
         for lote in self.lotes.values():
             if any(na_chave(p, mudaram) for p in lote.prismas.values()):
                 lote.sujo = True
@@ -739,9 +766,123 @@ class RendererVTK:
         if exibicao == self.exibicao:
             return
         self.exibicao = exibicao
+        self._trocar_corpos_por_linhas()
         for lote in self._todos_os_lotes():
             self._pintar(lote)
         self._corte_sujo = self._corte_sujo or bool(self._planos)
+
+    # --- unifilar (IU.EX3) --------------------------------------------------------------------------------------------
+    def _so_a_linha(self, p) -> bool:
+        """A peça de aço que o estilo unifilar mostra só pela linha."""
+        if p.elemento_id not in self._em_linha:
+            return False
+        from estructo.aplicacoes.unifilar import vira_linha
+        return vira_linha(p)
+
+    def reler_unifilar(self) -> None:
+        """O modelo mudou: nós e apoios também mudam sem que nenhum sólido mude."""
+        self._unifilar = None
+
+    def _trocar_corpos_por_linhas(self) -> None:
+        """Lê as linhas, se o modelo mudou, e refaz só os lotes das peças que passam a linha ou voltam ao corpo."""
+        ligado = self.exibicao == UNIFILAR and self.ler_unifilar is not None
+        if ligado and self._unifilar is not None or not ligado and not self._em_linha and self.lote_unifilar.solido is None:
+            return
+        if ligado:
+            self._unifilar, self._unifilar_sujo = self.ler_unifilar(), True
+        else:
+            self._tirar(self.lote_unifilar)
+            self._unifilar = None
+        antes, self._em_linha = self._em_linha, self._unifilar.ids if ligado else frozenset()
+        mudaram = antes ^ self._em_linha
+        if mudaram:
+            for lote in self.lotes.values():
+                if lote.chave[1] in TIPOS_DE_BARRA and any(p.elemento_id in mudaram for p in lote.prismas.values()):
+                    lote.sujo = True
+            self._transparente_sujo = self._corte_sujo = self._selecao_suja = True
+
+    def _montar_unifilar(self) -> None:
+        """As linhas à vista, na cor de cada peça, com os nós e os apoios das que aparecem."""
+        from estructo.aplicacoes.unifilar import simbolo
+        from vtkmodules.util.numpy_support import numpy_to_vtk
+        lote, u = self.lote_unifilar, self._unifilar
+        self._tirar(lote)
+        lote.celulas, lote.elementos, lote.pecas = None, [], []
+        self._linhas_do_unifilar = [
+            (p, linha) for p, linha in u.linhas if not na_chave(p, self.escondidos) and not na_chave(p, self.apagados)
+            and self.estados.get(p.pavimento_id, NORMAL) != OCULTO]
+        if self._linhas_do_unifilar:
+            prismas = [p for p, _linha in self._linhas_do_unifilar]
+            lote.elementos, lote.pecas = [p.elemento_id for p in prismas], [peca_de(p) for p in prismas]
+            pontos, trechos, lote.celulas = _trechos([linha for _p, linha in self._linhas_do_unifilar])
+            poly = _poly(pontos, trechos, "lines")
+            claros = [self.estados.get(p.pavimento_id, NORMAL) == ESMAECIDO for p in prismas]
+            tabela = np.array([(*valor_da_chave(p, self.cores, COR_ARESTA), OPACIDADE_ESMAECIDA if claro else 1.0) for p, claro in zip(prismas, claros)])
+            rgb = numpy_to_vtk(np.round(tabela[lote.celulas] * 255).astype(np.uint8), deep=True)
+            poly.GetCellData().SetScalars(rgb)
+            lote.solido = self._ator_de_linhas(poly, LARGURA_UNIFILAR)
+            m = lote.solido.GetMapper()
+            m.ScalarVisibilityOn()
+            m.SetScalarModeToUseCellData()
+            m.SetColorModeToDirectScalars()
+            lote.elementos = [None if claro else i for i, claro in zip(lote.elementos, claros)]           # D-27: o clique passa pelo esmaecido
+            lote.pecas = [None if claro else i for i, claro in zip(lote.pecas, claros)]
+        a_vista = {p.elemento_id for p, _linha in self._linhas_do_unifilar}
+        nos = [q for q, ids in u.nos if not ids or ids & a_vista]
+        if nos and lote.solido is not None:
+            from vtkmodules.vtkCommonDataModel import vtkCellArray
+            linhas = [r for q, vinculo, ids in u.apoios if not ids or ids & a_vista for r in simbolo(q, vinculo)]
+            pontos = np.array([*nos, *(q for r in linhas for q in r)], float)
+            poly = _poly(pontos, np.arange(len(nos), len(pontos)).reshape(-1, 2), "lines")
+            verts = vtkCellArray()
+            for k in range(len(nos)):
+                verts.InsertNextCell(1, [k])
+            poly.SetVerts(verts)
+            lote.linhas = self._ator_de_linhas(poly, LARGURA_ARESTA_TRIMBLE)
+            lote.linhas.PickableOff()
+            lote.linhas.GetProperty().SetPointSize(PONTO_DO_NO)
+        self._pintar(lote)
+        self._aplicar_corte(lote)
+        self._realcar_unifilar()
+        self._unifilar_sujo = False
+
+    _linhas_do_unifilar: list = []
+
+    def _realcar_unifilar(self) -> None:
+        """A faixa larga por trás das linhas escolhidas (`halo`) e da que está sob o cursor (`brilho`)."""
+        lote = self.lote_unifilar
+        for ator in (lote.halo, lote.brilho):
+            if ator is not None:
+                self.ren.RemoveActor(ator)
+        lote.halo = lote.brilho = None
+        if lote.solido is None:
+            return
+        sob = (lambda p: self.preselecao is not None and self.preselecao in (p.elemento_id, peca_de(p)))
+        for nome, vale, cor in (("halo", lambda p: na_chave(p, self.selecao), self.cor_conjunto or self.cor_selecao or COR_SELECAO_CONTORNO),
+                                ("brilho", sob, COR_PRESELECAO)):
+            linhas = [linha for p, linha in self._linhas_do_unifilar if vale(p)]
+            if linhas:
+                pontos, trechos, _dono = _trechos(linhas)
+                ator = self._ator_de_linhas(_poly(pontos, trechos, "lines"), LARGURA_REALCE_UNIFILAR)
+                ator.PickableOff()
+                ator.GetProperty().SetColor(*cor)
+                ator.GetMapper().SetRelativeCoincidentTopologyLineOffsetParameters(0.0, 2.0)
+                for plano in self._planos:
+                    ator.GetMapper().AddClippingPlane(plano)
+                setattr(lote, nome, ator)
+
+    def _ator_de_linhas(self, poly, largura: float):
+        from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+        m = vtkPolyDataMapper()
+        m.SetInputData(poly)
+        m.ScalarVisibilityOff()
+        ator = vtkActor()
+        ator.SetMapper(m)
+        pr = ator.GetProperty()
+        pr.LightingOff()
+        pr.SetLineWidth(largura)
+        self.ren.AddActor(ator)
+        return ator
 
     def _pintar(self, lote: Lote) -> None:
         """Opacidade das faces e das arestas do lote no estilo de exibição. A prévia do lançamento não muda, e o que
@@ -767,6 +908,8 @@ class RendererVTK:
         cor = COR_ARESTA_ESMAECIDA if self.estados.get(lote.chave[0], NORMAL) == ESMAECIDO else lote.cor_aresta or COR_ARESTA
         if self.exibicao == WIREFRAME and self.escuro and lote.cor is not None:
             cor = lote.cor                       # sem a face atrás, a aresta escura some no fundo escuro
+        if lote is self.lote_unifilar:
+            cor = COR_NO_ESCURO if self.escuro else COR_NO
         if lote.linhas_coloridas:
             m = lote.linhas.GetMapper()
             m.SetScalarVisibility(self.estados.get(lote.chave[0], NORMAL) == NORMAL)
@@ -804,6 +947,7 @@ class RendererVTK:
                     and any(self._transparente(p) for p in lote.prismas.values())):
                 lote.sujo = True                      # transparente entra ou sai do lote do pavimento
             self._aplicar_estado(lote)
+        self._unifilar_sujo = True
         self._selecao_suja = True             # o destaque some junto com o pavimento oculto
         self._transparente_sujo = True
         self._corte_sujo = True
@@ -993,6 +1137,9 @@ class RendererVTK:
         """Refaz os lotes marcados pela diferença; devolve quantos foram refeitos (os que esperam a malha noutra
         linha, `malhas_em_segundo_plano`, contam quando ela chega, em `colher_malhas`)."""
         refeitos = 0
+        self._trocar_corpos_por_linhas()
+        if self._unifilar_sujo and self._unifilar is not None and self.exibicao == UNIFILAR:
+            self._montar_unifilar()
         for chave in [k for k, lote in self.lotes.items() if lote.sujo]:
             lote = self.lotes[chave]
             self._malhas_pendentes.pop(chave, None)
@@ -1270,7 +1417,7 @@ class RendererVTK:
     def definir_fundo_escuro(self, escuro: bool) -> None:
         self.escuro = escuro
         self._aplicar_fundo()
-        if self.exibicao == WIREFRAME:
+        if self.exibicao in (WIREFRAME, UNIFILAR):
             for lote in self._todos_os_lotes():
                 self._pintar(lote)
 
@@ -1301,14 +1448,14 @@ class RendererVTK:
     def _todos_os_lotes(self):
         # a prévia (J.2g) entra para receber o corte e sair do desenho da escolha pelo clique (não é escolhível)
         return (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
-                self.lote_previa, self.lote_preselecao, self.lote_nervuras)
+                self.lote_previa, self.lote_preselecao, self.lote_nervuras, self.lote_unifilar)
 
     def _desenhados(self, lote: Lote) -> list:
         """Prismas do lote que entram no desenho normal (sem os escondidos e os transparentes)."""
         normal = self.estados.get(lote.chave[0], NORMAL) == NORMAL    # esmaecido já é translúcido: fica no lote
         fora = TIPOS_FORA_DO_TRIMBLE if self.aparencia_trimble else ()
         return [p for p in lote.prismas.values() if not na_chave(p, self.escondidos)
-                and not (normal and self._transparente(p)) and p.tipo not in fora]
+                and not (normal and self._transparente(p)) and p.tipo not in fora and not self._so_a_linha(p)]
 
     def _transparente(self, p) -> bool:
         """Transparente pelo usuário (I.4) ou pelo próprio material (objeto de volumetria com opacidade < 1, N.2)."""
@@ -1465,7 +1612,7 @@ class RendererVTK:
         profundidade do mapper; elemento de pavimento oculto pelo modo não aparece."""
         sel = self.lote_selecao
         sel.prismas = {p.id: p for lote in self.lotes.values() for p in lote.prismas.values()
-                       if na_chave(p, self.selecao) and not na_chave(p, self.escondidos)
+                       if na_chave(p, self.selecao) and not na_chave(p, self.escondidos) and not self._so_a_linha(p)
                        and self.estados.get(p.pavimento_id, NORMAL) != OCULTO}
         propria = self.cor_conjunto or self.cor_selecao
         cor = propria or (COR_SELECAO_FACE if self.selecao_contorno else COR_SELECAO)
@@ -1579,12 +1726,12 @@ class RendererVTK:
         """Elementos transparentes dos pavimentos normais, num lote só (no esmaecido ficam no lote do pavimento)."""
         filtro = self.filtro_transparente or (lambda _p: True)
         todos = [p for lote in self.lotes.values() for p in lote.prismas.values()
-                 if self._transparente(p) and not na_chave(p, self.escondidos)
+                 if self._transparente(p) and not na_chave(p, self.escondidos) and not self._so_a_linha(p)
                  and self.estados.get(p.pavimento_id, NORMAL) == NORMAL and filtro(p)]
         # modo fantasma (fatia 2, 28/11/2026): os escondidos dos pavimentos normais entram no contexto, fora do clique
         fora = TIPOS_FORA_DO_TRIMBLE if self.aparencia_trimble else ()
         fantasmas = ([p for lote in self.lotes.values() for p in lote.prismas.values()
-                      if na_chave(p, self.escondidos) and p.tipo not in fora
+                      if na_chave(p, self.escondidos) and p.tipo not in fora and not self._so_a_linha(p)
                       and self.estados.get(p.pavimento_id, NORMAL) == NORMAL] if self.fantasma else [])
         if self.apagados:                      # R.12: os sem cor no mapa, no mesmo vulto
             fantasmas += [p for p in todos if na_chave(p, self.apagados) and p.tipo not in fora]

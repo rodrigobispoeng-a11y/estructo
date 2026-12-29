@@ -196,7 +196,7 @@ def test_teclas_na_janela_do_3d(qtbot):
     j = JanelaVista3D(edificio_exemplo())
     qtbot.addWidget(j)
     teclas = [a.key().toString() for a in j.atalhos_exibicao.values()]
-    assert teclas == [f"Shift+F{n}" for n in range(1, 6)]
+    assert teclas == [f"Shift+F{n}" for n in range(1, 7)]
     j.show()
     j.activateWindow()
     qtbot.waitUntil(j.isActiveWindow)

@@ -201,6 +201,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
         self.setMinimumSize(420, 320)
         self.conteudo = av.Conteudo(av.VistaTrabalho("", (0.0, 0.0, 0.0)))
         self.selecao: frozenset[str] = frozenset()
+        self.unifilar = False                                 # IU.EX3: as barras sem o corpo
         self.mostrar_rotulos = True                           # MET.27: o nome e o perfil ao lado de cada peça
         self.em_conjunto = False                              # MET.26: a seleção é um conjunto inteiro, em vermelho
         self.ferramenta = SELECIONAR
@@ -447,7 +448,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
     def _estado_do_fundo(self) -> tuple:
         """Tudo o que muda o desenho das referências e das peças."""
         return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), cores_do_tema(), self._versao, self._centro, self._escala,
-                self.selecao, self.em_conjunto, self.mostrar_rotulos, self.mostrar_fora, self.cores, frozenset(self.sem_nome), self.editor.esconde)
+                self.selecao, self.em_conjunto, self.mostrar_rotulos, self.unifilar, self.mostrar_fora, self.cores, frozenset(self.sem_nome), self.editor.esconde)
 
     def _pintar_fundo(self, p) -> None:
         self._referencias(p)
@@ -525,7 +526,8 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
             escolhida = x.peca.id in self.selecao
             cor = QColor((CORES.vermelho if self.em_conjunto else CORES.selecao_vista) if escolhida else self.cores.get(x.peca.id) or (
                 CORES.petroleo if x.peca.tipo == "Barra" else CORES.ambar if x.peca.tipo in av.DETALHES else CORES.texto_secundario))
-            if x.contorno and x.peca.tipo != av.PARAFUSOS:
+            so_a_linha = self.unifilar and x.peca.barra_de_aco
+            if x.contorno and x.peca.tipo != av.PARAFUSOS and not so_a_linha:
                 fundo = QColor(cor)
                 fundo.setAlpha(70 if escolhida else 38)
                 p.setPen(Qt.PenStyle.NoPen)
@@ -533,16 +535,16 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
                 p.drawPolygon(self._formas(x)[0])
                 p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(_caneta(cor, 1.8 if escolhida else 1.0))
-            if x.arestas:
+            if x.arestas and not so_a_linha:
                 p.drawLines(self._formas(x)[1])
             if x.peca.tipo in av.DETALHES:                 # MET.25: sem linha de cálculo; o nome só do que está escolhido
                 if x.peca.id in self.selecao:
                     nomes.append((x, cor))
             elif x.situacao == "no plano":
-                p.setPen(_caneta(cor, 1.2, Qt.PenStyle.DashLine))
+                p.setPen(_caneta(cor, 2.4 if escolhida else 1.8) if so_a_linha else _caneta(cor, 1.2, Qt.PenStyle.DashLine))
                 p.drawPolyline(QPolygonF([QPointF(*q) for q in x.linha]))
                 nomes.append((x, cor))
-            elif not x.arestas:                            # corta o plano em diagonal: só a marca
+            elif so_a_linha or not x.arestas:                            # corta o plano em diagonal: só a marca
                 c = self.na_tela(x.a)
                 p.setTransform(do_widget)
                 for d in (4.0, -4.0):

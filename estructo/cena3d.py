@@ -606,6 +606,9 @@ class Cena3D:
         if self._carga is not None:              # MS.4: a cena ainda está sendo montada; entra quando ela chegar
             self._carga[1].append(diferenca)
             return set()
+        reler = getattr(self.renderer, "reler_unifilar", None)
+        if reler is not None:                                        # IU.EX3
+            reler()
         if diferenca.niveis or any(x.tipo == "DetalhamentoMetalico" for x in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados)):
             self._por_soltas()
         afetados: set[str] = set()
@@ -1119,13 +1122,22 @@ class Cena3D:
             definir(self.fantasma)
 
     def definir_exibicao(self, exibicao: str) -> None:
-        """Estilo de exibição da vista: opaco, transparente, raio X, wireframe ou só as ligações opacas."""
+        """Estilo de exibição da vista: opaco, transparente, raio X, wireframe, só as ligações opacas ou unifilar."""
         if exibicao not in EXIBICOES:
             raise ValueError(f"estilo de exibição '{exibicao}' desconhecido")
         self.exibicao = exibicao
         definir = getattr(self.renderer, "definir_exibicao", None)
         if definir is not None:
+            self.renderer.ler_unifilar = self.unifilar
             definir(exibicao)
+
+    def unifilar(self):
+        """IU.EX3: as linhas das peças de aço, os nós e os apoios do modelo de agora. O layer «Nós» desligado tira os nós e os apoios."""
+        from estructo.aplicacoes import unifilar as un
+        if self.edificio is None:
+            return un.Unifilar()
+        layers = self.layers_de(self.edificio) if self.layers_de is not None else None
+        return un.do_edificio(self.edificio, self.por_elemento, layers is None or layers.ligado("nos"))
 
     def definir_opacidade_modelos(self, opacidade: float) -> float:
         """Opacidade de todos os modelos (o «Ajustar transparência» do Trimble): 1 = opacos; de 0,05 a 1."""

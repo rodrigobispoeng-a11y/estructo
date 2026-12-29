@@ -6585,6 +6585,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.marcas.ligar(janela.propriedades.marca)                                                # AS.2n
         janela.acao_rotulos.setChecked(self.configuracoes.value("vista_trabalho/rotulos", True, type=bool))
         janela.rotulosMudaram.connect(lambda ligado: self.configuracoes.setValue("vista_trabalho/rotulos", ligado))
+        janela.acao_unifilar.setChecked(self.configuracoes.value("vista_trabalho/unifilar", False, type=bool))                      # IU.EX3
+        janela.unifilarMudou.connect(lambda ligado: self.configuracoes.setValue("vista_trabalho/unifilar", ligado))
         self.vistas_de_trabalho.append(janela)
         janela.show()
         return janela

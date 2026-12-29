@@ -100,6 +100,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         self.plano, self.cota, self.divisoes = e3.HORIZONTAL, 0.0, 2
         self.mostrar_nomes = True                             # dos nós
         self.mostrar_rotulos = True                           # MET.27: dos perfis
+        self.unifilar = False                                 # IU.EX3: as barras sem o corpo
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = self.ultimo_menu = None
@@ -384,7 +385,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         c = self.camera
         return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), qd.cores_do_tema(), self._versao,
                 c.giro, c.altura, c.escala, c.alvo, self.selecao, self.em_conjunto, tuple(self.nos_escolhidos), tuple(self.previa), tuple(self.marcados),
-                self.cores, frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_rotulos, self.mostrar_nos,
+                self.cores, frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_rotulos, self.unifilar, self.mostrar_nos,
                 self.mostrar_cargas, self._girando, tuple(self.partes.items()), self.editor.esconde,
                 tuple(self.figuras_de_carga), self.casos_ocultos, self.casos_do_usuario, self.carga_escolhida, self.tracejadas)
 
@@ -397,6 +398,10 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         self.alvos_de_carga = []
         if self.mostrar_cargas:
             self._cargas(p)
+            if self.unifilar:                                      # as setas do peso do pilar correm em cima da linha dele
+                self._pecas(p, so_eixos=True)
+                if self.mostrar_nos:
+                    self._nos(p)
         self._nomes(p)
         if self.mostrar_cargas:
             self._pintor_das_cargas.escrever_pesos()
@@ -406,7 +411,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         c = self.camera
         estado = (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), qd.cores_do_tema(), c.giro, c.altura, c.escala, c.alvo,
                   tuple(self.marcados), self.plano, self.cota, self._girando, self.conteudo.eixos, self.conteudo.niveis, self._caixa(0.0),
-                  tuple(self.partes.items()), self.editor.esconde, self.tracejadas)
+                  tuple(self.partes.items()), self.editor.esconde, self.tracejadas, self.unifilar)
         if self._das_pecas is not None and self._das_pecas[0] == estado:
             _estado, selecao, em_conjunto, imagem, ocupados, pintado = self._das_pecas
             mudaram = self.selecao ^ selecao if self.em_conjunto == em_conjunto else self.selecao | selecao
@@ -590,7 +595,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         onde = np.flatnonzero(self._janelas.tocam(meio - sai, meio + sai))
         return onde[onde < n].tolist(), onde[onde >= n].tolist()
 
-    def _pecas(self, p) -> None:
+    def _pecas(self, p, so_eixos: bool = False) -> None:
         corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         das_pecas, dos_detalhes = self._nas_janelas()
@@ -598,12 +603,14 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         fim = [*comeco[1:].tolist(), len(trechos)]
         for k in das_pecas:
             x = self.conteudo.pecas[k]
+            if so_eixos and not x.peca.barra_de_aco:
+                continue
             dentro, fora = x.peca.id in self.selecao, x.peca.id in self.tracejadas
             if x.peca.id in self.partes and not dentro:
                 for cor, *linhas in self._em_partes(x):
-                    grupos.setdefault((False, fora, x.peca.tipo, cor), []).append((QColor(cor), *linhas))
+                    grupos.setdefault((False, fora, x.peca.tipo, cor), []).append((QColor(cor), None if self.unifilar and x.peca.barra_de_aco else linhas[0], *linhas[1:]))
             else:
-                grupos.setdefault((dentro, fora, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append((None, self._linhas.get(id(x)), trechos[comeco[k]:fim[k]], x))
+                grupos.setdefault((dentro, fora, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append((None, None if self.unifilar and x.peca.barra_de_aco else self._linhas.get(id(x)), trechos[comeco[k]:fim[k]], x))
         for (dentro, fora, *_tipo), pecas in sorted(grupos.items(), key=lambda g: g[0]):
             cor = pecas[0][0] or self._cor(pecas[0][3])
             corpos = [q[1] for q in pecas if q[1] is not None] if corpo else []
@@ -614,7 +621,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
                 p.drawLines(self._na_tela_em_bloco(np.concatenate(corpos)))
             p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8, Qt.PenStyle.DashLine if fora else Qt.PenStyle.SolidLine))  # noqa: SLF001
             p.drawLines(self._na_tela_em_bloco(np.concatenate([q[2] for q in pecas])))
-        for k in dos_detalhes if not self._girando else ():                      # MET.26: a chapa e o parafuso só têm corpo
+        for k in dos_detalhes if not self._girando and not so_eixos else ():                      # MET.26: a chapa e o parafuso só têm corpo
             x = self.conteudo.detalhes[k - len(self.conteudo.pecas)]
             if id(x) in self._linhas and x.peca.id not in self.editor.esconde and (corpo or x.peca.id in self.selecao):
                 p.setPen(qd._caneta(self._cor(x), 1.6 if x.peca.id in self.selecao else 1.0))  # noqa: SLF001
@@ -825,7 +832,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
     def _na_barra(self, p, x, a: QPointF, b: QPointF, texto: str, dentro: bool) -> bool:
         """O texto alinhado com a barra, por fora do perfil e sempre lido da esquerda para a direita ou de baixo para cima. Onde não cabe no meio
         dela (as diagonais de um X se cruzam ali), vai a um dos terços."""
-        linhas = self._linhas.get(id(x)) if self._com_corpo else None
+        linhas = self._linhas.get(id(x)) if self._com_corpo and not (self.unifilar and x.peca.barra_de_aco) else None
         chave = a.x(), a.y(), b.x(), b.y(), texto, id(linhas)
         pronto = self._lugar_dos_textos.get(chave)
         if pronto is None:

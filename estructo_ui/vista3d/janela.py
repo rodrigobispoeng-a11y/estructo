@@ -1395,8 +1395,8 @@ class JanelaVista3D(QWidget):
         fantasma.toggled.connect(self.definir_fantasma)
         add(_botao(barra, "visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, "
                    "transparência e cor", v.visibilidade.menu())).clicked.connect(v.ocultar_selecao)
-        estilo = add(_botao(barra, "exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe ou só as "
-                            "ligações opacas", v.menu_exibicao()))
+        estilo = add(_botao(barra, "exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe, só as "
+                            "ligações opacas ou unifilar", v.menu_exibicao()))
         estilo.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         v.exibicaoMudou.connect(self._mudou_exibicao)
         # pedido de 27/11/2026: controle de visualização dos IFC das disciplinas (ocultar o que não se quer ver agora)

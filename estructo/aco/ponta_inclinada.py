@@ -63,6 +63,11 @@ def _trechos(meio: np.ndarray, e: np.ndarray, borda: np.ndarray, m: np.ndarray, 
     return [sorted(p[0] for p in g.coords) for g in getattr(corte, "geoms", [corte]) if g.geom_type == "LineString" and g.length > cd.MENOR]
 
 
+def _para_fora(chapa, meio: np.ndarray, n: np.ndarray) -> np.ndarray:
+    """A normal da borda para o lado sem chapa. No rasgo ela aponta para o meio da peça, e a posição do centro não a diz (D-4502)."""
+    return n if any(u < -cd.MENOR and abs(v) < cd.MENOR for u, v in chapa.trechos(meio, n)) else -n
+
+
 def regioes(a, b) -> list[cd.Regiao]:
     """Onde a quina da borda de uma chapa toca uma face da outra peça, sem encostar a borda inteira, ou onde a borda em bisel encosta."""
     from shapely.geometry import box
@@ -72,23 +77,22 @@ def regioes(a, b) -> list[cd.Regiao]:
     for chapa, alvo, vira in ((a, b, False), (b, a, True)):
         if chapa.nome:
             continue
-        x, t, centro = chapa.R[:, 0], chapa.s1 - chapa.s0, np.concatenate(chapa.faces[:2]).mean(0)
+        x, t = chapa.R[:, 0], chapa.s1 - chapa.s0
         for f in chapa.faces[2:]:
             n, meio = cd._normal(f), f.mean(0)  # noqa: SLF001
-            e = np.cross(x, n)
+            e, para_fora = np.cross(x, n), _para_fora(chapa, meio, n)
             e = e / np.linalg.norm(e)
             em_bisel = abs(float(x @ n)) > math.sin(math.radians(NO_ESQUADRO))
             planos: list[list] = []                  # [normal para o lado da chapa, ponto, faces]
             for g in alvo.faces[2:] if alvo.nome else alvo.faces[:2]:
                 m = cd._normal(g)  # noqa: SLF001
-                m = m if (centro - g[0]) @ m > 0 else -m
+                m = m if para_fora @ m < 0 else -m
                 if abs(float(m @ e)) > 0.01:         # inclinada também ao longo da borda
                     continue
                 if (q := next((q for q in planos if q[0] @ m > 0.99999 and abs(float((g[0] - q[1]) @ m)) < 1e-4), None)) is None:
                     planos.append(q := [m, g[0], []])
                 q[2].append(g)
             for m, ponto, faces in planos:
-                para_fora = n if (meio - centro) @ n > 0 else -n
                 phi = math.degrees(math.acos(min(max(float(-para_fora @ m), -1.0), 1.0)))
                 if em_bisel:
                     if phi > NO_ESQUADRO:            # o bisel é de outro ângulo que o da face
@@ -150,7 +154,12 @@ def _livres(p: np.ndarray, q: np.ndarray, desvio: np.ndarray, vizinhos) -> list:
     return saida + ([(p + de * d, q)] if L - de > cd.MENOR else [])
 
 
-def _cordoes(k: Quina, tipo: str, lados: str, perna: float, vizinhos) -> tuple[list[list[cd.Cordao]], list[str]]:
+def linhas(rs: list[cd.Regiao], lados: str) -> list[tuple]:
+    """Para o desenho: a linha em que a borda inclinada toca e, em bisel, a do outro lado da espessura."""
+    return [(p + d, q + d) for r in rs if (k := r.quina) is not None for d in ((0.0 * k.outra, k.outra) if k.em_bisel and lados != ps.UM_LADO else (0.0 * k.outra,)) for p, q in k.trechos]
+
+
+def _cordoes(k: Quina, tipo: str, lados: str, perna: float, vizinhos, na_quina: bool) -> tuple[list[list[cd.Cordao]], list[str]]:
     """As leituras possíveis da solda, e vale a pior, com os avisos."""
     t, phi = k.t, k.phi
     outra = k.outra                                   # debaixo da borda
@@ -174,25 +183,26 @@ def _cordoes(k: Quina, tipo: str, lados: str, perna: float, vizinhos) -> tuple[l
     dentro = [cordao(p, q, t / 2) for p, q in da_quina]
     fora = [cordao(p + outra, q + outra, t / 2, phi, fresta) for u, w in k.trechos for p, q in _livres(u, w, outra + AO_LADO * (k.m + por_dentro), vizinhos)]
     a, b = perna * math.cos(math.radians(45.0)), fora[0].garganta(perna) if fora and fresta <= cd.FRESTA_MAXIMA else 0.0
-    if lados == ps.UM_LADO:                          # o modelo não diz qual dos dois
+    if lados == ps.UM_LADO and not na_quina:         # o modelo não diz qual dos dois
         if b <= 0.0 or not dentro:
             raise cd.SemConta(DE_QUE_LADO)
         return [[replace(c, parede=t) for c in x] for x in (dentro, fora)], []
     comprimento = lambda cs: sum(c.comprimento for c in cs)  # noqa: E731
     # a força por metro é igual em todos: com o de fora fraco demais, os dois juntos resistem menos que o de dentro
-    if min(a, b) * comprimento(dentro + fora) > a * comprimento(dentro):
+    if lados != ps.UM_LADO and min(a, b) * comprimento(dentro + fora) > a * comprimento(dentro):
         return [dentro + fora], []
     if not dentro:
         raise cd.SemConta(cd.SEM_CANTO)
-    return [[replace(c, parede=t) for c in dentro]], [SEM_O_DE_FORA.format(fresta).replace(".", ",")]
+    return [[replace(c, parede=t) for c in dentro]], [] if lados == ps.UM_LADO else [SEM_O_DE_FORA.format(fresta).replace(".", ",")]
 
 
-def grupos(rs: list[cd.Regiao], tipo: str, lados: str, perna: float, vizinhos) -> list[cd.Grupo]:
-    """Os cordões das quinas de `regioes`. `vizinhos`: os prismas das outras peças soldadas na chapa, que interrompem o cordão do lado da quina."""
+def grupos(rs: list[cd.Regiao], tipo: str, lados: str, perna: float, vizinhos, na_quina: bool = False) -> list[cd.Grupo]:
+    """Os cordões das quinas de `regioes`. `vizinhos`: os prismas das outras peças soldadas na chapa, que interrompem o cordão do lado da quina. `na_quina`: a solda de um
+    lado só é a do lado que toca."""
     opcoes: list[list[cd.Cordao]] = [[]]
     avisos: list[str] = []
     for k in (r.quina for r in rs if r.quina is not None):
-        leituras, deles = _cordoes(k, tipo, lados, perna, vizinhos)
+        leituras, deles = _cordoes(k, tipo, lados, perna, vizinhos, na_quina)
         opcoes = [op + n for op in opcoes for n in leituras]
         avisos += deles
     return [cd.Grupo(op, True, "; ".join(dict.fromkeys(avisos))) for op in opcoes]

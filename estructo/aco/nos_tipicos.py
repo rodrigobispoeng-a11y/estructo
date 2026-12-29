@@ -485,7 +485,7 @@ class _Montagem:
         for lado, folga in itertools.product((lm.AUTOMATICO, lm.FRENTE, lm.ATRAS), folgas):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado, "folga": float(folga)})
-                feito = gl.gerar(self.e, x, base=base)
+                feito = gl.gerar(self.e, x, base=base, ve_a_placa=False)
             except lm.LigacaoInvalida as erro:
                 return str(erro)
             if (tubo or all(float(np.array(d) @ self.lado[i]) > 0 for i, _k, d in feito.desvios if i in self.lado)) and \

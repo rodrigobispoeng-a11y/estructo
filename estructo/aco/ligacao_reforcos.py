@@ -13,6 +13,7 @@ import numpy as np
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Ligacao, LigacaoInvalida, Peca, Solda
+from estructo.aco.ponta_inclinada import FILETE_DE, FOLGA
 from estructo.aco.secoes import SecaoAco
 
 X, Y, Z = np.eye(3)
@@ -235,8 +236,11 @@ def nota_do_no(p, g: Ligacao) -> str:
     if p.tipo != lt.BASE or not q.nervuras or not p.nos:
         return ""
     if q.nervuras == TRAVESSAS:
-        return ("Travessas (D-4501): a que a chapa de nó cruza tem o rasgo do modelo e se solda nela com filete dos dois lados. Com a chapa de nó inclinada em planta, só conta o cordão do lado em que a borda do rasgo encosta nela." if any(
-            s.de.startswith(TRAVESSA) and s.na.startswith(tuple(n.nome for n in p.nos)) for s in g.soldas) else "")
+        nas_chapas = {n.nome for n in p.nos for s in g.soldas if s.de.startswith(TRAVESSA) and s.na.startswith(n.nome)}
+        quais = "a chapa de nó" if len(p.nos) == 1 else " e ".join(f"«{n}»" for n in sorted(g.sem_filete))
+        diz = [f"Travessas (D-4501): entre a travessa e {quais}, o ângulo é de menos de 60°, e aí o filete não vale. Esses cordões do rasgo ficam fora da conta. Na obra, use penetração total neles."] * bool(g.sem_filete)
+        diz += ["Travessas (D-4501): a que a chapa de nó cruza tem o rasgo do modelo e se solda nela com filete dos dois lados. Com a chapa de nó inclinada em planta, só conta o cordão do lado em que a borda do rasgo encosta nela."] * bool(nas_chapas)
+        return " ".join(diz)
     saem = len(_nas_faces(p)) - sum(x.nome.startswith(NERVURA) for x in g.pecas)
     return f"Nervuras (D-4501): {'a que ficaria' if saem == 1 else 'as que ficariam'} no lugar da chapa de nó não {'entra' if saem == 1 else 'entram'} na conta, como no modelo." if saem else ""
 
@@ -262,7 +266,10 @@ def _rasgar(p, g: Ligacao, placa: str, peca: Peca, r, cortes: list, antes: list[
     for _no, corte in cortes:
         partes = [x for parte in partes for x in (no_3d.partes_da_travessa(parte, corte) if parte.intersection(corte).area > 1e-6 else [parte])]
     partes.sort(key=lambda x: x.bounds[0])
-    feitas = 0
+    abertas = [(no, corte) for no, corte in cortes if not filete_vale(u, g.inteiras[no.nome].normal)]
+    g.sem_filete |= {no.nome for no, _corte in abertas}
+    sem_filete = {q.nome for no, _corte in abertas for q in _da_chapa_de_no(g, no)}
+    feitas, presas = 0, set()
     for parte in partes:
         nome = peca.nome if len(partes) == 1 else f"{peca.nome}, parte {feitas + 1}"
         soldas, no_pilar = [], False
@@ -274,20 +281,26 @@ def _rasgar(p, g: Ligacao, placa: str, peca: Peca, r, cortes: list, antes: list[
                 no_pilar |= na_mesa
                 soldas.append(replace(s, a=em(*a) + fora, b=em(*b) + fora, **({"na": nome} if na_mesa else {"de": nome}), nome=s.nome.replace(peca.nome, nome) + (f", trecho {k + 1}" if k else "")))
         nas_chapas = [w for no, corte in cortes for w in _no_rasgo(g, no, corte, parte, nome, em, n, q.solda, p.fw, peca.t)]
-        if not no_pilar and not nas_chapas:
+        if not no_pilar and not nas_chapas and not any(parte.distance(corte) < 1e-6 for _no, corte in abertas):
             continue                                         # só tocaria a placa de base: no 3D também não se cria
         feitas += 1
         pontos = [(round(a, 7), round(z, 7)) for a, z in parte.exterior.coords[:-1]]
         g.pecas.append(Peca(nome, [np.array([em(*x) for x in pontos])], peca.t, peca.aco))
-        g.soldas += soldas + nas_chapas
-    presas = {s.na for s in g.soldas if s.de.startswith(peca.nome)}
+        presas |= {s.na for s in nas_chapas}
+        g.soldas += soldas + [s for s in nas_chapas if s.na not in sem_filete]
     for no, _corte in cortes:
-        if not presas.intersection(q.nome for q in _da_chapa_de_no(g, no)):
+        if no.nome not in g.sem_filete and not presas.intersection(q.nome for q in _da_chapa_de_no(g, no)):
             raise LigacaoInvalida(f"a travessa cruza a chapa de nó «{no.nome}» além de onde a força da barra entra: aumente «Do nó a cada barra» ou diminua a altura das travessas")
 
 
 MENOR_CORDAO = 0.01              # m
 MAIOR_FOLGA = 0.002              # m, da borda do rasgo à chapa de nó: a de 1,5 mm da chapa no esquadro, com o arredondamento (D-4501)
+
+
+def filete_vale(u, normal) -> bool:
+    """Se a chapa de nó, de normal `normal`, e a travessa, ao longo de `u`, se encontram entre 60° e 120°, a faixa do filete (D-3350): até 30° do esquadro em planta."""
+    cosseno = abs(float(np.dot(u, normal))) / float(np.linalg.norm(u) * np.linalg.norm(normal))
+    return 90.0 - math.degrees(math.acos(min(cosseno, 1.0))) >= FILETE_DE - FOLGA
 
 
 def _trechos(parte, a, b, margem: float) -> list[tuple]:

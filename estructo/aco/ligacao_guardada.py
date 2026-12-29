@@ -56,7 +56,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         p = replace(p, cone_outro=None)
     if p.tipo == lt.SOLDADA:
         p = replace(p, furos=lt.Furacao())
-    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO, lt.EMENDA_PILAR, lt.EMENDA_L) and not ass.com_chapas(p):
+    if p.tipo not in (lt.EMENDA_TALAS, lt.CANTONEIRAS, lt.CHAPAS_DE_MESA, lt.ASSENTO, lt.CANTO, lt.EMENDA_PILAR, lt.EMENDA_L) and not ass.com_chapas(p):
         p = replace(p, furos_mesa=lt.Furacao())
     a = p.ancoragem
     if a is not None:
@@ -67,7 +67,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
     if p.tipo != lt.TRELICA or not p.passo_chapa:            # a guardada antes de haver o critério não o tem, e fica com as medidas exatas
         d.pop("passo_chapa")
-    if p.tipo == lt.TRELICA:
+    if p.tipo in lt.COM_DIAGONAIS:
         d["diagonais"] = [{**da_barra(q.barra), **{c: getattr(q, c) for c in DA_DIAGONAL}} for q in p.diagonais]
     if not p.mesa_de_baixo:                          # as entradas já guardadas não têm o campo, e a assinatura delas não muda
         d.pop("mesa_de_baixo")

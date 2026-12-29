@@ -20,6 +20,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lmef
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacao_viga_inclinada as vi
 from estructo.aco import ligacao_viga_u_e_tubo as ut
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.apoio_marinheiro import SOMAS
@@ -594,8 +595,8 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     tem_viga = _de_i(viga) or pf.perfil(viga).forma in ("T", *ut.TIPOS_DA_VIGA)
     no = lgp.VIGA if True not in em_pe else lgp.MESA if na_mesa == {True} else lgp.ALMA
     medidas, tortas = (), [abs(x.tan) for x in es]
-    # a viga inclinada tem a dela na calculadora: a de perfil I de altura constante, na alma da viga de apoio (D-4373)
-    sobem = [round(x.tan, 5) if abs(x.tan) > TORTA and no == lgp.VIGA and _de_i(viga) and _de_i(apoio) and not x.mesas else 0.0 for x in es]
+    # a viga inclinada tem a dela na calculadora: a de perfil I de altura constante, na alma da viga de apoio (D-4373) ou no pilar a prumo (D-4376)
+    sobem = [round(x.tan, 5) if abs(x.tan) > TORTA and (no != lgp.MESA or abs(float(x.w.R[2, 0])) > math.cos(TORTA)) and _de_i(viga) and _de_i(apoio) and not x.mesas else 0.0 for x in es]
     if tem_viga and not _de_u(viga) and _de_i(apoio) and (e.mesas or e.apoio is not None):
         lidas = [_da_viga(x) for x in es]
         medidas, tortas = (lidas[0][0], _do_apoio(e)), [t for _m, t in lidas]
@@ -666,17 +667,17 @@ def _do_apoio(e) -> Medida:
 
 def tipos_para(no: str, viga: str, inclinada: bool = False) -> tuple[str, ...]:
     """Os tipos que a calculadora trata neste nó com esta viga, a começar pelo de partida: a de perfil U e o tubo têm os deles (D-3521 e D-4370), e a inclinada só
-    tem a chapa de topo (D-4371)."""
-    if inclinada and no == lgp.VIGA:
-        return (lt.TOPO,)
+    tem a chapa de topo (D-4371) e, no pilar, também a soldada (D-4376)."""
+    if inclinada:
+        return tuple(t for t in TIPOS_DO_NO[no] if no in vi.ONDE.get(t, ()))
     forma = pf.perfil(viga).forma if no in lgp.NO_APOIO and viga else ""
     return tuple(t for t in ut.TIPOS_DA_VIGA[forma] if t in TIPOS_DO_NO[no]) if forma in ut.TIPOS_DA_VIGA else TIPOS_DO_NO[no]
 
 
 @lru_cache(maxsize=4096)
 def cabem(no: str, viga: Medida, apoio: Medida, desnivel: float) -> tuple[tuple[str, ...], str]:
-    """(os tipos de ligação que se montam com as medidas usuais, o motivo quando nenhum serve). Na mesa do pilar todos começam, com viga I."""
-    if no == lgp.MESA and pf.perfil(viga.perfil).forma not in ut.TIPOS_DA_VIGA:
+    """(os tipos de ligação que se montam com as medidas usuais, o motivo quando nenhum serve). Na mesa do pilar todos começam, com viga I que não se inclina."""
+    if no == lgp.MESA and not viga.sobe and pf.perfil(viga.perfil).forma not in ut.TIPOS_DA_VIGA:
         return TIPOS_DO_NO[no], ""
     servem, motivo = [], ""
     for tipo in tipos_para(no, viga.perfil, bool(viga.sobe)):
@@ -1102,7 +1103,7 @@ def _abre(x: Lugar) -> bool:
     return x.no == lgp.JOELHO and bool(pf.medidas_do_variavel(x.perfis[1]))
 
 
-def _topo(a: tuple[Lugar, int]) -> float:
+def topo_da_ponta(a: tuple[Lugar, int]) -> float:
     return 1000 * a[0].pontas[a[1]].o[2] + a[0].medida(0).h / 2
 
 
@@ -1120,6 +1121,10 @@ class DoisLados:
     def medida(self, k: int) -> Medida:
         return self.medidas[k] if self.medidas else Medida(self.perfis[k])
 
+    @property
+    def inclinada(self) -> bool:
+        return any(self.medida(k).sobe for k in (0, 1))
+
     def combina(self, outro: DoisLados) -> bool:
         return (self.perfis, self.formas, self.mesa_de_baixo, self.espelhada) == (outro.perfis, outro.formas, outro.mesa_de_baixo, outro.espelhada) and not any(self.medida(k).difere(outro.medida(k), "") for k in (0, 1)) and all(abs(a - b) <= 1000 * MESMO_NIVEL for a, b in zip(self.desniveis, outro.desniveis))
 
@@ -1129,20 +1134,26 @@ def _dois_lados(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> DoisLados:
         joelhos = a[0].quadro, b[0].quadro
         return DoisLados((a[0].perfis[0], b[0].perfis[0]), (0.0, round(joelhos[0].desnivel(joelhos[1]), 1) + 0.0), formas=(a[0].forma, b[0].forma), joelhos=joelhos, mesa_de_baixo=a[0].mesa_de_baixo)
     na_viga = a[0].no == lgp.VIGA
-    return DoisLados((a[0].perfis[0], b[0].perfis[0]), (a[0].desnivel, b[0].desnivel) if na_viga else (0.0, float(round(_topo(a) - _topo(b)))),
+    return DoisLados((a[0].perfis[0], b[0].perfis[0]), (a[0].desnivel, b[0].desnivel) if na_viga else (0.0, float(round(topo_da_ponta(a) - topo_da_ponta(b)))),
                      (a[0].medida(0), b[0].medida(0)) if any(q[0].medida(0) != Medida(q[0].perfis[0]) for q in (a, b)) else (), mesa_de_baixo=a[0].embaixo(a[1]), espelhada=espelhadas(a, b))
 
 
 def lados(dos: list[Lugar], ja: dict[tuple, int] | None = None) -> tuple[dict[tuple, int], DoisLados | None]:
     """(o lado de cada lugar, o que os lados têm de diferente). Com um detalhe só, tudo é lado 0. Senão, todo lugar tem de ter a viga oposta em `dos`, e todos os
-    pares têm de ser iguais entre si. O lado 0 é o da viga mais alta (no pilar de mesas diferentes, o da mesa de cima), ou o que `ja` disser."""
+    pares têm de ser iguais entre si. O lado 0 é o da viga mais alta (no pilar de mesas diferentes, o da mesa de cima), ou o que `ja` disser. Com viga inclinada na
+    alma do pilar, é o da outra quando só a partir dela a chapa de topo serve às duas (D-4376)."""
     um_so = len({x.iguais for x in dos}) == 1 and max(x.desnivel for x in dos) - min(x.desnivel for x in dos) <= 1000 * MESMO_NIVEL
     pares = opostas(dos, MESMO_PAINEL)
     espelho_do_grupo(dos)
     try:
         if um_so and all(iguais(a, b) for a, b in pares):
             return {x.pecas: 0 for x in dos}, None
-        return _dividir(dos, pares, ja or {})
+        lado, dif = _dividir(dos, pares, ja or {})
+        if not ja and dos[0].no == lgp.ALMA and dif.inclinada and not juntas_montam(lgp.ALMA, lt.TOPO, dos[0].medida(1), dif):
+            ao_contrario = _dividir(dos, pares, {pecas: 1 - k for pecas, k in lado.items()})
+            if juntas_montam(lgp.ALMA, lt.TOPO, dos[0].medida(1), ao_contrario[1]):
+                return ao_contrario
+        return lado, dif
     except lmef.LigacaoInvalida:
         if um_so and not _abre(dos[0]):              # mesmos perfis: o detalhe serve a todos, e a conta das duas juntas fica com o aviso
             return {x.pecas: 0 for x in dos}, None
@@ -1161,7 +1172,7 @@ def _subida(x: Lugar) -> tuple:
 def _dividir(dos, pares, ja) -> tuple[dict[tuple, int], DoisLados]:
     lado: dict[tuple, int] = {}
     achados: list[DoisLados] = []
-    alto = lambda q: (*_de_referencia(q[0]), not q[0].embaixo(q[1]), q[0].medida(0).altura or 1000 * secao(q[0].perfis[0]).h, q[0].perfis[0], q[0].medida(0).sobe, round(_topo(q)), *_subida(q[0]))  # noqa: E731
+    alto = lambda q: (*_de_referencia(q[0]), not q[0].embaixo(q[1]), q[0].medida(0).altura or 1000 * secao(q[0].perfis[0]).h, q[0].perfis[0], q[0].medida(0).sobe, round(topo_da_ponta(q)), *_subida(q[0]))  # noqa: E731
     vira = None
     for a, b in pares:
         a, b = sorted((a, b), key=alto, reverse=True)
@@ -1778,14 +1789,15 @@ def mais_rigido(no: str, tipos) -> str:
 
 
 def tipo_do_par(no: str, tipos, apoio: Medida, dif: DoisLados) -> str:
-    """O primeiro tipo, a partir do mais rígido deles, em que as duas vigas diferentes cabem juntas; vazio quando em nenhum."""
+    """O primeiro tipo, a partir do mais rígido deles, em que as duas vigas diferentes cabem juntas; vazio quando em nenhum. Com viga inclinada, que não tem ligação
+    flexível, a de topo não cede a vez à soldada, que é rígida e fica à escolha (D-4376)."""
     todos, tipos = TIPOS_DO_NO[no], list(tipos)
     if no == lgp.JOELHO:
         return lt.JOELHO if _joelhos_montam(dif) else ""
     servem = todos[todos.index(mais_rigido(no, tipos)):]
     if any(map(_de_u, dif.perfis)) and set(tipos) != {lt.CHAPA_SIMPLES}:            # a que leva momento à ligação não cai na chapa simples: sem outra, fica na conta dela
         servem = [t for t in servem if t in (lt.TOPO, lt.SOLDADA)]
-    return next((t for t in servem if juntas_montam(no, t, apoio, dif)), "")
+    return next((t for t in servem if not (t == lt.SOLDADA and dif.inclinada) and juntas_montam(no, t, apoio, dif)), "")
 
 
 def _blocos(dos: list[Lugar], tipo) -> list[tuple[list[Lugar], dict[tuple, int], DoisLados | None]]:

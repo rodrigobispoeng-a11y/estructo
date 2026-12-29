@@ -98,11 +98,9 @@ def test_os_cordoes_do_rasgo_trabalham_e_a_travessa_ajuda_a_chapa_de_no():
     assert a[na_alma] < b[na_alma]
 
 
-@pytest.mark.parametrize("graus", (10.0, 30.0))
-def test_com_a_chapa_inclinada_so_conta_o_cordao_que_encosta(graus, monkeypatch):
-    """A travessa de 25 mm cortada no esquadro: numa face da borda a folga é de até 1,5 mm e, na outra, 25·tan 10° = 4,4 mm ou 25·tan 30° = 14,4 mm maior. Fica um cordão por borda, em faces
-    opostas, e a travessa continua em equilíbrio."""
-    p = _base(rf.TRAVESSAS, 300.0)
+def _inclinada(graus, altura=300.0) -> lt.Parametros:
+    """A chapa de nó e a barra giradas em planta em torno do eixo do pilar, com a reação do pé igual à força da barra."""
+    p = _base(rf.TRAVESSAS, altura)
     c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
     gira = lambda q: (q[0] * c - q[1] * s, q[0] * s + q[1] * c, q[2])  # noqa: E731
     no, = p.nos
@@ -110,7 +108,14 @@ def test_com_a_chapa_inclinada_so_conta_o_cordao_que_encosta(graus, monkeypatch)
     contorno = tuple(gira(q) if q[1] > 4 else (-3.8 * s / c, 3.8, q[2]) for q in no.contorno)
     p.nos = (replace(no, contorno=contorno, barras=tuple(replace(b, direcao=gira(b.direcao), inicio=gira(b.inicio)) for b in no.barras)),)
     p.casos = {"ELU": tuple(lt.EIXOS_DA_BASE @ (100 * np.array(p.nos[0].barras[0].direcao))) + tuple(lt.EIXOS_DA_BASE @ np.cross((0, 0, -0.05), 100 * np.array(p.nos[0].barras[0].direcao)))}
-    k = Conta(p, monkeypatch)
+    return p
+
+
+@pytest.mark.parametrize("graus", (10.0, 30.0))
+def test_com_a_chapa_inclinada_so_conta_o_cordao_que_encosta(graus, monkeypatch):
+    """A travessa de 25 mm cortada no esquadro: numa face da borda a folga é de até 1,5 mm e, na outra, 25·tan 10° = 4,4 mm ou 25·tan 30° = 14,4 mm maior. Fica um cordão por borda, em faces
+    opostas, e a travessa continua em equilíbrio."""
+    k = Conta(_inclinada(graus), monkeypatch)
     no_rasgo = [w for w in k.g.soldas if w.de.startswith(rf.TRAVESSA) and w.na.startswith(lt.NO_DO_PE)]
     assert len(no_rasgo) == 2 and no_rasgo[0].lado == pytest.approx(-no_rasgo[1].lado)
     for w in no_rasgo:                                       # da quina do cordão à face da chapa de nó
@@ -119,6 +124,54 @@ def test_com_a_chapa_inclinada_so_conta_o_cordao_que_encosta(graus, monkeypatch)
         assert 0 < np.linalg.norm(quina - chapa.projetar(quina)) - chapa.t / 2 <= 0.0015
     for n in _travessas(k.g):
         assert k.nos_cordoes([w for w in k.g.soldas if n in (w.de, w.na)], n) == pytest.approx(np.zeros(6), abs=0.3)
+
+
+@pytest.mark.parametrize(("graus", "cordoes"), ((29.0, 2), (31.0, 0), (35.0, 0), (-31.0, 0)))
+def test_alem_de_30_graus_o_filete_do_rasgo_nao_conta(graus, cordoes, monkeypatch):
+    """MET.20zd: no lado que encosta, a travessa e a chapa de nó se encontram a 90 − φ. O filete vale até 60° (D-3350): a 29° de giro, 61°, vale; a 31°, 59°, não. Sem os cordões, a chapa de nó
+    leva a força da barra só pelo pilar e pela placa de base, e a travessa continua na placa e nas mesas."""
+    p = _inclinada(graus)
+    k = Conta(p, monkeypatch)
+    assert sum(w.de.startswith(rf.TRAVESSA) and w.na.startswith(lt.NO_DO_PE) for w in k.g.soldas) == cordoes
+    assert ("penetração total" in rf.nota_do_no(p, k.g)) is (cordoes == 0)
+    d = 100 * np.array(p.nos[0].barras[0].direcao)
+    da_barra = np.array([*d, *np.cross((0, 0, -0.05), d)])
+    duas = [q.nome for q in k.g.pecas if q.nome.startswith(lt.NO_DO_PE)]
+    outras = [w for w in k.g.soldas if {w.de, w.na} & set(duas) and (cordoes or not w.de.startswith(rf.TRAVESSA))]
+    assert k.caso.fator == 1.0 and sum(k.nos_cordoes([w for w in outras if n in (w.de, w.na)], n) for n in duas) == pytest.approx(-da_barra, abs=0.4)
+
+
+def test_a_oficina_tambem_le_que_o_rasgo_pede_penetracao_total():
+    from estructo.aplicacoes import ligacao_metalica_desenho as ld
+    com, sem = (" ".join(ld._notas(lm.calcular(lt.montar(_inclinada(g)), None, False))) for g in (29.0, 31.0))  # noqa: SLF001
+    assert "Travessa da base com a chapa de nó a menos de 60°" in sem and "penetração total" not in com
+
+
+def test_uma_chapa_de_no_com_filete_e_outra_sem():
+    """A do esquadro, de um lado, com os quatro cordões; a do outro, a 35°, sem nenhum. A nota diz qual."""
+    p, outra = _base(rf.TRAVESSAS, 300.0), _inclinada(35.0).nos[0]
+    vira = lambda q: (q[0], -q[1], q[2])  # noqa: E731
+    p.nos = (replace(p.nos[0], nome=f"{lt.NO_DO_PE} 1"), replace(outra, nome=f"{lt.NO_DO_PE} 2", contorno=tuple(map(vira, outra.contorno[::-1])), barras=tuple(
+        replace(b, nome="B2", direcao=vira(b.direcao), inicio=vira(b.inicio), forcas={"ELU": 0.0}) for b in outra.barras)))
+    g = lt.montar(p)
+    assert {s.na[:len(lt.NO_DO_PE) + 2] for s in g.soldas if s.de.startswith(rf.TRAVESSA) and s.na.startswith(lt.NO_DO_PE)} == {f"{lt.NO_DO_PE} 1"}
+    nota = rf.nota_do_no(p, g)
+    assert g.sem_filete == {f"{lt.NO_DO_PE} 2"} and f"entre a travessa e «{lt.NO_DO_PE} 2»" in nota and "filete dos dois lados" in nota
+
+
+def test_sem_filete_a_calcular_nao_se_recusa():
+    """A 35°, a travessa que cruza a chapa de nó além de onde a força da barra entra não teria cordão na conta de qualquer jeito: calcula, com as partes que o 3D tem."""
+    p = _inclinada(35.0)
+    no, = p.nos
+    curta = lambda b: replace(b, eixo=(0.0, 0.0, -8.0), inicio=tuple(np.array((0.0, 0.0, -8.0)) + 90.0 * np.array(b.direcao)))  # noqa: E731
+    p.nos = (replace(no, barras=tuple(map(curta, no.barras))),)
+    assert len(_travessas(lt.montar(p))) == len(_travessas(lt.montar(_inclinada(35.0))))
+
+
+def test_sem_o_filete_a_travessa_em_partes_fica_na_conta():
+    """As duas partes da travessa baixa continuam, como no 3D: a comparação entre os dois não muda."""
+    com, sem = (lt.montar(_inclinada(g, 200.0)) for g in (29.0, 31.0))
+    assert len(_travessas(com)) == len(_travessas(sem)) == 3
 
 
 def test_duas_chapas_de_no_uma_de_cada_lado():

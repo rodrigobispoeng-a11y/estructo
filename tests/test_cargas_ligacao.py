@@ -295,6 +295,19 @@ def test_na_trelica_cada_seta_muda_a_coluna_da_barra(calc, qtbot):
     assert campo.nome.text() == "N D1" and calc.casos.item(0, 2).text() == "-7" and _rotulos(calc) == ["N D1 = 6,12 tf", "N D2 = -7,00 tf"]
 
 
+def test_no_canto_da_trelica_a_seta_da_barra_nao_muda_o_banzo(calc, qtbot):
+    calc.tipo.setCurrentIndex(calc.tipo.findData(lt.CANTO))
+    calc.atualizar_previa()
+    calc.vista.enquadrar()
+    calc.vista.imagem()
+    antes = [calc.casos.item(0, j).text() for j in range(1, 7)]
+    c = next(c for c in calc.vista.cargas if c.barra == "D1")
+    calc.editor_de_cargas.abrir(c, *_no_meio(calc, "N", "D1"))
+    assert calc.editor_de_cargas.campo.nome.text() == "N D1"
+    _digitar(qtbot, calc, "7")
+    assert calc.casos.item(0, 7).text() == "7" and [calc.casos.item(0, j).text() for j in range(1, 7)] == antes
+
+
 def test_depois_de_calcular_aparecem_as_reacoes_e_mudar_a_carga_pede_novo_calculo(calc, qtbot):
     assert calc.ver_reacoes.isHidden()
     calc.atualizar_previa()

@@ -64,7 +64,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9z Alma da viga dobrada por suportes de terça que se repetem ao longo dela: cada um conta só com a alma até o meio do caminho ao vizinho (D-4074)
 - [x] MET.9aa Momento da calha do beiral no apoio da terça em perfil I: alma ou enrijecedor, parafusos, mesas e alma da viga; largura da alma que tomba corrigida também sem calha (D-4075)
 - [x] MET.9ab Apoio da terça em perfil I sem enrijecedor comparado com o CYPE Connect: tombamento, com a telha e sucção (D-4076)
-- [ ] MET.9ab2 Terminar a comparação com o CYPE Connect: carga que ele recusa no tombamento, força atravessada sem o momento, flambagem, enrijecedor, terça alta, terça que acaba no apoio e duas no apoio (precisa do notebook)
+- [x] MET.9ab2 Resto da comparação com o CYPE Connect: carga acima do limite, força atravessada sem o momento, flambagem, enrijecedor, terça alta, terça que acaba no apoio e duas no apoio (D-4076)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -168,7 +168,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20z A nervura e a travessa da placa de base dão lugar à chapa de nó lançada no mesmo pé (D-4500)
 - [x] MET.20za Na calculadora, a ponta da barra do contraventamento com cor de «fora da conta» e «Chumbador B1» na etiqueta da força
 - [x] MET.20zb Cálculo da base com a chapa de nó junto das nervuras ou da travessa rasgada (D-4501)
-- [ ] MET.20zc No 3D, sem o cordão do rasgo que não encosta na chapa de nó inclinada em planta (D-4501)
+- [x] MET.20zc No 3D, sem o cordão do rasgo que não encosta na chapa de nó inclinada em planta, e a chapa de nó retangular ou sem solda na placa acima da placa de base (D-4502)
+- [x] MET.20zd Na conta da base, sem o filete do rasgo com a chapa de nó a mais de 30° em planta (D-4501)
+- [ ] MET.20ze A nervura fica quando a chapa de nó no plano dela não se solda na placa de base, ou o aviso diz isso (D-4502)
+- [ ] MET.20zf Na calculadora e no memorial da base, o aviso de penetração parcial na solda da chapa de nó que chega ao pilar fora de 60° a 120° (D-3350)
 - [x] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4) (D-3755)
 - [x] MET.20u Distância do chumbador à mesa do pilar medida até o ponto mais próximo dela, também ao lado da ponta (D-3756)
 - [x] MET.20v Chapa de nó lançada pelo projetista no pé do pilar: soldada na placa de base e na conta dela (D-3757)
@@ -311,6 +314,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28r A mesma continuação na ligação da barra em I com torção (Mx) e nas bases de pilar em I e U (D-4375)
 - [x] MET.28r2 [validação] Opção «Travada contra a torção» na chapa de topo e na viga U soldada (D-4374). Ok visual em 28/12/2026
 - [x] MET.28r3 A viga recortada sem chapas na alma não continua além do corte; com chapas, continua (D-4379)
+- [x] MET.28s [validação] Viga inclinada em pilar, na mesa ou na alma, com chapa de topo ou soldada: calculadora, «Ligações do projeto», detalhe em DXF e 3D (D-4376). Ok visual em 28/12/2026
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
@@ -542,8 +546,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.38e2 Comparar com o CYPE Connect a base com nervuras e a chapa de mesa a mesa (D-4322)
 - [x] MET.38f [validação] Macros que faltavam na biblioteca: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, duas vigas no mesmo apoio (uma chapa de cada
   lado ou uma só que atravessa o tubo) e a ponta em bisel da diagonal da alma do joelho (D-4350 a D-4353). A emenda de pilar com talas e calços é da MET.14l
-- [ ] MET.38f2 Cálculo do tubo parafusado e da chapa que atravessa o tubo (D-4351, D-4352); rasgo no pilar lançado em planta; penetração total nas pontas da diagonal, chanfros dela na conta e bisel no Tekla (D-4353); o joelho entre
-  duas barras sai na prancha com o nome de contraventamento
+- [x] MET.38f2 Cálculo do tubo parafusado na chapa de nó (de um lado ou sanduíche) e da chapa que atravessa o tubo, na aba «Soldas» (D-4354, D-4355)
+- [ ] MET.38f3 [validação] Penetração total nas pontas da diagonal do joelho e chanfros dela na conta (D-4353)
+- [ ] MET.38f4 Rasgo no pilar lançado em planta (D-4352); bisel da diagonal no Tekla (D-4353); o joelho entre duas barras sai na prancha com o nome de contraventamento
 - [x] MET.39 Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
   barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
 - [x] MET.39b [validação] Chapa de ponta e esticador do tirante no 3D, nas pranchas, na lista de material e na verificação, a partir da calculadora (MET.14j; D-4303)
@@ -593,6 +598,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   projeto pela tangente (D-3738)
 - [x] AS.4r [validação] Nó do apoio da tesoura de banzo curvo: o tubo entra rasgado na chapa, o perfil I fecha o canto com a chapa de topo, e o montante ou o
   pilar cresce até cobrir a ligação (D-4060); chapa do contraventamento da cobertura no plano da tangente (D-4061, D-4062)
+- [x] AS.4s [validação] Canto da treliça de banzo em perfil I calculado: chapa de topo e chapa de nó na mesma análise, na calculadora «Ligação metálica»,
+  com detalhe, memorial e ajuste (D-4063)
+- [ ] AS.4t O canto calculado nas «Ligações do projeto», levado ao 3D, e sem o aviso ACO-08
 - [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
   barra só (D-3737)
 - [x] AS.4p Vento na cobertura em arco: o arco lido das terças, coeficientes da NBR 6123:2023 (Tabelas 15 a 17) nas seis partes do arco e nos quatro

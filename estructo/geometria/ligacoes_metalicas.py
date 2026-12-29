@@ -184,7 +184,7 @@ FLECHA_NA_CHAPA = 3.0            # mm: o que o perfil curvo se afasta da reta no
 MEIO_DA_PONTA = 0.25             # m, da ponta do perfil curvo a onde se lê a tangente dela, enquanto não se sabe onde ela cobre a chapa (D-4060)
 FOLGA_NO_CANTO = 2.0             # mm, entre a chapa de topo do banzo e o recorte da chapa de nó
 TORCE = 2.0                      # mm que a borda da aba se afasta da chapa inclinada em relação a ela, dos dois lados do meio, e que o aperto assenta
-PE_NO_CANTO = 60.0               # mm da chapa de nó no apoio, além da chapa de topo do banzo
+PE_NO_CANTO = 60.0               # mm da chapa de nó no apoio e no banzo, além da chapa de topo dele
 SOBRA_NO_TOPO = 10.0             # mm que o perfil que acaba no nó passa do que se prende nele
 SEM_CHAO = -5000.0               # mm: a chapa que nada limita por baixo
 EM_PE = 0.90                     # cosseno: o perfil a prumo ou quase
@@ -2682,15 +2682,19 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao
         pontos += entre[0]
         furos += entre[1]
     if v["forma"] == lm.ENVOLVE:
-        for ap, g in meios[banzo:]:                                  # o trecho soldado, no meio dos começos das barras
+        for ap, g in soldados[banzo:]:                               # o trecho soldado, no meio dos começos das barras
             ao_longo = np.array([-g[1], g[0]])
             s0 = float(np.mean([c @ ao_longo for c in comecos]))
             vistos = [float(c @ ao_longo) for c in pontos[:4 * len(barras)]]
             f.auto["pe"] = max(100.0, 10.0 * round(0.08 * (max(vistos) - min(vistos))))
             pe = v["pe"] or f.auto["pe"]
-            if len(meios) == 1:
+            for placa, para_cima in meios[len(soldados):]:   # D-4502: acima da placa de base em que ela não se solda
+                k = float(ao_longo @ para_cima)
+                if abs(k) > 0.5:                                 # no pilar; o trecho na viga do canto corre a prumo do outro
+                    s0 = max(k * s0, placa.face + pe / 2) / k
+            if len(soldados) == 1:
                 s0 = medidas_redondas.arredondar(s0, v["medidas"] or 0.0)
-            if len(meios) == 1:                              # no canto de dois perfis, a face do outro corta o que sobra
+            if len(soldados) == 1:                              # no canto de dois perfis, a face do outro corta o que sobra
                 lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, ao_longo[0] * X + ao_longo[1] * Y)
                 if chao is not None:                         # para cima ele cresce, para baixo não
                     lo, hi = (-math.inf, hi) if float((ao_longo[0] * X + ao_longo[1] * Y) @ chao[0]) < 0 else (lo, math.inf)
@@ -2707,11 +2711,14 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao
         g = meios[1][1]
         x = max((c[0] for c in caixa.exterior.coords), key=lambda x: x * g[0])
         pontos.append(np.array([x + math.copysign(v["pe"] or PE_NO_CANTO, g[0]), apoios[0].face]))
+        lado = np.array([-g[1], g[0]]) * math.copysign(1.0, g[0])                       # AS.4s: e pelo banzo também, mesmo com a diagonal em pé
+        y = max(c[1] for c in caixa.exterior.coords)
+        pontos.append(canto + ((y - canto[1]) / lado[1] + (v["pe"] or PE_NO_CANTO)) * lado)
     if apoios[0].centro is not None:                         # do lado de dentro do arco, a borda desce no meio até a face
         pes = [c[0] for c in pontos if abs(c[1] - apoios[0].na_face(c[0])) < 0.01]
         pontos += [np.array([x, apoios[0].na_face(x)]) for x in (np.linspace(min(pes), max(pes), 33) if pes else ())]
     casco = MultiPoint([tuple(p) for p in pontos]).convex_hull
-    if v["forma"] == lm.ENVOLVE and v["medidas"] and len(meios) == 1:
+    if v["forma"] == lm.ENVOLVE and v["medidas"] and len(soldados) == 1:
         g = meios[0][1]
         no_apoio = lambda q: (float(q[0] * g[0] + q[1] * g[1]), float(q[1] * g[0] - q[0] * g[1]))  # noqa: E731
         exata = Polygon([no_apoio(q) for q in casco.exterior.coords[:-1]])
@@ -2739,6 +2746,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao
             topo, y0 = y0 + altura, min(apoios[0].na_face(x) for x in (x0, x0 + largura, min(x0 + largura, max(x0, 0.0))))
             altura = topo - y0
         casco = box(x0, y0, x0 + largura, y0 + altura)
+        if obra.base is not None and not casco.buffer(v["margem"] + 1.0).contains(MultiPoint([tuple(c) for c in pontos[:4 * len(barras)]])):
+            f.avisar("Acima da placa de base, as medidas dadas não cobrem a ponta da barra: aumente a largura ou a altura da chapa de nó.")       # D-4502
     for ap, g in meios[banzo:]:                              # nada entra nos perfis, fora a chapa entre os dois perfis do banzo
         if id(ap) in curvo2:
             casco = ap.sem_ele(casco)
@@ -3230,10 +3239,10 @@ _DO_TIPO = {lm.TAMPA: _tampa, lm.DUAS: _duas_vigas, lm.MESAS: _nas_mesas, lm.CRU
             lm.MONTADA: _montada}
 
 
-def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base | None = None) -> Feito:
+def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base | None = None, ve_a_placa: bool = True) -> Feito:
     """Tudo o que a ligação cria; `LigacaoInvalida` com o motivo quando ela não cabe. `lados`: na chapa de nó, barra → direção, no edifício, do lado
     da chapa em que ela fica, no lugar do parâmetro; dado, mesmo vazio, a barra de faces iguais que ele não traz fica na frente.
-    `base`: na chapa de nó no pé do pilar, a chapa de base em que ela também se solda."""
+    `base`: na chapa de nó no pé do pilar, a chapa de base em que ela também se solda ou que ela não atravessa. `ve_a_placa` falso: como se não houvesse nenhuma."""
     v = lm.conferir(x.tipo, x.parametros)
     minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA, lm.MONTADA) else 4 if x.tipo == lm.EM_VOLTA else 3 if x.tipo == lm.DUAS else 2
     if len(x.pecas) < minimas:
@@ -3248,7 +3257,7 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
                               "escolha as peças da ligação")
     if any(b.id in x.pecas and pf.perfil(b.perfil).forma == "2LU" for b in edificio.barras_metalicas):
         raise LigacaoInvalida("as duas cantoneiras em U se soldam por dentro das mesas dos banzos, sem esta ligação: para usá-la, ponha uma cantoneira só")
-    if x.tipo == lm.NO and v["na_base"] and v["forma"] == lm.JUSTA and base is None and lados is None:
+    if x.tipo == lm.NO and ve_a_placa and base is None and lados is None:
         from estructo.aco import base_do_no as bn
         if (placa := bn.lancada(edificio, x.pecas[0])) is not None:
             return bn.na_lancada(edificio, x, placa)

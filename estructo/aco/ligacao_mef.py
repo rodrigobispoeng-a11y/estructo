@@ -242,6 +242,7 @@ class Ligacao:
     cortado: str = ""                                       # o apoio que acaba acima do trecho da análise: a ponta dele é solta, e no desenho é uma ruptura
     da_norma: list = field(default_factory=list)            # o que a malha não confere, com `verificar`, `disposicoes` e as `paredes` de tubo que recebem solda (MET.14l2)
     inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
+    sem_filete: set[str] = field(default_factory=set)                    # as chapas de nó em ângulo fechado demais com a travessa que cruzam (D-4501)
     presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
     em_faces: dict[str, float] = field(default_factory=dict)        # m, o diâmetro das vigas em tubo redondo, soldadas de topo
     eletrodos: dict[float, str] = field(default_factory=dict)            # fw → o do escritório, só para a nota do desenho

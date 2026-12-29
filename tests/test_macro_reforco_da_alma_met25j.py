@@ -335,7 +335,10 @@ def test_joelho_no_pilar_variavel(tg):
         assert ponta > 4.3 and max(q.local(_pontos(c))[:, 0]) == pytest.approx(ponta, abs=1e-4)
     assert gl.gerar(g.e, x).avisos == []
     soldas = _soldas(g)
-    assert soldas["A", "RA1.RAA"].motivo == sm.NA_ALMA and sm.SEM_CONTA not in [s.situacao for k, s in soldas.items() if k[0] == "A"]
+    assert soldas["A", "RA1.RAA"].motivo == sm.NA_ALMA
+    # a diagonal, em bisel, encosta inteira na mesa a menos de 60°: o filete não vale ali, e a solda dela pede penetração total (D-4353); as outras têm conta
+    sem_conta = {k[1]: s.motivo for k, s in soldas.items() if k[0] == "A" and s.situacao == sm.SEM_CONTA}
+    assert set(sem_conta) == {"JO1.ED1", "JO1.ED2"} and all("penetração total" in m for m in sem_conta.values())
 
 
 @pytest.mark.parametrize("perfil", [VS, IV])

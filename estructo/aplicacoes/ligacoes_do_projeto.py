@@ -16,6 +16,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import ajustar_ligacao as aj
@@ -33,6 +34,7 @@ DO_NO = 1.5                      # m, do nó à ligação dele
 SEM_CARGA = (0.0,) * 6
 OUTRA_METADE = "Banzo 2"         # o nome dela no nó em que o banzo acaba
 AJUSTES = 3                      # vezes que a chapa de nó da base se refaz sobre a placa ajustada
+SEM_GIRO = 1e9                   # kN·m/rad: a ligação que não gira, com um número que o arquivo guarda
 SEM_ESFORCO = 0.5                # kN e kN·m: abaixo disto não há o que dimensionar
 
 
@@ -170,19 +172,22 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
 
 def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
     """O menor vão das vigas do grupo, ou a menor altura livre dos pilares na base: é o que mais custa à ligação para ser rígida."""
-    achados = []
-    for x in lugares:
-        for p in x.pontas:
-            o, X = np.array(p.o), np.array(p.X)
-            for outro in leitura.lugares:
-                if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1:
-                    continue
-                for q in outro.pontas or ():
-                    d = np.array(q.o) - o
-                    adiante = float(d @ X)
-                    if adiante > 0.5 and float(np.linalg.norm(d - adiante * X)) < 1.0:
-                        achados.append(adiante)
+    achados = [vao for x in lugares for p in x.pontas if (vao := vao_da_ponta(leitura, x, p))]
     return round(min(achados), 2) if achados else gd.VAO
+
+
+def vao_da_ponta(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
+    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro."""
+    achados, o, X = [], np.array(p.o), np.array(p.X)
+    for outro in leitura.lugares:
+        if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1:
+            continue
+        for q in outro.pontas or ():
+            d = np.array(q.o) - o
+            adiante = float(d @ X)
+            if adiante > 0.5 and float(np.linalg.norm(d - adiante * X)) < 1.0:
+                achados.append(adiante)
+    return min(achados, default=0.0)
 
 
 def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, dif: lp.DoisLados | None) -> tuple[dict, str]:
@@ -804,7 +809,20 @@ def resumo(entrada: dict, r: lm.Resultado) -> dict:
     """O que o projeto guarda do resultado: o suficiente para a lista e para saber se ainda vale."""
     governa, v = max(r.maximos().items(), key=lambda kv: kv[1].conferencia.aproveitamento)
     return {"ok": bool(r.ok), "aproveitamento": round(float(v.conferencia.aproveitamento), 4), "governa": governa, "caso": v.caso,
-            "assinatura": lgp.assinatura(entrada)}
+            "assinatura": lgp.assinatura(entrada), "rigidez": rigidezes({c.caso: c.rigidez for c in r.casos})}
+
+
+def rigidezes(casos: dict[str, list[rl.Rigidez]]) -> dict[str, dict]:
+    """MET.43 (D-4490): do lado da viga e do da outra, a menor rigidez à rotação no plano da alma entre os casos que a mediram. `ei`: E·I da barra, kN·m²."""
+    saida = {}
+    for lado, do_outro in (("viga", False), ("outra", True)):
+        lidas = [(caso, r) for caso, rs in casos.items() for r in rs if r.plano == rl.XZ and r.barra.endswith(lt.OUTRO) == do_outro]
+        medidas = [x for x in lidas if x[1].medida] or lidas
+        if medidas:
+            caso, r = min(medidas, key=lambda x: x[1].sj)
+            sj, ini = (float(f"{min(SEM_GIRO, max(k, 0.0)):.6g}") for k in (r.sj, min(q.sj_ini for _c, q in medidas)))
+            saida[lado] = {"sj": sj, "sj_ini": ini, "ei": round(2 * r.rotulada * r.vao, 3), "momento": round(float(r.momento), 3), "caso": caso, "medida": r.medida}
+    return saida
 
 
 def calcular(x: lgp.LigacaoDeProjeto, avanco=None) -> lgp.LigacaoDeProjeto:

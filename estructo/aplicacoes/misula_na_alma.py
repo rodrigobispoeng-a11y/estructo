@@ -640,11 +640,14 @@ def _do_enrijecedor(v, pilar, q, x: _Faixa, vao: float) -> list[lig.Conferencia]
 
 
 def _compressao(v, pilar, viga, faixas: list[_Faixa]):
-    """(combinações, a maior compressão do pilar logo acima e logo abaixo da viga, em cada uma, sobre fy) no tubo; None se o pórtico não o tem. O nó do pórtico, onde o momento dele salta, não
-    fica no meio das mesas de fora com mísula nem com a viga inclinada: lê-se nele e nas duas mesas, para cima e para baixo."""
-    X, Y, Z = pilar.R.T
+    """`compressao_em`, no tubo com uma viga. O nó do pórtico, onde o momento dele salta, não fica no meio das mesas de fora com mísula nem com a viga inclinada: lê-se nele e nas duas mesas."""
     p, u = pilar.local(viga.origem), pilar.R.T @ viga.R[:, 0]
-    onde = [min(max(float(s), pilar.s0), pilar.s1) for s in (p[0] - p[1] / u[1] * u[0], *(x.s for x in faixas))]
+    return compressao_em(v, pilar, [min(max(float(s), pilar.s0), pilar.s1) for s in (p[0] - p[1] / u[1] * u[0], *(x.s for x in faixas))])
+
+
+def compressao_em(v, pilar, onde: list[float]):
+    """(combinações, a maior compressão do tubo nas alturas `onde`, para cima e para baixo, em cada uma, sobre fy); None se o pórtico não o tem."""
+    X, Y, Z = pilar.R.T
     secao, fy, lados = v.secao(pilar, onde[0]), v.aco(pilar).fy * af.KN, []
     wy, wz = (secao.wy, secao.wx) if pilar.virada else (secao.wx, secao.wy)        # em volta do y e do z da parede
     for o, k in ((pilar.origem + s * X, k) for s in dict.fromkeys(onde) for k in (1, -1)):

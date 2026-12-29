@@ -174,7 +174,7 @@ def _mudar(plano, tipo: str, meu, a, x, nome: str) -> None:
     mudou = []
     if tipo == "ChapaMetalica":
         if not mesma_chapa(meu, x):
-            mudou += ["origem", "u", "v", "contorno", "espessura", "posicao", "furos"]
+            mudou += ["origem", "u", "v", "contorno", "espessura", "posicao", "furos", "biseis"]              # o bisel não vem do Tekla, e era das bordas de antes
         elif not mesmos_furos(meu, x):
             depois.furos = [(*(round(c, 6) for c in meu.no_plano(x.ponto(a, b))[:2]), d) for a, b, d in x.furos]
         if x.aco != meu.aco:

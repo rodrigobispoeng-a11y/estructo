@@ -373,9 +373,8 @@ class _Mao:
         folga = 1.0 * self.novo.escala / 1000.0
         x, y = fm.peca_no_ponto(self.mapa.velho, antes, folga), fm.peca_no_ponto(self.novo, depois, folga)
         if d.tipo == "Solda":
-            setas = {k: v for k, v in d.conteudo.items() if k == "setas"}
-            if x and y and y.get("solda") and {k: v for k, v in d.conteudo.items() if k != "setas"} == x.get("solda"):
-                d.conteudo = {**copy.deepcopy(y["solda"]), **setas}
+            if x and y and y.get("solda") and {k: v for k, v in d.conteudo.items() if k not in sm.AJUSTES} == x.get("solda"):
+                d.conteudo = {**copy.deepcopy(y["solda"]), **sm.ajustes(d.conteudo)}
             return
         if d.conteudo.get("origem") != "peca":
             return

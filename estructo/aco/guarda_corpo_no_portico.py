@@ -101,6 +101,11 @@ class DoCorrimao(NoPortico):
     def _a_parte(self, n: int, peca) -> bool:
         return self._partes[n] == peca.elemento.id and _no_guarda_corpo(peca) and self._tem_conta(peca.elemento.id)
 
+    def fora_da_soma(self, k: int) -> bool:
+        """Se a torção da peça `k`, com o perfil do modelo, está em `direta` e não nas envoltórias."""
+        peca = self._pecas[k]
+        return peca.elemento.id in self.elementos and _no_guarda_corpo(peca) and self._tem_conta(peca.elemento.id)
+
     def envoltorias(self, pecas, grupos, linhas, emendadas):
         return super().envoltorias(pecas, grupos, linhas, set(emendadas) | {pecas[self._do_elemento[i][0]].elemento.nome for i in self._tortas & self.elementos})
 

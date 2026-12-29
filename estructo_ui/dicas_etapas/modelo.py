@@ -30,7 +30,7 @@ DICAS = {
                                    "clique cria a ligação. " + CTRL_Z,
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
-    "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,
+    "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados, e as cantoneiras dos vãos da cobertura. " + CTRL_Z,
     "metalica.biblioteca_ligacoes": "Os detalhes de ligação do escritório, por tipo e perfis. A ligação criada entre os mesmos perfis já nasce com o guardado.",
     "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
     "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
@@ -53,12 +53,16 @@ DICAS = {
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.abertura": "Abre a parede fechada para uma porta, portão ou janela: corta as longarinas, põe verga, peitoril e ombreiras e leva a elas o "
                          "vento da folha. " + CTRL_Z,
+    "metalica.abertura_cobertura": "Abre a cobertura para um domo, uma claraboia, um alçapão ou um exaustor: corta as terças, põe travessas e barrotes e recorta a "
+                                   "telha, com a gola em volta. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.telhas": "Cobre as terças com telha de aço ou termoacústica: chapas cortadas, emendas sobre as terças, peso e quantidade. " + CTRL_Z,
     "metalica.telhas_parede": "Reveste a parede do fechamento com telha, painel Wall, placa cimentícia, Glasroc ou painel isotérmico, com os recortes das "
                               "portas e janelas. " + CTRL_Z,
     "metalica.steel_deck": "Lança steel deck, painel Wall ou outra chapa numa área marcada por dois cantos, de apoio a apoio. " + CTRL_Z,
+    "metalica.abertura_piso": "Abre a laje de steel deck ou o painel de piso para um shaft, uma escada ou um alçapão: recorta as chapas e, pela largura do vão, "
+                              "arma a laje em volta ou põe o requadro de aço. " + CTRL_Z,
     "metalica.laje_mista": "Verifica a fôrma na concretagem e a laje mista em serviço, mostra as vigas mistas e guarda os dados do catálogo do fabricante.",
     "metalica.lista_chapas": "Quantidade, medidas e massa das telhas e dos painéis do edifício, com exportação em CSV.",
     "metalica.escada": "Escada reta com longarinas, degraus, patamares e as ligações do pé e do topo. " + CTRL_Z,

@@ -31,6 +31,7 @@ DE_COTA = np.array([1.0, 1.0, 1 / 3])        # a obra que sobe até 30 cm é a m
 MINIMO = 0.30                    # das peças no lugar: abaixo, é outra obra
 MESMA_PONTA = 50.0               # mm: a peça que só mudou de comprimento tem uma das pontas aqui
 MESMA_BARRA = 0.60               # m: a barra da peça de vários perfis, de uma revisão para a outra
+NA_PONTA, QUASE_RETA = 0.005, 0.985      # m; e o cosseno de 10°: o nó no meio do perfil desvia a linha até 5°
 COS_DA_DIRECAO = 0.9988          # 3°, entre a barra de antes e a de agora, a partir da ponta que não mudou
 ANDOU = 2.0                      # mm: menos que isto é arredondamento do arquivo
 NOVA, SAIU, MUDOU, OUTRA_MARCA, LUGAR = "Nova", "Saiu", "Mudou", "Outra marca", "Mudou de lugar"
@@ -560,7 +561,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
                   and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
-    _registrar_o_peso(r, aqui)
+    _registrar_o_peso(r, aqui, [x.lugar.elementos for x in lida.barras if any(c.solta and len(c.apoios) > 1 for c in x.chapas)])
     _avisar_do_peso(r, aqui)
     curtas = [q for k, q in pares.items() if np.linalg.norm(novas.b[k] - novas.a[k]) < np.linalg.norm(velhas.b[q] - velhas.a[q]) - MESMA_PONTA
               and any(i in r.refazem and _carregado(r, aqui[i][1]) for i in velhas.lugares[q].elementos)]
@@ -689,14 +690,45 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
         r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
 
 
-def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
-    """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário."""
+def _registrar_o_peso(r: Revisao, aqui: dict, com_solta: list[tuple]) -> None:
+    """D-4470: o que o arquivo novo põe em cada barra, medido do começo que ela vai ter, e as barras em que o peso é do usuário. `com_solta`: as barras das
+    peças em que uma chapa solta se divide entre perfis."""
     antes, depois = r.antes.peso_das_chapas, r.depois
     novas = {b.id: b for b in r.lida.barras_metalicas}
+    # AS.2t: a leitura de antes não olhava a peça de um perfil só, e o usuário pode já ter lançado o peso dela
+    sem_leitura = {i for p in r.antes.pecas if sum(x.tipo == pd.PERFIL for x in p.partes) == 1 for x in p.lugares for i in x.elementos} \
+        if r.antes.leitura_do_peso < pc.DE_UM_PERFIL else set()
     for i in sorted(r.continuam & set(aqui) & set(novas)):
         era, dela = aqui[i][1], depois.peso_das_chapas.get(i, [])
-        if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
+        if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None or i in sem_leitura else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
             depois.peso_do_usuario.append(i)
+    if r.antes.leitura_do_peso < pc.DE_UM_PERFIL:        # ela punha a chapa corrida inteira numa das barras: a vizinha não ganha o pedaço que o usuário já conta
+        dele = set(depois.peso_do_usuario)
+        for x in (x for p in r.antes.pecas for x in p.lugares if len(x.elementos) > 1 and dele & set(x.elementos)):
+            dele |= _no_mesmo_perfil(r.antes, x.elementos, dele) & r.continuam & set(aqui) & set(novas)
+        depois.peso_do_usuario = sorted(dele)
+    if r.antes.leitura_do_peso < pc.SOLTA_DIVIDIDA:      # AS.2u: ela punha a chapa solta inteira numa das longarinas; idem para a outra
+        dele = set(depois.peso_do_usuario)
+        for ids in (set(x) for x in com_solta):
+            if dele & ids:
+                dele |= ids & r.continuam & set(aqui) & set(novas)
+        depois.peso_do_usuario = sorted(dele)
+
+
+def _no_mesmo_perfil(antes: pd.DetalhamentoMetalico, ids, dele: set[str]) -> set[str]:
+    """As barras `ids` da peça que são trechos do mesmo perfil de uma das `dele`: seguem uma da outra, ponta com ponta e quase na mesma reta."""
+    linhas = {i: (t[1], np.array(t[2]), np.array(t[3])) for i in ids if (t := ast.literal_eval(antes.assinaturas.get(i, "()"))) and t[0] == pd.BARRA}
+
+    def seguem(x, y) -> bool:
+        (p, a, b), (q, c, d) = x, y
+        u, v = b - a, d - c
+        return p == q and min(np.linalg.norm(m - n) for m in (a, b) for n in (c, d)) < NA_PONTA and \
+            abs(u @ v) > QUASE_RETA * np.linalg.norm(u) * np.linalg.norm(v)
+    achadas = fila = dele & set(linhas)
+    while fila:
+        fila = {i for i in set(linhas) - achadas if any(seguem(linhas[i], linhas[j]) for j in fila)}
+        achadas = achadas | fila
+    return achadas
 
 
 def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:
@@ -889,7 +921,7 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
             era = daqui[novo.id]
             cargas = _cargas_com_o_peso(r, era, novo)
             if _troca_de_ponta(r, era, novo):
-                era.articulada_inicio, era.articulada_fim = era.articulada_fim, era.articulada_inicio
+                era.articulada_inicio, era.articulada_fim, era.semirrigidas = era.articulada_fim, era.articulada_inicio, bm.molas_viradas(era.semirrigidas)
             era.cargas_3d = _nos_eixos_da_nova(r, era.cargas_3d, era, novo) if cargas is None else cargas
         if novo.id not in r.continuam:
             copia.barras_metalicas.append(replace(novo, nome=next(livres)))

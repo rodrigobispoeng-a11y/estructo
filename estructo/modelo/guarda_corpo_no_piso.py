@@ -479,7 +479,15 @@ def como_fica(edificio, dif):
     return novo
 
 
-def acompanhar(edificio, dif, tolera: bool = False, como_estao: bool = False):
+def acompanhar(edificio, dif, tolera: bool = False, como_estao: bool = False, recado=None):
+    """`_acompanhar` com os avisos dele na diferença; com `recado`, ficam nele, para quem chamou."""
+    from estructo.modelo.edicoes_no_piso import Recado, com_os_avisos
+    meu = recado if recado is not None else Recado(edificio)
+    nova = _acompanhar(edificio, dif, tolera, como_estao, meu)
+    return nova if recado is not None else com_os_avisos(edificio, nova, meu, dif.avisos)
+
+
+def _acompanhar(edificio, dif, tolera: bool, como_estao: bool, recado):
     """`tolera`: o que não se refaz mais fica como está, em vez de recusar (ao apagar). `como_estao`: ver `conjuntos_metalicos.lancar_so`.
 
     A diferença com o que depende um do outro refeito na mesma ação: o guarda-corpo do piso que mudou e o piso em que mudou o guarda-corpo."""
@@ -496,9 +504,10 @@ def acompanhar(edificio, dif, tolera: bool = False, como_estao: bool = False):
 
     def refazer(d, c):
         try:
-            mais = cj.lancar_so(como_fica(edificio, d), c, como_estao=como_estao)
+            mais = cj.lancar_so(como_fica(edificio, d), c, como_estao=como_estao or c.tipo == cj.PISO, recado=recado)
         except cm.ComandoRecusado as erro:
             if tolera:
+                recado.dizer(f"{c.nome} ficou como estava: {str(erro).rstrip('.')}.")
                 return d
             raise cm.ComandoRecusado(f"{c.nome} não acompanha a mudança: {str(erro).rstrip('.')}. Se ele não serve mais, apague-o antes.") from None
         return cm.Diferenca(d.descricao, d.edificio_id, *_somar(edificio, d, mais.criados, mais.alterados, mais.apagados))

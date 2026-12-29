@@ -454,8 +454,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         d = o.anotacao
         if d is not None and d.tipo == "Solda":
             r = self.perguntar_solda(d.conteudo, d.altura_texto, False)
-            setas = {k: v for k, v in d.conteudo.items() if k == "setas"}
-            return r is not None and self.vista.comando_documento(cd.editar_anotacao, ident, conteudo={**r[0], **setas}, altura_texto=r[1])
+            return r is not None and self.vista.comando_documento(cd.editar_anotacao, ident, conteudo={**r[0], **sm.ajustes(d.conteudo)}, altura_texto=r[1])
         if cm.corrente_de(doc, ident) is not None:
             return self._propriedades_da_cota(ident)
         if o.conjunto.startswith(cm.MARCA) and (d is None or d.tipo != "Marca"):

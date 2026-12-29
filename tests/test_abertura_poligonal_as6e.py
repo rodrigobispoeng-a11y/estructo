@@ -161,6 +161,10 @@ def test_a_prancha_cota_o_arco_pelo_raio():
         redonda = [(round(r + r * math.cos(2 * math.pi * k / n), 1), round(r + r * math.sin(2 * math.pi * k / n), 1)) for k in range(n)]
         ((_onde, raio),), cantos = mc._arcos(redonda)
         assert raio == pytest.approx(r, abs=0.2) and cantos == []
+    # MET.42b: a meia volta em décimos, com a primeira corda mais curta, não é um canto redondo
+    meia = [(1850.2, 0.0), (1857.7, 75.5), *((round(2250 + 400 * math.cos(math.radians(g)), 1), round(400 * math.sin(math.radians(g)) - 2.5, 1)) for g in range(158, 21, -11)),
+            (2642.3, 75.5), (2649.8, 0.0)]
+    assert mc._sem_arcos([(0.0, 0.0), *meia, (6000.0, 0.0), (6000.0, 495.0), (0.0, 495.0)])[1] == []
     p, e, _c = _piso(CIRCULO)
     from estructo.aplicacoes import metalica_desenho as md
     textos = {getattr(o.anotacao, "texto", "") for d in md.documentos(e, p.criterios)[0] for o in d.objetos}

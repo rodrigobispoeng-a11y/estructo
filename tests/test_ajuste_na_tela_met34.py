@@ -9,6 +9,7 @@ from PySide6.QtTest import QTest
 from test_macros_de_ligacao_met28 import g  # noqa: F401
 from test_recorte_no_encontro_met34 import W200, W310, barra
 
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
@@ -189,3 +190,86 @@ def test_girar_e_copiar_em_volta(j):
     p.eixo.definir_valor(aju.EIXO_2)
     j._campos_do_ajuste()  # noqa: SLF001
     assert j.papel == aju.PONTOS and j.quadro.ferramenta == qd.AJUSTE_2
+
+
+# --- MET.42: recorte na ponta e corte no SCU ----------------------------------------------------------------------------
+def test_recorte_na_ponta_pelo_clique(j):
+    assert j.acoes[lgm.NA_PONTA].isEnabled()
+    j.usar(lgm.NA_PONTA)
+    clicar(j, (23.0, 3.6, 10.0))                              # perto do fim da barra
+    assert j.painel_ligacao.valores()["ponta"] == lgm.NO_FIM and j.quadro_3d.previa and j.painel_ligacao.botao_aplicar.isEnabled()
+    clicar(j, (23.0, 0.9, 10.0))                              # e na mesma peça, a outra ponta
+    assert j.painel_ligacao.valores()["ponta"] == lgm.NO_INICIO and j.selecao == {j.g.chega.id}
+    assert j.aplicar_ligacao()
+    [x] = j.edificio.ligacoes_metalicas
+    assert (x.tipo, x.pecas, x.recortes[0][1][1]) == (lgm.NA_PONTA, [j.g.chega.id], pytest.approx(0.5))
+    j.usar(lgm.NA_PONTA)
+    clicar(j, (23.0, 0.9, 10.0))                              # a ponta que já tem o recorte se abre
+    assert j.ligacao is not None and j.ligacao.id == x.id and j.tipo_da_ligacao == ""
+    j.usar(lgm.NA_PONTA)
+    clicar(j, (23.0, 3.6, 10.0))                              # a outra recebe um novo
+    assert j.aplicar_ligacao() and len(j.edificio.ligacoes_metalicas) == 2
+
+
+def test_cortar_no_scu_pela_barra(j):
+    j.usar(aju.SCU)
+    j.mudar_scu("peca")
+    clicar(j, (23.0, 3.0, 10.0))
+    j.mudar_scu("girarX", math.radians(30))
+    onde = j.scu.origem[1]
+    j.usar(aju.CORTAR)
+    assert j.quadro_3d.scu is j.scu and not j.painel_ajuste.botao.isEnabled()
+    clicar(j, (23.0, 1.5, 10.0))
+    assert j.escolhido[aju.PECAS] == [j.g.chega.id] and j.quadro_3d.previa and j.painel_ajuste.resumo.text() == "1 perfil."
+    assert j.painel_ajuste.botao.text() == "Cortar"
+    j.painel_ajuste.botao.click()
+    [x] = j.edificio.ligacoes_metalicas
+    assert x.parametros["ponta"] == lgm.NO_FIM and x.parametros["recuo"] == pytest.approx(1000 * (4.0 - onde), abs=0.01)
+    assert abs(math.degrees(x.parametros["inclina_altura"])) == pytest.approx(30.0, abs=1e-4)
+
+
+# --- MET.42d: abertura na alma --------------------------------------------------------------------------------------------
+def test_abertura_na_alma_pelo_clique(j):
+    assert j.acoes[lgm.ABERTURA].isEnabled()
+    j.usar(lgm.ABERTURA)
+    q = QPointF(j.quadro._ponto_na_tela((22.0, 0.0, 10.0)))  # noqa: SLF001
+    j._passou((q.x(), q.y()))  # noqa: SLF001
+    j._mostrar_fantasma()  # noqa: SLF001
+    linhas, ponto, texto = j.quadro_3d.editor.fantasma
+    assert linhas and ponto[0] == pytest.approx(22.0, abs=0.05) and "Não cabe" not in texto
+    clicar(j, (22.0, 0.0, 10.0))
+    assert j.selecao == {j.g.apoio.id} and j.quadro_3d.previa and "1 abertura na alma" in j.painel_ligacao.resumo.text()
+    assert j.aplicar_ligacao()
+    [x] = j.edificio.ligacoes_metalicas
+    assert (x.tipo, x.pecas, len(x.vazios)) == (lgm.ABERTURA, [j.g.apoio.id], 1)
+    assert x.parametros["de"] == lgm.NO_INICIO and x.parametros["posicao"] == pytest.approx(2000.0, abs=50.0)
+    j.usar(lgm.ABERTURA)
+    clicar(j, (25.0, 0.0, 10.0))                              # outro ponto da mesma peça: uma nova, com os valores de antes
+    assert j.ligacao is None and j.aplicar_ligacao() and len(j.edificio.ligacoes_metalicas) == 2
+    j.usar(lgm.ABERTURA)
+    clicar(j, (22.0, 0.0, 10.0))                              # em cima da primeira: ela se abre para mudar
+    assert j.ligacao is not None and j.ligacao.id == x.id and j.tipo_da_ligacao == ""
+
+
+def test_o_clique_escolhe_a_abertura_que_esta_embaixo_do_cursor(j):
+    b = j.g.apoio.id
+    por = lambda **k: j.executor(lgm.lancar(j.edificio, gl.candidatas(  # noqa: E731
+        j.edificio, lgm.ABERTURA, [b], {**lgm.padroes(lgm.ABERTURA), "de": lgm.NO_INICIO, "diametro": 80.0, **k})))
+    por(posicao=2000.0, excentricidade=-70.0)
+    j.usar(lgm.ABERTURA)
+    clicar(j, (22.0, 0.0, 10.07))                             # acima da que existe: é uma nova
+    assert j.ligacao is None and j.tipo_da_ligacao == lgm.ABERTURA and j.painel_ligacao.valores()["posicao"] == pytest.approx(2000.0, abs=50.0)
+    por(posicao=2000.0, excentricidade=70.0)
+    baixo, cima = j.edificio.ligacoes_metalicas
+    por(posicao=2900.0)
+    for onde, x in (((22.0, 0.0, 10.07), cima), ((22.0, 0.0, 9.93), baixo), ((22.92, 0.0, 10.0), j.edificio.ligacoes_metalicas[2])):
+        j.usar(lgm.ABERTURA)
+        clicar(j, onde)
+        assert j.ligacao is not None and j.ligacao.id == x.id
+
+
+def test_abertura_na_alma_que_nao_cabe_avisa(j):
+    j.usar(lgm.ABERTURA)
+    clicar(j, (20.0, 0.0, 10.0))                              # na ponta da peça
+    assert not j.painel_ligacao.botao_aplicar.isEnabled() or not j.aplicar_ligacao()
+    assert not j.edificio.ligacoes_metalicas

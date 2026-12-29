@@ -27,6 +27,7 @@ from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao, pilares_trelicados, prumos_da_fundacao
 from estructo.modelo.ids import ordem_estavel
 from estructo.modelo.perfis_metalicos import na_altura, perfil
+from estructo.modelo import requadros_na_planta as rp
 
 MOTIVO = "barra_metalica"
 MOTIVO_DO_NO = "no_metalico"
@@ -35,11 +36,13 @@ BANZOS = ("Banzo", "Banzo inferior")
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
+NO_TOPO = 0.05                       # m, entre as faces de cima do requadro do piso e da viga
 PEDACOS = 8                  # AS.4b: quantos trechos de seção constante, pelo menos, na barra de altura variável, e retos, na curva
 NO_ARCO = 0.001              # m: até onde a linha partida se afasta do arco, para achar o que cruza com ele
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
+_GIRO = (False, False, False, False, True, False)          # a ponta da viga do pavimento: só o giro no plano vertical dela, como em `portico.ROTULA_Y`
 ARTICULADA = (True, True, True, False, False, False)       # as restrições do nó articulado (MET.20g)
 # D-3148, furo oblongo: o topo do montante de fechamento não segura carga vertical, e uma ponta da longarina corre ao longo dela (as duas,
 # na que as correntes inclinadas seguram), para o fechamento não trabalhar como contraventamento da parede
@@ -250,7 +253,7 @@ class BarrasSoltas:
         self._do_requadro()
 
     def _do_requadro(self) -> None:
-        """D-3741: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
+        """D-3741 e AS.9s: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
         for m in self.barras:
             if m.funcao != bm.REQUADRO:
                 continue
@@ -260,7 +263,10 @@ class BarrasSoltas:
                     if b is m or b.funcao in bm.PASSAM:
                         continue
                     q = _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))
-                    if math.dist(ponta[:2], q[:2]) <= FOLGA and abs(ponta[2] - q[2]) <= perfil(b.perfil).h / 2000 + FOLGA:
+                    if b.funcao == bm.REQUADRO and min(math.dist(q, b.inicio), math.dist(q, b.fim)) <= FOLGA:
+                        continue                             # a ponta do requadro do vão do outro lado da viga: cada uma se liga à viga
+                    meia, minha = (perfil(y.perfil).h / 2000 for y in (b, m))
+                    if math.dist(ponta[:2], q[:2]) <= FOLGA and (abs(ponta[2] - q[2]) <= meia + FOLGA or abs(ponta[2] + minha - q[2] - meia) <= NO_TOPO):
                         perto.append((math.dist(ponta, q), k, x))
                 if perto and min(perto)[0] > FOLGA:          # mais perto que isto, já é o mesmo nó
                     _d, k, x = min(perto)
@@ -322,6 +328,7 @@ class BarrasSoltas:
         for b in self.barras:
             if b.funcao not in bm.NAO_CRUZAM:
                 self._cruzar_vigas(b)
+        self._receber_vigas()
         for b in self.barras:                                # por último, para nenhuma ligação ir para a ponta de um transpasse
             for s in (s for trecho in bm.trechos_duplos(b) for s in trecho):
                 if min(abs(c - s) for c in self.cortes[b.id]) > FOLGA:
@@ -337,6 +344,7 @@ class BarrasSoltas:
                     nos[(b.id, s)] = self._no(b, s, planta, inst[planta].indice)
         nos.update((ponta, nos[(viga.id, s)]) for ponta, (viga, s) in self.na_mesa.items())
         self._juntar_encostadas(nos)
+        self._apoiar_vigas(nos)
         usos = defaultdict(list)                             # nó → (barra, ponta, articulada) das barras soltas
         for b in self.barras:
             cortes = sorted(self.cortes[b.id])
@@ -389,12 +397,24 @@ class BarrasSoltas:
                 perfis = _perfis_no_trecho(pecas, s0, s1)
                 solta_i = s0 == cortes[0] and (b.articulada_inicio or ni in self.pe_articulado) and (b.id, s0) not in presas
                 solta_j = s1 == cortes[-1] and (b.articulada_fim or nj in self.pe_articulado) and (b.id, s1) not in presas
+                antes = len(g.barras)
                 g.barra("portico", ni, nj, bm.eixos_em(b, (s0 + s1) / 2)[2],
                         g.secao_de_aco(perfis[0], ct.arred(bm.fracao(b, (s0 + s1) / 2)) if variavel else None), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else
                         aco.perfis_juntos(perfis))
+                if b.semirrigidas and len(g.barras) > antes:
+                    self._molas_das_ligacoes(b, s0 == cortes[0] and not solta_i, s1 == cortes[-1] and not solta_j)
+
+    def _molas_das_ligacoes(self, b, no_inicio: bool, no_fim: bool) -> None:
+        """MET.43 (D-4490): as molas das ligações semirrígidas nas pontas da última barra criada, que é de `b`."""
+        g, L, campos = self.g, bm.desenvolvimento(b), {}
+        for vale, lado, campo in ((no_inicio, "inicio", "articulacao_i"), (no_fim, "fim", "articulacao_j")):
+            if vale and (m := bm.mola_na_ponta(b, lado)):
+                campos[campo] = (ct.arred(g._fator_da_ligacao(-1, m["sj"], L)), 0.0 if m.get("lateral_livre") else 1.0, 1.0, 1.0, ct.arred(L))  # noqa: SLF001
+        if campos:
+            g.barras[-1] = replace(g.barras[-1], **campos)
 
     def _fundacoes(self, nos) -> None:
         """Os pés de barra que a fundação conta como pilar: o do banzo do pilar treliçado (D-3146) e o do prumo (D-3430)."""
@@ -571,12 +591,95 @@ class BarrasSoltas:
                 if -abaixo <= aqui[2] - _em(p, q, achado[1])[2] <= acima:
                     self._corte(b, bm.abscissa_de(b, aqui))
 
+    def _receber_vigas(self) -> None:
+        """AS.6k (D-4510): a barra do requadro ganha nó onde acaba nela uma viga de aço do pavimento que não tem outro apoio ali."""
+        self.recebidas: list[tuple] = []                     # [(viga, ocorrência, nó da ponta, barra do requadro, abscissa, m em planta até o eixo)]
+        requadros = [b for b in self.barras if b.funcao == bm.REQUADRO]
+        if not requadros:
+            return
+        apoiadas = {}                                        # {(viga, ocorrência): (viga, {ponta: (barra do requadro, abscissa, m até o eixo)})}
+        for pav in self.g.ed.pavimentos:
+            for i in self.g.ed.instancias_de(pav.id) if any(v.perfil for v in pav.vigas) else ():
+                perto = rp.requadros_da_planta(self.g.ed, pav, i.indice)
+                apoiadas |= {(v.id, i.indice): (v, p) for v in pav.vigas if (p := rp.pontas_da_viga(self.g.ed, pav, v, perto, i.indice))}
+        if not apoiadas:
+            return
+        trechos, no_no = defaultdict(list), self._por_no()
+        for x in self.g.barras:
+            o = x.origem[0] if x.origem else None
+            if o is not None and o.motivo == "trecho_viga" and (o.elemento_id, o.ocorrencia) in apoiadas:
+                trechos[(o.elemento_id, o.ocorrencia)].append(x)
+        for chave, minhas in trechos.items():
+            v, pontas = apoiadas[chave]
+            for no in self._pontas_da_viga(minhas):
+                aqui = self.g.xyz(no)[:2]
+                fim = min((0, -1), key=lambda k: math.dist(v.pontos[k], aqui))
+                if fim in pontas and not self._tem_apoio(no, chave[0], no_no):
+                    barra, s, longe = pontas[fim]
+                    self.recebidas.append((*chave, no, barra, self._corte(barra, s), longe))
+
+    @staticmethod
+    def _pontas_da_viga(barras) -> list[str]:
+        vezes = defaultdict(int)
+        for x in barras:
+            vezes[x.no_i] += 1
+            vezes[x.no_j] += 1
+        return [n for n, k in vezes.items() if k == 1]
+
+    def _por_no(self) -> dict[str, list]:
+        saida = defaultdict(list)
+        for x in self.g.barras:
+            saida[x.no_i].append(x)
+            saida[x.no_j].append(x)
+        return saida
+
+    def _tem_apoio(self, no: str, viga: str, no_no: dict[str, list]) -> bool:
+        """Se o nó é do pilar, do muro, de um apoio ou de uma viga que passa por ele. A viga que também acaba ali não segura a outra."""
+        outras = defaultdict(int)
+        for x in no_no.get(no, ()):
+            o = x.origem[0]
+            if o.motivo != "trecho_viga":
+                return True
+            outras[o.elemento_id] += o.elemento_id != viga
+        return any(k > 1 for k in outras.values()) or any(v.no == no for v in self.g.vinculos)
+
+    def _apoiar_vigas(self, nos) -> None:
+        """AS.6k (D-4510): a ponta da viga no nó do requadro, rotulada no eixo dele como na chapa parafusada na alma (D-3740). A engastada pelo usuário e a que não
+        tem outro apoio ficam contínuas (D-1221)."""
+        g, nomes = self.g, {v.id: v for pav in self.g.ed.pavimentos for v in pav.vigas}
+        for viga, ocorrencia, no, requadro, s, longe in self.recebidas:
+            v, dela = nomes[viga], nos[(requadro.id, s)]
+            minhas = [x for x in g.barras if x.origem and (x.origem[0].elemento_id, x.origem[0].ocorrencia, x.origem[0].motivo) == (viga, ocorrencia, "trecho_viga")]
+            b = next(x for x in minhas if no in (x.no_i, x.no_j))
+            no_inicio = no == b.no_i
+            pontas = {n for i, k, n, *_r in self.recebidas if (i, k) == (viga, ocorrencia)}
+            no_no = self._por_no()
+            segura = len(pontas) > 1 or any(self._tem_apoio(n, viga, no_no) for x in minhas for n in (x.no_i, x.no_j) if n != no)
+            if not segura:
+                g.aviso("K2-BALANCO-EM-VIGA", f"{v.nome}: o único apoio é a barra {requadro.nome} do requadro; a ponta fica contínua, sem rótula (hipótese D-1221)", viga)
+            lado, novo = "i" if no_inicio else "j", {}
+            if segura and not (v.engaste_inicio if no_inicio else v.engaste_fim):
+                novo[f"liberacoes_{lado}"] = _GIRO
+            if dela != no:                                   # a que para na face da mesa, ou em outra altura, vai até o eixo: a reação não torce o requadro
+                antes = g.offsets.get(getattr(b, f"offset_{lado}"))
+                z = g.xyz(no)[2] + (antes.vetor[2] if antes is not None else 0.0)
+                novo[f"no_{lado}"] = dela
+                novo[f"offset_{lado}"] = g.offset(dela, (0.0, 0.0, z - g.xyz(dela)[2]), "eixo_barra", (*g.xyz(dela)[:2], z), "altura_viga")
+            g.barras[next(k for k, x in enumerate(g.barras) if x is b)] = replace(b, **novo)
+            if dela != no and not any(no in (x.no_i, x.no_j) for x in g.barras) and no not in nos.values():
+                del g.nos[no]
+                g.offsets = {i: o for i, o in g.offsets.items() if o.no_analitico != no}
+
     def _no(self, b, s: float, planta: str, indice: int) -> str:
         g, p = self.g, bm.ponto_em(b, s)
         pilar = self.no_pilar.get((b.id, s))
         if pilar is not None and pilar in g._nos_pilar_escada:
             return g._nos_pilar_escada[pilar]
-        na_viga = self._no_da_viga(p)
+        if b.funcao == bm.REQUADRO:                          # AS.9s: o perfil mais alto que a viga encosta nela pela face de cima, não pelo eixo
+            fora = any(longe > FOLGA and math.dist(p[:2], bm.ponto_em(x, y)[:2]) <= FOLGA for *_v, x, y, longe in self.recebidas)       # AS.6k
+            na_viga = None if fora else self._no_da_viga((*p[:2], p[2] + perfil(b.perfil).h / 2000))
+        else:
+            na_viga = self._no_da_viga(p)
         if na_viga is not None:
             return na_viga
         celula = [math.floor(c / (2 * FOLGA)) for c in p]

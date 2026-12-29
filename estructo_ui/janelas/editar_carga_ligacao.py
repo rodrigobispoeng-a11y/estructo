@@ -85,6 +85,9 @@ class CampoDaCarga(QFrame):
         self.linha.selectAll()
 
 
+NO_PLANO = ("Vz", "My")                                      # os esforços da metade do banzo no plano da chapa
+
+
 class EditorDeCargas(QObject):
     """Liga o campo ao clique na vista e à tabela de esforços de `calc`, a calculadora «Ligação metálica»."""
 
@@ -102,8 +105,11 @@ class EditorDeCargas(QObject):
     # --- onde cada esforço está guardado ------------------------------------------------------------------------------
     def _coluna(self, barra: str, esforco: str) -> int:
         """Na tabela: a do esforço ou a da barra, que vem depois dos seis da viga quando a ligação tem os dois."""
-        if barra in (barras := self._barras()):
-            return 1 + (0 if self.calc.tipo.currentData() in lt.SO_BARRAS else len(cg.ESFORCOS)) + barras.index(barra)
+        tipo, barras = self.calc.tipo.currentData(), self._barras()
+        if tipo == lt.TRELICA and esforco != "N":            # da outra metade do banzo que acaba no nó, depois das normais
+            return 1 + len(barras) + NO_PLANO.index(esforco)
+        if barra in barras:
+            return 1 + (0 if tipo in lt.SO_BARRAS else len(cg.ESFORCOS)) + barras.index(barra)
         return 1 + cg.ESFORCOS.index(esforco)
 
     def _barras(self) -> list[str]:
@@ -125,8 +131,14 @@ class EditorDeCargas(QObject):
         return un.formatar_numero(un.de_interna(c._casos_la[self._linha][j - 1], *self._unidade()), 2)  # noqa: SLF001
 
     def _seguinte(self, passo: int) -> tuple[str, str]:
-        if self.barra in (barras := self._barras()):
+        c, barras = self.calc, self._barras()
+        if c.tipo.currentData() == lt.TRELICA:
+            todas = [(b, "N") for b in barras] + [(b, e) for b in (c.metade_do_banzo(),) if b for e in NO_PLANO]
+            return todas[(todas.index((self.barra, self.esforco)) + passo) % len(todas)]
+        if self.barra in barras:
             return barras[(barras.index(self.barra) + passo) % len(barras)], self.esforco
+        if c.tipo.currentData() == lt.EMENDA_L:              # só há a força no eixo
+            return self.barra, self.esforco
         return self.barra, cg.ESFORCOS[(cg.ESFORCOS.index(self.esforco) + passo) % len(cg.ESFORCOS)]
 
     # --- gestos -------------------------------------------------------------------------------------------------------
@@ -148,7 +160,8 @@ class EditorDeCargas(QObject):
         self._antes = self._valor()
         self.calc.vista.destacar(barra, esforco)
         varias = self.calc._com_diagonais() or self.calc._dois()  # noqa: SLF001
-        self.campo.abrir(f"{esforco} {barra}" if varias else esforco, self._antes, self._unidade()[1], *self._onde)
+        nome = {"Vz": "V", "My": "M"}.get(esforco, esforco) if self.calc.tipo.currentData() == lt.TRELICA else esforco          # como na tabela
+        self.campo.abrir(f"{nome} {barra}" if varias else nome, self._antes, self._unidade()[1], *self._onde)
 
     def largar(self) -> None:
         if self.campo.isHidden():

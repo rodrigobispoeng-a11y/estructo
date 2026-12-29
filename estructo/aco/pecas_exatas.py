@@ -82,6 +82,7 @@ class ChapaExata:
     bordas: tuple = field(default=(), repr=False)                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
     oblongos: tuple = field(default=(), repr=False)                     # ((x, y, largura, comprimento, ângulo °), ...)
     escareados: tuple = field(default=(), repr=False)                   # AS.7b: ((x, y, ø da boca, ângulo do cone °, face), ...); o furo está em `furos`
+    aberturas: tuple = field(default=(), repr=False)                    # MET.42b: os contornos das aberturas, também em `vazios`
     # com dobras em mais de uma direção, no lugar de `dobra`: ((x1, y1, x2, y2) do corte na chapa aberta, seção), ...
     secoes: tuple = field(default=(), compare=False, repr=False)
 
@@ -118,7 +119,13 @@ class ChapaExata:
             return esticadores.texto(self.esticador)
         if self.barra:
             return texto_da_barra_chata(self.barra, self.area, self.t)
-        return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))
+        return (self.rotulo or da_chapa) + " × ".join([*(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura)), self.espessura_escrita])
+
+    @property
+    def espessura_escrita(self) -> str:
+        """Em mm; na dobrada, sem arredondar (AS.9u4)."""
+        from estructo.unidades import formatar_numero as fn
+        return fn(self.t, 0 if abs(self.t - round(self.t)) <= 0.05 else 2 if self.dobras else 1)
 
     @property
     def area(self) -> float:
@@ -405,6 +412,7 @@ class Geometria:
     curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
     curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
     gabaritos: dict = field(default_factory=dict)         # MET.34d: id() da parte → os `gabarito_tubo.Gabarito` das pontas do tubo
+    na_curva: list = field(default_factory=list)          # MET.25s: `fabricacao.Conjunto.recortes_na_curva` das peças, nos eixos desta
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:

@@ -30,6 +30,7 @@ TRANSPARENTES = {CONCRETO: 0.28}          # deixam ver os chumbadores
 # faixas do aproveitamento: com folga, em uso, no limite e reprovado
 FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36), "60 a 95 %"), (1.0, (0.96, 0.58, 0.16), "95 a 100 %"),
               (np.inf, (0.83, 0.12, 0.12), "acima de 100 %"))
+FORA_DA_CONTA = (0.86, 0.80, 0.67)        # a peça que só aparece no desenho, como a ponta da barra: não tem aproveitamento
 NA_BORDA = 2e-4                           # m, da borda da chapa de nó inteira às linhas que são dela
 ALEM_DA_LIGACAO = 0.15                    # m de barra à vista depois da chapa de nó
 RECUO_DAS_FACES = (0.75, 0.1)              # o do 3D do modelo (`renderer_vtk`): a aresta sai inteira sem a linha avançar
@@ -38,6 +39,12 @@ COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
 COR_SOB = (0.04, 0.78, 0.69)               # a da seleção nas vistas: o azul do realce é o da normal
 OPACIDADE_CARGA = 0.45                     # as cargas não escondem a ligação (Eng. Rodrigo, 26/12/2026); a que está sob o cursor fica inteira
 CARGA_PX = 7                               # até onde o clique pega a seta da carga
+
+
+def cor_da_peca(c: Corpo, uso: dict) -> tuple[float, float, float]:
+    """A do aproveitamento; o concreto fora da conta fica com a dele, porque se vê através."""
+    v = uso.get((c.grupo, c.nome))
+    return cor_do_uso(v) if v is not None else CORES_GRUPO[CONCRETO] if c.grupo == CONCRETO else FORA_DA_CONTA
 
 
 def cor_do_uso(v: float) -> tuple[float, float, float]:
@@ -166,6 +173,13 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         p, f, ln = _juntar([_prisma(cabeca - eixo * 0.65 * db, cabeca, hexagono), _prisma(porca, porca + eixo * 0.8 * db, hexagono),
                             _prisma(cabeca, porca + eixo * 1.05 * db, fuste)])
         saida.append(Corpo(PARAFUSOS, b.nome, p, f, ln, vazio))
+    for c in g.calcos:                                      # não levam força nem têm malha: vão com a chapa que calçam
+        fixo = nos[das_pecas[next(i for i, p in enumerate(g.pecas) if p.nome == c.entre[1])]]
+        anda = d[das_pecas[next(i for i, p in enumerate(g.pecas) if p.nome == c.entre[1])]]
+        contorno, h = c.peca.poligonos[0], c.peca.normal * c.peca.t / 2
+        contorno = contorno + anda[[int(np.argmin(((fixo - x) ** 2).sum(axis=1))) for x in contorno], :3]
+        p, f, ln = _prisma(-h, h, contorno)
+        saida.append(Corpo(CHAPAS, c.peca.nome, p, f, ln, vazio))
     if g.base is not None:
         saida += _corpos_da_base(g.base)
     for s in g.soldas:
@@ -296,7 +310,9 @@ def _corpos_da_base(b: bp.Base) -> list[Corpo]:
         s.append(Corpo(CONCRETO, f"Base de {q.nome}, ao lado", p, f, ln, vazio))
     if b.chave is not None:
         t, w = b.chave.t / 2000, b.chave.largura / 2000
-        s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, "Placa de cisalhamento"))
+        s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, bp.CHAVES[0]))
+        if b.chave.cruz:
+            s.append(_caixa((-w, -t, -b.chave.altura / 1000), (w, t, 0.0), CHAVE, bp.CHAVES[1]))
     return s
 
 
@@ -369,7 +385,7 @@ class VistaLigacao(VistaMEF):
             self._corpos_lisos(grupo, [c for c in outros if (PERFIS if campo is not None and c.grupo == CHAPAS else c.grupo) == grupo], uso)
         self._campo_nas_pecas(com_campo, campo, titulo, maximo)
         if uso is not None:
-            self._legenda_do_uso()
+            self._legenda_do_uso(any(cor_da_peca(c, uso) == FORA_DA_CONTA for c in lista))
         self._linhas("contornos", lista, "linhas", 1.2)
         self._linhas("malha", lista if malha else [], "malha", 1.0)
         lista = [c for c in lista if c.grupo not in TRANSPARENTES] or lista            # o clique passa pelo concreto
@@ -391,7 +407,7 @@ class VistaLigacao(VistaMEF):
         m.SetRelativeCoincidentTopologyPolygonOffsetParameters(*RECUO_DAS_FACES)
         m.ScalarVisibilityOff()
         if uso is not None:
-            cor = np.concatenate([np.tile(np.array(cor_do_uso(uso.get((c.grupo, c.nome), 0.0))) * 255, (len(c.faces), 1)) for c in lista])
+            cor = np.concatenate([np.tile(np.array(cor_da_peca(c, uso)) * 255, (len(c.faces), 1)) for c in lista])
             pd.GetCellData().SetScalars(numpy_to_vtk(cor.astype(np.uint8), deep=True))
             m.SetScalarModeToUseCellData()
             m.SetColorModeToDefault()
@@ -423,11 +439,11 @@ class VistaLigacao(VistaMEF):
             if hasattr(a, "GetTextProperty"):
                 a.GetTextProperty().SetColor(*COR_LETRA)
 
-    def _legenda_do_uso(self) -> None:
-        """As faixas do aproveitamento, embaixo à direita: quadrado da cor e texto."""
+    def _legenda_do_uso(self, ha_fora: bool) -> None:
+        """As faixas do aproveitamento, embaixo à direita: quadrado da cor e texto; a peça fora da conta, só quando há."""
         from vtkmodules.vtkRenderingCore import vtkActor2D, vtkCoordinate, vtkPolyDataMapper2D, vtkTextActor
         x0, x1, y0, passo = 0.955, 0.98, 0.04, 0.05
-        for i, (_, cor, texto) in enumerate(FAIXAS_USO):
+        for i, (cor, texto) in enumerate([*([(FORA_DA_CONTA, "fora da conta")] if ha_fora else []), *((cor, texto) for _, cor, texto in FAIXAS_USO)]):
             y = y0 + passo * i
             m = vtkPolyDataMapper2D()
             m.SetInputData(cena.poli(np.array([(x0, y, 0), (x1, y, 0), (x1, y + 0.8 * passo, 0), (x0, y + 0.8 * passo, 0)]), faces=np.array([[0, 1, 2, 3]])))
@@ -450,9 +466,9 @@ class VistaLigacao(VistaMEF):
                 self._legenda_atores.append(ator)
 
     def escrever(self, textos: dict[str, str]) -> None:
-        """Um texto ao lado de cada parafuso dado."""
+        """Um texto ao lado de cada parafuso dado. O chumbador diz que é um: a barra do contraventamento também pode se chamar B1."""
         ps = com_etiqueta(self.lista, textos)
-        a = self._textos("rotulos", cena.com_textos(np.array([c.p[:12].mean(axis=0) for c in ps]).reshape(-1, 3), [f" {textos[c.nome]} " for c in ps]),
+        a = self._textos("rotulos", cena.com_textos(np.array([c.p[:12].mean(axis=0) for c in ps]).reshape(-1, 3), [f" {'Chumbador ' if c.grupo == CHUMBADORES else ''}{textos[c.nome]} " for c in ps]),
                          COR_LETRA, 15)
         tp = a.GetMapper().GetLabelTextProperty()
         tp.SetBackgroundColor(1.0, 1.0, 1.0)

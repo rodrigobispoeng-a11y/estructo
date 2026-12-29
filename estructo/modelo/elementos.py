@@ -39,6 +39,7 @@ INSERCOES_PILAR = ("Centro", "Canto 1", "Canto 2", "Canto 3", "Canto 4")
 # opção o apoio embaixo é reconhecido sozinho (sapata ou bloco que lista o pilar, pilar abaixo, muro ou cortina)
 APOIOS_PILAR = ("Vinculado no solo", "Viga", "Laje", "Pilar, sapata, bloco, tubulão ou cortina")
 APOIOS_PILAR_ANTIGOS = {"Fundação ou solo": APOIOS_PILAR[0], "Pilar, bloco, sapata ou tubulão": APOIOS_PILAR[3]}
+BASE_DO_PILAR = "base"               # MET.43c: a chave de `Pilar.semirrigidas`
 TRABALHO_PILAR = ("Compressão", "Tração e compressão", "Compatibilização", "Só tração (tirante)",
                   "Só compressão (escora)")
 VINCULOS_PILAR = ("Conforme critérios", "Articulado contínuo", "Articulado independente", "Elástico contínuo",
@@ -681,6 +682,8 @@ class Pilar:
     # S.11h (Eng. Rodrigo, 30/11/2026): giros em torno de X e de Y na base (o .POR do TQS do Mod-Padrão tem mola pequena
     # nos pilares das fachadas); None = critério do pórtico; 0 = restrito; a base articulada vale sobre a mola
     mola_base_rotacao: float | None = None      # kN·m/rad
+    # MET.43c (D-4492): {"base": {"sj": kN·m/rad, "lateral_livre"}} da placa de base semirrígida do pilar metálico, na ponta da barra; a base articulada não a usa
+    semirrigidas: dict[str, dict] = field(default_factory=dict)
     # IP.1 (fundação fictícia do TQS, 07/12/2026): translação em Z na base (kN/m); None = restrito, como antes. O TQS
     # grava a base do «pilar» FUNDACAO com APO 'EC' no .POR com as 6 molas («EEEEEE»), a de Z inclusive
     mola_base_vertical: float | None = None     # kN/m
@@ -776,6 +779,7 @@ class Viga:
     # são a mesa e a altura do perfil e saem do catálogo
     perfil: str = ""
     grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    contraflecha: float = 0.0          # AS.9l: m, em cada vão da viga de aço, de fábrica
     cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o 1º ponto
     flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros, para cada vão (`modelo.flambagem`)
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
@@ -1399,7 +1403,7 @@ class Sapata:
     # tinha quando foi movida para longe do pilar e se soltou dele; a chanfrada sem pilar continua com essa forma.
     # None = a plataforma vem dos pilares (padrão)
     plataforma_solta: tuple[float, float, float, float] | None = None
-    # MET.20s (D-3557): lado da divisa no sistema local (`sapatas.LADOS_DIVISA`) da sapata de divisa afastada da face do pilar metálico,
+    # MET.20s (D-3557): lado da divisa no sistema local (`sapatas.LADOS_DIVISA`) da sapata afastada da face do pilar metálico (de divisa ou associada),
     # para a placa de base caber; o afastamento é o do contorno. "" = a divisa na face do pilar (sempre, sob pilar de concreto)
     lado_divisa: str = ""
     fck: float | None = None                           # MPa; None = fck das fundações do edifício
@@ -2808,6 +2812,9 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
         v = getattr(pilar, campo, None)
         if v is not None and (not _finito(v) or v < 0):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: mola da base do pórtico inválida (0 = restrito)."))
+    from estructo.modelo.barras_metalicas import molas_invalidas
+    if molas_invalidas(pilar.semirrigidas, (BASE_DO_PILAR,)):
+        p.append(Problema(ERRO, f"{base}.semirrigidas", f"{nome}: mola da ligação da base inválida."))
     plantas = plantas_do_pilar(edificio, pilar)
     ids_pav = {pv.id for pv in edificio.pavimentos}
     if pilar.nasce_pavimento_id not in ids_pav:
@@ -2955,6 +2962,10 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     from estructo.modelo.perfis_metalicos import catalogo
     if not barra.perfil:
         return []
+    if isinstance(barra, Viga):
+        from estructo.modelo.barras_metalicas import erro_na_contraflecha
+        if texto := erro_na_contraflecha(barra.contraflecha, sum(math.dist(p, q) for p, q in zip(barra.pontos, barra.pontos[1:]))):
+            return [Problema(ERRO, f"{base}.contraflecha", f"{nome}: {texto}")]
     if barra.perfil in catalogo():
         from estructo.modelo.barras_de_aco import so_de_barra
         recusa = so_de_barra(barra.perfil)

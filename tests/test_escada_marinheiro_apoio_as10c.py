@@ -198,7 +198,7 @@ def test_x_so_a_tracao():
 
 
 def test_ponta_rotulada_continua_rotulada():
-    """A viga articulada nas pontas segue com a ligação simples: a torção que a escada faz nela sai em aviso na escada (D-3813)."""
+    """A viga articulada nas pontas segue rotulada na flexão: a ligação dela só recebe a torção que a escada faz (D-4047)."""
     from estructo.aplicacoes import ligacoes_do_portico as lp
     from estructo.modelo import ligacoes_projeto as lgp
     p, e = _galpao(2)
@@ -209,7 +209,7 @@ def test_ponta_rotulada_continua_rotulada():
     es = lp.Esforcos(p, e, pdm.portico_resolvido(p, e))
     v1 = e.pavimentos[1].vigas[0].id
     demandas = [d for x in lp.lugares(e) if x.calculavel and x.no == lgp.MESA and v1 in x.pecas and (d := es.no_lugar(x)) is not None]
-    assert demandas and all(d.rotulada and np.abs(d.valores[:, 3:]).max() == 0.0 for d in demandas)
+    assert demandas and all(d.rotulada and np.abs(d.valores[:, 4:]).max() == 0.0 and np.abs(d.valores[:, 3]).max() > 0.0 for d in demandas)
 
 
 # --- alma e mesa ------------------------------------------------------------------------------------------------------

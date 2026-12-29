@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929 e D-4000).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 a D-4393).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -16,6 +16,7 @@ from itertools import pairwise
 import numpy as np
 
 from estructo.aco import conjuntos_soldados as cs
+from estructo.aco import fabricacao as fb
 from estructo.aco import cordoes as cd
 from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes as lig
@@ -23,10 +24,13 @@ from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
 from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.geometria import boca_de_lobo as bl
+from estructo.geometria import chapa_na_curva as cc
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.ligacoes_modelo import dos_perfis
 
 ATENDE, NAO_ATENDE, SEM_CONTA, SEM_ESFORCO = "Atende", "Não atende", "Não verificada", "Sem esforço"
 SITUACOES = (NAO_ATENDE, SEM_CONTA, SEM_ESFORCO, ATENDE)          # da que pede atenção para a que não pede
@@ -91,6 +95,43 @@ class _Uniao:
     ponto: np.ndarray
 
 
+def _no_plano(p, chega):
+    """O tubo redondo `p` pelo plano em que a viga `chega`, de duas mesas, o tangencia; as outras peças, como são."""
+    if not (p.nome and chega.nome) or pf.perfil(p.nome).forma != "TC" or pf.perfil(chega.nome).forma not in ("I", "U", "TR", "Ue") or abs(chega.R[:, 0] @ p.R[:, 0]) > 0.71:
+        return p
+    ponta = min((chega.origem + s * chega.R[:, 0] for s in (chega.s0, chega.s1)), key=lambda q: float(np.linalg.norm(p.local(q)[1:])))
+    if float(np.linalg.norm(p.local(ponta)[1:])) > pf.perfil(p.nome).h / 1000:      # passa longe dela, ou é o tubo que chega à viga
+        return p
+    # a que passa por cima da ponta do tubo, ou por baixo, se solda no topo dele, que é redondo mesmo; a que o entalha, `_contato` separa
+    s = float(np.mean([p.local(ponta + chega.R @ np.array([0.0, *c]))[0] for c in (np.min(chega.secao, axis=0), np.max(chega.secao, axis=0))]))
+    return (pa.tangente(p, chega.R[:, 0]) if p.s0 < s < p.s1 else None) or p
+
+
+def na_curva(ligados, linhas, a, b) -> list[tuple]:
+    """Os cordões da viga recortada na curva do tubo redondo, medidos no plano que o tangencia (`_no_plano`), levados à curva para o desenho; os outros, como são.
+    `ligados`: `ligacoes_modelo.dos_perfis`."""
+    for tubo, viga in ((a, b), (b, a)):
+        if tubo.nome and not viga.nome and (da_chapa := cc.na_curva(viga, tubo, linhas)) is not None:
+            return da_chapa
+        if not (tubo.nome and viga.nome and pf.perfil(tubo.nome).forma == "TC") or (ligada := ligados.get(viga.id)) is None:
+            continue
+        boca = next((x for _a, *x in ligada.bocas if float(np.linalg.norm(tubo.local(x[0])[1:])) < 1e-3), None)
+        if boca is None:
+            continue
+        fora = viga.R[:, 0] * (1.0 if float((np.array(boca[0]) - viga.origem - (viga.s0 + viga.s1) / 2 * viga.R[:, 0]) @ viga.R[:, 0]) > 0 else -1.0)
+        saida = []
+        for p, q in linhas:
+            n = bl.PASSO if abs(float((np.subtract(q, p)) @ viga.R[:, 1])) > 0.01 else 1
+            pontos = np.linspace(p, q, n + 1)
+            try:
+                pontos = pontos + np.outer(bl.ate_o_cilindro(pontos, fora, boca), fora)
+            except bl.ForaDoTubo:
+                pass
+            saida += [(tuple(x), tuple(y)) for x, y in pairwise(pontos.tolist())]
+        return saida
+    return list(linhas)
+
+
 @dataclass(frozen=True)
 class _Mesa:
     """A mesa de uma viga, ou da mísula dela, que chega à mesa do pilar. A força dela é `parte_n`·N + `parte_m`·M, com M no `centro` (D-3925)."""
@@ -152,6 +193,9 @@ def nivel_da_chapa(pilar, chapa, z: float) -> float:
     return float(s - n[2] * (z - zc) / n[0])
 
 
+SO_UMA_QUINA = "a chapa inclinada só toca a outra peça por uma quina, e a força dela nesse lugar ainda não se confere"
+
+
 class Verificador:
     """`esforcos`: os do pórtico (`ligacoes_do_portico.Esforcos`), ou None para só medir os cordões."""
 
@@ -161,6 +205,8 @@ class Verificador:
         self.prismas: dict[str, list] = defaultdict(list)
         self._acos: dict[str, object] = {}
         self._pontas: dict[tuple, tuple] = {}
+        self._casos: tuple[str, ...] = ()            # as posições da carga concentrada em que se lê, e o que se leu: `nas_mesmas_posicoes`
+        self._lidas: list[tuple] | None = None
         self._feitas: dict[tuple[str, str], SoldaVerificada] = {}
         self._tampas: dict[tuple, bool] = {}
         self._com_a_mesa: set[str] = set()           # os enrijecedores cuja solda traz a força da mesa da viga
@@ -168,6 +214,11 @@ class Verificador:
             for p in cd.inteiros(pa.prismas(edificio)):
                 self.prismas[p.id].append(p)
             self._ligar()
+
+    @cached_property
+    def ligados(self) -> dict:
+        """O que as ligações cortam de cada perfil."""
+        return dos_perfis(self.e)
 
     @cached_property
     def linhas(self) -> tuple[dict, dict]:
@@ -202,6 +253,19 @@ class Verificador:
         saida = defaultdict(set)
         for no, i in self.soldadas:
             saida[no[0]].add(i)
+        return saida
+
+    @cached_property
+    def nas_faces(self) -> dict[str, list]:
+        """{peça: [(a outra, os pontos em que ela se solda, a normal) ou (a chapa, [o lugar do parafuso], None)]}: o que se prende em cada uma."""
+        saida = defaultdict(list)
+        for _u, a, b, rs, _feito in (x for achados in self.das_soldas.values() for x in achados):
+            for x, y in ((a, b), (b, a)):
+                saida[x.id] += [(y.id, np.array([r.ponto(q) for q in r.poligono.exterior.coords]), r.normal) for r in rs]
+        for chapa, furos in self.parafusos_da.items():
+            for ids, lugar, _d in furos:
+                for i in set(ids) - {chapa}:
+                    saida[i].append((chapa, np.array([lugar], float), None))
         return saida
 
     def extremos(self, pilar) -> tuple[float, float]:
@@ -371,7 +435,9 @@ class Verificador:
                         self.unioes.append(u)
                         achados.append((u, a, b, rs, feito))
                         self._da_uniao[id(u)] = s, i, feito
+        self.parafusos_da: dict[str, list] = defaultdict(list)    # chapa → [(as peças do parafuso, o lugar, o diâmetro, m)]
         for g in (g for g in self.e.parafusos_metalicos if not g.so_furo):
+            d = fb.PARAFUSOS[g.diametro][0] / 1000
             for x, lugar in zip(pa.pegas(self.e, g), g.lugares):
                 nos = []
                 for i in x.ids:
@@ -380,6 +446,9 @@ class Verificador:
                     nos += [self._no(i, k, ponto) for k in ks[:1]]
                 if g.chumbador:
                     nos.append((CONCRETO,))
+                for i in x.ids if not g.chumbador else ():
+                    if any(not p.nome for p in self.prismas.get(i, ())):
+                        self.parafusos_da[i].append((x.ids, lugar, d))
                 self.unioes += [_Uniao(a, b, np.array(lugar, float)) for a, b in pairwise(nos)]
         # por ponta de barra: a viga contínua tem o mesmo id dos dois lados do pilar
         self.soldadas = {(x, y[0]) for achados in self.das_soldas.values() for u, *_ in achados for x, y in ((u.a, u.b), (u.b, u.a))}
@@ -390,7 +459,20 @@ class Verificador:
 
     @staticmethod
     def _contato(a, b):
-        """(regiões, prisma, prisma); a barra lançada até o eixo da outra peça é medida na face dela. None se não se encostam."""
+        """(regiões, prisma, prisma); a barra lançada até o eixo da outra peça é medida na face dela. None se não se encostam. A viga no tubo redondo, no plano que o tangencia (D-4008)."""
+        qa, qb = _no_plano(a, b), _no_plano(b, a)
+        if qa is not a or qb is not b:
+            tubo = qa if qa is not a else qb
+            achado = Verificador._encosto(qa, qb)
+            if achado and all(abs(float(r.normal @ tubo.R[:, 0])) < 0.3 for r in achado[0]):
+                return achado
+        # a chapa recortada na curva (D-4390) e a em pé, que ora dá numa faceta do tubo do desenho, ora na quina entre duas (D-4391)
+        if (par := cc.no_plano(a, b) or cc.no_plano(a, b, False)) and (achado := Verificador._encosto(*par)):
+            return achado
+        return Verificador._encosto(a, b)            # sobre a ponta do tubo, a solda dá a volta nele, redondo
+
+    @staticmethod
+    def _encosto(a, b):
         achado = next(((rs, x, y) for x, y in ((cd.aparado(a, b), b), (a, cd.aparado(b, a)), (a, b)) if x is not None and y is not None and (rs := cd.regioes(x, y))), None)
         quinas = pi.regioes(a, b)
         return (quinas, a, b) if pi.no_lugar_de(achado[0] if achado else [], quinas) else achado
@@ -490,24 +572,49 @@ class Verificador:
         return visto
 
     # -- a força
-    def _da_ponta(self, no: tuple):
-        """(combinações, F, M, ponto) da ação do resto da barra na ponta dela, nos eixos do edifício; None se o pórtico não a tem."""
-        if no not in self._pontas:
+    def ler(self, p: lp.Ponta, casos: tuple[str, ...] = ()):
+        """`lp.Esforcos._na_ponta`, nas posições de `nas_mesmas_posicoes`, se for dentro dela."""
+        self._anotar(p.peca, p.o)
+        return self.esforcos._na_ponta(p, casos=self._casos or casos)  # noqa: SLF001
+
+    def _anotar(self, peca: str, o) -> None:
+        if self._lidas is not None:
+            self._lidas.append((peca, tuple(o)))
+
+    def nas_mesmas_posicoes(self, conta):
+        """O resultado de `conta()`, que junta os esforços de várias peças de um nó: com a carga concentrada do piso, todas se leem com ela nos mesmos lugares (D-4123)."""
+        self._lidas, self._casos = [], ()
+        try:
+            feito = conta()
+            if self._lidas and (casos := self.esforcos.posicoes(self._lidas)):
+                self._casos = casos
+                feito = conta()
+            return feito
+        finally:
+            self._lidas, self._casos = None, ()
+
+    def _da_ponta(self, no: tuple, casos: tuple[str, ...] = ()):
+        """(combinações, F, M, ponto) da ação do resto da barra na ponta dela, nos eixos do edifício; None se o pórtico não a tem. `casos`: as posições da carga
+        concentrada (`lp.Esforcos.posicoes`)."""
+        casos = self._casos or casos
+        chave = (no, casos) if casos else no
+        presos = np.mean([u.ponto for u in self.de[no]], axis=0)
+        self._anotar(no[0], presos)                  # também a que já está lida
+        if chave not in self._pontas:
             p = self.prismas[no[0]][no[1]]
-            presos = np.mean([u.ponto for u in self.de[no]], axis=0)
             X = p.R[:, 0] * (1 if no[2] == 0 else -1)
             s = min(max(float(p.local(presos)[0]), p.s0), p.s1)
             o = p.origem + s * p.R[:, 0]
             Y, Z = p.R[:, 1], np.cross(X, p.R[:, 1])
-            lido = self.esforcos._na_ponta(lp.Ponta(no[0], tuple(o), tuple(X), tuple(Y), tuple(Z)))
+            lido = self.ler(lp.Ponta(no[0], tuple(o), tuple(X), tuple(Y), tuple(Z)), casos)
             if lido is None:
-                self._pontas[no] = None
+                self._pontas[chave] = None
             else:
                 nomes, v, rotulada = lido
                 eixos = np.array([X, Y, Z])
                 # a ponta rotulada gira onde ela se prende: no meio dos parafusos ou da solda da própria barra
-                self._pontas[no] = nomes, v[:, :3] @ eixos, 0.0 * v[:, 3:] if rotulada else v[:, 3:] @ eixos, presos if rotulada else o
-        return self._pontas[no]
+                self._pontas[chave] = nomes, v[:, :3] @ eixos, 0.0 * v[:, 3:] if rotulada else v[:, 3:] @ eixos, presos if rotulada else o
+        return self._pontas[chave]
 
     def _somar(self, pontas: list[tuple], centro: np.ndarray):
         """(combinações, F, M) das pontas juntas, com M no centro dado; None se falta uma no pórtico."""
@@ -519,29 +626,24 @@ class Verificador:
 
     def _alinhadas(self, pontas: list[tuple]):
         """(combinações, [(F, M, ponto)]) das pontas, todas nas mesmas combinações; None se falta uma no pórtico."""
-        lidas = [self._da_ponta(no) for no in pontas]
+        casos = self.esforcos.posicoes([(no[0], np.mean([u.ponto for u in self.de[no]], axis=0)) for no in pontas]) if len(pontas) > 1 else ()
+        lidas = [self._da_ponta(no, casos) for no in pontas]
         return None if any(x is None for x in lidas) else self.alinhar(lidas)
 
     @staticmethod
     def alinhar(lidas: list[tuple]):
         """(combinações, [(F, M, ponto)]) do que se leu em cada ponta, (combinações, F, M, ponto), nas mesmas combinações."""
-        # a mesma combinação pode aparecer duas vezes numa peça, e a da sucção local só nas terças: as outras pontas entram com a de base
+        # a mesma combinação pode aparecer duas vezes numa peça, e a da sucção local, a da escada, a do guarda-corpo e os sentidos da torção só em algumas: as outras pontas entram com a de base
         tabelas = []
         for nomes, F, M, o in lidas:
             conta: dict[str, int] = {}
             tabela = {}
             for k, n in enumerate(nomes):
                 conta[n] = conta.get(n, -1) + 1
-                tabela[(n, conta[n])] = k
+                tabela[n, conta[n]] = k
             tabelas.append((tabela, F, M, o))
-        chaves = list(dict.fromkeys(c for t, *_ in tabelas for c in t))
-
-        def linha(t, chave) -> int:
-            nome, vez = chave
-            base = nome.removesuffix(" com sucção local")
-            return next(t[c] for c in ((nome, vez), (nome, 0), (base, vez), (base, 0)) if c in t)
-        ks = [[linha(t, c) for c in chaves] for t, *_ in tabelas]
-        return [n for n, _v in chaves], [(F[k], M[k], o) for k, (_t, F, M, o) in zip(ks, tabelas)]
+        pares = lp._emparelhadas([t for t, *_ in tabelas])  # noqa: SLF001
+        return [n for n, _k in pares], [(F[k], M[k], o) for k, (_t, F, M, o) in zip(([ks[i] for _n, ks in pares] for i in range(len(tabelas))), tabelas)]
 
     def _recuo(self, lado: set) -> float:
         """m, quanto as barras deste lado passam da união delas: a que passa menos é a que termina no nó."""
@@ -733,6 +835,7 @@ class Verificador:
         """(conferências, caso, aviso) da solda de uma ponta da mesa da mísula (D-3929) ou da alma dela (D-4000), ou (situação, motivo); None se não é
         uma delas."""
         from estructo.aplicacoes import alma_da_misula as am
+        from estructo.aplicacoes import misula_na_alma as na
         from estructo.aplicacoes import solda_da_misula as dm
         lida = dm.forca(self, a, b, u.ponto)
         if lida is None and (da_alma := am.forca(self, a, b)) is not None:
@@ -760,7 +863,15 @@ class Verificador:
             return SEM_CONTA, str(erro)
         lista = max(feitas, key=lambda x: x[0][0].aproveitamento)
         # cada conferência com as forças da combinação que a governa
-        return [replace(c, passos=(*(lig.Passo(nome, abs(float(x[k])), "kN") for nome, x in valores), *c.passos)) for c, k in lista], nomes[lista[0][1]], aviso
+        prontas = [(replace(c, passos=(*(lig.Passo(nome, abs(float(x[k])), "kN") for nome, x in valores), *c.passos)), nomes[k]) for c, k in lista]
+        try:                                         # na alma do pilar, ela mesma se dobra com a força das mesas (D-4002)
+            if no_pilar := self.nas_mesmas_posicoes(lambda: na.conferir(self, a, b, u.ponto)):
+                # a mesa não passa a força por igual à alma flexível: o esforço por metro sobe na largura que conta
+                prontas = [(replace(c, sd=c.sd / no_pilar[2]) if c.unidade == "kN/m" else c, caso) for c, caso in prontas]
+                prontas, aviso = sorted([*prontas, *no_pilar[0]], key=lambda x: -x[0].aproveitamento), "; ".join(x for x in (aviso, no_pilar[1]) if x)
+        except cd.SemConta as erro:
+            return SEM_CONTA, str(erro)
+        return [c for c, _caso in prontas], prontas[0][1], aviso
 
     def _do_proprio_enrijecedor(self, pilar, chapa, T, limites, contato, lados: int) -> tuple[list[lig.Conferencia], int] | None:
         """A resistência e a altura da chapa do enrijecedor (NBR 8800, 5.7.9.1 a 5.7.9.4; D-3920), a força primeiro, e a combinação que a governa; None se
@@ -825,11 +936,12 @@ class Verificador:
         return saida
 
     def cheia(self, chapa):
-        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos)."""
+        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos) nem as aberturas."""
         from shapely.geometry import Point, Polygon
         from shapely.ops import unary_union
-        dela = next(c for c in self.e.chapas_metalicas if c.id == chapa.id)
-        return Polygon(dela.contorno).buffer(0).difference(unary_union([Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)]))
+        dela = pa.com_os_oblongos(self.e, next(c for c in self.e.chapas_metalicas if c.id == chapa.id))
+        return Polygon(dela.contorno).buffer(0).difference(unary_union([*(Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)),
+                                                                        *map(Polygon, pa.contornos_dos_oblongos(dela))]))
 
     def largura_livre(self, chapa, ao_longo: np.ndarray, de: float = 0.15, ate: float = 0.85, partes: list | None = None) -> float:
         """m, a menor seção de material da chapa atravessada à direção `ao_longo` (do edifício), entre duas frações do comprimento dela: os recortes dos
@@ -869,14 +981,20 @@ class Verificador:
                     self.uma(s, i)
         return chapa.id in self._com_a_mesa
 
+    def _so_a_quina(self, a: str, b: str) -> bool:
+        """Se as peças se tocam pela quina de uma chapa inclinada, num lugar que `_contato` não conta, como a parede do tubo."""
+        return any(pi.regioes(p, q) for p in self.prismas.get(a, ()) for q in self.prismas.get(b, ()))
+
     def _uma(self, s: ps.SoldaMetalica, i: str) -> SoldaVerificada:
         quem = (s.principal, i)
         achados = self.das_soldas.get((s.id, i), [])
         if not achados:
-            return SoldaVerificada(s.id, quem, SEM_CONTA, "as duas peças não se encostam")
+            return SoldaVerificada(s.id, quem, SEM_CONTA, SO_UMA_QUINA if self._so_a_quina(s.principal, i) else "as duas peças não se encostam")
+        from estructo.aplicacoes import mesas_no_tubo as mt
+        achados = [(u, a, b, rs, mt.sem_o_da_folga(self, a, b, feito)) for u, a, b, rs, feito in achados]
         feitas = [self._no_contato(s, quem, *x) for x in achados]
         pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
-        return replace(pior_, linhas=tuple(x for _u, _a, _b, rs, feito in achados for x in self._linhas(rs, feito)))
+        return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito), a, b)))
 
     @staticmethod
     def _linhas(rs, feito) -> list[tuple]:
@@ -910,6 +1028,9 @@ class Verificador:
             return sem(SEM_CONTA, SEM_PORTICO)
         if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
+        from estructo.aplicacoes import mesas_no_tubo as mt
+        if (da_chapa := mt.da_solda(self, s, a, b, feito, perna)) is not None:
+            return sem(*da_chapa) if len(da_chapa) == 2 else pronta(*da_chapa)
         pontas, texto = self._quem_passa(u, a, b, rs)
         com_as_outras, perna_do_corte = feito, perna
         duas = None
@@ -923,6 +1044,13 @@ class Verificador:
                 com_as_outras = [cd.Grupo([*g.cordoes, *(c for cordoes, _p in duas[1] for c in cordoes)], g.da_chapa) for g in feito]
                 perna_do_corte = min(perna, *(p for _c, p in duas[1]))
         pilar, chapa = (a, b) if a.nome else (b, a)                            # a peça principal da solda pode ser qualquer das duas
+        if not pontas and texto == OUTRO_CAMINHO:                              # a chapa de topo soldada na alma leva a viga, com ou sem outra peça a uni-las (D-4005)
+            from estructo.aplicacoes import misula_na_alma as na
+            try:
+                if (achada := na.viga_da_chapa_soldada(self, pilar, chapa)) is not None:
+                    pontas, texto = [achada[0]], FORCA_INTEIRA
+            except cd.SemConta as erro:
+                return sem(SEM_CONTA, str(erro))
         # as chapas do nó presas só umas nas outras e no pilar não são outro caminho da força da viga (D-3926)
         if not pontas and self._de_reforco(pilar, chapa):
             texto = NA_ALMA if self._so_no_pilar(pilar, chapa) else texto
@@ -947,22 +1075,48 @@ class Verificador:
             if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
+                from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
+                from estructo.aplicacoes import misula_na_alma as na
+                if da_mesa is None and texto in (OUTRO_CAMINHO, NADA_PRESO) and ce.leva_barra(self, a, b, rs):       # a parede leva força, e não se sabe quanta (D-4392)
+                    return sem(SEM_CONTA, texto if texto == OUTRO_CAMINHO else ce.SEM_CAMINHO)
+                if da_mesa is None and texto == NADA_PRESO:
+                    texto = na.serve_a_alma(self, pilar, chapa) or texto
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)
-        melhor = None
+        from estructo.aplicacoes import misula_na_alma as na
+        acos, melhor, da_alma = (self.aco(a), self.aco(b)), None, []
+        try:                                         # na alma do pilar, ela se dobra e só parte da mesa conta (D-4003)
+            if (na_alma := self.nas_mesmas_posicoes(lambda: na.da_viga(self, u, a, b, rs))) is not None:
+                da_alma = [*na_alma.da_alma, *na.das_mesas(self, na_alma, feito, s.tipo, perna, s.eletrodo, acos)]
+                com_as_outras, texto = [na.grupo_que_conta(na_alma, g) for g in com_as_outras], "; ".join(x for x in (texto, na_alma.aviso) if x)
+            from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
+            if (na_parede := self.nas_mesmas_posicoes(lambda: ce.conferir(self, s, a, b, rs, pontas, feito, perna))) is not None:
+                da_alma += na_parede[0]
+                texto = "; ".join(x for x in (texto, na_parede[1]) if x)
+        except cd.SemConta as erro:
+            return sem(SEM_CONTA, str(erro))
         for g in com_as_outras:
             soma = self._somar(pontas, g.centro)
             if soma is None:
                 return sem(SEM_CONTA, FORA_DO_PORTICO)
             nomes, F, M = soma
             try:
-                lista, k = cd.verificar(g, s.tipo, perna_do_corte, s.eletrodo, (self.aco(a), self.aco(b)), F, M)
+                lista, k = cd.verificar(g, s.tipo, perna_do_corte, s.eletrodo, acos, F, M)
             except cd.SemConta as erro:
                 return sem(SEM_CONTA, str(erro))
             if lista and (melhor is None or lista[0].aproveitamento > melhor[0][0].aproveitamento):
                 melhor = lista, nomes[k]
+        da_alma = [x for x in da_alma if x[0].sd >= MIUDO]
+        if da_alma:
+            piores = {c.titulo: (c, melhor[1]) for c in melhor[0]} if melhor else {}
+            for c, caso in da_alma:
+                if c.titulo not in piores or c.aproveitamento > piores[c.titulo][0].aproveitamento:
+                    piores[c.titulo] = c, caso
+            prontas = sorted(piores.values(), key=lambda x: (x[0].disposicao, -x[0].aproveitamento))
+            return pronta([c for c, _caso in prontas], prontas[0][1], texto)
         if melhor is None:                           # penetração total de ponta a ponta: nada além da própria barra
-            return sem(ATENDE, "penetração total: vale o metal-base, verificado com a barra")
+            total = "penetração total: vale o metal-base, verificado com a barra"
+            return sem(ATENDE, f"{total}; {na_alma.aviso}" if na_alma is not None and na_alma.aviso else total)
         lista, caso = melhor
         if lista[0].sd < MIUDO:
             return sem(SEM_ESFORCO, SEM_FORCA)

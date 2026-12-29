@@ -21,6 +21,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 A_CONFERIR = "A CONFERIR"
 SEM_CHAVE = il.SEM_CHAVE
 TIPICAS = "Ligações e bases típicas, montadas pelos critérios, sem verificação da resistência."
+NO_LUGAR = "chapa de nó no lugar da nervura ou da travessa"
 PERTO = 0.7                                          # m: a ligação vizinha que divide o nó, também quando a prancha não a desenha
 CABEM = 6                                            # nomes por extenso numa nota
 
@@ -90,9 +91,11 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
     macros = {i for x in edificio.ligacoes_projeto for q in x.lugares for i in q.macros}
     mexidas = lgm.mexidas(edificio, macros)
     prontas: dict[tuple, list] = {}                  # peças → [(ligação, macro)], duas no canto da treliça
-    sem_painel = set()
+    sem_painel, sem_conta = set(), set()             # sem_conta: os pés em que a chapa de nó rasgou a travessa ou tirou uma nervura
     for x in edificio.ligacoes_projeto:
         s = il.situacao(edificio, x, modelo, projeto, por_pecas, mexidas)
+        if s.nome == il.NAO_VERIFICADA:
+            sem_conta.update(tuple(q.pecas) for q in x.lugares)
         if s.nome not in (il.PRONTA, il.NO_3D) or not s.no_3d:
             continue
         prontas.update({tuple(q.pecas): [(x, i) for i in q.macros] for q in x.lugares if il.no_3d(edificio, x, q, mexidas=mexidas)})
@@ -104,12 +107,14 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
     for x in por_pecas.values():
         for i in x.pecas:
             da_peca[i].append(x)
-    por_detalhe, na_prancha = defaultdict(list), set()
+    por_detalhe, na_prancha, com_rasgo = defaultdict(list), set(), set()
     for no in lugares:
         meus, ponto = set(no.elementos), [float(c) / 1000 for c in no.ponto]
         todos = {x.pecas: math.dist(x.ponto, ponto) for i in no.elementos for x in da_peca[i] if (x.no == lgp.BASE or len(x.pecas) == 1) is (no.base is not None)}
         dele = [q for q, d in todos.items() if set(q) <= meus and d <= lj.DO_NO]
         na_prancha.update(dele)
+        if sem_conta.intersection(dele):
+            com_rasgo.add(no.detalhe)
         # a que divide o nó e a prancha não desenha, como a viga soldada no mesmo pilar, também tem de estar verificada
         juntas = dele + [q for q, d in todos.items() if q not in dele and d <= PERTO]
         feito = dele and {i for q in dele for i in q} == meus and all(q in prontas for q in juntas)
@@ -124,6 +129,8 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
             falta = "parafuso solto"
         elif any(i in sem_painel for i in usadas):
             falta = "falta o painel"
+        elif detalhe in com_rasgo:
+            falta = NO_LUGAR
         saida[detalhe] = Verificacao(detalhe, len(nos), sum(map(bool, nos)), tuple(sorted((x.nome for x in usadas.values()), key=lambda n: (len(n), n))),
                                      max((x.resultado.get("aproveitamento", 0.0) for x in usadas.values()), default=0.0), falta,
                                      "; ".join(dict.fromkeys(b for x in usadas.values() if (b := _bloco(x)))))
@@ -159,7 +166,7 @@ def nota(v: Verificacoes) -> str:
     """A nota da lista de material."""
     boas, outras = [x for x in v.values() if x.ok], _a_conferir(v)
     if not boas:
-        return TIPICAS
+        return " ".join(filter(None, (TIPICAS, _com_a_chapa_de_no(v))))
     feitas = "Resistência das ligações e bases verificada por elementos finitos"
     return f"{feitas}." if not outras else f"{feitas}: {_nomes([x.detalhe for x in boas])}. A conferir antes de fabricar: {outras}."
 
@@ -167,13 +174,19 @@ def nota(v: Verificacoes) -> str:
 def aviso(v: Verificacoes) -> str:
     """O da geração; vazio quando não falta nenhuma."""
     if not any(x.ok for x in v.values()):
-        return SEM_RESISTENCIA
+        return " ".join(filter(None, (SEM_RESISTENCIA, _com_a_chapa_de_no(v))))
     outras = _a_conferir(v)
     return f"ligações e bases ainda sem a verificação completa da resistência: {outras}. Confira em «Ligações do projeto» antes de fabricar." if outras else ""
+
+
+def _com_a_chapa_de_no(v: Verificacoes) -> str:
+    """O motivo das bases sem conta (D-4500), quando nenhum detalhe está verificado e a nota não os separa."""
+    das = [x.detalhe for x in v.values() if x.falta == NO_LUGAR]
+    return f"Com {NO_LUGAR}, sem cálculo: {_nomes(das)}." if das else ""
 
 
 def _a_conferir(v: Verificacoes) -> str:
     n = len(getattr(v, "sem_detalhe", ()))
     fora = [f"{n} {'ligação' if n == 1 else 'ligações'} sem detalhe na prancha ({'; '.join(v.sem_detalhe[:2])}{'; …' if n > 2 else ''})"] if n else []
-    com = [x.detalhe for x in v.values() if not x.ok]
+    com = [x.detalhe + (f" ({x.falta})" if x.falta and not x.feitos else "") for x in v.values() if not x.ok]
     return "; ".join([*([_nomes(com)] if com else []), *fora])

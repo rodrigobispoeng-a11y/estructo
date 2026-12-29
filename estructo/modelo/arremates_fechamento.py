@@ -79,6 +79,9 @@ def _quadro(face, ts, ss, hs) -> tuple:
 def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
     saida: list[Arremate] = []
     for k, f in enumerate(faces):
+        for vao, x in zip(f.vaos, f.domos):                  # AS.9d: a gola, com a aba em cima da telha
+            if x.v["gola"]:
+                saida.append(_contorno(f, k, vao, x.v["aba"], alto, x.v["gola"]))
         for tipo, *dados in f.bordas:
             aba = v["aba"] if tipo == CUMEEIRA else v["rufo"]
             if not aba:
@@ -110,13 +113,27 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
     return saida
 
 
+def _contorno(f, k: int, vao, aba: float, alto: float, sobe: float) -> Arremate:
+    """O arremate em volta de um vão: a aba sobre a telha e a que sobe (ou, com `sobe` negativo, entra) na borda dele."""
+    x_min, z_min, x_max, z_max = f.regiao.bounds
+    x0, x1, z0, z1, no_pe = vao
+    # a aba de fora não passa da ponta da telha
+    e, d, baixo, cima = max(x0 - aba, x_min), min(x1 + aba, x_max), z0 if no_pe else max(z0 - aba, z_min), min(z1 + aba, z_max)
+    abas = [_quadro(f, [x, x, y, y], [baixo, cima, cima, baixo], [alto] * 4) for x, y in ((x0, e), (x1, d)) if abs(x - y) > 1e-6]
+    abas += [_quadro(f, [x] * 4, [z0, z1, z1, z0], [alto, alto, alto + sobe, alto + sobe]) for x in (x0, x1)]
+    for z, w in ((z1, cima), *(() if no_pe else ((z0, baixo),))):
+        if abs(z - w) > 1e-6:
+            abas.append(_quadro(f, [x0, x1, x1, x0], [z, z, w, w], [alto] * 4))
+        abas.append(_quadro(f, [x0, x1, x1, x0], [z] * 4, [alto, alto, alto + sobe, alto + sobe]))
+    return Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), aba + abs(sobe), abas, k, (round(x1 - x0, 2), round(z1 - z0, 2)))
+
+
 def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate]:
     aba, saida = v["rufo"], []
     vizinhas = _paredes_do_lado(edificio, conjunto, v, alto, faces)
     for k, f in enumerate(faces):
         minha = next(x for x in vizinhas if x[1] is f)[0]
         metros = 0.0
-        x_min, z_min, x_max, z_max = f.regiao.bounds
         for t, sinal, eixo, z0, z1 in f.cantos:
             juntas = [(ordem, o, alto_dela, dela) for ordem, o, alto_dela in vizinhas for dela in _do_encontro(f, eixo, o)]
             # o trecho em que a outra veio antes já tem a peça dela
@@ -137,16 +154,7 @@ def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate
                 saida.append(Arremate(CANTOS, f.pavimento_id, b - a, 2 * aba, [_quadro(f, [onde, onde, dentro, dentro], [a, b, b, a], [alto] * 4),
                                                                               _quadro(f, [onde] * 4, [a, b, b, a], [alto, alto, fundo, fundo])], k))
         f.arremates[CANTOS] = metros
-        for x0, x1, z0, z1, no_pe in f.vaos if aba else ():
-            # a aba de fora não passa da ponta da telha
-            e, d, baixo, cima = max(x0 - aba, x_min), min(x1 + aba, x_max), z0 if no_pe else max(z0 - aba, z_min), min(z1 + aba, z_max)
-            abas = [_quadro(f, [x, x, y, y], [baixo, cima, cima, baixo], [alto] * 4) for x, y in ((x0, e), (x1, d)) if abs(x - y) > 1e-6]
-            abas += [_quadro(f, [x] * 4, [z0, z1, z1, z0], [alto, alto, alto - aba, alto - aba]) for x in (x0, x1)]
-            for z, w in ((z1, cima), *(() if no_pe else ((z0, baixo),))):
-                if abs(z - w) > 1e-6:
-                    abas.append(_quadro(f, [x0, x1, x1, x0], [z, z, w, w], [alto] * 4))
-                abas.append(_quadro(f, [x0, x1, x1, x0], [z] * 4, [alto, alto, alto - aba, alto - aba]))
-            saida.append(Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), 2 * aba, abas, k, (round(x1 - x0, 2), round(z1 - z0, 2))))
+        saida += [_contorno(f, k, vao, aba, alto, -aba) for vao in (f.vaos if aba else ())]
     return saida
 
 

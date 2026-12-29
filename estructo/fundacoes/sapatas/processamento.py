@@ -189,6 +189,11 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: di
                              favt_dos_porticos=cache_favt)
     uteis, acoes = pm.acoes_das_fundacoes(projeto, edificio, extras, snap, resultados, uteis, segunda_ordem, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
+    if projeto is not None:                                      # a carga concentrada do piso, como no dimensionamento (D-4129)
+        from estructo.analitico import carga_concentrada_piso as ccp
+        coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+        novas, mais, dos_casos = ccp.na_fundacao(edificio, snap, uteis, acoes, tipos, coef.gama_q, psi[1], ccp.dos_outros(extras))
+        uteis, acoes, tipos = [*uteis, *novas], {**acoes, **mais}, {**tipos, **dos_casos}
     return _por_sapata(edificio, uteis, acoes, tipos)
 
 
@@ -201,8 +206,8 @@ def _por_sapata(edificio, uteis, acoes, tipos) -> dict[str, list]:
             por_comb = {nome: {p: e for p, e in d.items() if p in ids} for nome, d in acoes.items()}
             if not any(por_comb.values()):
                 continue
-            # a combinação de uma etapa de montagem em que o pilar ainda não está de pé (PRE.10) não é da sapata
-            saida[s.id] = sc.combinacoes_da_analise([c for c in uteis if por_comb.get(c.nome) or not c.etapa], por_comb, tipos)
+            # não é da sapata a da etapa de montagem em que o pilar ainda não está de pé (PRE.10) nem a da carga concentrada que pede de outra fundação
+            saida[s.id] = sc.combinacoes_da_analise([c for c in uteis if por_comb.get(c.nome)], por_comb, tipos)
     return saida
 
 

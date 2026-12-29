@@ -18,6 +18,7 @@ MESA, BASE, EMENDA = "mesa", "base", "emenda"        # onde o grupo se liga: pon
 ALMA, VIGA = "alma", "viga"                          # ponta de viga na alma do pilar e na de outra viga (MET.29d)
 JOELHO, CUMEEIRA = "joelho", "cumeeira"              # do pórtico de cobertura (AS.4i): viga inclinada no pilar e as duas vigas no alto
 DE_PORTICO = (JOELHO, CUMEEIRA)
+DE_DUAS = (EMENDA, CUMEEIRA)                            # os encontros de duas peças, sem apoio no meio
 NO_APOIO = (MESA, ALMA, VIGA)                        # os de ponta de viga, com os nomes dos apoios da calculadora
 COM_OPOSTA = (*NO_APOIO, JOELHO)                      # os que podem ter viga dos dois lados do apoio na mesma conta
 TRELICA = "trelica"                                  # as barras que se encontram no eixo de um pilar, viga ou banzo de perfil I (MET.29h)
@@ -33,12 +34,14 @@ class LugarDaLigacao:
     """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar; o apoio e as barras do nó de treliça; no canto dela, o
     apoio, o banzo e as barras), e a macro criada no 3D. `macro_no`: a da chapa de nó do canto, que tem também a de topo. `lado`: 1 na viga que é a do outro lado do
     apoio na entrada, quando as duas têm detalhes diferentes (D-3266).
-    `virada`: na viga que passa pelo pilar de mesas diferentes, a primeira ponta chega à mesa de baixo."""
+    `virada`: na viga que passa pelo pilar de mesas diferentes, a primeira ponta chega à mesa de baixo.
+    `girada`: a base recebe o detalhe girado 180° em volta do pilar, porque o contraventamento dela chega pelo outro lado (D-3759)."""
     pecas: list[str] = field(default_factory=list)
     macro: str = ""
     lado: int = 0
     macro_no: str = ""
     virada: bool = False
+    girada: bool = False
 
     @property
     def macros(self) -> tuple[str, ...]:

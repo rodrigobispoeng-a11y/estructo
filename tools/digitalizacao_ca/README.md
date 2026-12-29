@@ -11,3 +11,7 @@ autoral); rodar os scripts na pasta onde elas estiverem.
 3. `track.py`, `f5.py`: Figura 5, curvas seguidas linha a linha.
 4. `tab_fino.py [n]`: interpolação (n = 193 pontos em ℓ1/ℓ2 na versão atual) entre curvas numa grade log10 e preenchimento conservador fora delas.
 5. `overlay.py`: desenha as curvas da grade sobre a figura, para conferência.
+
+## Figuras 12 a 18 (VN.5, D-4091)
+
+`reticulados.py <pasta das imagens>` confere os vértices gravados em `estructo/cargas/vento_reticulados.py` contra as figuras.

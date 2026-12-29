@@ -48,6 +48,7 @@ from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
 from estructo.analitico.cargas import MOTIVO_MOMENTO_ESCADA, PAPEL_DA_LAJE, PAPEL_NO_PILAR
 from estructo.analitico.solver import nucleo as nu
 from estructo.analitico.solver import snapshot as ss
+from estructo.modelo.requadros_na_planta import MOTIVO_APOIO as MOTIVO_NO_REQUADRO
 from estructo.fundacoes.radier_estacas import tem_estaca
 from estructo.normas import materiais_6118 as m6118
 
@@ -642,7 +643,7 @@ def _transferir_grelha(g, pav, k, nivel, pt: _Portico, casos_portico, novas, dia
         """('pilar', id) | ('viga', barra da grelha, nó da viga) | None."""
         membros = corpos.do_no(no_id)
         for m in membros:
-            if m in apoio and apoio[m].origem[0].motivo != rampas.MOTIVO_APOIO_VIGA_INCLINADA:    # D-3127: ali a laje segue na viga
+            if m in apoio and apoio[m].origem[0].motivo not in (rampas.MOTIVO_APOIO_VIGA_INCLINADA, MOTIVO_NO_REQUADRO):    # D-3127, D-4510: ali a laje segue na viga
                 o = apoio[m].origem[0]
                 tipo = {"apoio_muro_grelha": "muro", "apoio_muro_isolado": "muro_isolado",
                         grelha.MOTIVO_BASE_ELASTICA: "solo", rampas.MOTIVO_APOIO_RAMPA: "solo"}.get(

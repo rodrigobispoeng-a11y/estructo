@@ -37,6 +37,9 @@ def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
         if np.cross(x, y)[2] < 0:
             x = -x
         return x, y
+    if n.funcoes:
+        s, lado, altura = n.no_apoio.T
+        return lado, altura
     if n.tipo == mc.DE_TERCA:                                # ao longo da viga, com a terça na horizontal e por cima; na longarina, para fora do pilar
         a, t = n.eixo_do_apoio, n.vigas[0].R[:, 0]
         x = t - (t @ a) * a
@@ -293,14 +296,15 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
             alcance = _fim(n, v, s, x)                      # a peça acaba antes
         else:
             quebras.append(((s * alcance, min(zs)), (s * alcance, max(zs))))
-        chamadas.append((["VIGA"], np.array([s * (alcance - 95.0), max(zs)]), np.array([-0.3 * s, 1.0])))
+        chamadas.append(([_o_que_e(n, v)], np.array([s * (alcance - 95.0), max(zs)]), np.array([-0.3 * s, 1.0])))
     if passa is not None:
         corte = [(n.ponto + perto * para, -para), (n.ponto + longe * para, para)]
         corpos += [c for c in passa.corpos if _alcanca(c, corte)]
         zs = [(q - n.ponto) @ y for c in passa.corpos[:1] for fa in c.faces for q in fa]
-        chamadas.append((["VIGA"], np.array([0.0 if n.tipo == mc.NA_VIGA else _eixo_x(passa, n, x), max(zs)]), np.array([-0.3, 1.0])))
+        chamadas.append(([_o_que_e(n, passa)], np.array([0.0 if n.tipo == mc.NA_VIGA else _eixo_x(passa, n, x), max(zs)]), np.array([-0.3, 1.0])))
     else:
         corte = []
+    corpos += [c for p in n.soltas for c in p.corpos]
     # a chapa que os parafusos de frente prendem fica por trás da alma: tracejada
     de_frente = n.tipo == mc.NA_VIGA and any(abs(float(b.d @ para)) > 0.7 for b in bs)
     _linhas(f, oc, corpos, n, x, y, corte, ocultas=lambda c: c.tipo == pd.CHAPA and de_frente)
@@ -308,18 +312,27 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
     for a, b in quebras:
         _quebra(f, oc, a, b)
     if n.tipo in (mc.NA_VIGA, mc.EMENDA):
-        for v in n.vigas:
+        s_ = 1.0 if float(_saida(n, n.vigas[0]) @ x) >= 0 else -1.0           # para onde sai a peça que chega
+        for c in n.soltas:
+            q = np.vstack([fa for k in c.corpos for fa in k.faces]) - n.ponto
+            chamadas.append(([c.marca], np.array([s_ * (max(s_ * (q @ x)) - 10.0), min(q @ y) + 10.0]), np.array([0.3 * s_, -1.0])))
+        for v in (*([n.apoio] if n.soltas else []), *n.vigas):
             seus = n.dos(v)
             s = 1.0 if float(_saida(n, v) @ x) >= 0 else -1.0
             b = min(seus, key=lambda b: (round(float((b.p - n.ponto) @ y)), -s * float((b.p - n.ponto) @ x)))
             q = b.p + (b.d * mv.pega(b) / 2 if abs(float(b.d @ para)) > 0.7 else 0) - n.ponto
-            chamadas.append((_textos([*seus, *n.da_alma(v)]), np.array([q @ x, q @ y - 0.7 * b.ø]), np.array([0.45 * s, -1.0])))
+            para_onde = np.array([0.45 * s, -1.0]) if not n.soltas else np.array([1.4 * s_, -1.0]) if v is not n.apoio else np.array([-s_, -0.5])
+            chamadas.append((_textos([*seus, *n.da_alma(v)]), np.array([q @ x, q @ y - 0.7 * b.ø]), para_onde))
     else:
         b = min(bs, key=lambda b: float((b.p - n.ponto) @ y))
         q = b.p - n.ponto
         s = -1.0 if float(b.d @ x) > 0 else 1.0
         chamadas.append((_textos(bs), np.array([q @ x + s * 0.6 * b.ø, q @ y]), np.array([s, -0.6])))
     _chamar(f, oc, chamadas)
+
+
+def _o_que_e(n: mc.No, v: mc.Peca) -> str:
+    return n.funcoes.get(v.elemento_id, "Viga").upper()
 
 
 ALEM_DA_CHAPA = 110.0            # mm do perfil que recebe a chapa, mostrados de cada lado dela
@@ -422,7 +435,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         q = np.column_stack([q @ x, q @ y])
         alvo = min(q, key=lambda p: min(float(np.linalg.norm(p - np.array([(b.p - n.ponto) @ x, (b.p - n.ponto) @ y]))) for b in n.parafusos) * -1
                    + 0.5 * abs(float(p @ g)))
-        chamadas.insert(0, ([*_texto_da_chapa(o, n, c), *([f"PASSANTE, RASGO NO TUBO DE {_mm(_rasgo(n, q))} mm"] if n.em_tubo else [])], alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
+        chamadas.insert(0, ([*_texto_da_chapa(o, n, c), *([f"PASSANTE, RASGO NO TUBO DE {_mm(_rasgo(n, q))} mm"] if n.tubo_rasgado else [])], alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
     r = max(((k * t + np.array([-k[1], k[0]]) * w_) for t in (0.8 * ate[0], 0.8 * ate[1]) for w_ in (min(ws), max(ws))),
             key=lambda p: min(float(np.linalg.norm(p - np.array([d @ x, d @ y]) * 150)) for _v, d, *_r in barras))
     chamadas.append(([_nome_do_apoio(n), mn.perfil_do_apoio(n)], r, r / (np.linalg.norm(r) or 1.0)))

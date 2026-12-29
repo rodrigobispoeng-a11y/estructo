@@ -23,6 +23,8 @@ SO_MACRO = "Use a macro da barra «Ligações», sem cálculo"
 def _de_fora(partes: list[str], r) -> None:
     if r.fora:
         partes.append("Fora do 3D: " + "; ".join(f"{n}, {m}" for n, m in r.fora[:4]) + (f"; e mais {len(r.fora) - 4}" if len(r.fora) > 4 else "") + ".")
+    if r.antigas:
+        partes.append(f"No 3D continuam, de um cálculo anterior: {', '.join(r.antigas[:6])}" + (f" e mais {len(r.antigas) - 6}" if len(r.antigas) > 6 else "") + ". Apague ou corrija.")
 
 
 class ControleLigacoes(QObject):
@@ -90,7 +92,7 @@ class ControleLigacoes(QObject):
             esforcos = lp.Esforcos(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "ligações"))
             for x in lida.lugares:
                 if x.calculavel and x.pecas not in lida._demandas:  # noqa: SLF001
-                    lida._demandas[x.pecas] = esforcos.no_lugar(x)  # noqa: SLF001
+                    lida._demandas[x.pecas] = esforcos.no_lugar(x, lida.lugares)  # noqa: SLF001
             return esforcos
         try:
             lida.esforcos = em_segundo_plano.executar(ler, "Lendo os esforços do pórtico em cada nó…", pai or self.j, titulo=TITULO)
@@ -175,7 +177,7 @@ class ControleLigacoes(QObject):
         return aberta
 
     def importar(self, ids=None) -> bool:
-        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura, com os suportes das terças e longarinas quando se pedem todas."""
+        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura, com os suportes das terças e longarinas e as cantoneiras dos vãos da cobertura quando se pedem todas."""
         from estructo.aplicacoes import importar_ligacoes as il
         e = self.edificio
         if e is None:
@@ -183,6 +185,7 @@ class ControleLigacoes(QObject):
             return False
         partes, feito = [], False
         suportes = ids is None and self._importar_suportes(partes)
+        cantoneiras = ids is None and self._importar_cantoneiras(partes)
         if e.ligacoes_projeto:
             r = il.importar(e, ids, self.chave(), self.j.projeto, self.leitura(com_esforcos=False).por_pecas())
             feito = r.diferenca is not None and self.executar(r.diferenca)
@@ -199,7 +202,7 @@ class ControleLigacoes(QObject):
         elif not partes:
             partes.append("O projeto ainda não tem ligações dimensionadas. Comece pela lista «Ligações do projeto».")
         self.avisar(" ".join(partes) or "Nada foi importado.")
-        return feito or suportes
+        return feito or suportes or cantoneiras
 
     def _importar_suportes(self, partes: list[str]) -> bool:
         """MET.9m: os suportes das terças e das longarinas, com os esforços do pórtico de agora."""
@@ -224,6 +227,32 @@ class ControleLigacoes(QObject):
             partes.append(f"{_conta(r.lugares, 'suporte', 'suportes')}{r.de_que} no 3D.")
         elif r.em_dia and not r.fora:
             partes.append("Os suportes já estão no 3D.")
+        _de_fora(partes, r)
+        return feito
+
+    def _importar_cantoneiras(self, partes: list[str]) -> bool:
+        """AS.9u4: as do contorno dos vãos da cobertura, com os esforços do pórtico de agora."""
+        from estructo.aplicacoes import importar_cantoneiras as ic
+        from estructo_ui.janelas import em_segundo_plano
+        e = self.edificio
+        if not ic.tem_o_que_verificar(e):
+            return False
+
+        def verificar():
+            from estructo.aco import verificacao_edificio as ve
+            from estructo.execucao_global import portico_para_consulta
+            return ve.verificar(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "ligações dos vãos da cobertura"))
+        try:
+            resultado = em_segundo_plano.executar(verificar, "Verificando as ligações dos vãos da cobertura…", self.j, titulo=TITULO)
+        except Exception as erro:  # noqa: BLE001 (sem pórtico não há cantoneira, e as ligações do projeto ainda entram)
+            partes.append(f"Sem as cantoneiras dos vãos da cobertura: {erro}.")
+            return False
+        r = ic.importar(e, resultado)
+        feito = r.diferenca is not None and self.executar(r.diferenca)
+        if feito:
+            partes.append(f"{_conta(r.lugares, 'cantoneira', 'cantoneiras')} dos vãos da cobertura no 3D.")
+        elif r.em_dia and not r.fora:
+            partes.append("As cantoneiras dos vãos da cobertura já estão no 3D.")
         _de_fora(partes, r)
         return feito
 
@@ -263,6 +292,68 @@ class ControleLigacoes(QObject):
         texto = ". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado."
         self.avisar(" ".join([texto, *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if viradas else [])]))
         return sum(1 for _x, a in feitas if a.ok)
+
+    def rigidezes(self, ids=None) -> list:
+        """MET.43: o que cada ponta de viga ligada e cada base são pelo cálculo e pelo modelo."""
+        from estructo.aplicacoes import rigidez_no_portico as rp
+        return rp.comparar(self.leitura(com_esforcos=False), ids)
+
+    def levar_rigidez(self, ids=None) -> bool:
+        """MET.43: põe na ponta das vigas e no pé dos pilares a rigidez calculada das ligações."""
+        from estructo.aplicacoes import rigidez_no_portico as rp
+        try:
+            r = rp.levar(self.leitura(com_esforcos=False), ids)
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não feito: {recusa}.")
+            return False
+        feito = r.diferenca is not None and self.executar(r.diferenca)
+        partes = [f"Rigidez de {', '.join(r.ligacoes[:6])}{f' e mais {len(r.ligacoes) - 6}' if len(r.ligacoes) > 6 else ''} levada ao pórtico em "
+                  f"{rp.pontas(r)}. {rp.DEPOIS}."] if feito else [] if r.diferenca is not None else ["Nenhuma rigidez a levar."]
+        if r.fora:
+            partes.append(f"Ficaram fora: {rp.resumo(f'{n}, {m}' for n, m in r.fora)}.")
+        if partes:
+            self.avisar(" ".join(partes))
+        return feito
+
+    def repetir_rigidez(self, ids=None, pai=None):
+        """MET.43b: repete esforços e ligações até a rigidez parar de mudar e mostra as repetições. O que estabilizou já vai ao modelo."""
+        from estructo_ui.janelas.repetir_rigidez import JanelaRepetirRigidez
+        feita = self.calcular_repeticao(ids, pai=pai)
+        if feita is None:
+            return None
+        janela = JanelaRepetirRigidez(self, ids, *feita, pai or self.j)
+        janela.show()
+        return janela
+
+    def calcular_repeticao(self, ids=None, limite: int | None = None, pai=None):
+        """(a repetição, se ela está no modelo: vai sozinha quando estabilizou); None quando não há o que repetir, falhou ou foi cancelada."""
+        from estructo.aplicacoes import rigidez_ate_estabilizar as rep
+        from estructo_ui.janelas import em_segundo_plano
+        limite = limite or rep.LIMITE
+
+        def rodar(aviso):
+            def checar():
+                if aviso.cancelar():
+                    raise _Parar
+
+            def avanco(vez, feito, texto):
+                aviso(int(1000 * (vez - 1 + feito)), 1000 * limite, f"Repetição {vez} de até {limite}: {texto}")
+            return rep.repetir(self.j.projeto, self.edificio, ids, limite, avanco, checar)
+        try:
+            r = em_segundo_plano.executar(rodar, "Repetindo esforços e ligações…", pai or self.j, titulo=TITULO, com_aviso=True, cancelavel=True)
+        except _Parar:
+            self.avisar("Repetição cancelada: o modelo não mudou.")
+            return None
+        except Exception as erro:  # noqa: BLE001 (o pórtico pode não ter solução)
+            self.avisar(f"Repetição não feita, e o modelo não mudou: {erro}")
+            return None
+        if r.situacao == rep.SEM_LIGACAO or not r.passos:
+            self.avisar(" ".join([f"{rep.titulo(r)}.", *rep.explicacao(r)]))
+            return None
+        no_modelo = r.estavel and (r.diferenca is None or self.executar(r.diferenca))
+        if no_modelo or not r.estavel:               # recusada pelo programa, fica o motivo que ele deu
+            self.avisar(f"{rep.titulo(r)}.")
+        return r, no_modelo
 
     def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):
         """(`conta` de cada ligação em `situacoes`, as que nem se calculam); (None, []) quando não há nenhuma. Cancelar fica com as já feitas."""

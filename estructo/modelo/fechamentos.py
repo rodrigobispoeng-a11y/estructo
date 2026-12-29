@@ -32,7 +32,6 @@ MENOR_CHAPA = 0.30           # m
 NO_CANTO = 0.01              # m: faixa em que se mede a altura do canto
 SEM_AREA = 1e-3              # m²: resto menor que isto não é chapa
 MAXIMO_DE_CHAPAS = 20000
-INCLINACAO_MINIMA = 0.05     # Eternit, catálogo de telhas metálicas: 5 % com recobrimento
 DOBRA = math.radians(5.0)    # duas águas que se encontram com menos giro que isto são a mesma cobertura (arco)
 
 
@@ -850,6 +849,12 @@ def paginar(edificio, conjunto) -> Paginacao:
     return p
 
 
+def _curva(f: Face) -> bool:
+    """Se a água muda de inclinação de um apoio para o outro, como no arco; na reta há um ponto por terça, todos alinhados."""
+    quedas = [abs(b[2] - a[2]) / plano for a, b in zip(f.pontos, f.pontos[1:]) if (plano := math.dist(a[:2], b[:2])) > 1e-6]
+    return bool(quedas) and max(quedas) - min(quedas) > 5e-3
+
+
 def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
     from estructo.modelo import cargas_steel_deck as csd
     from estructo.unidades import formatar_numero as num
@@ -864,8 +869,10 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append(f"{', '.join(tortas)}: oblíqua às chapas, não recebe a carga da área.")
     if p.variante.apoio and p.apoio > p.variante.apoio + 0.01:
         saida.append(f"Apoios a até {num(p.apoio, 2)} m; o fabricante limita este produto a {num(p.variante.apoio, 2)} m.")
-    if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < INCLINACAO_MINIMA - 1e-3 and not any(len(f.pontos) > 2 for f in p.faces):
-        saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede 5 % ou mais.")
+    if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < p.produto.inclinacao - 1e-3 and not any(_curva(f) for f in p.faces):
+        saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede {num(100 * p.produto.inclinacao, 1).removesuffix(',0')} % ou mais.")
+    if p.produto.linha == pr.FIBROCIMENTO and v.get("carga") == cj.TROCAR:
+        saida.append("O peso é o da telha seca. Some à carga das terças a água que o fibrocimento absorve e volte para «Manter a da macro».")
     if conjunto.tipo == cj.COBRIR:
         saida += ac.sem_lugar(edificio)
         saida += ada.sem_lugar(edificio, conjunto).values()

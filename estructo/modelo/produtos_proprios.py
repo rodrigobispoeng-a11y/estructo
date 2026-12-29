@@ -12,7 +12,8 @@ from dataclasses import dataclass, replace
 from estructo.modelo import produtos_fechamento as pr
 
 LINHAS = tuple(x for x in pr.LINHAS if x != pr.OUTRO)
-COM_ONDA = (pr.TELHA, pr.TERMICA, pr.DECK)
+COM_ONDA = (*pr.TELHAS, pr.DECK)
+DE_CHAPA = (pr.TELHA, pr.TERMICA, pr.DECK)
 COM_NUCLEO = (pr.TERMICA,)
 COBRIMENTO_MINIMO = 0.050                                    # m, concreto sobre a fôrma (NBR 8800:2024, N.5 a)
 
@@ -34,12 +35,12 @@ def _numero(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
-def nome_da_variante(linha: str, e: float, nucleo: float = 0.0) -> str:
+def nome_da_variante(linha: str, e: float, nucleo: float = 0.0, isolante: str = "PIR") -> str:
     """O nome da espessura como nos de fábrica: a chapa com duas casas, a placa e o núcleo sem as que sobram."""
     if linha in (pr.TELHA, pr.DECK):
         return pr._mm(e * 1000)
     mm = f"{(nucleo or e) * 1000:.1f}".removesuffix(".0").replace(".", ",")
-    return f"PIR {mm} mm" if linha == pr.TERMICA else f"{mm} mm"
+    return f"{isolante} {mm} mm" if linha == pr.TERMICA else f"{mm} mm"
 
 
 def peso_da_bobina(e: float, util: float) -> float:
@@ -64,9 +65,9 @@ def problemas(p: ProdutoProprio) -> str:
     from estructo.modelo.catalogo_steel_deck import CAMPOS
     if p.linha not in LINHAS:
         return f"tipo de produto desconhecido: {p.linha}"
-    if not isinstance(p.fonte, str) or not isinstance(p.variantes, tuple) or not isinstance(p.deck, tuple) \
+    if not isinstance(p.fonte, str) or not isinstance(p.isolante, str) or not isinstance(p.variantes, tuple) or not isinstance(p.deck, tuple) \
             or not all(isinstance(v, pr.Variante) and isinstance(v.nome, str) and all(map(_numero, (v.e, v.peso, v.apoio, v.nucleo))) for v in p.variantes) \
-            or not all(map(_numero, (p.util, p.comprimento, p.altura, p.passo, p.crista, p.rampa, p.concreto, p.laje_minima))) \
+            or not all(map(_numero, (p.util, p.comprimento, p.altura, p.passo, p.crista, p.rampa, p.concreto, p.laje_minima, p.inclinacao))) \
             or not isinstance(p.cor, tuple) or len(p.cor) != 3 or not all(_numero(c) and 0 <= c <= 1 for c in p.cor):
         return "há um valor inválido"
     if not 0.10 <= p.util <= 5.0:
@@ -75,6 +76,10 @@ def problemas(p: ProdutoProprio) -> str:
         return "o comprimento vai de 0,30 a 30 m"
     if min(p.altura, p.passo, p.crista, p.rampa, p.concreto, p.laje_minima) < 0:
         return "há uma medida negativa"
+    if p.linha in COM_NUCLEO and not 0 < len(p.isolante.strip()) <= 20:
+        return "o nome do isolante vai de 1 a 20 letras"
+    if not 0 <= p.inclinacao <= 1:
+        return "a menor inclinação vai de 0 a 100 %"
     if p.linha in COM_ONDA:
         if not 0.005 <= p.altura <= 0.30:
             return "a altura da onda vai de 5 a 300 mm"
@@ -94,7 +99,7 @@ def problemas(p: ProdutoProprio) -> str:
         return "informe ao menos uma espessura"
     if len({v.nome for v in p.variantes}) < len(p.variantes):
         return "há duas espessuras iguais"
-    maior = 0.003 if p.linha in COM_ONDA else 0.30
+    maior = 0.003 if p.linha in DE_CHAPA else 0.30
     for v in p.variantes:
         if not 0 < v.e <= maior:
             return f"{v.nome}: a espessura {'da chapa ' if maior < 0.01 else ''}vai até {maior * 1000:.0f} mm"

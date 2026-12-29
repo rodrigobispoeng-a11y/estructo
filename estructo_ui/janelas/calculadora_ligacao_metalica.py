@@ -50,6 +50,7 @@ from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_mesas as ms
 from estructo.aco import ligacao_portico as po
+from estructo.aco import ligacao_reforcos as rf
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacao_topo_viga as tv
 from estructo.aco import ligacao_viga_inclinada as vi
@@ -525,6 +526,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.bloco_dx, self.bloco_dy = mm(-5000, 5000, 0), mm(-5000, 5000, 0)
         for w, onde in ((self.bloco_dx, "da alma"), (self.bloco_dy, "das mesas")):
             w.setToolTip(f"Do centro da placa ao centro do bloco na direção {onde}, com sinal: diferente de zero com o pilar fora do centro do bloco")
+        self.impede = lambda: ""                             # por que a ligação do projeto não se calcula como está nos campos (`ligacao_vinculada`)
         self.do_modelo: tuple[str, ...] = ()                  # as fundações lançadas de que o bloco vem (`ligacao_vinculada`)
         self.vizinhas: tuple = ()                             # as outras bases no mesmo concreto, também de lá
         self.nos: tuple = ()                                  # as chapas de nó dos contraventamentos no pé, também de lá
@@ -2811,6 +2813,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         from estructo_ui.janelas import em_segundo_plano
         self._espera.stop()
         self.vai_calcular.emit()
+        if motivo := self.impede():
+            return self._falhou(motivo)
         try:
             g = self.ligacao()
             n = len(g.casos)
@@ -2829,6 +2833,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         pronto = self.resultado if not self._espera.isActive() else None
         self._espera.stop()
         self.vai_calcular.emit()
+        if motivo := self.impede():
+            return self._falhou(motivo)
         if self._espera.isActive():                           # o projeto trouxe esforços novos
             self._espera.stop()
             pronto = None
@@ -3211,6 +3217,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         if barras := [b for n in self.nos for b in n.barras] if r.ligacao.inteiras else []:
             faixa = lambda v: self._valor(v[0], "kN") if len(v) == 1 else f"{self._valor(v[0], 'kN')} a {self._valor(v[-1], 'kN')}"  # noqa: E731
             notas.append(("", NOTA_NO_DO_PE.format(forcas="; ".join(f"{b.nome}, {faixa(sorted({b.forcas.get(c.caso, 0.0) for c in r.casos}))}" for b in barras))))
+            if diz := rf.nota_do_no(self.dados(), r.ligacao):
+                notas.append(("", diz))
         if r.ligacao.base:
             b = r.ligacao.base
             notas += [("", NOTA_ANCORAGEM), (vl.CHUMBADORES, NOTAS_DA_ANCORAGEM[b.ancoragem.tipo])] if b.ancoragem else [("", NOTA_BASE)]

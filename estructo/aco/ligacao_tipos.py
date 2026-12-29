@@ -2478,6 +2478,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     casos = {k: np.array(v, float) for k, v in p.casos.items()}
     for no in p.nos:
         _no_na_base(p, g, no, [q for q in pecas if q.barra == p.pilar.nome], cg, casos)
+    ligacao_reforcos().dar_lugar_ao_no(p, g, placa)
     g.extremos.append(lm.Extremo(p.pilar.nome, alto, EIXOS_DA_BASE, False, cg, {k: tuple(map(float, v)) for k, v in casos.items()},
                                 segue=segura_o_empenamento(p.tipo, s)))
 

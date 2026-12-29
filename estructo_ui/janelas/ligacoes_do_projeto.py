@@ -28,7 +28,7 @@ PAPEL = Qt.ItemDataRole.UserRole
 NO = il.NOME_DO_NO
 VAZIA = ("Ainda não há ligações. «Sugerir grupos» lê os esforços do pórtico em cada nó e junta os de mesmos perfis e esforços parecidos num detalhe só. "
          "Para uma ligação de cada vez, escolha o nó na vista «Nós e barras 3D» e use «Criar ligação».")
-CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
+CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.NAO_VERIFICADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
 
 
 def texto_da_situacao(s, n: int) -> str:
@@ -154,7 +154,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         for x in e.ligacoes_projeto:
             s = il.situacao(e, x, chave, self.controle.j.projeto, por_pecas)
             contas[s.nome] = contas.get(s.nome, 0) + 1
-            r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
+            r = x.resultado if s.nome != il.NAO_VERIFICADA and x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(_perfil(x.entrada[c]) for c in ("viga", "pilar") if x.entrada.get(c)))
             if x.no == lgp.TRELICA:
                 perfis = f"{' e '.join(dict.fromkeys(d['perfil'] for d in x.entrada['diagonais']))} em {perfis}"
@@ -197,7 +197,7 @@ class JanelaLigacoesDoProjeto(QWidget):
         partes = [f"{len(ocupados)} de {len(ocupados) + sum(x.calculavel for x in soltos)} nós com ligação"]
         partes += [f"{n} {um if n == 1 else varios}" for s, um, varios in (
             (il.A_DIMENSIONAR, "a dimensionar", "a dimensionar"), (il.DESATUALIZADA, "desatualizada", "desatualizadas"),
-            (il.NAO_ATENDE, "não atende", "não atendem"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
+            (il.NAO_ATENDE, "não atende", "não atendem"), (il.NAO_VERIFICADA, "não verificada", "não verificadas"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
         lados = [x.nome for x in e.ligacoes_projeto if lj.falta_o_outro_lado(lida, x)]
         notas = [f"{', '.join(lados)}: há viga do outro lado do apoio fora da conta. Junte as duas ligações ou confira à parte "

@@ -24,6 +24,7 @@ from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import nos_na_base as nb
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -177,17 +178,56 @@ def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
 
 
 def vao_da_ponta(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
-    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro."""
+    """m, da ponta `p` do lugar `x` até o apoio seguinte da peça; zero sem outro. Na emenda e na cumeeira, o vão da viga inteira, dos dois lados delas (D-4493 e
+    D-4494): não depende de qual das duas peças foi lançada antes."""
+    if x.no not in lgp.DE_DUAS:
+        return _ate_o_seguinte(leitura, x, p)[0]
+    return _pelas_emendas(leitura, x, p) + _pelas_emendas(leitura, x, _na_outra(leitura, x, replace(p, X=tuple(-c for c in p.X))))
+
+
+def _na_outra(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> lp.Ponta:
+    """`p` na outra peça de `x`. Na emenda ela segue a mesma reta; na cumeeira, desce a outra água."""
+    outra = next(i for i in x.pecas if i != p.peca)
+    if x.no == lgp.CUMEEIRA:
+        ate = max(np.array(_extremos(leitura.edificio, ps.pecas(leitura.edificio)[outra][1])) - np.array(p.o), key=np.linalg.norm)
+        p = replace(p, X=tuple(float(c) for c in ate / np.linalg.norm(ate)))
+    return replace(p, peca=outra)
+
+
+def _pelas_emendas(leitura: Leitura, x: lp.Lugar, p: lp.Ponta) -> float:
+    """O vão a partir de `p`, passando pelas outras emendas e pela cumeeira até um apoio ou até a ponta livre do balanço. As vigas e barras que a peça só recebe não são apoio dela."""
+    total, vistas, pecas = 0.0, {x.pecas}, ps.pecas(leitura.edificio)
+    e_pilar = lambda i: pecas[i][0] == ps.PILAR or getattr(pecas[i][1], "funcao", "") == bm.PILAR  # noqa: E731
+    while True:
+        trecho, x, o = _ate_o_seguinte(leitura, x, p, lambda y, i=p.peca: y.no in lgp.DE_DUAS or y.no != lgp.TRELICA and (y.pecas[0] == i or e_pilar(y.pecas[0])))
+        if x is None:
+            return total + max(0.0, max(float((np.array(q) - np.array(p.o)) @ np.array(p.X)) for q in _extremos(leitura.edificio, pecas[p.peca][1])))
+        total += trecho
+        if x.no not in lgp.DE_DUAS or x.pecas in vistas:
+            return total
+        vistas.add(x.pecas)
+        p = _na_outra(leitura, x, replace(p, o=o))
+
+
+def _extremos(edificio, peca) -> tuple:
+    if isinstance(peca, bm.BarraMetalica):
+        return peca.inicio, peca.fim
+    cota = next(p.cota for p in edificio.pavimentos if any(v is peca for v in p.vigas))
+    return tuple((*q[:2], cota) for q in (peca.pontos[0], peca.pontos[-1]))
+
+
+def _ate_o_seguinte(leitura: Leitura, x: lp.Lugar, p: lp.Ponta, para=lambda _y: True) -> tuple[float, lp.Lugar | None, tuple]:
+    """(a distância, o lugar e o ponto dele), do primeiro lugar em que `para` vale."""
     achados, o, X = [], np.array(p.o), np.array(p.X)
     for outro in leitura.lugares:
-        if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1:
+        if p.peca not in outro.pecas or outro is x and len(x.pontas) == 1 or not para(outro):
             continue
         for q in outro.pontas or ():
             d = np.array(q.o) - o
             adiante = float(d @ X)
             if adiante > 0.5 and float(np.linalg.norm(d - adiante * X)) < 1.0:
-                achados.append(adiante)
-    return min(achados, default=0.0)
+                achados.append((adiante, outro, q.o))
+    return min(achados, key=lambda a: a[0], default=(0.0, None, p.o))
 
 
 def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, dif: lp.DoisLados | None) -> tuple[dict, str]:

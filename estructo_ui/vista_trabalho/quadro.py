@@ -23,6 +23,9 @@ from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
 SELECIONAR, BARRA, PLANO_2, PLANO_3 = "selecionar", "barra", "plano2", "plano3"
+PLANO_FACE = "plano_face"                # AS.9z: o plano de trabalho pela face de uma peça, no 3D
+DE_PLANO = (PLANO_2, PLANO_3, PLANO_FACE)
+NO_PLANO = 0.001                         # m: até aqui o ponto capturado já está no plano, e vale ele mesmo
 TIRANTE = "tirante"                      # MET.39: lança como a `BARRA`, já com o perfil, a função e os extremos do tirante
 LIGACAO = "ligacao"                                            # MET.28: escolhe as peças que a ligação une
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
@@ -214,6 +217,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
         self.previa_do_traco = None              # (a, b) → pontas, com o segundo ponto ainda no cursor
         self.marcados: list = []                 # pontos do edifício já marcados
         self.captura: av.Captura | None = None
+        self.preso_no_plano = False                           # AS.9z: a captura fora do plano da vista vale pela projeção nele
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
@@ -308,7 +312,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.clicando(self.pecaClicada.emit, peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
-                self.marcar(self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor))
+                self.marcar(self._destino())
 
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         if self._arrasto is not None:
@@ -395,7 +399,10 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
     def _destino(self):
         if self._cursor is None:
             return None
-        return self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
+        vista = self.conteudo.vista
+        if self.captura and not (self.preso_no_plano and self.ferramenta not in DE_PLANO and abs(vista.no_plano(self.captura.espaco)[2]) > NO_PLANO):
+            return self.captura.espaco
+        return vista.no_espaco(*self._cursor)
 
     def _entregar(self) -> None:
         prontos, self.marcados = self.marcados, []
@@ -414,7 +421,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
         super().keyPressEvent(ev)
 
     def _texto_do_cursor(self) -> str:
-        x, y, z = self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
+        x, y, z = self._destino()
         texto = f"X {_m(x)}   Y {_m(y)}   Cota {_m(z)} m"
         if self.captura:
             texto += f"   {self.captura.tipo}{' ' + self.captura.nome if self.captura.nome else ''}"
@@ -592,7 +599,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
         """As barras da macro: no plano em linha cheia, as que o furam num ponto, as outras em linha fina."""
         barras = self.previa
         if self.ferramenta == MACRO and self.marcados and self._cursor is not None and self.previa_do_traco is not None:
-            barras = self.previa_do_traco(self.marcados[0], self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor))
+            barras = self.previa_do_traco(self.marcados[0], self._destino())
         p.setBrush(QColor(CORES.ambar))
         for a, b in barras:
             (xa, ya, da), (xb, yb, db) = self.conteudo.vista.no_plano(a), self.conteudo.vista.no_plano(b)
@@ -633,7 +640,7 @@ class QuadroVista(AlcasDoQuadro, QWidget, DepoisDoQuadro):
             else:
                 p.drawLine(marcados[-1], alvo)
             if self.rotulo_do_traco is not None and self.ferramenta == BARRA:
-                b = self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
+                b = self._destino()
                 self._etiqueta(p, QPointF((marcados[-1].x() + alvo.x()) / 2 + 12, (marcados[-1].y() + alvo.y()) / 2 - 12),
                                self.rotulo_do_traco(self.marcados[-1], b))
         if self.ferramenta == PARAFUSOS and self._cursor is not None and self.grade_de_parafusos is not None:

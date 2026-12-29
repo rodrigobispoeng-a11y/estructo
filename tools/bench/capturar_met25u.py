@@ -1,6 +1,7 @@
 """Capturas da MET.25u: as chapas das mesas da viga recortadas na curva do pilar de tubo redondo, parafusadas (P1) e soldadas (P2), na biblioteca de ligações, no 3D, na aba «Soldas» e na prancha.
+Com outro perfil de pilar no fim, sai a da MET.25w, no tubo retangular.
 
-QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met25u.py <pasta> 3d|solido|soldas|prancha"""
+QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met25u.py <pasta> 3d|solido|soldas|prancha [perfil]"""
 from __future__ import annotations
 
 import sys
@@ -8,6 +9,8 @@ from pathlib import Path
 
 import capturar_met25n as base
 
+PILAR = sys.argv[3] if len(sys.argv) > 3 else "TC 273,00 × 12,50"
+NOME = "met25w" if PILAR.startswith("TR") else "met25u"
 CARGA = 6.0                      # kN/m na viga
 
 
@@ -19,7 +22,7 @@ def montar():
     for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
         getattr(g.e, nome).clear()
     p1, p2, viga = g.e.barras_metalicas
-    p1.perfil = p2.perfil = "TC 273,00 × 12,50"
+    p1.perfil = p2.perfil = PILAR
     viga.carga_permanente = CARGA
     h = cm.Historico(g.projeto)
     for p, prender in ((p1, lgm.PARAFUSADA), (p2, lgm.SOLDADA)):
@@ -53,7 +56,7 @@ def no_3d(pasta: Path) -> None:
         vista._mostrar_ligacao(e.ligacoes_metalicas[k])  # noqa: SLF001
         q.update()
         QTest.qWait(700)
-        app.primaryScreen().grabWindow(vista.winId()).save(str(pasta / f"met25u-3d-{('parafusada', 'soldada')[k]}.png"))
+        app.primaryScreen().grabWindow(vista.winId()).save(str(pasta / f"{NOME}-3d-{('parafusada', 'soldada')[k]}.png"))
 
 
 def solido(pasta: Path) -> None:
@@ -75,7 +78,7 @@ def solido(pasta: Path) -> None:
     h, perto = cm.Historico(g.projeto), []
     for k, prender in enumerate((lgm.PARAFUSADA, lgm.SOLDADA)):
         y = 50.0 + 0.8 * k
-        p = bm.BarraMetalica(f"P{k + 1}", inicio=(0.0, y, 3.1), fim=(0.0, y, 3.9), perfil="TC 273,00 × 12,50", funcao=bm.PILAR)
+        p = bm.BarraMetalica(f"P{k + 1}", inicio=(0.0, y, 3.1), fim=(0.0, y, 3.9), perfil=PILAR, funcao=bm.PILAR)
         v = bm.BarraMetalica(f"V{k + 1}", inicio=(0.0, y, 3.5), fim=(0.8, y, 3.5), perfil="W 310 × 38,7", funcao="Viga")
         g.e.barras_metalicas += [p, v]
         h.executar(lgm.lancar(g.e, lp.candidatas(g.e, lgm.MESAS, [p.id, v.id], {"prender": prender})))
@@ -103,7 +106,7 @@ def solido(pasta: Path) -> None:
     girar()
     v3.enquadrar(set(perto))
     girar()
-    j.screen().grabWindow(j.winId()).save(str(pasta / "met25u-3d-solido.png"))
+    j.screen().grabWindow(j.winId()).save(str(pasta / f"{NOME}-3d-solido.png"))
 
 
 def soldas(pasta: Path) -> None:
@@ -125,7 +128,7 @@ def soldas(pasta: Path) -> None:
         t.selectRow(r)
         for _ in range(8):
             app.processEvents()
-        j.grab().save(str(pasta / f"met25u-soldas-{r + 1}.png"))
+        j.grab().save(str(pasta / f"{NOME}-soldas-{r + 1}.png"))
 
 
 def prancha(pasta: Path) -> None:
@@ -151,7 +154,7 @@ def prancha(pasta: Path) -> None:
     for k, folha in enumerate(e.folhas):
         pdf = Path(tempfile.mkdtemp()) / "f.pdf"
         saida_folha.exportar_pdf(p, e, folha, pdf, p.criterios_pranchas)
-        png(pdf, pasta / f"met25u-prancha-{k + 1}.png", 200)
+        png(pdf, pasta / f"{NOME}-prancha-{k + 1}.png", 200)
 
 
 if __name__ == "__main__":

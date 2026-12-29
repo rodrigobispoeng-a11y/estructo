@@ -1,7 +1,8 @@
 """MET.20zb: a placa de base com a chapa de nó do contraventamento junto das nervuras ou da travessa rasgada, no cálculo (D-4501).
 
 Oráculos: as medidas do rasgo à mão, o equilíbrio da chapa de nó, de cada parte da travessa e da base inteira, pelo trabalho num movimento rígido (`Conta`, que não usa
-as contas de solda do módulo), e as chapas que o 3D cria, por outro caminho."""
+as contas de solda do módulo).
+A comparação com as chapas do 3D é de coerência: as duas usam a mesma geometria do rasgo."""
 import math
 import sys
 from dataclasses import replace
@@ -97,6 +98,43 @@ def test_os_cordoes_do_rasgo_trabalham_e_a_travessa_ajuda_a_chapa_de_no():
     assert a[na_alma] < b[na_alma]
 
 
+@pytest.mark.parametrize("graus", (10.0, 30.0))
+def test_com_a_chapa_inclinada_so_conta_o_cordao_que_encosta(graus, monkeypatch):
+    """A travessa de 25 mm cortada no esquadro: numa face da borda a folga é de até 1,5 mm e, na outra, 25·tan 10° = 4,4 mm ou 25·tan 30° = 14,4 mm maior. Fica um cordão por borda, em faces
+    opostas, e a travessa continua em equilíbrio."""
+    p = _base(rf.TRAVESSAS, 300.0)
+    c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    gira = lambda q: (q[0] * c - q[1] * s, q[0] * s + q[1] * c, q[2])  # noqa: E731
+    no, = p.nos
+    # as duas pontas na alma continuam na face dela, a 3,8 mm do eixo
+    contorno = tuple(gira(q) if q[1] > 4 else (-3.8 * s / c, 3.8, q[2]) for q in no.contorno)
+    p.nos = (replace(no, contorno=contorno, barras=tuple(replace(b, direcao=gira(b.direcao), inicio=gira(b.inicio)) for b in no.barras)),)
+    p.casos = {"ELU": tuple(lt.EIXOS_DA_BASE @ (100 * np.array(p.nos[0].barras[0].direcao))) + tuple(lt.EIXOS_DA_BASE @ np.cross((0, 0, -0.05), 100 * np.array(p.nos[0].barras[0].direcao)))}
+    k = Conta(p, monkeypatch)
+    no_rasgo = [w for w in k.g.soldas if w.de.startswith(rf.TRAVESSA) and w.na.startswith(lt.NO_DO_PE)]
+    assert len(no_rasgo) == 2 and no_rasgo[0].lado == pytest.approx(-no_rasgo[1].lado)
+    for w in no_rasgo:                                       # da quina do cordão à face da chapa de nó
+        quina = w.a + 0.0125 * np.asarray(w.lado)
+        chapa = k.g.peca(w.na)
+        assert 0 < np.linalg.norm(quina - chapa.projetar(quina)) - chapa.t / 2 <= 0.0015
+    for n in _travessas(k.g):
+        assert k.nos_cordoes([w for w in k.g.soldas if n in (w.de, w.na)], n) == pytest.approx(np.zeros(6), abs=0.3)
+
+
+def test_duas_chapas_de_no_uma_de_cada_lado():
+    """Cada uma rasga a travessa do seu lado, e nenhum cordão repete o nome."""
+    p = _base(rf.TRAVESSAS, 300.0)
+    no, = p.nos
+    vira = lambda q: (0.0, -q[1], q[2])  # noqa: E731
+    outra = replace(no, nome=f"{lt.NO_DO_PE} 2", contorno=tuple(map(vira, no.contorno[::-1])), barras=tuple(
+        replace(b, nome="B2", direcao=vira(b.direcao), inicio=vira(b.inicio), lados=b.lados[::-1], forcas={"ELU": 0.0}) for b in no.barras))
+    p.nos = (replace(no, nome=f"{lt.NO_DO_PE} 1"), outra)
+    g = lt.montar(p)
+    assert [len(q) for q in _travessas(g).values()] == [10, 10]
+    assert sum(s.de.startswith(rf.TRAVESSA) and s.na.startswith(lt.NO_DO_PE) for s in g.soldas) == 8 and len({s.nome for s in g.soldas}) == len(g.soldas)
+    assert lm.calcular(g, None, False).casos[0].fator == 1.0
+
+
 def test_o_que_se_recusa():
     """A chapa de nó que corre em cima da travessa; e a que ela só cruza depois de onde a força da barra entra, em que não há cordão a calcular."""
     p = _base(rf.TRAVESSAS)
@@ -136,3 +174,14 @@ def test_do_projeto_a_conta_tem_as_mesmas_chapas_do_3d(nervuras):
     no_3d = sorted(1e6 * Polygon(chapas[i].contorno).area for k, i in m.criadas.items() if k[:2] in ("NV", "TV"))
     na_conta = sorted(1e6 * il._area(q) for q in lt.montar(gd.ler(x.entrada)).pecas if q.nome.startswith((rf.NERVURA, rf.TRAVESSA)))  # noqa: SLF001
     assert na_conta == pytest.approx(no_3d, abs=10.0)
+
+
+def test_a_chapa_que_nao_chega_a_placa_diz_o_que_fazer():
+    """A diagonal no plano da alma, com a nervura da mesa no lugar da chapa de nó: a chapa não alcança a placa estreita, e atualizar os esforços não resolveria."""
+    o = _dimensionada(rf.NAS_MESAS)
+    o.diagonal.fim = (0.0, 6.0, 4.0)
+    o.no()
+    x = lj.reler(_leitura(o.p, o.e), o.e.ligacoes_projeto[0], mudam_os_nos=True)
+    o.e.ligacoes_projeto = [lj.calcular(x)]
+    assert not any(k[:2] == "SP" for k in o.a(lgm.NO).criadas)
+    assert _situacao(o).nome == il.NAO_VERIFICADA and "não chega a se soldar nela" in _situacao(o).motivo

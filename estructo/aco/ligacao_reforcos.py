@@ -235,7 +235,7 @@ def nota_do_no(p, g: Ligacao) -> str:
     if p.tipo != lt.BASE or not q.nervuras or not p.nos:
         return ""
     if q.nervuras == TRAVESSAS:
-        return ("Travessas (D-4501): a que a chapa de nó cruza tem o rasgo do modelo e se solda nela com filete dos dois lados." if any(
+        return ("Travessas (D-4501): a que a chapa de nó cruza tem o rasgo do modelo e se solda nela com filete dos dois lados. Com a chapa de nó inclinada em planta, só conta o cordão do lado em que a borda do rasgo encosta nela." if any(
             s.de.startswith(TRAVESSA) and s.na.startswith(tuple(n.nome for n in p.nos)) for s in g.soldas) else "")
     saem = len(_nas_faces(p)) - sum(x.nome.startswith(NERVURA) for x in g.pecas)
     return f"Nervuras (D-4501): {'a que ficaria' if saem == 1 else 'as que ficariam'} no lugar da chapa de nó não {'entra' if saem == 1 else 'entram'} na conta, como no modelo." if saem else ""
@@ -287,6 +287,7 @@ def _rasgar(p, g: Ligacao, placa: str, peca: Peca, r, cortes: list, antes: list[
 
 
 MENOR_CORDAO = 0.01              # m
+MAIOR_FOLGA = 0.002              # m, da borda do rasgo à chapa de nó: a de 1,5 mm da chapa no esquadro, com o arredondamento (D-4501)
 
 
 def _trechos(parte, a, b, margem: float) -> list[tuple]:
@@ -332,10 +333,13 @@ def _no_rasgo(g: Ligacao, no, corte, parte, nome: str, em, n: np.ndarray, gargan
                 achado = r.intersection(LineString([(a - o) @ e[:2].T, (b - o) @ e[:2].T]))
                 z0 = float(em(0.0, 0.0)[2])
                 dentro.append([tuple(sorted(float(o[2] + np.array(c) @ e[:2, 2]) - z0 for c in (x.coords[0], x.coords[-1]))) for x in getattr(achado, "geoms", [achado]) if x.geom_type == "LineString" and not x.is_empty])
-            onde = "na ponta da chapa de nó" if q.nome != no.nome else "na chapa de nó"
+            # com a chapa de nó inclinada em planta, a borda no esquadro só encosta nela de um lado: o cordão do outro não conta
+            longe = lambda f: np.linalg.norm((c := em(u, 0.0) + f * t / 2 * n) - q.projetar(c)) - q.t / 2  # noqa: E731
+            numero = f" {no.nome.rpartition(' ')[2]}" if no.nome[-1].isdigit() else ""
+            onde = f"na chapa de nó{numero}{q.nome.removeprefix(no.nome)}"
             for k, (a, b) in enumerate(_comuns([borda, *dentro])):
-                soldas += [Solda(f"{nome}, {onde} {no.nome.rpartition(' ')[2] if no.nome[-1].isdigit() else ''}".rstrip() + f" {lado}, {txt}" + (f", trecho {k + 1}" if k else ""),
-                                 nome, q.nome, em(u, a), em(u, b), f * n, garganta, fw) for f, txt in ((1, "por fora"), (-1, "por dentro"))]
+                soldas += [Solda(f"{nome}, {onde}, {lado}, {txt}" + (f", trecho {k + 1}" if k else ""), nome, q.nome, em(u, a), em(u, b), f * n, garganta, fw)
+                           for f, txt in ((1, "por fora"), (-1, "por dentro")) if longe(f) < MAIOR_FOLGA]
     return soldas
 
 

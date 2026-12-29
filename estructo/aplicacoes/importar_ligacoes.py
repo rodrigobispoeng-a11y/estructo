@@ -546,6 +546,9 @@ def nao_verificada(edificio, x: lgp.LigacaoDeProjeto) -> str:
     pilares = {q.pecas[0] for q in onde}
     if solta := next((m.nome for m in das_barras if pilares & set(m.pecas) and not ((v := lgm.completos(m))["na_base"] and v["forma"] == lgm.JUSTA)), ""):
         return f"a chapa de nó {solta} {faz}{em}, mas não se solda nela e fica fora da conta: use o contorno «{lgm.JUSTA}» e marque «Soldar na placa de base»"
+    if fora := next((m.nome for m in das_barras if pilares & set(m.pecas) and any(b.tipo == lgm.BASE and b.pecas[0] in m.pecas for b in edificio.ligacoes_metalicas)
+                     and not any(k[:2] == "SP" for k in m.criadas)), ""):
+        return f"a chapa de nó {fora} {faz}{em}, mas não chega a se soldar nela e fica fora da conta: aumente a placa de base ou mude as nervuras"
     if not pilares & com_no:
         return f"a conta tem a chapa de nó do contraventamento{em}, que ainda não está no modelo: lance-a, para a placa de base ficar como na conta"
     return f"a chapa de nó {faz}{em}, e a conta não a tem assim: atualize os esforços"

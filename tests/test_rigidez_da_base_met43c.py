@@ -409,6 +409,17 @@ def test_no_que_solta_so_o_giro_de_lado_nao_e_rotula(vezes):
     assert linha(g).modelo.nome == rp.ROTULADA and "N1" in linha(g).recusa
 
 
+def test_placa_que_passa_a_rigida_com_mola_do_solo_estabiliza():
+    """A mola da placa sai, fica a do solo, e a repetição se confirma."""
+    g = galpao()
+    com_base(g, 40.0)
+    com(g, pilar(g).id, semirrigidas={"base": {"sj": 36000.0, "lateral_livre": False}}, mola_base_rotacao=20000.0)
+    r = rep.repetir(g.projeto, g.e, calcular=placa_fixa(g.e.ligacoes_projeto[0].resultado))
+    assert r.estavel and not r.abertas
+    g.h.executar(r.diferenca)
+    assert pilar(g).semirrigidas == {} and pilar(g).mola_base_rotacao == 20000.0 and not linha(g).diverge
+
+
 # --- o modelo -----------------------------------------------------------------------------------------------------------
 def test_articular_a_base_apaga_a_mola_e_a_copia_nao_a_leva():
     g = galpao()

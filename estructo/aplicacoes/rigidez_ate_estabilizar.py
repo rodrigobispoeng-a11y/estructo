@@ -151,7 +151,7 @@ def repetir(projeto, edificio, ids=None, limite: int = LIMITE, avanco: Callable 
         r.abertas += [f"{x.nome}: {falhas[x.id]}" for x in e.ligacoes_projeto if x.id in falhas]          # a ponta dela fica no pórtico sem cálculo que a confirme
         todas = [q for q in rp.comparadas(leitura, participam, reprovadas=True) if not q[2].sem_momento]
         linhas = [q for q in todas if not q[0].recusa]
-        r.abertas += [t for c, *_x in todas if c.recusa and _chave(c) in pontas and (t := f"{c.onde}: {c.recusa}") not in r.abertas]       # recebia a mola e deixou de poder
+        r.abertas += [t for c, *_x in todas if c.recusa and (c.diverge or not c.classe) and _chave(c) in pontas and (t := f"{c.onde}: {c.recusa}") not in r.abertas]       # recebia a mola e deixou de poder
         r.passos += _passos(vez, e, linhas)
         medidas |= {_chave(c) for c, *_x in linhas if c.classe}
         divergem = [q for q in linhas if q[0].diverge]

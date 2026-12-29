@@ -14,6 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import pairwise
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -21,6 +22,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
 from estructo.aco.conjuntos_soldados import faces_do_perfil
+from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_verificadas as lv
 from estructo.aplicacoes import listas_aco as li
 from estructo.aplicacoes import metalica_bases as mb
@@ -133,6 +135,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
         return None
     com_as_tipicas = f.edificio or edificio                                  # MET.28d: as que só a fabricação e as pranchas veem
     o = _obra(com_as_tipicas, criterios, f)
+    o.cantos = frozenset(il.cantos_aceitos(SimpleNamespace(criterios=criterios), edificio, modelo or il.SEM_CHAVE))
     cena = o.cena = mc.montar(com_as_tipicas, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)
@@ -173,7 +176,7 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
         return [], f.avisos
     if obra.verificadas:
         f.avisos = [x for x in (*(x for x in f.avisos if x != fb.SEM_RESISTENCIA), lv.aviso(obra.verificadas)) if x]
-    if sem := lgi.texto_sem_calculo(edificio):
+    if sem := lgi.texto_sem_calculo(edificio, obra.o.cantos):
         f.avisos.append(sem)
     o = obra.o
     o.norte = norte
@@ -498,10 +501,10 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     return doc
 
 
-def _nota_sem_calculo(edificio, x: fb.Trelica, numero: dict) -> str:
-    """AS.4r: o apoio do banzo curvo em perfil I, que se desenha e ainda não se calcula, pelas posições do quadro."""
+def _nota_sem_calculo(o: _Obra, x: fb.Trelica, numero: dict) -> str:
+    """AS.4r: o apoio do banzo curvo em perfil I que se desenha sem um cálculo aceito, pelas posições do quadro."""
     pos = {b.id: numero[id(b)] for _k, b in x.barras}
-    onde = dict.fromkeys(f"posição {pos[c.banzo]} " + (f"com a {pos[c.apoio]}" if c.apoio in pos else "no pilar") for c in lgi.cantos_sem_calculo(edificio) if c.banzo in pos)
+    onde = dict.fromkeys(f"posição {pos[c.banzo]} " + (f"com a {pos[c.apoio]}" if c.apoio in pos else "no pilar") for c in lgi.cantos_sem_calculo(o.edificio, o.cantos) if c.banzo in pos)
     return f"LIGAÇÃO SEM VERIFICAÇÃO: {'; '.join(onde)}. Confira a resistência antes de fabricar." if onde else ""
 
 
@@ -640,7 +643,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else []),
              *dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.cortadas.get(b.id, ())),
-             *([sem] if (sem := _nota_sem_calculo(o.edificio, x, numero)) else [])]
+             *([sem] if (sem := _nota_sem_calculo(o, x, numero)) else [])]
     for k, nota in enumerate(notas):
         f.texto(N_QUADRO, nota, (x0, y0 - (2.0 + 2.0 * k) * t), alinhar="esquerda")
     topo = f.caixa()[3]

@@ -330,10 +330,11 @@ def test_o_no_do_apoio_nas_ligacoes_do_projeto():
     assert angulos[d.id] == pytest.approx(desce, abs=0.01)
 
 
-def test_o_canto_do_perfil_i_com_o_pilar_nao_tem_calculo():
+def test_o_canto_do_perfil_i_na_alma_do_pilar_nao_tem_calculo():
+    """Na mesa, desde a AS.4t, tem (`test_canto_nas_ligacoes_do_projeto_as4t`)."""
     g = tesoura(superior_curvo=PERFIL_I, montante=FINO, diagonal=FINO, **NO_PILAR)
     xs = [x for x in lp.lugares(g.e) if x.barras and g.b["D1"].id in x.pecas and x.ponto[2] == pytest.approx(g.z, abs=0.05) and x.ponto[0] < 0.5]
-    assert xs and all(not x.calculavel and "chega ao mesmo canto" in x.motivo for x in xs)
+    assert xs and all(not x.calculavel and "gire o apoio" in x.motivo for x in xs)
 
 
 def test_o_detalhe_calculado_do_apoio_vai_ao_3d():

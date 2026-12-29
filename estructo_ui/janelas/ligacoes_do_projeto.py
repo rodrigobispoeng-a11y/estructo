@@ -161,8 +161,10 @@ class JanelaLigacoesDoProjeto(QWidget):
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if s.nome != il.NAO_VERIFICADA and x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(_perfil(x.entrada[c]) for c in ("viga", "pilar") if x.entrada.get(c)))
-            if x.no == lgp.TRELICA:
-                perfis = f"{' e '.join(dict.fromkeys(d['perfil'] for d in x.entrada['diagonais']))} em {perfis}"
+            if x.no in lgp.COM_BARRAS:
+                barras = [d["perfil"] for d in x.entrada["diagonais"]]
+                do_banzo = [_perfil(x.entrada["viga"])] if x.no == lgp.CANTO else []
+                perfis = f"{' e '.join(dict.fromkeys(do_banzo + barras))} em {_perfil(x.entrada['pilar'])}"
             if x.dois_detalhes:
                 perfis = f"{_perfil(x.entrada['viga'])} e {_perfil(x.entrada['outra']['viga'])} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
@@ -231,7 +233,7 @@ class JanelaLigacoesDoProjeto(QWidget):
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(_perfil({"perfil": q, "sobe": lugar.medida(k).sobe}) for k, q in enumerate(lugar.perfis) if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores, len(lugar.barras) if lugar is not None else _barras_do_no(ligacao)) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo, rigidez) if q)])
+                                _maiores(d.valores, _barras_do_no(ligacao) if lugar is None else len(lugar.barras) if lugar.no == lgp.TRELICA else 0) if d is not None else "", "", "; ".join(q for q in (no_3d, motivo, rigidez) if q)])
         item.setData(0, PAPEL, pecas)
         if rigidez:
             item.setForeground(5, QBrush(QColor(CORES.ambar)))
@@ -407,7 +409,7 @@ def _barras_do_no(x: lgp.LigacaoDeProjeto) -> int:
 def _maiores(v: np.ndarray, so_normal: int = 0) -> str:
     """Os maiores esforços, só os que contam: tração e compressão, cortante e momento. `so_normal`: no nó de treliça, de quantas barras são as primeiras colunas."""
     uf, um = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
-    n = v[:, :so_normal] if so_normal else v[:, 0]
+    n = v[:, :so_normal] if so_normal else v[:, [0, *range(6, v.shape[1])]]              # no canto da treliça, com a normal das barras
     pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca")]
     if not so_normal:
         pares += [("V ", float(np.hypot(v[:, 1], v[:, 2]).max()), "forca"), ("M ", float(np.abs(v[:, 4]).max()), "momento")]

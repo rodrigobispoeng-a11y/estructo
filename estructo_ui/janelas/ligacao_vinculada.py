@@ -132,7 +132,7 @@ class LigacaoVinculada(QObject):
         self.calc.nome.setText(self.x.nome)
         try:
             self.calc.abrir_dados(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO), self.x.origem == lgp.DE_EXEMPLO)
-            if self.x.no == lgp.TRELICA:
+            if self.x.no in lgp.COM_BARRAS:
                 self.calc.travar_barras(DO_PROJETO)
             self.ilegivel = ""
         except LigacaoInvalida as erro:

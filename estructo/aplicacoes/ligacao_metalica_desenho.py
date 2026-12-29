@@ -2301,6 +2301,8 @@ def _notas(r: lm.Resultado) -> list[str]:
             minima = _num(max(round(s.garganta, 1) for s in abertas))
             n += [f"{onde[:1].upper()}{onde[1:]}: nas soldas em que o ângulo entre as peças sai de 60° a 120°,",
                   f"usar penetração parcial com garganta efetiva de {minima} mm no lugar do filete."]
+    if g.sem_filete:
+        n += ["Travessa da base com a chapa de nó a menos de 60°: no rasgo,", "usar penetração total no lugar do filete."]
     if g.deitada:
         fundo, chapa = Vista(X, Z).fundo, g.peca(lt.CHAPA_DE_NO)
         topo = min(float(c @ fundo) - p.t / 2 for p in g.pecas if p.grupo == lm.PERFIL and abs(p.normal @ fundo) > 0.9 and any(s.na == f"{p.barra} alma" for s in g.soldas) for c in p.poligonos[0])

@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-TELHA, TERMICA, DECK, WALL, CIMENTICIA, GLASROC, ISOTERMICO, OUTRO = (
-    "Telha de aço", "Telha termoacústica", "Steel deck", "Painel Wall", "Placa cimentícia", "Glasroc X", "Painel isotérmico", "Outro")
-NA_COBERTURA = (TELHA, TERMICA, OUTRO)
-NA_PAREDE = (TELHA, TERMICA, ISOTERMICO, WALL, CIMENTICIA, GLASROC, OUTRO)
+TELHA, TERMICA, FIBROCIMENTO, DECK, WALL, CIMENTICIA, GLASROC, ISOTERMICO, OUTRO = (
+    "Telha de aço", "Telha termoacústica", "Telha de fibrocimento", "Steel deck", "Painel Wall", "Placa cimentícia", "Glasroc X", "Painel isotérmico", "Outro")
+NA_COBERTURA = (TELHA, TERMICA, FIBROCIMENTO, OUTRO)
+NA_PAREDE = (TELHA, TERMICA, FIBROCIMENTO, ISOTERMICO, WALL, CIMENTICIA, GLASROC, OUTRO)
 NA_AREA = (DECK, WALL, CIMENTICIA, GLASROC, TELHA, TERMICA, ISOTERMICO, OUTRO)
-LINHAS = (TELHA, TERMICA, DECK, WALL, CIMENTICIA, GLASROC, ISOTERMICO, OUTRO)
+LINHAS = (TELHA, TERMICA, FIBROCIMENTO, DECK, WALL, CIMENTICIA, GLASROC, ISOTERMICO, OUTRO)
+TELHAS = (TELHA, TERMICA, FIBROCIMENTO)
+PELO_CATALOGO = ("Trapezoidal 35/1050", "Trapezoidal 40/1020", "Trapezoidal 100/952")      # de aço, com o vão pela carga do fabricante (D-3761)
 EM_PLACAS = (WALL, CIMENTICIA, GLASROC)       # cortadas em módulos, com junta de topo; as outras correm na onda e se sobrepõem
 BOBINA, ACO, NUCLEO = 1.200, 7850.0, 38.0     # m; kg/m³; kg/m³ do PIR
 PRFV = 1500.0                                 # kg/m³ do poliéster com fibra de vidro da telha translúcida (D-3905)
@@ -48,6 +50,8 @@ class Produto:
     rampa: float = 0.0                        # m, em planta, cada lado inclinado
     concreto: float = 0.0                     # m, o que se tira da altura total da laje para dar m³ de concreto por m²
     laje_minima: float = 0.0
+    isolante: str = "PIR"                     # o do núcleo da termoacústica, no nome das espessuras
+    inclinacao: float = 0.05                  # a menor do catálogo; 5 % com recobrimento é a da Eternit
 
     @property
     def em_placas(self) -> bool:
@@ -90,14 +94,28 @@ def _termica(util: float, *nucleos: int) -> tuple[Variante, ...]:
     return tuple(Variante(f"PIR {n} mm", 0.00043, round(2 * 0.00043 * BOBINA * ACO / util + n / 1000 * NUCLEO, 2), nucleo=n / 1000) for n in nucleos)
 
 
+_TUPER = "Tuper, catálogo Telhas e Perfis 2021"
 _NORTE, _METFORM = "norteferroeaco.com.br/produtos/telhas", "Metform, catálogo Steel Deck (AECweb)"
 _ETERNIT, _KINGSPAN = "Eternit, catálogo Sistemas Construtivos 02/2022", "Kingspan Isoeste, catálogo 2019"
 PRODUTOS: dict[str, Produto] = {p.nome: p for p in (
     Produto("Trapezoidal 40/980", TELHA, 0.980, 12.0, _de_aco(0.980, 0.43, 0.50, 0.65, 0.80), ACO_CLARO, _NORTE, 0.040, 0.196, 0.040, 0.040),
     Produto("Trapezoidal 25/1020", TELHA, 1.020, 12.0, _de_aco(1.020, 0.43, 0.50, 0.65), ACO_CLARO, _NORTE, 0.025, 0.170, 0.030, 0.025),
     Produto("Ondulada 17/980", TELHA, 0.980, 12.0, _de_aco(0.980, 0.43, 0.50, 0.65), ACO_CLARO, _NORTE, 0.017, 0.0765),
+    # BP.5 (D-3761): a escolha dos produtos segue o banco de seções do escritório; as medidas e os pesos são os dos catálogos dos fabricantes
+    Produto("Trapezoidal 35/1050", TELHA, 1.050, 12.0, _de_aco(1.050, 0.43, 0.50, 0.65), ACO_CLARO, _TUPER + ", TPR 35", 0.035, 0.350, 0.030, 0.026,
+            inclinacao=0.07),
+    Produto("Trapezoidal 40/1020", TELHA, 1.020, 12.0, _de_aco(1.020, 0.43, 0.50, 0.65), ACO_CLARO, "Regional Telhas, RT 40/1020; Ananda, AT 40/1020", 0.040, 0.255, 0.035, 0.039),
+    Produto("Trapezoidal 100/952", TELHA, 0.952, 12.0, _de_aco(0.952, 0.50, 0.65, 0.80, 0.95), ACO_CLARO, _TUPER + ", TPR 100; Regional Telhas, RT 100/952", 0.097, 0.476, 0.027, 0.076),
+    Produto("Ondulada 17/995", TELHA, 0.995, 12.0, (Variante("0,43 mm", 0.00043, 4.13), Variante("0,50 mm", 0.00050, 4.81), Variante("0,65 mm", 0.00065, 6.25)),
+            ACO_CLARO, "Kingspan Isoeste, OND-17 (AECweb)", 0.017, 0.0765),
     Produto("Isotelha trapezoidal 1000", TERMICA, 1.000, 12.0, _termica(1.000, 20, 30, 50), BRANCO, _KINGSPAN, 0.040, 0.250, 0.040, 0.030),
     Produto("Trapezoidal 40/980 dupla", TERMICA, 0.980, 12.0, _termica(0.980, 30, 50), BRANCO, "Regional Telhas, termoacústica PIR 40/980 (AECweb)", 0.040, 0.196, 0.040, 0.040),
+    Produto("Isotelha EPS 1000", TERMICA, 1.000, 12.0, tuple(Variante(f"EPS {n} mm", 0.00043, kg, nucleo=n / 1000) for n, kg in ((30, 9.5), (50, 10.0), (100, 11.0))),
+            BRANCO, _KINGSPAN + ", Isotelha EPS", 0.040, 0.250, 0.040, 0.030, isolante="EPS"),
+    Produto("Fibrocimento ondulada 177/51", FIBROCIMENTO, 1.050, 3.66, (Variante("6 mm", 0.006, 12.7, 1.69), Variante("8 mm", 0.008, 16.9, 1.99)), CINZA,
+            "Brasilit, Guia Técnico 2026", 0.051, 0.177, inclinacao=0.087),
+    Produto("Fibrocimento Kalhetão 90", FIBROCIMENTO, 0.900, 9.20, (Variante("8 mm", 0.008, 20.4, 6.50),), CINZA, "Brasilit, boletim técnico Kalhetão 90, 02/2024",
+            0.229, 0.900, 0.077, 0.169, inclinacao=0.09),
     Produto("MF-75", DECK, 0.820, 12.0, (Variante("0,80 mm", 0.00080, 9.37), Variante("0,95 mm", 0.00095, 11.12), Variante("1,25 mm", 0.00125, 14.63)),
             ACO_CLARO, _METFORM, 0.075, 0.274, 0.119, 0.018, 0.0375, 0.130),
     Produto("MF-50", DECK, 0.915, 12.0, (Variante("0,80 mm", 0.00080, 8.39), Variante("0,95 mm", 0.00095, 9.97), Variante("1,25 mm", 0.00125, 13.11)),
@@ -136,7 +154,7 @@ def translucida(produto: Produto, espessura: str) -> Variante:
 
 def diametro_do_parafuso(produto: Produto) -> float:
     """m: 10-16 na ondulada e 12-14 nas outras (D-3587)."""
-    return 0.0048 if produto.nome == "Ondulada 17/980" else 0.0055
+    return 0.0055 if produto.crista else 0.0048
 
 
 def nas_ondas(quantas: int, parafusos: int = POR_TELHA) -> list[int]:

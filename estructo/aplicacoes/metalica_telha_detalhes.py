@@ -35,8 +35,9 @@ from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo.produtos_fechamento import POR_TELHA, nas_ondas
 
-TOTAL = {"Trapezoidal 40/980": 1040.0, "Trapezoidal 25/1020": 1061.0}         # mm: Eternit 02/2022 e Ananda; as outras não têm no catálogo
-NA_TERCA = {"Ondulada 17/980": ('PFS 10-16x3/4"', 19.0)}                                              # Ananda; as outras, 12-14
+# mm: Eternit 02/2022, Ananda, Tuper e Isoeste; as outras não têm no catálogo
+TOTAL = {"Trapezoidal 40/980": 1040.0, "Trapezoidal 25/1020": 1061.0, "Trapezoidal 35/1050": 1096.0, "Trapezoidal 100/952": 995.0, "Ondulada 17/995": 1092.0}
+DA_ONDULADA, DA_TRAPEZOIDAL = ('PFS 10-16x3/4"', 19.0), ('PFS 12-14x3/4"', 19.0)                  # Ananda
 PELO_NUCLEO = {0.030: ('PFS 12-14x2.3/8"', 60.0), 0.050: ('PFS 12-14x3.1/4"', 83.0)}                  # Ananda, termoacústica
 COSTURA = ('PFS 1/4"-14x7/8"', 22.0)
 VEDACAO, DA_COSTURA = "COM ARRUELA E NEOPRENE", "01x A CADA 500 mm"
@@ -57,7 +58,7 @@ def na_terca(produto, variante) -> tuple[str, float] | None:
         return None
     if variante.nucleo:
         return PELO_NUCLEO.get(round(variante.nucleo, 3), ("PFS PELA ESPESSURA DA TELHA", 1000 * variante.nucleo + 30.0))
-    return NA_TERCA.get(produto.nome, ('PFS 12-14x3/4"', 19.0))
+    return DA_TRAPEZOIDAL if produto.crista else DA_ONDULADA
 
 
 def por_telha(d) -> int:
@@ -445,7 +446,7 @@ def desenhar_disposicao(f: _Folha, d, x: Disposicao, tudo, x0: float, y: float, 
     """O corte, com os vãos entre apoios, os balanços, o comprimento de cada telha e o recobrimento. Devolve a direita (m)."""
     (a, b), (p, q) = x.meia
     escala = _escala(ESCALAS_DA_DISPOSICAO, (b - a, DISPOSICAO_MM[0]), (q - p, DISPOSICAO_MM[1]))
-    titulo = "DISPOSIÇÃO " + ("DAS TELHAS" if d.p.produto.linha in (pr.TELHA, pr.TERMICA) else "DOS PAINÉIS")
+    titulo = "DISPOSIÇÃO " + ("DAS TELHAS" if d.p.produto.linha in pr.TELHAS else "DOS PAINÉIS")
     f.sublinhado(titulo, (x0, y), f"1:{escala}")
     desde = len(f.objetos)
     k, em_pe = f.escala / escala, d.macro.tipo != cj.COBRIR
@@ -538,7 +539,7 @@ def notas(d) -> list[str]:
     """As do desenho dos detalhes, com o que passa do usual para verificar."""
     saida = []
     cobre = d.macro.tipo == cj.COBRIR
-    peca = "a telha" if d.p.produto.linha in (pr.TELHA, pr.TERMICA) else "o painel"
+    peca = "a telha" if d.p.produto.linha in pr.TELHAS else "o painel"
     if tem_onda(d):
         saida += ["PFS: parafuso autoperfurante. Tipos, quantidades e largura total típicos de catálogo; confirmar com o fabricante e com a sucção do vento do projeto.",
                   "Parafusos da telha no apoio na onda baixa; os de costura, na onda alta."]

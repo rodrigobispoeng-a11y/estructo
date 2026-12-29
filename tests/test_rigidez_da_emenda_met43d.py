@@ -203,3 +203,16 @@ def test_a_repeticao_leva_a_emenda():
 
 def test_contagem_por_tipo_de_no():
     assert rp.pontas(rp.Levadas(pontas=5, nos=["mesa", "viga", "base", "emenda", "emenda"])) == "2 pontas de viga, 1 base e 2 emendas"
+
+
+def test_secante_abaixo_do_limite_de_rotulada_com_a_inicial_acima():
+    """O cálculo diz semirrígida pela inicial (0,8·E·I/L); levada a secante (0,4·E·I/L), não diverge mais, e a repetição para."""
+    g, *_ = emendada()
+    sj = com_emenda(g, 0.4)
+    x = g.e.ligacoes_projeto[0]
+    x.resultado["rigidez"]["viga"]["sj_ini"] = 2 * sj
+    assert linha(g).classe == rl.SEMIRRIGIDA and linha(g).diverge
+    r = rep.repetir(g.projeto, g.e, calcular=placa_fixa(x.resultado))
+    assert r.estavel and r.vezes == 2
+    levar(g)
+    assert molas(g) == 1 and not linha(g).diverge and rp.avisos_da_central(g.projeto, g.e) == []

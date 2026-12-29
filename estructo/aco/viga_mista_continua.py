@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 
+from estructo.aco import abertura_alma as aa
 from estructo.aco import barras as ba
 from estructo.aco import viga_mista as vm
 from estructo.aco.barra_carregada import Verificacao
@@ -80,7 +81,7 @@ def cb_sob_a_laje(x, m, a: float, b: float) -> float:
     return 3.0 - 2 / 3 * m2 / m1 - 8 / 3 * meio / (m1 + min(m2, 0.0))
 
 
-def _apoio_na_obra(s: SecaoAco, aco: Aco, x, m, trechos) -> list[Verificacao]:
+def _apoio_na_obra(s: SecaoAco, aco: Aco, x, m, trechos, aberturas=()) -> list[Verificacao]:
     """O momento negativo da concretagem no perfil, ainda sem a laje para prender a mesa de cima."""
     pior = None
     for a, b in trechos:
@@ -88,14 +89,14 @@ def _apoio_na_obra(s: SecaoAco, aco: Aco, x, m, trechos) -> list[Verificacao]:
         k = int(np.where(dentro, -m, -np.inf).argmax())
         if -m[k] <= 1e-3:
             continue
-        rd = ba.flexao_x(s, aco, b - a, min(ba.fator_cb(float(np.abs(m[dentro]).max()), *(float(np.interp(a + q * (b - a) / 4, x, m)) for q in (1, 2, 3))), 3.0))
+        rd = ba.flexao_x(aa.no_trecho(s, aberturas, a, b), aco, b - a, min(ba.fator_cb(float(np.abs(m[dentro]).max()), *(float(np.interp(a + q * (b - a) / 4, x, m)) for q in (1, 2, 3))), 3.0))
         if pior is None or -m[k] / rd.rd > pior.aproveitamento:
             pior = Verificacao(OBRA_NO_APOIO, -float(m[k]), rd.rd, "kN·m", -float(m[k]) / rd.rd, "Concretagem", rd.modo, float(x[k]), "L.2.3.2 a", rd.passos)
     return [] if pior is None else [pior]
 
 
 def verificar(s: SecaoAco, aco: Aco, laje: vm.Laje, vao: float, linhas, obra, x, nomes, momentos, nomes_raras, raras, psi2: float, limite: float,
-              presas: tuple[bool, bool], trechos, travas=None, escorada: bool = False, contraflecha: float = 0.0) -> vm.Resultado:
+              presas: tuple[bool, bool], trechos, travas=None, escorada: bool = False, contraflecha: float = 0.0, aberturas=()) -> vm.Resultado:
     """Os argumentos são os de `viga_mista.verificar`, com os `momentos` e os de `raras` com sinal: positivos com a laje comprimida. `presas`: as pontas
     com momento. `trechos`: os destravados do perfil. O momento negativo do uso é da verificação do perfil sozinho, fora daqui."""
     r, linhas, x = vm.Resultado(), np.sort(np.asarray(linhas, dtype=float)), np.asarray(x, dtype=float)
@@ -143,10 +144,10 @@ def verificar(s: SecaoAco, aco: Aco, laje: vm.Laje, vao: float, linhas, obra, x,
     r.costura, corte = vm.na_laje(s, laje, completa, fluxo[1])
     r.verificacoes.append(corte)
     if not escorada:
-        r.verificacoes += vm.concretagem(s, aco, vao, obra, travas)                 # no vão, sem contar com a continuidade: os vizinhos podem estar vazios
+        r.verificacoes += vm.concretagem(s, aco, vao, obra, travas, aberturas)                 # no vão, sem contar com a continuidade: os vizinhos podem estar vazios
         m = max([q.m_permanente for q in raras] or momentos, key=lambda m: _isostatico(x, m, vao))          # o apoio leva do vão a mesma parte que no permanente
         de_obra = float(vm.biapoiada(vao, [(q.x0, q.x1, q.ultima) for q in obra], 1.0)[0].max())
-        r.verificacoes += _apoio_na_obra(s, aco, x, m * de_obra / max(_isostatico(x, m, vao), 1e-9), trechos)
+        r.verificacoes += _apoio_na_obra(s, aco, x, m * de_obra / max(_isostatico(x, m, vao), 1e-9), trechos, aberturas)
     # serviço: a parte de antes da cura é a do permanente, com o mesmo diagrama; depois dela, a laje trabalha com a viga
     m_obra = 0.0 if escorada else float(vm.biapoiada(vao, [(q.x0, q.x1, q.aco + q.concreto) for q in obra], 1.0)[0].max())
     wa = s.ix / (s.h / 2)

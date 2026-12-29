@@ -21,6 +21,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 A_CONFERIR = "A CONFERIR"
 SEM_CHAVE = "?"                                       # não se sabe a chave do pórtico: a ligação com esforços lidos dele não conta como em dia
 TIPICAS = "Ligações e bases típicas, montadas pelos critérios, sem verificação da resistência."
+NO_LUGAR = "chapa de nó no lugar da nervura ou da travessa"
 PERTO = 0.7                                          # m: a ligação vizinha que divide o nó, também quando a prancha não a desenha
 CABEM = 6                                            # nomes por extenso numa nota
 
@@ -129,7 +130,7 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
         elif any(i in sem_painel for i in usadas):
             falta = "falta o painel"
         elif detalhe in com_rasgo:
-            falta = "chapa de nó no lugar da nervura ou da travessa"
+            falta = NO_LUGAR
         saida[detalhe] = Verificacao(detalhe, len(nos), sum(map(bool, nos)), tuple(sorted((x.nome for x in usadas.values()), key=lambda n: (len(n), n))),
                                      max((x.resultado.get("aproveitamento", 0.0) for x in usadas.values()), default=0.0), falta,
                                      "; ".join(dict.fromkeys(b for x in usadas.values() if (b := _bloco(x)))))
@@ -165,7 +166,7 @@ def nota(v: Verificacoes) -> str:
     """A nota da lista de material."""
     boas, outras = [x for x in v.values() if x.ok], _a_conferir(v)
     if not boas:
-        return TIPICAS
+        return " ".join(filter(None, (TIPICAS, _com_a_chapa_de_no(v))))
     feitas = "Resistência das ligações e bases verificada por elementos finitos"
     return f"{feitas}." if not outras else f"{feitas}: {_nomes([x.detalhe for x in boas])}. A conferir antes de fabricar: {outras}."
 
@@ -173,9 +174,15 @@ def nota(v: Verificacoes) -> str:
 def aviso(v: Verificacoes) -> str:
     """O da geração; vazio quando não falta nenhuma."""
     if not any(x.ok for x in v.values()):
-        return SEM_RESISTENCIA
+        return " ".join(filter(None, (SEM_RESISTENCIA, _com_a_chapa_de_no(v))))
     outras = _a_conferir(v)
     return f"ligações e bases ainda sem a verificação completa da resistência: {outras}. Confira em «Ligações do projeto» antes de fabricar." if outras else ""
+
+
+def _com_a_chapa_de_no(v: Verificacoes) -> str:
+    """O motivo das bases sem conta (D-4500), quando nenhum detalhe está verificado e a nota não os separa."""
+    das = [x.detalhe for x in v.values() if x.falta == NO_LUGAR]
+    return f"Com {NO_LUGAR}, sem cálculo: {_nomes(das)}." if das else ""
 
 
 def _a_conferir(v: Verificacoes) -> str:

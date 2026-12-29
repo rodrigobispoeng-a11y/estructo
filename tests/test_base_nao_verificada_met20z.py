@@ -19,8 +19,8 @@ from test_chapa_de_no_lancada_met20v import _Obra  # noqa: E402
 from test_no_na_base_met20r import _bases, _leitura  # noqa: E402
 
 
-def _dimensionada(nervuras):
-    """A base de P1 calculada com as nervuras inteiras e posta no 3D, ainda sem a chapa de nó."""
+def _dimensionada(nervuras, no_3d=True):
+    """A base de P1 calculada com as nervuras inteiras e, com `no_3d`, posta no 3D, ainda sem a chapa de nó."""
     o = _Obra()
     o.e.barras_metalicas.remove(o.diagonal)                  # com ela, a prancha poria uma chapa de nó na conta
     x = lj.nova(lida := _leitura(o.p, o.e), _bases(lida, o.pilar.nome))
@@ -30,7 +30,8 @@ def _dimensionada(nervuras):
     x.entrada = gd.guardar(p, x.entrada["limite"], x.entrada["vao"])
     x.entrada["casos"], x.origem = {"ELU 1": [-20.0, 1.0, 0.0, 0.0, 0.0, 0.0]}, lgp.DIGITADOS
     o.e.ligacoes_projeto = [lj.calcular(x)]
-    o.fazer(il.importar(o.e, projeto=o.p).diferenca)
+    if no_3d:
+        o.fazer(il.importar(o.e, projeto=o.p).diferenca)
     o.e.barras_metalicas.append(o.diagonal)
     return o
 
@@ -56,6 +57,26 @@ def test_com_a_chapa_de_no_a_base_deixa_de_estar_verificada(nervuras, diz, na_ba
     assert _situacao(o).nome == il.NO_3D
 
 
+@pytest.mark.parametrize(("nervuras", "sai"), ((rf.TRAVESSAS, True), (rf.NA_ALMA, True), (rf.NAS_MESAS, False)))
+def test_a_base_que_ainda_nao_esta_no_3d(nervuras, sai):
+    """A chapa de nó lançada antes da placa de base já diz o que vai acontecer com ela. A chapa está no plano da nervura da alma; as das mesas, noutro plano, ficam."""
+    o = _dimensionada(nervuras, no_3d=False)
+    o.no(na_base=False)
+    assert (_situacao(o).nome == il.NAO_VERIFICADA) is sai
+    assert bool(il.importar(o.e, projeto=o.p).fora) is sai
+
+
+def test_as_travessas_escolhidas_depois_da_base_sem_elas_no_3d():
+    o = _dimensionada("")
+    o.no(na_base=False)
+    x = o.e.ligacoes_projeto[0]
+    p = gd.ler(x.entrada)
+    rf.sugerir_na_base(p, rf.TRAVESSAS)
+    x.entrada = {**gd.guardar(p, x.entrada["limite"], x.entrada["vao"]), "casos": x.entrada["casos"]}
+    o.e.ligacoes_projeto = [lj.calcular(x)]
+    assert o.e.ligacoes_projeto[0].resultado["ok"] and _situacao(o).nome == il.NAO_VERIFICADA
+
+
 def test_sem_nervuras_nada_muda():
     o = _dimensionada("")
     o.no(na_base=False)
@@ -70,7 +91,10 @@ def test_a_prancha_diz_o_motivo():
     v, = da_base()
     assert not v.ok and v.no_quadro == lv.A_CONFERIR and v.no_titulo == ""
     todas = md.montar(o.e, o.p.criterios).verificadas
-    assert f"{v.detalhe} (chapa de nó no lugar da nervura ou da travessa)" in lv._a_conferir(todas)  # noqa: SLF001
+    diz = f"Com chapa de nó no lugar da nervura ou da travessa, sem cálculo: {v.detalhe}."
+    assert not any(x.ok for x in todas.values()) and diz in lv.nota(todas) and diz in lv.aviso(todas)
+    todas["Outro"] = lv.Verificacao("Outro", 1, 1, ("LG9",), 0.5)                      # com outra verificada, o motivo vai ao lado do nome
+    assert f"{v.detalhe} (chapa de nó no lugar da nervura ou da travessa)" in lv.nota(todas)
 
 
 def test_a_calculadora_nao_calcula_pela_secao_cheia(qtbot):

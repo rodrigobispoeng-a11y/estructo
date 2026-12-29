@@ -521,16 +521,35 @@ def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: tuple
 
 
 def nao_verificada(edificio, x: lgp.LigacaoDeProjeto) -> str:
-    """Por que a conta da base não vale: a chapa de nó no mesmo pé rasgou a travessa ou tirou uma nervura, e a conta as teria inteiras (D-4500)."""
+    """Por que a conta da base não vale: a chapa de nó no mesmo pé rasga a travessa ou tira uma nervura, e a conta as teria inteiras (D-4500)."""
     nervuras = (x.entrada.get("reforcos") or {}).get("nervuras")
     if x.no != lgp.BASE or not nervuras:
         return ""
-    pilares = {q.pecas[0] for q in x.lugares}
-    if not x.entrada.get("nos") and not any(m.tipo == lgm.BASE and m.pecas[:1] and m.pecas[0] in pilares and lgm.deu_lugar(m) for m in edificio.ligacoes_metalicas):
+    com_no = {i for m in edificio.ligacoes_metalicas if m.tipo == lgm.NO for i in m.pecas}
+    onde = [q for q in x.lugares if q.pecas[0] in com_no and _da_lugar(edificio, x, q)]
+    if not onde:
         return ""
+    em = f" em {_nomes(edificio, [q.pecas[0] for q in onde]).replace(' com ', ', ')}" if len(onde) < len(x.lugares) else ""
     if nervuras == rf.TRAVESSAS:
-        return "a travessa da placa de base tem o rasgo da chapa de nó, e a resistência dela com o rasgo ainda não se calcula"
-    return "a chapa de nó ocupa o lugar de uma nervura da placa de base, e a base com as duas ainda não se calcula"
+        return f"a travessa da placa de base tem o rasgo da chapa de nó{em}, e a resistência dela com o rasgo ainda não se calcula"
+    return f"a chapa de nó ocupa o lugar de uma nervura da placa de base{em}, e a base com as duas ainda não se calcula"
+
+
+def _da_lugar(edificio, x: lgp.LigacaoDeProjeto, q: lgp.LugarDaLigacao) -> bool:
+    """Se, com os dados de agora, a placa de base fica neste lugar com a travessa rasgada ou sem uma nervura, esteja ela já no 3D ou não."""
+    from estructo.modelo import comandos as cm
+    m = _nas_pecas(edificio, lgp.BASE, q.pecas)
+    try:
+        v = dos_lados(x)[q.lado]
+        if m is None or lgm.completos(m) != v:
+            nova = lgm.LigacaoMetalica(m.nome if m else lgm.proximo_nome(edificio, lgm.BASE), lgm.BASE, list(q.pecas), dict(v))
+            if m is not None:
+                nova.id, nova.revisao, nova.criadas = m.id, m.revisao, dict(m.criadas)
+            dif = lgm.lancar(edificio, nova)
+            m = next((e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.id == nova.id), m)
+    except (NaoVaiAo3D, EntradaInvalida, cm.ComandoRecusado):
+        pass                                                 # vale a que está no modelo
+    return m is not None and lgm.deu_lugar(m)
 
 
 def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, lugares: dict[tuple, Lugar] | None = None,

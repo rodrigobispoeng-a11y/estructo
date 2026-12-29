@@ -151,10 +151,10 @@ def test_prancha(em_l):
 
 
 def test_planta_nao_diminui_por_causa_dos_detalhes(em_l):
-    """A planta fica em 1:75, com os detalhes em 1:25."""
+    """A planta fica em 1:75, com as filas de detalhes ao lado das notas."""
     projeto, e, _pav, lista, _arm = em_l
     (doc,), _avisos = dgd.documentos(projeto, e, lista)
-    assert any("1:75, DETALHES 1:25" in o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")
+    assert any("1:75, DETALHES 1:20" in o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto")
 
 
 def piso_de_blocos(blocos, apoio=0.12, angulo=90.0):

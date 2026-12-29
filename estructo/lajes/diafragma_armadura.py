@@ -178,6 +178,7 @@ class ArmaduraDoPiso:
     onde: tuple = ()                 # polígonos (shapely) da tela a mais
     avisos: tuple = ()
     cinta: bool = False              # PRE.23n: laje sem capa, com o aço na cinta sobre as vigas
+    mista: bool = False              # PRE.23w: com capa em parte do piso; o aço vai todo na cinta
     pontas: tuple = ()               # `BarraDaPonta`
     vigas: tuple = ()                # PRE.23t: `diafragma_viga.LigacaoDaViga`
 
@@ -191,16 +192,15 @@ def _para_cima(v: float, passo: float = 0.05) -> float:
 
 
 def do_edificio(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -> list[ArmaduraDoPiso]:
-    """Uma por planta com painéis e diafragma verificado, toda com capa ou toda sem ela (na cinta, D-4210). `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
+    """Uma por planta com painéis e diafragma verificado: na capa ou, se alguma laje não a tem, na cinta (D-4210, D-4214). `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
     por_pav: dict[str, list] = {}
     for d in diafragmas or ():
         por_pav.setdefault(d.pavimento_id, []).append(d)
     from estructo.lajes import diafragma_cinta as dc
     from estructo.lajes import ponta_pi
     esperas = ponta_pi.do_edificio(projeto, edificio, diafragmas)
-    return [_do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) if capa else dc.do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}, esperas) for pav in edificio.pavimentos
-            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)
-            and (capa := com_capa(pav)) is not None]
+    return [_do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) if com_capa(pav) else dc.do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}, esperas) for pav in edificio.pavimentos
+            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)]
 
 
 def com_capa(pav) -> bool | None:
@@ -243,13 +243,8 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
     if cruzam:
         avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
-    nec = max(d.tela for d in valem)
-    tela, onde = "", ()
-    if nec > 0.0:
-        tela = next((t for t in sorted(TELAS_Q, key=area_tela) if area_tela(t) >= nec - 1e-9), "")
-        onde = tuple(p for _k, este, deles in partes for p in _onde_a_tela(este, deles))
-        if not tela:
-            avisos.append(f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa")  # noqa: SLF001
+    tela, nec, onde, falta = _tela(valem, [(este, deles) for _k, este, deles in partes])
+    avisos += falta
     return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)), vigas=tuple(vigas))
 
 
@@ -500,6 +495,8 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, 
     cotas = [(i.cota - capa / 2.0 - desce, i.cota) for i in edificio.instancias_de(pav.id)]
     topo = max(p.z1 for p in prismas)
     no_topo = any(topo - z < raio + CONCRETO_NA_BAINHA - 1e-3 for z, _n in cotas)
+    if no_topo and na == "cinta" and topo < cotas[0][1] - 1e-3:
+        return replace(vazia, motivo="o pilar termina abaixo do nível do piso e não tem altura para as bainhas da cinta: leve-o acima do piso ou, se ele para no fundo da capa, diminua-a")
     if no_topo:
         if len(cotas) > 1:
             return replace(vazia, motivo="o pilar termina numa das repetições do pavimento: separe-a, para a ligação do topo dele")
@@ -692,9 +689,19 @@ def _lugares(n: int, t0: float, t1: float, furo: float, ocupadas, canto: float, 
 
 
 # --- tela ----------------------------------------------------------------------------------------------------------------
+def _tela(lista, partes) -> tuple[str, float, tuple, list[str]]:
+    """(a tela a mais nas juntas da capa, cm²/m, onde, avisos). `partes`: [(piso, os diafragmas dele)]."""
+    nec = max(d.tela for d in lista)
+    if nec <= 0.0:
+        return "", nec, (), []
+    tela = next((t for t in sorted(TELAS_Q, key=area_tela) if area_tela(t) >= nec - 1e-9), "")
+    return (tela, nec, tuple(p for este, deles in partes for p in _onde_a_tela(este, deles)),
+            [] if tela else [f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa"])  # noqa: SLF001
+
+
 def _onde_a_tela(piso, lista) -> tuple:
-    """As faixas dos painéis em que a junta passa da dispensa, com `TELA_ALEM` de cada lado."""
-    paineis = unary_union([p for p, _c in piso.capas]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
+    """As faixas dos painéis com capa em que a junta passa da dispensa, com `TELA_ALEM` de cada lado."""
+    paineis = unary_union([p for p, c in piso.capas if c > 0.0]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     x0, y0, x1, y1 = paineis.bounds
     longe, faixas = math.dist((x0, y0), (x1, y1)) + abs(x0) + abs(y0) + abs(x1) + abs(y1), []
     for d in lista:

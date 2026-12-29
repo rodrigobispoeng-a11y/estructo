@@ -48,11 +48,12 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
     if any(x.tudo.symmetric_difference(piso.tudo).area > da.MESMA_LAJE for x in outros):
         return da.ArmaduraDoPiso(pav.id, 0.0, piso.fck, avisos=("a laje muda entre as repetições do pavimento, e a cinta não foi desenhada: separe-as em pavimentos "
                                                                 "diferentes",), cinta=True)
-    altura = min(min(x.nervura.painel.altura, ALTURA_NA_PI) if al.e_laje_pi(x) else x.nervura.painel.altura for x in piso.lajes)
+    altura = min(min(x.nervura.painel.altura, ALTURA_NA_PI) if al.e_laje_pi(x) else x.nervura.painel.altura + float(x.nervura.capa) for x in piso.lajes)
+    mista = any(c > 0.0 for _p, c in piso.capas)              # PRE.23w: a capa leva a força das juntas dela até a cinta, concretada junto
     avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}{f', pedaço {d.pedaco}' if d.pedaco else ''}: {d.motivo}; o aço dessa direção não está "
               "no desenho" for d in lista if d.motivo]
     if any(not d.ok for d in valem):
-        avisos.append("as juntas não levam a força do vento: veja o relatório das peças pré-moldadas")
+        avisos.append(f"as juntas{' ou a capa' if mista else ''} não levam a força do vento: veja o relatório das peças pré-moldadas")
     pilares = dg.secoes_dos_pilares(edificio, [i.cota for i in edificio.instancias_de(pav.id)])
     faixa = _cinta(piso)
     bordas, ligacoes, pontas, faltas, partes = [], [], [], [], []
@@ -73,7 +74,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
             ligacoes += _do_pilar(projeto, edificio, pav, q, _sem_os_outros(este, pilares, q.id), altura, deles, ocupadas.get(q.id, ()), passam.get(q.id, ()))
         faltas += [f"{next(q.nome for q in edificio.pilares if q.id == i)}: interrompe a cinta e não recebe força do piso: ligue os dois lados dela"
                    for i in passam if i not in com_forca]
-        mais, falta = _pontas(este, pilares, max(d.junta for d in deles))
+        mais, falta = _pontas(este, pilares, max(d.junta_sem_capa if mista else d.junta for d in deles))
         pontas += mais
         faltas += [nome + x for x in falta]
     avisos += da._vigas_sem_ligacao(vigas)  # noqa: SLF001
@@ -85,6 +86,8 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
     da_pi, falta = ponta_pi.no_piso(edificio, pav, piso, esperas)
     pontas += da_pi
     faltas += falta
+    tela, nec, onde, falta = da._tela(valem, [(este, deles) for _nome, este, deles, _p in partes])  # noqa: SLF001
+    faltas += falta
     porque: dict[str, list] = {}
     for x in ligacoes:
         if x.motivo:
@@ -94,7 +97,7 @@ def do_piso(projeto, edificio, pav, lista, ocupadas, esperas) -> da.ArmaduraDoPi
     if cruzam:
         avisos.append(f"{', '.join(cruzam)}: a bainha da ligação cruza a de uma viga, na outra direção e na mesma altura: desça uma das duas")
     avisos += [*faltas, *(f"{', '.join(nomes)}: ligação com o piso não detalhada, {motivo}" for motivo, nomes in porque.items())]
-    return da.ArmaduraDoPiso(pav.id, altura, piso.fck, tuple(bordas), tuple(ligacoes), avisos=tuple(dict.fromkeys(avisos)), cinta=True, pontas=tuple(pontas),
+    return da.ArmaduraDoPiso(pav.id, altura, piso.fck, tuple(bordas), tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)), cinta=True, mista=mista, pontas=tuple(pontas),
                               vigas=tuple(vigas))
 
 
@@ -138,7 +141,7 @@ def _bordas(inteiro, cinta, pilares: dict, lista, fck: float) -> tuple[list, dic
     """(barras de cada vão, {id do pilar que as interrompe: as barras, uma de cada direção, a de mais aço na frente}, avisos)."""
     todos = da.lados(inteiro)
     feitas, passam, avisos = [], {}, []
-    folga = min((d.biela - d.junta for d in lista), default=0.0)                 # kN/m, que as juntas ainda levam
+    folga = min((min(d.biela - d.junta, d.biela if d.folga is None else d.folga) for d in lista), default=0.0)                 # kN/m, que as juntas ainda levam
 
     def aceitar(x, dentro):
         barras, no_meio = x
@@ -398,8 +401,8 @@ def _juntas(laje) -> list[tuple]:
 
 
 def _pontas(piso, pilares: dict, v: float) -> tuple[list, list[str]]:
-    """As barras das pontas dos painéis alveolares do piso, e o que falta. `piso.tudo`: a cinta."""
-    juntas = [(x.id, x.nome, *j) for x in piso.lajes if not al.e_laje_pi(x) for j in _juntas(x)]
+    """As barras das pontas dos painéis alveolares sem capa do piso, e o que falta. `piso.tudo`: a cinta."""
+    juntas = [(x.id, x.nome, *j) for x in piso.lajes if not al.e_laje_pi(x) and float(x.nervura.capa) <= 0.0 for j in _juntas(x)]
     cinta = piso.tudo.buffer(2e-3)
     postes = unary_union([p.buffer(da.COBRIMENTO) for p in pilares.values()]) if pilares else Polygon()
     saida, faltas, usadas, no_pilar = [], {}, set(), 0

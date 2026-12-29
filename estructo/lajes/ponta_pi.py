@@ -103,7 +103,8 @@ def do_edificio(projeto, edificio, diafragmas) -> dict[str, Esperas]:
     from estructo.lajes import diafragma_cinta as dc
     from estructo.lajes import paineis_pi as lpi
     com_pi = [pav for pav in edificio.pavimentos if any(x.contorno and al.e_laje_pi(x) for x in pav.lajes)]
-    forca = {pav.id: max((d.junta for d in diafragmas or () if d.pavimento_id == pav.id and not d.motivo), default=0.0) for pav in com_pi if da.com_capa(pav) is False}
+    forca = {pav.id: max((d.junta if da.com_capa(pav) is False else d.junta_sem_capa for d in diafragmas or () if d.pavimento_id == pav.id and not d.motivo), default=0.0)
+             for pav in com_pi if not da.com_capa(pav)}
     if not any(v > 0.0 for v in forca.values()):
         return {}
     pisos: dict[str, tuple] = {}
@@ -119,7 +120,7 @@ def do_edificio(projeto, edificio, diafragmas) -> dict[str, Esperas]:
             if vez != 1:
                 continue
             do_piso, cinta, postes, lajes, fck_piso = pisos[pav_id]
-            v, fck = max(v, do_piso), min(fck, fck_piso)
+            v, fck = max(v, do_piso if float(lajes[laje_id].nervura.capa) <= 0.0 else 0.0), min(fck, fck_piso)
             pontas += _pontas(lajes[laje_id], i, cinta, postes, pav_id)
         if v > 0.0:
             saida[peca.nome] = x = _da_peca(peca, v, fck, pontas, postas)

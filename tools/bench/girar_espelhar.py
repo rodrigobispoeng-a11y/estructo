@@ -37,11 +37,13 @@ def abrir(origem: str):
 
 
 def transformar(e, como: str) -> None:
+    from estructo.modelo import barras_metalicas as bm
     from estructo.modelo import comandos as cmd
     if como == "sentido":
         for b in e.barras_metalicas:
             b.inicio, b.fim, b.angulo = b.fim, b.inicio, -b.angulo
             b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+            b.semirrigidas = bm.molas_viradas(b.semirrigidas)
         return
     listas = [getattr(d, nome) for t, nome in cmd.LISTAS.items() if t not in FORA
               for d in ([e] if t in cmd.DO_EDIFICIO else e.pavimentos) if getattr(d, nome, None)]

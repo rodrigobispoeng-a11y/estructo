@@ -53,6 +53,10 @@ class VistaTrabalho:
     def no_espaco(self, x: float, y: float) -> Ponto3:
         return tuple(o + x * a + y * b for o, a, b in zip(self.origem, self.u, self.v))
 
+    def mesmo_plano(self, outra: "VistaTrabalho") -> bool:
+        """Se é o mesmo plano, visto do mesmo lado e com a mesma horizontal."""
+        return min(escalar(self.u, outra.u), escalar(self.v, outra.v)) > 1 - 1e-9 and abs(self.no_plano(outra.origem)[2]) < 1e-4
+
     def paralela(self, distancia: float) -> "VistaTrabalho":
         """O mesmo plano, `distancia` m na direção de quem olha."""
         return replace(self, origem=tuple(o + distancia * n for o, n in zip(self.origem, self.normal)), grupo=SALVA,
@@ -98,6 +102,19 @@ def por_tres_pontos(a, b, c, nome: str = "", grupo: str = SALVA) -> VistaTrabalh
     if v[2] < 0.0:
         v = tuple(-x + 0.0 for x in v)
     return VistaTrabalho(nome, tuple(map(float, a)), u, v, grupo)
+
+
+def pela_face(face: VistaTrabalho, nome: str = "", grupo: str = SALVA) -> VistaTrabalho:
+    """AS.9z: o plano de trabalho no plano de uma face. A horizontal da vista é a reta de nível e a vertical aponta para cima, com a face de frente para
+    quem olha; de pé, a vertical da vista é a cota; deitado, é a planta, vista de cima, com X e Y do edifício."""
+    n = unitario(face.normal)
+    if math.hypot(n[0], n[1]) < 1e-6:
+        return VistaTrabalho(nome, face.origem, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), grupo)
+    u = unitario((-n[1], n[0], 0.0))
+    origem = (*face.origem[:2], 0.0) if abs(n[2]) < 1e-6 else face.origem
+    if abs(n[2]) < 1e-6:
+        return VistaTrabalho(nome, origem, u, (0.0, 0.0, 1.0), grupo)
+    return VistaTrabalho(nome, origem, u, unitario(vetorial(n, u)), grupo)
 
 
 def do_pavimento(pavimento, cota: float | None = None, nome: str = "") -> VistaTrabalho:

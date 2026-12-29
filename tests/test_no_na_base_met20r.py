@@ -243,17 +243,24 @@ def test_a_chapa_da_prancha_nos_eixos_da_base():
     assert min(b.lados) == pytest.approx(meia, abs=0.6)
 
 
-def test_as_bases_espelhadas_nao_dividem_o_detalhe():
-    """No galpão a diagonal sai para +X no P1 e no P4 e para −X no P2 e no P5; o P3 e o P6 não têm. Os de mesma direção ficam juntos."""
+def _abaixar(e, pe, z: float = 2.5) -> None:
+    """A diagonal que chega a este pé passa a subir só até `z`."""
+    b = next(b for b in e.barras_metalicas if b.funcao == "Contraventamento" and min(math.dist(b.inicio, pe.ponto), math.dist(b.fim, pe.ponto)) < 0.1)
+    b.inicio, b.fim = ((*q[:2], z) if q[2] > 1.0 else q for q in (b.inicio, b.fim))
+
+
+def test_as_bases_espelhadas_dividem_o_detalhe():
+    """No galpão a diagonal sai para +X no P1 e no P4 e para −X no P2 e no P5; o P3 e o P6 não têm. Desde a MET.20y o pé espelhado entra girado (D-3759)."""
     p, e = galpao()
     lida = _leitura(p, e)
     grupos = [sorted(next(q.nome for q in e.pilares if q.id == y.pecas[0]) for y in g.lugares) for g in lp.agrupar(e, p, _bases(lida, *(f"P{k}" for k in range(1, 7))), None)]
-    assert sorted(grupos) == [["P1", "P4"], ["P2", "P5"], ["P3", "P6"]]
+    assert sorted(grupos) == [["P1", "P2", "P4", "P5"], ["P3", "P6"]]
 
 
 def test_nos_diferentes_no_mesmo_detalhe_pedem_para_separar():
     p, e = galpao()
     lida = _leitura(p, e)
+    _abaixar(e, _bases(lida, "P2")[0])
     x = lj.nova(lida, _bases(lida, "P1", "P2"))
     assert "nos" not in x.entrada
     x.origem, x.resultado = lgp.DIGITADOS, {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(x.entrada)}
@@ -366,10 +373,11 @@ def test_juntar_bases_digitadas_guarda_a_forca_de_cada_caso(com_portico):
 
 
 def test_a_forca_digitada_nao_se_perde_ao_juntar_bases_diferentes(com_portico):
-    """P1 e P2 têm a diagonal em sentidos opostos: juntos não haveria chapa de nó na conta, e os 120 kN digitados sumiriam ao separar. Sem força digitada, juntam."""
+    """P1 e P2 têm a diagonal em inclinações diferentes: juntos não haveria chapa de nó na conta, e os 120 kN digitados sumiriam ao separar. Sem força digitada, juntam."""
     p, e, lida = com_portico
     e = copy.deepcopy(e)
     lida = _leitura(p, e, lida.esforcos, "m")
+    _abaixar(e, _bases(lida, "P2")[0])
 
     def digitada(nome, kn):
         y = lj.nova(lida, _bases(lida, nome))
@@ -772,14 +780,41 @@ def test_a_forca_do_chumbador_nao_vai_para_a_barra_de_mesmo_nome(redesenhada):
     assert [(c.grupo, c.nome) for c in vl.com_etiqueta(corpos, {"B1": "x", "B2": "y"})] == [(vl.CHUMBADORES, "B1"), (vl.CHUMBADORES, "B2")]
 
 
-# --- a tela -------------------------------------------------------------------------------------------------------------
-def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
-    pytest.importorskip("PySide6")
+def test_a_ponta_da_barra_fica_fora_da_conta_e_o_chumbador_diz_que_e_um(redesenhada, monkeypatch):
+    """MET.20za: a barra só aparece no desenho. Não leva a cor de «até 60 %», que é da peça verificada, e a legenda diz o que é a cor dela."""
+    _p, _e, x = redesenhada
+    q = gd.ler(x.entrada)
+    no, = q.nos
+    vl, _g, corpos = _corpos_da_vista(replace(q, nos=(replace(no, barras=tuple(replace(b, nome=f"B{k + 1}") for k, b in enumerate(no.barras))),)))
+    uso = {(c.grupo, c.nome): 0.0 for c in corpos if (c.grupo, c.nome) not in ((vl.PERFIS, "B1"), (vl.PERFIS, "B2"), (vl.CONCRETO, "Argamassa"))}
+    cores = {(c.grupo, c.nome): vl.cor_da_peca(c, uso) for c in corpos}
+    assert {k for k, cor in cores.items() if cor == vl.FORA_DA_CONTA} == {(vl.PERFIS, "B1"), (vl.PERFIS, "B2")}
+    assert vl.FORA_DA_CONTA not in {cor for _, cor, _ in vl.FAIXAS_USO} and cores[vl.CHUMBADORES, "B1"] == vl.cor_do_uso(0.0)
+    textos = []
+    monkeypatch.setattr(vl.cena, "com_textos", lambda pontos, t, com=vl.cena.com_textos: textos.extend(t) or com(pontos, t))
     from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication([])
+    v = vl.VistaLigacao()
+    try:
+        v.mostrar(corpos, uso)
+        legenda = [a.GetInput() for a in v._legenda_atores if hasattr(a, "GetInput")]  # noqa: SLF001
+        assert "fora da conta" in legenda
+        v.mostrar([c for c in corpos if (c.grupo, c.nome) in uso], uso)
+        assert "fora da conta" not in [a.GetInput() for a in v._legenda_atores if hasattr(a, "GetInput")]  # noqa: SLF001
+        v.mostrar(corpos, uso)
+        v.escrever({"B1": "B1: 10 kN"})
+        assert textos == [" Chumbador B1: 10 kN "]
+    finally:
+        v.close()
+
+
+# --- a tela -------------------------------------------------------------------------------------------------------------
+def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no(qtbot):
+    pytest.importorskip("PySide6")
     from estructo_ui.janela_principal import JanelaPrincipal
     p, e = galpao()
     j = JanelaPrincipal()
+    qtbot.addWidget(j)                                        # viva, o filtro do Esc dela engole a tecla nos testes seguintes
     j.definir_projeto(p)
     lida = j.ligacoes.leitura(com_esforcos=False)
     x = lj.nova(lida, _bases(lida, "P1", "P4"))
@@ -860,15 +895,14 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
 
 
 @pytest.mark.parametrize("origem", [lgp.DIGITADOS, lgp.DO_PORTICO])
-def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(redesenhada, monkeypatch, origem):
+def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(redesenhada, monkeypatch, origem, qtbot):
     """Renomeada com a janela fechada, abre com o nome novo e fecha sem perguntar. Inclinada, «Ajustar» leva a força digitada e pede a conferência."""
     pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
     from estructo_ui.janela_principal import JanelaPrincipal
     p, e, x = redesenhada
     x.origem = origem
     j = JanelaPrincipal()
+    qtbot.addWidget(j)                                        # viva, o filtro do Esc dela engole a tecla nos testes seguintes
     j.definir_projeto(p)
     j.ligacoes.guardar(x)
     baixa = next(b for b in j.ligacoes.edificio.barras_metalicas if b.nome == "B12")

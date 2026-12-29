@@ -20,9 +20,10 @@ from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
+from estructo.aplicacoes.rigidez_no_portico import agrupadas
 from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_projeto as lgp
-from estructo_ui.ferramenta_isolada import DESATUALIZADO
+from estructo_ui.ferramenta_isolada import DESATUALIZADO, FALHA
 
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
 DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
@@ -67,23 +68,29 @@ class LigacaoVinculada(QObject):
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
         c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
-        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
+        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, self._com_a_oposta
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
+        if x.no == lgp.TRELICA:
+            c.sobra_do_apoio = self._sobra_do_apoio
         for w in (c.viga, c.pilar, c.banzo, c.mesa_de_baixo, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo, c.sobe_viga,
-                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro):
+                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro, c.costas, c.fim_do_pilar):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
         self.guardar_bt.setToolTip("Guarda o detalhe no projeto sem calcular. O Calcular já guarda")
         self.importar_bt.setToolTip("Põe ou refaz este detalhe em todos os nós da ligação, no 3D da estrutura")
         self.parecidos_bt.setToolTip("Os nós ainda sem ligação, de mesmos perfis e esforços parecidos, passam a usar este detalhe")
-        for b, f in ((self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
+        self.rigidez_bt = QPushButton("Levar a rigidez ao pórtico")       # MET.43
+        self.rigidez_bt.setToolTip("A ponta da viga, o pé do pilar, a emenda ou a cumeeira passa a ter no pórtico a rigidez desta ligação: engaste, rótula ou a mola da semirrígida. Os esforços mudam")
+        for b, f in ((self.rigidez_bt, self.levar_rigidez), (self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
             b.setMinimumHeight(40)
             b.clicked.connect(lambda *_, f=f: f())
             c.cabecalho.adicionar_acao(b)
         self.parecidos_bt.hide()
+        self.rigidez_bt.hide()
         c.pode_fechar = self.pode_fechar
+        c.impede = self._impede
         c.vai_calcular.connect(self._vai_calcular)
         c.calculada.connect(self._calculada)
         c.redesenhada.connect(self._redesenhada)
@@ -91,6 +98,16 @@ class LigacaoVinculada(QObject):
         self._ligado = True
         self._carregar()
         self._ver_parecidos()
+
+    def _com_a_oposta(self, casos: dict) -> tuple[dict, dict]:
+        lida = self.controle.leitura(pai=self.calc)
+        self.calc._marcar_costas(lj.costas_do_mesmo_lado(lida, self.x))  # noqa: SLF001
+        return lj.com_a_oposta(lida, self.x, casos)
+
+    def _sobra_do_apoio(self, p) -> float | None:
+        todos = self.controle.leitura(com_esforcos=False).por_pecas()
+        lugares = [q for x in self.x.lugares if (q := todos.get(tuple(x.pecas))) is not None]
+        return lp.sobra_dos(lugares, p) if lugares else None
 
     def _medidas_do_no(self, chapa: str) -> gp.Medidas:
         """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""
@@ -125,7 +142,9 @@ class LigacaoVinculada(QObject):
         self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
         self.calc.atualizar_previa()
         r = self.x.resultado
-        if r and r.get("assinatura") == lgp.assinatura(e):
+        if motivo := self._impede():
+            self.calc.estado.definir(FALHA, motivo)
+        elif r and r.get("assinatura") == lgp.assinatura(e):
             self.calc.estado.definir(DESATUALIZADO, f"calculada antes: {'atende' if r['ok'] else 'não atende'}, com "
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
@@ -142,7 +161,7 @@ class LigacaoVinculada(QObject):
     def _nomear(self) -> None:
         """As colunas das forças com o nome que cada contraventamento tem agora no modelo."""
         c = self.calc
-        if not c.nos or self.x.no != lgp.BASE or (pe := self.controle.leitura(com_esforcos=False).por_pecas().get(tuple(self.x.lugares[0].pecas))) is None:
+        if not c.nos or self.x.no != lgp.BASE or (pe := lp.na_ligacao(self.controle.leitura(com_esforcos=False).por_pecas(), self.x.lugares[0])) is None:
             return
         nos = nb.com_os_nomes(c.nos, self.controle.edificio, pe)
         if nos != c.nos:
@@ -221,6 +240,12 @@ class LigacaoVinculada(QObject):
         return True
 
     # --- os botões --------------------------------------------------------------------------------------------------------
+    def _impede(self) -> str:
+        """«Não verificada», com o motivo, quando a chapa de nó do modelo mudou a nervura ou a travessa que a conta teria inteira."""
+        y = self._pronta()
+        motivo = il.nao_verificada(self.controle.edificio, y) if y is not None else ""
+        return f"Não verificada: {motivo}" if motivo else ""
+
     def _vai_calcular(self) -> None:
         """A entrada do cálculo é a dos campos de agora, já com o que mudou no projeto."""
         if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
@@ -267,6 +292,21 @@ class LigacaoVinculada(QObject):
         self.mostrar()
         return feito
 
+    def levar_rigidez(self) -> bool:
+        textos = []
+        self.controle.avisou.connect(textos.append)
+        feito = self.controle.levar_rigidez([self.x.id])
+        self.controle.avisou.disconnect(textos.append)
+        self.mensagem = " ".join(textos)
+        self.mostrar()
+        return feito
+
+    def _ver_rigidez(self) -> str:
+        """MET.43: o que a ligação guardada tem de diferente do pórtico."""
+        divergem = [c for c in self.controle.rigidezes([self.x.id]) if c.diverge]
+        self.rigidez_bt.setVisible(bool(divergem))
+        return f"<b>Rigidez diferente da do pórtico:</b> {agrupadas(divergem, nos=False)}." if divergem else ""
+
     def _ver_parecidos(self) -> None:
         lida = self.controle.leitura(com_esforcos=False)
         duas = not self.x.dois_detalhes and lj.tem_as_duas(lida, self.x)
@@ -311,6 +351,7 @@ class LigacaoVinculada(QObject):
         existe = self.controle.ligacao(self.x.id) is not None
         for b in (self.guardar_bt, self.importar_bt):
             b.setEnabled(existe)
+        self.rigidez_bt.hide()
         if not existe:
             c.faixa.texto.setText(f"{self.x.nome} saiu do projeto: o cálculo continua aqui, sem vínculo com o modelo.")
             return
@@ -346,6 +387,8 @@ class LigacaoVinculada(QObject):
             texto.append("As vigas dos dois lados do apoio estão na mesma conta, " + ("cada uma com o seu detalhe." if self.x.dois_detalhes else "com um detalhe só."))
         if self._dois_lados:
             texto.append("Há viga do outro lado do apoio fora desta conta: a alma dele com as duas juntas fica para conferir à parte.")
+        if rigidez := self._ver_rigidez():
+            texto.append(rigidez)
         if self.mensagem:
             texto.append(self.mensagem)
         self.importar_bt.setEnabled(pode)
@@ -357,6 +400,8 @@ class LigacaoVinculada(QObject):
         self._sincronizar()
         if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
             self._nomear()
+            if self.calc.resultado is not None and (motivo := self._impede()):
+                self.calc._falhou(motivo)  # noqa: SLF001 — a chapa de nó lançada com a calculadora aberta
         self.mostrar()
         if self.controle.ligacao(self.x.id) is not None:
             self._ver_parecidos()
@@ -368,7 +413,7 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), e.get("cone_outro"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] + [((e.get("outra") or {}).get("portico") or {}).get("angulo")] if dois else []),
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), e.get("cone_outro"), e.get("outra_espelhada"), e.get("fim_do_pilar"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] + [((e.get("outra") or {}).get("portico") or {}).get("angulo")] if dois else []),
                                                                *([d[c] for c in ("perfil", "aco", "angulo", "vira", "atras")] for d in e.get("diagonais", ()))]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes

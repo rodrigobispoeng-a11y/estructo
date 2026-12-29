@@ -24,7 +24,8 @@ _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as ab
 ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     ESTRUTURA: {
         **_SELECIONAR,
-        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos", "plano2", "plano3"),
+        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos"),
+        "Plano de trabalho": ("*plano_face", "plano2", "plano3"),
         "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
         "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
     },
@@ -44,15 +45,16 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Chapas e parafusos": ("*chapa", "chapa_contorno", "parafusos"),
         "Soldas": ("soldar", "separar"),
         "Perfil": ("posicao", "curvar"),
-        "Ajuste": ("*aj_estender", lgm.ENCONTRO, "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
-        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
+        "Ajuste": ("*aj_estender", "aj_dividir", "aj_unir", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
+        "Recortar perfil": (lgm.ENCONTRO, lgm.NA_PONTA, lgm.ABERTURA, "aj_scu", "aj_cortar"),                                                  # MET.42
+        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_recortar", "ch_encontro", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
     },
     LIGACOES: {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
-        "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.MESAS, lgm.SIMPLES, lgm.DUAS, lgm.CANTONEIRAS, lgm.CANTONEIRA, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Nós e reforços": (lgm.NO, lgm.CRUZAMENTO, lgm.EM_VOLTA, lgm.ENRIJECEDORES, lgm.REFORCO, lgm.TAMPA),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),
         "Biblioteca do escritório": ("biblioteca_ligacoes", lgm.MONTADA, "guardar_montada"),

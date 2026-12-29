@@ -6,6 +6,7 @@ volta a escolher. As contas são de `modelo.ajuste_de_pecas`.
 """
 from __future__ import annotations
 
+import copy
 import math
 
 from PySide6.QtCore import Signal
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QFormLayout, QFrame, QGridLayout, QHBo
 from estructo.modelo import ajuste_de_pecas as aj
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import edicao_especial as ee
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import pecas_soldadas as ps
@@ -27,13 +29,19 @@ from estructo_ui.vista_trabalho.pecas import espessuras
 
 ESTENDER, SCU, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR = "aj_estender", "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar"
 GIRAR = "aj_girar"
-FERRAMENTAS = (ESTENDER, SCU, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR, GIRAR)
+CORTAR = "aj_cortar"                                         # MET.42
+DIVIDIR, UNIR = "aj_dividir", "aj_unir"                      # MET.42c
+FERRAMENTAS = (ESTENDER, DIVIDIR, UNIR, SCU, CORTAR, ENRIJECER, COPIAR, COM_AJUSTE, ESPELHAR, GIRAR)
 TITULOS = {ESTENDER: "Estender", SCU: "SCU", ENRIJECER: "Enrijecedor no SCU", COPIAR: "Copiar", COM_AJUSTE: "Copiar com ajuste", ESPELHAR: "Espelhar",
-           GIRAR: "Girar"}
+           GIRAR: "Girar", CORTAR: "Cortar no SCU", DIVIDIR: "Dividir perfil", UNIR: "Unir perfis"}
 DESENHOS = {ESTENDER: "ajuste_estender", SCU: "ajuste_scu", ENRIJECER: "ajuste_enrijecedor", COPIAR: "copiar", COM_AJUSTE: "ajuste_copia",
-            ESPELHAR: "espelhar", GIRAR: "ajuste_girar"}
-DICAS = {ESTENDER: "Leva a ponta do perfil ou o lado da chapa até outra peça, até o plano do SCU ou por uma distância. O que passa é aparado.",
+            ESPELHAR: "espelhar", GIRAR: "ajuste_girar", CORTAR: "ajuste_cortar", DIVIDIR: "perfil_dividir", UNIR: "perfil_unir"}
+DICAS = {DIVIDIR: "Divide a viga ou a barra no lugar clicado, em partes iguais, onde ela cruza outra peça ou no plano do SCU. A ligação e a solda ficam no "
+                  "pedaço em que estão.",
+         UNIR: "Junta numa só as vigas ou as barras que se encontram pela ponta, na mesma reta. As ligações continuam; a emenda entre elas sai.",
+         ESTENDER: "Leva a ponta do perfil ou o lado da chapa até outra peça, até o plano do SCU ou por uma distância. O que passa é aparado.",
          SCU: "O sistema de coordenadas do usuário: origem, X, Y e Z. O enrijecedor, o limite e o espelho usam o plano dele.",
+         CORTAR: "Corta os perfis no plano XY do SCU, também inclinado. Sai o lado mais curto, e a barra que acaba antes cresce até o plano.",
          ENRIJECER: "Enrijecedores no plano XY do SCU em cada perfil que ele atravessa, também inclinados.",
          COPIAR: "Cópias a uma distância ou por dois pontos, com as chapas, os parafusos, as soldas e as ligações das peças.",
          COM_AJUSTE: "Copia as chapas e os parafusos de um perfil para outros, ajustados à seção e ao comprimento de cada um.",
@@ -44,6 +52,9 @@ NOMES = {PECAS: "Peças", LIMITE: "Limite", REFERENCIA: "Perfil de referência",
 COMO = {(ESTENDER, LIMITE): "Clique na peça que é o limite.",
         (ESTENDER, PECAS): "Clique em cada peça, perto da ponta ou do lado que vai andar. Uma janela no 3D pega várias.",
         (SCU, PONTOS): "Marque a origem, um ponto em X e um ponto do lado de Y.", (SCU, LUGAR): "Clique no perfil, no lugar em que o SCU o atravessa.",
+        (DIVIDIR, PECAS): "Clique no perfil, no lugar do corte.", (DIVIDIR, LIMITE): "Clique na peça em que os perfis se dividem.",
+        (UNIR, PECAS): "Clique nos perfis que se encontram pela ponta.",
+        (CORTAR, PECAS): "Clique nos perfis para pôr e tirar, e em Cortar.",
         (ENRIJECER, PECAS): "Clique nos perfis para pôr e tirar, e em Criar.",
         (COPIAR, PECAS): "Clique nas peças para pôr e tirar.", (COPIAR, PONTOS): "Marque de onde e para onde.",
         (COM_AJUSTE, PECAS): "Clique nas chapas, nos parafusos ou nas barras do detalhe.",
@@ -51,6 +62,7 @@ COMO = {(ESTENDER, LIMITE): "Clique na peça que é o limite.",
         (ESPELHAR, PECAS): "Clique nas peças para pôr e tirar.", (ESPELHAR, PONTOS): "Marque dois pontos da linha do espelho.",
         (GIRAR, PECAS): "Clique nas peças para pôr e tirar.", (GIRAR, PONTOS): "Marque o centro do giro ou, no eixo por dois pontos, o começo e o fim dele."}
 OUTRA_PECA, NO_SCU, DISTANCIA = "Outra peça", "Plano XY do SCU", "Distância"
+NUM_LUGAR, PARTES, NA_PECA = "Lugar clicado", "Partes iguais", "Outra peça"
 DOIS_PONTOS, YZ, XZ, XY = "Dois pontos", "Plano YZ do SCU", "Plano XZ do SCU", "Plano XY do SCU"
 UM_PONTO, EIXO_2, EM_X, EM_Y, EM_Z = "Um ponto", "Dois pontos", "X do SCU", "Y do SCU", "Z do SCU"
 ENTRE, TOTAL, VOLTA = "Entre as cópias", "Da peça à última cópia", "Na volta inteira"
@@ -90,7 +102,8 @@ class PainelAjuste(QFrame):
             papeis.addWidget(texto, k, 1)
             self.linhas[nome] = (botao, texto)
         coluna.addLayout(papeis)
-        self.caixas = {f: funcao() for f, funcao in ((ESTENDER, self._do_estender), (SCU, self._do_scu), (ENRIJECER, self._do_enrijecer),
+        self.caixas = {f: funcao() for f, funcao in ((ESTENDER, self._do_estender), (SCU, self._do_scu), (ENRIJECER, self._do_enrijecer), (CORTAR, self._forma),
+                                                     (DIVIDIR, self._do_dividir), (UNIR, self._forma),
                                                      (COPIAR, self._do_copiar), (COM_AJUSTE, self._do_ajuste), (ESPELHAR, self._do_espelho), (GIRAR, self._do_giro))}
         for caixa in self.caixas.values():
             coluna.addWidget(caixa)
@@ -120,6 +133,15 @@ class PainelAjuste(QFrame):
         self.folga.setToolTip("Entre a ponta e o limite")
         caixa = self._forma(("Até", self.ate), ("Distância", self.distancia), ("Folga", self.folga))
         self.forma_estender = caixa.layout()
+        return caixa
+
+    def _do_dividir(self) -> QWidget:
+        self.em = CampoEscolha([(t, t) for t in (NUM_LUGAR, PARTES, NA_PECA, NO_SCU)], NUM_LUGAR)
+        self.do_inicio = CampoNumerico("comprimento", None, unidade="mm", minimo=0.0, obrigatorio=False, casas=0)
+        self.do_inicio.setToolTip("Do início da peça ao corte. O clique no perfil preenche")
+        self.partes = QSpinBox(minimum=2, maximum=ee.MAXIMO_DE_PARTES, value=2)
+        caixa = self._forma(("Onde", self.em), ("Do início", self.do_inicio), ("Partes", self.partes))
+        self.forma_dividir = caixa.layout()
         return caixa
 
     def _do_scu(self) -> QWidget:
@@ -202,6 +224,8 @@ class PainelAjuste(QFrame):
     def _mostrar_campos(self) -> None:
         self.forma_estender.setRowVisible(self.distancia, self.ate.valor() == DISTANCIA)
         self.forma_estender.setRowVisible(self.folga, self.ate.valor() != DISTANCIA)
+        self.forma_dividir.setRowVisible(self.do_inicio, self.em.valor() == NUM_LUGAR)
+        self.forma_dividir.setRowVisible(self.partes, self.em.valor() == PARTES)
         copia = self.copias.value() > 0
         self.forma_giro.setRowVisible(self.distribuir, copia)
         self.forma_giro.setRowVisible(self.angulo_do_giro, not copia or self.distribuir.valor() != VOLTA)
@@ -210,7 +234,8 @@ class PainelAjuste(QFrame):
 
     def papeis(self) -> tuple[str, ...]:
         """Os da ferramenta, na ordem em que se escolhem."""
-        return {ESTENDER: (LIMITE, PECAS) if self.ate.valor() == OUTRA_PECA else (PECAS,), ENRIJECER: (PECAS,), COPIAR: (PECAS, PONTOS),
+        return {ESTENDER: (LIMITE, PECAS) if self.ate.valor() == OUTRA_PECA else (PECAS,), CORTAR: (PECAS,), ENRIJECER: (PECAS,), UNIR: (PECAS,),
+                DIVIDIR: (LIMITE, PECAS) if self.em.valor() == NA_PECA else (PECAS,), COPIAR: (PECAS, PONTOS),
                 COM_AJUSTE: (PECAS, REFERENCIA, DESTINOS), ESPELHAR: (PECAS, PONTOS) if self.plano.valor() == DOIS_PONTOS else (PECAS,),
                 GIRAR: (PECAS, PONTOS) if self.eixo.valor() in (UM_PONTO, EIXO_2) else (PECAS,)}.get(self.ferramenta, ())
 
@@ -220,7 +245,7 @@ class PainelAjuste(QFrame):
         for nome, caixa in self.caixas.items():
             caixa.setVisible(nome == ferramenta)
         self.botao.setVisible(ferramenta not in (ESTENDER, SCU))
-        self.botao.setText({ENRIJECER: "Criar", ESPELHAR: "Espelhar"}.get(ferramenta, "Copiar"))
+        self.botao.setText({ENRIJECER: "Criar", ESPELHAR: "Espelhar", CORTAR: "Cortar", DIVIDIR: "Dividir", UNIR: "Unir"}.get(ferramenta, "Copiar"))
         self.resumo.clear()
         self._mostrar_campos()
 
@@ -234,7 +259,7 @@ class PainelAjuste(QFrame):
         self.como.setText(COMO.get((self.ferramenta, papel), DICAS[self.ferramenta]))
 
     def valido(self) -> bool:
-        return all(c.valido() for c in {ESTENDER: (self.distancia, self.folga), ENRIJECER: (self.largura, self.altura, self.chanfro),
+        return all(c.valido() for c in {ESTENDER: (self.distancia, self.folga), DIVIDIR: (self.do_inicio,), ENRIJECER: (self.largura, self.altura, self.chanfro),
                                         COPIAR: self.vetor, GIRAR: (self.angulo_do_giro, self.avanco)}.get(self.ferramenta, ()))
 
     def do_enrijecedor(self) -> dict:
@@ -251,6 +276,8 @@ class ModoAjuste:
         from estructo_ui.vista_trabalho import ligacoes as lg
         for nome, texto, desenho, dica in ((ESTENDER, TITULOS[ESTENDER], DESENHOS[ESTENDER], DICAS[ESTENDER]),
                                            (lgm.ENCONTRO, lgm.ENCONTRO, lg.DESENHOS[lgm.ENCONTRO], f"{lgm.ENCONTRO}. {lg.COMO[lgm.ENCONTRO]}"),
+                                           (lgm.NA_PONTA, lgm.NA_PONTA, lg.DESENHOS[lgm.NA_PONTA], f"{lgm.NA_PONTA}. {lg.COMO[lgm.NA_PONTA]}"),
+                                           (lgm.ABERTURA, lgm.ABERTURA, lg.DESENHOS[lgm.ABERTURA], f"{lgm.ABERTURA}. {lg.COMO[lgm.ABERTURA]}"),
                                            *((f, TITULOS[f], DESENHOS[f], DICAS[f]) for f in FERRAMENTAS[1:])):
             self.acoes[nome] = acao_da_fita(self, texto, desenho, dica, lambda n=nome: self.usar(n), grupo)
 
@@ -278,7 +305,7 @@ class ModoAjuste:
         if ferramenta == COM_AJUSTE:                         # o detalhe é o que está escolhido, menos os perfis lançados na estrutura
             detalhes = {c.id for c in (*self.edificio.chapas_metalicas, *self.edificio.parafusos_metalicos)}
             escolhidas = [i for i in escolhidas if i in detalhes]
-        elif ferramenta == ENRIJECER:
+        elif ferramenta in (ENRIJECER, CORTAR, DIVIDIR, UNIR):
             escolhidas = [i for i in escolhidas if i in self._que_ligam(self.selecao)]
         self.ajuste = ferramenta
         self.escolhido = {PECAS: [] if ferramenta in (ESTENDER, SCU) else escolhidas, LIMITE: [], REFERENCIA: [], DESTINOS: [], PONTOS: []}
@@ -316,7 +343,7 @@ class ModoAjuste:
             return
         if papeis and self.papel not in papeis:
             self._usar_papel(next((p for p in papeis if not self.escolhido[p]), papeis[0]))
-        elif self.ajuste == ESTENDER and self.painel_ajuste.ate.valor() == OUTRA_PECA and not self.escolhido[LIMITE]:
+        elif LIMITE in papeis and not self.escolhido[LIMITE]:
             self._usar_papel(LIMITE)
         else:
             self._mostrar_ajuste()
@@ -336,7 +363,7 @@ class ModoAjuste:
             textos[PECAS] = "Um clique, uma ponta"
         self.painel_ajuste.mostrar(self.papel, textos)
         self.rotulo_instrucao.setText(self.painel_ajuste.como.text() + " Esc sai.")
-        previa, pode, texto = [], False, self._texto_do_scu() if self.ajuste in (SCU, ENRIJECER) else ""
+        previa, pode, texto = [], False, self._texto_do_scu() if self.ajuste in (SCU, ENRIJECER, CORTAR) or self._divide_no_scu() else ""
         if self.ajuste not in (ESTENDER, SCU):
             try:
                 dif, fora = self._diferenca_do_ajuste()
@@ -380,7 +407,7 @@ class ModoAjuste:
         if self.ajuste == ESTENDER and self.papel == PECAS:
             self._estender([i for i in ids if i in aco and i not in self.escolhido[LIMITE]], janela)
             return
-        so_perfis = self.papel in (REFERENCIA, DESTINOS) or self.ajuste == ENRIJECER
+        so_perfis = self.papel in (REFERENCIA, DESTINOS) or self.ajuste in (ENRIJECER, CORTAR, DIVIDIR, UNIR) and self.papel == PECAS
         servem = [i for i in ids if (i in aco or self.papel == PECAS and not so_perfis) and not (so_perfis and aco[i][0] == ps.CHAPA)]
         if ids and not servem:
             self.avisar("Escolha perfis: pilares, vigas ou barras." if so_perfis else "Escolha peças de aço.")
@@ -395,6 +422,11 @@ class ModoAjuste:
         if self.papel == DESTINOS:
             servem = [i for i in servem if i not in e[REFERENCIA]]
         elif self.papel == PONTOS:
+            return
+        if self.ajuste == DIVIDIR and self.painel_ajuste.em.valor() == NUM_LUGAR:
+            e[PECAS] = servem[:1]                            # cada clique, uma peça e um lugar
+            self._lugar_do_corte(servem[0])
+            self._mostrar_ajuste()
             return
         atuais = e[self.papel]
         e[self.papel] = [i for i in atuais if i not in servem] if set(servem) <= set(atuais) else [*atuais, *(i for i in servem if i not in atuais)]
@@ -493,7 +525,7 @@ class ModoAjuste:
 
     def _mostrar_scu(self) -> None:
         """O ícone sai enquanto a ferramenta usa o SCU e depois que ele deixa os eixos do edifício."""
-        usa = self.ajuste in (SCU, ENRIJECER) or self.ajuste == ESTENDER and self.painel_ajuste.ate.valor() == NO_SCU or \
+        usa = self.ajuste in (SCU, ENRIJECER, CORTAR) or self.ajuste == ESTENDER and self.painel_ajuste.ate.valor() == NO_SCU or \
             self.ajuste == ESPELHAR and self.painel_ajuste.plano.valor() != DOIS_PONTOS or self.ajuste == COPIAR and self.painel_ajuste.eixos.valor() == "Do SCU" or \
             self.ajuste == GIRAR and self.painel_ajuste.eixo.valor() in (EM_X, EM_Y, EM_Z)
         for quadro in (self.quadro_plano, self.quadro_3d):
@@ -543,6 +575,14 @@ class ModoAjuste:
             raise cm.ComandoRecusado("corrija os valores marcados")
         if not e[PECAS] or self.ajuste == COM_AJUSTE and not (e[REFERENCIA] and e[DESTINOS]):
             raise cm.ComandoRecusado("")
+        if self.ajuste == DIVIDIR:
+            return self._dividir(e[PECAS], fora), fora
+        if self.ajuste == UNIR:
+            if len(e[PECAS]) < 2:
+                raise cm.ComandoRecusado("escolha também o perfil que continua este")
+            return ee.unir(self.edificio, e[PECAS]), fora
+        if self.ajuste == CORTAR:
+            return aj.cortar_no_scu(self.edificio, e[PECAS], self.scu, fora), fora
         if self.ajuste == ENRIJECER:
             return aj.enrijecer_no_scu(self.edificio, e[PECAS], self.scu, p.do_enrijecedor(), p.no_esquadro.isChecked(), fora), fora
         if self.ajuste == COPIAR:
@@ -553,13 +593,74 @@ class ModoAjuste:
             return aj.girar(self.edificio, e[PECAS], self._eixo_do_giro(), p.passo_do_giro(), p.copias.value(), p.avanco.valor(), padroes), fora
         return aj.espelhar(self.edificio, e[PECAS], self._espelho(), p.apagar.isChecked(), padroes), fora
 
+    def _divide_no_scu(self) -> bool:
+        return self.ajuste == DIVIDIR and self.painel_ajuste.em.valor() == NO_SCU
+
+    def _lugar_do_corte(self, ident: str) -> None:
+        """No painel, a distância do início da peça ao ponto dela que na tela fica mais perto do clique, de 10 em 10 mm."""
+        from estructo.aplicacoes.vista_de_trabalho import pecas
+        obj, onde = ps.pecas(self.edificio)[ident][1], self.quadro.onde_clicou
+        if hasattr(obj, "lances"):
+            return
+        # as pontas da barra são as do perfil, que pode passar da linha; a viga tem um trecho por tramo e se repete nos pavimentos iguais
+        trechos = [tuple(bm.eixo_montado(obj))] if isinstance(obj, bm.BarraMetalica) else [(x.a, x.b) for x in pecas(self.edificio) if x.id == ident]
+        volta, total = ee.comprimento(obj), sum(math.dist(a, b) for a, b in trechos)
+        inteiras, andado, achados = max(1, round(total / volta)), 0.0, []
+        for a, b in trechos:
+            pa, pb = self.quadro._ponto_na_tela(a), self.quadro._ponto_na_tela(b)  # noqa: SLF001
+            dx, dy = pb.x() - pa.x(), pb.y() - pa.y()
+            k = ((onde.x() - pa.x()) * dx + (onde.y() - pa.y()) * dy) / (dx * dx + dy * dy) if math.hypot(dx, dy) > 1.0 else 0.5
+            k = min(1.0, max(0.0, k))
+            achados.append((math.hypot(pa.x() + k * dx - onde.x(), pa.y() + k * dy - onde.y()), andado + k * math.dist(a, b)))
+            andado += math.dist(a, b)
+            if andado > total / inteiras - 1e-6:
+                andado = 0.0                                 # começa o pavimento seguinte
+        s = min(achados)[1] - getattr(obj, "ponta_inicio", 0.0)
+        self.painel_ajuste.do_inicio.definir_valor(round(min(max(s, 0.0), volta), 2))
+
+    def _dividir(self, ids, fora):
+        p, em, nomear = self.painel_ajuste, self.painel_ajuste.em.valor(), self._nomear_viga
+        if em == PARTES:
+            return ee.dividir(self.edificio, ids, p.partes.value(), nomear=nomear)
+        if em == NUM_LUGAR:
+            if p.do_inicio.valor() is None:
+                raise cm.ComandoRecusado("clique no perfil, no lugar do corte, ou digite a distância do início")
+            return ee.dividir(self.edificio, ids[:1], distancia=p.do_inicio.valor(), nomear=nomear)
+        if em == NA_PECA and not self.escolhido[LIMITE]:
+            raise cm.ComandoRecusado("")
+        return aj.dividir_em(self.edificio, ids, self.escolhido[LIMITE][0] if em == NA_PECA else "", self.scu if em == NO_SCU else None, fora, nomear)
+
+    def _nomear_viga(self, _viga, usados):
+        from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
+        return proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo, "Viga"), usados)
+
+    def _linhas_dos_cortes(self, dif) -> list:
+        """A seção do perfil em cada lugar em que ele se divide."""
+        from estructo.geometria.pecas_de_aco import prismas
+        cortes = [o.inicio if isinstance(o, bm.BarraMetalica) else o.pontos[0] for x in dif.criados if x.tipo in ("BarraMetalica", "Viga") and (o := x.objeto)]
+        linhas = []
+        for w in prismas(self.edificio, set(self.escolhido[PECAS])):
+            eixo = w.R[:, 0]
+            for p in cortes:
+                n = len(p)                                   # o ponto da viga é em planta
+                s = float((p - w.origem[:n]) @ eixo[:n]) / max(float(eixo[:n] @ eixo[:n]), 1e-9)
+                if w.s0 < s < w.s1 and math.dist(p, (w.origem + s * eixo)[:n]) < 0.5:
+                    volta = [tuple(w.origem + w.R @ (s, *q)) for q in w._poligono_em(s).exterior.coords]  # noqa: SLF001
+                    linhas += list(zip(volta, volta[1:]))
+        return linhas
+
     def _linhas_da_previa(self, dif) -> list:
+        from estructo.geometria.ligacoes_metalicas import gerar
+        if self.ajuste == DIVIDIR:
+            return self._linhas_dos_cortes(dif)
         linhas, prontas = [], [x.objeto if x.objeto is not None else x.depois for x in (*dif.criados, *dif.alterados)]
         for o in prontas:
             if isinstance(o, ps.ChapaMetalica):
                 linhas += [(o.ponto(*a), o.ponto(*b)) for a, b in zip(o.contorno, [*o.contorno[1:], o.contorno[0]])]
             elif isinstance(o, bm.BarraMetalica):
                 linhas.append(bm.eixo_montado(o))
+            elif self.ajuste == CORTAR and isinstance(o, lgm.LigacaoMetalica):
+                linhas += gerar(self.edificio, copy.deepcopy(o)).linhas
         # o pilar e a viga não têm cota própria: a linha deles é a da peça de hoje, levada pela mesma conta
         from estructo.aplicacoes.vista_de_trabalho import pecas
         do_piso = [x for x in pecas(self.edificio) if x.id in self.escolhido[PECAS] and x.tipo in ("Pilar", "Viga")]
@@ -584,6 +685,16 @@ class ModoAjuste:
             if nome is not None:
                 contas[nome] = contas.get(nome, 0) + 1
         partes = [f"{n} {um if n == 1 else varios}" for (um, varios), n in contas.items()]
+        if self.ajuste == CORTAR:                            # o corte que já existia só muda
+            n = sum(x.tipo == "LigacaoMetalica" for x in mudam)
+            partes = [f"{n} {'perfil' if n == 1 else 'perfis'}"]
+        if self.ajuste == DIVIDIR:
+            novas = sum(x.tipo in ("BarraMetalica", "Viga") for x in dif.criados)
+            partes = [self._medidas_das_pecas(mudam) if len(self.escolhido[PECAS]) == 1 else f"{novas + len(self.escolhido[PECAS]) - len(fora)} peças"]
+        elif self.ajuste == UNIR:
+            partes = [self._medidas_das_pecas(mudam)]
+        if self.ajuste in (DIVIDIR, UNIR) and ";" in dif.descricao:
+            partes[0] += dif.descricao[dif.descricao.index(";"):]          # as ligações que saem
         texto = ", ".join(partes[:-1]) + f" e {partes[-1]}." if len(partes) > 1 else f"{partes[0]}." if partes else ""
         if fora:
             texto += f" {len(fora)} de fora: {fora[0]}."
@@ -592,6 +703,13 @@ class ModoAjuste:
             if sem:
                 texto += f" A cantoneira de abas desiguais ({sem[0].perfil}) não tem perfil espelhado: confira a posição das abas."
         return texto
+
+    @staticmethod
+    def _medidas_das_pecas(mudam) -> str:
+        pecas = sorted((o for x in mudam if x.tipo in ("BarraMetalica", "Viga") and (o := x.objeto or x.depois).perfil),
+                       key=lambda o: tuple(o.inicio if isinstance(o, bm.BarraMetalica) else o.pontos[0]))
+        texto = "; ".join(f"{o.nome}, {o.perfil}, {formatar_numero(ee.comprimento(o), 2)} m" for o in pecas[:4])
+        return texto + (f"; e mais {len(pecas) - 4}" if len(pecas) > 4 else "")
 
     def aplicar_ajuste(self) -> bool:
         try:
@@ -603,9 +721,12 @@ class ModoAjuste:
         if not self.executor(dif):
             self.avisar(self.recusa() or "Não feito: o modelo recusou.")
             return False
-        feito = {ENRIJECER: "Criado", COPIAR: "Copiado", COM_AJUSTE: "Copiado com ajuste", ESPELHAR: "Espelhado",
+        feito = {DIVIDIR: "Dividido", UNIR: "Unido", ENRIJECER: "Criado", CORTAR: "Cortado", COPIAR: "Copiado", COM_AJUSTE: "Copiado com ajuste", ESPELHAR: "Espelhado",
                  GIRAR: "Copiado" if self.ajuste == GIRAR and self.painel_ajuste.copias.value() else "Girado"}[self.ajuste]
         self.escolhido[DESTINOS] = []
+        if self.ajuste in (DIVIDIR, UNIR):
+            self.escolhido[PECAS] = []
+            self.painel_ajuste.do_inicio.definir_valor(None)
         if self.ajuste == ESPELHAR:
             self.escolhido[PONTOS] = []
         self.recarregar()

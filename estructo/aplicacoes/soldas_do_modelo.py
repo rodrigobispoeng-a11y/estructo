@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 e D-4391).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009, D-4390 a D-4393).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -253,6 +253,19 @@ class Verificador:
         saida = defaultdict(set)
         for no, i in self.soldadas:
             saida[no[0]].add(i)
+        return saida
+
+    @cached_property
+    def nas_faces(self) -> dict[str, list]:
+        """{peça: [(a outra, os pontos em que ela se solda, a normal) ou (a chapa, [o lugar do parafuso], None)]}: o que se prende em cada uma."""
+        saida = defaultdict(list)
+        for _u, a, b, rs, _feito in (x for achados in self.das_soldas.values() for x in achados):
+            for x, y in ((a, b), (b, a)):
+                saida[x.id] += [(y.id, np.array([r.ponto(q) for q in r.poligono.exterior.coords]), r.normal) for r in rs]
+        for chapa, furos in self.parafusos_da.items():
+            for ids, lugar, _d in furos:
+                for i in set(ids) - {chapa}:
+                    saida[i].append((chapa, np.array([lugar], float), None))
         return saida
 
     def extremos(self, pilar) -> tuple[float, float]:
@@ -923,11 +936,12 @@ class Verificador:
         return saida
 
     def cheia(self, chapa):
-        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos)."""
+        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos) nem as aberturas."""
         from shapely.geometry import Point, Polygon
         from shapely.ops import unary_union
-        dela = next(c for c in self.e.chapas_metalicas if c.id == chapa.id)
-        return Polygon(dela.contorno).buffer(0).difference(unary_union([Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)]))
+        dela = pa.com_os_oblongos(self.e, next(c for c in self.e.chapas_metalicas if c.id == chapa.id))
+        return Polygon(dela.contorno).buffer(0).difference(unary_union([*(Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)),
+                                                                        *map(Polygon, pa.contornos_dos_oblongos(dela))]))
 
     def largura_livre(self, chapa, ao_longo: np.ndarray, de: float = 0.15, ate: float = 0.85, partes: list | None = None) -> float:
         """m, a menor seção de material da chapa atravessada à direção `ao_longo` (do edifício), entre duas frações do comprimento dela: os recortes dos
@@ -1061,7 +1075,10 @@ class Verificador:
             if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
+                from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
                 from estructo.aplicacoes import misula_na_alma as na
+                if da_mesa is None and texto in (OUTRO_CAMINHO, NADA_PRESO) and ce.leva_barra(self, a, b, rs):       # a parede leva força, e não se sabe quanta (D-4392)
+                    return sem(SEM_CONTA, texto if texto == OUTRO_CAMINHO else ce.SEM_CAMINHO)
                 if da_mesa is None and texto == NADA_PRESO:
                     texto = na.serve_a_alma(self, pilar, chapa) or texto
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
@@ -1072,6 +1089,10 @@ class Verificador:
             if (na_alma := self.nas_mesmas_posicoes(lambda: na.da_viga(self, u, a, b, rs))) is not None:
                 da_alma = [*na_alma.da_alma, *na.das_mesas(self, na_alma, feito, s.tipo, perna, s.eletrodo, acos)]
                 com_as_outras, texto = [na.grupo_que_conta(na_alma, g) for g in com_as_outras], "; ".join(x for x in (texto, na_alma.aviso) if x)
+            from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
+            if (na_parede := self.nas_mesmas_posicoes(lambda: ce.conferir(self, s, a, b, rs, pontas, feito, perna))) is not None:
+                da_alma += na_parede[0]
+                texto = "; ".join(x for x in (texto, na_parede[1]) if x)
         except cd.SemConta as erro:
             return sem(SEM_CONTA, str(erro))
         for g in com_as_outras:

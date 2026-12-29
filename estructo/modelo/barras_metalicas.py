@@ -9,6 +9,7 @@ No perfil curvo (AS.4c) a linha lançada é a corda e as abscissas `s` correm pe
 """
 from __future__ import annotations
 
+import copy
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
@@ -46,6 +47,7 @@ CURVAM = (FUNCOES[0], "Viga de cobertura", "Banzo", "Banzo inferior")           
 FLECHA_MINIMA = 0.001            # m
 TRECHO_CURVO = math.radians(5.0)          # ângulo de cada trecho reto do arco no pórtico e nos desenhos
 _MESMO_PONTO = 0.02
+AO_LONGO = 0.4                   # seno: abaixo de 24 graus a viga corre ao longo do requadro, e não chega nele (como na D-4190)
 COTA_MAXIMA = 1.0e4              # m: acima disto é valor digitado errado
 
 
@@ -72,6 +74,9 @@ class BarraMetalica:
     sem_peso_proprio: bool = False   # D-3592: o peso do perfil não entra nas cargas
     flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
+    # MET.43 (D-4490): ponta → {"sj": kN·m/rad, "lateral_livre"} da ligação semirrígida; a ponta articulada não a usa
+    semirrigidas: dict[str, dict] = field(default_factory=dict)
+
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
     desloc_lateral: float = 0.0      # m além disso, para a direita
@@ -87,6 +92,34 @@ class BarraMetalica:
     def comprimento(self) -> float:
         """Da linha lançada, que no perfil curvo é a corda; o do perfil é `comprimento_montado`."""
         return math.dist(self.inicio, self.fim)
+
+
+PONTAS = ("inicio", "fim")
+
+
+def mola_na_ponta(b: BarraMetalica, lado: str) -> dict | None:
+    """A mola da ligação na ponta «inicio» ou «fim»."""
+    return None if getattr(b, f"articulada_{lado}") else b.semirrigidas.get(lado)
+
+
+def molas_viradas(molas: dict[str, dict]) -> dict[str, dict]:
+    """As mesmas, com a barra lançada da outra ponta."""
+    return {PONTAS[1 - PONTAS.index(lado)]: dict(m) for lado, m in molas.items()}
+
+
+def herdar_as_molas(b: BarraMetalica, velha: BarraMetalica) -> None:
+    """A barra que a macro refez fica com as molas das ligações que a de antes tinha, cada uma na ponta em que estava."""
+    if velha.semirrigidas:
+        contra = sum((q - p) * (s - r) for p, q, r, s in zip(b.inicio, b.fim, velha.inicio, velha.fim)) < 0
+        da_velha = {lado: m for lado in PONTAS if (m := mola_na_ponta(velha, lado))}
+        b.semirrigidas = molas_viradas(da_velha) if contra else copy.deepcopy(da_velha)
+        for lado in b.semirrigidas:
+            setattr(b, f"articulada_{lado}", False)
+
+
+def molas_invalidas(molas, pontas=PONTAS) -> bool:
+    return not isinstance(molas, dict) or not all(
+        lado in pontas and isinstance(m, dict) and isinstance(k := m.get("sj"), (int, float)) and math.isfinite(k) and k > 0 for lado, m in molas.items())
 
 
 def erro_na_contraflecha(valor, comprimento: float) -> str:
@@ -172,6 +205,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("cargas", "carga inválida.")
     if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
         erro("flambagem", defeito)
+    if molas_invalidas(b.semirrigidas):
+        erro("semirrigidas", "rigidez da ligação inválida.")
     if b.cargas_3d:
         from estructo.modelo.cargas_3d import problemas_da_peca
         saida += problemas_da_peca(b, base, "barra", desenvolvimento(b) if validos and b.comprimento >= COMPRIMENTO_MINIMO and not erro_da_curva(b) else None)
@@ -406,6 +441,27 @@ def abscissa_de(b: BarraMetalica, p) -> float:
     return min(n, max(0.0, sum((u - v) * (w - v) for u, v, w in zip(p, b.inicio, b.fim)) / n))
 
 
+def requadro_que_recebe(requadros, ponto, rumo, z0: float, z1: float) -> tuple[BarraMetalica, float, float] | None:
+    """AS.6k (D-4510): (a barra do requadro em que se apoia a viga que acaba em `ponto`, a abscissa nela, os m em planta da ponta ao eixo dela). `rumo`: o da viga,
+    em planta; `z0` a `z1`: a altura que ela ocupa. A ponta cai na mesa, entre as pontas da barra, e a viga não corre ao longo dela."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    cat, achados = catalogo(), []
+    for k, b in enumerate(requadros):
+        if b.funcao != REQUADRO or b.perfil not in cat or (comprimento := b.comprimento) < COMPRIMENTO_MINIMO:
+            continue
+        ux, uy = ((b.fim[i] - b.inicio[i]) / comprimento for i in (0, 1))
+        x, y = ponto[0] - b.inicio[0], ponto[1] - b.inicio[1]
+        s, longe = x * ux + y * uy, abs(ux * y - uy * x)
+        meia = cat[b.perfil].h / 2000
+        if (longe <= cat[b.perfil].b / 2000 + _MESMO_PONTO and _MESMO_PONTO < s < comprimento - _MESMO_PONTO
+                and abs(ux * rumo[1] - uy * rumo[0]) > AO_LONGO * math.hypot(*rumo[:2]) and b.inicio[2] - meia < z1 and b.inicio[2] + meia > z0):
+            achados.append((longe, k, b, s))
+    if not achados:
+        return None
+    longe, _k, b, s = min(achados, key=lambda x: x[:2])
+    return b, s, longe
+
+
 def eixos_em(b: BarraMetalica, s: float) -> tuple[Ponto3, Ponto3, Ponto3]:
     """Os eixos locais (`eixos_locais`) na abscissa `s` da linha."""
     eixos = eixos_locais(b.inicio, b.fim, b.angulo)
@@ -483,7 +539,7 @@ def inverter(b: BarraMetalica) -> None:
     """Troca as pontas da linha e deixa em cima o que estava em cima: a seção se reflete, e a abertura do U passa para o outro lado. Vale para a
     barra com o perfil no meio da linha, como a que a macro gera."""
     b.inicio, b.fim, b.angulo = b.fim, b.inicio, -b.angulo + 0.0
-    b.articulada_inicio, b.articulada_fim = b.articulada_fim, b.articulada_inicio
+    b.articulada_inicio, b.articulada_fim, b.semirrigidas = b.articulada_fim, b.articulada_inicio, molas_viradas(b.semirrigidas)
 
 
 def da_outra_ponta(b: BarraMetalica) -> BarraMetalica:
@@ -493,7 +549,7 @@ def da_outra_ponta(b: BarraMetalica) -> BarraMetalica:
     n, giro = b.comprimento, giro_do_espelho(b.perfil)
     lados = {} if de_prumo(b) else {ESQUERDA: DIREITA, DIREITA: ESQUERDA}            # na de prumo o quadro da posição não muda com o sentido
     outra = replace(b, inicio=b.fim, fim=b.inicio, perfil=invertido(b.perfil), angulo=math.remainder(giro - b.angulo, 2 * math.pi) + 0.0,
-                    articulada_inicio=b.articulada_fim, articulada_fim=b.articulada_inicio,
+                    articulada_inicio=b.articulada_fim, articulada_fim=b.articulada_inicio, semirrigidas=molas_viradas(b.semirrigidas),
                     transpasses=tuple(sorted((round(n - s, 6), depois, antes) for s, antes, depois in b.transpasses)),
                     pos_plano=lados.get(b.pos_plano, b.pos_plano), desloc_lateral=(-b.desloc_lateral if lados else b.desloc_lateral) + 0.0,
                     ponta_inicio=b.ponta_fim, ponta_fim=b.ponta_inicio, curva_para=lados.get(b.curva_para, b.curva_para))

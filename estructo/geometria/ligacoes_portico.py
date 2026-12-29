@@ -742,7 +742,7 @@ def _aparar(x: mef.Peca, g: mef.Ligacao, regiao, origem, u, v, em_bisel: bool):
     return regiao.intersection(box(a, -1e5, b, 1e5) if longo is u else box(-1e5, a, 1e5, b)), list(biseis.values())
 
 
-def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco: str, em_bisel: bool = False) -> tuple:
+def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco: str, em_bisel: bool = False, chanfro: float = 0.0) -> tuple:
     """(origem, u, v, contorno em mm) no sistema da montagem."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
@@ -762,10 +762,66 @@ def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco
     contorno = [(round(a, 3), round(b, 3)) for a, b in regiao.simplify(0.01).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:
         contorno.reverse()
+    if "Diagonal" in x.nome and chanfro:
+        contorno = _livre_da_concordancia(x, g, origem, u, v, contorno, chanfro)
     lados = list(zip(contorno, (*contorno[1:], contorno[0])))
     dos_lados = [(next(k for k, (a, b) in enumerate(lados) if max(abs(a[eixo] - onde), abs(b[eixo] - onde)) < 0.05), round(graus, 6)) for eixo, onde, graus in biseis]
-    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco, biseis=dos_lados)
+    da_diagonal, passam = _da_diagonal(x, g, origem, u, v, contorno, float(np.cross(u, v) @ n)), {}
+    for k, graus in da_diagonal:
+        if abs(graus) > ps.BISEL_MAXIMO:                       # o bisel não existe: a ponta fica no esquadro, recuada até só a quina tocar a face
+            passam[k] = 500.0 * x.t * math.tan(math.radians(abs(graus)))
+    if passam:
+        contorno = _recuado(contorno, passam)
+        f.avisar(f"A ponta da diagonal ficou no esquadro: o bisel vai até {ps.BISEL_MAXIMO:.0f}°.")
+    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco, biseis=dos_lados + [b for b in da_diagonal if b[0] not in passam])
     return origem, u, v, contorno
+
+
+def _livre_da_concordancia(x: mef.Peca, g: mef.Ligacao, origem, u, v, contorno, chanfro: float) -> list[tuple[float, float]]:
+    """O contorno da diagonal com os dois cantos da alma chanfrados como os dos enrijecedores: `chanfro` na largura e, ao longo dela, o que o vale quando medido
+    no esquadro da peça em que a ponta chega."""
+    pontas = [(1000 * np.array([(p - origem) @ u, (p - origem) @ v]), 1000 * np.array([t @ u, t @ v]), math.atan(2 * float(np.linalg.norm(anda)) / x.t))
+              for p, t, anda in mef.biseis(g).get(x.nome, ())]
+    da_alma = [abs(float((origem + (a * u + b * v) / 1000)[1])) for a, b in contorno]
+    saida, n = [], len(contorno)
+    for k, q in enumerate(contorno):
+        if da_alma[k] > min(da_alma) + 1e-5:
+            saida.append(q)
+            continue
+        angulo = next((graus for p, t, graus in pontas if abs(float(_uni(t) @ np.array([p[1] - q[1], q[0] - p[0]]))) < 0.05), 0.0)
+        corta = []
+        for outro in (k - 1, (k + 1) % n):
+            na_alma = da_alma[outro] <= min(da_alma) + 1e-5
+            corta.append(tuple(round(float(c), 3) for c in np.array(q) + (chanfro / math.cos(angulo) if na_alma else chanfro) * _uni(np.subtract(contorno[outro], q))))
+        saida += corta
+    return saida
+
+
+def _recuado(contorno, quanto: dict[int, float]) -> list[tuple[float, float]]:
+    """O contorno, no sentido anti-horário, com cada lado de `quanto` (lado: mm) andado para dentro."""
+    saida = [np.array(q, float) for q in contorno]
+    for k, r in quanto.items():
+        d = _uni(np.subtract(contorno[(k + 1) % len(contorno)], contorno[k]))
+        for i in (k, (k + 1) % len(contorno)):
+            saida[i] += r * np.array([-d[1], d[0]])
+    return [tuple(round(float(c), 3) for c in q) for q in saida]
+
+
+def _da_diagonal(x: mef.Peca, g: mef.Ligacao, origem, u, v, contorno, frente: float) -> list[tuple[int, float]]:
+    """[(lado, graus)] da chapa que chega inclinada a outras, como a diagonal do painel: cada borda dela em bisel, rente à face em que se solda."""
+    if "Diagonal" not in x.nome:
+        return []
+    saida = []
+    for p, t, anda in mef.biseis(g).get(x.nome, ()):
+        p, t, anda = (1000 * np.array([(q - origem) @ u, (q - origem) @ v]) for q in (p, p + t, p + anda))
+        t, anda = _uni(t - p), anda - p
+        for k, (a, b) in enumerate(zip(contorno, (*contorno[1:], contorno[0]))):
+            a, d = np.array(a), np.subtract(b, a)
+            c = float(np.hypot(*d))
+            fora = np.array([d[1], -d[0]]) / c                 # o contorno vai no sentido anti-horário
+            if abs(float(t @ fora)) < 1e-3 and abs(float((p - a) @ fora)) < 0.05:
+                saida.append((k, round(math.degrees(math.atan(float(anda @ fora) / (500.0 * x.t))) * (1.0 if frente > 0 else -1.0), 6)))
+    return saida
 
 
 def _cortar(obra: _Obra, f: Feito, r: _Reta, g: mef.Ligacao, nome: str, porta: bool, lugar: _Lugar) -> None:
@@ -849,7 +905,7 @@ def fazer(obra: _Obra, v: dict, f: Feito) -> None:
         for x in g.pecas:
             if x.grupo == mef.CHAPA and minha(x.nome):
                 chaves[x.nome] = _sigla(x.nome, usadas) + s
-                vistas[x.nome] = _chapa(f, chaves[x.nome], x, g, lugar, v["aco"], v["misula_bisel"])
+                vistas[x.nome] = _chapa(f, chaves[x.nome], x, g, lugar, v["aco"], v["misula_bisel"], p.chanfro)
         parafusos = [x for x in g.parafusos if minha(x.pecas[0])]
         _parafusos(f, g, parafusos, lugar, v, s)
         ids = {sou: ia, PILAR if tipo == lm.JOELHO else VIGA + lt.OUTRO: ib}

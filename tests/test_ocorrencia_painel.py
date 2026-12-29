@@ -103,3 +103,20 @@ def test_laje_na_ocorrencia(janela):
     assert "Ocorrência" in janela.inspector.grupos
     janela._aplicar_propriedades({"ocorrencia": 2, "espessura": laje.espessura + 0.02})
     assert laje.excecoes == {f"{tipo.id}#2": {"espessura": pytest.approx(laje.espessura + 0.02)}}
+
+
+def test_base_semirrigida_do_tipo_na_ocorrencia(janela):
+    """MET.43c: a mola da placa é do tipo. Na ocorrência só se articula a base ou se volta a ela, e nunca se grava a opção da tela."""
+    e = janela.projeto.edificios[0]
+    p, k = e.pilares[0], f"{e.pavimentos[1].id}#1"
+    for lance in p.lances:
+        lance.perfil = "HP 250 × 62,0"
+    p.semirrigidas = {"base": {"sj": 7000.0, "lateral_livre": False}}
+    _mostrar_pilar(janela)
+    janela._aplicar_propriedades({"ocorrencia": 1})
+    lida = lambda: janela.inspector.objetos[0].get("base_articulada_portico")  # noqa: E731
+    assert lida() == jel.MOLA
+    janela._aplicar_propriedades({"base_articulada_portico": True})
+    assert p.excecoes == {k: {"base_articulada_portico": True}} and lida() is True and p.semirrigidas
+    janela._aplicar_propriedades({"base_articulada_portico": jel.MOLA})
+    assert p.excecoes == {} and lida() == jel.MOLA and p.semirrigidas

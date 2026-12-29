@@ -255,7 +255,9 @@ def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
     """O perfil com os recortes das mesas: um prisma por trecho e as arestas de `metalica_folha._arestas`."""
     from estructo.aplicacoes.metalica_folha import _arestas
     faces, aneis = cs.corpo_do_perfil(c)
-    vazios = {k: [a] for k, a in aneis}
+    vazios: dict[int, list] = {}
+    for k, a in aneis:
+        vazios.setdefault(k, []).append(a)
     if pf.perfil(c.perfil).forma in ("TC", "R") and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
         return vs.corpo(faces, pd.PERFIL, vazios=vazios)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)
@@ -848,6 +850,11 @@ class No:
     def em_tubo(self) -> bool:
         """MET.22b7: o meio do X de tubos, com a chapa que atravessa o que passa inteiro."""
         return self.tipo == CRUZAMENTO and self.apoio.elemento == fb.BARRA
+
+    @property
+    def tubo_rasgado(self) -> bool:
+        """A chapa passa pelo tubo; no joelho e na chapa de topo de duas barras em I não há rasgo."""
+        return self.em_tubo and pf.perfil(getattr(self.perfil_do_apoio.dados, "perfil", "") or self.apoio.perfil).forma in ("TR", "TC")
 
     @property
     def eixo_do_apoio(self) -> np.ndarray:

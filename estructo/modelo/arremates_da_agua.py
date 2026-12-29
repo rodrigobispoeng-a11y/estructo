@@ -107,7 +107,7 @@ def sem_lugar(edificio, telha=None) -> dict[str, str]:
     saida = {i: f"{nomes[i]} está na mesma borda que {nomes[q[0]]}, e ali só vale {nomes[q[0]]}, na lista, no desenho e no peso. Tire a água repetida, apagando uma das duas e lançando de novo onde faltar." for q in bordas for i in q[1:]}
     for c in minhas:                                         # lançada em mais de uma água, e uma delas ficou sem a borda
         if c.id in postas and c.id not in saida and any(a.tercas.intersection(c.base) and c.id not in (a.face.de_baixo if c.tipo == cj.CALHAR else a.face.de_cima) for a in todas):
-            saida[c.id] = (f"{c.nome} não tem mais lugar numa das águas dela, e ali a peça não sai na lista nem no desenho"
+            saida[c.id] = (f"{c.nome} não tem lugar numa das águas dela, e ali a peça não sai na lista nem no desenho"
                            f"{', nem o peso dela entra na análise' if c.tipo == cj.CALHAR else ''}. Apague-a e lance de novo nas águas certas.")
     return saida | {c.id: f"{c.nome} não tem mais lugar: a água dela ficou sem telha ou a borda mudou. A peça não sai na lista nem no desenho"
                   f"{' e o peso dela não entra na análise' if c.tipo == cj.CALHAR else ''}. Apague-a e lance de novo na água certa."

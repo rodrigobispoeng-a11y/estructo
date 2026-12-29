@@ -122,9 +122,9 @@ def na_base(ident: str, v: dict, f, q, pe, s: str, p, do_pe, largura: float, com
     return unary_union(ocupa) if ocupa else None
 
 
-def _soldar(f, v: dict, chave: str, principal: str, secundarias) -> None:
+def _soldar(f, v: dict, chave: str, principal: str, secundarias, lados: str = ps.DOIS_LADOS) -> None:
     """Filete dos dois lados de cada chapa, com a perna pedida ou, sem ela, a mínima."""
-    f.soldar(chave, principal, secundarias, {**v, "solda": ps.FILETE, "perna": v["perna_reforco"]}, lados=ps.DOIS_LADOS)
+    f.soldar(chave, principal, secundarias, {**v, "solda": ps.FILETE, "perna": v["perna_reforco"]}, lados=lados)
 
 
 # --- a chapa de nó no mesmo pé (D-4500) -----------------------------------------------------------------------------------
@@ -244,10 +244,17 @@ def _rasgar_a_travessa(f, x, chave: str, c, corte) -> tuple[bool, bool]:
         if chave in s.secundarias or r.id in s.secundarias:
             s.secundarias = [*s.secundarias, *novas[1:]]
     n = next(k for k in range(1, 99) if f"SG{raiz[2:]}{k}" not in f.soldas)
-    _soldar(f, lm.conferir(x.tipo, x.parametros), f"SG{raiz[2:]}{n}", c.id, novas)
+    _soldar(f, lm.conferir(x.tipo, x.parametros), f"SG{raiz[2:]}{n}", c.id, novas, _lados_que_encostam(r, c, corte))
     # na rampa da ponta, a altura pouco muda com a da travessa
     no_alto = [u for u, v in r.contorno if v > inteira.bounds[3] - 1e-6]
     return len(partes) > 1, min(no_alto) <= u0 and u1 <= max(no_alto)
+
+
+def _lados_que_encostam(r, c, corte) -> str:
+    """Com a chapa de nó inclinada em planta, cada borda do rasgo só encosta nela numa face da travessa: a outra não leva cordão, como na conta (D-4501 e D-4502)."""
+    o, n = np.array(c.origem, float), np.array(c.normal, float)
+    longe = max(abs(float((np.array(r.ponto(u, 0.0, z)) - o) @ n)) for u in (corte.bounds[0], corte.bounds[2]) for z in r.faixa) - c.espessura / 2000
+    return ps.DOIS_LADOS if longe < rf.MAIOR_FOLGA else ps.UM_LADO
 
 
 def partes_da_travessa(inteira, corte) -> list:

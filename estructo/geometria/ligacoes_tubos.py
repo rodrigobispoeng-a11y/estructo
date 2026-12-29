@@ -2,7 +2,8 @@
 entra no rasgo da ponta do tubo, soldada nele na fábrica, e se parafusa na chapa de nó, encostada numa face dela ou no mesmo plano, com uma chapa de cada lado.
 Sem Qt.
 
-Quem faz a chapa de nó é `ligacoes_metalicas`; aqui entra o que vai da borda dela ao tubo. As medidas são de partida e não entram ainda na conta (D-4351).
+Quem faz a chapa de nó é `ligacoes_metalicas`; aqui entra o que vai da borda dela ao tubo. As medidas são de partida, e quem as confere é
+`aplicacoes.ponta_rasgada` (D-4354).
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 
 DENTRO_MINIMO, DENTRO = 60.0, 1.5        # mm e larguras do tubo: o rasgo automático, o mesmo do tubo soldado direto na chapa de nó
 MAIS_FINA = 6.3                          # mm, das chapas de fora
-SEM_CONTA = "A ligação parafusada do tubo ainda não entra no cálculo: as medidas são de partida."
+DE_PARTIDA = "As medidas são de partida: a ligação do tubo se confere na aba «Soldas», com o edifício processado."
 
 
 @dataclass(frozen=True)
@@ -88,4 +89,4 @@ def completar(obra, v: dict, f, s: str, j: int, b, n: int, filas, borda: float, 
         f.rasgar(b.ident, p(no_tubo, w, plano), p(acaba, w, plano), N, tubo.lingua)
     ponta = b.q.origem + (b.q.s1 if b.ponta else b.q.s0) * b.q.R[:, 0]
     f.cortar(b.ident, ponta + no_tubo / 1000 * D3, ponta - gl.PARA_FORA * D3, -D3)
-    f.avisar(SEM_CONTA)
+    f.avisar(DE_PARTIDA)

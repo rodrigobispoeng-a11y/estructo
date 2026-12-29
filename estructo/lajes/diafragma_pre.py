@@ -131,6 +131,8 @@ class Diafragma:
     viga_kn: float = 0.0
     por_viga: tuple = ()             # PRE.23t: ((id da viga, ((x, y), (x, y)) da barra, ((Fx, Fy) de cálculo nela em cada caso, kN, …)), …), sem laje
     tem_sem_capa: bool = False       # alguma laje do pedaço
+    folga: float | None = None       # PRE.23w: kN/m, a menor sobra entre as juntas de todas as lajes, sem contar tela a mais
+    junta_sem_capa: float = 0.0      # e a maior força nas das lajes sem capa
     com_desaprumo: bool = False      # somado ao vento, como no pórtico
 
     @property
@@ -731,7 +733,8 @@ def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: fl
 def _na_junta(x: Diafragma, t: Trecho, vd: float, v: float) -> Diafragma:
     """`x` com a junta de `t` sob `v` (kN/m). Fica a que não atende ou, entre as que atendem, a mais perto da dispensa."""
     tela = v / (MU * FYD) * 10.0 if not t.sem_capa and v > t.dispensa * (1.0 + TOL) else 0.0
-    x = replace(x, tela=max(x.tela, tela))
+    sobra = (t.limite if t.sem_capa else t.dispensa) - v
+    x = replace(x, tela=max(x.tela, tela), folga=sobra if x.folga is None else min(x.folga, sobra), junta_sem_capa=max(x.junta_sem_capa, v if t.sem_capa else 0.0))
 
     def ordem(junta, dispensa, limite):
         return junta > limite * (1.0 + TOL), junta / dispensa if dispensa > 0.0 else math.inf

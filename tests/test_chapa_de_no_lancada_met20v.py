@@ -113,12 +113,9 @@ def test_contorna_o_chumbador_do_meio():
 
 def test_a_escolha_e_as_medidas_do_projetista_valem():
     o = _Obra()
-    o.no()
-    solta = o.contorno
-    o = _Obra()
     o.base()
-    o.no(na_base=False)
-    assert o.contorno == solta and o.na_placa == []
+    o.no(na_base=False)                                      # MET.20zc: sem a solda, 15 mm ou mais acima do topo da placa, a 75
+    assert min(z for _x, z in o.contorno) >= 90.0 and o.na_placa == []
     o = _Obra()
     o.base()
     o.no(recuos="150")                                       # a 150 mm do ponto de trabalho o tubo desceria abaixo do topo da placa

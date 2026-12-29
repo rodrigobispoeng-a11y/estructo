@@ -82,7 +82,7 @@ class LigacaoVinculada(QObject):
         self.importar_bt.setToolTip("Põe ou refaz este detalhe em todos os nós da ligação, no 3D da estrutura")
         self.parecidos_bt.setToolTip("Os nós ainda sem ligação, de mesmos perfis e esforços parecidos, passam a usar este detalhe")
         self.rigidez_bt = QPushButton("Levar a rigidez ao pórtico")       # MET.43
-        self.rigidez_bt.setToolTip("A ponta da viga passa a ter no pórtico a rigidez desta ligação: engaste, rótula ou a mola da semirrígida. Os esforços mudam")
+        self.rigidez_bt.setToolTip("A ponta da viga, o pé do pilar, a emenda ou a cumeeira passa a ter no pórtico a rigidez desta ligação: engaste, rótula ou a mola da semirrígida. Os esforços mudam")
         for b, f in ((self.rigidez_bt, self.levar_rigidez), (self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
             b.setMinimumHeight(40)
             b.clicked.connect(lambda *_, f=f: f())

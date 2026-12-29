@@ -294,12 +294,12 @@ class ControleLigacoes(QObject):
         return sum(1 for _x, a in feitas if a.ok)
 
     def rigidezes(self, ids=None) -> list:
-        """MET.43: o que cada ponta de viga ligada é pelo cálculo e pelo modelo."""
+        """MET.43: o que cada ponta de viga ligada e cada base são pelo cálculo e pelo modelo."""
         from estructo.aplicacoes import rigidez_no_portico as rp
         return rp.comparar(self.leitura(com_esforcos=False), ids)
 
     def levar_rigidez(self, ids=None) -> bool:
-        """MET.43: põe na ponta das vigas a rigidez calculada das ligações."""
+        """MET.43: põe na ponta das vigas e no pé dos pilares a rigidez calculada das ligações."""
         from estructo.aplicacoes import rigidez_no_portico as rp
         try:
             r = rp.levar(self.leitura(com_esforcos=False), ids)
@@ -308,12 +308,52 @@ class ControleLigacoes(QObject):
             return False
         feito = r.diferenca is not None and self.executar(r.diferenca)
         partes = [f"Rigidez de {', '.join(r.ligacoes[:6])}{f' e mais {len(r.ligacoes) - 6}' if len(r.ligacoes) > 6 else ''} levada ao pórtico em "
-                  f"{_conta(r.pontas, 'ponta de viga', 'pontas de viga')}. {rp.DEPOIS}."] if feito else [] if r.diferenca is not None else ["Nenhuma rigidez a levar."]
+                  f"{rp.pontas(r)}. {rp.DEPOIS}."] if feito else [] if r.diferenca is not None else ["Nenhuma rigidez a levar."]
         if r.fora:
             partes.append(f"Ficaram fora: {rp.resumo(f'{n}, {m}' for n, m in r.fora)}.")
         if partes:
             self.avisar(" ".join(partes))
         return feito
+
+    def repetir_rigidez(self, ids=None, pai=None):
+        """MET.43b: repete esforços e ligações até a rigidez parar de mudar e mostra as repetições. O que estabilizou já vai ao modelo."""
+        from estructo_ui.janelas.repetir_rigidez import JanelaRepetirRigidez
+        feita = self.calcular_repeticao(ids, pai=pai)
+        if feita is None:
+            return None
+        janela = JanelaRepetirRigidez(self, ids, *feita, pai or self.j)
+        janela.show()
+        return janela
+
+    def calcular_repeticao(self, ids=None, limite: int | None = None, pai=None):
+        """(a repetição, se ela está no modelo: vai sozinha quando estabilizou); None quando não há o que repetir, falhou ou foi cancelada."""
+        from estructo.aplicacoes import rigidez_ate_estabilizar as rep
+        from estructo_ui.janelas import em_segundo_plano
+        limite = limite or rep.LIMITE
+
+        def rodar(aviso):
+            def checar():
+                if aviso.cancelar():
+                    raise _Parar
+
+            def avanco(vez, feito, texto):
+                aviso(int(1000 * (vez - 1 + feito)), 1000 * limite, f"Repetição {vez} de até {limite}: {texto}")
+            return rep.repetir(self.j.projeto, self.edificio, ids, limite, avanco, checar)
+        try:
+            r = em_segundo_plano.executar(rodar, "Repetindo esforços e ligações…", pai or self.j, titulo=TITULO, com_aviso=True, cancelavel=True)
+        except _Parar:
+            self.avisar("Repetição cancelada: o modelo não mudou.")
+            return None
+        except Exception as erro:  # noqa: BLE001 (o pórtico pode não ter solução)
+            self.avisar(f"Repetição não feita, e o modelo não mudou: {erro}")
+            return None
+        if r.situacao == rep.SEM_LIGACAO or not r.passos:
+            self.avisar(" ".join([f"{rep.titulo(r)}.", *rep.explicacao(r)]))
+            return None
+        no_modelo = r.estavel and (r.diferenca is None or self.executar(r.diferenca))
+        if no_modelo or not r.estavel:               # recusada pelo programa, fica o motivo que ele deu
+            self.avisar(f"{rep.titulo(r)}.")
+        return r, no_modelo
 
     def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):
         """(`conta` de cada ligação em `situacoes`, as que nem se calculam); (None, []) quando não há nenhuma. Cancelar fica com as já feitas."""

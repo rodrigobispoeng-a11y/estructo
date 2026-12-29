@@ -614,4 +614,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.35d [validação] Flambagem por barra: KLx, KLy, KLz e Lb da mesa de cima e da de baixo, no automático ou digitados (D-4311)
 - [x] MET.43 [validação] Rigidez calculada da ligação no pórtico: aviso quando a classe não é a do modelo, botão «Levar a rigidez ao pórtico» e ponta semirrígida na barra
   metálica (D-4490)
+- [x] MET.43b [validação] Repetir esforços e ligações até a rigidez estabilizar, num comando só, com limite de repetições e aviso quando não estabiliza (D-4491)
+- [x] MET.43c [validação] Rigidez calculada da placa de base no pé do pilar do pórtico, com aviso, botão e repetição até estabilizar (D-4492)
+- [x] MET.43d [validação] Rigidez calculada da emenda de viga no pórtico: uma mola só, na ponta de uma das duas peças (D-4493)
+- [x] MET.43e [validação] Rigidez calculada da cumeeira no pórtico, com uma mola só e o vão das duas águas (D-4494)
+- [ ] MET.43f Vão da ponta de viga na classe da ligação: de apoio a apoio, como na emenda, sem parar na viga secundária nem na emenda (D-4493)
 - [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

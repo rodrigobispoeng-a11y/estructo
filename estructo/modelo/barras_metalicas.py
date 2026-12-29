@@ -117,9 +117,9 @@ def herdar_as_molas(b: BarraMetalica, velha: BarraMetalica) -> None:
             setattr(b, f"articulada_{lado}", False)
 
 
-def _molas_invalidas(molas) -> bool:
+def molas_invalidas(molas, pontas=PONTAS) -> bool:
     return not isinstance(molas, dict) or not all(
-        lado in PONTAS and isinstance(m, dict) and isinstance(k := m.get("sj"), (int, float)) and math.isfinite(k) and k > 0 for lado, m in molas.items())
+        lado in pontas and isinstance(m, dict) and isinstance(k := m.get("sj"), (int, float)) and math.isfinite(k) and k > 0 for lado, m in molas.items())
 
 
 def erro_na_contraflecha(valor, comprimento: float) -> str:
@@ -205,7 +205,7 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("cargas", "carga inválida.")
     if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
         erro("flambagem", defeito)
-    if _molas_invalidas(b.semirrigidas):
+    if molas_invalidas(b.semirrigidas):
         erro("semirrigidas", "rigidez da ligação inválida.")
     if b.cargas_3d:
         from estructo.modelo.cargas_3d import problemas_da_peca

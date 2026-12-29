@@ -146,9 +146,9 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                              palavras=("locação de estacas", "locação de pilares", "estilo de corte", "estilo")),
                           _p("ver.verificacao", "Visualizar verificação", "verificar",
                              palavras=("nós", "eixos", "apoios", "conferir", "ctrl+shift+v")))),
-    # 25/12/2026: como a peça aparece no 3D (Shift+F1 a Shift+F5)
+    # 25/12/2026: como a peça aparece no 3D (Shift+F1 a Shift+F6)
     GrupoRibbon("Estilo do 3D", tuple(_p(f"ver.exibicao_{k}", rotulo, f"estilo_3d_{k}",
-                                         palavras=("estilo", "representação", "sólido", "aramado", "transparência", "ligação"))
+                                         palavras=("estilo", "representação", "sólido", "aramado", "transparência", "ligação", "unifilar", "eixo", "barras"))
                                       for k, (rotulo, _dica) in EXIBICOES.items())),
     GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "distancia"), _p("ver.area", "Área e CG", "area_cg"),
                               _p("ver.inercia", "Inércia por pontos", "inercia"))),

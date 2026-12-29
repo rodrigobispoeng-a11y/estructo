@@ -8,6 +8,7 @@ import numpy as np
 from PySide6.QtGui import QColor
 
 from estructo.aplicacoes import simbolos_de_solda as ss
+from estructo.estilo3d import UNIFILAR
 from estructo.modelo import layers_modelo as lm
 from estructo_ui.tema import CORES
 
@@ -37,7 +38,7 @@ class SimbolosNo3D:
             self._edificio, self._velhos = cena.edificio, False
             self.marcas = ss.marcas(cena.edificio) if cena.edificio is not None else []
         self._mostrados = []
-        if self.marcas:
+        if self.marcas and cena.exibicao != UNIFILAR:                # IU.EX3: sem as ligações
             layers = cena.layers_de(cena.edificio) if cena.layers_de is not None else None
             if layers is None or layers.ligado("soldas"):
                 fora = self.vista.renderer.escondidos

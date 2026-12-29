@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, Q
 from estructo.cena3d import (MODOS, NORMAL, OCULTO, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave,
                              planos_do_corte, regiao_do_corte_da_planta)
 from estructo.aplicacoes import caixa_da_ligacao as cx
-from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
+from estructo.estilo3d import EXIBICOES, UNIFILAR, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.comandos import ATALHOS_PADRAO
@@ -474,7 +474,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     GRUPOS_VISTA = (("vista", "vistas", "Vista: modo de exibição, modelo de vista, projeção, enquadrar e janela própria"),
                     ("visibilidade", "visibilidade", "Visibilidade: ocultar, isolar, mostrar tudo, transparência, cor "
                                                      "e estilos de visualização"),
-                    ("exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe ou só as ligações opacas"),
+                    ("exibicao", "estilo_3d_opaco", "Estilo: faces opacas, transparente, raio X, wireframe, só as ligações opacas ou unifilar"),
                     ("corte", "plano_corte", "Corte: plano pela face, planos em Z, X, Y e livre, caixa de corte e corte da planta"),
                     ("medir", "medir", "Medir: distância, ponto único, ângulo e inclinação (Esc conclui)"))
     MARGEM_BARRA_FLUTUANTE = 14       # px da borda de baixo da área de desenho
@@ -516,7 +516,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     _menu_exibicao: QMenu | None = None
 
     def menu_exibicao(self) -> QMenu:
-        """Os cinco estilos, com a tecla de cada um: o mesmo menu na barra flutuante e na da janela 3D."""
+        """Os estilos, com a tecla de cada um: o mesmo menu na barra flutuante e na da janela 3D."""
         if self._menu_exibicao is not None:
             return self._menu_exibicao
         from PySide6.QtGui import QActionGroup
@@ -548,6 +548,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         if chave == self.cena.exibicao:
             return
         self.cena.definir_exibicao(chave)
+        self._desenhar_caixas()
+        somem = {i for i in self.cena.selecao if (ps := self.cena.por_elemento.get(elemento_da_chave(i))) and all(map(self.renderer.sem_a_ligacao, ps))}
+        if somem:                                                # MET.26: o Delete não alcança o que deixou de aparecer
+            self.areaEscolhida.emit(frozenset(self.cena.selecao - somem), False)
         self.acoes_exibicao[chave].setChecked(True)
         botao = self.botoes_flutuantes.get("exibicao")
         if botao is not None and shiboken6.isValid(botao):       # a janela do 3D troca a barra flutuante pela dela
@@ -1317,7 +1321,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         mostrados = {p.id for p in cena.mostrados()}
         grupos: dict[str, list] = {}
         for p in cena.visiveis():
-            if p.id in mostrados and estados.get(p.pavimento_id, NORMAL) == NORMAL:
+            if p.id in mostrados and estados.get(p.pavimento_id, NORMAL) == NORMAL and not self.renderer.sem_a_ligacao(p):
                 grupos.setdefault(peca_de(p) if self.escolha_por_peca else p.elemento_id, []).append(p)
         ren = self.renderer.ren
         largura, altura = (max(1, n) for n in ren.GetSize())
@@ -1499,6 +1503,8 @@ class Vista3D(PlanosDeCorte, QWidget):
         return True
 
     def _caixas_a_vista(self) -> list:
+        if self.cena.exibicao == UNIFILAR:
+            return []
         return self.caixas if self.apontada is None or self.apontada in self.caixas else [*self.caixas, self.apontada]
 
     def _pedir_caixa(self, x: int, y: int) -> None:

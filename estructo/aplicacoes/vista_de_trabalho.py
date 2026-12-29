@@ -53,6 +53,11 @@ class Peca:
     def linha(self) -> tuple[Ponto3, ...]:
         return self.arco or (self.a, self.b)
 
+    @property
+    def barra_de_aco(self) -> bool:
+        """IU.EX3: o lance, o trecho ou a barra em perfil; o de concreto e o detalhe, não."""
+        return self.tipo == "Barra" or bool(self.perfil) and self.tipo not in DETALHES
+
     @cached_property
     def comprimento(self) -> float:
         return math.dist(self.a, self.b) if self.curva is None else self.curva.comprimento

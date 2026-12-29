@@ -19,6 +19,7 @@ from estructo.aco import conferencia_modelo as cma
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import lancar_pecas as lp
+from estructo.aplicacoes import unifilar as un
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.aplicacoes.solidos_prontos import SolidosProntos
 from estructo.geometria import simbolo_de_solda as sb
@@ -83,6 +84,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
     rotulosMudaram = Signal(bool)                # MET.27
+    unifilarMudou = Signal(bool)                 # IU.EX3
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
     def __init__(self, projeto, edificio, executor, pai=None, layers_de=None, conjunto=None) -> None:
@@ -263,6 +265,15 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             quadro.update()
         self.rotulosMudaram.emit(ligado)
 
+    def _mostrar_unifilar(self, ligado: bool) -> None:
+        for quadro in (self.quadro_plano, self.quadro_3d):
+            quadro.unifilar = ligado
+        self.solda_escolhida = None
+        self._mostrar(so_layers=True)                      # as ligações saem ou voltam
+        self._mostrar_alcas()
+        self.quadro.update()
+        self.unifilarMudou.emit(ligado)
+
     def _campos_do_perfil(self) -> None:
         """A série, o perfil e os extremos das próximas peças, ao lado de «Lançar perfil»."""
         padrao = ba.PADRAO["modelagem.viga"]
@@ -310,12 +321,18 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         rotulos = QToolButton()
         rotulos.setDefaultAction(self.acao_rotulos)
         rotulos.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.acao_unifilar = QAction(icone("estilo_3d_unifilar"), "Unifilar", self, checkable=True,
+                                     toolTip="Mostra cada barra só pela linha dela, na cor do layer, com os nós, as cargas e o tipo de apoio. As ligações não aparecem.")
+        self.acao_unifilar.toggled.connect(self._mostrar_unifilar)
+        unifilar = QToolButton()
+        unifilar.setDefaultAction(self.acao_unifilar)
+        unifilar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         from estructo_ui.edicao_especial_tela import EdicaoEspecial      # IU.TM2
         self.especial = EdicaoEspecial(self, lambda: self.edificio, lambda: sorted(self.selecao), self.executor, self.avisar)
         self.botao_editar = QToolButton(text="Editar peças", enabled=False, popupMode=QToolButton.ToolButtonPopupMode.InstantPopup,
                                         toolTip="Dividir, unir, ajustar a ponta e copiar para outros pavimentos")
         self.botao_editar.setMenu(self.especial.menu_das_barras(self.botao_editar))
-        botoes = [self.botao_editar, rotulos]
+        botoes = [self.botao_editar, unifilar, rotulos]
         for texto, desenho, funcao in (("Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()), ("Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
                                        ("Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
             botoes.append(QToolButton(icon=icone(desenho), toolTip=texto))
@@ -527,6 +544,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return
         if self.vista is None:
             return
+        self.quadro_plano.apoios = self._apoios_no_plano()
         self.quadro.vaos = au.contornos(self.edificio, self.vista)
         self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra(),
                                                 solidos=self._solidos.ler(self.edificio)), enquadrar)
@@ -551,6 +569,15 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self.modelo is not None and self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:      # AS.11b3: a peça escolhida pode ter saído do modelo
             self._atualizar_previa()
         self._reler_ajuste()
+
+    def _apoios_no_plano(self) -> list[tuple[tuple[float, float], str]]:
+        """IU.EX3: os do unifilar que estão nesta vista."""
+        if not self.quadro_plano.unifilar or self.layers is not None and not self.layers.ligado("nos"):
+            return []
+        e = e3.so_o_que_aparece(e3.estrutura(self.edificio, com_perfis=False), self._mostra())
+        de_aco = {x.peca.id for x in e.pecas if x.peca.barra_de_aco}
+        lugares = [(self.vista.no_plano(ponto), vinculo) for ponto, vinculo, pecas in un.apoios(e) if not pecas or pecas & de_aco]
+        return [((x, y), vinculo) for (x, y, d), vinculo in lugares if abs(d) <= av.PROFUNDIDADE]
 
     def _mostrar_fora(self, ligado: bool) -> None:
         self.quadro_plano.mostrar_fora = ligado
@@ -1622,7 +1649,11 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     def _mostra(self):
         """Peca → aparece, pelos layers; None com todos ligados."""
         layers = self.layers
-        return None if layers is None or not layers.estado.esconde else lambda p: layers.visivel(p.id, p.tipo)
+        pelos_layers = None if layers is None or not layers.estado.esconde else lambda p: layers.visivel(p.id, p.tipo)
+        if not self.quadro.unifilar:
+            return pelos_layers
+        ficam = un.chapas_a_vista(self.edificio)
+        return lambda p: (p.tipo not in av.DETALHES or p.id in ficam) and (pelos_layers is None or pelos_layers(p))
 
     def layers_mudaram(self) -> None:
         self._mostrar(so_layers=True)                      # MT.2: o modelo é o mesmo que está na tela

@@ -100,7 +100,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14g Vigas dos dois lados do apoio: pilar ou viga de apoio com uma viga de cada lado, na mesma conta (10 componentes) (D-3236)
 - [x] MET.14h Mísula, joelho e cumeeira: pórtico de galpão (5 componentes) (D-3350)
 - [x] MET.14i Ligação rígida com chapas de mesa: chapas nas mesas soldadas ou parafusadas, tampa do pilar, reforço da alma do pilar (5 componentes) (D-3352, D-3353)
-- [ ] MET.14i2 Chapa de topo com chapas de mesa, em viga com viga e no pilar (4 componentes; depois do MET.28f)
+- [x] MET.14i2 Chapa de topo que leva momento: em outra viga, com chapas no lugar das mesas recortadas (111, 112) ou chapa frontal com nervura (65), e duas vigas com chapas de topo em cima do pilar (50) (4 componentes) (D-4034, D-4035)
+- [ ] MET.14i3 Chapa de topo em outra viga e duas vigas com chapas de topo sobre o pilar: comparar com o CYPE Connect e macros no 3D
 - [x] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes) (D-3354, D-3355, D-3356)
 - [x] MET.14j2 Contraventamento com vigas dos dois lados do pilar, diagonais dos dois lados da base e chapa que contorna o pilar (58) (D-4020, D-4021)
 - [ ] MET.14j3 Contraventamentos na macro do 3D: falta a chapa no canto entre viga e pilar ou base e a barra redonda com esticador (o cruzamento e a chapa em volta do pilar saíram na MET.38b)
@@ -108,7 +109,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14k Apoio por assento: cantoneira de assento, console, chapa grossa e viga por cima do pilar ou de outra viga (21 componentes) (D-3357, D-3358, D-3359)
 - [x] MET.14k2 Assento: duas vigas na mesma tampa (39) e viga inclinada em console, chapa grossa e tampa do pilar (37) (D-4030, D-4031)
 - [x] MET.14k3 Assento no 3D: macros da viga em assento e da viga sobre o apoio, e o assento calculado importado do nó do projeto (D-4032)
-- [ ] MET.14k4 Assento, os raros: cantoneira dobrada no ângulo e furo oblongo (74, 75), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28), cumeeira em cima do pilar; «Assento» e «Sobre o apoio» entre as ligações que «Ligar peças» oferece
+- [ ] MET.14k4 Assento, os raros: cantoneira dobrada no ângulo e furo oblongo (74, 75), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28); «Assento» e «Sobre o apoio» entre as ligações que «Ligar peças» oferece
 - [ ] MET.14k5 Viga sobre o apoio como nó das ligações do projeto (esforços, cálculo e importação) e viga inclinada em console a partir do nó; desenho próprio da cantoneira de assento soldada, com os furos
 - [x] MET.14l Emendas de pilar (talas por fora, por dentro ou dos dois lados, com calços, ou chapas de topo; contato entre as pontas) e de cantoneira (cobrejunta, chapas nas abas, traspasse) (D-4270, D-4271, D-4272)
 - [x] MET.14l2a Emenda de pilar em viga caixão ou tubo retangular, o cálculo: chapas nas quatro faces (45), solda de topo na obra com orelhas de montagem (137) e chapas de topo (D-4273, D-4274)
@@ -203,6 +204,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9u7 [validação] Flecha de lado e movimento no alto da borda dos vãos, com a força horizontal em serviço (D-4045). Ok do Rodrigo em 26/12, com o limite vão/250
 - [x] AS.9u8 Viga de aço com quebra em planta: torção da borda dos vãos e das cargas dela, junto com a flexão, e flecha de lado (D-4046)
 - [x] AS.9u9 Ligação das pontas da viga verificada com a torção da borda dos vãos e da quebra em planta, nas «Ligações do projeto» (D-4047). Vale também na viga em viga, do requadro do piso
+- [x] AS.9x Vão que corta a terça que servia de escora do contraventamento: aviso, e a escora da macro não atravessa o vão; carga e perfil postos à mão ficam quando o pórtico muda; vão do tamanho da área do piso (D-4049)
 - [x] AS.9t Fixadores da telha pela sucção do vento: arrancamento, rasgamento e tração do parafuso, com quantos bastam por telha (D-4050)
 - [x] AS.9v Telha à flexão entre as terças e as longarinas: momento, esmagamento no apoio, flecha e pessoa, com a espessura ou o vão que atendem (D-4130)
 - [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do
@@ -223,8 +225,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9i6 Carga concentrada do steel deck nas vigas protendidas e nos consolos (D-4224, D-4225)
 - [x] AS.9i7 Carga concentrada do steel deck na flecha e na fissuração das vigas de concreto e na planta de cargas (D-4226, D-4227)
 - [x] AS.9i8 Piso repetido com steel deck diferente em cada ocorrência: flecha e fissuração das vigas de concreto pela ocorrência que mais pede (D-4228)
-- [ ] AS.9i9 Barras metálicas soltas apoiadas em viga de concreto: o peso e as cargas delas entram no ELU da viga (pelo pórtico), mas não na flecha nem na fissuração (pela grelha)
-- [ ] AS.9l4 Cantoneira usada como viga sob laje de steel deck: a verificação olha só a carga lançada na barra e sai com aproveitamento zero
+- [x] AS.9i9 Barras metálicas soltas apoiadas em viga de concreto: o peso e as cargas delas entram no ELU da viga (pelo pórtico), mas não na flecha nem na fissuração (pela grelha)
+- [x] AS.9l4 Cantoneira usada como viga sob laje de steel deck: a verificação olha só a carga lançada na barra e sai com aproveitamento zero
 - [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual
 - [x] AS.9k Armadura negativa do balanço da laje de steel deck e barras sobre a viga paralela às nervuras, na verificação e na prancha (D-3684).
@@ -486,8 +488,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
 - [x] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (D-4449)
 - [x] AS.11o [validação] Troca de perfis: a proposta avisa as ligações que deixam de atender com os perfis novos
-- [ ] AS.11n [validação] Choques que «Conferir modelo» acha nos exemplos da biblioteca: o rodapé do guarda-corpo entra na placa do montante em cima da peça (começa a 10 mm e a
-  placa tem 12,5 mm; na longarina inclinada, parte comum de 130 mm × 4,8 mm × 81 mm) e, na helicoidal, o montante com o corrimão e a travessa
+- [x] AS.11n [validação] Guarda-corpo e escada helicoidal sem choques: o rodapé se recorta na placa do montante, a travessa da helicoidal sai em boca de lobo e o montante da chegada
+  acaba debaixo dos dois corrimãos (D-3818). Pronto com ok visual
+- [x] AS.11p [validação] Guarda-corpo sem choques nos cantos em planta, no joelho da escada e na viga de concreto; o corrimão mais baixo segue contínuo no canto (D-3819). Pronto com
+  ok visual
+- [ ] AS.11q Escada em L com o guarda-corpo numa linha só (a viga do patamar fica 28 mm fora da longarina do segundo lance); trecho de rodapé sem montante entre o canto e uma dobra; uma
+  marca e um gabarito para as travessas iguais da helicoidal; boca de lobo da travessa no Tekla
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)

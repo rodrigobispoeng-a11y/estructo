@@ -22,6 +22,7 @@ JUNTO = 0.10                 # m: a terça a menos disto da borda do vão faz o 
 MENOR = 0.30                 # m: largura e comprimento mínimos do vão
 NA_LINHA = 0.02              # m
 ENTRE_VAOS = 0.10            # m: folga mínima entre dois vãos entre as mesmas terças
+PERTO_DO_NO = 0.35           # m: a terça a até isto do nó do contraventamento faz de escora dele, como em `verificacao_edificio.NA_BORDA`
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class VaoDaCobertura:
     dentro: tuple[int, ...]                   # as terças cortadas, na ordem da macro delas
     rampa: float                              # dz/ds, nunca negativa
     v: dict                                   # os parâmetros da abertura
+    cortadas: tuple[tuple[int, float], ...] = ()          # de cada terça de `dentro`: (o número dela na macro, s)
     lados: tuple[tuple[str, str], ...] = ()   # AS.9u5: (a chave do lado na macro, "t0", "t1", "s0" ou "s1")
 
     @property
@@ -148,7 +150,8 @@ def _vaos(c, tercas, da_macro: dict, g, filas, d) -> list[VaoDaCobertura]:
         saida.append(VaoDaCobertura(nome, c.id, tercas.id, o, n, d, t0, t1, s0, s1, t0 if a0 is None else a0, t1 if a1 is None else a1, (a0 is not None, a1 is not None),
                                     {**filas[abaixo], "s": ss[abaixo], "k": abaixo, "vizinha": ss[entre[1]]}, {**filas[acima], "s": ss[acima], "k": acima, "vizinha": ss[entre[-2]]},
                                     (abs(ss[abaixo] - s0) <= junto, abs(ss[acima] - s1) <= junto),
-                                    tuple(i for i in entre if s0 + junto < ss[i] < s1 - junto), rampa, v, tuple(bv.onde_cai(c.pontos, n, d).items())))
+                                    tuple(i for i in entre if s0 + junto < ss[i] < s1 - junto), rampa, v,
+                                    tuple((i + 1, ss[i]) for i in entre if s0 + junto < ss[i] < s1 - junto), tuple(bv.onde_cai(c.pontos, n, d).items())))
     return saida
 
 
@@ -294,12 +297,42 @@ def cantos(x: VaoDaCobertura) -> list[cj.Ponto3]:
                                               {baixo: outro[baixo], esquerda: outro[esquerda]}, {baixo: outro[baixo], esquerda: fixo[esquerda]})]
 
 
+def escoras_cortadas(edificio, vaos) -> list[str]:
+    """D-4049: as linhas de terça que o vão corta e que ligavam dois nós do contraventamento da cobertura, no trecho entre pórticos em que ele está. Sem elas falta a escora do painel.
+    A que tem outra barra de lado a lado, junto do nó, não entra."""
+    nomes = {c.id: c.nome for c in edificio.conjuntos_metalicos}
+    diagonais = [b for b in edificio.barras_metalicas if b.funcao == "Contraventamento"]
+    outras = [b for b in edificio.barras_metalicas if b.funcao not in (*bm.NAO_CRUZAM, bm.BARROTE)]
+    saida = []
+    for x in vaos:
+        def no_plano(barras, x=x) -> list:
+            """[(barra, as pontas em (t, s))] das que vão de um lado ao outro do vão, junto do plano da água."""
+            todas = [(b, sorted(x.local(p) for p in (b.inicio, b.fim))) for b in barras]
+            return [(b, [p[:2] for p in q]) for b, q in todas if all(abs(p[2]) <= PERTO_DO_NO for p in q) and q[0][0] <= x.a0 + NA_LINHA and q[1][0] >= x.a1 - NA_LINHA]
+        do_x, inteiras, perto = no_plano(diagonais), no_plano(outras), PERTO_DO_NO / x.inclinado
+        for k, s in x.cortadas:
+            minhas = [(b.nome, q) for b, q in do_x if any(abs(p[1] - s) <= perto for p in q)]
+            if not minhas:
+                continue
+            de, ate = min(q[0][0] for _n, q in minhas), max(q[1][0] for _n, q in minhas)              # de pórtico a pórtico
+            if not any(q[0][0] <= de + PERTO_DO_NO and q[1][0] >= ate - PERTO_DO_NO and all(abs(p[1] - s) <= 2 * perto for p in q)
+                       and any(abs(p[1] - w[1]) <= perto for p in q for _n, pontas in minhas for w in pontas if abs(w[1] - s) <= perto)
+                       and not (b.funcao == "Terça" and all(abs(p[1] - s) <= NA_LINHA for p in q)) for b, q in inteiras):
+                saida.append(f"{x.nome} corta a terça {nomes[x.tercas]}-{k}, que fazia de escora do contraventamento ({_e(list(dict.fromkeys(n for n, _q in minhas)))}): o painel fica sem "
+                             "a barra que liga os dois pórticos ali, e a força passa às terças vizinhas e às vigas. Mude a abertura de lugar, ou os painéis ou os vãos do contraventamento.")
+    return saida
+
+
+def _e(nomes: list[str]) -> str:
+    return " e ".join(filter(None, (", ".join(nomes[:-1]), nomes[-1])))
+
+
 def avisos(edificio, vaos=None) -> list[str]:
     """A abertura que não vale mais e o que cruza o vão e não é cortado por ele: o contraventamento da cobertura."""
-    saida = sem_lugar(edificio)
-    for x in do_edificio(edificio) if vaos is None else vaos:
+    saida, vaos = sem_lugar(edificio), do_edificio(edificio) if vaos is None else vaos
+    for x in vaos:
         nomes = [b.nome for b in edificio.barras_metalicas if b.funcao not in ("Terça", bm.BARROTE, bm.CORRENTE)
                  and all(abs(x.local(p)[2]) <= 0.30 for p in (b.inicio, b.fim)) and x.passa(b.inicio, b.fim)]
         if nomes:
             saida.append(f"{x.nome}: {', '.join(nomes[:8])} {'passam' if len(nomes) > 1 else 'passa'} pelo vão da cobertura. Mude a abertura ou o contraventamento.")
-    return saida + bv.em_dobro(edificio, [c for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR])
+    return saida + escoras_cortadas(edificio, vaos) + bv.em_dobro(edificio, [c for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR])

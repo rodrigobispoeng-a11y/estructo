@@ -162,7 +162,7 @@ def _bordas(inteiro, cinta, pilares: dict, lista, fck: float) -> tuple[list, dic
             if not isinstance(x, str):
                 aceitar(x, dentro)
                 continue
-            avisos.append(f"borda {da._onde(a, b, inteiro)}: a força das barras não passa do canto reentrante, {x}")  # noqa: SLF001
+            avisos.append(f"borda {da._onde(a, b, inteiro)}: a força das barras não passa do canto reentrante, {'' if x.startswith('porque') else 'porque '}{x}")  # noqa: SLF001
         for k in fila:
             a, b, u, dentro, nec, z, _alem = com_aco[k]
             x = _do_lado(a, b, u, dentro, nec, z, cinta, pilares, fck, None, feitas)

@@ -123,6 +123,10 @@ jobs:
       # Processos de teste por runner (pytest-xdist). Ajustável sem PR na variável do repositório PYTEST_N
       # (Settings > Secrets and variables > Actions > Variables). 3 desde 13/11/2026 (4 runners × 3 cabem na memória).
       PYTEST_N: ${{ vars.PYTEST_N || '3' }}
+      # Lentos da main (30/12/2026): os testes de MEF da metálica levam cada processo a 4–5 GB; com 3 processos o
+      # notebook ficou sem memória em todas as rodadas de 28 e 29/12 (MemoryError, «access violation», travas até
+      # 210 min). Com 4 processos estouram 15 GB também no Linux. Dois processos; ajustável em PYTEST_N_LENTOS.
+      PYTEST_N_LENTOS: ${{ vars.PYTEST_N_LENTOS || '2' }}
       # worksteal (27/11/2026): o processo que termina a sua parte pega testes ainda não iniciados dos outros; com
       # testes de 1 s a 80 s no mesmo arquivo, a parte final da suíte deixa de rodar num processo só.
       PYTEST_XDIST: --dist worksteal
@@ -169,7 +173,7 @@ jobs:
         run: "py -3.13 tools\\ci\\trava_medida.py --esperar %GITHUB_SHA%"
       - name: pytest (main, lentos)
         if: env.ESCOPO == 'lentos' && steps.trava.outputs.pular != '1'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N% %PYTEST_XDIST% -m \"lento and not serial\""
+        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N_LENTOS% %PYTEST_XDIST% -m \"lento and not serial\""
       - name: pytest (main, lentos seriais)
         if: env.ESCOPO == 'lentos' && steps.trava.outputs.pular != '1'
         run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\""

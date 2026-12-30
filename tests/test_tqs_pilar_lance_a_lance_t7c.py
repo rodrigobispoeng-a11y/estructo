@@ -426,3 +426,13 @@ def test_arranque_da_fundacao_no_primeiro_desenho_fica_abaixo_do_nivel():
     _docs, la, arm, _a = _so_tqs(d, _lances(k=2))
     assert la[0].n_barras == 4 and arm.embutimento_arranque == 0.64
     assert {p.numero: p.tipo for p in arm.posicoes}[2] == "arranque"
+
+
+def test_arranque_mais_comprido_que_o_lance_mas_que_nao_passa_do_topo_fica_fora_do_corte():
+    """Lance de 100, N2 C=160 com o pé 64 abaixo do nível: a ponta para em 96, abaixo do topo. O lance do Estructo tem 300 cm em vez
+    de 100: o embutimento continua o do desenho."""
+    est = _f(3, 4, 7, 6.3, 60.0, poligono=EST)
+    d = tp.juntar_lances([_parte(1, [_f(1, 0, 4, 16.0, 0.0, 165.0), _f(2, 0, 4, 16.0, -64.0, 160.0), est], h=100.0),
+                          _parte(2, [_f(1, 0, 4, 16.0, 0.0, 295.0), {**est, "qtd": 20}])])
+    _docs, la, arm, _a = _so_tqs(d, _lances(k=2))
+    assert la[0].n_barras == 4 and arm.embutimento_arranque == 0.64

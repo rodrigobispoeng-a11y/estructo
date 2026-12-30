@@ -830,13 +830,15 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     ys_arr = [f["y"] for f in dados.get("ferros", []) if f["codigo"] == 0 and f.get("y") is not None
               and _lance_do_tqs(f["y"], marcas) == 0]
     if escala and ys_arr and 0 in y_do_piso:
+        # no pilar desenhado lance a lance o desenho já está em cm (T.7c): a altura do lance do Estructo não entra na conta
+        cm = 1.0 if dados.get("partes") else escala
         # arranque do TQS: embutimento = o quanto a barra desce abaixo do piso 0 (P1: 41 cm, C=81); estribos e grampos
         # dentro da fundação pelas faixas abaixo do piso 0 (P1: c/12 de −36 a 0 → 3, somados no lance 1 pelo TQS)
-        extra_arm["embutimento_arranque"] = round((y_do_piso[0] - min(ys_arr)) * escala) / 100.0
+        extra_arm["embutimento_arranque"] = round((y_do_piso[0] - min(ys_arr)) * cm) / 100.0
         n_fund = 0
         for y1, y2, esp in dados.get("faixas", []):
             if esp and y1 < y_do_piso[0] - 1e-6:
-                n_fund += math.ceil(round((min(y2, y_do_piso[0]) - y1) * escala) / esp - 1e-6)   # cm inteiros
+                n_fund += math.ceil(round((min(y2, y_do_piso[0]) - y1) * cm) / esp - 1e-6)   # cm inteiros
         extra_arm["estribos_fundacao"] = n_fund
         extra_arm["grampos_fundacao"] = True
     if so_tqs.ativo():

@@ -21,7 +21,6 @@ Sapata (`aplicacoes.sapata`, origem no centro da base, z = 0 no fundo), medidas 
 from __future__ import annotations
 
 import math
-from itertools import pairwise
 from dataclasses import dataclass, field, replace
 
 from estructo.colisao import barra3d as b3
@@ -1062,6 +1061,18 @@ def barras_pilar(dados: dict) -> tuple[list, list, set]:
     return list(s.barras), hosp, set(s.contatos)
 
 
+def _dois_em_u(ex: float, ey: float, z: float, sobe: float, phi: float, aco: str, pino) -> list[tuple]:
+    """Os pontos dos 2 estribos em U de uma camada do pilar-parede (eixos, m): as costas numa face comprida, as pernas nas
+    curtas e, na ponta de cada perna, o gancho de 135° em volta da barra do canto oposto; o segundo virado para o primeiro,
+    `sobe` acima dele. O vértice do gancho fica a √2·r além do canto, como no estribo aberto da viga (D-407)."""
+    from estructo.colisao.realista import ponta_135
+    r = b3.raio_dobra(b3.Barra3D("_", ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), bitola=phi, aco=aco, uso="estribo", pino=pino))
+    m, n = max(ex, ey), min(ex, ey)
+    alem, ponta = n + math.sqrt(2.0) * r, (r * math.tan(math.radians(67.5)) + ponta_135(phi)) * math.sqrt(0.5)
+    u = [(-m + ponta, alem - ponta), (-m, alem), (-m, -n), (m, -n), (m, alem), (m - ponta, alem - ponta)]
+    return [tuple((s * p, s * q, zz) if ex >= ey else (s * q, s * p, zz) for p, q in u) for s, zz in ((1, z), (-1, z + sobe))]
+
+
 def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
     """Barras 3D, hospedeiros e contatos esperados do pilar da prancha (`aplicacoes.pilar_desenho.de_dados`).
 
@@ -1295,8 +1306,10 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         # 3D ficam abaixo do nível da base, no espaçamento do lance (os grampos só com `grampos_fundacao`, TQS)
         q_fund = (getattr(arm, "estribos_fundacao", 0) or 0) if i == 0 and getattr(arm, "embutimento_arranque",
                                                                                     None) is not None else 0
-        por_camada = max(1, getattr(p_est, "por_camada", 1) or 1)      # T.7c: estribos lado a lado na camada (TQS)
-        q_est = q_est // por_camada - q_fund
+        aberto = getattr(p_est, "aberto", False)      # pilar-parede: 2 estribos em U por camada, um sobre o outro (T.7c)
+        q_est = q_est // (2 if aberto else 1) - q_fund
+        # um U sobre o outro: um ø mais a folga da corda das dobras (D-554), que se cruzam em planta nos cantos
+        passo_u = phi_t + FOLGA_FAMILIAS_ESCADA if aberto else 0.0
         a = c + phi_t / 2.0
         # FR.2a (D-1069): no fundo do reservatório as barras sobem nas paredes e os estribos param no nível
         topo = fim if ultimo and not getattr(arm, "topo_reservatorio_cm", 0) else la.cota_topo
@@ -1312,7 +1325,8 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         em_pe, deit = _grampos_da_camada(la, c) if la.arranjo is not None and la.forma != "circular" else ([], [])
         # os grampos em pé vão por cima do estribo: a última camada desce φt para eles ficarem no cobrimento (D-388)
         extra = eng.estribos_extra if eng is not None else 0
-        zs = _estribos_do_lance(la.cota_base + a, topo - a - (phi_t if em_pe else 0.0), q_est - extra, la.s_estribo,
+        acima_do_estribo = (phi_t if em_pe else 0.0) + passo_u
+        zs = _estribos_do_lance(la.cota_base + a, topo - a - acima_do_estribo, q_est - extra, la.s_estribo,
                                 pe_z, tp_z)
         if extra:
             # estribos a mais na dobra de baixo (ACI 318-19 10.7.4, U.13e3b): as camadas da faixa de ±15 cm em volta
@@ -1322,7 +1336,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
             abaixo = [z for z in zs if z < z_d - 0.15]
             acima = [z for z in zs if z > z_d + 0.15]
             z0 = abaixo[-1] if abaixo else la.cota_base + a
-            z1 = acima[0] if acima else topo - a - (phi_t if em_pe else 0.0)
+            z1 = acima[0] if acima else topo - a - acima_do_estribo
             n = len(dentro) + extra
             fecha0, fecha1 = not abaixo, not acima          # a borda do lance recebe camada
             passos = n + 1 - fecha0 - fecha1
@@ -1348,14 +1362,6 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
             contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)
         else:
             contorno_est = ((-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey))
-        contornos_est = [contorno_est]
-        if por_camada > 1 and la.forma != "circular":
-            # T.7c: a camada dividida no lado comprido, os estribos encostados um no outro
-            m, n_e = max(ex, ey), por_camada
-            larg = (2.0 * m - (n_e - 1) * phi_t) / n_e
-            faixas = [(-m + k * (larg + phi_t), -m + k * (larg + phi_t) + larg) for k in range(n_e)]
-            contornos_est = [((u0, -ey), (u1, -ey), (u1, ey), (u0, ey)) if ex >= ey else
-                             ((-ex, u0), (ex, u0), (ex, u1), (-ex, u1)) for u0, u1 in faixas]
         def seguida(v, eixo_x, zg):
             """U.13e3b2c: a coordenada (x dos em pé, y dos deitados) das intermediárias que o grampo segura, na cota
             dele; na rampa do engarrafamento elas andam, e o grampo vai junto (encostado, do lado de dentro). Média das
@@ -1389,13 +1395,17 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         zs_fund = [la.cota_base + a - k * la.s_estribo for k in range(1, q_fund + 1)]
         com_grampo = set(zs) | (set(zs_fund) if getattr(arm, "grampos_fundacao", False) else set())
         for z in sorted(zs_fund) + list(zs):
-            ests = [nova(p_est, tuple((u, v, z) for u, v in ct), aco_t, hid, uso="estribo", fechada=True,
-                         papel="estribo", pino=pino_est) for ct in contornos_est]
-            contatos.update(frozenset((e0.id, e1.id)) for e0, e1 in pairwise(ests))
+            if aberto:
+                ests = [nova(p_est, pts, aco_t, hid, uso="estribo", papel="estribo", pino=pino_est)
+                        for pts in _dois_em_u(ex, ey, z, passo_u, la.estribo_mm, aco_t, pino_est)]
+                contatos.add(frozenset(e.id for e in ests))
+            else:
+                ests = [nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo", fechada=True,
+                             papel="estribo", pino=pino_est)]
             if z not in com_grampo:
                 continue
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
-                zg = z + phi_t
+                zg = z + phi_t + passo_u
                 p_g = por_medida[round((la.h - 2 * c) * 100.0, 1)]
                 vz, k_v = seguida(v, True, zg)
                 xg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)

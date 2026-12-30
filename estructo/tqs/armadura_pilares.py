@@ -77,6 +77,7 @@ def dados_do_pilar(desenho: DesenhoTQS, arquivo: str = "") -> dict:
             "phi": f.bitola, "reto": f.comprimento_reto, "dobra_ini": f.dobra_inicio, "dobra_fim": f.dobra_fim,
             "y": f.linhas[0].y if f.linhas else None, "poligono": [list(p) for p in f.poligono],
             "grampo_reto": f.grampo_reto, "grampo_dobra": f.grampo_dobra, "esp": f.espacamento,
+            **({"opostos": _opostos(f)} if f.codigo_tipo == 4 and len(f.poligono) == 4 else {}),
         })
     titulo = _titulo(desenho)
     return {"origem": ORIGEM, "arquivo": arquivo, "ferros": ferros, "faixas": sorted(faixas),
@@ -192,14 +193,14 @@ def _mesma_posicao(f: dict, pe_cm: int, alt_cm: float, desenho: int) -> tuple:
     """O que faz dois ferros de desenhos diferentes serem a mesma posição: a bitola, a forma e, na barra em pé, a altura do pé
     acima do nível, com a que nasce no alto e passa dele à parte (é espera do lance de cima). A barra com desvio (código 1)
     não traz medida nenhuma no desenho: fica sempre com o número dela, porque o C só vem da tabela. O estribo desenhado com
-    «2 ×» pode ser a metade do contorno: não é o mesmo do desenhado com «1 ×»."""
+    «2 ×» pode ser um dos dois em U: não é o mesmo do desenhado com «1 ×»."""
     longa = f["codigo"] in (0, 1)
     espera = longa and pe_cm > 0.5 * alt_cm and pe_cm + f["reto"] + f["dobra_ini"] + f["dobra_fim"] > alt_cm
     fechado = f["codigo"] == 4 and len(f.get("poligono") or []) == 4
     v = sorted(round(x, 1) for x in _vao(f["poligono"])) if f.get("poligono") else []
     return (f["codigo"], f["phi"], f["reto"], f["dobra_ini"], f["dobra_fim"], len(_distintos(f.get("poligono") or [])), *v,
             f.get("grampo_reto"), f.get("grampo_dobra"), pe_cm if longa else 0, espera,
-            f["mult"] if fechado else 0, desenho if f["codigo"] == 1 else -1)
+            (f["mult"], bool(f.get("opostos"))) if fechado else 0, desenho if f["codigo"] == 1 else -1)
 
 
 def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -> dict:
@@ -431,25 +432,30 @@ def dividir(quantidade: int, alturas: list[float]) -> list[int]:
     return partes
 
 
-def _estribos_lado_a_lado(dados: dict, n: int, phi: float, largura: float, altura: float, vezes: int, aco: str) -> bool:
-    """T.7c: no pilar comprido o TQS desenha o contorno dos dois estribos juntos, com o multiplicador 2 (OBRA-7 P1: contorno
-    164 × 23,6 e C=231 na tabela, o de um estribo de 82 × 23,6). Com a tabela dele, só quando ela fecha com o estribo
-    dividido e não com o inteiro."""
+def _opostos(f) -> bool:
+    """T.7c: o ferro desenhado com «2 ×» em duas inserções giradas de 180° uma da outra na mesma seção."""
+    giros = sorted({round(li.angulo) % 360 for li in f.linhas})
+    return f.multiplicador == 2 and len(giros) == 2 and giros[1] - giros[0] == 180
+
+
+def _dois_em_u(dados: dict, f: dict, largura: float, altura: float, aco: str) -> bool:
+    """T.7c (Eng. Rodrigo, 30/12/2026: «os estribos de pilares não estão com o mesmo comprimento da seção»): no pilar comprido o
+    TQS põe na camada dois estribos em U, do comprimento da seção, um virado para o outro (OBRA-7 P1: costas de 164, pernas de
+    23,6 e C=231 na tabela), a mesma peça desenhada duas vezes a 180°. No desenho lido antes de gravar os giros, vale a tabela:
+    dois em U quando o C dela fecha com o U e não com o estribo fechado."""
     from estructo.pilares import armacao as ap
     from estructo.tqs.tabela_ferros import c_do_estribo_aceito
-    linha = next((t for t in dados.get("tabela") or () if int(t[1]) == n and abs(float(t[2]) - phi) < 1e-6), None)
-    if linha is None:
-        # sem a tabela lida (OBRA-4 P705): nas duas obras altas, todo contorno único com multiplicador 2 é a metade (29 de 29
-        # posições com tabela, lados na razão de 5,7 para cima); hipótese D-4522, só no pilar comprido sem outro estribo fechado
-        if max(largura, altura) < 5.0 * min(largura, altura):
-            return False
-        return not any(int(f["n"]) != n and f["codigo"] == 4 and len(f.get("poligono") or ()) == 4 for f in dados["ferros"])
-    maior, menor = max(largura, altura), min(largura, altura)
+    if int(f["mult"]) != 2:
+        return False
+    if "opostos" in f:
+        return bool(f["opostos"])
+    phi, (menor, maior) = float(f["phi"]), sorted((largura / 100.0, altura / 100.0))
+    linha = next((t for t in dados.get("tabela") or () if int(t[1]) == int(f["n"]) and abs(float(t[2]) - phi) < 1e-6), None)
 
-    def fecha(lado: float) -> bool:
-        c, da_tabela = ap._comprimento_estribo_cm(lado / 100.0, menor / 100.0, phi, aco), int(linha[4])
-        return c_do_estribo_aceito(phi, min(c, da_tabela), max(c, da_tabela))
-    return fecha(maior / vezes) and not fecha(maior)
+    def fecha(c: int) -> bool:
+        return c_do_estribo_aceito(phi, min(c, int(linha[4])), max(c, int(linha[4])))
+    return linha is not None and fecha(ap._comprimento_estribo_aberto_cm(maior, menor, phi, aco)) and not fecha(
+        ap._comprimento_estribo_cm(maior, menor, phi, aco))
 
 
 def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: str = "CA-60"):
@@ -578,7 +584,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         da_tabela = aco_da_tabela(dados, n, phi)
         if da_tabela in fe.BITOLAS and phi in fe.BITOLAS[da_tabela]:
             aco_f = da_tabela
-        sobe, vezes = 0, 1
+        sobe, em_u = 0, False
         if f["codigo"] == 0 or dobrada:
             tipo = "arranque" if arranque else "longitudinal"
             c = dobrada or round(f["reto"] + f["dobra_ini"] + f["dobra_fim"])
@@ -617,23 +623,19 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 if len(pts) == 4:
                     tipo = "estribo"
                     largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
-                    if int(f["mult"]) > 1 and _estribos_lado_a_lado(dados, n, phi, largura, altura, int(f["mult"]), aco_f):
-                        vezes = int(f["mult"])
-                        if not dados.get("tabela"):
-                            avisos.append(f"N{n}: {vezes} estribos por camada lidos lado a lado, sem a tabela do TQS para "
-                                          "conferir o C (D-4522)")
-                        largura, altura = ((largura / f["mult"], altura) if largura >= altura else
-                                           (largura, altura / f["mult"]))
+                    em_u = _dois_em_u(dados, f, largura, altura, aco_f)
+                    if em_u:                                   # (costas, perna), como o do pilar-parede do Estructo
+                        largura, altura = max(largura, altura), min(largura, altura)
                     medidas = (round(largura, 1), round(altura, 1))
-                    c = c_da_tabela(dados, n, phi, ap._comprimento_estribo_cm(largura / 100.0, altura / 100.0, phi,
-                                                                               aco_f))
+                    comprimento = ap._comprimento_estribo_aberto_cm if em_u else ap._comprimento_estribo_cm
+                    c = c_da_tabela(dados, n, phi, comprimento(largura / 100.0, altura / 100.0, phi, aco_f))
                 else:
                     tipo = "grampo"
                     medidas = (round(max(w, h), 1),)
                     c = c_da_tabela(dados, n, phi, ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f))
                 esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
-                                  "qtds": [], "y": y, "j": j, "sobe": sobe, "aco": aco_f, "vezes": vezes,
+                                  "qtds": [], "y": y, "j": j, "sobe": sobe, "aco": aco_f, "aberto": em_u,
                                   "trechos": [_lance_do_tqs(y, desenhadas) if desenhadas else None]})
         if (g["tipo"], g["phi"], g["c"]) != (tipo, phi, c):
             avisos.append(f"N{n}: representações diferentes no TQS ({g['tipo']} C={g['c']} e {tipo} C={c}); "
@@ -724,7 +726,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                                      (g["sobe"],) if g.get("sobe") and (_um_pe(g) or dados.get("partes")) else g["medidas"],
                                      g["esp"], list(g["qtds"]), morre=n in morrem,
                                      alternada=bool(g.get("sobe")) and (_um_pe(g) or bool(dados.get("partes"))),
-                                     por_camada=g.get("vezes", 1), passa=tuple(g.get("passa", ())))
+                                     aberto=g.get("aberto", False), passa=tuple(g.get("passa", ())))
                      for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo
     # nesses lances, numeradas depois das do TQS
@@ -781,7 +783,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 avisos.append(f"lance {la.nivel}: bitolas {sorted(bitolas)} no TQS; a seção do Estructo usa a maior")
             mud.update(n_barras=n_tqs, bitola_mm=max(bitolas), bitola_canto_mm=None)
             if la.forma == "retangular":
-                camadas = estribos[0][1] // estribos[0][0].por_camada if estribos else 0
+                camadas = estribos[0][1] // (2 if estribos[0][0].aberto else 1) if estribos else 0
                 g_camada = round(sum(q for _p, q in grampos) / camadas) if camadas else 0
                 mud["arranjo"] = _arranjo(la, n_tqs, g_camada)
         if estribos:

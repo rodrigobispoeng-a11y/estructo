@@ -264,9 +264,6 @@ class PosicaoPilar:
     # FR.2c2 (fundação com mais de 2 m, D-1162): o grupo do arranque que entra só máx(40φ; ℓb,nec) na fundação, reto,
     # sem chegar ao fundo; medidas_cm = (quanto entra abaixo do nível, cm)
     curto: bool = False
-    # T.7c: estribos fechados iguais lado a lado em cada camada (pilar comprido importado do TQS, «2x17 N2»); medidas_cm =
-    # as de um deles; a quantidade conta as peças
-    por_camada: int = 1
     # T.7c: os lances em que a barra só passa, sem nascer de novo (o lance do TQS cobre mais de um do Estructo); vazio = a
     # regra da quantidade (`pilar_detalhe._barras_do_lance`)
     passa: tuple = ()

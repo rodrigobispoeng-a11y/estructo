@@ -13,6 +13,7 @@ from test_tqs_dwg_ferros import _dwg, _ferro, _texto
 from estructo.aplicacoes import pilar_desenho as pdz
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.colisao import colocacao as co
+from estructo.colisao import ocorrencias as oc
 from estructo.desenho import relacao_ferros as rf
 from estructo.pilares import armacao as ap
 from estructo.tqs import armadura_pilares as tp
@@ -163,48 +164,56 @@ def _junto(ferros, tabela=(), niveis=((0, 0.0), (1, 300.0)), **k):
 LARGO = [(0, 0), (0, 14), (160, 14), (160, 0)]
 
 
-@pytest.mark.parametrize("c, por_camada, medidas", [(205, 2, (80.0, 14.0)), (365, 1, (160.0, 14.0))])
-def test_dois_estribos_lado_a_lado_num_contorno_so(c, por_camada, medidas):
-    """Contorno de 160 × 14 com «2 ×»: se o C da tabela é o de um estribo de 80 × 14 (2 · 94 = 188 + pontas), são dois por
-    camada, lado a lado; se é o do contorno inteiro (2 · 174 = 348 + pontas), são dois estribos inteiros. As pontas do ø6,3
-    na tabela do TQS somam 17 cm (o estribo de 77 × 13,7 tem C=199: 181,4 + 17,6)."""
-    grampos = _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8)
-    d = _junto([_f(1, 0, 20, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2), grampos],
-               [("50A", 2, 6.3, 40, c, 40 * c)])
-    lances = _lances(b=1.65, h=0.19, k=1)
-    with so_tqs.coletando():
-        _la, arm, _a = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), d, PISOS)
-    n2 = next(p for p in arm.posicoes if p.numero == 2)
-    assert (n2.por_camada, n2.medidas_cm, n2.quantidade, n2.comprimento_cm) == (por_camada, medidas, 40, c)
-
-
-def _lado_a_lado(tabela=True):
-    d = _junto([_f(1, 0, 20, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2),
-                _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8)], [("50A", 2, 6.3, 40, 205, 8200)] if tabela else ())
+def _pilar_comprido(tabela=(), **k):
+    d = _junto([_f(1, 0, 20, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2, **k),
+                _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8)], tabela)
     return _so_tqs(d, _lances(b=1.65, h=0.19, k=1))
 
 
-def test_lado_a_lado_no_detalhe_no_arquivo_e_no_3d():
-    """20 camadas: 40 estribos e 160 grampos, com «2XN2 8XN3» na faixa; os dados do documento voltam iguais."""
-    docs, _la, arm, _a = _lado_a_lado()
+@pytest.mark.parametrize("opostos, c, aberto", [(None, 205, True), (None, 365, False), (True, 205, True), (False, 365, False)])
+def test_dois_estribos_em_u_num_contorno_so(opostos, c, aberto):
+    """Contorno de 160 × 14 com «2 ×»: se o C da tabela é o de um U (160 + 2 · 14 = 188 + as pontas), são dois por camada, um
+    virado para o outro; se é o do contorno fechado (2 · 174 = 348 + pontas), são dois estribos inteiros. As pontas do ø6,3 na
+    tabela do TQS somam 17 cm (o U de 154 × 13,7 tem C=199: 181,4 + 17,6). O desenho diz o mesmo: a peça posta a 0° e a 180°."""
+    giro = {} if opostos is None else {"opostos": opostos}
+    docs, _la, arm, _a = _pilar_comprido([("50A", 2, 6.3, 40, c, 40 * c)], **giro)
+    n2 = next(p for p in arm.posicoes if p.numero == 2)
+    assert (n2.aberto, n2.medidas_cm, n2.quantidade, n2.comprimento_cm) == (aberto, (160.0, 14.0), 40, c)
+    if aberto:
+        assert _relacao(docs)[2] == (6.3, 40, c)
+
+
+@pytest.mark.parametrize("giros, mult, opostos", [((0, 180, 0, 180), 2, True), ((90.0, 270.0), 2, True), ((0, 0, 0), 2, False),
+                                                  ((0,), 1, False)])
+def test_a_mesma_peca_posta_a_180_graus(giros, mult, opostos):
+    from types import SimpleNamespace as N
+    assert tp._opostos(N(multiplicador=mult, linhas=[N(angulo=g) for g in giros])) is opostos
+
+
+def test_os_dois_u_tem_o_comprimento_da_secao_no_detalhe_no_arquivo_e_no_3d():
+    """Eng. Rodrigo, 30/12/2026: «os estribos de pilares não estão com o mesmo comprimento da seção». Seção de 165 × 19,
+    cobrimento 2,5: costas de 160 e pernas de 14. 20 camadas: 40 estribos e 160 grampos, com «2XN2 8XN3» na faixa."""
+    docs, _la, arm, _a = _pilar_comprido([("50A", 2, 6.3, 40, 205, 8200)], opostos=True)
     assert _relacao(docs)[2] == (6.3, 40, 205)
     assert _relacao(docs)[3][1] == 160
     textos = [o.anotacao.texto for o in docs[0].objetos if getattr(o, "anotacao", None) is not None and o.anotacao.texto]
-    assert "2XN2" in textos and "8XN3" in textos
+    assert "2XN2" in textos and "8XN3" in textos and "160" in textos and "2x20" in textos
+    fe = next(o.ferro for o in docs[0].objetos if o.ferro is not None and o.ferro.marca == 2)
+    xs = [p[0] for p in fe.pontos]
+    assert max(xs) - min(xs) == pytest.approx(1.60 * fe.ampliacao, abs=1e-6)      # a costa inteira, na escala da seção
     dados = pdz.de_dados(docs[0].aplicacao["dados"])
-    assert next(p for p in dados["armacao"].posicoes if p.numero == 2).por_camada == 2
-    barras, _h, _c = co.barras_pilar(dados)
-    est = [b for b in barras if b.papel == "estribo" and len(b.pontos) == 4]
+    assert next(p for p in dados["armacao"].posicoes if p.numero == 2).aberto
+    barras, _h, contatos = co.barras_pilar(dados)
+    est = [b for b in barras if b.papel == "estribo" and b.marca == 2]
     assert len(est) == 40
-    larguras = {round(max(p[0] for p in b.pontos) - min(p[0] for p in b.pontos), 4) for b in est}
-    # eixo a eixo: 165 − 2 · (2,5 + 0,315) = 159,37 cm, menos um ø entre os dois, sobre 2 = 79,37
-    assert larguras == {0.7937}
-
-
-def test_lado_a_lado_sem_a_tabela_avisa():
-    _docs, _la, arm, avisos = _lado_a_lado(tabela=False)
-    assert next(p for p in arm.posicoes if p.numero == 2).por_camada == 2
-    assert any("lado a lado, sem a tabela" in a for a in avisos)
+    for baixo, cima in zip(est[::2], est[1::2]):
+        # eixo a eixo: 165 − 2 · (2,5 + 0,315) = 159,37 e 19 − 5,63 = 13,37; as costas em faces opostas, um ø e 1 mm de folga entre os planos
+        for b in (baixo, cima):
+            assert abs(b.pontos[2][0] - b.pontos[3][0]) == pytest.approx(1.5937, abs=1e-6) and not b.fechada
+        assert abs(baixo.pontos[2][1] - cima.pontos[2][1]) == pytest.approx(0.1337, abs=1e-6)
+        assert cima.pontos[2][2] - baixo.pontos[2][2] == pytest.approx(0.0073, abs=1e-6)
+        assert frozenset((baixo.id, cima.id)) in contatos
+    assert oc.interpenetracoes(barras, contatos) == []
 
 
 def test_barra_que_nasce_no_alto_do_lance_e_a_espera_do_de_cima():
@@ -293,7 +302,7 @@ def test_barra_com_desvio_de_cada_desenho_tem_o_seu_numero_e_o_seu_c():
 
 
 def test_o_mesmo_contorno_com_dois_e_com_um_estribo_sao_duas_posicoes():
-    """160 × 14 com «2 ×» no lance 1 (dois de 80, C=205) e «1 ×» no lance 2 (um de 160, C=365)."""
+    """160 × 14 com «2 ×» no lance 1 (dois em U, C=205) e «1 ×» no lance 2 (um fechado, C=365)."""
     longas = _f(1, 0, 4, 12.5, 0.0, 340.0)
     d = tp.juntar_lances([_parte(1, [longas, _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2)]),
                           _parte(2, [longas, _f(2, 4, 20, 6.3, 60.0, poligono=LARGO)])], {1: 300.0, 2: 300.0})
@@ -308,7 +317,7 @@ def test_lance_do_tqs_sobre_dois_do_estructo_nao_perde_barra_nem_estribo():
     """Desenhos de 300 e de 405 cm; no Estructo o segundo são dois lances (230 e 175). 4 ø12,5 em cada desenho = 8 barras;
     estribos 2 × 20 e 2 × 27 = 94; 3 grampos por camada = 3 · 47 = 141."""
     def fs(q):
-        return [_f(1, 0, 10, 12.5, 0.0, 440.0), _f(2, 4, q, 6.3, 60.0, poligono=LARGO, mult=2),
+        return [_f(1, 0, 10, 12.5, 0.0, 440.0), _f(2, 4, q, 6.3, 60.0, poligono=LARGO, mult=2, opostos=True),
                 _f(3, 4, q, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=3)]
     d = tp.juntar_lances([_parte(1, fs(20)), _parte(2, fs(27), 405.0) | {"lances_tqs": [2, 3], "niveis": [[1, 0.0], [3, 405.0]]}])
     la = [ap.LanceArmacao(nv, a, b, 1.65, 0.19, 10, 12.5, 6.3, 0.15, arranjo=(5, 2))
@@ -349,10 +358,11 @@ def test_desenhos_que_se_sobrepoem_avisam(pasta):
     assert any("00010201.DWG (lances 2 a 3)" in a and "não importado" in a for a in avisos)
 
 
-def test_sem_a_tabela_so_o_pilar_comprido_tem_estribos_lado_a_lado():
-    fs = [_f(1, 0, 4, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST, mult=2)]
-    _d, _la, arm, _a = _so_tqs(_junto(fs), _lances(k=1))
-    assert next(p for p in arm.posicoes if p.numero == 2).por_camada == 1
+def test_sem_a_tabela_vale_o_giro_do_desenho():
+    """OBRA-4 P705, sem tabela: a peça a 180° basta; sem o giro nem a tabela, o contorno é um estribo fechado."""
+    for giro, aberto in (({"opostos": True}, True), ({}, False)):
+        _d, _la, arm, _a = _pilar_comprido(**giro)
+        assert next(p for p in arm.posicoes if p.numero == 2).aberto is aberto
 
 
 def test_pilar_ficticio_aparece_na_lista_com_o_motivo():

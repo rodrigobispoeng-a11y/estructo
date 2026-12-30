@@ -312,6 +312,8 @@ class ArmacaoPilar:
     tirante: bool = False
     # armação importada do TQS: os grampos também seguem dentro da fundação («3 N3 N4» do P1 do Mod-Padrão)
     grampos_fundacao: bool = False
+    # armação importada do TQS (T.7b): as posições ficam com os números do desenho dele, também no pilar de um lance só
+    numeracao_fixa: bool = False
     # FR.2a (procedimento França 9300): acréscimo nas barras do 1º lance sobre sapata (D-1063) e quanto as barras do
     # último lance sobem acima do nível do fundo do reservatório (D-1069), cm; 0 = regra desligada
     acrescimo_sapata_cm: int = 0

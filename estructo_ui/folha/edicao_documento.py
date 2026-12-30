@@ -137,7 +137,9 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                                  g("efeitos_locais", "Efeitos locais", "efeitos_locais"))),)
           if tipo_documento == "armadura_pilar" else ()),
         # T.5N3d (24/11/2026): pilar, bloco e lajes importados do TQS também ficam travados até serem liberados
-        *((GrupoRibbon("TQS", (g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"),)),)
+        # T.7b (30/12/2026): «Tornar editável» solta os ferros do TQS neste detalhe, sem apagar a armadura importada
+        *((GrupoRibbon("TQS", (g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),
+                               g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"),)),)
           if tipo_documento in ("armadura_pilar", "armadura_fundacao", "armadura_laje") else ()),
         # grupo do elemento: a laje liga e desliga armaduras (vigotas na treliçada), faixas e diagramas da grelha, na
         # direção escolhida, e edita as faixas de esforços (pedidos do Eng. Rodrigo, 22/11/2026, editor de lajes do TQS)
@@ -227,6 +229,7 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                              # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
                              g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
                              # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
+                             g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),      # T.7b
                              g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),
         # atalhos às calculadoras com a seção da viga, de fácil acesso como no editor de vigas do TQS (grupo
         # «Calculadoras» da aba Geral do EAG; pedido do Eng. Rodrigo, 13/12/2026); as calculadoras são as nossas
@@ -276,7 +279,7 @@ LARGURA_BARRA_LATERAL = 300     # px: propriedades e conferência, fixa (23/11/2
 # pedidos do editor que mudam o elemento do modelo e refazem o detalhe (aplicados sem fechar a janela, 24/11/2026)
 SO_LONGITUDINAL = ("Na viga, só as barras longitudinais se duplicam ou se juntam assim; estribos e armadura lateral mudam nos "
                    "comandos deles")
-PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido", "edicao_do_pedido", "furo_pedido",
+PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "tornar_editavel_tqs_pedido", "juntar_pedido", "edicao_do_pedido", "furo_pedido",
                      "alojamento_pedido", "copiar_lance_pedido", "grampo_pedido", "corte_pedido",
                      "protensao_pedido", "furo_editado_pedido", "bloco_armadura_pedido", "bitolas_pedido")
 
@@ -466,15 +469,27 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.mensagem.setWordWrap(True)
         coluna.addWidget(self.mensagem)
         self.liberar_tqs_pedido = False
-        if self.armadura_tqs() and self.levado_ao_editor():         # T.7: ao abrir, o que ficou livre e o travado
-            te = self.vista.doc.tqs_editor
-            livres = ", ".join(f"N{n}" for n in te.get("posicoes", []))
-            travadas = ", ".join(f"N{n}" for n in te.get("travadas", []))
-            self.mensagem.setText(f"Detalhe do TQS no editor: {livres} com origem «importado do TQS», ferros livres; o "
-                                  "Processar não refaz este detalhe" + (f". Travadas (divergem da tabela do TQS): "
-                                                                       f"{travadas}" if travadas else ""))
-        else:
+        self.tornar_editavel_tqs_pedido = False
+        self.avisar_tqs_ao_abrir()
+
+    def avisar_tqs_ao_abrir(self) -> None:
+        """Ao abrir o detalhe do TQS e depois de «Tornar editável»: o que ficou livre, o travado e o que conferir."""
+        if not (self.armadura_tqs() and self.levado_ao_editor()):
             self.avisar_trava_tqs()
+            return
+        te = self.vista.doc.tqs_editor
+
+        def lista(chave):
+            return ", ".join(f"N{n}" for n in te.get(chave, []))
+        texto = (f"Detalhe do TQS no editor: {lista('posicoes')} com origem «importado do TQS», ferros livres; o "
+                 "Processar não refaz este detalhe")
+        if te.get("travadas"):
+            texto += f". Travadas (divergem da tabela do TQS): {lista('travadas')}"
+        if te.get("divergentes"):
+            texto += f". Conferir (divergem da tabela do TQS): {lista('divergentes')}"
+        if te.get("sem_tabela"):
+            texto += ". Sem a tabela de ferros do TQS para conferir"
+        self.mensagem.setText(texto)
 
     def _iniciar_painel_bloco(self) -> None:
         """Aba «Armadura longitudinal» do bloco (TQS V26, 28/11/2026; D-723): só no detalhe que traz os campos do
@@ -528,7 +543,21 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                                                         if travadas else ""))
         elif tqs:
             self.mensagem.setText(f"Armadura importada do TQS ({tqs.get('arquivo') or 'DWG'}): travada. "
+                                  "«Tornar editável» solta os ferros para editar neste detalhe; "
                                   "«Liberar armadura do TQS» volta à armação calculada pelo Estructo.")
+
+    def tornar_editavel_tqs(self) -> bool:
+        """«Tornar editável» (T.7b): os ferros do TQS deste detalhe viram ferros comuns do editor, todos, sem apagar a
+        armadura importada nem refazer o desenho (`tqs.editor.preparar`, um desfazer)."""
+        if not self.armadura_tqs():
+            self.mensagem.setText("Este detalhe não tem armadura importada do TQS")
+            return False
+        if self.levado_ao_editor() and not self.vista.doc.tqs_editor.get("travadas"):
+            self.avisar_tqs_ao_abrir()
+            return False
+        self.tornar_editavel_tqs_pedido = True
+        self.pedir_ao_modelo()
+        return True
 
     def liberar_tqs(self) -> bool:
         """«Liberar armadura do TQS»: quem abriu o editor apaga a armadura importada do elemento (com desfazer) e
@@ -544,6 +573,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         local = chave.split(".", 1)[1]
         if local in TRAVADOS_TQS and self.trava_tqs(local):
             self.avisar_trava_tqs()
+            return
+        if local == "tornar_editavel_tqs":
+            self.tornar_editavel_tqs()
             return
         if local == "liberar_tqs":
             self.liberar_tqs()
@@ -787,7 +819,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         """Os pedidos ao modelo já aplicados na mesma janela (o OK depois não os repete)."""
         for nome in PEDIDOS_AO_MODELO:
             if hasattr(self, nome):
-                setattr(self, nome, False if nome == "liberar_tqs_pedido" else None)
+                setattr(self, nome, False if nome in ("liberar_tqs_pedido", "tornar_editavel_tqs_pedido") else None)
 
     def _mostrar_pedido(self, texto: str) -> None:
         nome = self.vista.ferramenta.nome if self.vista.ferramenta is not None else ""

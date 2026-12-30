@@ -98,7 +98,55 @@ def tabelas_da_pasta(pasta: str | Path) -> dict[str, list[PosicaoTQS]]:
     for k, v in list(saida.items()):
         for nome, posicoes in _iguais(k, v).items():
             saida.setdefault(nome, posicoes)
+    for nome, (titulo, v) in _dos_pilares(saida).items():
+        partes = _iguais(titulo.grupo, v) if len(titulo.nomes) > 1 else {nome: v}
+        if nome in partes:
+            saida.setdefault(nome, partes[nome])
     return saida
+
+
+# T.7b: o título do pilar leva os lances do desenho: «P1 Lances 1 - 4», «P301 Lance 5», «P102=P110 Lances 3 - 4   (X2)»
+_PILAR = re.compile(r"^(?P<nomes>[^\s=()]+(?:=[^\s=()]+)*)\s+Lances?\s+(?P<ini>\d+)(?:\s*-\s*(?P<fim>\d+))?"
+                    r"\s*(?P<vezes>\(\s*X\s*\d+\s*\))?$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class TituloPilar:
+    nomes: tuple[str, ...]
+    inicio: int             # primeiro e último lance do desenho, como o TQS numera (o lance j termina no piso j)
+    fim: int
+    grupo: str              # o título sem os lances: «P102=P110 (X2)»
+
+
+def titulo_do_pilar(texto: str) -> TituloPilar | None:
+    """O título do desenho (e da tabela de ferros) de um pilar do TQS; None quando não é de pilar."""
+    m = _PILAR.match(texto.strip())
+    if not m:
+        return None
+    ini = int(m.group("ini"))
+    nomes = tuple(nome for parte in m.group("nomes").split("=") for nome in _sequencia(parte))
+    return TituloPilar(nomes, ini, int(m.group("fim") or ini), f"{'='.join(nomes)} {m.group('vezes') or ''}".strip())
+
+
+def _sequencia(nome: str) -> list[str]:
+    """Os pilares de um grupo em sequência: «P301-P307» (OBRA-10, «Lance 6 (X7)») são sete; outro nome é ele mesmo."""
+    m = re.fullmatch(r"([^\W\d]+)(\d+)-\1(\d+)", nome)
+    if not m or not int(m.group(2)) < int(m.group(3)):
+        return [nome]
+    largura = len(m.group(2))                    # «P01-P03» são P01, P02 e P03
+    return [f"{m.group(1)}{k:0{largura}d}" for k in range(int(m.group(2)), int(m.group(3)) + 1)]
+
+
+def _dos_pilares(por_titulo: dict) -> dict[str, tuple[TituloPilar, object]]:
+    """T.7b: {nome do pilar: (título, valor)} dos títulos de pilar. O pilar detalhado lance a lance («P1 Lance 1»,
+    «P1 Lance 2»...) tem uma tabela por desenho, cada uma com a sua numeração: fica de fora até a importação ler
+    todos os desenhos dele (T.7c), para não conferir o pilar inteiro com a tabela de um lance."""
+    achados: dict[str, list] = {}
+    for texto, valor in por_titulo.items():
+        titulo = titulo_do_pilar(texto)
+        for nome in titulo.nomes if titulo else ():
+            achados.setdefault(nome, []).append((titulo, valor))
+    return {nome: v[0] for nome, v in achados.items() if len(v) == 1}
 
 
 _IGUAIS = re.compile(r"^(?P<nomes>[^\s=()]+(?:=[^\s=()]+)+)\s*(?:\(\s*X\s*(?P<n>\d+)\s*\))?$", re.IGNORECASE)
@@ -145,6 +193,26 @@ def c_do_estribo_aceito(bitola_mm: float, c_estructo: int, c_tqs: int) -> bool:
     do Estructo não passa do do TQS e a diferença cabe nas duas pontas retas mínimas (2 × 5ø, 9.4.6.1), em cm."""
     dif = c_tqs - c_estructo
     return 0 <= dif <= max(TOLERANCIA_CM, 2 * 5 * bitola_mm / 10.0) + 1e-9
+
+
+def aco_da_tabela(dados: dict, n: int, bitola_mm: float) -> str | None:
+    """O aço da posição na tabela de ferros do TQS («50A» ou «60A», D-791), quando ela é da mesma bitola."""
+    for linha in dados.get("tabela") or ():
+        if int(linha[1]) == n and abs(float(linha[2]) - bitola_mm) < 1e-6:
+            return ACO_DO_TQS.get(str(linha[0]), str(linha[0]))
+    return None
+
+
+def c_da_tabela(dados: dict, n: int, bitola_mm: float, c_estructo: int) -> int:
+    """D-4520: o C do estribo e do grampo importados é o da tabela de ferros do próprio TQS (`armadura_tqs["tabela"]`),
+    como já é o da cinta do bloco (D-528); substitui a D-524 item 1 pela regra «igual ao TQS» (Eng. Rodrigo,
+    23/12/2026). Só quando a linha é da mesma bitola e a diferença cabe nas pontas (a mesma folga da D-1010, para os
+    dois lados): medida lida errada continua com o C calculado e a conferência a aponta. Sem tabela, o do Estructo."""
+    folga = max(TOLERANCIA_CM, 2 * 5 * bitola_mm / 10.0) + 1e-9
+    for linha in dados.get("tabela") or ():
+        if int(linha[1]) == n and abs(float(linha[2]) - bitola_mm) < 1e-6 and not (len(linha) > 6 and linha[6]):
+            return int(linha[4]) if abs(int(linha[4]) - c_estructo) <= folga else c_estructo
+    return c_estructo
 
 
 def comparar(elemento: str, do_estructo: list, do_tqs: list[PosicaoTQS], estribos=()) -> list[Divergencia]:
@@ -253,4 +321,8 @@ def resumos_da_pasta(pasta: str | Path) -> dict[str, dict]:
                 saida.setdefault(x, {"nome": x, "peso": peso / len(partes[nome]) if len(partes[nome]) > 1 else peso,
                                      "prancha": prancha, "bitolas": [list(b) for b in r.bitolas],
                                      "elementos": elementos})
+    # T.7b: o resumo do pilar pelo nome dele («P1 Lances 1 - 4» → P1); `nome` continua o da listagem
+    for nome, (titulo, r) in _dos_pilares(saida).items():
+        n = len(titulo.nomes)
+        saida.setdefault(nome, {**r, "peso": r["peso"] / n} if n > 1 else r)
     return saida

@@ -32,7 +32,7 @@ DE_ANTES = "importacao_anterior"      # em `aplicacao`: o detalhe editado é de 
 ANTERIOR = "armadura_anterior"        # em `aplicacao`: o detalhe ainda mostra a armadura da opção de antes
 SEM_ARMADURA = {"pecas", "metalicas"}                        # tipos do Detalhar que são só geometria: valem nas duas opções
 SO_FORMA = {("forma_piscina", "piscina"), ("forma_pre_moldado", "montagem_vigotas")}
-_NAO_LIDO = re.compile(r"não importad|não lid|sem representação|ficou com 2 ramos")
+_NAO_LIDO = re.compile(r"não importad|não lid|sem representação|ficou com 2 ramos|representações diferentes")
 
 
 @dataclass

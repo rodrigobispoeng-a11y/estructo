@@ -151,6 +151,9 @@ def desenhos_dos_pilares(pasta_pilar: str | Path) -> tuple[dict[str, list[Path]]
             if ini > ate:
                 saida[nome].append(arq)
                 ate = fim
+            elif fim > ate:                      # «Lances 1 - 3» e «Lances 3 - 5»: não se sabe repartir o segundo
+                lidos[saida[nome][0]]["avisos"].append(
+                    f"{nome}: desenho {arq.name} (lances {ini} a {fim}) repete lance de outro desenho; não importado")
     return saida, lidos, {j: float(c.most_common(1)[0][0]) for j, c in alturas.items()}
 
 
@@ -185,12 +188,18 @@ def _cm_por_unidade(dados: dict) -> float | None:
     return dados.get("escala")
 
 
-def _mesma_posicao(f: dict, pe_cm: int) -> tuple:
+def _mesma_posicao(f: dict, pe_cm: int, alt_cm: float, desenho: int) -> tuple:
     """O que faz dois ferros de desenhos diferentes serem a mesma posição: a bitola, a forma e, na barra em pé, a altura do pé
-    acima do nível (a que nasce no alto do lance não é a mesma peça no desenho)."""
+    acima do nível, com a que nasce no alto e passa dele à parte (é espera do lance de cima). A barra com desvio (código 1)
+    não traz medida nenhuma no desenho: fica sempre com o número dela, porque o C só vem da tabela. O estribo desenhado com
+    «2 ×» pode ser a metade do contorno: não é o mesmo do desenhado com «1 ×»."""
+    longa = f["codigo"] in (0, 1)
+    espera = longa and pe_cm > 0.5 * alt_cm and pe_cm + f["reto"] + f["dobra_ini"] + f["dobra_fim"] > alt_cm
+    fechado = f["codigo"] == 4 and len(f.get("poligono") or []) == 4
     v = sorted(round(x, 1) for x in _vao(f["poligono"])) if f.get("poligono") else []
     return (f["codigo"], f["phi"], f["reto"], f["dobra_ini"], f["dobra_fim"], len(_distintos(f.get("poligono") or [])), *v,
-            f.get("grampo_reto"), f.get("grampo_dobra"), pe_cm if f["codigo"] in (0, 1) else 0)
+            f.get("grampo_reto"), f.get("grampo_dobra"), pe_cm if longa else 0, espera,
+            f["mult"] if fechado else 0, desenho if f["codigo"] == 1 else -1)
 
 
 def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -> dict:
@@ -208,6 +217,7 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
         ini, fim = d["lances_tqs"]
         cm = _cm_por_unidade(d) or 1.0
         marcas = d["niveis"]
+        avisos += d["avisos"]
         if len(marcas) < 2:
             avisos.append(f"lances {ini} a {fim}: desenho {d['arquivo']} sem as marcas de nível; não importado")
             continue
@@ -229,7 +239,7 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
                 y = min(y, y1 - 0.02 * (y1 - y0)) if f["codigo"] == 4 else y
                 y = max(y, y0) if ferros else y                                  # só o primeiro desenho tem arranque
             if f["n"] not in aqui:
-                iguais = numeros.setdefault(_mesma_posicao(f, round(((y or 0.0) - y0) * cm)), [])
+                iguais = numeros.setdefault(_mesma_posicao(f, round(((y or 0.0) - y0) * cm), (y1 - y0) * cm, k), [])
                 livre = next((n for n in iguais if n not in aqui.values()), None)      # duas posições do mesmo desenho
                 if livre is None:                                                     # continuam duas, mesmo iguais
                     ultimo += 1
@@ -238,7 +248,6 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
                 aqui[f["n"]] = livre
             n = aqui[f["n"]]
             ferros.append({**f, "n": n, "y": None if y is None else round(base + (y - y0) * cm, 3)})
-        avisos += d["avisos"]
         de_para.append({"lances": [ini, fim], "arquivo": d["arquivo"], "n": [[a, b] for a, b in sorted(aqui.items())]})
         base, ate = novas[-1][1], fim
     usadas = [p for p in partes if any(p["arquivo"] == x["arquivo"] for x in de_para)] or partes[:1]
@@ -431,7 +440,9 @@ def _estribos_lado_a_lado(dados: dict, n: int, phi: float, largura: float, altur
     linha = next((t for t in dados.get("tabela") or () if int(t[1]) == n and abs(float(t[2]) - phi) < 1e-6), None)
     if linha is None:
         # sem a tabela lida (OBRA-4 P705): nas duas obras altas, todo contorno único com multiplicador 2 é a metade (29 de 29
-        # posições com tabela); hipótese D-4522, só quando o pilar não tem outro estribo fechado
+        # posições com tabela, lados na razão de 5,7 para cima); hipótese D-4522, só no pilar comprido sem outro estribo fechado
+        if max(largura, altura) < 5.0 * min(largura, altura):
+            return False
         return not any(int(f["n"]) != n and f["codigo"] == 4 and len(f.get("poligono") or ()) == 4 for f in dados["ferros"])
     maior, menor = max(largura, altura), min(largura, altura)
 
@@ -523,7 +534,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     estribos_do_lance: dict[int, int] = {}
     for k_f, f in enumerate(dados.get("ferros", [])):
         if f.get("codigo") == 4 and len(f.get("poligono") or []) == 4:
-            estribos_do_lance.setdefault(_j_do(k_f, f), int(f["qtd"]) * max(1, int(f["mult"])))
+            estribos_do_lance.setdefault(_j_do(k_f, f), int(f["qtd"]))              # camadas
     for k_f, f in enumerate(dados.get("ferros", [])):
         n, y = int(f["n"]), f.get("y")
         if f["codigo"] == 3:
@@ -646,11 +657,13 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             alturas = [lances[k].cota_topo - lances[k].cota_base for k in partes]
             if tipo == "longitudinal":
                 qs = [qtd] * len(partes)
+                g.setdefault("passa", []).extend(lances[k].nivel for k in partes[1:])
                 g["repetidas"] = g.get("repetidas", 0) + qtd * (len(partes) - 1)
             elif tipo == "grampo" and estribos_do_lance.get(j) and qtd % estribos_do_lance[j] == 0:
                 qs = [qtd // estribos_do_lance[j] * q for q in dividir(estribos_do_lance[j], alturas)]
             else:
-                qs = dividir(qtd, alturas)
+                m_c = max(1, int(f["mult"]))                                  # as camadas é que se repartem
+                qs = [m_c * q for q in dividir(qtd // m_c, alturas)]
             for k, q in zip(partes, qs):
                 if q > 0 and lances[k].nivel not in g["lances"]:
                     g["lances"].append(lances[k].nivel)
@@ -711,7 +724,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                                      (g["sobe"],) if g.get("sobe") and (_um_pe(g) or dados.get("partes")) else g["medidas"],
                                      g["esp"], list(g["qtds"]), morre=n in morrem,
                                      alternada=bool(g.get("sobe")) and (_um_pe(g) or bool(dados.get("partes"))),
-                                     por_camada=g.get("vezes", 1))
+                                     por_camada=g.get("vezes", 1), passa=tuple(g.get("passa", ())))
                      for n, g in sorted(grupos.items())) + tuple(topo)
     # lances sem armadura no desenho do TQS (P2 «Pilar sem dimensionamento» no lance 1): ficam as posições do Estructo
     # nesses lances, numeradas depois das do TQS

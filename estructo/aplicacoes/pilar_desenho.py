@@ -816,7 +816,8 @@ def de_dados(dados: dict) -> dict:
     a = dados["armacao"]
     arm = ar.ArmacaoPilar(
         tuple(ar.PosicaoPilar(**{**p, "medidas_cm": tuple(p["medidas_cm"]), "lances": list(p["lances"]),
-                                 "quantidades": list(p["quantidades"])}) for p in a["posicoes"]),
+                                 "quantidades": list(p["quantidades"]), "passa": tuple(p.get("passa", ()))})
+              for p in a["posicoes"]),
         {(phi, trac): v for phi, trac, v in a["traspasses_cm"]},
         tuple(ar.EmendaPilar(**e) for e in a["emendas"]), tuple(a["pendencias"]), a["embutimento_arranque"],
         a["gancho_arranque_cm"],

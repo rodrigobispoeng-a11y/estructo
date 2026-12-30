@@ -1340,6 +1340,9 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
             if q_g != n_cam * sum(1 for m in ([la.h - 2 * c] * len(em_pe) + [la.b - 2 * c] * len(deit))
                                   if abs(m * 100.0 - p_g.medidas_cm[0]) < 0.06):
                 raise ValueError(f"grampos do lance {la.nivel} diferentes da armação")
+        falta = [m for m, v in ((la.h - 2 * c, em_pe), (la.b - 2 * c, deit)) if v and round(m * 100.0, 1) not in por_medida]
+        if falta:       # armadura do TQS sem grampo numa das direções do arranjo: antes, `KeyError` ao abrir o 3D
+            raise ValueError(f"lance {la.nivel}: a armação não tem o grampo de {falta[0] * 100.0:.1f} cm que o arranjo pede")
         lado = (phi_l + phi_t) / 2.0
         if la.forma == "circular":
             contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)

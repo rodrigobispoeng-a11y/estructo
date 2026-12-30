@@ -1695,7 +1695,9 @@ def _barras_do_lance(arm, lances, i: int, E: int, embutimento) -> tuple[list, li
                              or _Barra(p, q, "cheia" if getattr(p, "morre", False) else simb,
                                        base - desce * 100.0 / E, cota_esq=desce or None,
                                        nivel_cota=base if desce else None))
-            if i and lances[i - 1].nivel in p.lances and p.quantidade < sum(p.quantidades or [0]):
+            passa = getattr(p, "passa", ())
+            if la.nivel in passa if passa else (i and lances[i - 1].nivel in p.lances
+                                                and p.quantidade < sum(p.quantidades or [0])):
                 # OBRA-3 R02 P11/P14/P15/P22 (Eng. Rodrigo, 08/12/2026: «por que o último lance tem um comprimento
                 # grande?»): a barra do TQS que sobe do lance de baixo (T.10c2: as mesmas barras nos dois lances, a
                 # quantidade conta uma vez) já está desenhada lá com o comprimento inteiro; aqui ela só passa: entra

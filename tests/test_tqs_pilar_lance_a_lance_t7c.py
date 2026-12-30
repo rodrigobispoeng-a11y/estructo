@@ -267,3 +267,101 @@ def test_u_com_o_estribo_das_abas_numerado_antes_do_da_alma():
     assert {n: v[1] for n, v in _relacao(docs).items()} == {1: 9, 2: 40, 3: 20}
     est = next(o.ferro for o in docs[0].objetos if getattr(o, "ferro", None) is not None and o.ferro.marca == 3)
     assert est.faixa[-1] == 20
+
+
+# --- casos da 1ª revisão independente -------------------------------------------------------------------------------
+def _parte(j, ferros, h=300.0):
+    return {"arquivo": f"{j}.DWG", "avisos": [], "cobrimento": 2.5, "escala": 1.0, "niveis": [[j - 1, 0.0], [j, h]],
+            "faixas": [[0.0, h, 15.0]], "ferros": ferros, "lances_tqs": [j, j]}
+
+
+def _numeros(d):
+    return [(f["n"], f["qtd"]) for f in d["ferros"]]
+
+
+def test_barra_com_desvio_de_cada_desenho_tem_o_seu_numero_e_o_seu_c():
+    """O desenho não traz a medida da barra com desvio: 2 ø12,5 C=341 no lance 1 e 2 ø12,5 C=280 no lance 2 não são a mesma."""
+    fs = [_f(1, 0, 2, 12.5, 0.0, 340.0), _f(5, 1, 2, 12.5, 0.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST)]
+    d = tp.juntar_lances([_parte(1, fs), _parte(2, fs)], {1: 300.0, 2: 300.0})
+    assert _numeros(d) == [(1, 2), (2, 2), (3, 20), (1, 2), (4, 2), (3, 20)]
+    tab = {f"P1 Lance {j}": [_t("50A", 1, 12.5, 2, 340), _t("50A", 5, 12.5, 2, c), _t("50A", 2, 6.3, 20, 132)]
+           for j, c in ((1, 341), (2, 280))}
+    d["tabela"] = _tabela(tf.tabela_dos_lances(["P1"], d["partes"], tab))
+    docs, *_r = _so_tqs(d, _lances(k=2))
+    assert _relacao(docs) == {1: (12.5, 4, 340), 2: (12.5, 2, 341), 3: (6.3, 40, 132), 4: (12.5, 2, 280)}
+    assert cf.conferir_tabela("P1", docs, d["tabela"]) == []
+
+
+def test_o_mesmo_contorno_com_dois_e_com_um_estribo_sao_duas_posicoes():
+    """160 × 14 com «2 ×» no lance 1 (dois de 80, C=205) e «1 ×» no lance 2 (um de 160, C=365)."""
+    longas = _f(1, 0, 4, 12.5, 0.0, 340.0)
+    d = tp.juntar_lances([_parte(1, [longas, _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2)]),
+                          _parte(2, [longas, _f(2, 4, 20, 6.3, 60.0, poligono=LARGO)])], {1: 300.0, 2: 300.0})
+    tab = {"P1 Lance 1": [_t("50A", 1, 12.5, 4, 340), _t("50A", 2, 6.3, 40, 205)],
+           "P1 Lance 2": [_t("50A", 1, 12.5, 4, 340), _t("50A", 2, 6.3, 20, 365)]}
+    d["tabela"] = _tabela(tf.tabela_dos_lances(["P1"], d["partes"], tab))
+    docs, *_r = _so_tqs(d, _lances(b=1.65, h=0.19, k=2))
+    assert _relacao(docs) == {1: (12.5, 8, 340), 2: (6.3, 40, 205), 3: (6.3, 20, 365)}
+
+
+def test_lance_do_tqs_sobre_dois_do_estructo_nao_perde_barra_nem_estribo():
+    """Desenhos de 300 e de 405 cm; no Estructo o segundo são dois lances (230 e 175). 4 ø12,5 em cada desenho = 8 barras;
+    estribos 2 × 20 e 2 × 27 = 94; 3 grampos por camada = 3 · 47 = 141."""
+    def fs(q):
+        return [_f(1, 0, 10, 12.5, 0.0, 440.0), _f(2, 4, q, 6.3, 60.0, poligono=LARGO, mult=2),
+                _f(3, 4, q, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=3)]
+    d = tp.juntar_lances([_parte(1, fs(20)), _parte(2, fs(27), 405.0) | {"lances_tqs": [2, 3], "niveis": [[1, 0.0], [3, 405.0]]}])
+    la = [ap.LanceArmacao(nv, a, b, 1.65, 0.19, 10, 12.5, 6.3, 0.15, arranjo=(5, 2))
+          for nv, a, b in (("L1", 0.0, 3.0), ("L2", 3.0, 5.3), ("L3", 5.3, 7.05))]
+    docs, _la, arm, _a = _so_tqs(d, la)
+    assert {n: v[1] for n, v in _relacao(docs).items()} == {1: 20, 2: 94, 3: 141}
+    n1 = next(p for p in arm.posicoes if p.numero == 1)
+    assert (n1.quantidade, n1.passa) == (20, ("L3",))
+    volta = pdz.de_dados(docs[0].aplicacao["dados"])["armacao"]
+    assert next(p for p in volta.posicoes if p.numero == 1).passa == ("L3",)
+
+
+def test_3d_sem_o_grampo_de_uma_direcao_recusa_com_o_motivo():
+    """Seção 150 × 35 com arranjo (7, 3): 5 barras no meio das faces compridas e 1 no das curtas; a armadura só tem o grampo
+    de 30 cm: recusa com o motivo, e não `KeyError`."""
+    la = ap.LanceArmacao("L1", 0.0, 3.0, 1.50, 0.35, 16, 12.5, 6.3, 0.15, arranjo=(7, 3))
+    p = ap.PosicaoPilar
+    arm = ap.ArmacaoPilar(posicoes=(p(1, "longitudinal", 12.5, 340, 16, ["L1"], (), None, [16]),
+                                    p(2, "estribo", 6.3, 367, 20, ["L1"], (145.0, 30.0), 15.0, [20]),
+                                    p(3, "grampo", 6.3, 47, 100, ["L1"], (30.0,), 15.0, [100])), traspasses_cm={})
+    dados = {"nome": "P1", "lances": [la], "armacao": arm, "arranjos": [(7, 3)], "cobrimento": 0.025, "aco": "CA-50",
+             "aco_estribo": "CA-50", "embutimento_arranque": 0.0}
+    with pytest.raises(ValueError, match="145.0 cm"):
+        co.barras_pilar(dados)
+
+
+def test_conferencia_com_o_trecho_repetido_em_outra_folha(pasta):
+    dados = tp.ler_pilares(pasta)[0]["P1"]
+    dados["tabela"] = _tabela(tf.tabela_dos_lances(["P1"], dados["partes"], TABELAS))
+    (a, b), *_r = _so_tqs(dados)
+    assert cf.conferir_tabela("P1", [a, b, a], dados["tabela"]) == []
+
+
+def test_desenhos_que_se_sobrepoem_avisam(pasta):
+    (pasta / "00010101.DWG").write_bytes(_desenho("P1 Lances 1 - 2", 2, [_reto(1, 4, 10.0, 350.0, 0.0)]))
+    (pasta / "00010201.DWG").write_bytes(_desenho("P1 Lances 2 - 3", 3, [_reto(1, 4, 10.0, 350.0, 0.0)]))
+    avisos = tp.ler_pilares(pasta)[0]["P1"]["avisos"]
+    assert any("00010201.DWG (lances 2 a 3)" in a and "não importado" in a for a in avisos)
+
+
+def test_sem_a_tabela_so_o_pilar_comprido_tem_estribos_lado_a_lado():
+    fs = [_f(1, 0, 4, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST, mult=2)]
+    _d, _la, arm, _a = _so_tqs(_junto(fs), _lances(k=1))
+    assert next(p for p in arm.posicoes if p.numero == 2).por_camada == 1
+
+
+def test_pilar_ficticio_aparece_na_lista_com_o_motivo():
+    """T.7h: o apoio fictício, marcado no TQS para não detalhar, não é armadura que faltou ler."""
+    from test_origem_armaduras_t7e import _obra
+
+    from estructo.aplicacoes import origem_armaduras as oa
+    _p, e = _obra()
+    p = e.pilares[0]
+    p.armadura_tqs, p.detalhar, p.ficticio = None, False, True
+    faltas = [f for f in oa._sem_detalhe(e, [], [], []) if f.nome == p.nome]
+    assert [f.motivo for f in faltas] == ["pilar fictício, marcado para não detalhar no TQS"]

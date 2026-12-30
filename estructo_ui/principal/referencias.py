@@ -748,6 +748,7 @@ class ReferenciasExternasMixin:
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto com um edifício", 4000)
             return None
+        from estructo.aplicacoes import origem_armaduras as oa
         from estructo.desenho import gerar_folhas as gf
         from estructo_ui.janelas.emissao import SubstituirFolhas
         from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
@@ -759,12 +760,17 @@ class ReferenciasExternasMixin:
             self.janela_gerar = None
             return None
         self.janela_gerar = None
+        opcao = janela.origem_das_armaduras()            # T.7e: a obra importada tem duas opções de armadura
+        if not self.armaduras_da_opcao(e, opcao):
+            return None
+        so_tqs = opcao == oa.TQS         # nada se calcula: sem grelha dos textos e sem cabos
         a_atualizar = janela.folhas_a_atualizar()        # SF.1: as já geradas que ficaram para trás (antes de gerar)
         from estructo.desenho import folha as fl
         from estructo_ui.janelas.andamento_passos import andamento
         cabos = []
         formas = encomendados = cabos_no_processo = None
-        grelhas = self._grelhas_do_global(e) if "lajes" in janela.categorias() else None
+        etapas_do_calculo = set() if so_tqs else janela.categorias() & {"lajes", "protensao"}
+        grelhas = self._grelhas_do_global(e) if "lajes" in etapas_do_calculo else None
         def planta(pav, escala=None, locacao="", e=e):
             return self.planta_para_folha(e, pav, escala, locacao)
         from estructo_ui.principal.desenhos_da_folha import escala_da_vista
@@ -787,9 +793,9 @@ class ReferenciasExternasMixin:
             return Processos(self.projeto, desenhos,
                              0 if executor is not None else self._processos_da_emissao(), executor)
         try:
-            if "lajes" in janela.categorias():
+            if "lajes" in etapas_do_calculo:
                 encomendados = self.encomendar_textos_lajes(e, janela.pavimentos(), grelhas)
-            if "protensao" in janela.categorias() and getattr(encomendados, "executor", None) is not None:
+            if "protensao" in etapas_do_calculo and getattr(encomendados, "executor", None) is not None:
                 # GD.10: os cabos num dos processos dos textos, enquanto a tela monta as folhas de fôrmas (o mesmo
                 # edifício de quando eram calculados junto dos textos, GD.8)
                 from estructo.desenho import etapas_detalhamento as ed
@@ -807,7 +813,7 @@ class ReferenciasExternasMixin:
             if encomendados is not None:
                 encomendados.close()
             raise
-        if "lajes" in janela.categorias():
+        if "lajes" in etapas_do_calculo:
             # PG.34: as plantas de lajes do processamento global (arranjo rápido dos textos) ganham o arranjo completo
             # antes de ir para as folhas
             # GD.8 (14/12/2026): os cabos calculados enquanto os processos refazem as plantas de lajes (a etapa não lê
@@ -816,13 +822,13 @@ class ReferenciasExternasMixin:
             if cabos_no_processo is not None:
                 def calcular(futuro=cabos_no_processo):
                     cabos.append(futuro.result())
-            elif "protensao" in janela.categorias():
+            elif "protensao" in etapas_do_calculo:
                 def calcular(e=e, pavs=janela.pavimentos()):
                     cabos.append(self._calcular_protensao(e, pavs))
             self.otimizar_textos_lajes(e, pavimentos=janela.pavimentos(), grelhas=grelhas, enquanto=calcular,
                                        encomendados=encomendados)
-        if "protensao" in janela.categorias() and not self._etapa_protensao(e, janela.pavimentos(),
-                                                                            cabos[0] if cabos else None):
+        if "protensao" in etapas_do_calculo and not self._etapa_protensao(e, janela.pavimentos(),
+                                                                         cabos[0] if cabos else None):
             return None
         if gf.PRE_MOLDADOS in janela.categorias() and not self._etapa_pecas(e):
             return None
@@ -897,6 +903,7 @@ class ReferenciasExternasMixin:
         if r.nao_couberam:
             partes.append("maiores que uma folha vazia: " + ", ".join(r.nao_couberam))
         self.statusBar().showMessage("Gerar detalhamento: " + "; ".join(partes), 15000)
+        self.mostrar_faltas_so_tqs()
         return r
 
     def atualizar_folhas(self, edificio, folha_ids=None, mensagem: bool = True) -> list[str]:

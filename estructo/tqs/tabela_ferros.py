@@ -203,12 +203,13 @@ def aco_da_tabela(dados: dict, n: int, bitola_mm: float) -> str | None:
     return None
 
 
-def c_da_tabela(dados: dict, n: int, bitola_mm: float, c_estructo: int) -> int:
+def c_da_tabela(dados: dict, n: int, bitola_mm: float, c_estructo: int, folga: float = 0.0) -> int:
     """D-4520: o C do estribo e do grampo importados é o da tabela de ferros do próprio TQS (`armadura_tqs["tabela"]`),
     como já é o da cinta do bloco (D-528); substitui a D-524 item 1 pela regra «igual ao TQS» (Eng. Rodrigo,
     23/12/2026). Só quando a linha é da mesma bitola e a diferença cabe nas pontas (a mesma folga da D-1010, para os
-    dois lados): medida lida errada continua com o C calculado e a conferência a aponta. Sem tabela, o do Estructo."""
-    folga = max(TOLERANCIA_CM, 2 * 5 * bitola_mm / 10.0) + 1e-9
+    dois lados): medida lida errada continua com o C calculado e a conferência a aponta. Sem tabela, o do Estructo.
+    `folga` (cm): a do estribo circular, em que o traspasse das pontas também é outro (T.7e)."""
+    folga = max(folga, TOLERANCIA_CM, 2 * 5 * bitola_mm / 10.0) + 1e-9
     for linha in dados.get("tabela") or ():
         if int(linha[1]) == n and abs(float(linha[2]) - bitola_mm) < 1e-6 and not (len(linha) > 6 and linha[6]):
             return int(linha[4]) if abs(int(linha[4]) - c_estructo) <= folga else c_estructo

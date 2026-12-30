@@ -96,6 +96,7 @@ from estructo_ui.principal.edicao import EdicaoPlantaMixin
 from estructo_ui.principal.mapa import MapaAproveitamentoMixin
 from estructo_ui.principal.processamento import ProcessamentoMixin
 from estructo_ui.principal.referencias import ReferenciasExternasMixin
+from estructo_ui.principal.origem_armaduras import OrigemDasArmadurasMixin
 from estructo_ui.principal.selecao_mista import SelecaoMistaMixin
 from estructo_ui.principal.tela_inicial import TelaInicialMixin
 from estructo_ui.ribbon import ABAS, COMANDO_MODIFICAR, CONTEXTO_DO_COMANDO, ETAPAS, Ribbon, etapa
@@ -347,7 +348,7 @@ class _RotuloUmaLinha(QLabel):
 
 # Item 10 da revisão de otimização (24/11/2026): seções da janela em módulos de `estructo_ui.principal`, cada uma um
 # mixin herdado aqui (antes de QMainWindow, como os métodos estavam na própria classe)
-class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
+class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipicosMixin, TelaInicialMixin,
                       ProcessamentoMixin, MapaAproveitamentoMixin, RecuperacaoMixin, LicencaMixin,
                       VerificacaoElementoMixin, ArmadurasElementoMixin, SelecaoMistaMixin, QMainWindow):
     def __init__(self, configuracoes: QSettings | None = None) -> None:
@@ -4547,11 +4548,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
-            niveis, avisos = diferenca.niveis, diferenca.avisos
+            niveis, avisos, armaduras = diferenca.niveis, diferenca.avisos, diferenca.armaduras
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
-            if diferenca.niveis != niveis:            # AS.2d: quem ajusta monta a diferença de novo
+            if diferenca.niveis != niveis or diferenca.armaduras is not armaduras:       # AS.2d: quem ajusta monta a diferença de novo
                 from dataclasses import replace
-                diferenca = replace(diferenca, niveis=niveis)
+                diferenca = replace(diferenca, niveis=niveis, armaduras=armaduras)
             if avisos and avisos != diferenca.avisos[:len(avisos)]:
                 from dataclasses import replace
                 diferenca = replace(diferenca, avisos=tuple(dict.fromkeys((*avisos, *diferenca.avisos))))
@@ -7885,6 +7886,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def processar(self, so_pavimento: bool = False) -> bool:
         """Processar (F5) ou processar o pavimento: só roda sem erros de consistência (MOD-04). Depois abre a
         janela com o plano (D.2P, PRC-01/03); a execução entra nos gates de análise."""
+        self.global_do_processar = None          # T.7e: o resultado do global deste Processar (None = bloqueado, cancelado ou só a planta)
         resultado = self.consistencia_da_planta()
         if resultado is None:
             return False
@@ -7938,7 +7940,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         # pavimento isolado (G.9) processa e detalha as lajes, as vigas e os pilares escolhidos dele, com os esforços do
         # edifício inteiro (pórtico e grelhas da memória quando o modelo não mudou).
         if escopo == GLOBAL:
-            self.processar_global(grupos, "Processamento global", e, detalhar=True)
+            self.global_do_processar = self.processar_global(grupos, "Processamento global", e, detalhar=True)
         else:
             from estructo.processamento import DO_PAVIMENTO, SOMENTE_ESFORCOS
             escolhidos = tuple(g for g in DO_PAVIMENTO if g in grupos)

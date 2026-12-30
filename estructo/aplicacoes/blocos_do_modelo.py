@@ -18,6 +18,7 @@ from functools import partial
 from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
+from estructo.tqs import so_tqs
 
 _R = 4                                  # casas (m) na comparação de geometria: 0,1 mm
 
@@ -75,6 +76,8 @@ def _armados(edificio, pavimento, criterios=(), proc=None, recusados: list | Non
     from estructo.modelo.blocos import para_contrato
     feitos, avisos = [], []
     for b in sorted(getattr(pavimento, "blocos", []), key=lambda b: chave_natural(b.nome)):
+        if so_tqs.ativo() and not getattr(b, "armadura_tqs", None):         # T.7e
+            continue
         if recusados is not None and proc is not None and not getattr(b, "armadura_tqs", None):
             motivo = imp.recusa_bloco(proc.blocos.get(b.id))
             if motivo is not None:
@@ -103,6 +106,10 @@ def _armados(edificio, pavimento, criterios=(), proc=None, recusados: list | Non
                     base = _armar(contrato, int(limite), dimensionada)[0]     # o arranjo (linhas, níveis)
                     dimensionada, _av = armacao_importada(contrato, b.armadura_tqs, base=base)
                 except ForaDoDominio as erro:
+                    if so_tqs.ativo():
+                        so_tqs.anotar(so_tqs.FORA, "Blocos", pavimento.nome, b.nome,
+                                      "arranjo do desenho do TQS que o Estructo ainda não desenha")
+                        continue
                     avisos.append(f"{b.nome}: {erro}")
             arm, desenhar = _armar(contrato, int(limite), dimensionada)
             arm, painel = _com_painel(contrato, arm, b, proc)

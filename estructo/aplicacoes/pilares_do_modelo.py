@@ -44,6 +44,7 @@ from estructo.aplicacoes.indicacoes import marcar_multiplicador
 from estructo.desenho.montagem import chave_natural
 from estructo.modelo.elementos import TRABALHO_PILAR
 from estructo.modelo.pre_moldado import fck_final_da_peca
+from estructo.tqs import so_tqs
 from estructo.pilares.armacao import (TRASPASSE_CONSTANTE, ArmacaoNaoCoberta, LanceArmacao,
                                       armar_pilar, juntar_arranque)
 
@@ -115,7 +116,14 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares import armacao_modelo as am
     from estructo.pilares.dimensionamento import cobrimento_do_pilar
-    if pilar.forma != "Retangular":
+    # T.7e: no «só com as armaduras do TQS» a partida só dá os lances e a seção; as barras e os estribos são os do desenho
+    # do TQS, e a circular e o «Poligonal» retangular (D-2061) também entram
+    circular = so_tqs.ativo() and pilar.forma == "Circular"
+    geo = pilar
+    if so_tqs.ativo() and pilar.forma == "Poligonal":
+        from estructo.pilares.poligono_equivalente import equivalente
+        geo = equivalente(pilar, pilar.lances[0])[0] if pilar.lances else pilar
+    if geo.forma != "Retangular" and not circular:
         raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
     from estructo.modelo.travamento_pilar import grupos_de_trechos
     lances, arranjos, cobs = [], [], set()
@@ -128,10 +136,18 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
             continue
         cob = cobrimento_do_pilar(edificio, ocorrencia)
         cobs.add(round(cob, 6))
+        if circular:
+            lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.b, 6, 10.0, 5.0, 0.12,
+                                       tracionadas=True, aco_estribo=_aco_do_estribo(5.0), forma="circular",
+                                       numeros=am.numeros_do_lance(edificio, inst.cota, topo.cota)))
+            arranjos.append((0, 0))
+            continue
+        if geo is not pilar:
+            sec = equivalente(ocorrencia, sec)[1]
         phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
         lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
                                    s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
-                                   origem=am.origem_do_lance(pilar, sec.b, sec.h),   # fatia 5
+                                   origem=am.origem_do_lance(geo, sec.b, sec.h),   # fatia 5
                                    numeros=am.numeros_do_lance(edificio, inst.cota, topo.cota)))   # D-1360
         arranjos.append((nx, ny))
     if not lances:
@@ -1413,9 +1429,12 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
             if not all(lc.perfil for lc in p.lances):
                 avisos.append(f"{p.nome}: pilar com lances de concreto e de aço, sem detalhe da armadura")
             continue                     # MET.20b2
-        if getattr(p, "estaca_broca", False):
-            continue                     # BR.1 (D-1400): a broca sai como estaca, na prancha de fundações
+        if getattr(p, "estaca_broca", False) and not (so_tqs.ativo() and getattr(p, "armadura_tqs", None)):
+            continue                     # BR.1 (D-1400): a broca sai como estaca, na prancha de fundações; a armada
+            #                              no TQS sai como pilar, com os ferros dele, no «só com as armaduras do TQS» (T.7e)
         if so_pilares is not None and p.nome not in so_pilares:
+            continue
+        if so_tqs.ativo() and not getattr(p, "armadura_tqs", None):       # T.7e: fora, sem armação de partida
             continue
         feito = None
         if recusados is not None and resultados is not None and not getattr(p, "armadura_tqs", None):
@@ -1441,13 +1460,24 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
                 if motivo is not None:
                     avisos.append(f"{p.nome}: impossível dimensionar ({motivo})")
                     recusados.append((p, motivo))
+                elif so_tqs.ativo():
+                    so_tqs.anotar(so_tqs.FORA, "Pilares", "", p.nome, "armadura do TQS lida, mas o detalhe do pilar "
+                                  f"{p.forma.lower()} ainda não se desenha sem o processamento")
                 else:
                     avisos.append(f"{p.nome}: {erro}")
                 continue
         lances, arranjos, nivel_base, cob, arm = feito
         if getattr(p, "armadura_tqs", None):         # T.5N3: posições do desenho do pilar do TQS
             from estructo.tqs.armadura_pilares import armacao_importada
-            lances, arm, _av = armacao_importada(lances, arm, p.armadura_tqs, [i.nome for i in edificio.instancias()])
+            niveis = [la.nivel for la in lances]
+            try:
+                lances, arm, _av = armacao_importada(lances, arm, p.armadura_tqs, [i.nome for i in edificio.instancias()])
+            except so_tqs.ErroSoTQS as erro:
+                so_tqs.anotar(so_tqs.FORA, "Pilares", "", p.nome, str(erro))
+                continue
+            if so_tqs.ativo() and (faltam := [n for n in niveis if n not in {la.nivel for la in lances}]):
+                so_tqs.anotar(so_tqs.INCOMPLETO, "Pilares", "", p.nome,
+                              "sem a armadura do TQS nos lances " + ", ".join(faltam) + " (desenhados à parte ou não lidos)")
             # o circular, a L, a U e o T não têm arranjo por face: (0, 0), como em `arranjos_do_modelo` (OBRA-9 P23,
             # 11/12/2026: o None do lance circular derrubava o detalhe de todos os pilares da obra)
             arranjos = [la.arranjo if la.arranjo is not None or la.forma == "retangular" else (0, 0) for la in lances]

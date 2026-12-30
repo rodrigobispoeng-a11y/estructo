@@ -25,6 +25,7 @@ from itertools import pairwise
 from pathlib import Path
 
 from estructo.desenho import ferros as fe
+from estructo.tqs import so_tqs
 from estructo.tqs.dwg_ferros import DesenhoTQS, ErroDWGTQS, ler_dwg_tqs
 from estructo.tqs.tabela_ferros import aco_da_tabela, c_da_tabela, titulo_do_pilar
 
@@ -437,7 +438,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 cob = dados.get("cobrimento")
                 diam = la.b * 100.0 - 2.0 * cob if cob else max(_vao(pts))
                 tipo, medidas = "estribo", (round(diam, 1),)
-                c = ap._comprimento_estribo_circular_cm(diam / 100.0, phi, aco_f)
+                # T.7e: o C da tabela do TQS (OBRA-2 P901, Ø25: 101 cm; o nosso, 94), até um traspasse de 20φ de diferença
+                c = c_da_tabela(dados, n, phi, ap._comprimento_estribo_circular_cm(diam / 100.0, phi, aco_f), 2.0 * phi)
                 esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
             elif len(pts) not in (2, 4) or arranque:
                 avisos.append(f"N{n}: ferro poligonal do TQS fora do lance ou com {len(pts)} vértices; não importado")
@@ -546,9 +548,14 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
     # nesses lances, numeradas depois das do TQS
     com_tqs = {nv for p in posicoes for nv in p.lances}
     sem_tqs = [la.nivel for la in lances if la.nivel not in com_tqs]
+    if so_tqs.ativo() and sem_tqs:
+        # T.7e: só com as armaduras do TQS, o lance que ele não desenhou sai do detalhe em vez de levar a do Estructo
+        com = [k for k, la in enumerate(lances) if la.nivel in com_tqs]
+        if not com or com != list(range(com[0], com[-1] + 1)):
+            raise so_tqs.ErroSoTQS(f"sem armadura do TQS em {', '.join(map(str, sem_tqs))}, entre lances que têm")
     proximo = max([int(f["n"]) for f in dados.get("ferros", [])] + [0]) + 1     # sem repetir nenhum N do TQS
     extras = []
-    for p in arm.posicoes:
+    for p in arm.posicoes if not so_tqs.ativo() else ():
         pares = [(nv, q) for nv, q in zip(p.lances, p.quantidades) if nv in sem_tqs]
         if pares and (p.tipo != "arranque" or not any(q.tipo == "arranque" for q in posicoes)):
             extras.append(replace(p, numero=proximo, lances=[nv for nv, _q in pares],
@@ -567,7 +574,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             # seção ficava com o arranjo do dimensionamento do Estructo (26 barras)
             longas = doz("arranque")
         if la.nivel in sem_tqs:
-            avisos.append(f"lance {la.nivel}: sem armadura no desenho do TQS; fica a do Estructo")
+            avisos.append(f"lance {la.nivel}: sem armadura no desenho do TQS; "
+                          + ("fora do detalhe" if so_tqs.ativo() else "fica a do Estructo"))
             novos.append(la)
             continue
         mud = {}
@@ -636,5 +644,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 n_fund += math.ceil(round((min(y2, y_do_piso[0]) - y1) * escala) / esp - 1e-6)   # cm inteiros
         extra_arm["estribos_fundacao"] = n_fund
         extra_arm["grampos_fundacao"] = True
+    if so_tqs.ativo():
+        novos = [la for la in novos if la.nivel not in sem_tqs]
     return novos, replace(arm, posicoes=posicoes, pendencias=tuple(arm.pendencias) + tuple(avisos),
                           **extra_arm), avisos

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
-    QWidget,
+    QCheckBox, QDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+    QRadioButton, QVBoxLayout, QWidget,
 )
 
 from estructo.desenho.gerar_folhas import METALICAS, PRE_MOLDADOS, categorias_do_edificio
@@ -33,6 +33,8 @@ class JanelaGerarDetalhamento(QDialog):
         aviso.setWordWrap(True)
         pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(aviso)
+        self.opcoes_armaduras: dict[str, QRadioButton] = {}
+        self._opcoes_das_armaduras(edificio, coluna)
         linha = QHBoxLayout()
         caixa = QGroupBox("Etapas")
         lista = QVBoxLayout(caixa)
@@ -91,6 +93,35 @@ class JanelaGerarDetalhamento(QDialog):
         self.barra.aplicar.connect(self.accept)
         self.barra.cancelar.connect(self.reject)
         self._atualizar()
+
+    def _opcoes_das_armaduras(self, edificio, coluna) -> None:
+        """T.7e (Eng. Rodrigo, 30/12/2026): na obra importada com as armaduras, de onde saem os detalhes."""
+        from estructo.aplicacoes import origem_armaduras as oa
+        if not oa.tem_armadura_do_tqs(edificio):
+            return
+        caixa = QGroupBox("Armaduras")
+        caixa.setObjectName("gerar_armaduras")
+        lista = QVBoxLayout(caixa)
+        for chave, texto in ((oa.TQS, "As armaduras importadas saem como estão, sem calcular nem completar. No fim, a lista "
+                                      "mostra os elementos que não têm armadura no TQS."),
+                             (oa.ESTRUCTO, "O edifício é processado e os detalhes saem do cálculo. As armaduras importadas "
+                                           "ficam guardadas para voltar à outra opção.")):
+            r = QRadioButton(oa.ROTULOS[chave])
+            r.setObjectName(f"gerar_armaduras_{chave}")
+            r.setChecked(chave == oa.em_uso(edificio))
+            lista.addWidget(r)
+            nota = QLabel(texto)
+            nota.setWordWrap(True)
+            nota.setContentsMargins(22, 0, 0, 4)
+            pintar(nota, lambda: f"color:{CORES.texto_secundario};")
+            lista.addWidget(nota)
+            self.opcoes_armaduras[chave] = r
+        coluna.addWidget(caixa)
+        self.resize(560, 640)
+
+    def origem_das_armaduras(self) -> str:
+        """`origem_armaduras.TQS` ou `ESTRUCTO`; "" na obra sem armadura do TQS (não há o que escolher)."""
+        return next((k for k, r in self.opcoes_armaduras.items() if r.isChecked()), "")
 
     def marcar(self, categorias, pavimentos=None) -> None:
         """Escolhe as categorias (e os pavimentos, ids; None = todos). Testes e MCP."""

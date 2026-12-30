@@ -42,6 +42,7 @@ from estructo.lajes import nervurada as nv
 from estructo.lajes.colapso import PAPEL as PAPEL_COLAPSO
 from estructo.modelo.elementos import DesenhoPlanta
 from estructo.geometria.basicas import trechos_cruzam as _cruzam
+from estructo.tqs import so_tqs
 
 _LOG = logging.getLogger(__name__)
 
@@ -4981,6 +4982,9 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None, calculadas=None
     grelha resolvida} do processamento global; a que falta é resolvida aqui e guardada no dicionário. `calculadas`:
     {id do pavimento: `lajes.processamento.ProcessamentoLajes`}, preenchido para os Relatórios (R.4, 29/11/2026)."""
     from estructo.lajes import processamento as lpr
+    if so_tqs.ativo():                 # T.7e: só com as plantas importadas do TQS, sem grelha
+        from estructo.aplicacoes import lajes_so_tqs
+        return lajes_so_tqs.documentos(projeto, edificio, pavimentos)
     docs, avisos = [], []
     crit = getattr(projeto, "criterios", ()) or ()
     # GD.6 (14/12/2026): também com `pavimentos` (o «Otimizar textos das lajes» encomenda os escolhidos)
@@ -5227,7 +5231,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                   # CT.4: laje só com as barras de cima das nervuras transversais (as de baixo saem na montagem)
                   or face == dm.SUPERIOR and any(p.face == face for lp in lps for p in lp.transversais)
                   # D-2919: com laje não armada aqui, a armação importada dela sai nas duas faces
-                  or ruins and ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(face) or {}).get("ferros")]
+                  or (ruins or so_tqs.ativo()) and ((getattr(pav, "armadura_lajes_tqs", None) or {}).get(face) or {}).get("ferros")]
         if ruins and not feitas:        # só lajes recusadas: a planta positiva com a fôrma, sem ferro
             feitas.append(documento(edificio, pav, [], dm.INFERIOR, n, titulos, jan))
         if com_estribos and tem_estribos(lps):        # D-2615: a planta só com os estribos, separada das de flexão
@@ -5296,7 +5300,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         # (EO.4) o detalhe da tela e o de parede sobre laje pelos critérios do pavimento, como a entrega real
         def _crit(chave):
             return cr.valor_efetivo(chave, crit, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
-        parede = str(_crit("lajes_trelicada_parede_sobre_laje"))
+        parede = str(_crit("lajes_trelicada_parede_sobre_laje")) if not so_tqs.ativo() else "Nenhuma"
         tipicos = td.documentos_parede_sobre_laje(pav) if parede != "Nenhuma" else []
         if tipicos:
             tipicos = [d if quer else None for d, quer in
@@ -5304,7 +5308,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         tqs_pos = (getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR)
         from estructo.tqs.vigotas_tqs import CHAVE as VIGOTAS_TQS
         pos_t, neg_t = td.documentos_trelicadas(edificio, pav, trel, escala, titulos,
-                                                tela if _crit("lajes_trelicada_detalhe_tela_folha") else "",
+                                                tela if _crit("lajes_trelicada_detalhe_tela_folha") and not so_tqs.ativo() else "",
                                                 tipicos=tipicos, tqs=(tqs_pos or {}).get(VIGOTAS_TQS),
                                                 peso=str(_crit("lajes_trelicas_peso")))
         tqs_pos = bool(tqs_pos)
@@ -5345,7 +5349,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
         separar_positiva_e_negativa(do_pav)
     # 3D (P.4e3d2d): a tela da capa de cada laje (treliçada: a do critério; nervurada com armadura de mesa: a do
     # dimensionamento da mesa)
-    telas = {lp.laje_id: tela for lp in trel} if trel else {}
+    telas = {lp.laje_id: tela for lp in trel} if trel and not so_tqs.ativo() else {}
     telas.update({lp.laje_id: lp.nervurada.mesa_dim.tela for lp in mesa
                   if lp.nervurada.mesa_dim is not None and lp.nervurada.mesa_dim.tela})
     # a base pré-moldada da vigota (sapata, padrão 13 × 3 cm do Eng. Rodrigo): a altura do critério
@@ -5357,7 +5361,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
                for k, ch in (("cobrimento_aceito", "lajes_cobrimento_aceito_3d"),
                              ("cobrimento_aceito_tela", "lajes_tela_cobrimento_aceito_3d"))}
     das_pecas = {lp.laje_id: lp.dimensionamento.parametros.cobrimento_vigota for lp in trel or ()          # PRE.8e (D-3310)
-                 if lp.dimensionamento.parametros.cobrimento_vigota is not None}
+                 if lp.dimensionamento is not None and lp.dimensionamento.parametros.cobrimento_vigota is not None}
     for doc in do_pav:
         for l3 in (doc.aplicacao or {}).get("lajes_3d") or ():
             l3.update(aceitos)

@@ -365,3 +365,52 @@ def test_pilar_ficticio_aparece_na_lista_com_o_motivo():
     p.armadura_tqs, p.detalhar, p.ficticio = None, False, True
     faltas = [f for f in oa._sem_detalhe(e, [], [], []) if f.nome == p.nome]
     assert [f.motivo for f in faltas] == ["pilar fictício, marcado para não detalhar no TQS"]
+
+
+# --- textos afastados das linhas (Eng. Rodrigo, 22/11/2026) ----------------------------------------------------------
+def _choques(docs):
+    from estructo.desenho import colisao_textos as ct
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return [c for d in docs for c in ct.colisoes(d, 0.2, largura_do_texto)]
+
+
+def test_chamadas_longe_dos_niveis_das_barras_e_das_cotas():
+    """O caso apertado das obras altas: no lance 2 duas posições nascem 48 cm acima do nível e uma espera de 100 cm nasce no alto
+    dele; o lance 3 tem 100 cm. Oráculo: `colisao_textos`, que não conhece o gerador."""
+    e2 = _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2)
+    g = _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8)
+
+    def em(f, y, q=None):
+        return {**f, "y": f["y"] + y, **({"qtd": q} if q else {})}
+    fs = [_f(1, 0, 20, 12.5, 0.0, 395.0), e2, g,
+          _f(4, 0, 10, 12.5, 348.0, 345.0), _f(5, 0, 10, 12.5, 348.0, 290.0), _f(6, 0, 10, 12.5, 590.0, 100.0), em(e2, 300), em(g, 300),
+          _f(7, 0, 20, 12.5, 640.0, 330.0), em(e2, 585, 7), em(g, 560, 7),
+          _f(8, 0, 20, 12.5, 740.0, 290.0), em(e2, 740), em(g, 740)]
+    cotas = [0.0, 3.0, 6.4, 7.4, 10.4]
+    d = _junto(fs, [("50A", 2, 6.3, 134, 205, 134 * 205)], niveis=tuple((k, 100.0 * z) for k, z in enumerate(cotas)))
+    la = [ap.LanceArmacao(PISOS[i + 1], cotas[i], cotas[i + 1], 1.65, 0.19, 20, 12.5, 6.3, 0.15, arranjo=(10, 2)) for i in range(4)]
+    with so_tqs.coletando():
+        la, arm, _a = tp.armacao_importada(la, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), d, PISOS)
+        docs = pdt.documentos("P1", la, arm, nivel_base="Fundacao", cobrimento=0.025, escala_elevacao=50)
+    assert {p.numero: p.tipo for p in arm.posicoes}[6] == "chumbador"
+    assert _choques(docs) == []
+
+
+def test_secao_grande_em_lance_baixo_nao_cai_sobre_a_do_vizinho():
+    """OBRA-4 P11 (55 × 50 em lances de 3,06 m), com medidas sintéticas: seção, grampo e estribo empilhados em 1:25 somam mais que
+    os 6 cm de papel do lance em 1:50, e uma seção caía sobre a outra. Oráculo: `colisao_textos` e a forma do estribo à direita da
+    seção (x > 55 cm em 1:25, 2,2 cm de papel)."""
+    fs, y = [], 0.0
+    for k in range(4):
+        fs += [_f(1 + 3 * k, 0, 14, 16.0, y, 365.0), _f(2, 4, 20, 6.3, y + 60, poligono=[(0, 0), (50, 0), (50, 45), (0, 45)]),
+               _f(3, 4, 20, 6.3, y + 90, poligono=[(0, 0), (50, 0)], mult=2)]
+        y += 300.0
+    d = _junto(fs, niveis=tuple((k, 300.0 * k) for k in range(5)))
+    la = [ap.LanceArmacao(PISOS[i + 1], 3.0 * i, 3.0 * (i + 1), 0.55, 0.50, 14, 16.0, 6.3, 0.15, arranjo=(5, 4)) for i in range(4)]
+    with so_tqs.coletando():
+        la, arm, _a = tp.armacao_importada(la, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), d, PISOS)
+        docs = pdt.documentos("P1", la, arm, nivel_base="Fundacao", cobrimento=0.025, escala_elevacao=50)
+    assert _choques(docs) == []
+    estribos = [f for x in docs for o in x.objetos if (f := getattr(o, "ferro", None)) and f.tipo == "estribo"]
+    m = 50 / 100.0                                # m do documento por cm de papel (1:50)
+    assert len(estribos) == 4 and all(max(p[0] for p in o.pontos) > (2.2 + 2.0) * m for o in estribos)

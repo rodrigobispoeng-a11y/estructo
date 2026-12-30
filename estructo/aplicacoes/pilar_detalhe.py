@@ -1457,9 +1457,56 @@ def _fora_do_nivel(palavras, inicio: float, nivel: float | None, folga: float = 
     return min((nivel - r for r in alvos), key=lambda i: abs(i - inicio))
 
 
+FOLGA_CHAMADA = 0.08          # da chamada em pé à linha do nível e à barra vizinha (cm de papel)
+
+
+def _lugar_da_chamada(palavras, x: float, y0: float, y1: float, preferido: float, niveis, vizinhas):
+    """[(palavras, x da linha, início em y)] da chamada da barra em pé longe das linhas dos `niveis` (y) e das barras
+    `vizinhas` (x, y de baixo, y de cima), entre y0 e y1 (o comprimento da barra), o mais perto do `preferido`; numa linha
+    só ou, se não cabe, com «C=» na segunda. None quando o preferido já está livre ou quando não há lugar: fica o de sempre
+    (Eng. Rodrigo, 22/11/2026: textos afastados das linhas de ferro)."""
+    def ocupado(xb, a, b):
+        return [(v - FOLGA_CHAMADA, v + FOLGA_CHAMADA) for v in niveis if a - FOLGA_CHAMADA < v < b + FOLGA_CHAMADA] + [
+            (va - FOLGA_CHAMADA, vb + FOLGA_CHAMADA) for xv, va, vb in vizinhas
+            if xb - T - 0.03 < xv < xb + 0.03 and va < b + FOLGA_CHAMADA and vb > a - FOLGA_CHAMADA]
+
+    def livre(linhas):
+        return not any(ocupado(xb, a, a + comprimento_linha(p)) for p, xb, a in linhas)
+
+    def linhas(partes, a):
+        return [(p, x + CHAMADA_BARRA + k * LINHA2, a) for k, p in enumerate(partes)]
+    if livre(linhas([palavras], preferido)):
+        return None
+    for partes in ([palavras], [palavras[:3], palavras[3:]]):
+        alto = max(comprimento_linha(p) for p in partes)
+        faixas = [q for k in range(len(partes)) for q in ocupado(x + CHAMADA_BARRA + k * LINHA2, y0, y1)]
+        candidatos = [preferido, y0 + FOLGA_CHAMADA, y1 - FOLGA_CHAMADA - alto] + [b + 0.01 for _a, b in faixas] + [
+            a - alto - 0.01 for a, _b in faixas]
+        bons = [c for c in candidatos if y0 <= c and c + alto <= y1 and livre(linhas(partes, c))]
+        if bons:
+            return linhas(partes, min(bons, key=lambda c: abs(c - preferido)))
+    # sem lugar inteiro: as linhas dos níveis caem nos espaços entre as palavras, nunca sobre uma delas
+    vaos, y = [], 0.0
+    for p in palavras[:-1]:
+        y += avanco(p)
+        vaos.append(y - T / 2)
+
+    def entre_palavras(a):
+        for p in palavras:
+            if ocupado(x + CHAMADA_BARRA, a, a + avanco(p) - T):
+                return False
+            a += avanco(p)
+        return True
+    bons = [v - q for v in niveis for q in vaos if y0 <= v - q and v - q + comprimento_linha(palavras) <= y1
+            and entre_palavras(v - q)]
+    if not entre_palavras(preferido) and bons:
+        return linhas([palavras], min(bons, key=lambda c: abs(c - preferido)))
+    return None
+
+
 @_do_conjunto(lambda b, *_a, **_k: _n(b))
 def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco: str, simbolo: bool,
-                 x_detalhe: float | None = None, acima_a_esquerda: bool = False) -> float:
+                 x_detalhe: float | None = None, acima_a_esquerda: bool = False, niveis=(), vizinhas=()) -> float:
     """A barra em pé (FERRO) no x, do pé ao pé + C (o arranque com o gancho para a direita no pé), a chamada em pé à
     direita, o símbolo antes dela e as cotas à esquerda (embutimento ou descida). Devolve o topo da barra (cm)."""
     pe = b.pe
@@ -1535,11 +1582,24 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         _cota_vertical(d, x, y_topo, y_topo + b.traspasse_cm / d.E, f"{b.traspasse_cm:d}", lado=1.0)
     palavras = [str(b.q), f"N{b.pos.numero}", palavras_bitola(b.pos.bitola_mm), f"C={b.pos.comprimento_cm}"]
     L = comprimento_linha(palavras)
+
+    def afastada(preferido):
+        """A chamada noutro lugar da barra quando o de sempre encosta numa linha; False = o de sempre serve."""
+        # o chumbador é mais curto que a chamada: ela pode descer inteira para baixo do nível, ao lado do pé dele
+        desce = min(pe, b.nivel_cota - 2 * FOLGA_CHAMADA - L) if b.pos.tipo == "chumbador" else pe
+        lugar = _lugar_da_chamada(palavras, x, desce, topo, preferido, niveis, vizinhas) if niveis else None
+        for p_l, x_l, y_l in lugar or ():
+            d.palavras(N_TEXTOS, p_l, (x_l, y_l), T, 90.0)
+        if lugar and simbolo:
+            d.simbolo((x + SIMBOLO, lugar[0][2] - SIMBOLO), b.simbolo)
+        return bool(lugar)
     if b.pos.tipo == "chumbador":
         # chumbador (fatia 5, PE44 do escritório): a parte de cima também cotada à esquerda, a chamada centrada na
         # barra sem cruzar o nível, com o símbolo de barra que nasce (convenção do escritório, 20/11/2026)
-        _cota_vertical(d, x, b.nivel_cota, topo, f"{round(b.pos.medidas_cm[1]):d}")
+        _cota_vertical(d, x - b.afasta_cota, b.nivel_cota, topo, f"{round(b.pos.medidas_cm[1]):d}")
         inicio = _fora_do_nivel(palavras, (pe + topo) / 2 - L / 2, b.nivel_cota)
+        if afastada(inicio):
+            return topo
         d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, inicio), T, 90.0)
         if simbolo:
             d.simbolo((x + SIMBOLO, inicio - SIMBOLO), b.simbolo)
@@ -1563,6 +1623,8 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
     inicio = y_base + INICIO_CHAMADA_BARRA
     if inicio + L > y_topo - 0.1:                 # lance baixo: desce até 0,3 acima do nível
         inicio = max(y_base + 0.3, y_topo - 0.1 - L)
+    if afastada(inicio):
+        return topo
     if inicio + L > y_topo - 0.1:                 # ainda não cabe: «C=» numa segunda linha ao lado, sem cruzar o nível
         d.palavras(N_TEXTOS, palavras[:3], (x + CHAMADA_BARRA, inicio), T, 90.0)
         d.palavras(N_TEXTOS, palavras[3:], (x + CHAMADA_BARRA + LINHA2, inicio), T, 90.0)
@@ -1614,10 +1676,15 @@ def _linhas_da_faixa(y0: float, y1: float, q: int, marca: int, phi_t: float, s_t
         L = max(comprimento_linha(a), comprimento_linha(b))
         centro = min(max(centro, y0 + FOLGA_FAIXA_NIVEL + L / 2), y1 - FOLGA_FAIXA_NIVEL - L / 2)
     linhas = [(a, FAIXA_A, centro - comprimento_linha(a) / 2)]
+    if y1 > y0 and comprimento_linha(a) > livre >= max(comprimento_linha(p) for p in (a[1:], a[:1])) and len(a) > 1:
+        # T.7c: «2XN19 12XN20» num lance de 1,00 m encostava nos dois níveis; o estribo numa linha e os grampos noutra
+        linhas = [(p, FAIXA_A - k * FAIXA_LINHA, centro - comprimento_linha(p) / 2) for k, p in enumerate((a[1:], a[:1]))]
     if y1 > y0 and comprimento_linha(b) > livre and len(b) == 3:
         # lance curto (térreo de 1,00 m da OBRA-3, P1: «9 ø 5 C/12» com 2,0 no lance de 2,0 encostava nos dois níveis;
         # Eng. Rodrigo 08/12/2026, «verifique a sobreposição de textos»): «C/s» numa segunda linha à direita
         b1, b2 = b[:2], b[2:]
+        if comprimento_linha(b1) <= livre:
+            centro = min(max(centro, y0 + FOLGA_FAIXA_NIVEL + comprimento_linha(b1) / 2), y1 - FOLGA_FAIXA_NIVEL - comprimento_linha(b1) / 2)
         return linhas + [(b1, FAIXA_B, centro - comprimento_linha(b1) / 2),
                          (b2, FAIXA_B + FAIXA_LINHA, centro - comprimento_linha(b2) / 2)]
     return linhas + [(b, FAIXA_B, centro - comprimento_linha(b) / 2)]
@@ -2040,6 +2107,26 @@ def _cota_longa(b) -> bool:
     return b.cota_esq is not None and (getattr(b.pos, "engarrafa", False) or b.pos.tipo == "chumbador")
 
 
+def _na_ordem(barras) -> list:
+    """As barras que nascem no lance, da direita para a esquerda na prumada: a engarrafada e o chumbador (fatia 5) mais à
+    direita, longe do pé-direito e do nome do nível."""
+    return sorted((b for b in barras if not b.continua), key=lambda b: 0 if b.pos.tipo == "arranque" else 1 if (
+        getattr(b.pos, "engarrafa", False) or b.pos.tipo == "chumbador") else 2)
+
+
+def _sobe_com_cota(b) -> bool:
+    return b.cota_esq is not None and getattr(b.pos, "alternada", False)
+
+
+def _cotas_entre_as_barras(barras) -> float:
+    """T.7c: quantos espaços de cota a mais a coluna do lance pede quando duas posições nascem acima do nível (OBRA-7 PE3: a
+    cota de 48 do N7 passava pela chamada do N8, e a do N8 pelo nome do nível)."""
+    ordem = _na_ordem(barras)
+    if not any(_sobe_com_cota(b) for b in ordem[:-1]):
+        return 0
+    return sum(_cota_longa(b) or _sobe_com_cota(b) for b in ordem) + (0.5 if _sobe_com_cota(ordem[-1]) else 0)
+
+
 def _x_barras(barras, x_ini: float) -> list[float]:
     """x das barras em pé: a primeira em x_ini (mais o espaço da cota à esquerda, se tem), as outras a 0,7 (idem)."""
     xs, x = [], x_ini
@@ -2128,24 +2215,43 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     """A prumada dos `lances` (os de número ini + 1 a ini + len), com o lance de cima do último (`cima_do_ultimo`)
     para o contorno tracejado da seção dele."""
     d = _Det(E, S, estilo)
-    grupos = []
-    for i, (la, p_est, q_est, grampos, barras, esperas) in enumerate(partes):
-        la_cima = lances[i + 1] if i + 1 < len(lances) else cima_do_ultimo
-        q_fund = arm.estribos_fundacao if arm is not None and ini + i == 0 else 0
-        g, info = _grupo_secao(E, S, estilo, la, arranjos[i], barras, esperas, p_est, q_est, grampos, cobrimento,
-                               la.aco_estribo or aco_estribo, MODELO_PRUMADA, posicao_estribo, la_cima, q_fund)
-        yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
-        dy = (yb + yt) / 2 - (info["topo"] + info["fundo"]) / 2
-        dy_max = yt - TOPO_GRUPO - info["topo"]
-        grupos.append((g, info, min(dy, dy_max), dy_max))
+    def secoes(posicao):
+        grupos = []
+        for i, (la, p_est, q_est, grampos, barras, esperas) in enumerate(partes):
+            la_cima = lances[i + 1] if i + 1 < len(lances) else cima_do_ultimo
+            q_fund = arm.estribos_fundacao if arm is not None and ini + i == 0 else 0
+            g, info = _grupo_secao(E, S, estilo, la, arranjos[i], barras, esperas, p_est, q_est, grampos, cobrimento,
+                                   la.aco_estribo or aco_estribo, MODELO_PRUMADA, posicao, la_cima, q_fund)
+            yb, yt = la.cota_base * 100.0 / E, la.cota_topo * 100.0 / E
+            dy = (yb + yt) / 2 - (info["topo"] + info["fundo"]) / 2
+            dy_max = yt - TOPO_GRUPO - info["topo"]
+            grupos.append((g, info, min(dy, dy_max), dy_max))
+        return grupos
+    grupos = secoes(posicao_estribo)
+    if posicao_estribo != ESTRIBO_AO_LADO and (sobre := _secoes_sobrepostas(d, grupos)):
+        # a seção com o estribo embaixo não cabe na altura do lance e cairia sobre a do vizinho (OBRA-4 P11, 50 × 55 em
+        # lances de 3,06 m): o estribo vai para o lado da seção, na prumada inteira
+        ao_lado = secoes(ESTRIBO_AO_LADO)
+        if _secoes_sobrepostas(d, ao_lado) < sobre:
+            grupos = ao_lado
     direita = max(info["direita"] for _g, info, _dy, _m in grupos)
     x_n = max(PRUMADA_NIVEL, direita + 0.3)
     x_a = x_n + estilo.nivel_a_seta
     # mais de 3 barras num lance (fatia 5: a reta, a que morre e a engarrafada ou o chumbador, além do arranque):
     # a coluna das barras anda para a direita, para a da esquerda não chegar ao pé-direito nem ao nome do nível
     n_max = max(len(p[4]) for p in partes)
+    def afasta(i, p):
+        """T.7c: no lance cujas barras ficam à esquerda das do vizinho, o chumbador anda mais um passo: a chamada dele, que cruza
+        o nível, encostava na barra do lance de cima (OBRA-7 PE3 N6)."""
+        if not (ini + i) % 2 or not any(b.pos.tipo == "chumbador" for b in p[4]):
+            return 0.0
+        # a espera do lance de cima que desce neste tem a cota à esquerda dela: mais um passo (OBRA-7 P10 N17 e a cota de 198)
+        cima = partes[i + 1][4] if i + 1 < len(partes) else ()
+        return PRUMADA_ALTERNA * (2.5 if any(b.cota_esq is not None and b.pe < (b.nivel_cota or b.pe) for b in cima) else 1)
     X_B = x_a + PRUMADA_BARRA + 0.8 * max(0, n_max - 3) + max(
-        (GAP_COTA_LONGA if any(_cota_longa(b) or getattr(b.pos, "curto", False) for b in p[4]) else 0.0)
+        afasta(i, p) + (0.3 if len(p[4]) > 3 and afasta(i, p) else 0.0) for i, p in enumerate(partes)) + max(
+        GAP_COTA_LONGA * max(1 if any(_cota_longa(b) or getattr(b.pos, "curto", False) for b in p[4]) else 0,
+                             _cotas_entre_as_barras(p[4]))
         for p in partes)
     x_f = X_B + FAIXA_DEPOIS_BARRA + max(_folga_das_dobras(p[4], E) for p in partes)
     x_r = x_f + estilo.faixa_a_borda
@@ -2153,6 +2259,20 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     _nivel(d, nivel_base, y0, x_n, x_r)
     for la in lances:
         _nivel(d, la.nivel, la.cota_topo * 100.0 / E, x_n, x_r)
+    niveis_y = [y0] + [la.cota_topo * 100.0 / E for la in lances]
+    colunas = []                                  # por lance, [(barra, x)] da direita para a esquerda
+    for i, p in enumerate(partes):
+        x, coluna = X_B - (PRUMADA_ALTERNA if (ini + i) % 2 else 0.0), []
+        for j, b in enumerate(_na_ordem(p[4])):
+            if j and (_cota_longa(coluna[-1][0]) or _sobe_com_cota(coluna[-1][0]) or getattr(b.pos, "curto", False)):
+                # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela; FR.2c2: a do embutimento do
+                # arranque até o fundo, à esquerda dele, passaria pela chamada do grupo curto
+                x -= GAP_COTA_LONGA
+            if b.pos.tipo == "chumbador" and not any(c.pos.tipo == "chumbador" for c, _x in coluna):
+                x -= afasta(i, p)
+            coluna.append((b, x))
+            x -= 0.8
+        colunas.append(coluna)
     fundo_esq = math.inf
     dys = _dys_de_cima_para_baixo(d, grupos)
     for i, ((la, p_est, q_est, grampos, barras, _e), (g, info, _dy, dy_max)) in enumerate(zip(partes, grupos)):
@@ -2165,26 +2285,20 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
         _pe_direito(d, yb, yt, x_a, round(la.altura * 100))
         xb = X_B - (PRUMADA_ALTERNA if (ini + i) % 2 else 0.0)
         com_simbolo = True   # símbolo em todos os locais (Eng. Rodrigo, 19/11/2026)
-        # a engarrafada e o chumbador (fatia 5) mais à direita, longe do pé-direito e do nome do nível
-        ordem = sorted((b for b in barras if not b.continua), key=lambda b: 0 if b.pos.tipo == "arranque" else 1 if (
-            getattr(b.pos, "engarrafa", False) or b.pos.tipo == "chumbador") else 2)
-        x = xb
-        for j, b in enumerate(ordem):
-            if j and (_cota_longa(ordem[j - 1]) or getattr(b.pos, "curto", False)):
-                # a cota do trecho reto da engarrafada / do chumbador, à esquerda dela; FR.2c2: a do embutimento do
-                # arranque até o fundo, à esquerda dele, passaria pela chamada do grupo curto
-                x -= GAP_COTA_LONGA
+        for j, (b, x) in enumerate(colunas[i]):
             if b.cota_esq is not None and b.nivel_cota is not None and b.pe > b.nivel_cota and ini + i > 0 \
                     and not (ini + i) % 2:
                 # o pé acima do nível (P22 N6, 88 cm): a barra do lance de baixo passa 0,4 à esquerda, sob a cota;
                 # a cota vai além dela (Eng. Rodrigo, 08/12/2026: «verifique a sobreposição de textos»)
                 b.afasta_cota = PRUMADA_ALTERNA
-            _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25, acima_a_esquerda=True)
+            _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25, acima_a_esquerda=True,
+                         niveis=niveis_y, vizinhas=[v for k, c in enumerate(colunas) if k != i for b2, x2 in c
+                                                    for v in [(x2, b2.pe, b2.pe + b2.pos.comprimento_cm / E)]])
             if j == 0 and _sobe_no_reservatorio(arm, b, cima_do_ultimo is None and i == len(partes) - 1):
                 # FR.2a (procedimento França 9300, D-1069): quanto a barra sobe acima do fundo do reservatório
                 v = arm.topo_reservatorio_cm
                 _cota_vertical(d, x, yt, yt + v / E, f"{v}")
-            x -= 0.8
+        x = colunas[i][-1][1] - 0.8 if colunas[i] else xb
         _grampos_de_topo(d, arm, la, x - 0.2, yt)     # armação do TQS: à esquerda das barras, no topo
         s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0
         args_txt = (yb, yt, q_est, p_est.numero, la.estribo_mm, texto_bitola(s_m * 100),
@@ -2375,6 +2489,14 @@ def _dys_de_cima_para_baixo(d: _Det, grupos, passo: float = 0.05, alcance: float
         Fm = _transladar(_formas(g.objetos, d.E), 0.0, d.p(dy))
         Fd = (Fd[0] + Fm[0], Fd[1] + Fm[1])
     return dys
+
+
+def _secoes_sobrepostas(d: _Det, grupos) -> int:
+    """Quantos grupos da seção ficam sobre o do lance vizinho, mesmo depois de deslocados (`_dys_de_cima_para_baixo`)."""
+    vazio = _Det(d.E, d.S, d.estilo)
+    dys = _dys_de_cima_para_baixo(vazio, grupos)
+    F = [_transladar(_formas(g.objetos, d.E), 0.0, d.p(dy)) for (g, *_r), dy in zip(grupos, dys)]
+    return sum(_colide(a, b) for a, b in pairwise(F))
 
 
 def _titulo(d: _Det, titulo: str, vezes: int, x: float, y: float, passo: float = 0.1) -> float:

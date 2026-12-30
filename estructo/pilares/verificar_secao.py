@@ -94,29 +94,57 @@ def barras_do_desenho(doc, lance: str, nivel_simbolo: str) -> list[tuple[float, 
     return [(y, x, f) for x, y, f in saida] if girada else saida
 
 
+def _alturas(f) -> tuple[float, float]:
+    ys = [p[1] for p in f.pontos]
+    return min(ys), max(ys)
+
+
+def _barras_na_altura(ferros, base: float, topo: float) -> int:
+    """Quantas barras dos `ferros` há no lance: o menor número na metade do meio dele, para a emenda (duas barras lado a lado no
+    traspasse) valer uma vez."""
+    a, b = base + 0.25 * (topo - base), base + 0.75 * (topo - base)
+    lim = [(*_alturas(f), int(f.quantidade)) for f in ferros]
+    cortes = sorted({a, b, *(y for y0, y1, _q in lim for y in (y0, y1) if a < y < b)})
+    meios = [(u + v) / 2 for u, v in zip(cortes, cortes[1:]) if v - u > 0.005]
+    return min((sum(q for y0, y1, q in lim if y0 <= y <= y1) for y in meios), default=0)
+
+
 def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, tuple]]:
-    """T.7g: [(nível do lance, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra. Os
-    ferros são os que somavam as barras do corte quando o detalhe foi gerado (`aplicacao["barras_do_corte"]`) mais os postos depois
-    por «Ferro em corte»; detalhe de antes da T.7g não tem o vínculo e não é conferido."""
-    from estructo.pilares.editor_secao import _longitudinais_do_lance
+    """T.7g: [(nível do lance, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra.
+    O ferro que continua com o comprimento desenhado conta nos cortes a que o detalhe o ligou (`aplicacao["barras_do_corte"]`: o pé
+    alto ou a barra curta podem não chegar ao meio do lance). O posto depois, e o quebrado, dividido, juntado ou esticado, conta nos
+    lances que ele atravessa. Detalhe de antes da T.7g não tem o vínculo e não é conferido."""
     ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
     vinculos = ap.get("barras_do_corte") or {}
-    ferros = {o.id: o.ferro for o in doc.objetos if o.ferro is not None}
+    if not vinculos:
+        return []
+    original = {k: compr for do_corte in vinculos.values() for k, compr in do_corte.items()}
     gerados = set(ap.get("objetos") or ())
+    iguais, mudados = {}, {}
+    for o in doc.objetos:
+        f = o.ferro
+        if f is None or f.uso == "estribo" or f.tipo in ("estribo", "grampo") or len(f.pontos) < 2:
+            continue
+        y0, y1 = _alturas(f)
+        if o.id in original and abs(y1 - y0 - original[o.id]) < 0.005:
+            iguais[o.id] = f
+        elif (o.id in original or o.id not in gerados) and y1 - y0 > 2 * abs(f.pontos[0][0] - f.pontos[-1][0]):
+            mudados[o.id] = f
     saida = []
     for lance, do_corte in vinculos.items():
         info = next((v for v in (ap.get("barras_secao") or {}).values() if v.get("lance") == lance), None)
         if info is None:
             continue
-        novos = {o.id: o.ferro for o in _longitudinais_do_lance(doc, info["base"], info["topo"]) if o.id not in gerados}
-        na_elevacao = {**{k: ferros[k] for k in do_corte if k in ferros}, **novos}
+        ligados = {k: iguais[k] for k in do_corte if k in iguais}
+        meio = (info["base"] + info["topo"]) / 2
+        aqui = [k for k, f in mudados.items() if _alturas(f)[0] < meio < _alturas(f)[1]]
+        q = sum(int(f.quantidade) for f in ligados.values()) + _barras_na_altura(mudados.values(), info["base"], info["topo"])
         try:
             no_corte = len(barras_do_desenho(doc, lance, nivel_simbolo))
         except ValueError:
             no_corte = 0
-        q = sum(int(f.quantidade) for f in na_elevacao.values())
         if q != no_corte:
-            saida.append((info["nivel"], q, no_corte, tuple(na_elevacao)))
+            saida.append((info["nivel"], q, no_corte, (*ligados, *aqui)))
     return saida
 
 

@@ -169,7 +169,7 @@ class _Det:
         # o ferro como conjunto (pedido do Eng. Rodrigo, 23/11/2026): a chave («N1») que os objetos criados levam
         self.conjunto: str = ""
         self.lances: list[list[str]] = []      # ids das peças dos ferros de cada lance (T.7b)
-        self.barras_do_corte: dict = {}        # lance → {id do ferro: quantidade} das barras que o corte mostra (T.7g)
+        self.barras_do_corte: dict = {}        # lance → {id do ferro: comprimento desenhado, m} das barras que o corte mostra (T.7g)
 
     def lance_pronto(self, n: int) -> None:
         """As peças desenhadas do objeto `n` em diante são de um lance: a posição que se repete nos lances tem a
@@ -185,7 +185,8 @@ class _Det:
         for grupo in ([b for b in com_id if b.pos.tipo not in ("arranque", "chumbador")],
                       [b for b in com_id if b.pos.tipo != "chumbador"], com_id):
             if n and sum(b.q for b in grupo) == n:
-                self.barras_do_corte[lance] = {b.ferro_id: b.q for b in grupo}
+                ys = {o.id: [p[1] for p in o.ferro.pontos] for o in self.objetos if o.ferro is not None}
+                self.barras_do_corte[lance] = {b.ferro_id: max(ys[b.ferro_id]) - min(ys[b.ferro_id]) for b in grupo}
                 return
 
     def p(self, v_cm: float) -> float:

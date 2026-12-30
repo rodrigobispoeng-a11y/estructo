@@ -70,6 +70,27 @@ def test_ferro_em_corte_soma_nos_dois_e_nao_avisa():
     assert _conferir(doc) == []
 
 
+@pytest.mark.parametrize("parte", [0.1, 0.25, 0.35, 0.5, 0.7, 0.9])
+@pytest.mark.parametrize("modo", ["quebrar", "dividir"])
+def test_quebrar_ou_dividir_o_ferro_nao_muda_as_barras_do_lance(modo, parte):
+    from estructo.desenho import ferramentas_ferro as ff
+    doc = _doc()
+    o = _barra(doc, 1)
+    (x, y0), (_x, y1) = o.ferro.pontos[0], o.ferro.pontos[-1]
+    f = ff.quebrar_no_documento if modo == "quebrar" else ff.dividir_no_documento
+    cd.aplicar(doc, f(doc, o.id, (x, y0 + parte * (y1 - y0))))
+    assert sum(k.ferro is not None and k.ferro.tipo == "reto" for k in doc.objetos) == 3
+    assert _conferir(doc) == []
+
+
+@pytest.mark.parametrize("somar, esperado", [(False, []), (True, [(16, 8), (16, 8)])])
+def test_ferro_unico_nos_dois_lances_conta_nos_dois(somar, esperado):
+    from estructo.desenho import ferramentas_ferro as ff
+    doc = _doc()
+    cd.aplicar(doc, ff.juntar_no_documento(doc, _barra(doc, 1).id, _barra(doc, 3).id, somar))
+    assert [x[1:] for x in _conferir(doc)] == esperado
+
+
 def test_detalhe_antigo_sem_o_vinculo_nao_e_conferido():
     doc = _doc()
     del doc.aplicacao["barras_do_corte"]

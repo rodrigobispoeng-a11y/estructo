@@ -180,7 +180,10 @@ jobs:
         run: "py -3.13 tools\\ci\\trava_medida.py --esperar %GITHUB_SHA%"
       - name: pytest (main, lentos)
         if: env.ESCOPO == 'lentos' && steps.trava.outputs.pular != '1'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N_LENTOS% %PYTEST_XDIST% -m \"lento and not serial\""
+        # 30/12/2026: um processo por arquivo (tools/ci/serial.py --processos), %PYTEST_N_LENTOS% ao mesmo tempo. Com o
+        # xdist cada processo juntava a memória dos testes de MEF da metálica (4–5 GB) e não a devolvia: MemoryError de
+        # poucos MiB no notebook mesmo com 2 processos e a máquina recém-reiniciada.
+        run: "%PY% tools\\ci\\serial.py --processos %PYTEST_N_LENTOS% -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and not serial\""
       - name: pytest (main, lentos seriais)
         if: env.ESCOPO == 'lentos' && steps.trava.outputs.pular != '1'
         run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\""

@@ -571,6 +571,40 @@ def test_seriais_rodam_um_arquivo_por_processo():
     assert arquivos_coletados(qq) == ["tests/test_editor.py", "tests/test_mcp_m2b.py"]
 
 
+def test_serial_separa_processos_dos_argumentos_do_pytest():
+    """tools/ci/serial.py --processos N (30/12/2026): o N não vai ao pytest; sem ele, um arquivo de cada vez."""
+    from tools.ci.serial import separar_processos
+    assert separar_processos(["-q", "--processos", "2", "-m", "lento"]) == (2, ["-q", "-m", "lento"])
+    assert separar_processos(["--processos=3", "-q"]) == (3, ["-q"])
+    assert separar_processos(["-q", "-m", "serial"]) == (1, ["-q", "-m", "serial"])
+    assert separar_processos(["--processos", "0"]) == (1, [])
+
+
+def test_serial_com_processos_roda_cada_arquivo_no_seu_processo(tmp_path):
+    """Oráculo: três arquivos que gravam o PID do processo; com --processos 2 saem três PIDs diferentes, nenhum igual
+    ao do serial.py, e o código de saída é o pior (um arquivo reprova)."""
+    import subprocess
+    import sys
+    raiz = Path(__file__).resolve().parents[1]
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    for nome, ok in (("a", True), ("b", True), ("c", False)):
+        (tmp_path / f"test_{nome}.py").write_text(
+            "import os\n"
+            f"def test_pid(tmp_path):\n    open(r'{tmp_path}/pid_{nome}', 'w').write(str(os.getpid()))\n"
+            "    (tmp_path / 'x').write_text('1')\n"
+            f"    assert {ok}\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(raiz / "tools" / "ci" / "serial.py"), "--processos", "2", "-q",
+                        "-p", "no:cacheprovider", f"--basetemp={tmp_path / 'bt'}"], cwd=tmp_path, capture_output=True, text=True,
+                       timeout=120, check=False)
+    pids = {(tmp_path / f"pid_{n}").read_text() for n in "abc"}
+    assert len(pids) == 3, r.stdout
+    assert r.returncode == 1, r.stdout
+    assert "3 arquivos, 2 processos ao mesmo tempo" in r.stdout
+    assert r.stdout.count("(processo próprio,") == 3
+    assert r.stdout.count("1 passed") == 2 and r.stdout.count("1 failed") == 1    # cada arquivo só com o seu teste
+    assert len(list((tmp_path / "bt").iterdir())) == 3            # um --basetemp por arquivo: um não apaga o do outro
+
+
 def test_com_lote_a_rodada_do_evento_do_pr_nao_conta_como_verde(lote):
     """28/11/2026: com o lote, o evento do PR só chama a fila (não testa); essa rodada «verde» não mescla o PR."""
     so_fila = dict(_rodada(70, "success"), event="pull_request")

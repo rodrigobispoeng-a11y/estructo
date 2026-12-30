@@ -345,46 +345,80 @@ def test_chamada_num_texto_so(texto, novo):
     assert doc.objetos[1].anotacao.texto == novo
 
 
+def _nativo(alturas, b=0.5, n=8, phi=12.5, arranjo=(4, 2), embutimento=0.6, **k):
+    """Pilar do Estructo com os lances dados: a posição se repete neles."""
+    lances, y = [], 0.0
+    for i, a in enumerate(alturas):
+        lances.append(ap.LanceArmacao(f"Tipo {i + 1}", y, y + a, b, 0.2, n, phi, 5.0, 0.12, arranjo=arranjo))
+        y += a
+    arm = ap.armar_pilar(lances, fck=30, cobrimento=0.025, prolongamento_topo=0, fim_no_topo=True,
+                         embutimento_arranque=embutimento, estribos_fundacao=True, traspasse_escritorio=True,
+                         estribos_traspasse=ap.TRASPASSE_CONSTANTE, **k)
+    return pdt.documentos("P9", lances, arm, nivel_base="Fund", cobrimento=0.025)[0]
+
+
+# emenda alternada: metade das barras nasce acima do nível, com a chamada abaixo do pé; lance de 60 cm: a seção e o
+# croqui saem abaixo do nível dele
+PILARES = {"normal": dict(alturas=[3.0] * 4),
+           "alternada": dict(alturas=[3.0] * 5, b=0.6, n=14, phi=20.0, arranjo=(7, 2), embutimento=0.8,
+                             arranque_junto=False, emenda_alternada=(6.5, 0.05, 0.08)),
+           "curtos": dict(alturas=[3.0, 0.6, 0.6, 3.0]), "curto no pé": dict(alturas=[0.6, 3.0, 3.0]),
+           "dois curtos no pé": dict(alturas=[0.6, 0.6, 3.0])}
+
+
+@pytest.mark.parametrize("nome", PILARES)
+def test_so_muda_a_chamada_do_lance_editado(nome):
+    """Cada barra longitudinal repetida em lances: quantidade 40 → a chamada da elevação e a da seção do lance dela, e
+    só elas. O lance vem do gerador: barra, elevação e seção na mesma ordem, de baixo para cima."""
+    from estructo.desenho import comandos_documento as cd
+    doc = _nativo(**PILARES[nome])
+    lances = doc.aplicacao["pecas_dos_lances"]
+    vistas = 0
+    for f in [o for o in doc.objetos if o.ferro is not None and o.ferro.uso == "longitudinal"]:
+        irmas = [o for o in doc.objetos if o.ferro is not None and o.ferro.marca == f.ferro.marca]
+        d = copy.deepcopy(doc)
+        cd.HistoricoDocumento(d).executar(cd.editar_ferro(d, f.id, quantidade=40))
+        mudou = [a for a, b in zip(doc.objetos, d.objetos) if a.anotacao is not None and a.anotacao.texto != b.anotacao.texto]
+        (lance,) = [ids for ids in lances if f.id in ids]
+        assert mudou and {o.anotacao.texto for o in mudou} == {str(f.ferro.quantidade)}
+        assert all(o.id in lance for o in mudou)
+        em_pe = [o for o in mudou if abs(o.anotacao.angulo) > 0.1]
+        x0, x1 = f.ferro.pontos[0][0], em_pe[0].anotacao.pontos[0][0]
+        assert len(em_pe) == 1 and abs(x1 - x0) < 0.145                         # encostada na barra dela
+        vistas += len(irmas) > 1
+    assert vistas >= 2 or "no pé" in nome                        # com o 1º lance curto, nenhuma barra se repete
+
+
+@pytest.mark.parametrize("nome", PILARES)
+def test_renumerar_o_estribo_nao_muda_quantidade_nem_outro_lance(nome):
+    from estructo.desenho import comandos_documento as cd
+    doc = _nativo(**PILARES[nome])
+    lances = doc.aplicacao["pecas_dos_lances"]
+    for f in [o for o in doc.objetos if o.ferro is not None and o.ferro.faixa]:
+        d = copy.deepcopy(doc)
+        cd.HistoricoDocumento(d).executar(cd.editar_ferro(d, f.id, marca=90))
+        mudou = [(a, b) for a, b in zip(doc.objetos, d.objetos) if a.ferro is None and a != b]
+        assert {(a.anotacao.texto, b.anotacao.texto) for a, b in mudou if a.anotacao.texto != b.anotacao.texto} == {
+            (f"N{f.ferro.marca}", "N90")}
+        (lance,) = [ids for ids in lances if f.id in ids]
+        assert all(a.id in lance for a, _b in mudou)
+
+
 def test_posicao_repetida_editada_leva_a_chamada_da_secao():
-    """A mesma posição em dois lances: a barra editada vira posição nova, com a legenda da seção do lance dela."""
+    """A barra de um lance que muda de bitola vira posição nova, com a elevação e a seção dela; sem o lance gravado
+    (desenho antigo), nenhuma chamada muda, em vez de mudar a do vizinho."""
     from estructo.desenho import comandos_documento as cd
-    from estructo.desenho import documento as dd
-    from estructo.desenho.ferro_desenho import Ferro
-    from estructo.modelo.elementos import DesenhoPlanta
-
-    def lance(y):
-        return [dd.ObjetoDesenho(ferro=Ferro(pontos=[(3, y), (3, y + 3)], bitola=10.0, aco="50A", marca=1,
-                                                  uso="longitudinal", quantidade=6), conjunto="N1"),
-                dd.ObjetoDesenho(anotacao=DesenhoPlanta("Texto", pontos=[(0.5, y + 1)], texto="6 N1 ø 10"),
-                                 conjunto="N1")]
-    doc = dd.DocumentoDesenho(nome="D", escala=50)
-    doc.objetos = [*lance(0), *lance(4)]
-    cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, doc.objetos[2].id, bitola=12.5))
-    assert [o.anotacao.texto for o in doc.objetos[1::2]] == ["6 N1 ø 10", "6 N2 ø 12.5"]
-    assert [(o.ferro.marca, o.conjunto) for o in doc.objetos[::2]] == [(1, "N1"), (2, "N2")]
-
-
-def test_posicao_em_quatro_lances_com_barras_alternadas():
-    """N1 em quatro lances, as barras alternando de lado e o traspasse subindo encostado na chamada do lance de cima:
-    só mudam a elevação e a seção do lance editado. Pela distância, mudava a elevação do vizinho."""
-    from estructo.desenho import comandos_documento as cd
-    from estructo.desenho import documento as dd
-    from estructo.desenho.ferro_desenho import Ferro
-    from estructo.modelo.elementos import DesenhoPlanta
-    objetos = []
-    for k in range(4):
-        x, y = (2.48, 2.34)[k % 2], 3.0 * k
-        objetos += [dd.ObjetoDesenho(ferro=Ferro(pontos=[(x, y), (x, y + 3.4)], bitola=12.5, aco="50A", marca=1,
-                                                 uso="longitudinal", quantidade=4), conjunto="N1"),
-                    dd.ObjetoDesenho(anotacao=DesenhoPlanta("Texto", pontos=[(x + 0.14, y + 0.2)], texto="4 N1 ø 12.5",
-                                                            angulo=math.pi / 2), conjunto="N1"),
-                    dd.ObjetoDesenho(anotacao=DesenhoPlanta("Texto", pontos=[(0.5, y + 1.2)], texto="4 N1 ø 12.5"),
-                                     conjunto="N1")]
-    for k in range(4):
-        doc = dd.DocumentoDesenho(nome="P1", tipo="armadura_pilar", escala=50, objetos=copy.deepcopy(objetos))
-        cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, doc.objetos[3 * k].id, bitola=16.0, quantidade=5))
-        assert [o.anotacao.texto for o in doc.objetos if o.anotacao is not None] == [
-            "5 N2 ø 16" if i == k else "4 N1 ø 12.5" for i in range(4) for _ in range(2)]
+    for com_lance in (True, False):
+        doc = _nativo([3.0] * 4)
+        if not com_lance:
+            del doc.aplicacao["pecas_dos_lances"]
+        repetidas = [o for o in doc.objetos if o.ferro is not None and o.ferro.uso == "longitudinal"]
+        f = next(o for o in repetidas if sum(x.ferro.marca == o.ferro.marca for x in repetidas) > 1)
+        nova = 1 + max(o.ferro.marca for o in doc.objetos if o.ferro is not None)
+        cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, f.id, bitola=16.0))
+        assert f"8 N{nova} ø 16" not in _linhas(doc) or com_lance
+        if com_lance:
+            assert sum(t.startswith(f"8 N{nova} ø 16") for t in _linhas(doc)) == 2
 
 
 def test_grampo_de_topo_e_faixa_com_os_da_fundacao():

@@ -167,6 +167,12 @@ class _Det:
         self.nascem_secao: list = []           # ids dos círculos ⌀ (barras do lance de cima): fora da verificação
         # o ferro como conjunto (pedido do Eng. Rodrigo, 23/11/2026): a chave («N1») que os objetos criados levam
         self.conjunto: str = ""
+        self.lances: list[list[str]] = []      # ids das peças dos ferros de cada lance (T.7b)
+
+    def lance_pronto(self, n: int) -> None:
+        """As peças desenhadas do objeto `n` em diante são de um lance: a posição que se repete nos lances tem a
+        chamada de cada um, e a altura não diz de qual é (emenda alternada, lance curto)."""
+        self.lances.append([o.id for o in self.objetos[n:] if o.conjunto or o.ferro is not None])
 
     def p(self, v_cm: float) -> float:
         return v_cm * self.m
@@ -1742,7 +1748,8 @@ def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDe
                               niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=d.objetos)
     doc.aplicacao = {"tipo": aplicacao.pop("tipo", "pilar"), "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
                      "modelo": modelo, "titulo": titulo, "objetos": [o.id for o in doc.objetos],
-                     "barras_secao": dict(d.barras_secao), "nascem_secao": list(d.nascem_secao), **aplicacao}
+                     "barras_secao": dict(d.barras_secao), "nascem_secao": list(d.nascem_secao),
+                     "pecas_dos_lances": [list(ids) for ids in d.lances], **aplicacao}
     return doc
 
 
@@ -2123,6 +2130,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
     dys = _dys_de_cima_para_baixo(d, grupos)
     for i, ((la, p_est, q_est, grampos, barras, _e), (g, info, _dy, dy_max)) in enumerate(zip(partes, grupos)):
         p_est, ests = _estribos(p_est, q_est)
+        n0 = len(d.objetos)
         dy = dys[i]                               # centrado no lance; fora dos nomes e dos grupos vizinhos
         fundo_esq = min(fundo_esq, info["fundo"] + dy)
         _anexar(d, g, 0.0, dy)
@@ -2158,6 +2166,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
             if arm is not None and ini + i == 0 else None
         _faixa(d, info, x_f, yb, yt, s_m, q_est, fund, bool(getattr(arm, "grampos_fundacao", False)))
         _texto_faixa(d, x_f, *args_txt)
+        d.lance_pronto(n0)
     cx = [v / d.m for v in caixa_de(d.objetos, d.m)]
     esq = min(-estilo.moldura_esq, cx[0] - 0.12)
     fundo = min(cx[1] - 0.45, fundo_esq - 0.21 - 0.6)

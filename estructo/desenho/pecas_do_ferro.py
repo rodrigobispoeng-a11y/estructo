@@ -382,6 +382,9 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
                 and _na_linha(o.ferro.faixa[1], a0, a1)]
     linhas: dict = {}
     q_abaixo = 0
+    lances = lances_das_pecas(doc)
+    # os da fundação são da faixa que desce até eles: a do lance deles ou, sem o lance gravado, a mais baixa
+    mais_baixa = not any(q1 <= 1e-6 for _q0, q1 in vizinhas)
     for o in _da_chamada(doc, antes_obj):
         an = o.anotacao
         if an is None or an.tipo != "Texto" or not an.pontos or not an.texto:
@@ -392,7 +395,8 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
         if not -5 * mm <= t <= la + 5 * mm:
             # os da fundação, com o texto inteiro abaixo da faixa (embutimento curto), também são barras dela: saem da
             # conta do texto do lance («28 ø 5 C/12» e «3 ø 5 C/12» de uma faixa de 31)
-            if -FORA_DA_FAIXA_MM * mm <= t < 0.0 and _NUMERO.match(an.texto.strip()) \
+            if (lances[o.id] == lances.get(antes_obj.id) if o.id in lances else mais_baixa) \
+                    and -FORA_DA_FAIXA_MM * mm <= t < 0.0 and _NUMERO.match(an.texto.strip()) \
                     and not any(q0 <= t <= q1 for q0, q1 in vizinhas):
                 q_abaixo += int(an.texto.strip())
             continue
@@ -479,6 +483,8 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
     irmas = [x.ferro for x in doc.objetos if x.id != antes_obj.id and x.ferro is not None
              and e_faixa_de_estribos(x.ferro) and int(x.ferro.marca or 0) == marca]
 
+    lances = lances_das_pecas(doc)
+
     def na_altura(o, f) -> float:
         y = float(o.anotacao.pontos[0][1])
         ys = [float(f.faixa[0][1]), float(f.faixa[1][1])]
@@ -489,9 +495,12 @@ def _quantidade_do_croqui(doc, antes_obj, feitos: set, marca: int, delta: int, m
         m = _QUANTIDADE_DO_CROQUI.match(an.texto.strip())
         if not m:
             continue
-        if irmas and na_altura(o, antes_obj.ferro) >= min(na_altura(o, f) for f in irmas):
+        if o.id in lances and antes_obj.id in lances:                # o lance gravado vale sobre a altura (T.7b)
+            if lances[o.id] != lances[antes_obj.id]:
+                continue
+        elif irmas and na_altura(o, antes_obj.ferro) >= min(na_altura(o, f) for f in irmas):
             continue
-        if not irmas and getattr(doc, "tipo", "") == "armadura_pilar" and na_altura(o, antes_obj.ferro) > 0.0:
+        elif not irmas and getattr(doc, "tipo", "") == "armadura_pilar" and na_altura(o, antes_obj.ferro) > 0.0:
             continue                         # pilar sem outra faixa: só o croqui na altura da faixa editada
         ang = float(an.angulo)
         u = (math.cos(ang), math.sin(ang))
@@ -586,7 +595,7 @@ def faixas_irmas(doc, antes_obj, depois_obj) -> dict:
 def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
     """O «C=» escrito à parte (viga e pilar no formato do TQS: «C=481» ou «6 N5 ø 10 C=328») com o comprimento novo
     do ferro esticado ou encurtado (pedido do Eng. Rodrigo, 24/11/2026). Só os textos do conjunto do ferro que são
-    dele e não de outro ferro da mesma posição (`do_ferro_mais_perto`). {id: objeto depois}."""
+    dele e não de outro ferro da mesma posição (`e_do_ferro`). {id: objeto depois}."""
     from estructo.desenho import ferro_desenho as fdz
     try:
         ca, cb = fdz.comprimento_cm(antes_obj.ferro), fdz.comprimento_cm(depois_obj.ferro)
@@ -594,6 +603,7 @@ def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
         return {}
     if ca == cb:
         return {}
+    lances = lances_das_pecas(doc)
     padrao = re.compile(rf"C=\s*{ca}(?!\d)")
     ch = chaves(antes_obj)
     mesmos = [o for o in doc.objetos if o.ferro is not None and (chaves(o) == ch if ch else o.id == antes_obj.id)]
@@ -602,7 +612,7 @@ def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
         an = o.anotacao
         if an is None or an.tipo != "Texto" or not an.texto or not an.pontos or not padrao.search(an.texto):
             continue
-        if not do_ferro_mais_perto(doc, antes_obj, [o], mesmos):
+        if not e_do_ferro(doc, antes_obj, [o], mesmos, lances):
             continue
         n = copy.deepcopy(o)
         n.anotacao.texto = padrao.sub(f"C={cb}", an.texto)
@@ -614,28 +624,25 @@ def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
 _MARCAS_NO_TEXTO = re.compile(r"\bN\d+\b")
 
 
-def do_ferro_mais_perto(doc, obj, textos: list, mesmos: list) -> bool:
-    """O texto é deste ferro, entre os `mesmos` da mesma posição? No pilar, a posição se repete nos lances, as barras
-    alternam de lado e o traspasse da de baixo sobe encostado na chamada da de cima: vale o lance em que o texto está
-    (a barra de pé mais alto abaixo dele; a faixa que cobre a altura dele). Nos outros detalhes, o ferro mais perto."""
+def lances_das_pecas(doc) -> dict[str, int]:
+    """{id: lance} das peças do detalhe do pilar, gravado quando ele é desenhado (`pilar_detalhe`); {} nos outros."""
+    ap = doc.aplicacao if isinstance(getattr(doc, "aplicacao", None), dict) else {}
+    return {k: i for i, ids in enumerate(ap.get("pecas_dos_lances") or ()) for k in ids}
+
+
+def e_do_ferro(doc, obj, textos: list, mesmos: list, lances: dict, so_com_lance: bool = False) -> bool:
+    """Os textos são deste ferro, entre os `mesmos` da mesma posição? No pilar vale o lance gravado: as barras alternam
+    de lado, o traspasse da de baixo encosta na chamada da de cima e, na emenda alternada, o pé fica acima da chamada.
+    Sem o lance (outros detalhes, desenho antigo), o ferro mais perto; `so_com_lance`: no pilar sem o lance, nenhum."""
     from estructo.desenho import comandos_documento as cd
     if len(mesmos) < 2:
         return True
-    if getattr(doc, "tipo", "") == "armadura_pilar":
-        from estructo.desenho.fonte_romans import largura_do_texto
-        mm = float(doc.escala) / 1000.0
-        ys = [float(o.anotacao.pontos[0][1]) + k * math.sin(float(o.anotacao.angulo))
-              * largura_do_texto(o.anotacao.texto, float(o.anotacao.altura_texto)) * mm for o in textos for k in (0.0, 1.0)]
-        y = (min(ys) + max(ys)) / 2
-
-        def pe(f):
-            return min(float(q[1]) for q in (f.faixa[:2] if f.faixa else f.pontos))
-        abaixo = [f for f in mesmos if pe(f.ferro) <= y + 1e-6]
-        if abaixo:
-            alto = max(pe(f.ferro) for f in abaixo)
-            mesmos = [f for f in abaixo if pe(f.ferro) > alto - 1e-6]
-            if not any(f.id == obj.id for f in mesmos):
-                return False
+    do_texto = {lances.get(o.id) for o in textos}
+    no_lance = [f for f in mesmos if lances.get(f.id) in do_texto] if None not in do_texto else []
+    if no_lance:
+        mesmos = no_lance
+    elif so_com_lance and getattr(doc, "tipo", "") == "armadura_pilar":
+        return False
     d = {f.id: min(cd._dist_ao_ferro(o, f.ferro) for o in textos) for f in mesmos}
     return d.get(obj.id, math.inf) <= min(d.values()) + 1e-9
 
@@ -643,13 +650,14 @@ def do_ferro_mais_perto(doc, obj, textos: list, mesmos: list) -> bool:
 def linhas_da_chamada(doc, obj, atuais: dict | None = None) -> list[list]:
     """As linhas de texto do conjunto do ferro que dizem só a posição dele («6 N1 ø 10 C=195», na elevação e na seção),
     cada uma com as palavras na ordem de leitura. Com a posição em mais de um ferro (pilar com vários lances), só as
-    linhas mais perto deste. `atuais` {id: objeto} vale no lugar do objeto do documento."""
+    linhas deste (`e_do_ferro`). `atuais` {id: objeto} vale no lugar do objeto do documento."""
     from estructo.desenho.fonte_romans import largura_do_texto
     atuais = atuais or {}
     marca, ch, mm = f"N{int(obj.ferro.marca or 0)}", chaves(obj), float(doc.escala) / 1000.0
     if not ch:
         return []
     mesmos = [o for o in doc.objetos if o.ferro is not None and chaves(o) & ch and o.ferro.marca == obj.ferro.marca]
+    lances = lances_das_pecas(doc)
     grupos: dict = {}
     for o in doc.objetos:
         o = atuais.get(o.id, o)
@@ -658,7 +666,7 @@ def linhas_da_chamada(doc, obj, atuais: dict | None = None) -> list[list]:
             continue
         ang = float(an.angulo)
         t, n = _tn((0.0, 0.0), (math.cos(ang), math.sin(ang)))(an.pontos[0])
-        grupos.setdefault((round(ang, 6), round(n, 5)), []).append((t, o))
+        grupos.setdefault((lances.get(o.id), round(ang, 6), round(n, 5)), []).append((t, o))
     saida = []
     for palavras in grupos.values():
         palavras.sort(key=lambda x: x[0])
@@ -670,7 +678,7 @@ def linhas_da_chamada(doc, obj, atuais: dict | None = None) -> list[list]:
             fim = t + largura_do_texto(o.anotacao.texto, float(o.anotacao.altura_texto)) * mm
         for b in blocos:
             if {m for o in b for m in _MARCAS_NO_TEXTO.findall(o.anotacao.texto)} == {marca} \
-                    and do_ferro_mais_perto(doc, obj, b, mesmos):
+                    and e_do_ferro(doc, obj, b, mesmos, lances, so_com_lance=True):
                 saida.append(b)
     return saida
 

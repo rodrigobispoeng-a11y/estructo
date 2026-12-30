@@ -2195,6 +2195,22 @@ def _com_vinculo(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> Diferenca
     return dataclasses.replace(dif, alterados=tuple(dif.alterados) + tuple(extras))
 
 
+def _com_chamada(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """A chamada escrita em textos soltos (pilar: «6 N1 ø 10») com a posição, a quantidade e a bitola novas do ferro."""
+    from estructo.desenho import pecas_do_ferro as pf
+    entradas = {e.id: e for e in dif.alterados}
+    fora = {e.id for e in dif.apagados}
+    for e in dif.alterados:
+        if e.antes is None or e.depois is None or e.antes.ferro is None or e.depois.ferro is None:
+            continue
+        atuais = {k: x.depois for k, x in entradas.items() if x.depois is not None}
+        for k, d in pf.textos_da_chamada(doc, e.antes, e.depois, atuais).items():
+            if k not in fora:
+                antes = entradas[k].antes if k in entradas else next(o for o in doc.objetos if o.id == k)
+                entradas[k] = EntradaDocumento(k, antes=copy.deepcopy(antes), depois=d)
+    return dataclasses.replace(dif, alterados=tuple(entradas.values()))
+
+
 def _posicao_nova_se_repetida(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> DiferencaDocumento:
     """Revisão do editor (decisão do Eng. Rodrigo, 27/11/2026: «vira posição nova»): a barra editada de uma posição
     repetida (o N1 das duas pontas da viga, o N4 de cada lance) que muda de forma, bitola, aço ou comprimento fica com
@@ -2261,7 +2277,10 @@ def _posicao_nova_se_repetida(doc: dd.DocumentoDesenho, dif: DiferencaDocumento)
         u = ((b[0] - a[0]) / la, (b[1] - a[1]) / la)
         meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
         # só para achar as palavras da chamada da barra (o deslocamento de teste não vale)
-        for t in _textos_centrados(doc, meio, (meio[0] + 1.0, meio[1]), u, e.id):
+        from estructo.desenho import pecas_do_ferro as pf
+        da_chamada = [o for linha in pf.linhas_da_chamada(doc, e.antes) for o in linha]      # a da seção também (T.7b)
+        centrados = _textos_centrados(doc, meio, (meio[0] + 1.0, meio[1]), u, e.id)
+        for t in {t.id: t for t in (*centrados, *da_chamada)}.values():
             if t.id in entradas:
                 renumerar(entradas[t.id].depois, m, n)
             elif t.id not in extras:
@@ -2292,16 +2311,17 @@ mover_vertice.__doc__ = (_mover_vertice_so.__doc__ or "") + "\n\n    O ferro vin
 
 
 def editar_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
-    """`_editar_ferro_so` e o ferro vinculado junto (`_com_vinculo`)."""
-    return _posicao_nova_se_repetida(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs)))
+    """`_editar_ferro_so`, o ferro vinculado (`_com_vinculo`) e a chamada (`_com_chamada`) juntos."""
+    return _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs))))
 
 
 editar_ferro.__doc__ = (_editar_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
 
 
 def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
-    """`_editar_forma_ferro_so` e o ferro vinculado junto (`_com_vinculo`)."""
-    return _posicao_nova_se_repetida(doc, _com_vinculo(doc, _editar_forma_ferro_so(doc, *args, **kwargs)))
+    """`_editar_forma_ferro_so`, o ferro vinculado (`_com_vinculo`) e a chamada (`_com_chamada`) juntos."""
+    return _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc,
+                                                                        _editar_forma_ferro_so(doc, *args, **kwargs))))
 
 
 editar_forma_ferro.__doc__ = (_editar_forma_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."

@@ -78,8 +78,12 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 
 ## Pilares (`<edifício>\PILAR`)
 
-- Desenho do pilar `<projeto>01<nn>.DWG`, com `nn` o número do pilar em `NUMPIL.DAT` (pares número / nome). Os
-  `<projeto>07<nn>.DWG` são lances desenhados à parte (P4, P5, P7 e P8 do Mod-Padrão) e não são lidos ainda.
+- Desenho do pilar `<projeto><ll><nn>.DWG`: `ll` é o lance em que o desenho começa e `nn` um número de ordem. O pilar
+  é o do título dentro do desenho («P1 Lances 1 - 4», «P102=P110 … (X2)», «P301-P307»); o número do `NUMPIL.DAT` (pares
+  número / nome) só serve de reserva. Quando há vários desenhos do mesmo pilar, um por lance, só o primeiro é lido
+  (T.7c).
+- Os textos «1:N» do desenho dão as escalas; a razão entre a maior e a menor converte a altura da elevação em cm.
+- As marcas de piso podem pular um piso que não corta o pilar, e a faixa de estribos pode vir partida no piso 0.
 - Elevação em escala própria (1:35 numa folha 1:20: 300 cm de lance = 171,4 no desenho). As linhas de distribuição
   (tipo 5) dão os lances: uma ou mais faixas por lance, de baixo para cima, começando em y = 0 no pé do primeiro lance;
   as faixas abaixo de 0 são os estribos dentro da fundação.

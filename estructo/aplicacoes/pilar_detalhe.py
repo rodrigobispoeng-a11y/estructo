@@ -1746,9 +1746,12 @@ def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDe
     return doc
 
 
-def _faixa(d: _Det, info, x_f: float, y0: float, y1: float, s_m: float, q_est: int, fundacao=None) -> None:
+def _faixa(d: _Det, info, x_f: float, y0: float, y1: float, s_m: float, q_est: int, fundacao=None,
+           grampos_na_fundacao: bool = False) -> None:
     """Faixa do estribo e dos grampos no lance. `fundacao` = (fundo, q): os estribos do arranque dentro da fundação
-    (D-420), na mesma faixa do estribo, que desce até o fundo; os grampos ficam só no lance."""
+    (D-420), na mesma faixa do estribo, que desce até o fundo; os grampos ficam só no lance, menos na armação do TQS
+    (`grampos_na_fundacao`), que os põe também na fundação: a chamada já dizia «3 N3 N4» e o total do lance, mas a
+    tabela de ferros contava só os do lance (T.7b, OBRA-3 P2 N4: 41 em vez de 43)."""
     fe = info["estribo"]
     y_e, q_e = (fundacao[0], q_est + fundacao[1]) if fundacao else (y0, q_est)
     fe.faixa = [(d.p(x_f), d.p(y_e)), (d.p(x_f), d.p(y1)), s_m, q_e]
@@ -1759,7 +1762,8 @@ def _faixa(d: _Det, info, x_f: float, y0: float, y1: float, s_m: float, q_est: i
         fi.faixa = [(d.p(x_f), d.p(y_e)), (d.p(x_f), d.p(y1)), s_m, q_e]
         fi.faixa_desenhada = False
     for fg, _g in info["grampos"]:
-        fg.faixa = [(d.p(x_f), d.p(y0)), (d.p(x_f), d.p(y1)), s_m, q_est]
+        y_g, q_g = (y_e, q_e) if grampos_na_fundacao else (y0, q_est)
+        fg.faixa = [(d.p(x_f), d.p(y_g)), (d.p(x_f), d.p(y1)), s_m, q_g]
 
 
 def _grampos_de_topo(d: _Det, arm, la, x: float, yt: float) -> None:
@@ -1973,8 +1977,11 @@ def numeracao_do_lance(arm, nivel: str | None = None):
     armação os criou dentro de cada tipo. Na prumada de vários lances fica a numeração da armação, por pilar (P26: N1
     o arranque, depois os estribos e as longitudinais de baixo para cima; D-311). `nivel`: só as posições desse lance
     entram na numeração (D-418, Eng. Rodrigo 19/11/2026: detalhado por lance, cada lance tem a sua numeração); as
-    outras ficam depois delas, só para as esperas desenhadas sem posição."""
+    outras ficam depois delas, só para as esperas desenhadas sem posição. A armação importada do TQS fica com os
+    números do TQS (T.7b: o P301, de um lance, saía com o N1 e o N2 trocados em relação à tabela de ferros dele)."""
     from dataclasses import replace
+    if getattr(arm, "numeracao_fixa", False):
+        return arm
 
     def fora(p):
         return nivel is not None and nivel not in p.lances
@@ -2043,7 +2050,7 @@ def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, 
                 [(p.numero, gr) for p, gr in grampos], _outros(ests), info.get("pecas", 1))
     fund = _faixa_da_fundacao(d, arm, p_est, la, x_f, yb, E, s_m, grampos, pe_do_texto_faixa(*args_txt)) \
         if arm is not None and i == 0 else None
-    _faixa(d, info, x_f, yb, yt, s_m, q_est, fund)
+    _faixa(d, info, x_f, yb, yt, s_m, q_est, fund, bool(getattr(arm, "grampos_fundacao", False)))
     _texto_faixa(d, x_f, *args_txt)
     # escalas, moldura e título
     cx = caixa_de(d.objetos, d.m)
@@ -2148,7 +2155,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
                     [(p.numero, gr) for p, gr in grampos], _outros(ests), info.get("pecas", 1))
         fund = _faixa_da_fundacao(d, arm, p_est, la, x_f, yb, E, s_m, grampos, pe_do_texto_faixa(*args_txt)) \
             if arm is not None and ini + i == 0 else None
-        _faixa(d, info, x_f, yb, yt, s_m, q_est, fund)
+        _faixa(d, info, x_f, yb, yt, s_m, q_est, fund, bool(getattr(arm, "grampos_fundacao", False)))
         _texto_faixa(d, x_f, *args_txt)
     cx = [v / d.m for v in caixa_de(d.objetos, d.m)]
     esq = min(-estilo.moldura_esq, cx[0] - 0.12)

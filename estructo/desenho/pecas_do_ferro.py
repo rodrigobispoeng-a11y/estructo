@@ -602,3 +602,97 @@ def textos_do_comprimento(doc, antes_obj, depois_obj) -> dict:
         n.anotacao.texto = padrao.sub(f"C={cb}", an.texto)
         saida[o.id] = n
     return saida
+
+
+# --- a chamada em palavras soltas («6» «N1» «ø 10» «C=195») segue o ferro (T.7b) --------------------------------------
+_OUTRA_MARCA = re.compile(r"^N\d+")
+
+
+def linhas_da_chamada(doc, obj, atuais: dict | None = None) -> list[list]:
+    """As linhas de texto do conjunto do ferro que dizem só a posição dele («6 N1 ø 10 C=195», na elevação e na seção),
+    cada uma com as palavras na ordem de leitura. Com a posição em mais de um ferro (pilar com vários lances), só as
+    linhas mais perto deste. `atuais` {id: objeto} vale no lugar do objeto do documento."""
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho.fonte_romans import largura_do_texto
+    atuais = atuais or {}
+    marca, ch, mm = f"N{int(obj.ferro.marca or 0)}", chaves(obj), float(doc.escala) / 1000.0
+    if not ch:
+        return []
+    mesmos = [o for o in doc.objetos if o.ferro is not None and chaves(o) & ch and o.ferro.marca == obj.ferro.marca]
+    grupos: dict = {}
+    for o in doc.objetos:
+        o = atuais.get(o.id, o)
+        an = o.anotacao
+        if an is None or an.tipo != "Texto" or not an.texto or not an.pontos or chaves(o) != ch:
+            continue
+        ang = float(an.angulo)
+        t, n = _tn((0.0, 0.0), (math.cos(ang), math.sin(ang)))(an.pontos[0])
+        grupos.setdefault((round(ang, 6), round(n, 5)), []).append((t, o))
+    saida = []
+    for palavras in grupos.values():
+        palavras.sort(key=lambda x: x[0])
+        blocos, fim = [], None
+        for t, o in palavras:
+            if fim is None or t - fim > _GAP_BLOCOS_MM * mm:
+                blocos.append([])
+            blocos[-1].append(o)
+            fim = t + largura_do_texto(o.anotacao.texto, float(o.anotacao.altura_texto)) * mm
+        for b in blocos:
+            textos = [o.anotacao.texto.strip() for o in b]
+            inteira = [m for m in map(_CHAMADA_INTEIRA.match, textos) if m]
+            marcas = {tx for tx in textos if _OUTRA_MARCA.match(tx)} | {f"N{m.group(2)}" for m in inteira}
+            if marcas != {marca}:
+                continue
+            if len(mesmos) > 1:
+                d = {f.id: min(cd._dist_ao_ferro(o, f.ferro) for o in b) for f in mesmos}
+                if d.get(obj.id, math.inf) > min(d.values()) + 1e-9:
+                    continue
+            saida.append(b)
+    return saida
+
+
+def textos_da_chamada(doc, antes_obj, depois_obj, atuais: dict | None = None) -> dict:
+    """A chamada com a posição, a quantidade e a bitola novas do ferro: {id: objeto depois}. Só muda o texto que dizia o
+    valor de antes; a quantidade do ferro com faixa é da `textos_da_faixa`. As palavras seguintes da linha andam o que
+    o texto alargou."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    fa, fb = antes_obj.ferro, depois_obj.ferro
+    if not fa.marca or not fb.marca:
+        return {}
+    # (padrão com o valor de antes no grupo 1, valor novo); a linha é lida inteira, para o «6» só contar como quantidade
+    # antes do «N1» e o «10» como bitola depois do «ø»
+    trocas = []
+    ma, mb = int(fa.marca), int(fb.marca)
+    if fa.faixa is None and fb.faixa is None and int(fa.quantidade) != int(fb.quantidade):
+        trocas.append((rf"^({int(fa.quantidade)})(?=\s*N{ma}\b)", str(int(fb.quantidade))))
+    if ma != mb:
+        trocas.append((rf"\bN({ma})\b", str(mb)))
+    if abs(float(fa.bitola) - float(fb.bitola)) > 1e-9:
+        trocas.append((rf"ø\s*({re.escape(_texto_bitola(float(fa.bitola)))})(?!\d|[.,]\d)", _texto_bitola(float(fb.bitola))))
+    if not trocas:
+        return {}
+    mm, saida = float(doc.escala) / 1000.0, {}
+    for linha in linhas_da_chamada(doc, antes_obj, atuais):
+        texto = " ".join(o.anotacao.texto for o in linha)
+        achados = sorted(((m.start(1), m.end(1), novo) for padrao, novo in trocas for m in re.finditer(padrao, texto)),
+                         reverse=True)
+        novas, fim = [], len(texto)
+        for o in reversed(linha):
+            tx, ini = o.anotacao.texto, fim - len(o.anotacao.texto)
+            for a, b, novo in achados:
+                if ini <= a and b <= fim:
+                    tx = tx[:a - ini] + novo + tx[b - ini:]
+            novas.insert(0, tx)
+            fim = ini - 1
+        ang = float(linha[0].anotacao.angulo)
+        anda = 0.0
+        for o, tx in zip(linha, novas):
+            if tx != o.anotacao.texto or anda:
+                d = copy.deepcopy(o)
+                d.anotacao.texto = tx
+                x, y = map(float, o.anotacao.pontos[0])
+                d.anotacao.pontos = [(x + math.cos(ang) * anda, y + math.sin(ang) * anda)]
+                saida[o.id] = d
+                alt = float(o.anotacao.altura_texto)
+                anda += (largura_do_texto(tx, alt) - largura_do_texto(o.anotacao.texto, alt)) * mm
+    return saida

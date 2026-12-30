@@ -858,10 +858,12 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
                                       for x in (*pav.vigas, *getattr(pav, "blocos", []), *getattr(pav, "sapatas", [])))]
     for x in elementos:
         if getattr(x, "armadura_tqs", None):
-            if x.nome in tabelas:
-                x.armadura_tqs["tabela"] = linhas(x.nome)
-                if x.nome in resumos:
-                    x.armadura_tqs["resumo"] = resumos[x.nome]
+            # T.7b: o TQS lista o elemento pelo título («PB1», «VP102»), que o modelo guarda ao lado do nome (P901, V902)
+            nome = next((n for n in (getattr(x, "titulo_tqs", ""), x.nome) if n and n in tabelas), None)
+            if nome is not None:
+                x.armadura_tqs["tabela"] = linhas(nome)
+                if nome in resumos:
+                    x.armadura_tqs["resumo"] = resumos[nome]
                 com += 1
             else:
                 sem.append(x.nome)
@@ -965,7 +967,7 @@ def armaduras_dos_pilares(ed: EdificioPasta, edificio) -> list[str]:
         return []
     lidos = 0
     for p in pilares:
-        arq = mapa.get(p.nome)
+        arq = mapa.get(p.titulo_tqs) or mapa.get(p.nome)
         if arq is None:
             continue
         try:
@@ -973,7 +975,7 @@ def armaduras_dos_pilares(ed: EdificioPasta, edificio) -> list[str]:
             lidos += 1
         except (OSError, ErroDWGTQS) as erro:
             avisos.append(f"armadura de {p.nome} não lida do {arq.name} ({erro})")
-    sem = sorted(p.nome for p in pilares if p.nome not in mapa)
+    sem = sorted(p.nome for p in pilares if p.nome not in mapa and p.titulo_tqs not in mapa)
     avisos.append(f"armadura de {lidos} pilar(es) importada dos desenhos do TQS" + (f"; sem desenho: {', '.join(sem)}"
                                                                                  if sem else ""))
     return avisos

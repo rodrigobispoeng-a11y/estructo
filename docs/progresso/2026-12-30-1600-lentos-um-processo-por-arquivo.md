@@ -12,3 +12,10 @@
   os arquivos. Sem `--processos`, o serial.py continua como antes.
 - Nenhum teste deixa de rodar, e nenhum oráculo muda. Testes novos em `tests/test_fila_ci.py`.
 - Pendência: conferir o tempo e a memória da próxima rodada de lentos no notebook.
+
+Acréscimo (30/12, 20h30 UTC): o pré-teste deste PR roda a suíte inteira (mexe em `tools/ci`) e caiu três vezes
+seguidas com «The runner has received a shutdown signal» no runner hospedado, sempre a 96–98 % de um sexto da suíte
+(partes 2, 3 e 4/6), sem teste reprovado. É a mesma queda por memória acumulada numa rodada longa do pytest de 13/12
+(#1528, #1538). Com muitos afetados, cada parte do pré-teste passa a rodar em quatro quartos seguidos (doze avos da
+suíte), cada um com processos novos, em vez de duas metades. O custo é uma coleta a mais por quarto, de arquivos menos
+numerosos (a coleta é por arquivo da parte); o número de testes não muda.

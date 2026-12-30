@@ -47,6 +47,7 @@ def test_teste_preso_no_processo_filho_cai_com_pilha_e_processos(tmp_path):
             assert True
     """), encoding="utf-8")
     relato = tmp_path / "vigia.txt"
+    de_fora = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(90)"])   # outro python da máquina
     env = dict(os.environ, PYTHONPATH=str(RAIZ) + os.pathsep + os.environ.get("PYTHONPATH", ""),
                ESTRUCTO_VIGIA_ARQUIVO=str(relato))
     inicio = time.monotonic()
@@ -63,6 +64,8 @@ def test_teste_preso_no_processo_filho_cai_com_pilha_e_processos(tmp_path):
     assert "processos python na máquina" in texto, texto
     assert "in test_espera_o_filho" in texto, texto                         # a pilha do teste preso
     assert "test_vizinho_segue" not in texto.split("processos python")[0], texto                        # o vigia não age no teste que passa
+    assert de_fora.poll() is None, "o vigia matou um python de fora da árvore do teste"
+    de_fora.kill()
     pid = int(pid_do_filho.read_text())
     time.sleep(1)
     if sys.platform == "win32":
@@ -75,3 +78,41 @@ def test_teste_preso_no_processo_filho_cai_com_pilha_e_processos(tmp_path):
         except ProcessLookupError:
             vivo = False
         assert not vivo, f"o filho {pid} ficou vivo"
+
+
+def _p(pid, ppid, inicio, nome="python.exe", cmd=""):
+    return {"pid": pid, "ppid": ppid, "inicio": inicio, "memoria": 50 * 2**20, "nome": nome, "cmd": cmd}
+
+
+def test_descendentes_pelo_pai_e_pela_hora_de_inicio():
+    """Árvore montada à mão: 10 (o teste) → 11 → 12, e 13 → 14 fora dela. O 15 diz ser filho do 11, mas começou antes
+    dele (órfão de outro programa com o PID reaproveitado, no Windows): fica de fora."""
+    lista = [_p(10, 1, 100.0), _p(11, 10, 101.0), _p(12, 11, 102.0), _p(13, 1, 50.0), _p(14, 13, 60.0),
+             _p(15, 11, 90.0, nome="outro.exe")]
+    assert sorted(vt.descendentes([10], lista)) == [11, 12]
+    assert vt.descendentes([99], lista) == []
+
+
+def test_relato_mostra_linha_de_comando_so_dos_processos_da_rodada():
+    raiz = str(vt.RAIZ)
+    casa = os.path.expanduser("~")
+    lista = [_p(20, 1, 100.0, cmd=f"{casa}/venv/python -m pytest {raiz}/tests/x.py --token=abc123 senha:xyz"),
+             _p(21, 1, 100.0, cmd=r"C:/Programas/OBRA-SECRETA/python.exe roda.py --key=K"),
+             _p(22, 1, 100.0, nome="bash", cmd=f"bash {raiz}/x.sh")]
+    texto = vt.relato_dos_processos(lista, rodada={20, 22})
+    assert "<repo>/tests/x.py" in texto and "~/venv/python" in texto
+    assert "abc123" not in texto and "xyz" not in texto and "--token=***" in texto
+    assert "OBRA-SECRETA" not in texto and "(fora desta rodada)" in texto     # de fora: só PID, pai, início, memória
+    assert " 21 " in texto.replace("\n", " ")
+    assert "x.sh" not in texto                                                # só os python
+    if casa and len(casa) > 3:
+        assert casa not in texto
+
+
+def test_rodada_sobe_pelos_pais_python_e_desce_pelos_filhos():
+    """runner (não python) → 30 pytest → 31 worker (o do vigia) → 32 filho do teste; 33 é outro python do runner e
+    34 um python que começou antes do 30 com o pai dele reaproveitado: nenhum dos dois é da rodada."""
+    lista = [_p(1, 0, 10.0, nome="Runner.Worker.exe"), _p(30, 1, 100.0), _p(31, 30, 101.0), _p(32, 31, 102.0),
+             _p(33, 1, 100.5), _p(34, 30, 99.0)]
+    assert vt.rodada_de(31, lista) == {30, 31, 32}
+    assert vt.rodada_de(77, lista) == {77}

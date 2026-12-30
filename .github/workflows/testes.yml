@@ -168,11 +168,12 @@ jobs:
       # Medida no notebook (24/12/2026): a frente cria a trava (tools/ci/trava_medida.py --criar) e os lentos esperam;
       # se a main andar durante a espera, estes saem sem rodar e os lentos da main mais nova (já disparados) rodam
       # Processos python já abertos no notebook antes dos lentos (30/12/2026): sobra de rodada anterior presa segura
-      # memória e processos filhos (tests/vigia_trava.py lista os de quando um teste trava). Só diagnóstico.
+      # memória e processos filhos (tests/vigia_trava.py lista também os de quando um teste trava). Só diagnóstico.
       - name: processos python antes dos lentos
         if: env.ESCOPO == 'lentos'
         continue-on-error: true
-        run: tasklist /v /fi "imagename eq python.exe"
+        # PID, pai, início e memória; linha de comando só dos processos do repositório (repo público: tests/vigia_trava.py)
+        run: "%PY% tests\\vigia_trava.py"
       - name: espera a medida do notebook
         id: trava
         if: env.ESCOPO == 'lentos'

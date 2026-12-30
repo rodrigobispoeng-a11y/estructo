@@ -1525,6 +1525,8 @@ class TelaInicialMixin:
             viga = next((v for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
             if viga is not None and self.aplicar_tipo_estribo(edificio, viga, doc.id, tipo_estribo):
                 return True
+        if getattr(janela, "tornar_editavel_tqs_pedido", False) and self.tornar_editavel_tqs(edificio, doc):   # T.7b
+            return True
         if getattr(janela, "liberar_tqs_pedido", False) and self.liberar_armadura_tqs(edificio, doc):   # T.5N2b
             return True
         juntar = getattr(janela, "juntar_pedido", None)
@@ -1606,6 +1608,7 @@ class TelaInicialMixin:
             if base is not None:
                 self._reaplicar = (doc.id, base, editado)
         desenhada = getattr(janela, "edicao_do_pedido", None)
+        tornar_editavel = bool(getattr(janela, "tornar_editavel_tqs_pedido", False))
         edicoes = self._edicoes_da_viga(edificio, doc)
         # revisão de 27/11/2026: o pedido e o detalhe refeito são uma ação só na pilha do modelo, que o Ctrl+Z do
         # editor desfaz (antes a pilha do editor recomeçava vazia e o Ctrl+Z não voltava nada)
@@ -1660,6 +1663,8 @@ class TelaInicialMixin:
             janela.mensagem.setText(recusa)
         if feito and avisos_reaplicacao and hasattr(janela, "mensagem"):
             janela.mensagem.setText("; ".join(avisos_reaplicacao))
+        if feito and tornar_editavel and hasattr(janela, "avisar_tqs_ao_abrir"):
+            janela.avisar_tqs_ao_abrir()
         return feito
 
     @staticmethod
@@ -1958,6 +1963,18 @@ class TelaInicialMixin:
         if doc is not None:
             self.refazer_detalhe_pelo_calculo(doc.id)
         return True
+
+    def tornar_editavel_tqs(self, edificio, doc) -> bool:
+        """«Tornar editável» do editor (T.7b): o detalhe aberto do TQS passa a ter os ferros livres, com desfazer; a
+        armadura importada fica no elemento e o detalhe não é refeito pelo cálculo."""
+        from estructo.modelo import comandos as cm
+        from estructo.tqs.editor import levar_ao_editor
+        try:
+            res = levar_ao_editor(edificio, [doc.id], todas=True)
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(str(recusa), 8000)
+            return False
+        return self._executar_dominio(res.diferenca)
 
     def liberar_armadura_tqs(self, edificio, doc) -> bool:
         """«Liberar armadura do TQS» do editor (T.5N2b e T.5N3d, 24/11/2026): apaga a armadura importada do elemento

@@ -47,6 +47,11 @@ import estructo_ui.teclas_globais as _teclas_globais  # noqa: E402
 
 _teclas_globais.ARMAR_SEMPRE = True
 
+# Vigia de teste preso (30/12/2026, tests/vigia_trava.py): 10 s antes do faulthandler_timeout escreve a pilha e os
+# processos python da máquina e encerra à força o processo do teste e os filhos (o _exit do faulthandler travou no
+# Windows e prendeu a rodada de lentos até o limite do job).
+from tests.vigia_trava import pytest_runtest_protocol  # noqa: E402,F401
+
 # VI.1 (plano de validação independente, camada C6): perfis do Hypothesis. «padrao» na suíte de todo dia e no CI do PR
 # (200 exemplos por propriedade, sorteio derivado do próprio teste: mesma entrada em toda máquina e toda rodada, sem
 # banco de exemplos); «longa» na rodada noturna do Predator (tools/validacao/rodada_longa.cmd e o workflow

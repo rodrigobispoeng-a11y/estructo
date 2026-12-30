@@ -414,3 +414,15 @@ def test_secao_grande_em_lance_baixo_nao_cai_sobre_a_do_vizinho():
     estribos = [f for x in docs for o in x.objetos if (f := getattr(o, "ferro", None)) and f.tipo == "estribo"]
     m = 50 / 100.0                                # m do documento por cm de papel (1:50)
     assert len(estribos) == 4 and all(max(p[0] for p in o.pontos) > (2.2 + 2.0) * m for o in estribos)
+
+
+def test_arranque_da_fundacao_no_primeiro_desenho_fica_abaixo_do_nivel():
+    """OBRA-7 PE9: no desenho do lance 1, N1 parte do nível e N2 (C=130, o arranque) tem o pé 64 abaixo dele. O corte leva só as N1,
+    e o embutimento é 0,64 m; antes o N2 subia para o nível e o corte saía com 8 barras."""
+    est = _f(3, 4, 20, 6.3, 60.0, poligono=EST)
+    d = tp.juntar_lances([_parte(1, [_f(1, 0, 4, 16.0, 0.0, 440.0), _f(2, 0, 4, 16.0, -64.0, 130.0), est]),
+                          _parte(2, [_f(1, 0, 4, 16.0, 0.0, 440.0), _f(2, 0, 4, 16.0, -64.0, 130.0), est])])
+    assert [f["y"] for f in d["ferros"] if f["codigo"] == 0] == [0.0, -64.0, 300.0, 300.0]
+    _docs, la, arm, _a = _so_tqs(d, _lances(k=2))
+    assert la[0].n_barras == 4 and arm.embutimento_arranque == 0.64
+    assert {p.numero: p.tipo for p in arm.posicoes}[2] == "arranque"

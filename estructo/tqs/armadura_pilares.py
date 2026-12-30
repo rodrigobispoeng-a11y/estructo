@@ -237,7 +237,7 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
                 y = min(max(y, y0 + 0.3 * (y1 - y0)), y0 + 0.9 * (y1 - y0))      # a seção sai ao lado, às vezes fora do lance
             elif y is not None and f["codigo"] != 3:
                 y = min(y, y1 - 0.02 * (y1 - y0)) if f["codigo"] == 4 else y
-                y = max(y, y0) if ferros else y                                  # só o primeiro desenho tem arranque
+                y = max(y, y0) if de_para else y                                 # só o primeiro desenho tem arranque
             if f["n"] not in aqui:
                 iguais = numeros.setdefault(_mesma_posicao(f, round(((y or 0.0) - y0) * cm), (y1 - y0) * cm, k), [])
                 livre = next((n for n in iguais if n not in aqui.values()), None)      # duas posições do mesmo desenho
@@ -764,8 +764,10 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         elif dados.get("partes"):
             # T.7c (OBRA-7 P14: N1 18 ø25 C=380 com o pé 100 abaixo do piso e N2 2 ø25 C=275 a partir dele, no lance de 180):
             # a barra da fundação que passa do topo do lance conta na seção com a que parte do nível
-            alt = (la.cota_topo - la.cota_base) * 100.0
-            longas = longas + [(p, q) for p, q in doz("arranque") if p.comprimento_cm > alt + 20 * p.bitola_mm / 10.0]
+            # (as medidas são as do desenho do TQS, em cm: o lance do Estructo pode ter outra altura até o fim desta função)
+            pes = {int(f["n"]): f["y"] for f in dados["ferros"] if f["codigo"] == 0 and f.get("y") is not None and f["y"] < marcas[0][1]}
+            topo = marcas[1][1] if len(marcas) > 1 else math.inf
+            longas = longas + [(p, q) for p, q in doz("arranque") if pes.get(p.numero, -math.inf) + p.comprimento_cm > topo + 1.0]
         if la.nivel in sem_tqs:
             avisos.append(f"lance {la.nivel}: sem armadura no desenho do TQS; "
                           + ("fora do detalhe" if so_tqs.ativo() else "fica a do Estructo"))

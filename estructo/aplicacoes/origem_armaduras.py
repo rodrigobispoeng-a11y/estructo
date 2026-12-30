@@ -89,6 +89,9 @@ def e_de_armadura(doc) -> bool:
     return k not in SO_FORMA and any(k in d for t, d in dtl.DETALHES_DO_TIPO.items() if t not in SEM_ARMADURA)
 
 
+_LAJE_DO_ESTRUCTO = ("tela", "tipico")            # tela soldada e detalhes típicos: critério do Estructo
+
+
 def _e_laje(doc) -> bool:
     return doc.tipo == "armadura_laje" and _aplicacao(doc).get("tipo") == "laje"
 
@@ -97,7 +100,7 @@ def do_tqs(edificio, doc) -> bool:
     """O detalhe mostra a armadura importada do TQS que está nos elementos (ou o desenho do DXF dele, T.8)."""
     from estructo.tqs.reserva_dxf import e_reserva
     from estructo.tqs.trava import armadura_do_detalhe
-    if _e_laje(doc) and _aplicacao(doc).get("formato") in ("tela", "tipico"):       # saem de critério do Estructo
+    if _e_laje(doc) and _aplicacao(doc).get("formato") in _LAJE_DO_ESTRUCTO:       # saem de critério do Estructo
         return False
     if _e_laje(doc):
         from estructo.lajes.dimensionamento import INFERIOR
@@ -278,6 +281,9 @@ def _dos_detalhes_tirados(edificio, apagados) -> list[Falta]:
     saida = []
     for d in apagados:
         k = dtl.chave(d)[:2]
+        if _e_laje(d) and _aplicacao(d).get("formato") in _LAJE_DO_ESTRUCTO:
+            saida.append(Falta(FORA, "Lajes", _pavimento(edificio, d), d.nome, NAO_SE_IMPORTA))
+            continue
         if k[1] in _DESENHADOS | _JA_LISTADOS or k[1].startswith("reserva_tqs_"):
             continue
         rotulo = next((r for t, r in dtl.ROTULOS.items() if k in dtl.DETALHES_DO_TIPO[t]), "Outros detalhes").split(" (")[0]

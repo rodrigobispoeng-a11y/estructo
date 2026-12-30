@@ -485,3 +485,11 @@ def test_pilar_desenhado_por_lance_decide_pelo_nivel(nivel, do_tqs):
     outro.id, outro.nome = "y" * 32, "P1 Lance 2"
     outro.aplicacao["lances"][0]["nivel"] = nivel
     assert (oa._com_outra_armadura(e, [outro], puros) == set()) is do_tqs
+
+
+def test_tela_e_tipico_de_laje_que_saem_aparecem_na_lista():
+    _proj, e = _obra()
+    from estructo.desenho import documento as dd
+    docs = [dd.DocumentoDesenho(nome=n, tipo="armadura_laje", pavimento_id=e.pavimentos[1].id, aplicacao={"tipo": "laje", "formato": fo})
+            for n, fo in (("Tela", "tela"), ("Furo", "tipico"), ("Planta", "planta"))]
+    assert [(f.situacao, f.tipo, f.nome) for f in oa._dos_detalhes_tirados(e, docs)] == [(oa.FORA, "Lajes", "Tela"), (oa.FORA, "Lajes", "Furo")]

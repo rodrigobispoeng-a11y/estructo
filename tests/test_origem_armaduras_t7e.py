@@ -315,7 +315,7 @@ def test_editado_com_lances_do_estructo_nao_passa_por_armadura_do_tqs(sem_calcul
     _aplicar(e, oa.trocar(proj, e, oa.TQS))
     e.armaduras_guardadas = {}                                   # obra em que ninguém escolheu a opção
     p1 = _doc(e, "P1")
-    p1.aplicacao["lances"] = [*p1.aplicacao["lances"], dict(p1.aplicacao["lances"][0])]
+    p1.aplicacao["lances"] = [*p1.aplicacao["lances"], {**p1.aplicacao["lances"][0], "nivel": "Cobertura"}]
     editado = _editar(p1)
     outro = copy.deepcopy(e)
     _aplicar(e, oa.trocar(proj, e, oa.TQS))
@@ -351,6 +351,7 @@ def test_a_face_da_laje_diz_de_quem_e_a_planta():
         return d
     assert oa.do_tqs(e, planta(face="inferior")) and oa.do_tqs(e, planta(formato="fabricacao"))
     assert not oa.do_tqs(e, planta(face="superior"))
+    assert not oa.do_tqs(e, planta(formato="tela")) and not oa.do_tqs(e, planta(formato="tipico"))
 
 
 def test_o_gerado_depois_nao_apaga_o_editado_da_guarda(sem_calculo):
@@ -470,3 +471,17 @@ def test_estacas_dos_blocos_na_lista():
     pav = SimpleNamespace(nome="Fundação", blocos=[SimpleNamespace(nome="B2"), SimpleNamespace(nome="B1")])
     (f,) = oa._nunca_importados(SimpleNamespace(pavimentos=[pav]))
     assert (f.tipo, f.nome) == ("Estacas", "estacas de B1, B2")
+
+
+@pytest.mark.parametrize("nivel, do_tqs", [("Terreo", True), ("Cobertura", False)])
+def test_pilar_desenhado_por_lance_decide_pelo_nivel(nivel, do_tqs):
+    """«Lance 2» num documento só dele: um lance como o do TQS, mas de um nível que o TQS não armou, é do Estructo."""
+    proj, e = _obra()
+    with so_tqs.coletando():
+        puros, _av = dtl._pilares(proj, e)
+    puro = next(d for d in puros if d.nome.split(" ")[0] == "P1")
+    puro.aplicacao["lances"][0]["nivel"] = "Terreo"
+    outro = copy.deepcopy(puro)
+    outro.id, outro.nome = "y" * 32, "P1 Lance 2"
+    outro.aplicacao["lances"][0]["nivel"] = nivel
+    assert (oa._com_outra_armadura(e, [outro], puros) == set()) is do_tqs

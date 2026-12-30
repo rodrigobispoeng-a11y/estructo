@@ -97,6 +97,8 @@ def do_tqs(edificio, doc) -> bool:
     """O detalhe mostra a armadura importada do TQS que está nos elementos (ou o desenho do DXF dele, T.8)."""
     from estructo.tqs.reserva_dxf import e_reserva
     from estructo.tqs.trava import armadura_do_detalhe
+    if _e_laje(doc) and _aplicacao(doc).get("formato") in ("tela", "tipico"):       # saem de critério do Estructo
+        return False
     if _e_laje(doc):
         from estructo.lajes.dimensionamento import INFERIOR
         pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
@@ -373,19 +375,31 @@ def _com_outra_armadura(edificio, docs, puros) -> set[str]:
     `documentos_so_tqs`, com os de fôrma mudada. O que não se desenha sem o processamento (viga protendida, pilar em L) não
     tem o puro, mas tem os ferros do TQS: continua sendo do TQS."""
     from estructo.aplicacoes.detalhar import chave
-    por_chave = {chave(d): d for d in puros}
+    com_puro = {chave(d) for d in puros}
+    niveis: dict[str, set] = {}                  # {pilar: os níveis dos lances que saem com os ferros do TQS}
+    for d in puros:
+        if _tipo_do_doc(d) == "Pilares":
+            for n in _nomes_do_doc(d):
+                niveis.setdefault(n, set()).update(_niveis(d))
     saida = set()
     for d in docs:
-        puro, lances = por_chave.get(chave(d)), len(_aplicacao(d).get("lances") or ())
-        if puro is not None:
-            do_estructo = lances > len(_aplicacao(puro).get("lances") or ())
-        elif _tipo_do_doc(d) == "Pilares":
-            do_estructo = lances > _lances_no_tqs(edificio, d)
+        if _tipo_do_doc(d) == "Pilares":
+            do_tqs_ = [niveis[n] for n in _nomes_do_doc(d) if n in niveis]
+            do_estructo = not _niveis(d) <= set().union(*do_tqs_) if do_tqs_ else len(_niveis(d)) > _lances_no_tqs(edificio, d)
         else:
-            do_estructo = _tipo_do_doc(d) == "Blocos"
+            do_estructo = _tipo_do_doc(d) == "Blocos" and chave(d) not in com_puro
         if do_estructo:
             saida.add(d.id)
     return saida
+
+
+def _nomes_do_doc(doc) -> list[str]:
+    return (doc.nome or "").split(" ")[0].split("=")
+
+
+def _niveis(doc) -> set[str]:
+    """Os níveis de topo dos lances que o detalhe do pilar mostra."""
+    return {str(la.get("nivel", "")) for la in _aplicacao(doc).get("lances") or ()}
 
 
 def _lances_no_tqs(edificio, doc) -> int:
@@ -497,7 +511,7 @@ def _para_o_tqs(projeto, edificio) -> Troca:
                 motivos[d.id] = ("detalhe editado da importação anterior do TQS, mantido e marcado ⚠: confira com a armadura nova"
                                  if _aplicacao(d).get(DE_ANTES) else "detalhe editado mantido e marcado ⚠: confira com a armadura do TQS")
             elif chave(d) in sem_puro and not _protendida(edificio, d):
-                motivos[d.id] = "detalhe editado mantido: sem o processamento ele não se desenha de novo para conferir"
+                motivos[d.id] = "detalhe editado mantido: ele não se desenha de novo só com os ferros do TQS, para conferir"
     finally:
         cm._por_armaduras(edificio, antes)
     finais = {**{chave(d): d for d in novos}, **guardados, **ficam}

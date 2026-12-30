@@ -232,6 +232,7 @@ def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
 # dois do Estructo. O piso j do desenho vai para o lance do Estructo pela ALTURA: a escala vertical do desenho (cm do
 # edifício por unidade do desenho) é a mesma em todos os lances de cima, e o casamento que deixa as razões mais iguais
 # é o certo (P1: 345/172,5 = 2,0 e 325/162,5 = 2,0 pondo o piso 3 na 03-COBERTURA; 225/162,5 = 1,38 no 03-HALL).
+DESVIO_ESCALA = 1.5          # a escala escrita só vale perto da dos níveis: outro detalhe com «1:10» na folha a mudaria
 FOLGA_ESCALA = 0.05          # razão máx./mín. aceita como a mesma escala (o topo pode subir até a viga, T.10h)
 LIMITE_ESCALA = 1.25         # acima disso nenhum casamento é confiável: fica o pelo nome
 
@@ -602,10 +603,11 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         # pilar de um lance só da fundação ele é o único (sem escala, o arranque saía com o embutimento zero)
         razoes.append((lances[mapa[1]].cota_topo - lances[0].cota_base) * 100.0 / (y_do_piso[1] - y_do_piso[0]))
     escala = sorted(razoes)[len(razoes) // 2] if razoes else None
-    if acima and dados.get("escala") and 1 in mapa:
+    lida = float(dados.get("escala") or 0.0)
+    if acima and escala and 1 in mapa and 1 / DESVIO_ESCALA < lida / escala < DESVIO_ESCALA:
         # o pilar que nasce numa viga acima ou abaixo do nível do piso: vale a altura do desenho (OBRA-3 P108: 265 cm, a
         # barra de 270 passa 5 do topo; com os 325 do nível do Superior ela parava 55 cm antes)
-        escala = float(dados["escala"])
+        escala = lida
         base = lances[mapa[1]].cota_topo - (y_do_piso[1] - y_do_piso[0]) * escala / 100.0
         la = novos[0]
         if abs(base - la.cota_base) > 0.005 and base < la.cota_topo - 0.05:

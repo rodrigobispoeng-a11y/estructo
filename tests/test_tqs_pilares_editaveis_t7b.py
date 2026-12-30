@@ -11,6 +11,9 @@ Dados sintéticos no formato conferido em três obras (nenhum arquivo do TQS no 
 """
 from __future__ import annotations
 
+import copy
+import math
+
 import pytest
 from test_faixa_estribos_viga import janela  # noqa: F401 (fixture)
 from test_tqs_armadura_pilares import DADOS, EST, _f, _lances, _poligonal
@@ -359,3 +362,64 @@ def test_posicao_repetida_editada_leva_a_chamada_da_secao():
     cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, doc.objetos[2].id, bitola=12.5))
     assert [o.anotacao.texto for o in doc.objetos[1::2]] == ["6 N1 ø 10", "6 N2 ø 12.5"]
     assert [(o.ferro.marca, o.conjunto) for o in doc.objetos[::2]] == [(1, "N1"), (2, "N2")]
+
+
+def test_posicao_em_quatro_lances_com_barras_alternadas():
+    """N1 em quatro lances, as barras alternando de lado e o traspasse subindo encostado na chamada do lance de cima:
+    só mudam a elevação e a seção do lance editado. Pela distância, mudava a elevação do vizinho."""
+    from estructo.desenho import comandos_documento as cd
+    from estructo.desenho import documento as dd
+    from estructo.desenho.ferro_desenho import Ferro
+    from estructo.modelo.elementos import DesenhoPlanta
+    objetos = []
+    for k in range(4):
+        x, y = (2.48, 2.34)[k % 2], 3.0 * k
+        objetos += [dd.ObjetoDesenho(ferro=Ferro(pontos=[(x, y), (x, y + 3.4)], bitola=12.5, aco="50A", marca=1,
+                                                 uso="longitudinal", quantidade=4), conjunto="N1"),
+                    dd.ObjetoDesenho(anotacao=DesenhoPlanta("Texto", pontos=[(x + 0.14, y + 0.2)], texto="4 N1 ø 12.5",
+                                                            angulo=math.pi / 2), conjunto="N1"),
+                    dd.ObjetoDesenho(anotacao=DesenhoPlanta("Texto", pontos=[(0.5, y + 1.2)], texto="4 N1 ø 12.5"),
+                                     conjunto="N1")]
+    for k in range(4):
+        doc = dd.DocumentoDesenho(nome="P1", tipo="armadura_pilar", escala=50, objetos=copy.deepcopy(objetos))
+        cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, doc.objetos[3 * k].id, bitola=16.0, quantidade=5))
+        assert [o.anotacao.texto for o in doc.objetos if o.anotacao is not None] == [
+            "5 N2 ø 16" if i == k else "4 N1 ø 12.5" for i in range(4) for _ in range(2)]
+
+
+def test_grampo_de_topo_e_faixa_com_os_da_fundacao():
+    """N7 ø 5 (3 peças) vira 6 N7 ø 4.2; renumerar o grampo N4 não soma os 3 da fundação no texto do lance (28)."""
+    from estructo.desenho import comandos_documento as cd
+    doc, _a = _doc({**DADOS, "tabela": TABELA})
+    assert "3 N7 ø 5" in _linhas(doc)
+    cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, _ferro(doc, 7).id, quantidade=6, bitola=4.2))
+    assert "6 N7 ø 4.2" in _linhas(doc) and "3 N7 ø 5" not in _linhas(doc)
+    antes = [t for t in _linhas(doc) if "C/12" in t and "ø 5" in t]
+    assert antes == ["3 ø 5 C/12 28 ø 5 C/12 25 ø 5 C/12"]
+    cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, _ferro(doc, 4).id, marca=40))
+    assert [t for t in _linhas(doc) if "C/12" in t and "ø 5" in t] == antes
+
+
+def test_sequencia_com_zero_a_esquerda():
+    assert tf.titulo_do_pilar("P01-P03 Lances 1 - 2 (X3)").nomes == ("P01", "P02", "P03")
+    assert tf.titulo_do_pilar("P8-P11 Lance 1 (X4)").nomes == ("P8", "P9", "P10", "P11")
+
+
+def test_tornar_editavel_deixa_fora_o_ferro_do_engenheiro():
+    """Depois do «Ferros no editor» (N2 travada), a N9 desenhada à mão não vira «importada do TQS»."""
+    _p, e = _com_detalhes(N2_DIVERGE)
+    cm.aplicar(e, ed.levar_ao_editor(e).diferenca)
+    doc = _doc_s1(e)
+    novo = copy.deepcopy(next(o for o in doc.objetos if o.ferro is not None and o.ferro.marca == 1))
+    novo.id, novo.ferro.marca, novo.ferro.origem = "n9", 9, ""
+    doc.objetos.append(novo)
+    cm.aplicar(e, ed.levar_ao_editor(e, [doc.id], todas=True).diferenca)
+    doc = _doc_s1(e)
+    assert (doc.tqs_editor["posicoes"], doc.tqs_editor["divergentes"]) == ([1, 2], [2])
+    assert next(o for o in doc.objetos if o.id == "n9").ferro.origem == ""
+
+
+def test_escala_escrita_longe_da_dos_niveis_nao_vale():
+    """Um «1:10» de outro detalhe na folha daria a escala 5 no lugar de 2: a base do pilar não muda."""
+    lances, _arm, avisos = _importa(_la(("Cobertura", 6.0, 9.0)), {**P101, "escala": 5.0})
+    assert lances[0].cota_base == 6.0 and not any("nasce" in a for a in avisos)

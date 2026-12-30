@@ -71,7 +71,9 @@ def preparar(edificio, doc, todas: bool = False) -> tuple[dd.DocumentoDesenho | 
     sem_tabela = achada.dados.get("tabela") is None
     if sem_tabela and not todas:
         return None, "sem a tabela de ferros do TQS: sem conferência, nenhuma posição vai ao editor"
-    marcas = posicoes_do_detalhe(doc)
+    # no detalhe que já está no editor, só as travadas: a posição que o engenheiro desenhou depois não é do TQS
+    antes = doc.tqs_editor if levado(doc) else {}
+    marcas = [n for n in posicoes_do_detalhe(doc) if not antes or n in antes.get("travadas", ())]
     if not marcas:
         return None, "sem ferros no detalhe"
     divergentes = set() if sem_tabela else posicoes_divergentes(edificio, achada.elemento, achada.face or None)
@@ -85,7 +87,7 @@ def preparar(edificio, doc, todas: bool = False) -> tuple[dd.DocumentoDesenho | 
         if o.ferro is not None and o.ferro.marca in livres:
             o.ferro = replace(o.ferro, origem=ORIGEM)
     novo.tqs_editor = {"tipo": achada.tipo, "elemento": getattr(achada.elemento, "id", ""), "face": achada.face,
-                       "posicoes": livres, "travadas": travadas,
+                       "posicoes": sorted({*antes.get("posicoes", ()), *livres}), "travadas": travadas,
                        **({"divergentes": apontadas} if todas and apontadas else {}),
                        **({"sem_tabela": True} if sem_tabela else {})}
     novo.verificacao = vf.estado_apos_edicao(doc.verificacao)       # «Gerada» → «Editada»: o cálculo não refaz

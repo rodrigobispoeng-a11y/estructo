@@ -133,7 +133,8 @@ def _sequencia(nome: str) -> list[str]:
     m = re.fullmatch(r"([^\W\d]+)(\d+)-\1(\d+)", nome)
     if not m or not int(m.group(2)) < int(m.group(3)):
         return [nome]
-    return [f"{m.group(1)}{k}" for k in range(int(m.group(2)), int(m.group(3)) + 1)]
+    largura = len(m.group(2))                    # «P01-P03» são P01, P02 e P03
+    return [f"{m.group(1)}{k:0{largura}d}" for k in range(int(m.group(2)), int(m.group(3)) + 1)]
 
 
 def _dos_pilares(por_titulo: dict) -> dict[str, tuple[TituloPilar, object]]:

@@ -1775,21 +1775,22 @@ def _grampos_de_topo(d: _Det, arm, la, x: float, yt: float) -> None:
     for p in arm.posicoes:
         if p.tipo != "grampo_topo" or la.nivel not in p.lances:
             continue
-        perna, larg = p.medidas_cm
-        q = p.quantidades[p.lances.index(la.nivel)]
-        y1 = yt - 0.06
-        y0 = y1 - perna / d.E
-        w = larg / d.E / math.sqrt(2.0)
-        d.ferro(Ferro(pontos=[(x, y0), (x, y1), (x + w, y1 + w)], bitola=p.bitola_mm, aco=ACO_FERRO["CA-60"]
-                      if p.bitola_mm in (4.2, 5.0, 6.0) else ACO_FERRO["CA-50"], marca=p.numero, quantidade=q,
-                      tipo="generico", comprimento_cm=p.comprimento_cm, arcos=[]))
-        _cota_vertical(d, x, y0, y1, f"{perna:g}")
-        d.texto(N_TEXTOS, f"{larg:g}", (x + w + 0.05, y1 + w + 0.03), T)    # acima da linha do nível
-        palavras = [str(q), f"N{p.numero}", palavras_bitola(p.bitola_mm)]
-        l2 = ([f"C/{texto_bitola(p.espacamento_cm)}"] if p.espacamento_cm else []) + [f"C={p.comprimento_cm}"]
-        topo_txt = y1 - 0.15
-        d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, topo_txt - comprimento_linha(palavras)), T, 90.0)
-        d.palavras(N_TEXTOS, l2, (x + CHAMADA_BARRA + LINHA2, topo_txt - comprimento_linha(l2)), T, 90.0)
+        with d.no_conjunto(*_n(p)):                  # a chamada e as medidas saem e mudam com o grampo (T.7b)
+            perna, larg = p.medidas_cm
+            q = p.quantidades[p.lances.index(la.nivel)]
+            y1 = yt - 0.06
+            y0 = y1 - perna / d.E
+            w = larg / d.E / math.sqrt(2.0)
+            d.ferro(Ferro(pontos=[(x, y0), (x, y1), (x + w, y1 + w)], bitola=p.bitola_mm, aco=ACO_FERRO["CA-60"]
+                          if p.bitola_mm in (4.2, 5.0, 6.0) else ACO_FERRO["CA-50"], marca=p.numero, quantidade=q,
+                          tipo="generico", comprimento_cm=p.comprimento_cm, arcos=[]))
+            _cota_vertical(d, x, y0, y1, f"{perna:g}")
+            d.texto(N_TEXTOS, f"{larg:g}", (x + w + 0.05, y1 + w + 0.03), T)    # acima da linha do nível
+            palavras = [str(q), f"N{p.numero}", palavras_bitola(p.bitola_mm)]
+            l2 = ([f"C/{texto_bitola(p.espacamento_cm)}"] if p.espacamento_cm else []) + [f"C={p.comprimento_cm}"]
+            topo_txt = y1 - 0.15
+            d.palavras(N_TEXTOS, palavras, (x + CHAMADA_BARRA, topo_txt - comprimento_linha(palavras)), T, 90.0)
+            d.palavras(N_TEXTOS, l2, (x + CHAMADA_BARRA + LINHA2, topo_txt - comprimento_linha(l2)), T, 90.0)
 
 
 def _faixa_da_fundacao(d: _Det, arm, p_est, la, x_f: float, yb: float, E: int, s_m: float, grampos=(),

@@ -120,7 +120,7 @@ def test_ida_ao_processamento_e_volta_devolve_a_mesma_armadura(sem_calculo):
     s1 = _doc(e, "S1")
     cm.aplicar(e, ed.levar_ao_editor(e, [s1.id]).diferenca)
     s1 = copy.deepcopy(_doc(e, "S1"))
-    folha, vista = _na_folha(e, s1)
+    _folha, vista = _na_folha(e, s1)
     armaduras = copy.deepcopy({x.id: x.armadura_tqs for _t, x, _p in oa._elementos(e)})
     t = _aplicar(e, oa.trocar(proj, e, oa.ESTRUCTO))
     assert not oa.tem_armadura_em_uso(e) and oa.tem_armadura_do_tqs(e)
@@ -288,7 +288,7 @@ def test_lance_sem_armadura_do_tqs_sai_do_detalhe():
         ficam, so_tqs_arm, _av = tp.armacao_importada(lances, arm, so_o_1, niveis)
     assert [la.nivel for la in ficam] == ["Tipo 1"]
     assert {n for p in so_tqs_arm.posicoes for n in p.lances} == {"Tipo 1"}
-    todos, misto, _av = tp.armacao_importada(lances, arm, so_o_1, niveis)
+    todos, _misto, _av = tp.armacao_importada(lances, arm, so_o_1, niveis)
     assert [la.nivel for la in todos] == ["Tipo 1", "Tipo 2"]            # fora da opção, como sempre
 
 
@@ -297,3 +297,149 @@ def test_o_que_nao_se_importa_armado_vai_para_a_lista(sem_calculo):
     pav = SimpleNamespace(nome="Tipo", escadas=[SimpleNamespace(nome="E10"), SimpleNamespace(nome="E2")], muros=[])
     (f,) = oa._nunca_importados(SimpleNamespace(pavimentos=[pav]))
     assert (f.situacao, f.tipo, f.onde, f.nome) == (so_tqs.FORA, "Escadas", "Tipo", "E2, E10")
+
+
+# --- 1ª revisão: detalhe já editado, nomes e lista --------------------------------------------------------------------
+def _texto_de(doc):
+    return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and getattr(o.anotacao, "texto", "")]
+
+
+def _editar(doc):
+    doc.verificacao = vf.EDITADA
+    return copy.deepcopy(doc)
+
+
+def test_editado_com_lances_do_estructo_nao_passa_por_armadura_do_tqs(sem_calculo):
+    """O P1 editado traz um lance a mais que os do TQS: é detalhe do Estructo, vai para a guarda dele e o do TQS sai puro."""
+    proj, e = _obra()
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    e.armaduras_guardadas = {}                                   # obra em que ninguém escolheu a opção
+    p1 = _doc(e, "P1")
+    p1.aplicacao["lances"] = [*p1.aplicacao["lances"], dict(p1.aplicacao["lances"][0])]
+    editado = _editar(p1)
+    outro = copy.deepcopy(e)
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    assert len(_doc(e, "P1").aplicacao["lances"]) == 1 and _doc(e, "P1").verificacao == vf.GERADA
+    _aplicar(e, oa.trocar(proj, e, oa.ESTRUCTO))
+    assert dtl.mesmo_desenho(_doc(e, "P1"), editado) and _doc(e, "P1").verificacao == vf.EDITADA
+    proj2 = Projeto(obra=Obra("x"), edificios=[outro])           # direto à opção do Estructo: o editado é dela e fica
+    _aplicar(outro, oa.trocar(proj2, outro, oa.ESTRUCTO))
+    assert _doc(outro, "P1").verificacao == vf.EDITADA and not _doc(outro, "P1").aplicacao.get(oa.ANTERIOR)
+
+
+def test_editado_do_elemento_que_nao_se_desenha_com_o_tqs_sai_e_fica_na_lista(sem_calculo, monkeypatch):
+    proj, e = _obra()
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    e.armaduras_guardadas = {}
+    _editar(_doc(e, "S1"))
+    monkeypatch.setattr(dtl, "_sapatas", lambda *_a, **_k: ([], []))          # como o bloco de arranjo não coberto
+    t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    assert "S1" not in [d.nome.split(" ")[0] for d in e.documentos]
+    assert [f.situacao for f in t.faltas if f.nome == "S1"] == [so_tqs.FORA]
+
+
+def test_a_face_da_laje_diz_de_quem_e_a_planta():
+    from estructo.desenho import documento as dd
+    _p, e = _obra()
+    pav = e.pavimentos[1]
+    pav.armadura_lajes_tqs = {"inferior": {"ferros": [], "avisos": []}}
+
+    def planta(**a):
+        d = dd.DocumentoDesenho(tipo="armadura_laje", nome="x", escala=50.0, niveis=[], objetos=[])
+        d.pavimento_id, d.aplicacao = pav.id, {"tipo": "laje", **a}
+        return d
+    assert oa.do_tqs(e, planta(face="inferior")) and oa.do_tqs(e, planta(formato="fabricacao"))
+    assert not oa.do_tqs(e, planta(face="superior"))
+
+
+def test_o_gerado_depois_nao_apaga_o_editado_da_guarda(sem_calculo):
+    proj, e = _obra()
+    e.documentos, _ = dtl.gerar(proj, e, ("sapatas",), None, None, None, {}, {})
+    editado = _editar(_doc(e, "S12"))
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    cm.aplicar(e, dtl.detalhar(proj, e, ("sapatas",)).diferenca)
+    assert _doc(e, "S12").verificacao == vf.GERADA
+    outro = copy.deepcopy(e)
+    _aplicar(e, oa.trocar(proj, e, oa.ESTRUCTO))
+    assert _doc(e, "S12").verificacao == vf.EDITADA and dtl.mesmo_desenho(_doc(e, "S12"), editado)
+    _editar(_doc(outro, "S12"))                                  # os dois editados: nenhum se perde
+    _aplicar(outro, oa.trocar(Projeto(obra=Obra("x"), edificios=[outro]), outro, oa.ESTRUCTO))
+    assert [d["nome"] for d in oa._guardado(outro, oa.ESTRUCTO)["documentos"]] == [editado.nome]
+
+
+@pytest.mark.parametrize("s1, s12", [("S99", "S12"), ("S12", "S1")])
+def test_o_elemento_renomeado_acha_o_detalhe_editado(sem_calculo, s1, s12):
+    proj, e = _obra()
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    editado = _editar(_doc(e, "S1"))
+    _aplicar(e, oa.trocar(proj, e, oa.ESTRUCTO))
+    sap = {s.nome: s for s in e.pavimentos[0].sapatas}
+    sap["S1"].nome, sap["S12"].nome = s1, s12
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    volta = _doc(e, s1)
+    assert volta.verificacao == vf.EDITADA and len(volta.objetos) == len(editado.objetos)
+    assert [t.replace("S1", s1) for t in _texto_de(editado) if "S1" in t] == [t for t in _texto_de(volta) if s1 in t] != []
+    assert [d.verificacao for d in e.documentos if d.nome.split(" ")[0] == s12 != s1] == []
+
+
+def test_elemento_apagado_deixa_o_editado_na_guarda_e_na_lista(sem_calculo):
+    proj, e = _obra()
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    _editar(_doc(e, "S1"))
+    _aplicar(e, oa.trocar(proj, e, oa.ESTRUCTO))
+    pav = e.pavimentos[0]
+    pav.sapatas = [s for s in pav.sapatas if s.nome != "S1"]
+    for _vez in range(2):
+        t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
+        (f,) = [f for f in t.faltas if f.nome.split(" ")[0] == "S1"]
+        assert "continua guardado" in f.motivo
+        assert len(oa._guardado(e, oa.TQS)["documentos"]) == 1
+
+
+def test_editado_com_a_forma_mudada_fica_marcado_e_na_lista(sem_calculo):
+    from estructo.tqs import forma_importada as fi
+    proj, e = _obra()
+    pav = e.pavimentos[0]
+    s1 = next(s for s in pav.sapatas if s.nome == "S1")
+    s1.armadura_tqs[fi.CHAVE] = fi.assinatura("sapata", s1, pav, e)
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    _editar(_doc(e, "S1"))
+    s1.altura += 0.10
+    t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    assert _doc(e, "S1").desatualizado and _doc(e, "S1").verificacao == vf.EDITADA
+    (f,) = [f for f in t.faltas if f.nome.split(" ")[0] == "S1"]
+    assert f.situacao == so_tqs.INCOMPLETO and "fôrma mudou" in f.motivo
+
+
+def test_importado_de_novo_o_editado_antigo_fica_marcado(sem_calculo):
+    proj, e = _obra()
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    _editar(_doc(e, "S1"))
+    _aplicar(e, oa.trocar(proj, e, oa.ESTRUCTO))
+    s1 = next(s for s in e.pavimentos[0].sapatas if s.nome == "S1")
+    nova = copy.deepcopy(oa._guardado(e, oa.TQS)["elementos"][s1.id]["armadura_tqs"])
+    nova["ferros"][0]["qtd"] = 11
+    s1.armadura_tqs = nova
+    t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    assert s1.armadura_tqs["ferros"][0]["qtd"] == 11 and _doc(e, "S1").desatualizado
+    assert any("importação anterior" in f.motivo for f in t.faltas)
+
+
+def test_detalhe_do_estructo_tirado_entra_na_lista_e_continua_nela(sem_calculo):
+    """Punção, viga de rigidez e o que mais o Estructo desenha: sai e aparece, também ao gerar de novo."""
+    proj, e = _obra()
+    e.documentos, _ = dtl.gerar(proj, e, ("sapatas",), None, None, None, {}, {})
+    d = copy.deepcopy(_doc(e, "S12"))
+    d.id, d.nome, d.aplicacao = "x" * 32, "VR1", {**d.aplicacao, "tipo": "viga_rigidez"}
+    e.documentos.append(d)
+    for _vez in range(2):
+        t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
+        assert [(f.situacao, f.nome) for f in t.faltas if f.nome == "VR1"] == [(so_tqs.FORA, "VR1")]
+        assert "VR1" not in [d.nome for d in e.documentos]
+
+
+def test_estacas_dos_blocos_na_lista():
+    from types import SimpleNamespace
+    pav = SimpleNamespace(nome="Fundação", blocos=[SimpleNamespace(nome="B2"), SimpleNamespace(nome="B1")])
+    (f,) = oa._nunca_importados(SimpleNamespace(pavimentos=[pav]))
+    assert (f.tipo, f.nome) == ("Estacas", "estacas de B1, B2")

@@ -96,9 +96,11 @@ def do_tqs(edificio, doc) -> bool:
     """O detalhe mostra a armadura importada do TQS que está nos elementos (ou o desenho do DXF dele, T.8)."""
     from estructo.tqs.reserva_dxf import e_reserva
     from estructo.tqs.trava import armadura_do_detalhe
-    if _e_laje(doc):                       # as tabelas das vigotas também: a planta inteira é a do TQS
+    if _e_laje(doc):
+        from estructo.lajes.dimensionamento import INFERIOR
         pav = next((p for p in edificio.pavimentos if p.id == doc.pavimento_id), None)
-        return bool(getattr(pav, "armadura_lajes_tqs", None))
+        dados = getattr(pav, "armadura_lajes_tqs", None) or {}
+        return bool(dados.get(_aplicacao(doc).get("face") or INFERIOR))      # as vigotas saem com a positiva
     if _aplicacao(doc).get("tipo") == "impossivel_dimensionar":
         return False
     return e_reserva(doc) or armadura_do_detalhe(edificio, doc) is not None
@@ -117,9 +119,9 @@ def _protendida(edificio, doc) -> bool:
 
 
 # --- só com as armaduras do TQS --------------------------------------------------------------------------------------
-def documentos_so_tqs(projeto, edificio) -> tuple[list, list[Falta], list[str]]:
-    """Os detalhes que saem só dos ferros importados do TQS, o que ficou de fora ou incompleto e os avisos do desenho.
-    Não resolve grelha nem pórtico e não dimensiona."""
+def documentos_so_tqs(projeto, edificio) -> tuple[list, list[Falta], list[str], list]:
+    """Os detalhes que saem só dos ferros importados do TQS, o que ficou de fora ou incompleto, os avisos do desenho e os
+    detalhes que ficaram de fora só porque a fôrma mudou (T.9). Não resolve grelha nem pórtico e não dimensiona."""
     from estructo.aplicacoes import detalhar as dtl
     from estructo.tqs import forma_importada as fi
     from estructo.tqs.reserva_dxf import aplicar_reservas, com_reserva, e_reserva
@@ -145,7 +147,7 @@ def documentos_so_tqs(projeto, edificio) -> tuple[list, list[Falta], list[str]]:
     faltas += _sem_detalhe(edificio, docs, faltas, reservas)
     faltas += _incompletos(edificio, [d for d in docs if not e_reserva(d)], avisos)
     faltas += _nunca_importados(edificio)
-    return docs, faltas, avisos
+    return docs, faltas, avisos, mudaram
 
 
 def _pavimento(edificio, doc) -> str:
@@ -239,6 +241,7 @@ def _lajes_incompletas(edificio, docs) -> list[Falta]:
             for (onde, face), m in motivos.items() if m]
 
 
+NAO_SE_IMPORTA = "a armadura não é importada do TQS"
 NUNCA_IMPORTADOS = (("escadas", "Escadas"), ("muros", "Muros"), ("cortinas", "Cortinas"), ("tubuloes", "Tubulões"),
                     ("vigas_alavanca", "Vigas alavanca"), ("consolos", "Consolos"), ("piscinas", "Piscinas e reservatórios"),
                     ("rpus", "Cabos das lajes protendidas"))
@@ -252,7 +255,30 @@ def _nunca_importados(edificio) -> list[Falta]:
         for campo, tipo in NUNCA_IMPORTADOS:
             nomes = sorted({str(getattr(x, "nome", "") or "sem nome") for x in getattr(pav, campo, None) or ()}, key=chave_natural)
             if nomes:
-                saida.append(Falta(FORA, tipo, pav.nome, ", ".join(nomes), "a armadura não é importada do TQS"))
+                saida.append(Falta(FORA, tipo, pav.nome, ", ".join(nomes), NAO_SE_IMPORTA))
+        com_estacas = sorted((b.nome for b in getattr(pav, "blocos", None) or ()), key=chave_natural)
+        if com_estacas:
+            saida.append(Falta(FORA, "Estacas", pav.nome, "estacas de " + ", ".join(com_estacas), NAO_SE_IMPORTA))
+    return saida
+
+
+# os detalhes que a opção do TQS desenha, e os que a lista já mostra pelos elementos do modelo
+_DESENHADOS = {"pilar", "pilar_lance", "bloco", "sapata", "viga", "laje", "tipico_furo_viga"}
+_JA_LISTADOS = {"escada", "escada_especial", "muro", "cortina", "tubulao", "alavanca", "consolo", "piscina", "cabos_laje",
+                "elevacao_cabos_laje", "estaca"}
+
+
+def _dos_detalhes_tirados(edificio, apagados) -> list[Falta]:
+    """Os detalhes do Estructo que saem e não são de elemento da lista (punção, radier, cálice, diafragma, viga de rigidez,
+    capa...): um por detalhe, com o rótulo do «Detalhar elementos». Tipo novo entra sozinho."""
+    from estructo.aplicacoes import detalhar as dtl
+    saida = []
+    for d in apagados:
+        k = dtl.chave(d)[:2]
+        if k[1] in _DESENHADOS | _JA_LISTADOS or k[1].startswith("reserva_tqs_"):
+            continue
+        rotulo = next((r for t, r in dtl.ROTULOS.items() if k in dtl.DETALHES_DO_TIPO[t]), "Outros detalhes").split(" (")[0]
+        saida.append(Falta(FORA, rotulo, _pavimento(edificio, d), d.nome, NAO_SE_IMPORTA))
     return saida
 
 
@@ -263,7 +289,7 @@ def _texto(dados: dict) -> str:
 
 def _guardado(edificio, qual: str) -> dict:
     texto = (edificio.armaduras_guardadas or {}).get(qual) or ""
-    return {"elementos": {}, "lajes": {}, "documentos": [], **(json.loads(texto) if texto else {})}
+    return {"elementos": {}, "lajes": {}, "documentos": [], "donos": {}, **(json.loads(texto) if texto else {})}
 
 
 def _documento(dados: dict):
@@ -285,13 +311,74 @@ def _estado(edificio, para: str) -> dict:
             "guardadas": dict(edificio.armaduras_guardadas or {})}
 
 
-def _guardar(antigos: list, novos: list) -> list:
-    """Os detalhes guardados: o de agora vale sobre o que já estava guardado com a mesma chave."""
+def _donos(edificio, docs) -> dict[str, dict]:
+    """{id do detalhe: {id do elemento: [nome, nome exibido]}}: o detalhe guardado acha o elemento mesmo renomeado."""
+    from estructo.modelo.elementos import nome_exibido
+    saida: dict[str, dict] = {}
+    por_id = {x.id: x for _t, x, _p in _elementos(edificio)}
+    for ident, dele in _desenhados(edificio, docs).items():
+        for d in dele:
+            saida.setdefault(d.id, {})[ident] = [por_id[ident].nome, nome_exibido(por_id[ident])]
+    return saida
+
+
+def _guardar(edificio, antes: dict, docs: list) -> dict:
+    """{"documentos", "donos"} com os detalhes `docs` e os que já estavam em `antes`; na mesma chave, o de agora vale."""
     from estructo.aplicacoes.detalhar import chave
     from estructo.desenho.documento import para_dict
-    por_chave = {json.dumps(chave(_documento(d))): d for d in antigos}
-    por_chave.update({json.dumps(chave(d)): para_dict(d) for d in novos})
-    return list(por_chave.values())
+    por_chave = {json.dumps(chave(_documento(d))): d for d in antes["documentos"]}
+    por_chave.update({json.dumps(chave(d)): para_dict(d) for d in docs})
+    donos = {**antes["donos"], **_donos(edificio, docs)}
+    return {"documentos": list(por_chave.values()), "donos": {d["id"]: donos[d["id"]] for d in por_chave.values() if d["id"] in donos}}
+
+
+def _renomear(doc, nomes: dict[str, str]) -> None:
+    """O detalhe guardado com os nomes de agora dos elementos: no nome dele, nos dados e nos textos do desenho."""
+    if not nomes:
+        return
+    padrao = re.compile(r"(?<![\w.])(" + "|".join(re.escape(n) for n in sorted(nomes, key=len, reverse=True)) + r")(?![\w.])")
+
+    def trocar_nome(texto: str) -> str:
+        return padrao.sub(lambda m: nomes[m[1]], texto)
+    doc.nome = trocar_nome(doc.nome)
+    doc.aplicacao = {c: trocar_nome(v) if isinstance(v, str) and c != "arquivo" else v for c, v in doc.aplicacao.items()}
+    for o in doc.objetos:
+        if o.anotacao is not None and getattr(o.anotacao, "texto", ""):
+            o.anotacao.texto = trocar_nome(o.anotacao.texto)
+
+
+def _voltam(edificio, guarda: dict) -> tuple[list, list[dict]]:
+    """(detalhes da guarda religados aos elementos de agora, os que não têm mais elemento ou pavimento, como estavam)."""
+    from estructo.modelo.elementos import nome_exibido
+    por_id = {x.id: x for _t, x, _p in _elementos(edificio)}
+    pavimentos = {p.id for p in edificio.pavimentos}
+    ficam, soltos = [], []
+    for dados in guarda["documentos"]:
+        donos = guarda["donos"].get(dados["id"], {})
+        if donos and not any(i in por_id for i in donos) or dados.get("pavimento_id") and dados["pavimento_id"] not in pavimentos:
+            soltos.append(dados)
+            continue
+        doc = _documento(dados)
+        nomes = {velho: novo for i, antigos in donos.items() if i in por_id
+                 for velho, novo in zip(antigos, (por_id[i].nome, nome_exibido(por_id[i])))}
+        _renomear(doc, nomes if any(a != b for a, b in nomes.items()) else {})
+        ficam.append(doc)
+    return ficam, soltos
+
+
+def _com_outra_armadura(edificio, docs, puros) -> set[str]:
+    """Os ids dos detalhes editados que o Estructo desenhou, no todo ou em parte, embora o elemento tenha armadura do TQS: o
+    arranjo que não se desenha com os ferros do TQS (bloco) e o pilar com lances completados. `puros`: os detalhes de
+    `documentos_so_tqs`, com os de fôrma mudada. A viga protendida não tem o puro e fica com a armadura importada."""
+    from estructo.aplicacoes.detalhar import chave
+    por_chave = {chave(d): d for d in puros}
+    saida = set()
+    for d in docs:
+        puro = por_chave.get(chave(d))
+        if puro is None and not _protendida(edificio, d) or \
+                puro is not None and len(_aplicacao(d).get("lances") or ()) > len(_aplicacao(puro).get("lances") or ()):
+            saida.add(d.id)
+    return saida
 
 
 def trocar(projeto, edificio, para: str) -> Troca:
@@ -300,18 +387,24 @@ def trocar(projeto, edificio, para: str) -> Troca:
     processa e depois tira os que sobraram (`sobras`)."""
     if para not in ROTULOS:
         raise ValueError(f"origem das armaduras desconhecida: {para}")
-    return _para_o_tqs(projeto, edificio) if para == TQS else _para_o_estructo(edificio)
+    return _para_o_tqs(projeto, edificio) if para == TQS else _para_o_estructo(projeto, edificio)
 
 
-def _para_o_estructo(edificio) -> Troca:
+def _para_o_estructo(projeto, edificio) -> Troca:
     antes = _estado(edificio, ESTRUCTO)
     g, volta = _guardado(edificio, TQS), _guardado(edificio, ESTRUCTO)
     from estructo.aplicacoes.detalhar import chave
     from estructo.desenho import verificacao as vf
     from estructo.tqs.reserva_dxf import e_reserva
     dos_tqs = [d for d in edificio.documentos if e_de_armadura(d) and do_tqs(edificio, d)]
-    editados = {chave(x): x for x in map(_documento, volta["documentos"])}
-    alterados, apagados, voltam = [], [], dict(editados)
+    if any(_editado(d) for d in dos_tqs):         # o editado com armadura do Estructo é desta opção e fica como está
+        from estructo.aplicacoes import laje_desenho as ld
+        with ld.textos_rapidos():
+            docs, _f, _a, mudaram = documentos_so_tqs(projeto, edificio)
+        nossos = _com_outra_armadura(edificio, [d for d in dos_tqs if _editado(d)], [*docs, *mudaram])
+        dos_tqs = [d for d in dos_tqs if d.id not in nossos]
+    religados, soltos = _voltam(edificio, volta)
+    alterados, apagados, voltam = [], [], {chave(x): x for x in religados}
     for d in dos_tqs:
         k = chave(d)
         if k in voltam:
@@ -324,12 +417,21 @@ def _para_o_estructo(edificio) -> Troca:
             from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
             depois.aplicacao = {**{c: v for c, v in _aplicacao(depois).items() if c != ARMADURA_CALCULADA}, ANTERIOR: True}
             alterados.append((d, depois))
-    existentes = {chave(d) for d in edificio.documentos if e_de_armadura(d)}
-    criados = [d for k, d in voltam.items() if k not in existentes]
+    mudados = {a.id for a, _d in alterados} | {d.id for d in apagados}
+    existentes = {chave(d): d for d in edificio.documentos if e_de_armadura(d) and d.id not in mudados}
+    criados, a_mais = [], []
+    for k, d in voltam.items():
+        if k not in existentes:
+            criados.append(d)
+        elif _editado(existentes[k]):              # os dois editados: o que está no edifício vale, o outro segue guardado
+            a_mais.append(next(x for x in volta["documentos"] if x["id"] == d.id))
+        else:                                      # o gerado depois não apaga o editado
+            alterados.append((existentes[k], d))
+    resto = {"documentos": [*soltos, *a_mais], "donos": volta["donos"]}
     guardar = {"elementos": {**g["elementos"], **antes["elementos"]}, "lajes": {**g["lajes"], **antes["lajes"]},
-               "documentos": _guardar(g["documentos"], [d for d in dos_tqs if _editado(d) or _protendida(edificio, d)])}
+               **_guardar(edificio, g, [d for d in dos_tqs if _editado(d) or _protendida(edificio, d)])}
     depois = {"elementos": {i: {c: {} for c in CAMPOS} for i in antes["elementos"]}, "lajes": {i: {} for i in antes["lajes"]},
-              "guardadas": {"origem": ESTRUCTO, TQS: _texto(guardar), ESTRUCTO: ""}}
+              "guardadas": {"origem": ESTRUCTO, TQS: _texto(guardar), ESTRUCTO: _texto(resto) if resto["documentos"] else ""}}
     return Troca(_diferenca(edificio, ESTRUCTO, criados, alterados, apagados, (antes, depois)), detalhes=len(alterados))
 
 
@@ -339,6 +441,7 @@ def _para_o_tqs(projeto, edificio) -> Troca:
     antes = _estado(edificio, TQS)
     g, outra = _guardado(edificio, TQS), _guardado(edificio, ESTRUCTO)
     atuais = [d for d in edificio.documentos if e_de_armadura(d)]
+    na_guarda, soltos = _voltam(edificio, g)
     ja_eram = {d.id for d in atuais if origem(edificio) != ESTRUCTO and do_tqs(edificio, d)}
     com_armadura = {"elementos": {}, "lajes": {}, "guardadas": antes["guardadas"]}
     for _t, x, _p in _elementos(edificio):
@@ -349,27 +452,56 @@ def _para_o_tqs(projeto, edificio) -> Troca:
             com_armadura["lajes"][p.id] = p.armadura_lajes_tqs or g["lajes"][p.id]
     cm._por_armaduras(edificio, com_armadura)
     try:
-        novos, faltas, avisos = documentos_so_tqs(projeto, edificio)
-        guardados = {}
-        for d in map(_documento, g["documentos"]):
-            if do_tqs(edificio, d):               # o elemento dele ainda existe com a armadura
-                d.desatualizado = fi.forma_mudou(edificio, d)
+        novos, faltas, avisos, mudaram = documentos_so_tqs(projeto, edificio)
+        ja_eram -= _com_outra_armadura(edificio, [d for d in atuais if d.id in ja_eram and _editado(d)], [*novos, *mudaram])
+        guardados, de_antes = {}, []
+        donos_novos = {i for i, x in com_armadura["elementos"].items()
+                       if x["armadura_tqs"] and _simples(x["armadura_tqs"]) != g["elementos"][i].get("armadura_tqs")}
+        for d in na_guarda:
+            if do_tqs(edificio, d):               # o elemento dele ainda tem a armadura
                 guardados[chave(d)] = d
-        ficam = {chave(d): d for d in atuais if d.id in ja_eram and (_editado(d) or _protendida(edificio, d))}
+                if donos_novos & set(g["donos"].get(d.id, ())) or com_armadura["lajes"].get(d.pavimento_id) and _e_laje(d) and \
+                        _simples(com_armadura["lajes"][d.pavimento_id]) != g["lajes"][d.pavimento_id]:
+                    de_antes.append(d)
+            else:
+                soltos.append(next(x for x in g["documentos"] if x["id"] == d.id))
+        ficam = {chave(d): copy.deepcopy(d) for d in atuais if d.id in ja_eram and (_editado(d) or _protendida(edificio, d))}
+        for d in (*guardados.values(), *ficam.values()):
+            com_forma_nova = fi.forma_mudou(edificio, d)
+            d.desatualizado = com_forma_nova or d in de_antes
     finally:
         cm._por_armaduras(edificio, antes)
     finais = {**{chave(d): d for d in novos}, **guardados, **ficam}
     por_chave = {chave(d): d for d in atuais}
     criados = [d for k, d in finais.items() if k not in por_chave]
     alterados = [(por_chave[k], d) for k, d in finais.items()
-                 if k in por_chave and d is not por_chave[k] and not (_igual(por_chave[k], d) and mesmo_desenho(por_chave[k], d))]
+                 if k in por_chave and not (_igual(por_chave[k], d) and mesmo_desenho(por_chave[k], d))]
     apagados = [d for d in atuais if chave(d) not in finais]
-    faltas = _sem_os_que_sairam(edificio, faltas, [*guardados.values(), *ficam.values()])
-    guardar = {"elementos": {}, "lajes": {},
-               "documentos": _guardar(outra["documentos"], [d for d in atuais if d.id not in ja_eram and _editado(d)
-                                                            and not _aplicacao(d).get(ANTERIOR)])}
-    depois = {**com_armadura, "guardadas": {"origem": TQS, TQS: "", ESTRUCTO: _texto(guardar)}}
+    mantidos = [*guardados.values(), *ficam.values()]
+    faltas = _sem_os_que_sairam(edificio, faltas, mantidos)
+    faltas += [Falta(INCOMPLETO, _tipo_do_doc(d), _pavimento(edificio, d), d.nome,
+                     "detalhe editado da importação anterior do TQS, mantido e marcado ⚠: confira com a armadura nova" if d in de_antes
+                     else "detalhe editado mantido e marcado ⚠: a fôrma mudou depois da importação; confirme a armadura em "
+                          "«Detalhar elementos»") for d in mantidos if d.desatualizado]
+    faltas += [Falta(FORA, _tipo_do_doc(_documento(x)), "", x["nome"], "o detalhe editado continua guardado: o elemento ou a "
+                     "armadura dele não está mais no modelo") for x in soltos]
+    ditos = {(f.tipo, f.onde, f.nome) for f in faltas}
+    tirados = [Falta(*x) for x in json.loads((edificio.armaduras_guardadas or {}).get("tirados") or "[]")]
+    tirados += _dos_detalhes_tirados(edificio, apagados)
+    tirados = [f for f in {(f.tipo, f.onde, f.nome): f for f in tirados}.values() if (f.tipo, f.onde, f.nome) not in ditos]
+    faltas += tirados
+    guardar = _guardar(edificio, outra, [d for d in atuais if d.id not in ja_eram and _editado(d)])
+    sobra = {"documentos": soltos, "donos": {x["id"]: g["donos"][x["id"]] for x in soltos if x["id"] in g["donos"]}}
+    depois = {**com_armadura, "guardadas": {
+        "origem": TQS, TQS: _texto(sobra), ESTRUCTO: _texto(guardar),
+        # os detalhes do Estructo que saíram: a lista continua completa ao gerar de novo
+        **({"tirados": json.dumps([[f.situacao, f.tipo, f.onde, f.nome, f.motivo] for f in tirados], ensure_ascii=False)} if tirados else {})}}
     return Troca(_diferenca(edificio, TQS, criados, alterados, apagados, (antes, depois)), faltas, avisos, len(finais))
+
+
+def _simples(dados):
+    """Como o arquivo guarda (listas no lugar das tuplas), para comparar com a guarda."""
+    return json.loads(json.dumps(dados))
 
 
 def _igual(a, b) -> bool:
@@ -377,7 +509,8 @@ def _igual(a, b) -> bool:
 
 
 def _sem_os_que_sairam(edificio, faltas, docs) -> list[Falta]:
-    """Tira da lista o que não se gera sem cálculo, mas já tinha detalhe com a armadura do TQS (a viga protendida)."""
+    """Tira da lista o que não se gera sem cálculo, mas já tinha detalhe com a armadura do TQS (a viga protendida e o
+    editado de fôrma mudada, que ganha a sua linha)."""
     if not docs:
         return faltas
     com = {(_tipo_do_doc(d), _pavimento(edificio, d), n) for d in docs for n in (d.nome or "").split(" ")[0].split("=")}

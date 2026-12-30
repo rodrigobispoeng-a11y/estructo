@@ -130,7 +130,7 @@ def _com_painel(contrato, arm, bloco, proc) -> tuple:
     nec = getattr(item, "necessidades", None) or ar.Necessidades()
     campos = pl.campos_duas_estacas(contrato, arm, nec)
     impostas = dict(getattr(bloco, "armadura_editor", None) or {})
-    if not campos or not impostas:
+    if not campos or not impostas or so_tqs.ativo():          # T.7e: a armadura do TQS sai como veio
         return arm, campos
     arm = ar.impor_longitudinal_duas(contrato, arm, impostas)
     return arm, pl.campos_duas_estacas(contrato, arm, nec)

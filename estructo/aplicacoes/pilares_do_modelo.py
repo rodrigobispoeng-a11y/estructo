@@ -86,6 +86,8 @@ def arranjo_de_partida(b: float, h: float, cobrimento: float) -> tuple[float, in
         if _area(n, phi) >= TAXA_MINIMA * b * h - 1e-12:
             s_cm = math.floor(min(S_ESTRIBO_MAXIMO, menor, N_PHI_ESTRIBO_CA50 * phi / 1000.0) * 100.0 + 1e-6)
             return phi, nx, ny, phi_t, s_cm / 100.0
+    if so_tqs.ativo():          # T.7c: as barras são as do TQS; a partida só precisa de um arranjo que caiba na seção
+        return phi, nx, ny, phi_t, S_ESTRIBO_MAXIMO
     raise ArmacaoNaoCoberta(f"seção {b:g} × {h:g} sem arranjo de partida até φ25")
 
 
@@ -1462,7 +1464,8 @@ def _armados(edificio, resultados=None, esforcos=None, estribos_traspasse: str =
                     recusados.append((p, motivo))
                 elif so_tqs.ativo():
                     so_tqs.anotar(so_tqs.FORA, "Pilares", "", p.nome, "armadura do TQS lida, mas o detalhe do pilar "
-                                  f"{p.forma.lower()} ainda não se desenha sem o processamento")
+                                  f"{p.forma.lower()} ainda não se desenha sem o processamento" if "U.13e" in str(erro)
+                                  else f"armadura do TQS lida, mas o detalhe não se desenha com ela ({erro})")
                 else:
                     avisos.append(f"{p.nome}: {erro}")
                 continue

@@ -1,0 +1,269 @@
+"""T.7c: o pilar que o TQS desenha lance a lance («P1 Lance 1», «P1 Lance 2»...) entra inteiro.
+
+Oráculo: os desenhos e as tabelas de ferros são sintéticos, montados aqui com a mesma forma dos do TQS, e os números
+esperados saem deles à mão (soma das quantidades e o C escrito na tabela). O C do estribo de 44 × 14 cm, ø6,3: contorno
+116 cm mais as pontas (16); vale o da tabela.
+"""
+from __future__ import annotations
+
+import pytest
+from test_tqs_armadura_pilares import _f, _poligonal
+from test_tqs_dwg_ferros import _dwg, _ferro, _texto
+
+from estructo.aplicacoes import pilar_desenho as pdz
+from estructo.aplicacoes import pilar_detalhe as pdt
+from estructo.colisao import colocacao as co
+from estructo.desenho import relacao_ferros as rf
+from estructo.pilares import armacao as ap
+from estructo.tqs import armadura_pilares as tp
+from estructo.tqs import conferencia as cf
+from estructo.tqs import so_tqs
+from estructo.tqs import tabela_ferros as tf
+
+EST = [(0, 0), (0, 14), (44, 14), (44, 0)]
+
+
+def _reto(n, qtd, phi, reto, y):
+    return _ferro(n, 0, qtd, 1, phi, reto=reto, linhas=((16.2, y), (16.2, y + 1)))
+
+
+def _desenho(titulo, lance, ferros, altura=150.0, s=15.0):
+    """Um lance: as marcas de nível em 0 e `altura` (unidades do desenho) e a faixa dos estribos no lance inteiro."""
+    textos = b"".join(_texto(x, y, 2.0, t) for x, y, t in (
+        (224.9, 0.0, str(lance - 1)), (224.9, altura, str(lance)), (7.6, altura + 20, titulo), (5.0, -20.0, "1:25"),
+        (200.0, -20.0, "1:50")))
+    faixa = _ferro(0, 5, 0, 1, 0.0, faixas=((178.8, 178.8, 0.0, s),), linhas=())
+    return _dwg([*ferros, faixa], extras=textos)
+
+
+@pytest.fixture
+def pasta(tmp_path):
+    """P1 em três desenhos: lances 1, 2 e 4 (o TQS não desenhou o 3). A escala da elevação: 300 cm em 150 unidades."""
+    (tmp_path / "NUMPIL.DAT").write_bytes(b"1\r\nP1\r\n120\r\nP912\r\n")
+    est = lambda q: _poligonal(2, q, 6.3, EST, 60.0)                                              # noqa: E731
+    (tmp_path / "00010101.DWG").write_bytes(_desenho("P1 Lance 1", 1, [_reto(1, 6, 12.5, 360.0, 0.0), est(20)]))
+    (tmp_path / "00010201.DWG").write_bytes(_desenho("P1 Lance 2", 2, [_reto(1, 4, 10.0, 350.0, 0.0), est(20)]))
+    (tmp_path / "00010401.DWG").write_bytes(_desenho("P1 Lance 4", 4, [_reto(1, 6, 12.5, 360.0, 0.0), est(21)]))
+    (tmp_path / "000103AU.DWG").write_bytes(_desenho("P912 Lance 3", 3, [_reto(1, 4, 10.0, 90.0, 0.0),
+                                                                         _poligonal(2, 4, 6.3, EST, 10.0)], altura=30.0))
+    return tmp_path
+
+
+# --- a leitura ------------------------------------------------------------------------------------------------------
+def test_todos_os_lances_entram_e_o_centesimo_pilar_tem_letra_no_nome(pasta):
+    mapa, _lidos, alturas = tp.desenhos_dos_pilares(pasta)
+    assert [a.stem for a in mapa["P1"]] == ["00010101", "00010201", "00010401"]
+    assert [a.stem for a in mapa["P912"]] == ["000103AU"]
+    assert alturas == {1: 300.0, 2: 300.0, 3: 60.0, 4: 300.0}
+    assert tp.mapa_de_pilares(pasta)["P1"].stem == "00010101"
+
+
+def test_junta_os_lances_com_a_numeracao_corrida(pasta):
+    """N1 do lance 1 = N1 do lance 4 (6 ø12,5 C=360): um número só. O N1 do lance 2 é outra barra. O lance 3, de 60 cm
+    (altura achada no desenho do P912), fica vazio."""
+    dados, avisos = tp.ler_pilares(pasta)
+    d = dados["P1"]
+    assert avisos == []
+    assert d["lances_tqs"] == [1, 4]
+    assert d["niveis"] == [[0, 0.0], [1, 300.0], [2, 600.0], [3, 660.0], [4, 960.0]]
+    assert [(f["n"], f["qtd"], f["phi"], f["reto"]) for f in d["ferros"] if f["codigo"] == 0] == [
+        (1, 6, 12.5, 360.0), (3, 4, 10.0, 350.0), (1, 6, 12.5, 360.0)]
+    assert [(f["n"], f["qtd"]) for f in d["ferros"] if f["codigo"] == 4] == [(2, 20), (2, 20), (2, 21)]
+    assert [p["n"] for p in d["partes"]] == [[[1, 1], [2, 2]], [[1, 3], [2, 2]], [[1, 1], [2, 2]]]
+    assert any("lance 3: sem desenho no TQS" in a for a in d["avisos"])
+
+
+def test_duas_posicoes_iguais_no_mesmo_desenho_continuam_duas():
+    a = {"arquivo": "a.DWG", "avisos": [], "cobrimento": 2.5, "escala": 1.0, "niveis": [[0, 0.0], [1, 300.0]], "faixas": [],
+         "ferros": [_f(1, 0, 4, 10.0, 0.0, 340.0), _f(2, 0, 2, 10.0, 0.0, 340.0)], "lances_tqs": [1, 1]}
+    b = {**a, "arquivo": "b.DWG", "niveis": [[1, 0.0], [2, 300.0]], "lances_tqs": [2, 2],
+         "ferros": [_f(1, 0, 4, 10.0, 0.0, 340.0)]}
+    d = tp.juntar_lances([a, b], {1: 300.0, 2: 300.0})
+    assert [f["n"] for f in d["ferros"]] == [1, 2, 1]
+
+
+def test_a_escala_da_elevacao_e_a_que_fecha_com_os_estribos():
+    """20 estribos c/15 em 150 unidades: 300 cm, 2 cm por unidade (1:50 na elevação e 1:25 na seção, ou o contrário)."""
+    d = {"escalas": [25, 50], "escala": 0.5, "faixas": [[0.0, 150.0, 15.0]],
+         "ferros": [_f(2, 4, 20, 6.3, 60.0, poligono=EST)]}
+    assert tp._cm_por_unidade(d) == 2.0
+    assert tp._cm_por_unidade({**d, "faixas": []}) == 0.5                      # sem estribo, a razão das escalas escritas
+
+
+# --- a tabela -------------------------------------------------------------------------------------------------------
+def _t(aco, pos, phi, q, c):
+    return tf.PosicaoTQS(aco, pos, phi, q, c, q * c)
+
+
+TABELAS = {"P1 Lance 1": [_t("50A", 1, 12.5, 6, 360), _t("50A", 2, 6.3, 20, 132)],
+           "P1 Lance 2": [_t("50A", 1, 10.0, 4, 350), _t("50A", 2, 6.3, 20, 132)],
+           "P1 Lance 4": [_t("50A", 1, 12.5, 6, 360), _t("50A", 2, 6.3, 21, 132)]}
+
+
+def test_tabela_dos_lances_soma_a_posicao_repetida(pasta):
+    partes = tp.ler_pilares(pasta)[0]["P1"]["partes"]
+    t = tf.tabela_dos_lances(["P1"], partes, TABELAS)
+    assert [(p.pos, p.bitola, p.quantidade, p.unitario, p.total) for p in t] == [
+        (1, 12.5, 12, 360, 4320), (2, 6.3, 61, 132, 8052), (3, 10.0, 4, 350, 1400)]
+    # falta a tabela de um lance, ou ela traz posição que o desenho não tem: não se confere pela metade
+    assert tf.tabela_dos_lances(["P1"], partes, {k: v for k, v in TABELAS.items() if k != "P1 Lance 2"}) is None
+    a_mais = {**TABELAS, "P1 Lance 2": [*TABELAS["P1 Lance 2"], _t("50A", 9, 10.0, 1, 100)]}
+    assert tf.tabela_dos_lances(["P1"], partes, a_mais) is None
+
+
+# --- o detalhe ------------------------------------------------------------------------------------------------------
+PISOS = ["Fundacao", "L1", "L2", "L3", "L4"]
+COTAS = [0.0, 3.0, 6.0, 6.6, 9.6]
+
+
+def _lances(b=0.50, h=0.20, k=4):
+    return [ap.LanceArmacao(PISOS[i + 1], COTAS[i], COTAS[i + 1], b, h, 4, 12.5, 6.3, 0.15, arranjo=(2, 2)) for i in range(k)]
+
+
+def _so_tqs(dados, lances=None):
+    with so_tqs.coletando():
+        la, arm, avisos = tp.armacao_importada(lances or _lances(), ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), dados, PISOS)
+        docs = pdt.documentos("P1", la, arm, nivel_base="Fundacao", cobrimento=0.025, altura_max_cm=1000.0)
+    return docs, la, arm, avisos
+
+
+def _relacao(docs):
+    q = {}
+    for d in docs:
+        for p in rf.posicoes(d):
+            a = q.setdefault(p.marca, [p.bitola_mm, 0, p.comprimento_cm])
+            a[1] += p.quantidade * p.grupos
+    return {n: tuple(v) for n, v in sorted(q.items())}
+
+
+def _tabela(t):
+    return [[x.aco, x.pos, x.bitola, x.quantidade, x.unitario, x.total] for x in t]
+
+
+def test_detalhe_do_pilar_inteiro_igual_as_tabelas(pasta):
+    """O detalhe parte no lance que o TQS não desenhou («Lances 1 - 2» e «Lance 4») e a soma dos trechos é a tabela."""
+    dados = tp.ler_pilares(pasta)[0]["P1"]
+    dados["tabela"] = _tabela(tf.tabela_dos_lances(["P1"], dados["partes"], TABELAS))
+    docs, la, _arm, _a = _so_tqs(dados)
+    assert [x.nivel for x in la] == ["L1", "L2", "L4"]
+    assert len(docs) == 2
+    assert [[n["nivel"] for n in d.aplicacao["lances"]] for d in docs] == [["L1", "L2"], ["L4"]]
+    assert _relacao(docs) == {1: (12.5, 12, 360), 2: (6.3, 61, 132), 3: (10.0, 4, 350)}
+    assert cf.conferir_tabela("P1", docs, dados["tabela"]) == []
+    errada = [[a, n, phi, q + (n == 2), c, t] for a, n, phi, q, c, t in dados["tabela"]]
+    assert ["N2" in x.mensagem for x in cf.conferir_tabela("P1", docs, errada)] == [True]
+
+
+def _junto(ferros, tabela=(), niveis=((0, 0.0), (1, 300.0)), **k):
+    return {"arquivo": "a.DWG", "avisos": [], "cobrimento": 2.5, "escala": 1.0, "niveis": [list(n) for n in niveis],
+            "faixas": [[0.0, niveis[-1][1], 15.0]], "ferros": ferros, "lances_tqs": [1, niveis[-1][0]],
+            "tabela": [list(t) for t in tabela], "partes": [{"lances": [1, 1], "arquivo": "a.DWG", "n": []}], **k}
+
+
+LARGO = [(0, 0), (0, 14), (160, 14), (160, 0)]
+
+
+@pytest.mark.parametrize("c, por_camada, medidas", [(205, 2, (80.0, 14.0)), (365, 1, (160.0, 14.0))])
+def test_dois_estribos_lado_a_lado_num_contorno_so(c, por_camada, medidas):
+    """Contorno de 160 × 14 com «2 ×»: se o C da tabela é o de um estribo de 80 × 14 (2 · 94 = 188 + pontas), são dois por
+    camada, lado a lado; se é o do contorno inteiro (2 · 174 = 348 + pontas), são dois estribos inteiros. As pontas do ø6,3
+    na tabela do TQS somam 17 cm (o estribo de 77 × 13,7 tem C=199: 181,4 + 17,6)."""
+    grampos = _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8)
+    d = _junto([_f(1, 0, 20, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2), grampos],
+               [("50A", 2, 6.3, 40, c, 40 * c)])
+    lances = _lances(b=1.65, h=0.19, k=1)
+    with so_tqs.coletando():
+        _la, arm, _a = tp.armacao_importada(lances, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}), d, PISOS)
+    n2 = next(p for p in arm.posicoes if p.numero == 2)
+    assert (n2.por_camada, n2.medidas_cm, n2.quantidade, n2.comprimento_cm) == (por_camada, medidas, 40, c)
+
+
+def _lado_a_lado(tabela=True):
+    d = _junto([_f(1, 0, 20, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2),
+                _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8)], [("50A", 2, 6.3, 40, 205, 8200)] if tabela else ())
+    return _so_tqs(d, _lances(b=1.65, h=0.19, k=1))
+
+
+def test_lado_a_lado_no_detalhe_no_arquivo_e_no_3d():
+    """20 camadas: 40 estribos e 160 grampos, com «2XN2 8XN3» na faixa; os dados do documento voltam iguais."""
+    docs, _la, arm, _a = _lado_a_lado()
+    assert _relacao(docs)[2] == (6.3, 40, 205)
+    assert _relacao(docs)[3][1] == 160
+    textos = [o.anotacao.texto for o in docs[0].objetos if getattr(o, "anotacao", None) is not None and o.anotacao.texto]
+    assert "2XN2" in textos and "8XN3" in textos
+    dados = pdz.de_dados(docs[0].aplicacao["dados"])
+    assert next(p for p in dados["armacao"].posicoes if p.numero == 2).por_camada == 2
+    barras, _h, _c = co.barras_pilar(dados)
+    est = [b for b in barras if b.papel == "estribo" and len(b.pontos) == 4]
+    assert len(est) == 40
+    larguras = {round(max(p[0] for p in b.pontos) - min(p[0] for p in b.pontos), 4) for b in est}
+    # eixo a eixo: 165 − 2 · (2,5 + 0,315) = 159,37 cm, menos um ø entre os dois, sobre 2 = 79,37
+    assert larguras == {0.7937}
+
+
+def test_lado_a_lado_sem_a_tabela_avisa():
+    _docs, _la, arm, avisos = _lado_a_lado(tabela=False)
+    assert next(p for p in arm.posicoes if p.numero == 2).por_camada == 2
+    assert any("lado a lado, sem a tabela" in a for a in avisos)
+
+
+def test_barra_que_nasce_no_alto_do_lance_e_a_espera_do_de_cima():
+    """5 ø12,5 C=100 com o pé a 250 de 300: 50 cm abaixo do nível e 50 acima. Não conta na seção do lance (6 barras)."""
+    d = _junto([_f(1, 0, 6, 12.5, 0.0, 290.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST), _f(3, 0, 4, 12.5, 250.0, 100.0),
+                _f(4, 0, 4, 12.5, 300.0, 290.0), _f(2, 4, 20, 6.3, 360.0, poligono=EST)], niveis=((0, 0.0), (1, 300.0), (2, 600.0)))
+    docs, la, arm, _a = _so_tqs(d, _lances(k=2))
+    n3 = next(p for p in arm.posicoes if p.numero == 3)
+    assert (n3.tipo, n3.medidas_cm, n3.lances) == ("chumbador", (50, 50), ["L1"])
+    assert [x.n_barras for x in la] == [6, 4]
+    assert _relacao(docs)[3] == (12.5, 4, 100)
+
+
+def test_barra_com_desvio_sai_com_o_c_da_tabela():
+    """Código 1 do TQS (a barra desviada na emenda) não traz a medida no desenho: vale o C=341 da tabela, com aviso."""
+    fs = [_f(1, 0, 2, 12.5, 0.0, 340.0), _f(5, 1, 2, 12.5, 0.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST)]
+    docs, la, _arm, avisos = _so_tqs(_junto(fs, [("50A", 5, 12.5, 2, 341, 682)]), _lances(k=1))
+    assert _relacao(docs)[5] == (12.5, 2, 341) and la[0].n_barras == 4
+    assert any(a.startswith("N5: barra com desvio") for a in avisos)
+    _d, la, _arm, avisos = _so_tqs(_junto(fs + [_f(6, 0, 2, 12.5, 0.0, 340.0)]), _lances(k=1))
+    assert la[0].n_barras == 4 and any("N5" in a for a in avisos)                # sem a tabela não entra, e avisa
+
+
+def test_barra_da_fundacao_que_passa_do_topo_conta_na_secao():
+    """N1 2 ø12,5 C=380 com o pé 60 abaixo do nível e N2 2 ø12,5 a partir dele, no lance de 300: 4 barras na seção."""
+    fs = [_f(1, 0, 2, 12.5, -60.0, 380.0), _f(3, 0, 2, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST)]
+    docs, la, _arm, _a = _so_tqs(_junto(fs), _lances(k=1))
+    assert la[0].n_barras == 4
+    assert {n: v[1] for n, v in _relacao(docs).items()} == {1: 2, 2: 20, 3: 2}
+
+
+def test_secao_que_diminui_nao_volta_ao_desenho_antigo():
+    """Com a armadura do TQS a emenda na seção que diminui é a dele: o detalhe sai no modelo do escritório."""
+    fs = [_f(1, 0, 4, 12.5, 0.0, 340.0), _f(2, 4, 20, 6.3, 60.0, poligono=EST), _f(1, 0, 4, 12.5, 300.0, 340.0),
+          _f(3, 4, 20, 6.3, 360.0, poligono=[(0, 0), (0, 14), (34, 14), (34, 0)])]
+    d = _junto(fs, niveis=((0, 0.0), (1, 300.0), (2, 600.0)))
+    la = _lances(k=2)
+    la[1] = ap.LanceArmacao("L2", 3.0, 6.0, 0.40, 0.20, 4, 12.5, 6.3, 0.15, arranjo=(2, 2))
+    with so_tqs.coletando():
+        la, arm, _a = tp.armacao_importada(la, ap.ArmacaoPilar(posicoes=(), traspasses_cm={}, engarrafamentos=(
+            ap.Engarrafamento("L2", 5.0, 30, 0, 2),)), d, PISOS)
+        docs = pdt.documentos("P1", la, arm, nivel_base="Fundacao", cobrimento=0.025)
+    assert [x.aplicacao["formato"] for x in docs] == [pdt.FORMATO_TQS]
+    assert {n: v[1] for n, v in _relacao(docs).items()} == {1: 8, 2: 20, 3: 20}
+
+
+def test_u_com_o_estribo_das_abas_numerado_antes_do_da_alma():
+    """U 80 × 50 com pernas de 20: por camada, 1 estribo na alma (75 × 15) e 2 nas abas (15 × 45). O TQS numera antes o das
+    abas; as 20 camadas continuam 20, com «2 ×» no das abas."""
+    d_, e_, f_, g_ = 0.03625, 0.16375, 0.46375, 0.63625
+    la = ap.LanceArmacao("TER", 0.0, 3.0, 0.80, 0.50, 9, 12.5, 5.0, 0.15, forma="U",
+                         caixas=((0.0, 0.0, 0.80, 0.20), (0.0, 0.0, 0.20, 0.50), (0.60, 0.0, 0.80, 0.50)),
+                         barras_xy=((d_, d_), (0.76375, d_), (0.76375, f_), (g_, f_), (g_, e_), (e_, e_), (e_, f_), (d_, f_),
+                                    (0.40, d_)))
+    p = ap.PosicaoPilar
+    arm = ap.ArmacaoPilar(posicoes=(p(1, "longitudinal", 12.5, 340, 9, ["TER"], (), None, [9]),
+                                    p(2, "estribo", 5.0, 130, 40, ["TER"], (15.0, 45.0), 15.0, [40]),
+                                    p(3, "estribo", 5.0, 190, 20, ["TER"], (75.0, 15.0), 15.0, [20])), traspasses_cm={})
+    docs = pdt.documentos("P13", [la], arm, nivel_base="FUN", cobrimento=0.025)
+    assert {n: v[1] for n, v in _relacao(docs).items()} == {1: 9, 2: 40, 3: 20}
+    est = next(o.ferro for o in docs[0].objetos if getattr(o, "ferro", None) is not None and o.ferro.marca == 3)
+    assert est.faixa[-1] == 20

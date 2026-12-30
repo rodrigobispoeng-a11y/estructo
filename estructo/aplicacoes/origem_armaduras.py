@@ -193,6 +193,10 @@ def _sem_detalhe(edificio, docs, faltas, reservas) -> list[Falta]:
         if desenhados[x.id] or (tipo, onde, x.nome) in ja:
             continue
         lida = getattr(x, "armadura_tqs", None) or x.id in reservas
+        if tipo == "Pilares" and not lida and not x.detalhar:       # T.7h: OBRA-10 P309 a P315, apoios fictícios de 5 × 5 cm
+            saida.append(Falta(FORA, tipo, onde, x.nome, "pilar fictício, marcado para não detalhar no TQS" if x.ficticio
+                               else "marcado para não detalhar no TQS"))
+            continue
         saida.append(Falta(FORA, tipo, onde, x.nome, "armadura do TQS lida, mas o detalhe não se desenha com ela" if lida
                            else "sem armadura do TQS"))
     return saida

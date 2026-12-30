@@ -139,14 +139,40 @@ def _sequencia(nome: str) -> list[str]:
 
 def _dos_pilares(por_titulo: dict) -> dict[str, tuple[TituloPilar, object]]:
     """T.7b: {nome do pilar: (título, valor)} dos títulos de pilar. O pilar detalhado lance a lance («P1 Lance 1»,
-    «P1 Lance 2»...) tem uma tabela por desenho, cada uma com a sua numeração: fica de fora até a importação ler
-    todos os desenhos dele (T.7c), para não conferir o pilar inteiro com a tabela de um lance."""
+    «P1 Lance 2»...) tem uma tabela por desenho, cada uma com a sua numeração: fica de fora daqui, para não conferir o
+    pilar inteiro com a tabela de um lance; as dele se juntam em `tabela_dos_lances` (T.7c)."""
     achados: dict[str, list] = {}
     for texto, valor in por_titulo.items():
         titulo = titulo_do_pilar(texto)
         for nome in titulo.nomes if titulo else ():
             achados.setdefault(nome, []).append((titulo, valor))
     return {nome: v[0] for nome, v in achados.items() if len(v) == 1}
+
+
+def tabela_dos_lances(nomes, partes: list[dict], tabelas: dict[str, list[PosicaoTQS]]) -> list[PosicaoTQS] | None:
+    """T.7c: a tabela do pilar detalhado lance a lance, com a numeração corrida do detalhe junto
+    (`armadura_pilares.juntar_lances`, `partes`): a posição repetida soma as quantidades dos lances. None quando falta a
+    tabela de algum desenho: conferir só uma parte apontaria como erro o que não foi listado."""
+    achadas: dict[tuple[int, int], list[PosicaoTQS]] = {}
+    for texto, v in tabelas.items():
+        titulo = titulo_do_pilar(texto)
+        nome = next((n for n in nomes if titulo and n in titulo.nomes), None)
+        if nome is not None:
+            v = _iguais(titulo.grupo, v).get(nome) if len(titulo.nomes) > 1 else v
+            if v:
+                achadas.setdefault((titulo.inicio, titulo.fim), v)
+    juntas: dict[int, list[PosicaoTQS]] = {}
+    for parte in partes:
+        linhas = achadas.get(tuple(parte["lances"]))
+        if linhas is None:
+            return None
+        para = {int(a): int(b) for a, b in parte["n"]}
+        for p in linhas:
+            if p.pos not in para:
+                return None                                  # posição da tabela que o desenho não trouxe: outra edição
+            juntas.setdefault(para[p.pos], []).append(p)
+    return [PosicaoTQS(v[0].aco, n, v[0].bitola, sum(p.quantidade for p in v), v[0].unitario, sum(p.total for p in v),
+                       any(p.variavel or p.unitario != v[0].unitario for p in v)) for n, v in sorted(juntas.items())]
 
 
 _IGUAIS = re.compile(r"^(?P<nomes>[^\s=()]+(?:=[^\s=()]+)+)\s*(?:\(\s*X\s*(?P<n>\d+)\s*\))?$", re.IGNORECASE)

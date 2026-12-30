@@ -84,6 +84,7 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 from estructo.concreto import ancoragem as anc
+from estructo.tqs import so_tqs
 
 TRASPASSE_N_PHI = 40          # critério do escritório (prancha-modelo de 15/11/2026; D-309)
 TRASPASSE_MAIS_ESTRIBOS = "Mais estribos no traspasse"   # 9.5.2.4: faixa própria no traspasse (D-356)
@@ -263,6 +264,9 @@ class PosicaoPilar:
     # FR.2c2 (fundação com mais de 2 m, D-1162): o grupo do arranque que entra só máx(40φ; ℓb,nec) na fundação, reto,
     # sem chegar ao fundo; medidas_cm = (quanto entra abaixo do nível, cm)
     curto: bool = False
+    # T.7c: estribos fechados iguais lado a lado em cada camada (pilar comprido importado do TQS, «2x17 N2»); medidas_cm =
+    # as de um deles; a quantidade conta as peças
+    por_camada: int = 1
 
 
 @dataclass(frozen=True)
@@ -1155,6 +1159,9 @@ def armar_pilar(lances, *, fck: float, cobrimento: float, prolongamento_topo: fl
             zona = lj + alterna.get(j, 0)          # FR.2b: a faixa da emenda cobre as duas emendas
             resto -= zona + (folga_topo(i) if j != i else 0.0)
             if resto <= 0.0:
+                if so_tqs.ativo():             # T.7c: a partida só dá os lances; os estribos que valem são os do TQS
+                    resto = 0.0
+                    break
                 raise ArmacaoNaoCoberta(f"traspasse de {lj} cm maior que o lance {la.nivel}")
             ramos = ramos_na_emenda(phi_e, la.estribo_mm, aco, aco_t)
             por_terco = math.ceil(ramos / (2 * RAMOS_POR_ESTRIBO) - 1e-9)    # estribos em cada terço extremo

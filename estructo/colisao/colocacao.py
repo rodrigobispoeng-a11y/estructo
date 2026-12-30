@@ -21,6 +21,7 @@ Sapata (`aplicacoes.sapata`, origem no centro da base, z = 0 no fundo), medidas 
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 from dataclasses import dataclass, field, replace
 
 from estructo.colisao import barra3d as b3
@@ -1294,7 +1295,8 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         # 3D ficam abaixo do nível da base, no espaçamento do lance (os grampos só com `grampos_fundacao`, TQS)
         q_fund = (getattr(arm, "estribos_fundacao", 0) or 0) if i == 0 and getattr(arm, "embutimento_arranque",
                                                                                     None) is not None else 0
-        q_est -= q_fund
+        por_camada = max(1, getattr(p_est, "por_camada", 1) or 1)      # T.7c: estribos lado a lado na camada (TQS)
+        q_est = q_est // por_camada - q_fund
         a = c + phi_t / 2.0
         # FR.2a (D-1069): no fundo do reservatório as barras sobem nas paredes e os estribos param no nível
         topo = fim if ultimo and not getattr(arm, "topo_reservatorio_cm", 0) else la.cota_topo
@@ -1343,6 +1345,14 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
             contorno_est = _poligono_circular(la.b / 2.0 - a, la.n_barras)
         else:
             contorno_est = ((-ex, -ey), (ex, -ey), (ex, ey), (-ex, ey))
+        contornos_est = [contorno_est]
+        if por_camada > 1 and la.forma != "circular":
+            # T.7c: a camada dividida no lado comprido, os estribos encostados um no outro
+            m, n_e = max(ex, ey), por_camada
+            larg = (2.0 * m - (n_e - 1) * phi_t) / n_e
+            faixas = [(-m + k * (larg + phi_t), -m + k * (larg + phi_t) + larg) for k in range(n_e)]
+            contornos_est = [((u0, -ey), (u1, -ey), (u1, ey), (u0, ey)) if ex >= ey else
+                             ((-ex, u0), (ex, u0), (ex, u1), (-ex, u1)) for u0, u1 in faixas]
         def seguida(v, eixo_x, zg):
             """U.13e3b2c: a coordenada (x dos em pé, y dos deitados) das intermediárias que o grampo segura, na cota
             dele; na rampa do engarrafamento elas andam, e o grampo vai junto (encostado, do lado de dentro). Média das
@@ -1376,8 +1386,9 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         zs_fund = [la.cota_base + a - k * la.s_estribo for k in range(1, q_fund + 1)]
         com_grampo = set(zs) | (set(zs_fund) if getattr(arm, "grampos_fundacao", False) else set())
         for z in sorted(zs_fund) + list(zs):
-            est = nova(p_est, tuple((u, v, z) for u, v in contorno_est), aco_t, hid, uso="estribo",
-                       fechada=True, papel="estribo", pino=pino_est)
+            ests = [nova(p_est, tuple((u, v, z) for u, v in ct), aco_t, hid, uso="estribo", fechada=True,
+                         papel="estribo", pino=pino_est) for ct in contornos_est]
+            contatos.update(frozenset((e0.id, e1.id)) for e0, e1 in pairwise(ests))
             if z not in com_grampo:
                 continue
             for v in em_pe:                       # por cima do estribo; os deitados por baixo: não se cruzam (D-388)
@@ -1386,14 +1397,14 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                 vz, k_v = seguida(v, True, zg)
                 xg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)
                 gb = nova(p_g, ((xg, -ey, zg), (xg, ey, zg)), aco_t, hid, uso="estribo", papel="estribo")
-                contatos.add(frozenset((gb.id, est.id)))
+                contatos.update(frozenset((gb.id, e.id)) for e in ests)
             for v in deit:
                 zg = z - phi_t
                 p_g = por_medida[round((la.b - 2 * c) * 100.0, 1)]
                 vz, k_v = seguida(v, False, zg)
                 yg = vz - _sinal(vz) * lado * math.hypot(1.0, k_v)
                 gb = nova(p_g, ((-ex, yg, zg), (ex, yg, zg)), aco_t, hid, uso="estribo", papel="estribo")
-                contatos.add(frozenset((gb.id, est.id)))
+                contatos.update(frozenset((gb.id, e.id)) for e in ests)
         ret = _poligono_circular(la.b / 2.0, la.n_barras) if la.forma == "circular" else \
             ((-la.b / 2.0, -la.h / 2.0), (la.b / 2.0, -la.h / 2.0), (la.b / 2.0, la.h / 2.0), (-la.b / 2.0, la.h / 2.0))
         alto = (max(la.cota_topo, fim + c) if ultimo else la.cota_topo) - la.cota_base

@@ -797,6 +797,7 @@ def _estribos_fundacao(a: dict, lances) -> int:
         q = int(p_est["quantidades"][list(p_est["lances"]).index(la.nivel)])
         if p_est.get("aberto"):
             q //= 2                         # pilar-parede (fatia 6): 2 estribos em U por camada
+        q //= p_est.get("por_camada") or 1       # T.7c: estribos lado a lado
         if q - n < math.ceil(la.altura * 100.0 / s_cm - 1e-9):
             return 0
     return n

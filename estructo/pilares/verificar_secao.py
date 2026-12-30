@@ -77,7 +77,9 @@ def barras_do_desenho(doc, lance: str, nivel_simbolo: str) -> list[tuple[float, 
         dxs, dys = [q[0] for _p, q in ref], [q[1] for _p, q in ref]
         folga = 0.5 * (max(dxs) - min(dxs) + max(dys) - min(dys)) / 2 + 1e-6
         caixa = (min(dxs) - folga * 0.2, max(dxs) + folga * 0.2, min(dys) - folga * 0.2, max(dys) + folga * 0.2)
-        fora = set(mapa) | set(ap.get("nascem_secao") or ())
+        # o que o detalhe gerou e não está no mapa não é barra do corte: na seção comprida e baixa o símbolo da legenda cai dentro
+        # da folga da caixa (OBRA-7 P10, 351 × 25: 47 barras em vez de 46)
+        fora = set(mapa) | set(ap.get("nascem_secao") or ()) | set(ap.get("objetos") or ())
         phi_meio = Counter(float(v["phi"]) for v in mapa.values()).most_common(1)[0][0]
         for o in doc.objetos:
             if o.id in fora or o.nivel != nivel_simbolo or o.primitiva is None or o.primitiva.tipo != "Círculo":
@@ -90,6 +92,32 @@ def barras_do_desenho(doc, lance: str, nivel_simbolo: str) -> list[tuple[float, 
         raise ValueError("a seção não tem barras")
     # desenho girado: a abscissa do desenho é a ordenada do lance (`pilar_detalhe`)
     return [(y, x, f) for x, y, f in saida] if girada else saida
+
+
+def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, tuple]]:
+    """T.7g: [(nível do lance, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra. Os
+    ferros são os que somavam as barras do corte quando o detalhe foi gerado (`aplicacao["barras_do_corte"]`) mais os postos depois
+    por «Ferro em corte»; detalhe de antes da T.7g não tem o vínculo e não é conferido."""
+    from estructo.pilares.editor_secao import _longitudinais_do_lance
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    vinculos = ap.get("barras_do_corte") or {}
+    ferros = {o.id: o.ferro for o in doc.objetos if o.ferro is not None}
+    gerados = set(ap.get("objetos") or ())
+    saida = []
+    for lance, do_corte in vinculos.items():
+        info = next((v for v in (ap.get("barras_secao") or {}).values() if v.get("lance") == lance), None)
+        if info is None:
+            continue
+        novos = {o.id: o.ferro for o in _longitudinais_do_lance(doc, info["base"], info["topo"]) if o.id not in gerados}
+        na_elevacao = {**{k: ferros[k] for k in do_corte if k in ferros}, **novos}
+        try:
+            no_corte = len(barras_do_desenho(doc, lance, nivel_simbolo))
+        except ValueError:
+            no_corte = 0
+        q = sum(int(f.quantidade) for f in na_elevacao.values())
+        if q != no_corte:
+            saida.append((info["nivel"], q, no_corte, tuple(na_elevacao)))
+    return saida
 
 
 def verificar(secao, barras, solicitacoes, taxa_maxima: float = 0.08) -> RelatorioSecao:

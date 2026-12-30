@@ -169,11 +169,24 @@ class _Det:
         # o ferro como conjunto (pedido do Eng. Rodrigo, 23/11/2026): a chave («N1») que os objetos criados levam
         self.conjunto: str = ""
         self.lances: list[list[str]] = []      # ids das peças dos ferros de cada lance (T.7b)
+        self.barras_do_corte: dict = {}        # lance → {id do ferro: quantidade} das barras que o corte mostra (T.7g)
 
     def lance_pronto(self, n: int) -> None:
         """As peças desenhadas do objeto `n` em diante são de um lance: a posição que se repete nos lances tem a
         chamada de cada um, e a altura não diz de qual é (emenda alternada, lance curto)."""
         self.lances.append([o.id for o in self.objetos[n:] if o.conjunto or o.ferro is not None])
+
+    def corte_pronto(self, la, barras) -> None:
+        """T.7g: os ferros da elevação que somam as barras do corte do lance, para o editor avisar quando a quantidade muda e o
+        corte não. Quando nenhuma soma fecha (barra que vem inteira do lance de baixo), o lance fica sem o vínculo."""
+        lance = getattr(la, "lance_id", "") or la.nivel
+        n = sum(v["lance"] == lance for v in self.barras_secao.values())
+        com_id = [b for b in barras if b.ferro_id]
+        for grupo in ([b for b in com_id if b.pos.tipo not in ("arranque", "chumbador")],
+                      [b for b in com_id if b.pos.tipo != "chumbador"], com_id):
+            if n and sum(b.q for b in grupo) == n:
+                self.barras_do_corte[lance] = {b.ferro_id: b.q for b in grupo}
+                return
 
     def p(self, v_cm: float) -> float:
         return v_cm * self.m
@@ -341,6 +354,7 @@ class _Barra:
     gancho_cm: int = 0
     nivel_cota: float | None = None    # a outra ponta da cota à esquerda (m)
     gancho_topo_cm: int = 0            # tirante (fatia 7): a dobra no topo da viga de cima
+    ferro_id: str = ""                 # o objeto da barra no desenho (T.7g)
     tirante: bool = False              # tirante (fatia 7): as dobras longas afastam a faixa dos estribos
     traspasse_cm: int = 0              # tirante (fatia 7): o traspasse acima do nível de cima, cotado
     repete_pe: bool = False            # FR.2b: arranque do grupo alternado; gancho e embutimento já cotados no outro
@@ -1569,6 +1583,7 @@ def _barra_em_pe(d: _Det, b: _Barra, x: float, y_base: float, y_topo: float, aco
         pts = [(x, pe), (x, topo)]
     d.ferro(Ferro(pontos=pts, bitola=b.pos.bitola_mm, aco=ACO_FERRO[aco], marca=b.pos.numero, quantidade=b.q,
                   tipo="reto" if len(pts) == 2 else "generico", comprimento_cm=b.pos.comprimento_cm, arcos=[]))
+    b.ferro_id = d.objetos[-1].id
     if b.cota_esq is not None:
         lo, hi = sorted((pe, b.nivel_cota))
         _cota_vertical(d, x - b.afasta_cota, lo, hi, f"{round(b.cota_esq * 100):d}")
@@ -1833,6 +1848,7 @@ def _documento(nome, titulo, d: _Det, E, S, modelo, aplicacao) -> dd.DocumentoDe
     doc.aplicacao = {"tipo": aplicacao.pop("tipo", "pilar"), "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
                      "modelo": modelo, "titulo": titulo, "objetos": [o.id for o in doc.objetos],
                      "barras_secao": dict(d.barras_secao), "nascem_secao": list(d.nascem_secao),
+                     "barras_do_corte": {k: dict(v) for k, v in d.barras_do_corte.items()},
                      "pecas_dos_lances": [list(ids) for ids in d.lances], **aplicacao}
     return doc
 
@@ -2166,6 +2182,7 @@ def _lance_isolado(E, S, estilo, lances, i, arranjo, la, p_est, q_est, grampos, 
             _espera(d, b, x, yb, yt, com_simbolo)
         else:
             _barra_em_pe(d, b, x, yb, yt, aco, com_simbolo, x_detalhe=x_r + 0.25)
+    d.corte_pronto(la, barras)
     _grampos_de_topo(d, arm, la, min(xs) - 1.0, yt)   # armação do TQS: à esquerda das barras, no topo
     s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0
     args_txt = (yb, yt, q_est, p_est.numero, la.estribo_mm, texto_bitola(s_m * 100),
@@ -2298,6 +2315,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
                 # FR.2a (procedimento França 9300, D-1069): quanto a barra sobe acima do fundo do reservatório
                 v = arm.topo_reservatorio_cm
                 _cota_vertical(d, x, yt, yt + v / E, f"{v}")
+        d.corte_pronto(la, barras)
         x = colunas[i][-1][1] - 0.8 if colunas[i] else xb
         _grampos_de_topo(d, arm, la, x - 0.2, yt)     # armação do TQS: à esquerda das barras, no topo
         s_m = (p_est.espacamento_cm or la.s_estribo * 100) / 100.0

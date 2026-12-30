@@ -41,7 +41,9 @@ class OrigemDasArmadurasMixin:
 
     def _armaduras_do_processamento(self, edificio) -> bool:
         antes = self.pilha_desfazer.index()
-        troca = oa.trocar(self.projeto, edificio, oa.ESTRUCTO)
+        from estructo_ui.janelas import em_segundo_plano
+        troca = em_segundo_plano.executar(lambda: oa.trocar(self.projeto, edificio, oa.ESTRUCTO),
+                                          "Guardando as armaduras importadas…", self, titulo="Gerar detalhamento")
         if not self._confirmar_emitidos(edificio, troca.diferenca) or not self._executar_dominio(troca.diferenca):
             return False
         self.processar()
@@ -50,6 +52,8 @@ class OrigemDasArmadurasMixin:
             self.pilha_desfazer.setIndex(antes)                 # sem o processamento, a armadura do TQS volta para os elementos
             self.statusBar().showMessage("Gerar detalhamento: o edifício não foi processado; as armaduras importadas continuam", 10000)
             return False
+        for aviso in troca.avisos:
+            self.lista_processamento.addItem(f"Detalhamento: {aviso}")
         dif, tirados, ficaram = oa.sobras(edificio, r.tipos_detalhados)
         if not dif.vazia:
             self._executar_dominio(dif)

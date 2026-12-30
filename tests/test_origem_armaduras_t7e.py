@@ -205,7 +205,7 @@ def test_obra_sem_armadura_do_tqs_nao_tem_opcao(qapp):
 def tela(janela, qtbot, monkeypatch):  # noqa: F811
     from estructo_ui.janelas import consultas
     from estructo_ui.janelas import gerar_detalhamento as gd
-    proj, e = _obra()
+    proj, _e = _obra()
     janela.definir_projeto(proj)
     escolha = {"opcao": oa.TQS, "listas": [], "vistas": []}
 
@@ -332,6 +332,7 @@ def test_editado_do_elemento_que_nao_se_desenha_com_o_tqs_sai_e_fica_na_lista(se
     _aplicar(e, oa.trocar(proj, e, oa.TQS))
     e.armaduras_guardadas = {}
     _editar(_doc(e, "S1"))
+    monkeypatch.setattr(oa, "_tipo_do_doc", lambda d, f=oa._tipo_do_doc: "Blocos" if d.nome.startswith("S1") else f(d))
     monkeypatch.setattr(dtl, "_sapatas", lambda *_a, **_k: ([], []))          # como o bloco de arranjo não coberto
     t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
     assert "S1" not in [d.nome.split(" ")[0] for d in e.documentos]
@@ -423,6 +424,32 @@ def test_importado_de_novo_o_editado_antigo_fica_marcado(sem_calculo):
     t = _aplicar(e, oa.trocar(proj, e, oa.TQS))
     assert s1.armadura_tqs["ferros"][0]["qtd"] == 11 and _doc(e, "S1").desatualizado
     assert any("importação anterior" in f.motivo for f in t.faltas)
+    # gerar de novo, ou ir ao Estructo e voltar, não tira a marca nem o motivo (2ª revisão)
+    for opcao in (oa.TQS, oa.ESTRUCTO, oa.TQS):
+        t = _aplicar(e, oa.trocar(proj, e, opcao))
+    assert _doc(e, "S1").desatualizado and any("importação anterior" in f.motivo for f in t.faltas)
+
+
+@pytest.mark.parametrize("direto", [oa.TQS, oa.ESTRUCTO])
+def test_editado_do_pilar_que_pede_processamento_continua_do_tqs(sem_calculo, monkeypatch, direto):
+    """Pilar em L (T.7f): sem o detalhe puro para comparar, o editado com os ferros do TQS é do TQS nas duas trocas."""
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    proj, e = _obra()
+    _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    e.armaduras_guardadas = {}
+    editado = _editar(_doc(e, "P1"))
+
+    def recusa(*_a, **_k):
+        raise pm.ArmacaoNaoCoberta("pilar em L")
+    monkeypatch.setattr(pm, "lances_do_pilar", recusa)
+    t = _aplicar(e, oa.trocar(proj, e, direto))
+    if direto == oa.TQS:
+        assert [f.situacao for f in t.faltas if f.nome.split(" ")[0] == "P1"] == [so_tqs.INCOMPLETO]
+    else:
+        assert _doc(e, "P1").aplicacao[oa.ANTERIOR] and _doc(e, "P1").desatualizado
+        assert not oa._guardado(e, oa.ESTRUCTO)["documentos"]
+        _aplicar(e, oa.trocar(proj, e, oa.TQS))
+    assert _doc(e, "P1").verificacao == vf.EDITADA and dtl.mesmo_desenho(_doc(e, "P1"), editado)
 
 
 def test_detalhe_do_estructo_tirado_entra_na_lista_e_continua_nela(sem_calculo):

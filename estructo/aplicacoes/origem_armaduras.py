@@ -28,6 +28,7 @@ from estructo.tqs.so_tqs import FORA, INCOMPLETO, Falta
 TQS, ESTRUCTO = "tqs", "estructo"
 ROTULOS = {TQS: "Só com as armaduras do TQS", ESTRUCTO: "Pelo processamento do Estructo"}
 CAMPOS = ("armadura_tqs", "desenho_tqs")
+DE_ANTES = "importacao_anterior"      # em `aplicacao`: o detalhe editado é de uma importação do TQS anterior à de agora
 ANTERIOR = "armadura_anterior"        # em `aplicacao`: o detalhe ainda mostra a armadura da opção de antes
 SEM_ARMADURA = {"pecas", "metalicas"}                        # tipos do Detalhar que são só geometria: valem nas duas opções
 SO_FORMA = {("forma_piscina", "piscina"), ("forma_pre_moldado", "montagem_vigotas")}
@@ -368,17 +369,32 @@ def _voltam(edificio, guarda: dict) -> tuple[list, list[dict]]:
 
 def _com_outra_armadura(edificio, docs, puros) -> set[str]:
     """Os ids dos detalhes editados que o Estructo desenhou, no todo ou em parte, embora o elemento tenha armadura do TQS: o
-    arranjo que não se desenha com os ferros do TQS (bloco) e o pilar com lances completados. `puros`: os detalhes de
-    `documentos_so_tqs`, com os de fôrma mudada. A viga protendida não tem o puro e fica com a armadura importada."""
+    bloco de arranjo que não se desenha com os ferros do TQS e o pilar com lances completados. `puros`: os detalhes de
+    `documentos_so_tqs`, com os de fôrma mudada. O que não se desenha sem o processamento (viga protendida, pilar em L) não
+    tem o puro, mas tem os ferros do TQS: continua sendo do TQS."""
     from estructo.aplicacoes.detalhar import chave
     por_chave = {chave(d): d for d in puros}
     saida = set()
     for d in docs:
-        puro = por_chave.get(chave(d))
-        if puro is None and not _protendida(edificio, d) or \
-                puro is not None and len(_aplicacao(d).get("lances") or ()) > len(_aplicacao(puro).get("lances") or ()):
+        puro, lances = por_chave.get(chave(d)), len(_aplicacao(d).get("lances") or ())
+        if puro is not None:
+            do_estructo = lances > len(_aplicacao(puro).get("lances") or ())
+        elif _tipo_do_doc(d) == "Pilares":
+            do_estructo = lances > _lances_no_tqs(edificio, d)
+        else:
+            do_estructo = _tipo_do_doc(d) == "Blocos"
+        if do_estructo:
             saida.add(d.id)
     return saida
+
+
+def _lances_no_tqs(edificio, doc) -> int:
+    """Quantos lances do pilar o desenho importado mostra, pelo título («Lances 1 - 4») ou pelas marcas de nível."""
+    from estructo.tqs.trava import armadura_do_detalhe
+    achada = armadura_do_detalhe(edificio, doc)
+    dados = achada.dados if achada is not None else {}
+    de_ate = dados.get("lances_tqs") or ()
+    return int(de_ate[1]) - int(de_ate[0]) + 1 if len(de_ate) == 2 else max(len(dados.get("niveis") or ()) - 1, 0)
 
 
 def trocar(projeto, edificio, para: str) -> Troca:
@@ -415,7 +431,7 @@ def _para_o_estructo(projeto, edificio) -> Troca:
             depois = copy.deepcopy(d)
             depois.verificacao, depois.desatualizado, depois.tqs_editor = vf.GERADA, True, {}
             from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
-            depois.aplicacao = {**{c: v for c, v in _aplicacao(depois).items() if c != ARMADURA_CALCULADA}, ANTERIOR: True}
+            depois.aplicacao = {**{c: v for c, v in _aplicacao(depois).items() if c not in (ARMADURA_CALCULADA, DE_ANTES)}, ANTERIOR: True}
             alterados.append((d, depois))
     mudados = {a.id for a, _d in alterados} | {d.id for d in apagados}
     existentes = {chave(d): d for d in edificio.documentos if e_de_armadura(d) and d.id not in mudados}
@@ -432,7 +448,8 @@ def _para_o_estructo(projeto, edificio) -> Troca:
                **_guardar(edificio, g, [d for d in dos_tqs if _editado(d) or _protendida(edificio, d)])}
     depois = {"elementos": {i: {c: {} for c in CAMPOS} for i in antes["elementos"]}, "lajes": {i: {} for i in antes["lajes"]},
               "guardadas": {"origem": ESTRUCTO, TQS: _texto(guardar), ESTRUCTO: _texto(resto) if resto["documentos"] else ""}}
-    return Troca(_diferenca(edificio, ESTRUCTO, criados, alterados, apagados, (antes, depois)), detalhes=len(alterados))
+    return Troca(_diferenca(edificio, ESTRUCTO, criados, alterados, apagados, (antes, depois)), detalhes=len(alterados),
+                 avisos=[f"{x['nome']}: o detalhe editado continua guardado; o elemento dele não está mais no modelo" for x in soltos])
 
 
 def _para_o_tqs(projeto, edificio) -> Troca:
@@ -466,9 +483,21 @@ def _para_o_tqs(projeto, edificio) -> Troca:
             else:
                 soltos.append(next(x for x in g["documentos"] if x["id"] == d.id))
         ficam = {chave(d): copy.deepcopy(d) for d in atuais if d.id in ja_eram and (_editado(d) or _protendida(edificio, d))}
+        motivos = {}                   # a marca que já existia fica: quem a tira é o engenheiro (T.9) ou o refazer
+        sem_puro = {chave(d) for d in atuais} - {chave(d) for d in (*novos, *mudaram)}
         for d in (*guardados.values(), *ficam.values()):
-            com_forma_nova = fi.forma_mudou(edificio, d)
-            d.desatualizado = com_forma_nova or d in de_antes
+            if any(d is x for x in de_antes):
+                d.aplicacao[DE_ANTES] = True
+            mudou = fi.forma_mudou(edificio, d)
+            d.desatualizado = bool(d.desatualizado or mudou or any(d is x for x in de_antes))
+            if mudou:
+                motivos[d.id] = ("detalhe editado mantido e marcado ⚠: a fôrma mudou depois da importação; confirme a armadura "
+                                 "em «Detalhar elementos»")
+            elif d.desatualizado:
+                motivos[d.id] = ("detalhe editado da importação anterior do TQS, mantido e marcado ⚠: confira com a armadura nova"
+                                 if _aplicacao(d).get(DE_ANTES) else "detalhe editado mantido e marcado ⚠: confira com a armadura do TQS")
+            elif chave(d) in sem_puro and not _protendida(edificio, d):
+                motivos[d.id] = "detalhe editado mantido: sem o processamento ele não se desenha de novo para conferir"
     finally:
         cm._por_armaduras(edificio, antes)
     finais = {**{chave(d): d for d in novos}, **guardados, **ficam}
@@ -479,14 +508,12 @@ def _para_o_tqs(projeto, edificio) -> Troca:
     apagados = [d for d in atuais if chave(d) not in finais]
     mantidos = [*guardados.values(), *ficam.values()]
     faltas = _sem_os_que_sairam(edificio, faltas, mantidos)
-    faltas += [Falta(INCOMPLETO, _tipo_do_doc(d), _pavimento(edificio, d), d.nome,
-                     "detalhe editado da importação anterior do TQS, mantido e marcado ⚠: confira com a armadura nova" if d in de_antes
-                     else "detalhe editado mantido e marcado ⚠: a fôrma mudou depois da importação; confirme a armadura em "
-                          "«Detalhar elementos»") for d in mantidos if d.desatualizado]
+    faltas += [Falta(INCOMPLETO, _tipo_do_doc(d), _pavimento(edificio, d), d.nome, motivos[d.id]) for d in mantidos if d.id in motivos]
     faltas += [Falta(FORA, _tipo_do_doc(_documento(x)), "", x["nome"], "o detalhe editado continua guardado: o elemento ou a "
                      "armadura dele não está mais no modelo") for x in soltos]
     ditos = {(f.tipo, f.onde, f.nome) for f in faltas}
     tirados = [Falta(*x) for x in json.loads((edificio.armaduras_guardadas or {}).get("tirados") or "[]")]
+    tirados = [f for f in tirados if not f.onde or any(p.nome == f.onde for p in edificio.pavimentos)]
     tirados += _dos_detalhes_tirados(edificio, apagados)
     tirados = [f for f in {(f.tipo, f.onde, f.nome): f for f in tirados}.values() if (f.tipo, f.onde, f.nome) not in ditos]
     faltas += tirados

@@ -358,6 +358,18 @@ def test_desenhos_que_se_sobrepoem_avisam(pasta):
     assert any("00010201.DWG (lances 2 a 3)" in a and "não importado" in a for a in avisos)
 
 
+@pytest.mark.parametrize("n_u, n_i", [(2, 4), (4, 2)])
+def test_estribo_interno_fechado_com_os_dois_u(n_u, n_i):
+    """20 camadas com os 2 U de 160 e um fechado de 40 × 14 dentro: 40 e 20 peças na relação, em qualquer ordem de numeração."""
+    fs = [_f(1, 0, 20, 12.5, 0.0, 340.0), _f(3, 4, 20, 6.3, 90.0, poligono=[(0, 14), (0, 0)], mult=8),
+          _f(n_u, 4, 20, 6.3, 60.0, poligono=LARGO, mult=2, opostos=True),
+          _f(n_i, 4, 20, 6.3, 70.0, poligono=[(0, 0), (0, 14), (40, 14), (40, 0)])]
+    docs, *_r = _so_tqs(_junto(fs), _lances(b=1.65, h=0.19, k=1))
+    assert {n: v[1] for n, v in _relacao(docs).items()} == {1: 20, n_u: 40, 3: 160, n_i: 20}
+    barras, *_r = co.barras_pilar(pdz.de_dados(docs[0].aplicacao["dados"]))
+    assert sum(b.marca == n_u for b in barras) == 40
+
+
 def test_sem_a_tabela_vale_o_giro_do_desenho():
     """OBRA-4 P705, sem tabela: a peça a 180° basta; sem o giro nem a tabela, o contorno é um estribo fechado."""
     for giro, aberto in (({"opostos": True}, True), ({}, False)):

@@ -771,7 +771,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     if aberto:
         return _croqui_aberto(d, {"Bp": Bp, "Hp": Hp, "cp": cp, "y_leg": y_leg, "dir_leg": dir_leg,
                                    "y_cot": y_cot},
-                              la, p_est, q_est, q_fund, grampos, W, Hs, r, perna_g, aco_t, modelo, posicao_estribo, E, S, uma_linha)
+                              la, p_est, q_est, q_fund, grampos, internos, girada, W, Hs, r, g, perna_g, aco_t,
+                              modelo, posicao_estribo, E, S, uma_linha)
     # croquis dos grampos deitados na seção (Eng. Rodrigo, 22/11/2026): deitados também, na direção da seção, entre a
     # legenda e o croqui do estribo; a medida em cima e a chamada embaixo, como no estribo
     s_txt = texto_bitola(p_est.espacamento_cm) if p_est.espacamento_cm else texto_bitola(la.s_estribo * 100)
@@ -843,47 +844,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         d.palavras(N_TEXTOS_ARMACAO, l1, (x_ch, y_ch))
         d.palavras(N_TEXTOS_ARMACAO, l2, (x_ch, y_ch - CHAMADA_CROQUI))
         y_fim = y_ch - CHAMADA_CROQUI
-    # croquis dos estribos internos (TQS V26, 28/11/2026: «31 N5 ø 5 C/12 C=93» embaixo do principal), na mesma forma
-    ferros_internos = []
-    for p_i, grupos in internos:
-        d.conjunto = "|".join(_n(p_i))
-        Wi, Hi = p_i.medidas_cm[0] / 100.0, p_i.medidas_cm[1] / 100.0
-        if girada:
-            Wi, Hi = Hi, Wi
-        Wip, Hip = d.sec(Wi), d.sec(Hi)
-        pts_i, arcos_i, perna_i = croqui_estribo(Wip, Hip, r, g)
-        y_ci = y_fim - CROQUI_GAP - T - MEDIDA_DIST - Hip
-        pts_i = [(x_cq + q[0], y_ci + q[1]) for q in pts_i]
-        q_i = _q_grampo(p_i, la, grupos, q_est + q_fund)
-        fi = Ferro(pontos=pts_i, bitola=la.estribo_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_i.numero,
-                   quantidade=q_i * grupos, grupos=grupos, tipo="estribo", comprimento_cm=p_i.comprimento_cm,
-                   arcos=arcos_i, esquematico=True, ampliacao=E / S)
-        d.ferro(fi)
-        ferros_internos.append((fi, grupos))
-        txt = f"{round(Wi * 100):d}"
-        d.texto(N_TEXTOS_ARMACAO, txt, (x_cq + Wip / 2 - largura(txt) / 2, y_ci + Hip + MEDIDA_DIST))
-        (bx, by), th = perna_i
-        th_r = math.radians(th)
-        meio = (x_cq + bx + Hip / 2 * math.cos(th_r), y_ci + by + Hip / 2 * math.sin(th_r))
-        fora = (math.cos(th_r + math.pi / 2), math.sin(th_r + math.pi / 2))
-        centro = (meio[0] + fora[0] * MEDIDA_INCLINADA, meio[1] + fora[1] * MEDIDA_INCLINADA)
-        txt = f"{round(Hi * 100):d}"
-        ang = math.radians(th + 180.0)
-        dt, up = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
-        w = largura(txt)
-        d.texto(N_TEXTOS_ARMACAO, txt, (centro[0] - dt[0] * w / 2 - up[0] * T / 2,
-                                        centro[1] - dt[1] * w / 2 - up[1] * T / 2), T, th + 180.0)
-        l1 = [_vezes(grupos, q_i), f"N{p_i.numero}", palavras_bitola(la.estribo_mm)]
-        l2 = [f"C/{s_txt}", f"C={p_i.comprimento_cm}"]
-        y_ch = y_ci - CHAMADA_CROQUI
-        if modelo == MODELO_LANCE and comprimento_linha(l1 + l2) <= max(Wip, Wp) + 0.2:
-            d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (x_cq + CROQUI_RECUO, y_ch))
-            y_fim = y_ch
-        else:
-            d.palavras(N_TEXTOS_ARMACAO, l1, (x_cq + CROQUI_RECUO, y_ch))
-            d.palavras(N_TEXTOS_ARMACAO, l2, (x_cq + CROQUI_RECUO, y_ch - CHAMADA_CROQUI))
-            y_fim = y_ch - CHAMADA_CROQUI
-        d.conjunto = ""
+    ferros_internos, y_fim = _croquis_internos(d, la, internos, girada, q_est + q_fund, x_cq, y_fim, Wp, r, g, aco_t, modelo, s_txt)
     # croquis dos grampos: em pé, à direita da seção (ou do estribo ao lado), a chamada em duas linhas em pé ao lado
     if grampos:
         x_g = max(max(q[0] for q in pts) if posicao_estribo == ESTRIBO_AO_LADO else Bp, dir_leg) + GRAMPO_AFAST
@@ -946,8 +907,56 @@ def _poli_com_arcos(pts, arcos, passos: int = 6) -> list:
     return out
 
 
-def _croqui_aberto(d: "_Det", sec: dict, la, p_est, q_est: int, q_fund: int, grampos, W: float, Hs: float, r: float,
-                   perna_g: float, aco_t: str, modelo: str, posicao_estribo: str, E: int, S: int, uma_linha: bool = False):
+def _croquis_internos(d: "_Det", la, internos, girada: bool, camadas: int, x_cq: float, y_fim: float, Wp: float, r: float, g: float,
+                      aco_t: str, modelo: str, s_txt: str) -> tuple[list, float]:
+    """Os croquis dos estribos internos (TQS V26, 28/11/2026: «31 N5 ø 5 C/12 C=93»), embaixo do principal, na mesma forma.
+    Devolve ([(ferro, quantos por camada)], a base da última chamada)."""
+    ferros_internos = []
+    for p_i, grupos in internos:
+        d.conjunto = "|".join(_n(p_i))
+        Wi, Hi = p_i.medidas_cm[0] / 100.0, p_i.medidas_cm[1] / 100.0
+        if girada:
+            Wi, Hi = Hi, Wi
+        Wip, Hip = d.sec(Wi), d.sec(Hi)
+        pts_i, arcos_i, perna_i = croqui_estribo(Wip, Hip, r, g)
+        y_ci = y_fim - CROQUI_GAP - T - MEDIDA_DIST - Hip
+        pts_i = [(x_cq + q[0], y_ci + q[1]) for q in pts_i]
+        q_i = _q_grampo(p_i, la, grupos, camadas)
+        fi = Ferro(pontos=pts_i, bitola=la.estribo_mm, aco=ACO_FERRO[aco_t], uso="estribo", marca=p_i.numero,
+                   quantidade=q_i * grupos, grupos=grupos, tipo="estribo", comprimento_cm=p_i.comprimento_cm,
+                   arcos=arcos_i, esquematico=True, ampliacao=d.E / d.S)
+        d.ferro(fi)
+        ferros_internos.append((fi, grupos))
+        txt = f"{round(Wi * 100):d}"
+        d.texto(N_TEXTOS_ARMACAO, txt, (x_cq + Wip / 2 - largura(txt) / 2, y_ci + Hip + MEDIDA_DIST))
+        (bx, by), th = perna_i
+        th_r = math.radians(th)
+        meio = (x_cq + bx + Hip / 2 * math.cos(th_r), y_ci + by + Hip / 2 * math.sin(th_r))
+        fora = (math.cos(th_r + math.pi / 2), math.sin(th_r + math.pi / 2))
+        centro = (meio[0] + fora[0] * MEDIDA_INCLINADA, meio[1] + fora[1] * MEDIDA_INCLINADA)
+        txt = f"{round(Hi * 100):d}"
+        ang = math.radians(th + 180.0)
+        dt, up = (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang))
+        w = largura(txt)
+        d.texto(N_TEXTOS_ARMACAO, txt, (centro[0] - dt[0] * w / 2 - up[0] * T / 2,
+                                        centro[1] - dt[1] * w / 2 - up[1] * T / 2), T, th + 180.0)
+        l1 = [_vezes(grupos, q_i), f"N{p_i.numero}", palavras_bitola(la.estribo_mm)]
+        l2 = [f"C/{s_txt}", f"C={p_i.comprimento_cm}"]
+        y_ch = y_ci - CHAMADA_CROQUI
+        if modelo == MODELO_LANCE and comprimento_linha(l1 + l2) <= max(Wip, Wp) + 0.2:
+            d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (x_cq + CROQUI_RECUO, y_ch))
+            y_fim = y_ch
+        else:
+            d.palavras(N_TEXTOS_ARMACAO, l1, (x_cq + CROQUI_RECUO, y_ch))
+            d.palavras(N_TEXTOS_ARMACAO, l2, (x_cq + CROQUI_RECUO, y_ch - CHAMADA_CROQUI))
+            y_fim = y_ch - CHAMADA_CROQUI
+        d.conjunto = ""
+    return ferros_internos, y_fim
+
+
+def _croqui_aberto(d: "_Det", sec: dict, la, p_est, q_est: int, q_fund: int, grampos, internos, girada: bool, W: float,
+                   Hs: float, r: float, g: float, perna_g: float, aco_t: str, modelo: str, posicao_estribo: str, E: int, S: int,
+                   uma_linha: bool = False):
     """Croqui dos 2 estribos em U do pilar-parede (fatia 6, exemplo do escritório): a peça de baixo (aberta para cima)
     e a de cima (aberta para baixo) deslocada para a direita e para cima, os ganchos de uma entre a perna da outra; a
     costa («164») em cima da de cima, a perna («24») à esquerda da de baixo e à direita da de cima; a chamada embaixo
@@ -987,6 +996,7 @@ def _croqui_aberto(d: "_Det", sec: dict, la, p_est, q_est: int, q_fund: int, gra
         d.palavras(N_TEXTOS_ARMACAO, l1, (x_ch, y_ch))
         d.palavras(N_TEXTOS_ARMACAO, l2, (x_ch, y_ch - CHAMADA_CROQUI))
         y_fim = y_ch - CHAMADA_CROQUI
+    ferros_internos, y_fim = _croquis_internos(d, la, internos, girada, n, x_cq, y_fim, Wp, r, g, aco_t, modelo, s_txt)
     ferros_grampo = []
     if grampos:
         x_g = max(x_cq + ox + Wp + 0.1 + T if posicao_estribo == ESTRIBO_AO_LADO else Bp, sec["dir_leg"]) + GRAMPO_AFAST
@@ -1012,7 +1022,8 @@ def _croqui_aberto(d: "_Det", sec: dict, la, p_est, q_est: int, q_fund: int, gra
     caixa = caixa_de(d.objetos, d.m)
     info = {"chamada": y_fim, "topo": sec["y_cot"] + COTA_AFAST + COTA_TEXTO + T,
             "fundo": min(y_fim, caixa[1] / d.m + 0.4) - FUNDO_GRUPO, "direita": caixa[2] / d.m,
-            "esquerda": caixa[0] / d.m, "estribo": fe, "grampos": ferros_grampo, "B": Bp, "H": Hp, "pecas": 2}
+            "esquerda": caixa[0] / d.m, "estribo": fe, "grampos": ferros_grampo,
+            "internos": ferros_internos, "B": Bp, "H": Hp, "pecas": 2}
     return d, info
 
 
@@ -1978,6 +1989,7 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
         estribos = pdz._das_posicoes(arm, "estribo", la.nivel)
         if not estribos:
             raise ValueError(f"sem posição estribo no lance {la.nivel}")
+        estribos.sort(key=lambda pq: not getattr(pq[0], "aberto", False))    # os 2 U são o estribo da camada, com outro numerado antes
         p_est, q_est = estribos[0]
         if getattr(p_est, "aberto", False):
             q_est //= 2                         # pilar-parede (fatia 6): 2 estribos em U por camada
@@ -1993,10 +2005,11 @@ def _documentos(nome: str, lances, arm, *, nivel_base: str, cobrimento: float, a
             p_est = sorted(estribos, key=lambda pq: pq[1])   # com as quantidades da armação (os da fundação incluídos)
             q_est += p_est[0][1] - estribos[0][1]
         grampos = []
-        if la.forma == "retangular" and len(estribos) > 1 and not getattr(p_est, "aberto", False):
+        if la.forma == "retangular" and len(estribos) > 1:
             # estribos internos escolhidos pelas barras (TQS V26, 28/11/2026): vão à seção junto com os grampos, com
             # quantos há em cada camada (dois iguais: «2x»)
-            grampos += [(p_x, max(1, round(q_x / estribos[0][1]))) for p_x, q_x in estribos[1:]]
+            camadas = estribos[0][1] // (2 if getattr(p_est, "aberto", False) else 1)
+            grampos += [(p_x, max(1, round(q_x / camadas))) for p_x, q_x in estribos[1:]]
         for p_g in (p for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances):
             q_g = p_g.quantidades[p_g.lances.index(la.nivel)]
             if i == 0 and getattr(arm, "grampos_fundacao", False):
@@ -2222,7 +2235,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
             grupos.append((g, info, min(dy, dy_max), dy_max))
         return grupos
     grupos = secoes(posicao_estribo)
-    if posicao_estribo != ESTRIBO_AO_LADO and (sobre := _secoes_sobrepostas(d, grupos)):
+    if posicao_estribo != ESTRIBO_AO_LADO and any(sobre := _secoes_sobrepostas(d, grupos)):
         # a seção com o estribo embaixo não cabe na altura do lance e cairia sobre a do vizinho: a chamada do estribo numa
         # linha só (OBRA-7 P10, lance de 1,00 m) e, se não basta, o estribo ao lado da seção, na prumada inteira (OBRA-4 P11,
         # 50 × 55 em lances de 3,06 m)
@@ -2230,7 +2243,7 @@ def _prumada(E, S, estilo, lances, arranjos, partes, cobrimento, aco, aco_estrib
             outros = secoes(*opcao)
             if (n_outros := _secoes_sobrepostas(d, outros)) < sobre:
                 grupos, sobre = outros, n_outros
-            if not sobre:
+            if not any(sobre):
                 break
     direita = max(info["direita"] for _g, info, _dy, _m in grupos)
     x_n = max(PRUMADA_NIVEL, direita + 0.3)
@@ -2494,12 +2507,16 @@ def _dys_de_cima_para_baixo(d: _Det, grupos, passo: float = 0.05, alcance: float
     return dys
 
 
-def _secoes_sobrepostas(d: _Det, grupos) -> int:
-    """Quantos grupos da seção ficam sobre o do lance vizinho, mesmo depois de deslocados (`_dys_de_cima_para_baixo`)."""
+def _secoes_sobrepostas(d: _Det, grupos) -> tuple[int, int]:
+    """(quantos grupos da seção ficam sobre o do lance vizinho, mesmo depois de deslocados (`_dys_de_cima_para_baixo`);
+    quantos ficam a menos de 0,5 mm dele)."""
     vazio = _Det(d.E, d.S, d.estilo)
     dys = _dys_de_cima_para_baixo(vazio, grupos)
-    F = [_transladar(_formas(g.objetos, d.E, folga_cm=-0.05), 0.0, d.p(dy)) for (g, *_r), dy in zip(grupos, dys)]
-    return sum(_colide(a, b) for a, b in pairwise(F))
+
+    def quantos(folga):
+        F = [_transladar(_formas(g.objetos, d.E, folga), 0.0, d.p(dy)) for (g, *_r), dy in zip(grupos, dys)]
+        return sum(_colide(a, b) for a, b in pairwise(F))
+    return quantos(0.02), quantos(-0.05)
 
 
 def _titulo(d: _Det, titulo: str, vezes: int, x: float, y: float, passo: float = 0.1) -> float:

@@ -1143,7 +1143,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         return next((p for p in cand if bool(getattr(p, "alternada", False)) == alt), None)
 
     def posicao(tipo, nivel, phi=None):
-        for p in arm.posicoes:
+        for p in sorted(arm.posicoes, key=lambda p: not getattr(p, "aberto", False)):      # os 2 U antes do estribo interno
             if p.tipo == tipo and nivel in p.lances and (phi is None or abs(p.bitola_mm - phi) < 1e-9):
                 return p, p.quantidades[p.lances.index(nivel)]
         return None, 0

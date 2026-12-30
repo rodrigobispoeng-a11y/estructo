@@ -111,7 +111,7 @@ def _barras_na_altura(ferros, base: float, topo: float) -> int:
 
 def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, tuple]]:
     """T.7g: [(nível do lance, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra.
-    O ferro que continua com o comprimento desenhado conta nos cortes a que o detalhe o ligou (`aplicacao["barras_do_corte"]`: o pé
+    O ferro que continua com o comprimento desenhado, ou perto dele, conta nos cortes a que o detalhe o ligou (`aplicacao["barras_do_corte"]`: o pé
     alto ou a barra curta podem não chegar ao meio do lance). O posto depois, e o quebrado, dividido, juntado ou esticado, conta nos
     lances que ele atravessa. Detalhe de antes da T.7g não tem o vínculo e não é conferido."""
     ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
@@ -120,13 +120,16 @@ def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, t
         return []
     original = {k: compr for do_corte in vinculos.values() for k, compr in do_corte.items()}
     gerados = set(ap.get("objetos") or ())
+    com_novo = any(o.ferro is not None and o.ferro.uso != "estribo" and o.id not in gerados for o in doc.objetos)
     iguais, mudados = {}, {}
     for o in doc.objetos:
         f = o.ferro
         if f is None or f.uso == "estribo" or f.tipo in ("estribo", "grampo") or len(f.pontos) < 2:
             continue
         y0, y1 = _alturas(f)
-        if o.id in original and abs(y1 - y0 - original[o.id]) < 0.005:
+        # sem ferro novo no desenho, a ponta esticada ou encurtada até 1/4 não tira a barra do corte
+        folga = 0.005 if com_novo else 0.25 * original.get(o.id, 0.0)
+        if o.id in original and abs(y1 - y0 - original[o.id]) <= folga:
             iguais[o.id] = f
         elif (o.id in original or o.id not in gerados) and y1 - y0 > 2 * abs(f.pontos[0][0] - f.pontos[-1][0]):
             mudados[o.id] = f

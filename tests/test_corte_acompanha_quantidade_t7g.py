@@ -91,6 +91,15 @@ def test_ferro_unico_nos_dois_lances_conta_nos_dois(somar, esperado):
     assert [x[1:] for x in _conferir(doc)] == esperado
 
 
+def test_ponta_movida_nao_muda_as_barras_do_corte():
+    """A barra do lance de baixo esticada 60 cm passa 105 do nível, no meio do lance de cima: continua sendo só do corte dela."""
+    doc = _doc()
+    f = _barra(doc, 1).ferro
+    topo = max(p[1] for p in f.pontos)
+    f.pontos = [(x, y + 0.6 if y == topo else y) for x, y in f.pontos]
+    assert _conferir(doc) == []
+
+
 def test_detalhe_antigo_sem_o_vinculo_nao_e_conferido():
     doc = _doc()
     del doc.aplicacao["barras_do_corte"]

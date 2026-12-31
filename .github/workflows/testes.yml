@@ -180,7 +180,10 @@ jobs:
         run: "py -3.13 tools\\ci\\trava_medida.py --esperar %GITHUB_SHA%"
       - name: pytest (main, lentos)
         if: env.ESCOPO == 'lentos' && steps.trava.outputs.pular != '1'
-        run: "%PY% -m pytest -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -n %PYTEST_N_LENTOS% %PYTEST_XDIST% -m \"lento and not serial\""
+        # 30/12/2026: um processo por arquivo (tools/ci/serial.py --processos), %PYTEST_N_LENTOS% ao mesmo tempo. Com o
+        # xdist cada processo juntava a memória dos testes de MEF da metálica (4–5 GB) e não a devolvia: MemoryError de
+        # poucos MiB no notebook mesmo com 2 processos e a máquina recém-reiniciada.
+        run: "%PY% tools\\ci\\serial.py --processos %PYTEST_N_LENTOS% -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and not serial\""
       - name: pytest (main, lentos seriais)
         if: env.ESCOPO == 'lentos' && steps.trava.outputs.pular != '1'
         run: "%PY% tools\\ci\\serial.py -q -p no:cacheprovider --basetemp=\"%RUNNER_TEMP%\\pytest\" -m \"lento and serial\""
@@ -355,13 +358,16 @@ jobs:
           if [ -n "${PRE_PARTE:-}" ]; then export CI_PARTE="$PRE_PARTE"; fi    # lote esperando: tudo na parte 1
           # meia suíte num processo só de pytest ainda derrubava o runner com 3 processos (13/12/2026, #1528 e #1538:
           # «runner has received a shutdown signal» a 90 %, a memória cresce ao longo da rodada): com muitos afetados,
-          # cada parte roda em duas metades seguidas (sextos da suíte), cada uma com processos novos
+          # cada parte roda em quatro quartos seguidos (doze avos da suíte), cada um com processos novos. Eram duas
+          # metades (sextos) até 30/12/2026: o pré-teste de suíte inteira do #2970 caiu três vezes seguidas com
+          # «shutdown signal» a 96–98 % de um sexto (partes 2, 3 e 4/6), com os testes de MEF da metálica na suíte
           if [ "${MUITOS_AFETADOS:-0}" = "1" ]; then
             p="${CI_PARTE%/*}"
-            r1=0; r2=0
-            CI_PARTE="$((2 * p - 1))/6" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r1=$?
-            CI_PARTE="$((2 * p))/6" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || r2=$?
-            [ "$r1" = 0 ] && [ "$r2" = 0 ]
+            rr=0
+            for k in 1 2 3 4; do
+              CI_PARTE="$((4 * (p - 1) + k))/12" python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10 || rr=1
+            done
+            [ "$rr" = 0 ]
           else
             python tools/ci/falhas.py --lista afetados.txt -q -p no:cacheprovider --maxfail=10
           fi

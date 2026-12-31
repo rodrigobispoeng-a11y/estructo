@@ -433,8 +433,7 @@ def test_pilar_de_aco_nao_recebe_armadura_dos_desenhos(monkeypatch, tmp_path):
 
     from estructo.tqs import armadura_pilares, edificio_pasta
     (tmp_path / "PILAR").mkdir()
-    monkeypatch.setattr(armadura_pilares, "mapa_de_pilares", lambda _p: {"P1": tmp_path / "x.dwg"})
-    monkeypatch.setattr(armadura_pilares, "ler_pilar", lambda _a: {"ferros": []})
+    monkeypatch.setattr(armadura_pilares, "ler_pilares", lambda _p: ({"P1": {"ferros": []}}, []))
     e = edificio()
     assert edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e) == []
     e.pilares[0].lances[0].perfil = ""

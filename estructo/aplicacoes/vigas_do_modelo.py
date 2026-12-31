@@ -15,6 +15,7 @@ from estructo.aplicacoes import viga_desenho as vd
 from estructo.desenho.montagem import chave_natural
 from estructo.modelo import pecas_pre_moldadas
 from estructo.modelo.pre_moldado import e_pre_moldado
+from estructo.tqs import so_tqs
 
 
 def estribos_no_gabarito(projeto, edificio) -> bool:
@@ -92,6 +93,11 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
     portico = []                        # D-379: o pórtico resolvido uma vez, só se alguma planta precisar
     for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
         if not pav.vigas or (pavimentos is not None and pav.id not in pavimentos):
+            continue
+        if so_tqs.ativo():              # T.7e: só as vigas com a armadura do TQS, sem grelha nem esforços
+            feitas = _do_tqs_sem_esforcos(projeto, edificio, pav, pav.vigas, "só com a armadura do TQS", gabarito, avisos)
+            if feitas:
+                plantas.append((pav, feitas))
             continue
         try:
             proc = grelhas.get(pav.id) if grelhas is not None else None
@@ -173,11 +179,13 @@ def _do_tqs_sem_esforcos(projeto, edificio, pav, vigas, motivo, gabarito, avisos
             continue
         if el.viga_protendida_no_detalhe(v):      # 17/12/2026: a protendida sem esforços não sai, mas fica avisada
             avisos.append(f"{pav.nome} {v.nome}: viga protendida sem detalhe ({motivo})")
+            so_tqs.anotar(so_tqs.FORA, "Vigas", pav.nome, v.nome, "protendida: o desenho dos cabos pede o processamento")
             continue
         try:
             vp = pr.viga_do_tqs_sem_esforcos(projeto, edificio, pav, v, motivo)
         except Exception as erro:                 # noqa: BLE001 (entrada da viga que não monta: aviso, como antes)
             avisos.append(f"{pav.nome} {v.nome}: armadura do TQS sem detalhe ({str(erro)[:160]})")
+            so_tqs.anotar(so_tqs.FORA, "Vigas", pav.nome, v.nome, f"armadura do TQS sem detalhe ({str(erro)[:160]})")
             continue
         feitas.append((v, vp, _desenho_armada(vp, gabarito)))
         avisos += [f"{pav.nome} {vp.nome}: {a}" for a in vp.avisos]

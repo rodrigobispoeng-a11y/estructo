@@ -750,8 +750,13 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     def _conferir(self) -> None:
         """Refaz a lista de avisos dos ferros (`relacao_ferros.conferir`); cada item guarda os objetos apontados."""
         self._conferir_adotada()
-        from estructo.desenho.relacao_ferros import conferir
+        from estructo.desenho.relacao_ferros import Aviso, conferir
         avisos = conferir(self.vista.doc)
+        if self.vista.doc.tipo == "armadura_pilar":
+            from estructo.aplicacoes.pilar_detalhe import N_BARRA_CORTE
+            from estructo.pilares.verificar_secao import cortes_que_nao_batem
+            avisos += [Aviso("CORTE-DIVERGENTE", f"Lance até {nivel}: {q} barras na elevação e {n} no corte; ajuste o corte", ids)
+                       for nivel, q, n, ids in cortes_que_nao_batem(self.vista.doc, N_BARRA_CORTE)]
         self.conferencia.clear()
         for a in avisos:
             item = QListWidgetItem(a.mensagem)

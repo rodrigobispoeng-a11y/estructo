@@ -844,20 +844,30 @@ def tabelas_de_ferros(ed: EdificioPasta, edificio) -> list[str]:
     `armadura_tqs["tabela"]` ([aço, pos, ø, quantidade, C unitário, C total]); as lajes pelo título «<planta> -
     ARMADURA POSITIVA/NEGATIVA». A conferência com o detalhe é a do «Conferir aço»
     (`tqs.conferencia`)."""
-    from estructo.tqs.tabela_ferros import resumos_da_pasta, tabelas_da_pasta
+    from estructo.tqs.tabela_ferros import resumos_da_pasta, tabela_dos_lances, tabelas_da_pasta
     tabelas = tabelas_da_pasta(ed.pasta)
     if not tabelas:
         return []
     resumos = resumos_da_pasta(ed.pasta)              # T.6c: o resumo de aço da prancha do elemento
 
+    def em_lista(posicoes):
+        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] + ([True] if t.variavel else []) for t in posicoes]
+
     def linhas(nome):
-        return [[t.aco, t.pos, t.bitola, t.quantidade, t.unitario, t.total] + ([True] if t.variavel else [])
-                for t in tabelas.get(nome, [])]
+        return em_lista(tabelas.get(nome, []))
     com, sem = 0, []
     elementos = [*edificio.pilares, *(x for pav in edificio.pavimentos
                                       for x in (*pav.vigas, *getattr(pav, "blocos", []), *getattr(pav, "sapatas", [])))]
     for x in elementos:
-        if getattr(x, "armadura_tqs", None):
+        if getattr(x, "armadura_tqs", None) and x.armadura_tqs.get("partes"):
+            # T.7c: o pilar detalhado lance a lance tem uma tabela por lance
+            juntas = tabela_dos_lances([n for n in (getattr(x, "titulo_tqs", ""), x.nome) if n], x.armadura_tqs["partes"], tabelas)
+            if juntas:
+                x.armadura_tqs["tabela"] = em_lista(juntas)
+                com += 1
+            else:
+                sem.append(x.nome)
+        elif getattr(x, "armadura_tqs", None):
             # T.7b: o TQS lista o elemento pelo título («PB1», «VP102»), que o modelo guarda ao lado do nome (P901, V902)
             nome = next((n for n in (getattr(x, "titulo_tqs", ""), x.nome) if n and n in tabelas), None)
             if nome is not None:
@@ -953,13 +963,11 @@ def armaduras_das_lajes(ed: EdificioPasta, edificio) -> list[str]:
 def armaduras_dos_pilares(ed: EdificioPasta, edificio) -> list[str]:
     """T.5N3: grava em cada pilar importado a armadura do desenho DWG do TQS (`<edifício>\\PILAR`, pelo NUMPIL.DAT).
     Só lê os desenhos. Devolve os avisos (um resumo e os desenhos que não puderam ser lidos)."""
-    from estructo.tqs.armadura_pilares import ler_pilar, mapa_de_pilares
-    from estructo.tqs.dwg_ferros import ErroDWGTQS
+    from estructo.tqs.armadura_pilares import ler_pilares
     pasta = next((d for d in ed.pasta.iterdir() if d.is_dir() and d.name.upper() == "PILAR"), None)
-    mapa = mapa_de_pilares(pasta) if pasta is not None else {}
-    if not mapa:
+    mapa, avisos = ler_pilares(pasta) if pasta is not None else ({}, [])
+    if not mapa and not avisos:
         return []
-    avisos: list[str] = []
     from estructo.modelo.barras_de_aco import de_aco
     # MET.21d (rodada EST-MET-10): o pilar em perfil não tem armadura, e a pasta PILAR traz desenho do modelo padrão
     pilares = [p for p in getattr(edificio, "pilares", []) if not de_aco(p)]
@@ -967,14 +975,11 @@ def armaduras_dos_pilares(ed: EdificioPasta, edificio) -> list[str]:
         return []
     lidos = 0
     for p in pilares:
-        arq = mapa.get(p.titulo_tqs) or mapa.get(p.nome)
-        if arq is None:
+        dados = mapa.get(p.titulo_tqs) or mapa.get(p.nome)
+        if dados is None:
             continue
-        try:
-            p.armadura_tqs = ler_pilar(arq)
-            lidos += 1
-        except (OSError, ErroDWGTQS) as erro:
-            avisos.append(f"armadura de {p.nome} não lida do {arq.name} ({erro})")
+        p.armadura_tqs = dados
+        lidos += 1
     sem = sorted(p.nome for p in pilares if p.nome not in mapa and p.titulo_tqs not in mapa)
     avisos.append(f"armadura de {lidos} pilar(es) importada dos desenhos do TQS" + (f"; sem desenho: {', '.join(sem)}"
                                                                                  if sem else ""))

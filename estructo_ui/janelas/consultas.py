@@ -25,7 +25,8 @@ class JanelaResultadoConsulta(QDialog):
     """Tabela só de leitura (grandeza, valor) com o botão Copiar (texto separado por tabulação)."""
 
     def __init__(self, titulo: str, linhas: list[tuple[str, str]], nota: str = "", pai=None,
-                 confirmar: str = "", marcar: dict[int, str] | None = None, sem_marcas: bool = True) -> None:
+                 confirmar: str = "", marcar: dict[int, str] | None = None, sem_marcas: bool = True,
+                 colunas: tuple[str, str] = ("Grandeza", "Valor")) -> None:
         """`confirmar`: o rótulo do botão que aceita a lista (TK.2); sem ele, a janela só mostra. `marcar`: as linhas com caixa de
         marcar, desmarcadas, e o que cada uma devolve em `marcados` (TK.2b); `sem_marcas`: aceita a lista sem nenhuma marcada."""
         super().__init__(pai)
@@ -42,7 +43,7 @@ class JanelaResultadoConsulta(QDialog):
         self.filtro.setVisible(len(self.linhas) > LINHAS_PARA_FILTRO)
         coluna.addWidget(self.filtro)
         self.tabela = QTableWidget(len(self.linhas), 2)
-        self.tabela.setHorizontalHeaderLabels(["Grandeza", "Valor"])
+        self.tabela.setHorizontalHeaderLabels(list(colunas))
         self.tabela.verticalHeader().setVisible(False)
         self.tabela.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tabela.setWordWrap(True)

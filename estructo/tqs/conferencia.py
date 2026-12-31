@@ -150,8 +150,15 @@ def conferir_tabela(nome: str, docs, tabela: list) -> list:
     do igualado: a tabela do TQS é por elemento) contra a tabela de ferros do TQS (`armadura_tqs["tabela"]`)."""
     from estructo.tqs.tabela_ferros import PosicaoTQS
     from estructo.tqs.tabela_ferros import comparar as comparar_tabela
-    posicoes = [p for d in docs for p in rf.posicoes(d)]
-    unicas = {p.marca: p for p in posicoes}             # o pilar em duas folhas repete a marca
+    unicas: dict = {}                                    # o pilar em duas folhas repete a marca
+    por_trecho: dict = {}
+    for d in docs:
+        # T.7c: a prumada partida em trechos («Lances 1 - 9», «Lances 10 - 17»): a posição que passa por mais de um soma
+        trecho = tuple(la.get("nivel") for la in (getattr(d, "aplicacao", None) or {}).get("lances") or () if isinstance(la, dict))
+        for p in rf.posicoes(d):
+            partes = por_trecho.setdefault(p.marca, {})
+            partes[trecho] = p.quantidade * p.grupos
+            unicas[p.marca] = replace(p, quantidade=sum(partes.values()), grupos=1) if len(partes) > 1 else p
     # D-1010: as marcas de estribo (C do Estructo, pontas a 135°, D-524)
     estribos = {o.ferro.marca for d in docs for o in d.objetos if o.ferro is not None
                 and (o.ferro.tipo == "estribo" or o.ferro.uso == "estribo")}

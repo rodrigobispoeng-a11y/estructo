@@ -77,7 +77,9 @@ def barras_do_desenho(doc, lance: str, nivel_simbolo: str) -> list[tuple[float, 
         dxs, dys = [q[0] for _p, q in ref], [q[1] for _p, q in ref]
         folga = 0.5 * (max(dxs) - min(dxs) + max(dys) - min(dys)) / 2 + 1e-6
         caixa = (min(dxs) - folga * 0.2, max(dxs) + folga * 0.2, min(dys) - folga * 0.2, max(dys) + folga * 0.2)
-        fora = set(mapa) | set(ap.get("nascem_secao") or ())
+        # o que o detalhe gerou e não está no mapa não é barra do corte: na seção comprida e baixa o símbolo da legenda cai dentro
+        # da folga da caixa (OBRA-7 P10, 351 × 25: 47 barras em vez de 46)
+        fora = set(mapa) | set(ap.get("nascem_secao") or ()) | set(ap.get("objetos") or ())
         phi_meio = Counter(float(v["phi"]) for v in mapa.values()).most_common(1)[0][0]
         for o in doc.objetos:
             if o.id in fora or o.nivel != nivel_simbolo or o.primitiva is None or o.primitiva.tipo != "Círculo":
@@ -90,6 +92,63 @@ def barras_do_desenho(doc, lance: str, nivel_simbolo: str) -> list[tuple[float, 
         raise ValueError("a seção não tem barras")
     # desenho girado: a abscissa do desenho é a ordenada do lance (`pilar_detalhe`)
     return [(y, x, f) for x, y, f in saida] if girada else saida
+
+
+def _alturas(f) -> tuple[float, float]:
+    ys = [p[1] for p in f.pontos]
+    return min(ys), max(ys)
+
+
+def _barras_na_altura(ferros, base: float, topo: float) -> int:
+    """Quantas barras dos `ferros` há no lance: o menor número na metade do meio dele, para a emenda (duas barras lado a lado no
+    traspasse) valer uma vez."""
+    a, b = base + 0.25 * (topo - base), base + 0.75 * (topo - base)
+    lim = [(*_alturas(f), int(f.quantidade)) for f in ferros]
+    cortes = sorted({a, b, *(y for y0, y1, _q in lim for y in (y0, y1) if a < y < b)})
+    meios = [(u + v) / 2 for u, v in zip(cortes, cortes[1:]) if v - u > 0.005]
+    return min((sum(q for y0, y1, q in lim if y0 <= y <= y1) for y in meios), default=0)
+
+
+def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, tuple]]:
+    """T.7g: [(nível do lance, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra.
+    O ferro que continua com o comprimento desenhado, ou perto dele, conta nos cortes a que o detalhe o ligou (`aplicacao["barras_do_corte"]`: o pé
+    alto ou a barra curta podem não chegar ao meio do lance). O posto depois, e o quebrado, dividido, juntado ou esticado, conta nos
+    lances que ele atravessa. Detalhe de antes da T.7g não tem o vínculo e não é conferido."""
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    vinculos = ap.get("barras_do_corte") or {}
+    if not vinculos:
+        return []
+    original = {k: compr for do_corte in vinculos.values() for k, compr in do_corte.items()}
+    gerados = set(ap.get("objetos") or ())
+    com_novo = any(o.ferro is not None and o.ferro.uso != "estribo" and o.id not in gerados for o in doc.objetos)
+    iguais, mudados = {}, {}
+    for o in doc.objetos:
+        f = o.ferro
+        if f is None or f.uso == "estribo" or f.tipo in ("estribo", "grampo") or len(f.pontos) < 2:
+            continue
+        y0, y1 = _alturas(f)
+        # sem ferro novo no desenho, a ponta esticada ou encurtada até 1/4 não tira a barra do corte
+        folga = 0.005 if com_novo else 0.25 * original.get(o.id, 0.0)
+        if o.id in original and abs(y1 - y0 - original[o.id]) <= folga:
+            iguais[o.id] = f
+        elif (o.id in original or o.id not in gerados) and y1 - y0 > 2 * abs(f.pontos[0][0] - f.pontos[-1][0]):
+            mudados[o.id] = f
+    saida = []
+    for lance, do_corte in vinculos.items():
+        info = next((v for v in (ap.get("barras_secao") or {}).values() if v.get("lance") == lance), None)
+        if info is None:
+            continue
+        ligados = {k: iguais[k] for k in do_corte if k in iguais}
+        meio = (info["base"] + info["topo"]) / 2
+        aqui = [k for k, f in mudados.items() if _alturas(f)[0] < meio < _alturas(f)[1]]
+        q = sum(int(f.quantidade) for f in ligados.values()) + _barras_na_altura(mudados.values(), info["base"], info["topo"])
+        try:
+            no_corte = len(barras_do_desenho(doc, lance, nivel_simbolo))
+        except ValueError:
+            no_corte = 0
+        if q != no_corte:
+            saida.append((info["nivel"], q, no_corte, (*ligados, *aqui)))
+    return saida
 
 
 def verificar(secao, barras, solicitacoes, taxa_maxima: float = 0.08) -> RelatorioSecao:

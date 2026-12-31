@@ -413,6 +413,9 @@ class Edificio:
     pre_moldado: PreMoldado = field(default_factory=PreMoldado)
     # TK.2b (D-3214): as peças deste edifício no modelo do Tekla (`estructo.tekla.vinculo`); fora das assinaturas
     ponte_tekla: dict = field(default_factory=dict)
+    # T.7e (30/12/2026): a origem das armaduras do detalhamento e o que ficou guardado da outra, em texto JSON
+    # (`aplicacoes.origem_armaduras`): {"origem": "tqs" ou "estructo", "tqs": texto, "estructo": texto}
+    armaduras_guardadas: dict = field(default_factory=dict)
 
     @property
     def caa_projeto(self) -> str:
@@ -1913,6 +1916,20 @@ def adicionar_edificio(projeto: Projeto, edificio: Edificio, data: str = "") -> 
     return edificio
 
 
+def _religar_guardadas(origem: Edificio, novo: Edificio, mapa: dict[str, str]) -> None:
+    """T.7e: as armaduras guardadas da cópia apontam para os elementos dela (os ids novos, na mesma ordem dos do original)."""
+    if not origem.armaduras_guardadas:
+        return
+    import re
+    ids = dict(mapa)
+    ids.update((a.id, b.id) for a, b in zip(origem.pilares, novo.pilares))
+    for p, q in zip(origem.pavimentos, novo.pavimentos):
+        for campo in ("vigas", "blocos", "sapatas", "lajes"):
+            ids.update((a.id, b.id) for a, b in zip(getattr(p, campo), getattr(q, campo)))
+    novo.armaduras_guardadas = {k: re.sub(r'"([^"\\\\]{1,64})"', lambda m: f'"{ids.get(m[1], m[1])}"', v)
+                                for k, v in origem.armaduras_guardadas.items()}
+
+
 def duplicar_edificio(projeto: Projeto, origem: Edificio, nome: str) -> Edificio:
     """Cópia do edifício com ids novos e uma cópia independente dos critérios dele (edifício e
     pavimentos): os dois podem seguir com critérios diferentes."""
@@ -1933,6 +1950,7 @@ def duplicar_edificio(projeto: Projeto, origem: Edificio, nome: str) -> Edificio
         junta.corpo_a, junta.corpo_b = corpos.get(junta.corpo_a, ""), corpos.get(junta.corpo_b, "")
     from estructo.modelo.elementos import religar_elementos
     religar_elementos(novo, mapa)
+    _religar_guardadas(origem, novo, mapa)
     projeto.edificios.append(novo)
     for c in [c for c in projeto.criterios if c.escopo in ("edifício", "pavimento") and c.alvo in mapa]:
         copia = _copy.deepcopy(c)

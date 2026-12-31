@@ -177,10 +177,13 @@ class Diferenca:
     # AS.2d: os pavimentos antes e depois, quando a mesma ação os muda (o IFC revisado); None = não mudam. Um Ctrl+Z desfaz os dois
     niveis: tuple[tuple[Nivel, ...], tuple[Nivel, ...]] | None = None
     avisos: tuple[str, ...] = ()              # AS.6j: o que quem deu o comando precisa saber e a tela mostra depois dele
+    # T.7e: a origem das armaduras antes e depois (`aplicacoes.origem_armaduras`): {"elementos": {id: {campo: valor}},
+    # "lajes": {id do pavimento: armadura_lajes_tqs}, "guardadas": Edificio.armaduras_guardadas}; None = não muda
+    armaduras: tuple[dict, dict] | None = None
 
     @property
     def vazia(self) -> bool:
-        return not (self.criados or self.alterados or self.apagados or self.niveis)
+        return not (self.criados or self.alterados or self.apagados or self.niveis or self.armaduras)
 
     def ids(self) -> dict[str, list[str]]:
         return {"criados": [e.id for e in self.criados], "alterados": [e.id for e in self.alterados],
@@ -198,7 +201,7 @@ class Diferenca:
     def sem_mudanca(self) -> bool:
         """Só alterações em que nenhum campo muda (fora a `revisao`): o grip solto no mesmo ponto, mover de 0. Executar
         não muda nada e custaria validar e refazer as vistas (11/12/2026, modelador sem travar)."""
-        if self.criados or self.apagados or self.niveis or not self.alterados:
+        if self.criados or self.apagados or self.niveis or self.armaduras or not self.alterados:
             return False
         return all(type(e.antes) is type(e.depois) and is_dataclass(e.antes) and all(
             getattr(e.antes, f.name) == getattr(e.depois, f.name) for f in fields(e.antes) if f.name != "revisao")
@@ -208,7 +211,8 @@ class Diferenca:
         return Diferenca(f"Desfazer {self.descricao}".strip(), self.edificio_id, criados=self.apagados,
                          alterados=tuple(Entrada(e.id, e.tipo, e.pavimento_id, antes=e.depois, depois=e.antes)
                                          for e in self.alterados),
-                         apagados=self.criados, niveis=self.niveis and self.niveis[::-1])
+                         apagados=self.criados, niveis=self.niveis and self.niveis[::-1],
+                         armaduras=self.armaduras and self.armaduras[::-1])
 
 
 # --- localizar e aplicar -----------------------------------------------------------------------
@@ -304,6 +308,19 @@ def _nomes_dos_campos(classe: type) -> tuple[str, ...]:
     return tuple(f.name for f in fields(classe))
 
 
+def _por_armaduras(edificio, estado: dict) -> None:
+    """T.7e: põe no edifício a armadura importada dos elementos e das lajes e a que fica guardada."""
+    for ident, campos in estado["elementos"].items():
+        obj = localizar(edificio, ident)[3]
+        for nome, valor in campos.items():
+            setattr(obj, nome, el.copia_do_campo(nome, valor))
+    lajes = estado["lajes"]
+    for pav in edificio.pavimentos:
+        if pav.id in lajes:
+            pav.armadura_lajes_tqs = el.copia_do_campo("armadura_tqs", lajes[pav.id])
+    edificio.armaduras_guardadas = dict(estado["guardadas"])
+
+
 def aplicar(edificio, dif: Diferenca) -> None:
     """Aplica a diferença: apaga (do maior índice para o menor), altera e cria (do menor para o
     maior), para que os índices guardados valham na ida e na volta."""
@@ -314,6 +331,8 @@ def aplicar(edificio, dif: Diferenca) -> None:
     if dif.niveis:
         _conferir_niveis(edificio, dif)
         _por_niveis(edificio, dif)
+    if dif.armaduras:
+        _por_armaduras(edificio, dif.armaduras[1])
     for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         k = next(k for k, x in enumerate(lista) if x.id == e.id)
@@ -3172,7 +3191,7 @@ class Historico:
         for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
             localizar(edificio, e.id)
         instantaneo = _instantaneo(edificio, dif)
-        estado_antes, niveis = {i: _estado_sem_copia(edificio, i) for i in _ids_da(dif)}, dif.niveis
+        estado_antes, niveis = {i: _estado_sem_copia(edificio, i) for i in _ids_da(dif)}, (dif.niveis, dif.armaduras)
         docs = mexe_em_documento(dif)
         if docs:
             self.geracao_documentos += 1
@@ -3230,8 +3249,8 @@ class Historico:
             self._validacao = guardado
             raise ComandoRecusado(f"não foi possível redistribuir os painéis alveolares ({type(erro).__name__}: {erro})") from erro
         dif = self._tags_vivas(edificio, dif)
-        if dif.niveis != niveis:                       # quem completou a diferença a montou de novo
-            dif = dataclasses_replace(dif, niveis=niveis)
+        if dif.niveis != niveis[0] or dif.armaduras is not niveis[1]:      # quem completou a diferença a montou de novo
+            dif = dataclasses_replace(dif, niveis=niveis[0], armaduras=niveis[1])
         if dif is not completa:          # I4: mexeram no modelo depois da validação: o "depois" não vale guardar
             retrato = None
         self.desfazer_pilha.append(dif)
@@ -3543,7 +3562,7 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     # do OBRA-7. O documento ainda não montado não muda (o comando monta antes o que altera) e volta como estava
     listas = [(lista, list.copy(lista)) for lista in _containers(edificio)]
     leitores = _LEITORES_TODOS
-    if dif is not None and not dif.niveis and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
+    if dif is not None and not dif.niveis and not dif.armaduras and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
                                                                             *dif.apagados)):
         objs = {id(b): b for b in el_enc.do_fechamento(edificio, dif)}
         for e in (*dif.alterados, *dif.apagados):
@@ -3559,7 +3578,8 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
               for _, objs in listas for obj in objs if type(obj) is not Pendente]
     # AS.2d: a diferença que muda os pavimentos (ou qualquer uma, ao simular): a lista deles e as cotas
     listas.append((edificio.pavimentos, list(edificio.pavimentos)))
-    campos += [(p, (("cota", "pe_direito"), (p.cota, p.pe_direito))) for p in edificio.pavimentos]
+    campos += [(p, (("cota", "pe_direito", "armadura_lajes_tqs"), (p.cota, p.pe_direito, p.armadura_lajes_tqs))) for p in edificio.pavimentos]
+    campos.append((edificio, (("armaduras_guardadas",), (edificio.armaduras_guardadas,))))        # T.7e
     return listas, campos
 
 

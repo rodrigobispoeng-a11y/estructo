@@ -9,6 +9,9 @@
 - O desenho do detalhe não muda. O detalhe gravado antes não fica desatualizado por não ter o pedido ao longo da viga; ganha-o ao ser refeito.
 - Corrigido na revisão: a torção é pedida também na face sem momento; a barra que passa menos que o ℓb,mín além da seção não conta; na seção
   de armadura dupla o pedido é o As da seção, sem aviso falso na troca de bitola equivalente.
+- Fluidez (pergunta do Eng. Rodrigo, 01/01/2027): a escala dos diagramas era refeita a cada ponto. Agora é calculada uma vez por pintura, e a
+  imagem sai idêntica ponto a ponto. Com os diagramas abertos, na nuvem: zoom de 69 para 14 ms por quadro e edição de 101 para 43 ms; fechados,
+  a conferência soma 2 a 3 ms por edição. Roteiro: `tools/bench/medir_diagramas_no_editor.py`.
 
 Medida: em 101 vigas dos testes, nenhum trecho em falta sem edição.
 

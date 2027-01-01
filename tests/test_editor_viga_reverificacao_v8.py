@@ -302,3 +302,18 @@ def test_viga_inclinada_acompanha_a_elevacao_girada(qtbot, editor):
     canvas = j.vista.canvas
     alvo = painel.mapFromGlobal(canvas.viewport().mapToGlobal(canvas.mapFromScene(QPointF(3.4641, 0.0)))).x()
     assert painel._x(4.0) == pytest.approx(alvo, abs=1.5) and painel._s(painel._x(4.0)) == pytest.approx(4.0)
+
+
+def test_escala_calculada_uma_vez_por_pintura(qtbot, editor, monkeypatch):
+    """A fluidez do zoom com os diagramas abertos: a escala percorre todas as curvas, e era refeita a cada ponto desenhado."""
+    principal, j = editor
+    assert principal.dimensionar_vigas(mostrar=False) is not None
+    painel = _ligar(qtbot, j)
+    pedidas, limite = [], painel.limite
+    monkeypatch.setattr(painel, "limite", lambda chave: pedidas.append(chave) or limite(chave))
+    painel.grab()
+    assert sorted(pedidas) == ["As", "M", "V"]
+    painel.por(painel.d)
+    painel.selecionadas = []                                 # a pintura seguinte não usa a escala da anterior
+    painel.grab()
+    assert sorted(pedidas) == ["As", "As", "M", "M", "V", "V"]

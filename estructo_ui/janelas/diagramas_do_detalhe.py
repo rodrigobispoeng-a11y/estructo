@@ -37,6 +37,8 @@ class PainelDoDetalhe(PainelDiagramas):
         self.as_ao_longo: dict = {}                      # {face: [(s, adotada, pedida)]}, cm², onde há momento
         self.as_adotada: dict = {}                       # {face: [(s, adotada)]}, a viga inteira
         self._ultimo_valor: float | None = None
+        self._envoltorias: dict = {}                     # dos esforços de agora, guardadas entre as pinturas
+        self._origem: tuple[float, float] | None = None  # a da pintura em curso
         super().__init__(dados_do_detalhe(vista.doc), parent)
         self.setObjectName("painelDiagramasDoDetalhe")
         self.enquadrar_sempre = True
@@ -48,6 +50,7 @@ class PainelDoDetalhe(PainelDiagramas):
     # --- o que mostrar ------------------------------------------------------------------------------------------------
     def por(self, dados: dg.DiagramasViga) -> None:
         self.d = dados
+        self._envoltorias = {}
         nomes = [n for n, _t in dados.combinacoes]
         self.selecionadas = [n for n in self.selecionadas if n in nomes] or nomes[:1]
         if self.comb_w not in nomes:
@@ -78,6 +81,8 @@ class PainelDoDetalhe(PainelDiagramas):
     # --- geometria: o x da elevação -----------------------------------------------------------------------------------
     def _origem_e_escala(self) -> tuple[float, float]:
         """(x do ponto s = 0 no painel, px por metro) pela vista do editor."""
+        if self._origem is not None:
+            return self._origem
         vp = self.vista.canvas.viewport()
         desvio = self.mapFromGlobal(vp.mapToGlobal(QPoint(0, 0))).x()
         escala, (cx, _cy) = self.vista.estado_da_vista()
@@ -156,6 +161,18 @@ class PainelDoDetalhe(PainelDiagramas):
         livre = largura - self.d.comprimento * escala
         self.vista.arrastar(MARGEM_ESQ + 6 + livre / 2 - x0, 0.0)
 
+    def _envoltoria(self, chave: str) -> tuple:
+        if chave not in self._envoltorias:
+            self._envoltorias[chave] = super()._envoltoria(chave)
+        return self._envoltorias[chave]
+
+    def _pintar(self) -> None:
+        self._origem = self._origem_e_escala()           # a vista não anda durante a pintura
+        try:
+            super()._pintar()
+        finally:
+            self._origem = None
+
     # --- desenho ------------------------------------------------------------------------------------------------------
     def _viga(self, p: QPainter) -> None:
         """No lugar do esquema: as faces dos apoios, para ligar o olho à elevação; as reações, se pedidas."""
@@ -194,7 +211,7 @@ class PainelDoDetalhe(PainelDiagramas):
         """Embaixo para baixo, em cima para cima, como o momento que traciona cada face."""
         topo, base = r.top() + 30, r.bottom() - 10
         meia = (base - topo) / 2
-        return (topo + base) / 2 + (1 if face == "inferior" else -1) * cm2 / self.limite(AS) * meia
+        return (topo + base) / 2 + (1 if face == "inferior" else -1) * cm2 / self._limite(AS) * meia
 
     def _cobertura(self, p: QPainter, r: QRectF) -> None:
         y0 = self._y_as(r, 0.0, "inferior")
@@ -218,8 +235,9 @@ class PainelDoDetalhe(PainelDiagramas):
                 p.drawPolyline(QPolygonF([QPointF(xs[0], y0), *pedida, QPointF(xs[-1], y0)]))
                 vermelho = QColor(CORES.vermelho)
                 vermelho.setAlphaF(0.55)
+                falta = [_falta(q) for q in trecho]
                 for k in range(len(trecho) - 1):
-                    if _falta(trecho[k]) or _falta(trecho[k + 1]):
+                    if falta[k] or falta[k + 1]:
                         p.setPen(Qt.PenStyle.NoPen)
                         p.setBrush(vermelho)
                         p.drawPolygon(QPolygonF([adotada[k], adotada[k + 1], pedida[k + 1], pedida[k]]))
@@ -238,7 +256,7 @@ class PainelDoDetalhe(PainelDiagramas):
         p.drawText(QRectF(6, r.center().y(), 60, 20), Qt.AlignmentFlag.AlignLeft, "(cm²)" if chave == AS else f"({unidade(chave)})")
         p.setFont(QFont(self.font().family(), 8))
         p.setPen(QPen(QColor(CORES.texto_secundario), 1))
-        lim = self.limite(chave)
+        lim = self._limite(chave)
         if chave == AS:
             marcas = [(self._y_as(r, lim, "superior"), lim), (self._y_as(r, 0.0, "inferior"), 0.0), (self._y_as(r, lim, "inferior"), lim)]
         else:

@@ -583,7 +583,7 @@ SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "complementar": " - arm. positi
                  "cisalhamento": " - arm. de cisalhamento",
                  "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior",      # SE.4b
                  "met_montagem": " - montagem", "met_ligacoes": " - bases e ligações", "met_conjuntos": " - conjuntos",      # MET.22
-                 "met_chapas": " - chapas e lista de material", "met_lista": " - lista de material"}        # AS.2w
+                 "met_chapas": " - chapas e lista de material", "met_lista": " - lista de material"}        # AS.2y
 
 
 def _arranjo_metalico(categoria: str, docs, criterios) -> tuple[str, str]:

@@ -9,9 +9,10 @@ Medidas escritas em mm e níveis em m. As coordenadas do documento são em m de 
 """
 from __future__ import annotations
 
+import copy
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import pairwise
 from types import SimpleNamespace
@@ -84,12 +85,14 @@ from estructo.aplicacoes.sapata_desenho import N_TITULO
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
+from estructo.desenho import verificacao as vf
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import lotes_aco as la
+from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas
 from estructo.unidades import KN_POR_TF
@@ -122,7 +125,7 @@ class Obra:
     lajes: list                   # AS.9j: as áreas de steel deck, `armadura_laje_mista.DaArea`
     telhas: list                  # AS.9b: as macros de telha e de painel, `metalica_telhamento.DaMacro`
     nomes: nm.Nomes = field(default_factory=nm.Nomes)
-    lidas: list = field(default_factory=list)                # AS.2w: as ligações do modelo de fabricação, `metalica_ligacoes_lidas.Tipo`
+    lidas: list = field(default_factory=list)                # AS.2y: as ligações do modelo de fabricação, `metalica_ligacoes_lidas.Tipo`
 
     @cached_property
     def chumbadores(self) -> list:
@@ -205,11 +208,11 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte, localizaca
             docs.append(mj.chapa(o, c, marca, k, _cabecalho, (limites or {}).get(CHAPAS)))
         elif x.grupo == GRUPO_CHUMBADORES:
             docs.append(mcb.chumbador(o, x.dados[1], x.dados[0], _cabecalho, (limites or {}).get(CHAPAS)))
-    if o.cena.lidas and escolha is None:                     # AS.2w: cada perfil dos conjuntos de mais de um, como sai do corte
+    if o.cena.lidas and escolha is None:                     # AS.2y: cada perfil dos conjuntos de mais de um, como sai do corte
         docs += [mj.conjunto(o, m, k, _cabecalho, escalas, (limites or {}).get(CONJUNTOS)) for k, m in enumerate(mpc.marcas(o), mpc.PRIMEIRO)]
     # a peça simples pedida no editor (MET.30) se refaz com a obra ou com o conjunto dela
-    simples = {a["marca"] for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao") if (a or {}).get("peca_simples")}
-    docs += _simples(o, escalas, simples if escolha is None else simples & escolha.desenhos, (limites or {}).get(CONJUNTOS))
+    simples = [a for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao") if (a or {}).get("peca_simples")]
+    docs += _simples(o, escalas, _perfis_com_desenho(f, simples, escolha), (limites or {}).get(CONJUNTOS))
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
         docs += [*([mj.simbologia(d for c in o.f.chapas for _x, _y, d, *_r in c.furos)] if SIMBOLOGIA in quais else ()), *(_lista(o, obra.verificadas, obra.chumbadores) if LISTA in quais else ())]
@@ -435,16 +438,135 @@ def _quadro_de_nos(bases, nos, verificadas=None, lidas=()):
     return _documento(f, QUADRO, LIGACOES, 999)
 
 
-def _simples(o: _Obra, escalas: dict, marcas, livre=None) -> list:
-    return [mj.conjunto(o, m, k, _cabecalho, escalas, livre, simples=True) for k, m in enumerate((*o.f.pilares, *o.f.vigas, *o.f.barras)) if m.marca in marcas]
+def _sozinhas(f: fb.Fabricacao) -> list[fb.Marca]:
+    """O que tem desenho só do perfil: os perfis com marca própria (AS.2w) e as peças que não a têm, a solta e a lida de um IFC."""
+    return [*f.perfis, *(m for m in (*f.pilares, *f.vigas, *f.barras) if not m.perfil)]
+
+
+def _pedido(m: fb.Marca, escolha: Escolha | None) -> bool:
+    """O desenho só do perfil se pede pelo nome dele ou por um dos conjuntos."""
+    return escolha is None or mj.nome_do_perfil(m.marca) in escolha.desenhos or any(c.marca in escolha.desenhos for c in getattr(m, "conjuntos", (m,)))
+
+
+def _perfil_de_agora(f: fb.Fabricacao, a: dict) -> fb.Marca | None:
+    """O perfil que o desenho de `aplicacao` `a` mostra, entre os de `_sozinhas`: o da mesma marca, se ela está guardada; com o número provisório, o que tem os
+    trechos mais parecidos com os dele. O desenho de antes da AS.2w não diz os trechos: valem as peças do modelo e, no empate (a viga em trechos de dois perfis), o
+    comprimento, a marca e a do conjunto."""
+    marca, sozinhas = a["marca"], _sozinhas(f)
+    mesma = next((m for m in sozinhas if m.marca == marca), None)
+    if mesma is not None and f.numeracao is not None and (marca, mf.PERFIL if mesma.perfil else mf.PECA) in {(x.marca, x.classe) for x in f.numeracao.guardadas}:
+        return mesma
+    trechos = a.get(mj.TRECHOS)
+    meus = set(trechos or a.get("elementos") or ())
+    comprimento = max((c[5] - c[2] for c in (a.get("ancoras") or {}).get("corpos") or ()), default=0.0)
+
+    def dele(m) -> set[str]:
+        return set(mj.trechos_do_perfil(m) if trechos else m.elementos)
+
+    def nota(m) -> tuple:
+        q = dele(m)
+        return len(meus & q) / len(meus | q), -round(abs(getattr(m.peca, "comprimento", 0.0) - comprimento), 1), m.marca == marca, \
+            any(c.marca == marca for c in getattr(m, "conjuntos", ()))
+    achado = max((m for m in sozinhas if meus & dele(m)), key=nota, default=None)
+    return achado or (mesma if mesma is not None and (not meus or not mesma.perfil) else None)          # a marca lida do IFC não é provisória
+
+
+def _perfis_com_desenho(f: fb.Fabricacao, desenhados: list[dict], escolha: Escolha | None) -> set[int]:
+    """id() de `_sozinhas` que já têm desenho e, com `escolha`, são dos pedidos."""
+    return {id(m) for a in desenhados if (m := _perfil_de_agora(f, a)) is not None and _pedido(m, escolha)}
+
+
+def so_do_perfil(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[tuple[dd.DocumentoDesenho, fb.Marca | None]]:
+    """AS.2w: [(o desenho só do perfil, o perfil de agora ou None)]. A cópia de «Salvar como», com outro nome, não entra."""
+    if not any((a or {}).get("peca_simples") for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao")):
+        return []
+    docs = [d for d in edificio.documentos if mj.com_o_nome_do_perfil(d)]
+    f = (f or fb.fabricacao(edificio, criterios)) if docs else None
+    return [(d, _perfil_de_agora(f, d.aplicacao)) for d in docs]
+
+
+@dataclass
+class DesenhosDosPerfis:
+    """AS.2w: os desenhos só do perfil com o nome da marca de agora, antes de refazê-los: o mesmo documento, no lugar em que está na folha e na escala dele."""
+    original: object
+    edificio: object                                 # a cópia com os nomes de agora; o próprio, se nada muda
+    mudados: dict = field(default_factory=dict)      # {id: documento como estava}
+    repetidos: list = field(default_factory=list)    # os gerados que mostravam o mesmo perfil de outro
+    avisos: list[str] = field(default_factory=list)
+
+    def juntar(self, r):
+        """O resultado da etapa, feita na cópia, como diferença do edifício do projeto: um desfazer só."""
+        from estructo.aplicacoes import detalhar as dt
+        from estructo.modelo import comandos as cmd
+        if self.edificio is self.original:
+            return replace(r, avisos=list(dict.fromkeys([*self.avisos, *r.avisos])))
+        dif, tipo = r.diferenca, "DocumentoDesenho"
+        agora = {d.id: d for d in self.edificio.documentos}
+        sai = {x.id for x in dif.apagados if x.tipo == tipo} | {d.id for d in self.repetidos}
+        refeitos = {x.id for x in dif.alterados if x.tipo == tipo}
+        alterados = [replace(x, antes=copy.deepcopy(self.mudados[x.id])) if x.id in self.mudados and x.tipo == tipo else x for x in dif.alterados if x.id not in sai]
+        alterados += [cmd.Entrada(i, tipo, "", antes=copy.deepcopy(d), depois=copy.deepcopy(agora[i])) for i, d in self.mudados.items() if i not in refeitos | sai]
+        outros = tuple(x for x in dif.apagados if x.tipo not in (tipo, "VistaFolha"))
+        apagados = tuple(x for d in self.original.documentos if d.id in sai for x in dt._entradas_apagar(self.original, d))
+        dif = replace(dif, alterados=tuple(alterados), apagados=outros + tuple(sorted(apagados, key=lambda x: x.tipo == tipo)))
+        return replace(r, diferenca=dif, avisos=list(dict.fromkeys([*self.avisos, *r.avisos])))
+
+
+def com_as_marcas_dos_perfis(edificio, criterios=(), escolha: Escolha | None = None) -> DesenhosDosPerfis:
+    """O desenho só do perfil que trocou de marca troca de nome. Dos que mostram agora o mesmo perfil («Perfil VG1» e «Perfil VG2», de antes da AS.2w) fica um: o
+    editado ou verificado, depois o que está em folha. Com `escolha`, só os pedidos e os que têm o nome que um deles vai ter."""
+    escolha = None if escolha is not None and escolha.inteira else escolha
+    grupos: dict[str, list] = {}
+    sem_peca = []
+    for d, m in so_do_perfil(edificio, criterios):
+        if m is None:
+            sem_peca.append(d)
+        else:
+            grupos.setdefault(mj.nome_do_perfil(m.marca), []).append((d, m))
+    fazer, fila = set(), [n for n, ds in grupos.items() if _pedido(ds[0][1], escolha)]
+    while fila:
+        nome = fila.pop()
+        if nome not in fazer:
+            fazer.add(nome)
+            fila += [n for n, ds in grupos.items() if any(d.nome == nome for d, _m in ds)]
+    saida, na_folha = DesenhosDosPerfis(edificio, edificio), {v.documento_id for v in edificio.vistas_folha}
+    novos: dict[str, dd.DocumentoDesenho] = {}
+    for nome in (n for n in grupos if n in fazer):
+        m, ds = grupos[nome][0][1], [d for d, _m in grupos[nome]]
+        fica = max(ds, key=lambda d: (d.verificacao != vf.GERADA, d.id in na_folha, d.nome == nome))
+        if fica.nome != nome:
+            novos[fica.id] = replace(fica, nome=nome, desatualizado=True, aplicacao=fica.aplicacao | {"marca": m.marca})
+        for d in [*(d for d in ds if d is not fica), *(d for d in sem_peca if d.nome == nome)]:
+            if d.verificacao == vf.GERADA:
+                saida.repetidos.append(d)
+                if d.id in na_folha:
+                    saida.avisos.append(f"{d.nome}: saiu da folha; o perfil dele está no desenho {nome}" if d in ds else f"{d.nome}: saiu da folha; a peça dele não existe mais")
+                continue
+            saida.avisos.append(f"{d.nome}: editado ou verificado; o perfil dele agora está no desenho {nome}, apague-o para não contar o aço duas vezes")
+            usados = {x.nome for x in edificio.documentos}
+            outro = d.nome if d.nome != nome else next(x for k in range(2, len(usados) + 3) if (x := f"{nome} ({k})") not in usados)
+            if outro != d.nome or not d.desatualizado:
+                novos[d.id] = replace(d, nome=outro, desatualizado=True)
+    if novos or saida.repetidos:
+        saida.mudados = {d.id: d for d in edificio.documentos if d.id in novos}
+        fora = {d.id for d in saida.repetidos}
+        saida.edificio = copy.copy(edificio)
+        saida.edificio.documentos = [novos.get(d.id, d) for d in edificio.documentos if d.id not in fora]
+        saida.edificio.vistas_folha = [v for v in edificio.vistas_folha if v.documento_id not in fora]
+    return saida
+
+
+def _simples(o: _Obra, escalas: dict, quais: set[int], livre=None) -> list:
+    return [mj.conjunto(o, m, k, _cabecalho, escalas, livre, simples=True) for k, m in enumerate(_sozinhas(o.f)) if id(m) in quais]
 
 
 def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
-    """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
+    """MET.30: o desenho só do perfil do conjunto `marca`, pedido no editor; o mesmo para todos os conjuntos com esse perfil (AS.2w). Depois de criado, o
+    Detalhar elementos o refaz com os outros."""
     f = fb.fabricacao(edificio, criterios)
     o = _obra(f.edificio, criterios, f)
     o.cena = mc.montar(f.edificio, f, o.r)                   # as medidas dos rasgos dos tubos
-    return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
+    return next(iter(_simples(o, _escalas(edificio, criterios), {id(m) for m in _sozinhas(f) if any(c.marca == marca for c in getattr(m, "conjuntos", (m,)))})), None)
 
 
 def marca_da_chapa(o, doc) -> str:
@@ -459,8 +581,13 @@ def marca_da_chapa(o, doc) -> str:
 
 
 def marca_do_conjunto(o, doc) -> fb.Marca:
-    """O conjunto de agora do desenho: o que trocou de marca é o que tem mais elementos do modelo em comum com ele."""
-    a, marcas = doc.aplicacao, [*o.f.pilares, *o.f.vigas, *o.f.barras]
+    """O conjunto de agora do desenho ou, na peça simples, o perfil: o que trocou de marca é o que tem mais elementos do modelo em comum com ele."""
+    a = doc.aplicacao
+    if a.get("peca_simples"):
+        if (m := _perfil_de_agora(o.f, a)) is None:
+            raise cd.ComandoRecusado(f"a peça {a['marca']} não existe mais no modelo")
+        return m
+    marcas = [*o.f.pilares, *o.f.vigas, *o.f.barras]
     m, meus = next((m for m in marcas if m.marca == a["marca"]), None), set(a.get("elementos") or ())
     if m is None or meus and not meus & set(mj.ids_do_modelo(o, m)):
         m = max(marcas, key=lambda m: len(meus & set(mj.ids_do_modelo(o, m))), default=None)
@@ -483,8 +610,8 @@ def desenho_da_peca(edificio, criterios, doc):
         novo = mj.chapa(o, c, peca.marca, k, _cabecalho, limites.get(CHAPAS))
         ms.marcar([novo], o, (), ())
         return novo, peca
-    m, marcas = marca_do_conjunto(o, doc), [*o.f.pilares, *o.f.vigas, *o.f.barras]
-    simples = bool(a.get("peca_simples"))
+    m, simples = marca_do_conjunto(o, doc), bool(a.get("peca_simples"))
+    marcas = _sozinhas(o.f) if simples else [*o.f.pilares, *o.f.vigas, *o.f.barras]
     ms.escolher(o, doc, mj.nome_do_perfil(m.marca) if simples else m.marca)
     novo = mj.conjunto(o, m, marcas.index(m), _cabecalho, _escalas(edificio, criterios), limites.get(CONJUNTOS), simples=simples)
     ms.marcar([novo], o, (), ())
@@ -764,7 +891,7 @@ def _tabela(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, total
 
 
 LINHAS_POR_COLUNA = 70           # da lista de material: mais do que isto, o quadro continua ao lado
-LINHAS_DO_ARQUIVO = 100          # AS.2w: na obra lida do IFC, a lista tem a folha só dela, na altura toda da A1
+LINHAS_DO_ARQUIVO = 100          # AS.2y: na obra lida do IFC, a lista tem a folha só dela, na altura toda da A1
 
 
 def _em_colunas(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, total: str, altura: int = LINHAS_POR_COLUNA) -> tuple[float, float]:
@@ -848,7 +975,7 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
             continue
         a, b = x.acabado
         funcao = fb.nome_na_lista(x)
-        dobrada = x.perfil.startswith("Ø") and x.comprimento > b - a + 1.0                              # AS.2w
+        dobrada = x.perfil.startswith("Ø") and x.comprimento > b - a + 1.0                              # AS.2y
         nota = "**" if x.curva is not None else "***" if dobrada else "*" if x.eixo_a_eixo else ""     # AS.4c
         linhas.append([m.marca, str(quantas), funcao, x.perfil, _mm(b - a if x.curva is None and not dobrada else x.comprimento) + nota, _dec(x.peso),
                        _dec(x.peso * quantas), *onde])
@@ -905,7 +1032,7 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
     if linhas:
         _d, y2 = _em_colunas(f, *((d2 + entre, 0.0) if separa else (x2, y2 - 9.0 * mm)), "LISTA DE CHAPAS", (("MARCA", 16), ("QUANT.", 16), ("CHAPA", 52), ("AÇO", 34), ("kg/un.", 20), ("kg", 22)), linhas,
                          f"CHAPAS {_dec(das_chapas)} kg; PINTURA {_dec(das_faces)} m²" + (f"; MADEIRA {_dec(das_pranchas)} kg" if das_pranchas else ""), altura)
-    if o.cena.lidas and (dos_conjuntos := mpc.marcas(o)):    # AS.2w: os que se cortam para os conjuntos soldados; o peso deles já está na lista de peças
+    if o.cena.lidas and (dos_conjuntos := mpc.marcas(o)):    # AS.2y: os que se cortam para os conjuntos soldados; o peso deles já está na lista de peças
         linhas = [[m.marca, str(m.quantidade), m.peca.perfil, _mm(q.comprimento), _dec(q.peso), _dec(m.quantidade * q.peso), ", ".join(mpc.conjuntos_de(m))]
                   for m in dos_conjuntos for _p, q in m.peca.geometria.perfis]
         _em_colunas(f, *((_d + entre, 0.0) if separa else (x2, y2 - 9.0 * mm)), "PERFIS DOS CONJUNTOS SOLDADOS (JÁ CONTADOS NA LISTA DE PEÇAS)",

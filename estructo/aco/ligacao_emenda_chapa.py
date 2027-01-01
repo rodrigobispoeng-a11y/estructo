@@ -91,8 +91,8 @@ def sugerir_divisoria(p: lt.Parametros) -> None:
     """Acrescenta às medidas das talas (`ligacao_emendas`) as da chapa e das cantoneiras."""
     q, secoes, z0 = p.emenda, (p.viga.secao, p.pilar.secao), 1000 * em.desvio(p)
     h = [500 * s.h for s in secoes]
-    p.placa_x = max(h[0], h[1] + z0) + max(h[0], h[1] - z0)
-    p.placa_y = 1000 * max(m[0] for s in secoes for m in lt._mesas(s))
+    p.placa_x = float(math.floor(max(h[0], h[1] + z0) + max(h[0], h[1] - z0) + 1e-6))           # em mm inteiros, para baixo: `SOBRA` deixa
+    p.placa_y = float(math.floor(1000 * max(m[0] for s in secoes for m in lt._mesas(s)) + 1e-6))
     tw, larg = 1000 * max(s.tw for s in secoes), 1000 * min(m[0] for s in secoes for m in lt._mesas(s))
     reta = 2 * min(min(1000 * lt._reta(s)[1] + z, -1000 * lt._reta(s)[0] - z) for s, z in zip(secoes, (0.0, z0)))
     p.t_chapa = lt._chapa(max(0.6 * tw, 6.3))
@@ -109,6 +109,7 @@ def sugerir_divisoria(p: lt.Parametros) -> None:
     n = max(1, min(4, int((reta - 2 * borda) // entre) + 1))
     p.altura_chapa = (n - 1) * entre + 2 * borda
     p.furos = lt.Furacao(d, posicoes=[(x, entre * (k - (n - 1) / 2)) for k in range(n)])
+    p.furos_mesa = replace(p.furos_mesa, d=d)               # um parafuso só na emenda
     pede = max(x, q.gabarito / 2 - 1000 * min(s.tw for s in secoes) / 2) + lig.borda_minima(d)
     p.largura_chapa = next((a for a in lt.ABAS_COMERCIAIS if a >= pede), lt.ABAS_COMERCIAIS[-1])
 

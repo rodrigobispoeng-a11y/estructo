@@ -19,7 +19,7 @@ from estructo.modelo.elementos import DesenhoPlanta
 EU, EV = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
 FACES = (("A", -EV), ("B", -EU), ("C", EV), ("D", EU))           # a letra e a normal da face, nos eixos da peça: A e C nas mesas, B e D na alma
 ESQUEMA_MM = (38.0, 30.0)                                        # mm no papel: o maior tamanho do esquema, entre os pilares das pontas
-DA_FOLHA_MM = (110.0, 75.0)                                      # o da folha com vários pilares, um só para todos eles (AS.2w)
+DA_FOLHA_MM = (110.0, 75.0)                                      # o da folha com vários pilares, um só para todos eles (AS.2y)
 LOCALIZACAO, NA_FOLHA = "localizacao", "localizacao_da_folha"    # em `aplicacao`: os dados do esquema, no pilar; as marcas que ele destaca, no da folha
 SIMBOLO_MM, BOLHA_MM, JUNTO_MM, ALEM_MM = 3.6, 2.4, 9.0, 7.0                   # a altura do pilar no esquema; o raio da bolha do eixo; menos que isso entre pilares, sem o nome
 

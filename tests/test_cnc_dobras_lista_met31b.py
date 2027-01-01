@@ -330,7 +330,7 @@ def test_lista_completa_o_conjunto_da_peca_escolhida(obra, tmp_path):
     assert [(x[0], x[4]) for x in regs if x[0] in "HW"] == [("H", "VG2"), ("W", "TP1")] and [x[1] for x in regs if x[0] == "N"] == ["TP1.nc1"]
     # a peça de um conjunto da lista que não tem medida de fabricação é dita
     sem = [ec.Linha(**{**x.__dict__, "peca": None}) if x.marca == "ER1" else x for x in xs]
-    cs, fora = ec.lista(sem, [x for x in sem if x.marca == "PL1"])
+    cs, fora = ec.lista(sem, [x for x in sem if x.marca == "PF1"])
     assert fora == ["ER1"] and [q.marca for q, _n in cs[0].partes] == ["B1", "LT1"]
 
 

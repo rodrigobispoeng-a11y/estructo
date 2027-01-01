@@ -1,4 +1,4 @@
-"""AS.2w: os apontamentos do Eng. Rodrigo (01/01/2027) no detalhamento lido do IFC: códigos pela função, quadrantes, o escondido em tracejado, linha de
+"""AS.2y: os apontamentos do Eng. Rodrigo (01/01/2027) no detalhamento lido do IFC: códigos pela função, quadrantes, o escondido em tracejado, linha de
 concordância, parafuso comprido, localização por folha e a treliça na posição da obra. Arquivos sintéticos, oráculos de mão com as medidas deles."""
 from __future__ import annotations
 

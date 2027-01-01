@@ -222,7 +222,8 @@ def test_trocar_marca_leva_a_peca_simples_e_recusa_nome_de_outro_desenho(numerad
     h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "V-10A", p.criterios))
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
     achado = next(d for d in e.documentos if d.id == simples.id)
-    assert achado.nome == simples.nome.replace("VG1", "V-10A") != "V-10A" and achado.aplicacao["marca"] == "V-10A" and "VG1" not in repr(achado.objetos)
+    # o perfil tem a marca dele (AS.2w): o desenho guarda o nome e passa a dizer o conjunto com a marca nova
+    assert achado.nome == simples.nome != "V-10A" and "V-10A" in repr(achado.objetos) and "VG1" not in repr(achado.objetos)
     copia = copy.deepcopy(next(d for d in e.documentos if d.nome == "VG2"))
     copia.id, copia.nome = "copia", "V-20"
     e.documentos.append(copia)

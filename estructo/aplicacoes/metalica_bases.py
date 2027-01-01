@@ -230,7 +230,7 @@ def _planta_da_base(f: _Folha, o: Base, simples: bool = False) -> None:
         for x in ls:
             if x.cortada:
                 f.reta(N_PERFIL, x.a, x.b)
-        for c in p.corpos if p.nome and not simples else ():  # AS.2w: as nervuras do arquivo em cima da placa
+        for c in p.corpos if p.nome and not simples else ():  # AS.2y: as nervuras do arquivo em cima da placa
             if c.tipo == pd.CHAPA and 1.0 < c.caixa[0][2] - o.topo < 60.0 and np.ptp(np.array(c.caixa), 0)[2] > 40.0:
                 x0, y0, x1, y1 = caixa_em_planta([o.planta(v) for fa in c.faces for v in fa])
                 f.anel(N_CHAPA, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
@@ -269,7 +269,7 @@ def locacao(o, cena: mc.Cena, lista: list[Base]):
         _planta_da_base(f, b, simples=True)
     f.em(0.0, 0.0)
     mv.eixos(f, o.eixos, (x0, y0, x1, y1), (26.2 * f.mm, 20.7 * f.mm, 20.7 * f.mm, 26.2 * f.mm), oc=oc)
-    if cena.lidas:                                           # AS.2w: o texto da base não cai em cima do eixo
+    if cena.lidas:                                           # AS.2y: o texto da base não cai em cima do eixo
         for _nome, (ax, ay), (dx, _dy) in o.eixos:
             k = 0.3 * f.mm
             oc.caixa(*((x0, ay - k, x1, ay + k) if dx else (ax - k, y0, ax + k, y1)))
@@ -556,7 +556,7 @@ def _materiais(b: Base) -> list[str]:
 
 
 def _soldas_lidas(b: Base, p: mc.Peca) -> list[tuple]:
-    """AS.2w: os cordões que o arquivo traz na placa de base: [(ponto em planta, perna, lados, nome do que se solda)], um de cada, de baixo para cima."""
+    """AS.2y: os cordões que o arquivo traz na placa de base: [(ponto em planta, perna, lados, nome do que se solda)], um de cada, de baixo para cima."""
     placa = next((c for c in p.corpos if c.tipo == pd.CHAPA and abs(c.caixa[1][2] - b.topo - b.chapas[0][2]) < 1.0), None) if b.chapas else None
     saida: dict[tuple, tuple] = {}
     for a, c, perna, lados, _quantos, comprimento, filete in p.soldas:
@@ -584,7 +584,7 @@ def _solda_lida(f: _Folha, alvo, onde, perna: float, lados: int, nome: str) -> N
 
 
 def _do_arquivo(b: Base, p: mc.Peca) -> list[str]:
-    """AS.2w: a placa e os chumbadores como estão no modelo de fabricação, e o que ele não traz."""
+    """AS.2y: a placa e os chumbadores como estão no modelo de fabricação, e o que ele não traz."""
     if not p.nome or b.do_modelo is not None:
         return []
     from estructo.aplicacoes.metalica_folha import _mm

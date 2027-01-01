@@ -1,4 +1,4 @@
-"""A folha da treliça lida do modelo de fabricação (AS.2w), no modelo da tesoura aprovada (MET.37) e na posição em que ela fica na obra. Sem Qt.
+"""A folha da treliça lida do modelo de fabricação (AS.2y), no modelo da tesoura aprovada (MET.37) e na posição em que ela fica na obra. Sem Qt.
 
 O banzo inclinado sai inclinado e a cumeeira, no alto: a elevação é a treliça vista de lado, sem girar. Cada barra leva a marca da peça num círculo, o
 perfil ao longo dela e, uma vez por marca, o triângulo da inclinação. As medidas da elevação são as dos nós; as de fabricação de cada barra estão no

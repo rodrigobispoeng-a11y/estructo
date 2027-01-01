@@ -1,4 +1,4 @@
-"""O desenho da barra redonda dobrada (AS.2w): corrente, contraventamento de barra com as pontas viradas. Sem Qt.
+"""O desenho da barra redonda dobrada (AS.2y): corrente, contraventamento de barra com as pontas viradas. Sem Qt.
 
 Em escala, uma barra de 1/4" com 3 m é uma linha que ocupa a folha inteira e não diz como dobrar. Aqui sai o esquema dela, com o trecho do meio
 deitado: o comprimento de cada trecho pelo eixo, o ângulo de cada dobra e o comprimento de corte.

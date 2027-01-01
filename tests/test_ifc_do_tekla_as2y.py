@@ -1,4 +1,4 @@
-"""AS.2w: o IFC do Tekla Structures detalhado: parafusos, furos, soldas, cada ligação diferente, as fachadas, as perspectivas e a lista no fim. O arquivo é
+"""AS.2y: o IFC do Tekla Structures detalhado: parafusos, furos, soldas, cada ligação diferente, as fachadas, as perspectivas e a lista no fim. O arquivo é
 sintético (`ifc_tekla_sintetico`) e os oráculos são contas de mão com as medidas dele."""
 from __future__ import annotations
 

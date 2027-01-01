@@ -299,6 +299,17 @@ def _sugerir_obra(p: lt.Parametros, d_max: float) -> lt.Parametros:
     return p
 
 
+def com_as_bordas(p: lt.Parametros, borda: float) -> lt.Parametros:
+    """Na montagem, com os parafusos de outro diâmetro: os furos a `borda` das pontas da orelha e das chapas, e a orelha do tamanho que eles pedem."""
+    if p.emenda.etapa != MONTAGEM or not p.furos.posicoes:
+        return p
+    livre = p.emenda.recuo + borda
+    dx, dy = (max(livre - min(v[k] for v in p.furos.posicoes), 0.0) for k in (0, 1))
+    furos = replace(p.furos, posicoes=[(x + dx, y + dy) for x, y in p.furos.posicoes])
+    return replace(p, furos=furos, altura_chapa=max(p.altura_chapa, max(x for x, _ in furos.posicoes) - p.emenda.recuo + borda),
+                   largura_chapa=max(p.largura_chapa, max(y for _, y in furos.posicoes) + borda))
+
+
 def _sugerir_chapas(p: lt.Parametros, d_max: float) -> lt.Parametros:
     a, b, z0 = p.viga.secao, p.pilar.secao, em.desvio(p)
     cima, baixo, larg = max(a.h / 2, b.h / 2 + z0), max(a.h / 2, b.h / 2 - z0), 1000 * max(a.b, b.b)

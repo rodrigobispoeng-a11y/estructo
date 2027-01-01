@@ -34,7 +34,7 @@ from estructo.modelo import pecas_soldadas as ps
 AZIMUTE, ELEVACAO = -105.0, 35.264          # graus: de onde se olha a perspectiva
 ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125, 150, 175, 200, 250, 300, 400, 500)
 PERSPECTIVA_MM = (620.0, 430.0)
-DO_CANTO_MM = (330.0, 200.0)             # AS.2w: as quatro cabem numa folha A1
+DO_CANTO_MM = (330.0, 200.0)             # AS.2y: as quatro cabem numa folha A1
 MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
 MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
 MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
@@ -82,7 +82,7 @@ ALTURA_DO_CANTO = 19.0                                   # graus
 
 
 def dos_cantos(o, cena: mc.Cena) -> list:
-    """AS.2w: a estrutura vista dos quatro cantos, com os eixos que se encontram em cada um no título."""
+    """AS.2y: a estrutura vista dos quatro cantos, com os eixos que se encontram em cada um no título."""
     corpos, furos = da_perspectiva(cena), dos_furos(cena.pecas)
     exs, eys = mv.ortogonais(o.eixos)
     saida = []
@@ -438,7 +438,7 @@ def cobertura(o, cena: mc.Cena, ordem: int):
 
 
 def _da_cobertura_lida(cena: mc.Cena) -> list:
-    """AS.2w: as peças do arquivo que não estão nos planos das paredes: as tesouras, as terças e o que as trava."""
+    """AS.2y: as peças do arquivo que não estão nos planos das paredes: as tesouras, as terças e o que as trava."""
     from shapely.geometry import MultiPoint, Point
     nomeadas = [p for p in cena.pecas if p.nome and p.elemento not in (pd.PILAR, pd.VIGA, ps.CHAPA)]
     if not nomeadas or len(cena.pilares) < 3:

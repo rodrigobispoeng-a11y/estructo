@@ -1,4 +1,4 @@
-"""Os perfis que formam um conjunto soldado, cada um como sai do corte (AS.2w): os da tesoura, da mão francesa, da viga com cantoneiras. Sem Qt.
+"""Os perfis que formam um conjunto soldado, cada um como sai do corte (AS.2y): os da tesoura, da mão francesa, da viga com cantoneiras. Sem Qt.
 
 A folha do conjunto mostra onde cada perfil vai e a marca dele; aqui cada marca ganha o próprio desenho, com o comprimento, as pontas e os furos.
 """
@@ -112,7 +112,7 @@ def marcas(o) -> list[fb.Marca]:
             notas = [NOS_CONJUNTOS + ", ".join(f"{c} ({n}X)" for c, n in onde.items())]
             if espelhadas:
                 notas.append(f"{direitas}X COMO NO DESENHO E {espelhadas}X ESPELHADAS")
-            saida.append(fb.Marca(nome, e, [e] * (direitas + espelhadas), tuple(notas), True))
+            saida.append(fb.Marca(nome, e, [e] * (direitas + espelhadas), notas=tuple(notas), pontas=True))
     return saida
 
 

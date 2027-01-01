@@ -92,20 +92,21 @@ def _antes_da_calandra(curva, faces, furos, vazios, M=None, t=(0.0, 0.0, 0.0)) -
 
 
 def _perfis_da(m: fb.Marca) -> list[tuple]:
-    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m, rasgos), raio do perfil curvo)] de uma peça da marca."""
-    x = m.peca
+    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m, rasgos), raio do perfil curvo)] de uma peça da marca. O principal do conjunto
+    soldado tem a marca do perfil (AS.2w)."""
+    x, principal = m.peca, getattr(m, "perfil", "") or m.marca
     if isinstance(x, fb.Conjunto):
         furos = [((f.s, f.u, f.v), x.direcao_do_furo(f), f.d) for f in x.furos]
         soltos = cs.faces_dos_componentes(x)                                      # AS.4a: a máquina corta cada perfil do composto
         if soltos:
-            return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0]), 0.0) for nome, faces, lado in soltos]
+            return [(f"{principal}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0]), 0.0) for nome, faces, lado in soltos]
         faces, vazios = cs.corpo_do_perfil(x)
         if x.curva is not None:
-            return [(m.marca, x.perfil, x.aco, x.comprimento, _antes_da_calandra(x.curva, faces, furos, vazios), x.curva.raio)]
-        return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios, 0.0, x.rasgos), 0.0)]
+            return [(principal, x.perfil, x.aco, x.comprimento, _antes_da_calandra(x.curva, faces, furos, vazios), x.curva.raio)]
+        return [(principal, x.perfil, x.aco, x.comprimento, (faces, furos, vazios, 0.0, x.rasgos), 0.0)]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
-        nome = gt.marca_do_perfil(m.marca, k, parte)
+        nome = gt.marca_do_perfil(principal if k == 1 else m.marca, k, parte)
         corpo, raio = (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios), 0.0
         if id(parte) in x.geometria.curvas:
             curva, *eixos = x.geometria.curvas[id(parte)]
@@ -132,6 +133,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     perfis: dict[str, list[Linha]] = {}
     partes: dict[int, list] = {}
     donos: dict[object, list[NoConjunto]] = {}
+    dos_perfis: dict[tuple, list[Linha]] = {}                    # AS.2w: (marca do perfil, sem o rasgo, tipo da peça) → as linhas dele
     faltam = {i for x in edificio.ligacoes_metalicas for i in lgm.sem_os_rasgos(edificio, x)}
     for numero, m in enumerate(f.marcas):
         if isinstance(m.peca, fb.Trelica):
@@ -142,24 +144,32 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
             chapas.append(c)
             partes.setdefault(id(c), []).append(parte)
         conjunto, barras = _do_conjunto(m, numero), _perfis_da(m)
-        gabaritos = {nome: feitos for nome, _p, feitos in gt.da_marca(m)}
+        gabaritos = {m.perfil if m.perfil and nome == m.marca else nome: feitos for nome, _p, feitos in gt.da_marca(m)}
         # sem perfil, a peça principal é a chapa mais pesada
         maior = None if barras else max(chapas, key=lambda c: c.peso, default=None)
         for c, n in Counter(chapas).items():
             donos.setdefault(c, []).append(replace(conjunto, n=n, principal=c is maior or c == maior))
+        sem_rasgo = not faltam.isdisjoint(m.elementos)
+        chave = (m.perfil, sem_rasgo, type(m.peca))           # o composto soldado no modelo sai inteiro, e o dos critérios, em cada perfil dele
         for k, (marca, nome, aco, comprimento, corpo, raio) in enumerate(barras):
-            nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)],
+            lugar = replace(conjunto, principal=not k)
+            if not k and (iguais := dos_perfis.get(chave)):      # o mesmo perfil noutro conjunto: a forma já foi conferida ao dar a marca
+                for x in iguais:
+                    _somar(x, m.quantidade, [lugar] if x.lugares else [], [m.marca])
+                continue
+            feitas = dos_perfis.setdefault(chave, []) if m.perfil and not k else []
+            nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[lugar],
                          gabaritos=gabaritos.get(marca, []))
             if m.peca.eixo_a_eixo:
                 nova.avisos.append(EIXO_A_EIXO)
-            elif not faltam.isdisjoint(m.elementos):
+            elif sem_rasgo:
                 nova.avisos.append(SEM_RASGO)
             else:
                 try:
                     if pf.medidas_do_variavel(nome):         # AS.4e: solda-se de três chapas, e são elas que se cortam
                         for sufixo, p, avisos in cp.do_variavel(marca, nome, aco, *corpo[:3]):
                             parte = "Alma" if sufixo == cp.ALMA_DO_VARIAVEL else "Mesa"
-                            _juntar(perfis.setdefault(p.marca, []), Linha(p.marca, True, f"{parte} de {nome}, {_mm(p.comprimento)} × {_mm(p.medidas[0])} × {_mm(p.medidas[1])}",
+                            feitas += _juntar(perfis.setdefault(p.marca, []), Linha(p.marca, True, f"{parte} de {nome}, {_mm(p.comprimento)} × {_mm(p.medidas[0])} × {_mm(p.medidas[1])}",
                                                                          aco, m.quantidade, p, avisos, [m.marca]))
                         continue
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)
@@ -167,7 +177,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
                         nova.avisos.append(CALANDRAR.format(_mm(raio)))
                 except cp.SemNC as e:
                     nova.avisos.append(str(e))
-            _juntar(perfis.setdefault(marca, []), nova)
+            feitas += _juntar(perfis.setdefault(marca, []), nova)
     saida = _com_nomes(perfis)
     usadas = {x.marca for x in saida}
     for c, marca in f.chapas.items():
@@ -215,20 +225,25 @@ def _nao_detalhadas(edificio, f: fb.Fabricacao) -> list[Linha]:
     return [Linha(nome, False, perfil, "", 1, None, [motivo(nome)]) for i, nome, perfil in todas if i not in feitas]
 
 
-def _juntar(mesmas: list[Linha], nova: Linha) -> None:
-    """A mesma peça simples em dois conjuntos soma na quantidade."""
+def _somar(x: Linha, quantidade: int, lugares: list[NoConjunto], conjuntos: list[str]) -> None:
+    x.quantidade += quantidade
+    for d in lugares:                                          # duas iguais no mesmo conjunto
+        k = next((k for k, y in enumerate(x.lugares) if y.numero == d.numero), None)
+        if k is None:
+            x.lugares.append(d)
+        else:
+            x.lugares[k] = replace(x.lugares[k], n=x.lugares[k].n + d.n, principal=x.lugares[k].principal or d.principal)
+    x.conjuntos += [c for c in conjuntos if c not in x.conjuntos]
+
+
+def _juntar(mesmas: list[Linha], nova: Linha) -> list[Linha]:
+    """A mesma peça simples em dois conjuntos soma na quantidade. Devolve a linha em que ela ficou."""
     for x in mesmas:
         if x.descricao == nova.descricao and x.avisos == nova.avisos and x.gabaritos == nova.gabaritos and _igual(x.peca, nova.peca):
-            x.quantidade += nova.quantidade
-            for d in nova.lugares:                             # duas iguais no mesmo conjunto
-                k = next((k for k, y in enumerate(x.lugares) if y.numero == d.numero), None)
-                if k is None:
-                    x.lugares.append(d)
-                else:
-                    x.lugares[k] = replace(x.lugares[k], n=x.lugares[k].n + d.n, principal=x.lugares[k].principal or d.principal)
-            x.conjuntos += [c for c in nova.conjuntos if c not in x.conjuntos]
-            return
+            _somar(x, nova.quantidade, nova.lugares, nova.conjuntos)
+            return [x]
     mesmas.append(nova)
+    return [nova]
 
 
 def _nuvem(p: nc.PecaCNC, giro: tuple[bool, bool]) -> dict[tuple, np.ndarray]:

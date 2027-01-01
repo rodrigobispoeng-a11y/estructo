@@ -52,7 +52,7 @@ class _Barra:
 
 
 def nome(peca: pd.PecaDetalhada) -> str:
-    """Pilar, viga, escada, treliça ou avulsa. A de um perfil só é o que a leitura disse; a avulsa, o que o arquivo diz que ela é (AS.2w)."""
+    """Pilar, viga, escada, treliça ou avulsa. A de um perfil só é o que a leitura disse; a avulsa, o que o arquivo diz que ela é (AS.2y)."""
     o_que = _nome(peca)
     return peca.nome or o_que if o_que == OUTRA else o_que
 

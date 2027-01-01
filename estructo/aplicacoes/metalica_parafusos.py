@@ -1,4 +1,4 @@
-"""Os parafusos que passam demais da porca (AS.2w): o aviso e, na obra lida do arquivo, a troca pelo comprimento comercial que basta. Sem Qt."""
+"""Os parafusos que passam demais da porca (AS.2y): o aviso e, na obra lida do arquivo, a troca pelo comprimento comercial que basta. Sem Qt."""
 from __future__ import annotations
 
 from collections import defaultdict

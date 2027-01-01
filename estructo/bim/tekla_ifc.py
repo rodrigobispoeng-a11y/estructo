@@ -1,4 +1,4 @@
-"""O que o IFC do Tekla Structures traz fora do lugar em que os outros programas põem (AS.2w, pedido do Eng. Rodrigo de 01/01/2027). Sem Qt.
+"""O que o IFC do Tekla Structures traz fora do lugar em que os outros programas põem (AS.2y, pedido do Eng. Rodrigo de 01/01/2027). Sem Qt.
 
 A marca do conjunto está no `IfcElementAssembly`, a da peça no `Tag` e o perfil na `Description`. Os furos não cortam as peças: cada parafuso é um
 `IfcMechanicalFastener` com um cilindro por parede furada, a cabeça, a haste, a arruela e a porca. As soldas são `IfcFastener`, com a perna de cada

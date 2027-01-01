@@ -135,37 +135,43 @@ INTEIRA = "inteira"                # em `aplicacao`: o desenho saiu com a obra i
 def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
     """MET.22: os desenhos de montagem e fabricação da estrutura metálica em dia com o modelo (`_em_dia`). `escolha` (MET.22e,
     `metalica_desenho.Escolha`): só esses são refeitos, e os outros ficam como estão."""
+    from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha)
+    m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios, escolha)
+    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha))
 
 
 def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
     """MET.22e, «Atualizar folhas»: em dia só os desenhos que já existem, quando a estrutura inteira ainda não foi detalhada."""
     from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    ja = {dt.chave(d) for d in edificio.documentos if d.tipo == mf.TIPO}
+    m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios)
+    ja = {dt.chave(d) for d in m.edificio.documentos if d.tipo == mf.TIPO}
     inteira = any(d.tipo == mf.TIPO and d.aplicacao.get(INTEIRA) for d in edificio.documentos)
-    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja)
+    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja))
 
 
 def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escolha=None, so=None) -> ResultadoEtapa:
     """Os desenhos que saem só da geometria, refeitos: o editado ou verificado à mão fica, com a marca ⚠, e o gerado de uma peça que não
     existe mais sai, também da folha. Com `escolha`, só os escolhidos mudam; `so`: as chaves dos que podem entrar."""
     from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import metalica_pilar as mpl
     from estructo.aplicacoes import painel_pi_desenho as pip
     from estructo.aplicacoes import vigota_montagem_desenho as vmd
     from estructo.desenho import verificacao as vf
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
     if getattr(escolha, "inteira", False):           # MET.34c: a obra inteira e os gabaritos pedidos
         escolha = None
-    if detalhador == "metalicas" and escolha is None:          # AS.2w: o esquema dos pilares de cada folha acompanha as marcas
-        from estructo.aplicacoes import metalica_pilar as mpl
+    if detalhador == "metalicas" and escolha is None:          # AS.2y: o esquema dos pilares de cada folha acompanha as marcas
         docs += mpl.em_dia(edificio, docs)
     if so is not None:
         docs = [d for d in docs if dt.chave(d) in so]
     if detalhador == "metalicas":                    # quem saiu com a obra inteira continua marcado
         marcados = {dt.chave(d) for d in edificio.documentos if d.tipo == tipo and d.aplicacao.get(INTEIRA)}
         for d in docs:
+            if mpl.NA_FOLHA in d.aplicacao:          # o esquema é da folha, não da obra
+                continue
             if (escolha is None and so is None) or dt.chave(d) in marcados:
                 d.aplicacao[INTEIRA] = True
     r = dt.detalhar(projeto, edificio, (detalhador,), docs=docs, avisos=avisos)

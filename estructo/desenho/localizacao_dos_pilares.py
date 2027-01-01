@@ -1,4 +1,4 @@
-"""AS.2w: o esquema «LOCALIZAÇÃO» uma vez em cada folha com pilares metálicos, no pé, encostado à esquerda do carimbo. Sem Qt.
+"""AS.2y: o esquema «LOCALIZAÇÃO» uma vez em cada folha com pilares metálicos, no pé, encostado à esquerda do carimbo. Sem Qt.
 
 O desenho de cada pilar traz os dados do esquema (`metalica_pilar.LOCALIZACAO`); a montagem guarda o canto dele na folha em que entra um pilar, e no fim
 sai um só desenho, com todos os pilares que a folha detalha em traço cheio.

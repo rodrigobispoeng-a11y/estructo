@@ -1,4 +1,4 @@
-"""As ligações parafusadas de uma estrutura lida do modelo de fabricação (AS.2w): acha cada nó pelas peças que os parafusos prendem, junta os
+"""As ligações parafusadas de uma estrutura lida do modelo de fabricação (AS.2y): acha cada nó pelas peças que os parafusos prendem, junta os
 iguais e desenha um detalhe de cada, com as chapas, os furos, os parafusos e as soldas que o arquivo traz. Sem Qt.
 
 Os nós de `metalica_cena.nos` são os dos tipos que o programa calcula (viga em pilar, contraventamento, suporte de terça). Aqui a ligação é a que o

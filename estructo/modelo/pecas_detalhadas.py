@@ -74,9 +74,9 @@ class PecaDetalhada:
     elemento: str = VIGA
     partes: list[ParteDetalhada] = field(default_factory=list)            # a primeira é o perfil principal
     lugares: list[LugarDaPeca] = field(default_factory=list)
-    # AS.2w: [(índice da parte soldada, da que a segura, perna em mm, 1 ou 2 lados, quantos cordões iguais, comprimento de cada um em mm, se é filete)]
+    # AS.2y: [(índice da parte soldada, da que a segura, perna em mm, 1 ou 2 lados, quantos cordões iguais, comprimento de cada um em mm, se é filete)]
     soldas: list = field(default_factory=list)
-    nome: str = ""                                    # AS.2w: o que o arquivo diz que a peça é («Terça»), para as listas
+    nome: str = ""                                    # AS.2y: o que o arquivo diz que a peça é («Terça»), para as listas
 
 
 @dataclass
@@ -88,7 +88,7 @@ class ParafusoDetalhado:
     lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz, lx, ly, lz), ...]: l é o lado de `faces`, quando há
     faces: list = field(default_factory=list)         # o corpo, em mm: z da face de baixo da cabeça para a ponta e x ao longo de l
     escareado: tuple = ()                             # AS.7b: (ø da cabeça na face, altura do cone), em mm, da cabeça embutida na chapa
-    era: str = ""                                     # AS.2w: o comprimento que o arquivo traz, no que passava demais da porca e foi corrigido
+    era: str = ""                                     # AS.2y: o comprimento que o arquivo traz, no que passava demais da porca e foi corrigido
 
 
 @dataclass
@@ -105,7 +105,7 @@ class DetalhamentoMetalico:
     peso_do_usuario: list[str] = field(default_factory=list)              # as barras em que ele foi mudado no programa: a revisão do arquivo não mexe
     leitura_do_peso: int = 0                           # AS.2t e AS.2u: a regra com que ele foi lido (`peso_das_chapas.DE_UM_PERFIL` e `SOLTA_DIVIDIDA`)
     revisao: int = 0
-    codigos: dict[str, dict[str, str]] = field(default_factory=dict)      # AS.2w: marca do arquivo → código pela função (`aco.marcas_por_funcao`)
+    codigos: dict[str, dict[str, str]] = field(default_factory=dict)      # AS.2y: marca do arquivo → código pela função (`aco.marcas_por_funcao`)
     id: str = field(default_factory=_novo_id)
 
 

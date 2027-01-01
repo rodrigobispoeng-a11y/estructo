@@ -1,4 +1,4 @@
-"""As marcas pela função no lugar das do arquivo do Tekla (AS.2w, D-4583): PM.1 é o primeiro conjunto de pilar e pm1, o perfil dele. Sem Qt.
+"""As marcas pela função no lugar das do arquivo do Tekla (AS.2y, D-4583): PM.1 é o primeiro conjunto de pilar e pm1, o perfil dele. Sem Qt.
 
 Maiúscula com ponto é conjunto, o que se monta; minúscula sem ponto é peça simples, o que se corta. A peça que vai sozinha para a obra é as duas coisas: TÇ.1 na
 montagem e tç1 na fabricação. A correspondência com a marca do arquivo fica gravada, e na revisão dele cada peça continua com o código que tinha.

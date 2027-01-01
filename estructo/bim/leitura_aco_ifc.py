@@ -64,7 +64,7 @@ class _Corpo:
     chave: str = ""                  # o conjunto do arquivo (IfcElementAssembly), se houver
     pontos: np.ndarray = field(default=None, repr=False)
     do_advance: bool = False
-    furos: list = field(default_factory=list, repr=False)      # AS.2w: [(ponto na primeira face, direção, ø, espessura)], os que o arquivo dá fora das faces
+    furos: list = field(default_factory=list, repr=False)      # AS.2y: [(ponto na primeira face, direção, ø, espessura)], os que o arquivo dá fora das faces
     guid: str = ""
 
     def __post_init__(self) -> None:
@@ -93,7 +93,7 @@ class _Corpo:
 
 @dataclass
 class _DoTekla:
-    """AS.2w: o que o arquivo do Tekla traz fora dos corpos."""
+    """AS.2y: o que o arquivo do Tekla traz fora dos corpos."""
     ativo: bool = False
     parafusos: list = field(default_factory=list)
     soldas: list = field(default_factory=list)
@@ -121,7 +121,7 @@ def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = No
                 dono[x.id()], conjuntos[x.id()] = r.RelatingObject.GlobalId, r.RelatingObject
     saida, solidos, geral = [], Solidos(escala), None
     for classe in CLASSES:
-        if do_tekla and classe in FIXADORES:                 # AS.2w: lidos à parte, com os furos e as soldas
+        if do_tekla and classe in FIXADORES:                 # AS.2y: lidos à parte, com os furos e as soldas
             continue
         try:
             lista = f.by_type(classe, include_subtypes=False)
@@ -798,7 +798,7 @@ class EstruturaLida:
     niveis: list = field(default_factory=list)                 # [(nome, cota em mm)], os pavimentos do arquivo
     barras: list = field(default_factory=list)                 # AS.2i: [`barras_do_ifc.BarraLida`]
     perfis: list = field(default_factory=list)                 # os perfis que o catálogo não tem, como `biblioteca.PerfilProprio`
-    do_tekla: bool = False                                     # AS.2w: as marcas saem pela função das peças
+    do_tekla: bool = False                                     # AS.2y: as marcas saem pela função das peças
 
 
 def ler(caminho: str) -> EstruturaLida:
@@ -820,7 +820,7 @@ def copiar(lida: EstruturaLida) -> EstruturaLida:
 def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
     """A leitura com as marcas do arquivo, sem o prefixo comum, e as do programa onde elas faltam ou se repetem. `antes`: o detalhamento da
     revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício.
-    A do Tekla sai com os códigos pela função da peça (AS.2w, D-4583); a obra lida antes disso fica com as do arquivo."""
+    A do Tekla sai com os códigos pela função da peça (AS.2y, D-4583); a obra lida antes disso fica com as do arquivo."""
     from estructo.aco import marcas_por_funcao as mpf
     from estructo.aco.pecas_exatas import separar_marcas
     pela_funcao = crua.do_tekla if antes is None else bool(antes.codigos)

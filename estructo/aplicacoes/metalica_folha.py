@@ -31,7 +31,7 @@ NIVEIS = ((N_PERFIL, "Perfis"), (N_CHAPA, "Chapas"), (N_FURO, "Furos e parafusos
           (N_CONCRETO, "Concreto e grout"), (N_CHUMBADOR, "Chumbadores"), (N_SOLDA, "Símbolos de solda"),
           (N_SUBTITULO, "Títulos das vistas"), (N_COTA, "Cotas e níveis"), (N_TITULO, "Título"))
 MONTAGEM, LIGACOES, CONJUNTOS, CHAPAS = "met_montagem", "met_ligacoes", "met_conjuntos", "met_chapas"        # `gerar_folhas.SUFIXOS_FOLHA`
-LISTAS = "met_lista"                                         # AS.2w: a lista de material sozinha, no fim
+LISTAS = "met_lista"                                         # AS.2y: a lista de material sozinha, no fim
 SUBTITULO_MM = 2.8
 ESCALAS_DE_PLANTA = (50, 75, 100, 125, 150, 200, 250, 500)
 ESCALAS_DE_PECA = (10, 15, 20, 25, 30, 40, 50, 75, 100)
@@ -393,7 +393,7 @@ class _Obra:
     cena: object = None           # metalica_cena.Cena
     cantos: frozenset = frozenset()                          # as macros dos cantos de treliça calculados (`importar_ligacoes.cantos_aceitos`)
     norte: float = 0.0            # rad, a partir de Y, horário (Projeto.norte)
-    localizacao_na_folha: bool = False                       # AS.2w: o esquema dos pilares sai uma vez em cada folha deles, e não no desenho de cada um
+    localizacao_na_folha: bool = False                       # AS.2y: o esquema dos pilares sai uma vez em cada folha deles, e não no desenho de cada um
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
     interrupcoes: dict = field(default_factory=dict)         # {nome do desenho: (vão, quanto da peça aparece)} (`metalica_propriedades`)

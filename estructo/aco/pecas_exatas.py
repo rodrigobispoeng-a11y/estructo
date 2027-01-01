@@ -418,7 +418,7 @@ def linha_do_eixo(faces) -> np.ndarray | None:
 
 
 def dobras_da_barra(parte: pd.ParteDetalhada) -> np.ndarray | None:
-    """AS.2w: a linha do eixo da barra redonda com dobra; None nas outras peças."""
+    """AS.2y: a linha do eixo da barra redonda com dobra; None nas outras peças."""
     linha = linha_do_eixo([np.asarray(q, float) for q in parte.faces]) if parte.nome.startswith("Ø") else None
     return linha if linha is not None and len(linha) > 2 else None
 
@@ -435,7 +435,7 @@ def perfil(parte: pd.ParteDetalhada) -> PerfilExato:
     k = max(range(len(faces)), key=lambda i: abs(float(vetores[i] @ e)))
     area = abs(float(vetores[k] @ e))
     area -= sum(abs(float(_normal(np.asarray(a, float)) @ e)) for i, a in parte.vazios if i == k)
-    if (dobras := dobras_da_barra(parte)) is not None:       # AS.2w: o comprimento de corte, e não o de ponta a ponta
+    if (dobras := dobras_da_barra(parte)) is not None:       # AS.2y: o comprimento de corte, e não o de ponta a ponta
         passos = np.diff(dobras, axis=0)
         comprimento = float(np.linalg.norm(passos, axis=1).sum())
         area = max(float(np.linalg.norm(_normal(f))) for f in faces if len(f) > 4)
@@ -838,7 +838,7 @@ def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
 
 def _a_mesma(a: Geometria, b: Geometria) -> bool:
     """Os mesmos perfis, com menos de 1 mm de diferença no comprimento, e as mesmas chapas e furos nos mesmos lugares; a peça pode estar
-    lida da outra ponta ou girada meia volta (a espelhada é outra peça). O comprimento de corte da barra dobrada soma os trechos: 2 mm (AS.2w)."""
+    lida da outra ponta ou girada meia volta (a espelhada é outra peça). O comprimento de corte da barra dobrada soma os trechos: 2 mm (AS.2y)."""
     if len(a.perfis) != len(b.perfis) or len(a.chapas) != len(b.chapas) or \
             any(x.nome != y.nome or x.aco != y.aco or abs(x.comprimento - y.comprimento) >= IGUAIS * (2 if x.nome.startswith("Ø") and dobras_da_barra(p) is not None else 1) for (p, x), (_b, y) in zip(a.perfis, b.perfis)) or \
             Counter(id(c) for _x, c in a.chapas) != Counter(id(c) for _x, c in b.chapas):
@@ -919,7 +919,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
 
 
 def _soldas_lidas(p: pd.PecaDetalhada, g: Geometria) -> tuple:
-    """AS.2w: as soldas que o arquivo traz, uma por peça soldada e perna: três cordões ou mais são o contorno."""
+    """AS.2y: as soldas que o arquivo traz, uma por peça soldada e perna: três cordões ou mais são o contorno."""
     from estructo.aco.conjuntos_soldados import SoldaNoDetalhe
     from estructo.modelo import pecas_soldadas as ps
     formas = {id(x): f for x, f in g.chapas} | {id(x): f.nome for x, f in g.perfis}

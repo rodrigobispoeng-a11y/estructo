@@ -433,7 +433,7 @@ def test_importado_de_novo_o_editado_antigo_fica_marcado(sem_calculo):
 
 @pytest.mark.parametrize("direto", [oa.TQS, oa.ESTRUCTO])
 def test_editado_do_pilar_que_pede_processamento_continua_do_tqs(sem_calculo, monkeypatch, direto):
-    """Pilar em L (T.7f): sem o detalhe puro para comparar, o editado com os ferros do TQS é do TQS nas duas trocas."""
+    """Pilar que a partida recusa: sem o detalhe puro para comparar, o editado com os ferros do TQS é do TQS nas duas trocas."""
     from estructo.aplicacoes import pilares_do_modelo as pm
     proj, e = _obra()
     _aplicar(e, oa.trocar(proj, e, oa.TQS))

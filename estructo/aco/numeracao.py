@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from estructo.modelo import marcas_fixas as mf
-from estructo.modelo.marcas_fixas import CHAPA, PECA
+from estructo.modelo.marcas_fixas import CHAPA, PECA, PERFIL
 
 FIXA, MUDOU, SEM_MARCA = "Numerada", "Mudou depois de numerada", "Sem marca"
 _PREFIXO = re.compile(r"[^\W\d_](?:[\w.-]{0,6}[^\W\d_]|-)?")               # letra no começo; no fim, letra ou hífen: o número vem em seguida
@@ -128,7 +128,7 @@ class Numerador:
         return nova
 
     def prefixo(self, classe: str, funcao: str) -> str:
-        chave = DA_FUNCAO.get(funcao, "barra") if classe == PECA else DA_CHAPA[funcao]
+        chave = "perfil" if classe == PERFIL else DA_FUNCAO.get(funcao, "barra") if classe == PECA else DA_CHAPA[funcao]
         return self.prefixos[chave]
 
     # -- o que dizer
@@ -144,7 +144,7 @@ class Numerador:
     def fora_do_modelo(self) -> list[mf.MarcaFixa]:
         """As guardadas que nenhuma peça tem agora."""
         aqui = {(x.classe, x.marca) for x in self.linhas}
-        return [m for m in self.guardadas if m.classe in (PECA, CHAPA) and (m.classe, m.marca) not in aqui]
+        return [m for m in self.guardadas if m.classe in (PECA, PERFIL, CHAPA) and (m.classe, m.marca) not in aqui]
 
     def conferir(self) -> list[str]:
         """Os avisos da obra numerada."""

@@ -73,7 +73,7 @@ def _mm(v: float, casas: int = 0) -> str:
 @lru_cache(maxsize=None)
 def perfil_do_nome(nome: str) -> bb.PerfilProprio | None:
     """O perfil que a designação diz por inteiro: «L 40x40x2,00mm», «Ue 400x75x25x4,75», «Met 40x40x1,5»; None se ela não basta."""
-    if m := re.match(r'^Ø (?:(\d+) )?(\d+)(?:/(\d+))?"$|^Ø ([\d,]+) mm$', nome):      # AS.2w: a barra redonda que o catálogo não tem
+    if m := re.match(r'^Ø (?:(\d+) )?(\d+)(?:/(\d+))?"$|^Ø ([\d,]+) mm$', nome):      # AS.2y: a barra redonda que o catálogo não tem
         d = float(m[4].replace(",", ".")) if m[4] else 25.4 * (float(m[1] or 0) + float(m[2]) / float(m[3] or 1))
         return bb.PerfilProprio(nome, bb.BARRA_REDONDA, CATEGORIA, h=round(d, 2))
     texto = re.sub(r"(\(H\)|MM)$", "", nome.upper().replace(",", ".").replace("×", "X").replace(" ", ""))

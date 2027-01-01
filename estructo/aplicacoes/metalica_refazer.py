@@ -687,6 +687,7 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
         if tuple(interrupcao) != (mj.VAO_MM, 0.0):
             com_ela.aplicacao["interrupcao"] = list(interrupcao)
     novo, peca = md.desenho_da_peca(edificio, criterios, com_ela)
+    mj.marca_ate_detalhar(doc, novo)
     a = editado.aplicacao
     escala, gerada = editado.escala, int(a.get("escala_gerada") or editado.escala)
     if escala != gerada:                                     # compara na escala em que a folha saiu; a escolhida volta no fim

@@ -117,9 +117,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14l2a Emenda de pilar em viga caixão ou tubo retangular, o cálculo: chapas nas quatro faces (45), solda de topo na obra com orelhas de montagem (137) e chapas de topo (D-4273, D-4274)
 - [x] MET.14l2b Duas cantoneiras com chapa no meio (152) e chapa divisória entre pilares (132), o cálculo (D-4275, D-4276)
 - [x] MET.14l2c Travessas de perfis duplos (S85, 1046), o cálculo (D-4277)
-- [ ] MET.14l2d As emendas da MET.14l2 na calculadora: campos, notas e detalhe em DXF
+- [x] MET.14l2d As emendas da MET.14l2 na calculadora: campos, notas e detalhe em DXF (MET.14l2a e MET.14l2b; as travessas ficam na MET.14l2g)
 - [ ] MET.14l2e As emendas da MET.14l e da MET.14l2 no 3D e no nó do projeto
 - [ ] MET.14l2f As emendas comparadas com o CYPE Connect
+- [x] MET.14l2g As travessas de perfis duplos (MET.14l2c) na calculadora: campos, detalhe em DXF e a nota da arruela em cunha no U
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
 - [ ] MET.14o Tubos: pilar, diagonal, emenda e base de tubo redondo, quadrado e retangular (22 componentes)
@@ -178,7 +179,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20zb Cálculo da base com a chapa de nó junto das nervuras ou da travessa rasgada (D-4501)
 - [x] MET.20zc No 3D, sem o cordão do rasgo que não encosta na chapa de nó inclinada em planta, e a chapa de nó retangular ou sem solda na placa acima da placa de base (D-4502)
 - [x] MET.20zd Na conta da base, sem o filete do rasgo com a chapa de nó a mais de 30° em planta (D-4501)
-- [ ] MET.20ze A nervura fica quando a chapa de nó no plano dela não se solda na placa de base, ou o aviso diz isso (D-4502)
+- [x] MET.20ze O aviso da nervura que dá lugar à chapa de nó diz quando ela não se solda na placa de base, que fica sem reforço desse lado (D-4502)
 - [ ] MET.20zf Na calculadora e no memorial da base, o aviso de penetração parcial na solda da chapa de nó que chega ao pilar fora de 60° a 120° (D-3350)
 - [ ] MET.20zg Barra que bate na travessa da placa de base, que hoje só avisa; `agrupar` com tolerância nas medidas do pilar de altura variável
 - [x] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4) (D-3755)
@@ -438,11 +439,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2r Barra mudada ou apagada no programa antes de girar ou mover o edifício continua assim na revisão seguinte do IFC, na peça soldada de vários perfis
 - [x] AS.2t Peso das chapas soldadas também na peça do IFC de um perfil só, e na chapa corrida, repartido entre as barras em que um nó partiu o perfil (D-4470)
 - [x] AS.2u Chapa solta no meio de duas longarinas, na peça do IFC: metade do peso em cada uma, com qualquer giro do edifício (D-4470)
+- [x] AS.2w [validação] Marca própria (PF1, PF2…) do perfil principal dos conjuntos soldados, com um desenho só para os perfis iguais de conjuntos
+  diferentes, também no CNC (pedido do Eng. Rodrigo, 01/01/2027; D-4570)
+- [ ] AS.2x Marca própria também nos perfis secundários soldados e nas barras das treliças (continuação da AS.2w)
 - [ ] AS.2v Barra quase de prumo da peça soldada, mudada no programa num edifício girado, volta a ser a do arquivo se a peça também mudar nele (caso
   raro, com aviso)
-- [x] AS.2w IFC de fabricação do Tekla detalhado por inteiro: parafusos, furos e soldas lidos, um detalhe para cada ligação diferente, fachadas, quatro
+- [x] AS.2y IFC de fabricação do Tekla detalhado por inteiro: parafusos, furos e soldas lidos, um detalhe para cada ligação diferente, fachadas, quatro
   perspectivas, barras dobradas, o corte de cada perfil dos conjuntos soldados e a lista de material no fim (D-4580 a D-4582)
-- [x] AS.2w2 Apontamentos do Eng. Rodrigo no detalhamento lido do Tekla: códigos pela função, detalhes em quatro quadrantes, linhas de concordância, o
+- [x] AS.2y2 Apontamentos do Eng. Rodrigo no detalhamento lido do Tekla: códigos pela função, detalhes em quatro quadrantes, linhas de concordância, o
   escondido em tracejado, perspectivas em 1/100 na mesma folha, localização uma vez por folha de pilares, parafuso comprido e a treliça e o meio banzo na
   posição da obra (D-4583 e D-4584)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher

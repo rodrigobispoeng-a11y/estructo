@@ -197,10 +197,10 @@ def test_vista_ampliada_nao_fica_sobre_outra_com_o_vao_largo(galpao, folhas, nom
 def test_cabecalho_editado_fica_com_o_vao_largo(galpao, folhas):  # noqa: F811
     for medidas in ({"vao": 80.0}, {"mostrada": 6000.0}):          # o segundo leva a folha a 1:15
         s = Sessao(folhas["PL3"])
-        aco = next(o for o in s.doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("Aço"))
+        aco = next(o for o in s.doc.objetos if o.anotacao is not None and "Aço A" in o.anotacao.texto)
         s.fazer(cd.editar_anotacao(s.doc, aco.id, texto="GALVANIZADO"))
         s.fazer(mp.alterar(s.doc, "alma", refazer=_refazer(s, galpao), **medidas))
-        assert "GALVANIZADO" in _textos(s.doc.objetos) and not any(t.startswith("Aço") for t in _textos(s.doc.objetos))
+        assert "GALVANIZADO" in _textos(s.doc.objetos) and not any("Aço A" in t for t in _textos(s.doc.objetos))
 
 
 def test_avisa_a_escala_e_o_que_nao_deu_e_volta_ao_padrao(galpao, folhas):  # noqa: F811

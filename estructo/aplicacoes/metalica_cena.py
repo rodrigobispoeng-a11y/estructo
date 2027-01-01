@@ -53,8 +53,8 @@ class Peca:
     outros: tuple = ()                        # da peça curva do IFC, as barras dos outros trechos dela
     terminais: list = field(default_factory=list)        # MET.39c: do cabo de aço, os corpos da chapa de olhal e das peças compradas, que saem soltas da fábrica
     donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
-    nome: str = ""                            # AS.2w: o que o arquivo diz que a peça é («Terça»); só a lida de um modelo de fabricação o tem
-    soldas: list = field(default_factory=list)           # AS.2w: [(corpo soldado, o que o segura, perna, lados, quantos, comprimento, filete)]
+    nome: str = ""                            # AS.2y: o que o arquivo diz que a peça é («Terça»); só a lida de um modelo de fabricação o tem
+    soldas: list = field(default_factory=list)           # AS.2y: [(corpo soldado, o que o segura, perna, lados, quantos, comprimento, filete)]
 
     def __post_init__(self) -> None:
         self.caixa = (np.min([c.caixa[0] for c in self.corpos], 0), np.max([c.caixa[1] for c in self.corpos], 0)) if self.corpos else \
@@ -97,7 +97,7 @@ class Parafuso:
     forma: object = None                      # o corpo do arquivo; sem ele, `corpos_do_parafuso` monta um
     do_modelo: bool = False                   # lançado no projeto: o 3D da tela já o tem
     cone: tuple = ()                          # AS.7b: (ø na face da chapa, altura), da cabeça escareada
-    era: str = ""                             # AS.2w: o comprimento do arquivo, no corrigido
+    era: str = ""                             # AS.2y: o comprimento do arquivo, no corrigido
 
     @property
     def ø(self) -> float:
@@ -175,7 +175,7 @@ class Cena:
     do_piso: set = field(default_factory=set)            # AS.6: os ids das peças dos pisos metálicos, que não são nó de contraventamento
     requadros: set = field(default_factory=set)          # AS.6c: os das barras do requadro das aberturas do piso
     nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
-    lidas: list = field(default_factory=list)            # AS.2w: os nós do modelo de fabricação, `metalica_ligacoes_lidas.Ligacao`
+    lidas: list = field(default_factory=list)            # AS.2y: os nós do modelo de fabricação, `metalica_ligacoes_lidas.Ligacao`
     do_vao: dict = field(default_factory=dict)           # {id: função} das terças e dos barrotes, com vão na cobertura (AS.9u4)
 
     @property
@@ -225,7 +225,7 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
             if id(lugar) in sai:
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
-            do_no = bool(peca.nome) and peca.partes[0].tipo == pd.CHAPA               # AS.2w: a chapa que o arquivo traz solta ou soldada noutra, parafusada no nó
+            do_no = bool(peca.nome) and peca.partes[0].tipo == pd.CHAPA               # AS.2y: a chapa que o arquivo traz solta ou soldada noutra, parafusada no nó
             if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL or do_no:
                 cobre.update(lugar.elementos)
                 q = Peca(peca.marca, ps.CHAPA if do_no else peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],

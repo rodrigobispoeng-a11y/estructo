@@ -577,7 +577,7 @@ def _marcas(v: Vista, lados: bool) -> None:
     f, d = v.f, v.d
     grupos: dict[tuple, list] = {}
     c0 = d.corpos[0].caixa
-    solta = d.quebrada or d.escada and float(c0[1][0] - c0[0][0]) < 0.75 * (d.acabado[1] - d.acabado[0])       # AS.2w: o banzo em trechos da tesoura lida
+    solta = d.quebrada or d.escada and float(c0[1][0] - c0[0][0]) < 0.75 * (d.acabado[1] - d.acabado[0])       # AS.2y: o banzo em trechos da tesoura lida
     for c, nome in zip(d.corpos, d.nomes):
         if nome and (c is not d.corpos[0] or solta):
             m = (c.caixa[0] + c.caixa[1]) / 2
@@ -1062,6 +1062,15 @@ def nome_do_perfil(marca: str) -> str:
     return f"Perfil {marca}"
 
 
+def _dos_conjuntos(marca: fb.Marca) -> str:
+    """AS.2w: «DO CONJUNTO VG1» ou «DOS CONJUNTOS VG1 (4×) E VG2 (2×)»."""
+    todos = getattr(marca, "conjuntos", None) or [marca]
+    if len(todos) == 1:
+        return f"DO CONJUNTO {todos[0].marca}"
+    nomes = [f"{m.marca} ({m.quantidade}×)" for m in todos]
+    return f"DOS CONJUNTOS {', '.join(nomes[:-1])} E {nomes[-1]}"
+
+
 def so_o_perfil(d: Desenho) -> Desenho:
     """MET.30: o desenho da peça simples, o perfil do conjunto com os furos e os cortes dele, sem o que se solda nele."""
     return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples, d.uma_ponta, curva=d.curva, paredes=d.paredes[:1])
@@ -1071,27 +1080,46 @@ def peso_do_perfil(peca) -> float:
     return peca.geometria.perfis[0][1].peso if isinstance(peca, px.Exata) else peca.peso_do_perfil
 
 
+TRECHOS = "trechos"                # em `aplicacao` do desenho só do perfil: as peças dele (o elemento e o trecho), para achá-lo quando o número provisório muda
+
+
+def trechos_do_perfil(marca: fb.Marca) -> list[str]:
+    return sorted({x for p in marca.pecas if (x := getattr(p, "onde", ""))})
+
+
+def com_o_nome_do_perfil(doc) -> bool:
+    """O desenho só do perfil que tem o nome da marca guardada nele; a cópia de «Salvar como» tem outro."""
+    a = doc.aplicacao or {}
+    return bool(a.get("peca_simples")) and doc.nome == nome_do_perfil(a["marca"])
+
+
+def marca_ate_detalhar(doc, novo) -> None:
+    """AS.2w: o desenho refeito sozinho guarda a marca do nome dele; o nome e a marca mudam juntos ao gerar o detalhamento."""
+    if com_o_nome_do_perfil(doc):
+        novo.aplicacao["marca"] = doc.aplicacao["marca"]
+
+
 def ids_do_modelo(o, marca: fb.Marca) -> list[str]:
     """O que a marca cobre no modelo: as peças e, no conjunto soldado, as chapas e os perfis unidos a elas."""
     return list(dict.fromkeys([*marca.elementos, *(i for ids in o.f.conjuntos.get(marca.marca, ()) for i in ids)]))
 
 
 def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=None, simples: bool = False):
-    """A folha da peça; `simples` (MET.30), só do perfil dela. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a
+    """A folha da peça; `simples` (MET.30), só do perfil dela: `marca` é a `fabricacao.MarcaDoPerfil` ou, na peça sem nada soldado, a dela mesma. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a
     escala dos pilares e a das vigas. O desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma
     A1) vai para a escala seguinte, a não ser que o projetista tenha escolhido a dele."""
     d = so_o_perfil(da_peca(o, marca.peca)) if simples else da_peca(o, marca.peca)
     nome = nome_do_perfil(marca.marca) if simples else marca.marca
     if not simples and (dobras := mbd.dobrada(d)) is not None:
         return mbd.documento(o, marca, dobras, ordem, cabecalho, elementos=ids_do_modelo(o, marca))
-    if not simples and (trelica := mtd.lida(o, marca.peca)) is not None:          # AS.2w: na posição da obra, como a tesoura
+    if not simples and (trelica := mtd.lida(o, marca.peca)) is not None:          # AS.2y: na posição da obra, como a tesoura
         return mtd.documento(o, marca, trelica, ordem, cabecalho, _soldas(o, marca.peca), elementos=ids_do_modelo(o, marca))
     d.interrupcao = o.interrupcoes.get(nome)
     if escolhida := o.escala(nome, 0):
         return _na_escala(o, marca, d, ordem, cabecalho, escolhida, simples, True, not o.localizacao_na_folha)[0]
     preferida = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
     # MET.37: na folha pequena, o pilar sai sem o esquema de localização, que também está na locação dos pilares, antes de pedir um formato maior.
-    # AS.2w: com um esquema por folha, nenhum pilar leva o seu
+    # AS.2y: com um esquema por folha, nenhum pilar leva o seu
     for onde_fica in (False,) if o.localizacao_na_folha else (True, False) if d.vertical and livre else (True,):
         esc = preferida
         while True:
@@ -1202,7 +1230,7 @@ INCLINADA = math.radians(0.5), math.radians(60.0)          # o conjunto lido que
 
 
 def giro_da_obra(d: Desenho, peca) -> float:
-    """AS.2w: quanto a vista da alma do conjunto de vários perfis (o meio banzo) gira no papel para ele ficar na posição em que está na obra; 0: nada a girar."""
+    """AS.2y: quanto a vista da alma do conjunto de vários perfis (o meio banzo) gira no papel para ele ficar na posição em que está na obra; 0: nada a girar."""
     lugar = getattr(peca, "lugar", None)
     if not d.escada or lugar is None:
         return 0.0
@@ -1389,7 +1417,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     if d.na_chapa and (outros := {x.aco for _p, x in peca.geometria.perfis} - {aco}):
         aco = f"{aco} na chapa e {', '.join(sorted(outros))} nos perfis"
-    segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
+    do_perfil = f"Perfil {marca.perfil} / " if marca.perfil and not simples else ""
+    segunda = f"{do_perfil}Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
@@ -1407,7 +1436,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         notas.append(nota_da_curva(peca))
     notas += marca.notas
     if simples:
-        notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
+        notas.append(f"PEÇA SIMPLES: SÓ O PERFIL {_dos_conjuntos(marca)}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca, com_simbolo)):
         notas += soldas
     k = 0
@@ -1422,7 +1451,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         f.vistas += [{"caixa": [round(float(v), 5) for v in c], "eixo": "", "k": 1.0, "passos": []} for c in caixas]
     doc = _documento(f, nome_do_perfil(marca.marca) if simples else marca.marca, CONJUNTOS, (1500 if simples else 1000) + ordem, marca=marca.marca,
                      elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
-                     pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True} if simples else {}),
+                     pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True, TRECHOS: trechos_do_perfil(marca)} if simples else {}),
                      **({"pecas_no_desenho": p} if (p := [x for v, _qual in retas for x in v.pecas(simbolos)]) else {}), escala_gerada=esc, ancoras=ancoras(d),
                      **({"soldas_dos_cortes": f.soldas_dos_cortes} if f.soldas_dos_cortes else {}),
                      **({"interrupcao": list(d.interrupcao)} if d.interrupcao else {}),

@@ -488,7 +488,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     antes = _subido(original, dz)
     numerar = _numerar_antes(edificio, criterios)
     guardada = numerar[0].objeto if numerar else mf.da(edificio)
-    do_programa = [m for m in guardada.marcas if m.classe in (mf.PECA, mf.CHAPA)] if guardada is not None else []
+    do_programa = [m for m in guardada.marcas if m.classe in (mf.PECA, mf.PERFIL, mf.CHAPA)] if guardada is not None else []
     onde = onde or encaixe(edificio, crua)
     lida = la.dar_marcas(_mover(crua, onde), original, {m.marca for m in do_programa})
     niveis = sorted((replace(p, cota=round(cotas[p.id], 3)) for p in edificio.pavimentos), key=lambda p: p.cota)

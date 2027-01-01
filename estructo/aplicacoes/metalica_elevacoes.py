@@ -62,7 +62,7 @@ class Plano:
     tesouras: list = field(default_factory=list)           # as que passam pelo plano, em que as terças dele se apoiam: só o pedaço junto dele
     niveis: list = field(default_factory=list)             # mm: os que se marcam mesmo sem viga
     prolongar: list = field(default_factory=list)          # x (mm) das linhas de pilar que se veem só como eixo
-    fachada: int = 0                                       # AS.2w: o número da face da estrutura, vista de fora
+    fachada: int = 0                                       # AS.2y: o número da face da estrutura, vista de fora
     terreno: bool = True                                   # a linha do pé dos pilares
 
     def __post_init__(self) -> None:
@@ -183,7 +183,7 @@ def _nos_do_plano(cena: mc.Cena, pl: Plano) -> list:
     """[(nó, x, z)] em mm: os que têm o apoio no plano, ou que ficam nele e recebem uma viga dele."""
     meus = {id(p) for p in pl.pecas}
     fora = np.cross(pl.direita, mv.Z)
-    lidos = [(n, float((n.ponto - pl.origem) @ pl.direita), float(n.ponto[2])) for n in ll.na_vista(cena, pl.pecas)]           # AS.2w
+    lidos = [(n, float((n.ponto - pl.origem) @ pl.direita), float(n.ponto[2])) for n in ll.na_vista(cena, pl.pecas)]           # AS.2y
     return lidos + [(n, float((n.lugar - pl.origem) @ pl.direita), float(n.lugar[2])) for n in mc.nos(cena)
             if (id(n.apoio) in meus and (n.tipo not in mc.DAS_BARRAS or any(id(v) in meus for v in n.vigas))) or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
 
@@ -264,7 +264,7 @@ def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float, 
         elif (linha := _da_escada(p, d)) is not None:
             a, b = (f.p((float((q - org) @ d), q[2] - zp)) for q in linha[:2])
             mp.marca_ao_longo(f, oc, cena.nome(p.marca), a, b, linha[2] / 1000, preferir=1.0)
-        elif p.nome and len(p.corpos) == 1:                   # AS.2w: a barra de pé entre as longarinas, que o arquivo traz solta
+        elif p.nome and len(p.corpos) == 1:                   # AS.2y: a barra de pé entre as longarinas, que o arquivo traz solta
             a, b = (np.array((float((q - org) @ d), q[2] - zp)) for q in p.pontas)
             nome, meio = cena.nome(p.marca), (a + b) / 2
             if abs(b[1] - a[1]) < 1000 * _largura(nome, sd.TEXTO_MM) * f.mm or any(n == nome and np.abs(m - meio).max() < DO_PAR for n, m in de_pe):
@@ -560,7 +560,7 @@ def _do_eixo(o, cena, nome, p, d) -> Plano | None:
 
 
 def _de_fora(o, nome: str, pl: Plano) -> Plano:
-    """AS.2w: nos eixos das quatro faces, a elevação é a fachada, vista de fora da obra."""
+    """AS.2y: nos eixos das quatro faces, a elevação é a fachada, vista de fora da obra."""
     exs, eys = mv.ortogonais(o.eixos)
     faces = [(eys[:1], mv.X), (exs[-1:], mv.Y), (eys[-1:], -mv.X), (exs[:1], -mv.Y)]
     for k, (ponta, direita) in enumerate(faces, 1):

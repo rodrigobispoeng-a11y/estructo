@@ -48,7 +48,7 @@ TITULO_PDF = "MEMORIAL DE CÁLCULO"
 SEM_RESULTADO = "Clique em Calcular (F5) antes de exportar: o detalhe e o memorial saem do último cálculo em dia."
 # classes de figura (croquis, seção, diagramas): entram no memorial como imagem
 FIGURAS = ("Croqui", "DesenhoSecao", "DiagramaTensoes", "CroquiSecao", "SecaoEsquematica", "CroquiBarra", "FiguraDaLigacao", "DiagramaMomentoRotacao",
-           "FiguraDaBarra")
+           "FiguraDaBarra", "CroquiTravessas")
 TAMANHO_FIGURA = QSize(900, 560)
 
 

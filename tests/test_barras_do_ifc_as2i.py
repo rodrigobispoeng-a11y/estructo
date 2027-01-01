@@ -415,13 +415,14 @@ def test_o_no_a_milimetros_do_nivel_nao_parte_o_pilar(tmp_path):
     assert min(math.dist(nos[x.no_i], nos[x.no_j]) for x in s.barras) > 0.05
 
 
-def test_na_janela_o_ifc_entra_com_as_barras(arquivo, qtbot):
+def test_na_janela_o_ifc_entra_com_as_barras(arquivo, qtbot, monkeypatch):
     from estructo.modelo import ERRO, validar
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.principal import edificio_do_ifc
     j = JanelaPrincipal()
     qtbot.addWidget(j)
     j.definir_projeto(Projeto(obra=Obra("T")))
+    monkeypatch.setattr(edificio_do_ifc, "conferir", lambda _j, _a, resultado, _u: resultado.edificio.nome)       # IFC.1: a prévia, aceita
     assert edificio_do_ifc.importar(j, arquivo[0])
     e = j.projeto.edificios[-1]
     assert len(e.barras_metalicas) == arquivo[1] and f"{arquivo[1]} barras" in j.statusBar().currentMessage()

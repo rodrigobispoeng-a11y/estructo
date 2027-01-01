@@ -234,9 +234,12 @@ def u_z(u, k: int) -> float:
     return float(max(zs) if k else min(zs))
 
 
+DO_PAR = 300.0                           # mm: as duas correntes lado a lado levam uma marca só
+
+
 def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float, contra: dict) -> float:
     d, org = pl.direita, pl.origem
-    lugares = set()
+    lugares, de_pe = set(), []
     for v in vigas:
         us = [float((p - org) @ d) for p in v.pontas]
         comp = abs(us[1] - us[0])
@@ -261,6 +264,13 @@ def _marcas(f: _Folha, cena: mc.Cena, pl: Plano, vigas, pilares, oc, zp: float, 
         elif (linha := _da_escada(p, d)) is not None:
             a, b = (f.p((float((q - org) @ d), q[2] - zp)) for q in linha[:2])
             mp.marca_ao_longo(f, oc, cena.nome(p.marca), a, b, linha[2] / 1000, preferir=1.0)
+        elif p.nome and len(p.corpos) == 1:                   # AS.2w: a barra de pé entre as longarinas, que o arquivo traz solta
+            a, b = (np.array((float((q - org) @ d), q[2] - zp)) for q in p.pontas)
+            nome, meio = cena.nome(p.marca), (a + b) / 2
+            if abs(b[1] - a[1]) < 1000 * _largura(nome, sd.TEXTO_MM) * f.mm or any(n == nome and np.abs(m - meio).max() < DO_PAR for n, m in de_pe):
+                continue
+            de_pe.append((nome, meio))
+            mp.marca_ao_longo(f, oc, nome, f.p(a), f.p(b), 0.0, preferir=1.0)
     alturas = [v.topo - zp for v in vigas]
     for p in pilares:
         a, b = p.pontas

@@ -798,6 +798,7 @@ class EstruturaLida:
     niveis: list = field(default_factory=list)                 # [(nome, cota em mm)], os pavimentos do arquivo
     barras: list = field(default_factory=list)                 # AS.2i: [`barras_do_ifc.BarraLida`]
     perfis: list = field(default_factory=list)                 # os perfis que o catálogo não tem, como `biblioteca.PerfilProprio`
+    do_tekla: bool = False                                     # AS.2w: as marcas saem pela função das peças
 
 
 def ler(caminho: str) -> EstruturaLida:
@@ -813,13 +814,19 @@ def copiar(lida: EstruturaLida) -> EstruturaLida:
     d = replace(lida.detalhamento, pecas=[replace(p, partes=[replace(x) for x in p.partes], lugares=[lugar(x) for x in p.lugares]) for p in lida.detalhamento.pecas],
                 parafusos=[replace(b, lugares=list(b.lugares)) for b in lida.detalhamento.parafusos])
     return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura), list(lida.niveis),
-                          [replace(x, lugar=lugar(x.lugar)) for x in lida.barras], list(lida.perfis))
+                          [replace(x, lugar=lugar(x.lugar)) for x in lida.barras], list(lida.perfis), lida.do_tekla)
 
 
 def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
     """A leitura com as marcas do arquivo, sem o prefixo comum, e as do programa onde elas faltam ou se repetem. `antes`: o detalhamento da
-    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício."""
+    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício.
+    A do Tekla sai com os códigos pela função da peça (AS.2w, D-4583); a obra lida antes disso fica com as do arquivo."""
+    from estructo.aco import marcas_por_funcao as mpf
     from estructo.aco.pecas_exatas import separar_marcas
+    pela_funcao = crua.do_tekla if antes is None else bool(antes.codigos)
+    revisada = antes
+    if pela_funcao and antes is not None:
+        antes = mpf.como_no_arquivo(antes)
     lida = copiar(crua)
     d = lida.detalhamento
     d.prefixo = _prefixo([p.marca for p in d.pecas if p.elemento in (pd.PILAR, pd.VIGA)])
@@ -839,6 +846,12 @@ def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None
     lida.pilares = [(a, b, m.removeprefix(d.prefixo)) for a, b, m in lida.pilares]
     lida.vigas = [(a, b, m.removeprefix(d.prefixo), e) for a, b, m, e in lida.vigas]
     lida.barras = [replace(x, marca=x.marca.removeprefix(d.prefixo)) for x in lida.barras]
+    if pela_funcao:
+        mpf.dar(d, revisada, reservadas)
+        do_lugar = {id(x): p.marca for p in d.pecas for x in p.lugares}
+        lida.pilares = [(a, b, do_lugar.get(id(a), m)) for a, b, m in lida.pilares]
+        lida.vigas = [(a, b, do_lugar.get(id(a), m), e) for a, b, m, e in lida.vigas]
+        lida.barras = [replace(x, marca=do_lugar.get(id(x.lugar), x.marca)) for x in lida.barras]
     return lida
 
 
@@ -956,7 +969,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         depois.append(f"{len(de_fora)} objeto(s) genérico(s) sem marca nem aço, como o concreto de referência, ficaram de fora.")
     if perdidos:
         depois.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
-    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis, barras, list(proprios.values()))
+    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis, barras, list(proprios.values()), tekla.ativo)
 
 
 def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, proprios: dict) -> list[bi.BarraLida]:

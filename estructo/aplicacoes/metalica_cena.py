@@ -97,6 +97,7 @@ class Parafuso:
     forma: object = None                      # o corpo do arquivo; sem ele, `corpos_do_parafuso` monta um
     do_modelo: bool = False                   # lançado no projeto: o 3D da tela já o tem
     cone: tuple = ()                          # AS.7b: (ø na face da chapa, altura), da cabeça escareada
+    era: str = ""                             # AS.2w: o comprimento do arquivo, no corrigido
 
     @property
     def ø(self) -> float:
@@ -253,7 +254,7 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
         forma = vs.corpo(g.faces, PARAFUSO) if g.faces else None
         for x in lugares:
             cena.parafusos.append(Parafuso(np.array(x[:3], float), np.array(x[3:6], float), g.diametro, g.comprimento, g.classe,
-                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma, cone=tuple(g.escareado)))
+                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma, cone=tuple(g.escareado), era=g.era))
     return cobre
 
 

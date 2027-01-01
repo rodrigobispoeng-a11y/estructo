@@ -299,6 +299,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
             if categoria in (FORMAS, PERSPECTIVAS, CORTES) or categoria not in categorias:
                 continue
             livres = _livres(edificio, categoria, escolhidos, desenhos)
+            if categoria == METALICAS:
+                from estructo.desenho import localizacao_dos_pilares as lp
             if not livres:
                 passo(ROTULOS[categoria])
             # 07/12/2026 (sequência das folhas): as lajes protendidas (cabos em planta e elevação) em folha própria
@@ -371,6 +373,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     n = len(docs) - len(faltam)
                     r.resumo.append(f"{ROTULOS[categoria]} — {nomes.get(pav, 'Edifício')}: {n} detalhe(s) em "
                                     f"{1 + len(p.novas)} folha(s)")
+                if categoria == METALICAS:
+                    lp.nas_folhas(edificio, usadas, criterios, criados)
                 if tipicos:
                     if not usadas:              # as vigas já estavam em folha: a folha do pavimento ainda não emitida
                         usadas = [f for f in edificio.folhas if f.conteudo == conteudo and f.pavimento_id == pav

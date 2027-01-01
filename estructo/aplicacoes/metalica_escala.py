@@ -102,6 +102,7 @@ def tem_escala(doc) -> bool:
 def na_escala(edificio, criterios, doc, n: int, modelo: str = lv.SEM_CHAVE):
     """O documento novo, do modelo de agora, em 1:n; None se o modelo não dá esse desenho (a cópia de «Salvar como», o nó que saiu)."""
     from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_pilar as mpl
     from estructo.desenho.etapas_detalhamento import INTEIRA
     if not dd.ESCALA_MIN <= int(n) <= dd.ESCALA_MAX:
         raise cm.ComandoRecusado(f"escala de 1:{dd.ESCALA_MIN} a 1:{dd.ESCALA_MAX}, com N inteiro")
@@ -115,7 +116,7 @@ def na_escala(edificio, criterios, doc, n: int, modelo: str = lv.SEM_CHAVE):
         d.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != LUGAR} | {ESCOLHIDA: int(n)}
         e.documentos = [*(x for x in edificio.documentos if x.id != doc.id), d]          # por último: vale sobre as outras escolhas
         escolha = md.Escolha(desenhos=frozenset({_item(doc)}))
-    docs, _avisos = md.documentos(e, criterios, escolha, modelo=modelo)
+    docs, _avisos = md.documentos(e, criterios, escolha, modelo=modelo, localizacao_na_folha=mpl.LOCALIZACAO in doc.aplicacao)
     novo = next((x for x in docs if (x.aplicacao.get("vista_id") == vista if vista else x.nome == doc.nome)), None)
     if novo is not None and INTEIRA in doc.aplicacao:
         novo.aplicacao[INTEIRA] = doc.aplicacao[INTEIRA]

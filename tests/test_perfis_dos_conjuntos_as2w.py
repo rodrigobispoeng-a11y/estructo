@@ -38,7 +38,7 @@ def _obra(*pecas):
     for nome, quantas, partes in pecas:
         e = px.Exata(px.Geometria(pd.PecaDetalhada(nome, pd.AVULSA, partes)), pd.LugarDaPeca(), nome, pd.AVULSA)
         marcas.append(fb.Marca(nome, e, [e] * quantas))
-    return SimpleNamespace(f=SimpleNamespace(marcas=marcas, chapas={}, conjuntos={}, esticadas={}), cena=None, interrupcoes={}, escala=lambda _n, padrao: padrao)
+    return SimpleNamespace(f=SimpleNamespace(marcas=marcas, chapas={}, conjuntos={}, esticadas={}), cena=None, interrupcoes={}, localizacao_na_folha=False, escala=lambda _n, padrao: padrao)
 
 
 @pytest.fixture(scope="module")

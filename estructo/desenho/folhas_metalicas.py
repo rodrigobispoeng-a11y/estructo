@@ -27,6 +27,10 @@ def arranjo(criterios, grupo: str) -> tuple:
     return tuple((getattr(criterios, "arranjo_metalicas", None) or {}).get(grupo, ()))
 
 
+def uma_por_folha(criterios, grupo: str) -> bool:
+    return arranjo(criterios, grupo)[:1] == (INDIVIDUAL,)
+
+
 def espacos(formato: str, criterios=None) -> tuple[tuple[float, float], ...]:
     """(largura, altura) em mm dos lugares livres da folha, ao lado e acima do carimbo."""
     from estructo.desenho import folha as fl

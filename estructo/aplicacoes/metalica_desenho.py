@@ -38,7 +38,9 @@ from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import metalica_nomes as nm
 from estructo.aplicacoes import metalica_nos as mn
+from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_plantas as mp
+from estructo.aplicacoes import metalica_parafusos as mpf
 from estructo.aplicacoes import metalica_perfis_dos_conjuntos as mpc
 from estructo.aplicacoes import metalica_trelica as mt
 from estructo.aplicacoes import metalica_vistas as mv
@@ -165,16 +167,17 @@ class Escolha:
 
 
 def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: dict | None = None,
-               modelo: str = "", norte: float = 0.0) -> tuple[list[dd.DocumentoDesenho], list[str]]:
+               modelo: str = "", norte: float = 0.0, localizacao_na_folha: bool = False) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     """(os desenhos da estrutura metálica, na ordem das folhas, avisos). `escolha` None: a estrutura inteira, com as vistas marcadas para
     emitir. `limites`: {conjunto de peças: espaços livres, em mm, da folha escolhida} (`folhas_metalicas.limites`). `modelo`: a chave do pórtico de agora.
-    `norte`: o do projeto (rad, a partir de Y, horário), para o esquema de localização dos pilares."""
+    `norte`: o do projeto (rad, a partir de Y, horário), para o esquema de localização dos pilares; `localizacao_na_folha`: ele fica
+    fora do desenho de cada pilar, para sair uma vez em cada folha (`gerar_folhas`)."""
     from estructo.geometria import pecas_de_aco as pa
     with pa.lendo(edificio):                         # MT.1: as chapas, os furos e as pegas lidos uma vez para todos os desenhos
-        return _documentos(edificio, criterios, escolha, limites, modelo, norte)
+        return _documentos(edificio, criterios, escolha, limites, modelo, norte, localizacao_na_folha)
 
 
-def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[list[dd.DocumentoDesenho], list[str]]:
+def _documentos(edificio, criterios, escolha, limites, modelo, norte, localizacao_na_folha) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     f = fb.fabricacao(edificio, criterios)
     obra = montar(edificio, criterios, f, modelo)
     if obra is None:
@@ -184,7 +187,7 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
     if sem := lgi.texto_sem_calculo(edificio, obra.o.cantos):
         f.avisos.append(sem)
     o = obra.o
-    o.norte = norte
+    o.norte, o.localizacao_na_folha = norte, localizacao_na_folha
     itens = inventario(obra)
     gabaritos = _gabaritos_pedidos(edificio, escolha)
     escolha = None if escolha is not None and escolha.inteira else escolha
@@ -216,7 +219,7 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
     ja_desenhadas = {(a or {}).get("vista_id") for tipo, a in sob_demanda.campos(edificio.documentos, "tipo", "aplicacao") if tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
     ms.marcar(docs, o, [*obra.ligacoes, *obra.lidas], obra.bases)
-    avisos = [*f.avisos, *obra.nomes.avisos()]
+    avisos = [*f.avisos, *obra.nomes.avisos(), *([x] if (x := mpf.aviso(o.cena, [*obra.ligacoes, *obra.lidas])) else [])]
     if not vistas:
         return docs, avisos
     criadas = mk.desenhos(o, o.cena, vistas, obra.lugares, {x.nome for x in itens})
@@ -471,6 +474,7 @@ def desenho_da_peca(edificio, criterios, doc):
     from estructo.aplicacoes import metalica_vistas_da_peca as vp
     from estructo.desenho import folhas_metalicas as fm
     o, a = _obra(edificio, criterios, fb.fabricacao(edificio, criterios)), doc.aplicacao
+    o.localizacao_na_folha = mpl.LOCALIZACAO in a
     limites = fm.limites(criterios)
     if vp._folha_do(doc) == CHAPAS:
         peca = vp.na_fabricacao(o, marca_da_chapa(o, doc), chapa=True)
@@ -935,6 +939,7 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
              "Espaçamentos e distâncias dos furos às bordas pela NBR 8800:2024, 6.3.9 e 6.3.11.",
              *([lv.nota(verificadas or {})] if fab.ligacoes or fab.bases or verificadas else []),
              "O peso é o do material líquido, sem perdas, parafusos e solda.",
+             *([x] if (x := mpf.nota(g for d in o.edificio.detalhamentos_metalicos for g in d.parafusos)) else []),
              *(["O parafuso vai no lote da última peça montada entre as que ele prende; o chumbador, no do pilar."] if lotes.colunas else []))
     n = 0
     for k, nota in enumerate(notas, 1):

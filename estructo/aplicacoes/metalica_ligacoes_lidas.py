@@ -27,6 +27,7 @@ from estructo.aplicacoes.metalica_folha import (
     _mm,
     _unicos,
 )
+from estructo.desenho import documento as dd
 from estructo.desenho.projecao_metalica import deslocado
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -39,10 +40,8 @@ IGUAL_NO_FURO, IGUAL_NO_CANTO = 1.0, 2.0          # mm: o modelo repete a mesma 
 BEIRA = 15.0
 ENCOSTADO = 4.0                  # mm: o modelo tem chapas a 3 mm da peça em que se soldam
 ALEM = 110.0                     # mm das peças compridas mostrados em volta dos parafusos
-ENTRE_AS_VISTAS = 12.0           # mm no papel
 ESCALA = 5                       # as chapas destas ligações têm de 50 a 300 mm
 DE_FRENTE = 0.98                 # cosseno: o parafuso e a barra vistos de ponta
-LINHA_DAS_MARCAS = 84            # letras
 DA_ROSCA = 150.0                 # mm da ponta da barra redonda em que a peça que a recebe está
 
 
@@ -318,7 +317,7 @@ def _no_plural(nome: str) -> str:
 
 # --- o desenho --------------------------------------------------------------------------------------------------------------
 def desenhos(o, ds: list[Tipo]) -> list:
-    return [_detalhe(o, d) for d in ds]
+    return [_detalhe(_montar(o, d)) for d in ds]
 
 
 def linhas_do_quadro(ds: list[Tipo]) -> list[list[str]]:
@@ -437,77 +436,87 @@ def _recortados(n: Ligacao) -> tuple[list[vs.Corpo], list[tuple]]:
     return corpos, cortes
 
 
-def _detalhe(o, d: Tipo):
-    """De frente para os parafusos, por cima e de lado, com as vistas em projeção, e a perspectiva no canto."""
+@dataclass(eq=False)
+class _Montado:
+    """As quatro vistas de um detalhe, cada uma com os seus objetos, e a caixa delas (m da folha, com a origem da vista de frente em 0, 0)."""
+    d: Tipo
+    f: _Folha
+    partes: list                              # objetos de [elevação, planta, lateral, perspectiva]
+    caixas: list
+
+
+def _montar(o, d: Tipo) -> _Montado:
+    """De frente para os parafusos, por cima e de lado, cada uma na origem dela, e a perspectiva."""
     n = d.nos[0]
-    nome = nome_do_desenho(d)
-    f = _Folha(o.escala(nome, ESCALA))
-    f.em(0.0, 0.0)
+    f = _Folha(o.escala(nome_do_desenho(d), ESCALA))
     x, y, z = _quadro(n)
     corpos, cortes = _recortados(n)
     vistas = [(x, y), (x, -z), (-z, y)]                      # de frente, por cima e da direita
     inteiros = _vistos(corpos, None)
     falta = _chamadas(o, n, inteiros, vistas)
+    partes, caixas = [], []
     f.em(0.0, 0.0)
-    lugar = [(0.0, 0.0), None, None]
-    feito = de_cima = de_lado = (0.0, 0.0, 0.0, 0.0)
     for k, (direita, cima) in enumerate(vistas):
         q = np.vstack([v for c in inteiros for v in c.faces]) - n.ponto
         caixa = (float((q @ direita).min()), float((q @ cima).min()), float((q @ direita).max()), float((q @ cima).max()))
-        if k == 1:
-            lugar[1] = (0.0, feito[3] + ENTRE_AS_VISTAS * f.mm - caixa[1] / 1000)
-        elif k == 2:
-            lugar[2] = (max(feito[2], de_cima[2]) + ENTRE_AS_VISTAS * f.mm - caixa[0] / 1000, 0.0)
-        f.em(*lugar[k])
-        desde = len(f.objetos)
         _vista(f, n, _vistos(corpos, np.cross(direita, cima)), cortes, direita, cima, caixa, falta[k])
-        ocupa = f.caixa(f.objetos[desde:])
-        if k == 0:
-            feito = ocupa
-        elif k == 1:
-            # a de cima sobe até ficar livre da de frente
-            if (sobra := feito[3] + 6.0 * f.mm - ocupa[1]) > 0:
-                _mover(f, desde, 0.0, sobra)
-                ocupa = f.caixa(f.objetos[desde:])
-            de_cima = ocupa
-        elif (sobra := max(feito[2], de_cima[2] if ocupa[3] > de_cima[1] else feito[2]) + 8.0 * f.mm - ocupa[0]) != 0:
-            _mover(f, desde, sobra, 0.0)
-            de_lado = f.caixa(f.objetos[desde:])
-    # a perspectiva, no canto de cima à direita
+        partes.append(f.objetos[:])
+        caixas.append(f.caixa(f.objetos))
+        f.objetos.clear()
     direita, cima = mp.olhar(*_de_onde(z))
-    (a0, b0), (a1, b1) = mp.extensao(inteiros, direita, cima)
-    f.em((max(feito[2], de_cima[2]) + 8.0 * f.mm) + (a1 - a0) / 2000, max(de_lado[3] + 6.0 * f.mm, de_cima[1]) + (b1 - b0) / 2000)
     mp.linhas_da_perspectiva(f, [*inteiros, *mp.miudos(n.parafusos, [])], direita, cima)
+    partes.append(f.objetos[:])
+    caixas.append(f.caixa(f.objetos))
+    f.objetos.clear()
+    return _Montado(d, f, partes, caixas)
+
+
+TITULO_MM = 16.0                 # do pé do título ao pé das vistas
+ENTRE_MM = 6.0                   # entre um quadrante e o outro
+# o lugar de um detalhe na folha A1, com os espaçamentos de fábrica: três ou duas colunas, três ou duas linhas
+LARGURAS, ALTURAS = (248.0, 383.0), (171.0, 267.0)
+NA_ESQUERDA = 0.58               # da largura: as chamadas e as cotas ficam do lado da elevação
+
+
+def _quadrantes(m: _Montado) -> tuple[float, float, float, float]:
+    """(largura da esquerda, da direita, altura de baixo, de cima) de que o detalhe precisa, mm de papel: a planta em cima da elevação e a vista de
+    lado ao lado dela, na mesma prumada e no mesmo nível."""
+    (e, p, l, v), mm = m.caixas, m.f.mm
+    return ((max(e[2], p[2]) - min(e[0], p[0])) / mm, max(l[2] - l[0], v[2] - v[0]) / mm, (max(e[3], l[3]) - min(e[1], l[1])) / mm, max(p[3] - p[1], v[3] - v[1]) / mm)
+
+
+def _dividir(a: float, b: float, lugares, fixo: float, parte: float) -> tuple[float, float]:
+    """Os dois lados do quadrante no menor dos `lugares` em que `a` e `b` cabem, com a divisão em `parte` dele ou o mais perto dela que os dois deixam."""
+    livre = next((t for t in lugares if a + b + fixo <= t), a + b + fixo) - fixo
+    lado = min(max(parte * livre, a), livre - b)
+    return lado, livre - lado
+
+
+def _detalhe(m: _Montado):
+    """Os quatro quadrantes: a planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda."""
+    d, f, mm = m.d, m.f, m.f.mm
+    e, p, l, v = m.caixas
+    a, b, c, g = _quadrantes(m)
+    w0, w1 = (x * mm for x in _dividir(a, b, LARGURAS, ENTRE_MM, NA_ESQUERDA))
+    h0, h1 = (x * mm for x in _dividir(c, g, ALTURAS, TITULO_MM + ENTRE_MM, 0.5))
+    y0 = TITULO_MM * mm
+    x1, y1 = w0 + ENTRE_MM * mm, y0 + h0 + ENTRE_MM * mm
+
+    def no_meio(de: float, tem: float, lo: float, hi: float) -> float:
+        return de + (tem - (hi - lo)) / 2 - lo
+    dx = no_meio(0.0, w0, min(e[0], p[0]), max(e[2], p[2]))
+    dy = no_meio(y0, h0, min(e[1], l[1]), max(e[3], l[3]))
+    lugares = ((dx, dy), (dx, no_meio(y1, h1, p[1], p[3])), (no_meio(x1, w1, l[0], l[2]), dy), (no_meio(x1, w1, v[0], v[2]), no_meio(y1, h1, v[1], v[3])))
+    for objetos, (i, j) in zip(m.partes, lugares):
+        f.objetos += [deslocado(q, i, j) for q in objetos]
     f.em(0.0, 0.0)
-    x0, y0, _x1, _y1 = f.caixa()
-    texto = f"{d.nome} ({d.quantidade}X)"
-    mv.titulo(f, texto, (x0, y0 - 9.0 * f.mm), sob="\n".join([d.titulo.upper(), *_marcas(d)]))
-    return _documento(f, nome, LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=0)
-
-
-def _mover(f: _Folha, desde: int, dx: float, dy: float) -> None:
-    f.objetos[desde:] = [deslocado(x, dx, dy) for x in f.objetos[desde:]]
+    mv.titulo(f, f"{d.nome} ({d.quantidade}X)", (0.8 * mm, y0 - 6.0 * mm), sob=d.titulo.upper())
+    return _documento(f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=0, **{dd.CELULA: [0.0, 0.0, x1 + w1, y1 + h1]})
 
 
 def _de_onde(z) -> tuple[float, float]:
     az = math.degrees(math.atan2(z[1], z[0])) if abs(float(z[2])) < 0.9 else mp.AZIMUTE
     return az + 35.0, 25.0
-
-
-def _marcas(d: Tipo) -> list[str]:
-    """As marcas das peças de todos os nós iguais, para quem monta achar cada uma."""
-    saida = []
-    for (nome, _perfil), marcas in d.marcas.items():
-        ms = sorted(marcas, key=ordem)
-        texto = f"{nome.upper()}: {', '.join(ms)}"
-        while len(texto) > LINHA_DAS_MARCAS:
-            k = texto.rfind(", ", 0, LINHA_DAS_MARCAS)
-            if k < 0:
-                break
-            saida.append(texto[:k + 1])
-            texto = "   " + texto[k + 2:]
-        saida.append(texto)
-    return saida
 
 
 def _chamadas(o, n: Ligacao, corpos, vistas) -> list[list]:
@@ -565,10 +574,12 @@ def _sem_solda(n: Ligacao, p: mc.Peca, c: vs.Corpo) -> list[str]:
 
 def _vista(f: _Folha, n: Ligacao, corpos, cortes, x, y, caixa, chamadas) -> None:
     oc, para = mv.Ocupado(), np.cross(x, y)
-    presas = {id(c) for c in _presas(n.parafusos)}
-    finas = {id(p) for b in n.parafusos for p in b.pecas if p is not n.apoio and p.perfil.startswith("L")}            # a cantoneira atrás da terça
-    ml._linhas(f, oc, corpos, n, x, y, ocultas=lambda c: id(c) in presas or id(c.dono) in finas)
-    ml._parafusos_da_vista(f, n, n.parafusos, x, y)
+    ml._linhas(f, oc, corpos, n, x, y, ocultas=lambda _c: True)           # a alma atrás da mesa, a aba da cantoneira, o enrijecedor do Ue
+    vistos = set()
+    for b in sorted(n.parafusos, key=lambda b: -float(b.meio @ para)):         # dos que caem no mesmo lugar, o da frente
+        if (k := tuple(round(float(v @ u) / 4) for v in (b.p - n.ponto, b.p + b.d * b.mm - n.ponto) for u in (x, y))) not in vistos:
+            vistos.add(k)
+            mv.parafuso_na_vista(f, b, n.ponto, x, y, corpos)
     for b in n.parafusos:
         q = [f.p(((p - n.ponto) @ x, (p - n.ponto) @ y)) for p in (b.p, b.p + b.d * b.mm)]
         r = 0.9 * b.ø / 1000

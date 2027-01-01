@@ -16,6 +16,8 @@ import numpy as np
 from estructo.geometria.guardados import Guardados
 
 VIVA = math.cos(math.radians(20.0))          # as faces que se encontram com menos do que isto são uma superfície só
+TIRA = 40.0                                  # mm: a tira da curva é mais estreita; o trecho da viga curva, mais comprido
+RETA_E_CURVA = 2.0                           # a parte reta é pelo menos tantas vezes mais larga do que a tira da curva ao lado
 QUADROS = 6_000_000                          # do mapa de profundidades, no máximo
 
 
@@ -29,6 +31,7 @@ class Corpo:
     caixa: tuple = field(default=None, repr=False)
     vazios: dict = field(default_factory=dict)           # {índice da face: [contornos vazados nela]}
     lisas: tuple | None = field(default=None, repr=False)       # (arestas entre faces quase no mesmo plano, normais dos dois lados)
+    concordancias: np.ndarray | None = field(default=None, repr=False)          # (m, 2, 3): onde a curva do perfil ou da dobra encontra a parte reta
     molde: Corpo | None = field(default=None, repr=False, init=False)            # MT.2h: o corpo guardado de que ele é uma cópia no mesmo lugar (`copia`)
 
     def __post_init__(self) -> None:
@@ -39,11 +42,12 @@ class Corpo:
     def movido(self, R: np.ndarray, T: np.ndarray, dono=None) -> Corpo:
         return Corpo([f @ R.T + T for f in self.faces], self.arestas @ R.T + T, self.tipo, self.dono if dono is None else dono, self.dados,
                      vazios={k: [a @ R.T + T for a in v] for k, v in self.vazios.items()},
-                     lisas=self.lisas and (self.lisas[0] @ R.T + T, self.lisas[1] @ R.T))
+                     lisas=self.lisas and (self.lisas[0] @ R.T + T, self.lisas[1] @ R.T),
+                     concordancias=None if self.concordancias is None else self.concordancias @ R.T + T)
 
     def copia(self, dono=None, dados=None) -> Corpo:
         """MT.2h: no mesmo lugar, com as mesmas faces, para outra montagem. O que se conta só da geometria fica no `molde`, para todas as cópias."""
-        novo = Corpo(self.faces, self.arestas, self.tipo, dono, dados, self.caixa, self.vazios, self.lisas)
+        novo = Corpo(self.faces, self.arestas, self.tipo, dono, dados, self.caixa, self.vazios, self.lisas, self.concordancias)
         novo.molde = self.molde or self
         return novo
 
@@ -105,8 +109,22 @@ def normal(p: np.ndarray) -> np.ndarray:
 def corpo(faces, tipo: str = "", dono=None, dados=None, vazios=None, quais=None) -> Corpo:
     """`quais`: o `_quais_arestas` das mesmas faces noutro lugar."""
     faces = [np.asarray(f, float) for f in faces]
-    vivas, lisas = _arestas(faces, _quais_arestas(faces) if quais is None else quais)
-    return Corpo(faces, vivas, tipo, dono, dados, vazios=vazios or {}, lisas=lisas)
+    quais = _quais_arestas(faces) if quais is None else quais
+    vivas, lisas = _arestas(faces, quais)
+    return Corpo(faces, vivas, tipo, dono, dados, vazios=vazios or {}, lisas=lisas, concordancias=_concordancias(faces, quais[1]))
+
+
+def _concordancias(faces, lisas) -> np.ndarray | None:
+    """As arestas lisas entre uma tira estreita, que é pedaço da curva, e uma face bem mais larga, a parte reta. O tubo redondo, todo de tiras
+    iguais, não tem nenhuma."""
+    saida = []
+    for f, k, i, j, _contrarios in lisas:
+        a, b = faces[f][k], faces[f][(k + 1) % len(faces[f])]
+        e = (b - a) / np.linalg.norm(b - a)
+        larguras = sorted(float(np.linalg.norm(cruz(faces[g] - a, e), axis=1).max()) for g in (i, j))
+        if RETA_E_CURVA * larguras[0] < larguras[1] and larguras[0] < TIRA:
+            saida.append((a, b))
+    return np.array(saida, float) if saida else None
 
 
 _DO_PRISMA = Guardados(1 << 10)                 # MT.1: parafusos e chumbadores repetem o mesmo prisma em centenas de lugares
@@ -218,7 +236,8 @@ def _fatia(c: Corpo, p: np.ndarray, n: np.ndarray, tampa: bool) -> tuple[Corpo |
     if c.lisas is not None:                                  # sem elas o tubo redondo cortado perde os lados
         fica = ((c.lisas[0] - p) @ n > 0).any(1)
         lisas = (_aparar(c.lisas[0], p, n), c.lisas[1][fica]) if fica.any() else None
-    return Corpo(faces, ar, c.tipo, c.dono, c.dados, lisas=lisas), contorno
+    retas = None if c.concordancias is None else _aparar(c.concordancias, p, n)
+    return Corpo(faces, ar, c.tipo, c.dono, c.dados, lisas=lisas, concordancias=retas), contorno
 
 
 def _tampas(segs: np.ndarray, n: np.ndarray) -> list:

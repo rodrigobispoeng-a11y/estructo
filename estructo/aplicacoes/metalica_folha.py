@@ -393,6 +393,7 @@ class _Obra:
     cena: object = None           # metalica_cena.Cena
     cantos: frozenset = frozenset()                          # as macros dos cantos de treliça calculados (`importar_ligacoes.cantos_aceitos`)
     norte: float = 0.0            # rad, a partir de Y, horário (Projeto.norte)
+    localizacao_na_folha: bool = False                       # AS.2w: o esquema dos pilares sai uma vez em cada folha deles, e não no desenho de cada um
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
     interrupcoes: dict = field(default_factory=dict)         # {nome do desenho: (vão, quanto da peça aparece)} (`metalica_propriedades`)

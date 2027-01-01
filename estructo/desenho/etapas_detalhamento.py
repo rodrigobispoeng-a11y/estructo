@@ -158,6 +158,9 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
     if getattr(escolha, "inteira", False):           # MET.34c: a obra inteira e os gabaritos pedidos
         escolha = None
+    if detalhador == "metalicas" and escolha is None:          # AS.2w: o esquema dos pilares de cada folha acompanha as marcas
+        from estructo.aplicacoes import metalica_pilar as mpl
+        docs += mpl.em_dia(edificio, docs)
     if so is not None:
         docs = [d for d in docs if dt.chave(d) in so]
     if detalhador == "metalicas":                    # quem saiu com a obra inteira continua marcado

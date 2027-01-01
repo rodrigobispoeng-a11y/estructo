@@ -58,9 +58,9 @@ def test_nome_do_perfil(do_tekla, no_programa):
 def test_marcas_acos_e_nomes(lido):
     e, _ = lido
     pecas = e.detalhamentos_metalicos[0].pecas
-    assert {(p.marca, len(p.lugares)) for p in pecas} == {("P1", 2), ("P2", 2), ("V1", 2), ("V2", 1), ("V3", 1)}
-    assert {p.partes[0].aco for p in pecas if p.marca in ("P1", "P2", "V1")} == {"ASTM A572 Gr. 50"}
-    assert (_peca(e, "V2").nome, _peca(e, "V3").nome, _peca(e, "V1").nome) == ("Terça", "Contravento", "Viga")
+    assert {(p.marca, len(p.lugares)) for p in pecas} == {("PM.1", 2), ("PM.2", 2), ("VM.1", 2), ("TÇ.1", 1), ("CV.1", 1)}
+    assert {p.partes[0].aco for p in pecas if p.marca in ("PM.1", "PM.2", "VM.1")} == {"ASTM A572 Gr. 50"}
+    assert (_peca(e, "TÇ.1").nome, _peca(e, "CV.1").nome, _peca(e, "VM.1").nome) == ("Terça", "Contravento", "Viga")
 
 
 def test_parafusos_e_furos_saem_dos_cilindros(lido):
@@ -69,11 +69,11 @@ def test_parafusos_e_furos_saem_dos_cilindros(lido):
     # 2 por ponta de viga, 2 vigas; e 1 por cruzamento da terça
     assert {(b.diametro, b.comprimento, b.classe) for b in d.parafusos} == {('1/2"', '1 1/4"', "ASTM A307")}
     assert sum(len(b.lugares) for b in d.parafusos) == 2 * 2 * 2 + 2
-    chapa = next(x for x in _peca(e, "P1").partes if len(x.furos) == 2)
+    chapa = next(x for x in _peca(e, "PM.1").partes if len(x.furos) == 2)
     assert {f[6] for f in chapa.furos} == {tk.FURO}
     furos = px.chapa(chapa).furos
     assert abs(np.subtract(*[f[:2] for f in furos])).tolist() in (pytest.approx([100.0, 0.0]), pytest.approx([0.0, 100.0]))          # ±50 mm do eixo da viga
-    viga = _peca(e, "V1").partes[0]
+    viga = _peca(e, "VM.1").partes[0]
     # 50 mm da ponta: 60 da face da mesa menos a folga de 10; e o da terça a 40 do meio do vão
     comprimento = tk.VAO - si.H - 2 * tk.FOLGA
     assert sorted(f[0] for f in viga.furos) == pytest.approx([50, 50, comprimento / 2 + 40, comprimento - 50, comprimento - 50])
@@ -82,19 +82,19 @@ def test_parafusos_e_furos_saem_dos_cilindros(lido):
 
 def test_soldas_com_a_perna_e_os_lados(lido):
     e, _ = lido
-    assert [s[2:] for s in _peca(e, "P1").soldas] == [(tk.PERNA, 2, 1, 290, True), (tk.PERNA, 2, 1, 160, True)]
+    assert [s[2:] for s in _peca(e, "PM.1").soldas] == [(tk.PERNA, 2, 1, 290, True), (tk.PERNA, 2, 1, 160, True)]
 
 
 def test_a_barra_dobrada_tem_o_comprimento_de_corte(lido, desenhado):
     e, _ = lido
-    parte = _peca(e, "V3").partes[0]
+    parte = _peca(e, "CV.1").partes[0]
     corte = 100.0 + 1500.0 + 100.0                           # os três trechos da linha do eixo
     assert px.perfil(parte).comprimento == pytest.approx(corte, abs=0.5)
     assert np.linalg.norm(np.diff(px.dobras_da_barra(parte), axis=0), axis=1) == pytest.approx([100.0, 1500.0, 100.0], abs=0.5)
     # área do polígono de 16 lados: n/2 · r² · sen(2π/n)
     area = 16 / 2 * (6.35 / 2) ** 2 * np.sin(2 * np.pi / 16)
     assert px.perfil(parte).peso == pytest.approx(area * corte * 7.85e-6, rel=0.01)
-    doc = next(d for d in desenhado[1].documentos if d.nome == "V3")
+    doc = next(d for d in desenhado[1].documentos if d.nome == "CV.1")
     textos = _textos(doc)
     assert {"100", "1500", "90°", "COMPRIMENTO DE CORTE: 1700 mm, PELO EIXO"} <= set(textos)
     lista = next(d for d in desenhado[1].documentos if d.nome == "Lista de material")
@@ -121,7 +121,7 @@ def test_perspectivas_fachadas_e_cobertura(desenhado):
     # a do fundo, vista de fora: o eixo 2 à esquerda do 1
     x = {o.anotacao.texto: o.anotacao.pontos[0][0] for o in b.objetos if o.anotacao is not None and o.anotacao.texto in ("1", "2")}
     assert x["2"] < x["1"]
-    assert "V2" in _textos(por["Planta da cobertura"])
+    assert "TÇ.1" in _textos(por["Planta da cobertura"])
 
 
 def test_a_lista_de_material_fecha_o_projeto(desenhado):
@@ -135,7 +135,7 @@ def test_a_lista_de_material_fecha_o_projeto(desenhado):
 def test_a_base_diz_o_que_o_arquivo_traz(desenhado):
     _p, e, _g = desenhado
     texto = "\n".join(_textos(next(d for d in e.documentos if d.nome == "Base 01")))
-    assert "PLACA 2: Ch 400 × 300 × 25" in texto and "O BLOCO É SÓ INDICATIVO: A FUNDAÇÃO NÃO ESTÁ NO MODELO" in texto
+    assert "PLACA ch1: Ch 400 × 300 × 25" in texto and "O BLOCO É SÓ INDICATIVO: A FUNDAÇÃO NÃO ESTÁ NO MODELO" in texto
 
 
 def test_o_peso_e_o_da_conta(lido):
@@ -165,7 +165,7 @@ def test_furo_do_mesmo_diametro_do_parafuso(tmp_path, monkeypatch):
     tk.gravar(tmp_path / "justo.ifc")
     d = la.edificio(str(tmp_path / "justo.ifc"), "Galpão", nivel=0.0)[0].detalhamentos_metalicos[0]
     assert {(b.diametro, b.comprimento) for b in d.parafusos} == {('1/2"', '1 1/4"')}
-    chapa = next(x for p in d.pecas if p.marca == "P1" for x in p.partes if x.marca == "3")
+    chapa = next(x for p in d.pecas if p.marca == "PM.1" for x in p.partes if x.marca == "ch2")
     assert len(chapa.furos) == 2
 
 

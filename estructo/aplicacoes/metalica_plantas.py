@@ -3,7 +3,7 @@ nós circulados com o número do detalhe. Sem Qt."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -34,6 +34,7 @@ from estructo.modelo import pecas_soldadas as ps
 AZIMUTE, ELEVACAO = -105.0, 35.264          # graus: de onde se olha a perspectiva
 ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125, 150, 175, 200, 250, 300, 400, 500)
 PERSPECTIVA_MM = (620.0, 430.0)
+DO_CANTO_MM = (330.0, 200.0)             # AS.2w: as quatro cabem numa folha A1
 MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
 MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
 MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
@@ -75,8 +76,9 @@ def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=
     return d
 
 
+ESCALA_DAS_CONCORDANCIAS = 20                            # em escala menor as duas linhas do raio encostam uma na outra
 CANTOS = ((-120.0, "FRENTE E ESQUERDA"), (-60.0, "FRENTE E DIREITA"), (60.0, "FUNDOS E DIREITA"), (120.0, "FUNDOS E ESQUERDA"))
-ALTURA_DO_CANTO = 22.0                                   # graus
+ALTURA_DO_CANTO = 19.0                                   # graus
 
 
 def dos_cantos(o, cena: mc.Cena) -> list:
@@ -86,7 +88,7 @@ def dos_cantos(o, cena: mc.Cena) -> list:
     saida = []
     for k, (az, lados) in enumerate(CANTOS):
         canto = f"CANTO DOS EIXOS {(exs[0] if math.cos(math.radians(az)) < 0 else exs[-1])[1]} E {(eys[0] if az < 0 else eys[-1])[1]}" if exs and eys else lados
-        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}"))
+        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, DO_CANTO_MM, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}"))
     return saida
 
 
@@ -99,6 +101,8 @@ def extensao(corpos, x, y) -> tuple:
 def linhas_da_perspectiva(f: _Folha, corpos, x, y, furos=()) -> None:
     """O desenho com o meio dos corpos na origem de `f`."""
     lo, hi = extensao(corpos, x, y)
+    if f.escala <= ESCALA_DAS_CONCORDANCIAS:
+        furos = [*furos, *((replace(c, tipo=mv.CONCORDANCIA), c.concordancias) for c in corpos if c.concordancias is not None and len(c.concordancias))]
     ls = vs.perspectiva(corpos, x, y, MENOR_LINHA_MM * f.escala, furos)
     meio = (lo + hi) / 2
     ls = [vs.Linha((a.a[0] - meio[0], a.a[1] - meio[1]), (a.b[0] - meio[0], a.b[1] - meio[1]), a.oculta, a.cortada, a.corpo) for a in ls]

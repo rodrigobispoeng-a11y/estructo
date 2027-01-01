@@ -6038,12 +6038,12 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
 
     def _aplicar_tipo_de_estrutura(self) -> None:
-        """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
+        """MET.20a e D-4610: a ribbon fica só com o que serve ao tipo de estrutura do edifício do pavimento de trabalho."""
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
-        from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
+        from estructo_ui.ferramentas_metalicas import fora_do_edificio
         metalico = edificio is not None and e_metalico(edificio)
-        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO
+        ids = fora_do_edificio(edificio, (c.id for c in self.registro.todos()))
         if ids == self.registro.fora_do_tipo:
             return
         self.registro.fora_do_tipo = ids

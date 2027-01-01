@@ -208,7 +208,8 @@ def com_os_codigos_de_antes(edificio) -> bool:
     velhos.discard(PREFIXOS_ANTIGOS["perfil"])               # o desenho só do perfil não diz os códigos dos conjuntos
     docs = [d for d in edificio.documentos if d.tipo == "estrutura_metalica"]
     com_marca = [d for d in docs if d.aplicacao.get("marca")]
-    if not de_antes([str(d.aplicacao["marca"]) for d in com_marca]):
+    do_arquivo = {x.marca for d in edificio.detalhamentos_metalicos for p in d.pecas for x in (p, *p.partes)}      # não saem dos critérios
+    if not de_antes({str(d.aplicacao["marca"]) for d in com_marca} - do_arquivo):
         return False
     return not _NOVOS.get() or any(d.verificacao != "Gerada" for d in docs) or not all(d.aplicacao.get("inteira") for d in com_marca)
 

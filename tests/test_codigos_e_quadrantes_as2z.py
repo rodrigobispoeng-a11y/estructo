@@ -206,6 +206,22 @@ def test_a_numerada_com_prefixos_proprios_se_conhece_pelas_chapas(monkeypatch, m
     assert nu.com_os_codigos_de_antes(SimpleNamespace(documentos=[])) is antiga_
 
 
+def test_as_marcas_lidas_do_arquivo_nao_dizem_os_codigos_da_obra(antiga):
+    """Uma peça do Tekla com a marca P.1 ao lado das modeladas: a obra continua a ser de antes, e gerar troca os nomes no lugar."""
+    p = copy.deepcopy(antiga)
+    e = p.edificios[0]
+    e.documentos.append(dd.DocumentoDesenho(nome="P.1", tipo="estrutura_metalica", aplicacao={"marca": "P.1", "inteira": True}))
+    lida = SimpleNamespace(marca="P.1", partes=[SimpleNamespace(marca="p1")])
+    obra = SimpleNamespace(documentos=e.documentos, detalhamentos_metalicos=[SimpleNamespace(pecas=[lida])], modelo=None)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(nu.mf, "da", lambda _e: None)
+        assert nu.com_os_codigos_de_antes(obra)
+        with nu.passar_aos_codigos_novos():
+            assert not nu.com_os_codigos_de_antes(obra)
+            next(d for d in e.documentos if d.nome == "VG1").verificacao = vf.EDITADA
+            assert nu.com_os_codigos_de_antes(obra)
+
+
 # --- o que as folhas mostraram ------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("direcao, canto", [((-0.5, -0.9, 0.0), (-1, -1)), ((0.5, 0.9, 0.0), (1, 1)), ((0.9, -0.5, 0.0), (1, -1))])
 def test_a_perspectiva_do_contraventamento_olha_do_lado_em_que_ele_sai(monkeypatch, direcao, canto):

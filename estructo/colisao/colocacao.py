@@ -1031,15 +1031,54 @@ def _grampos_da_camada(la, cobrimento: float, recuo_mm: float | None = None) -> 
 
 
 def _barras_dos_inclinados(la) -> list[tuple[int, int]]:
-    """Os grampos inclinados do lance (`grampos_extra`, («d», ix, iy, ix, iy)) pelos índices das duas barras na ordem de
+    """Os grampos inclinados do lance («d», ix, iy, ix, iy) pelos índices das duas barras na ordem de
     `ArranjoRetangular.barras`: 4 cantos, as intermediárias das faces paralelas a x e as das paralelas a y."""
+    from estructo.pilares.armacao import grampos_informados
     from estructo.pilares.arranjos import ArranjoRetangular
     nx, ny = la.arranjo
     bs = ArranjoRetangular(nx, ny, 10.0, None).barras(1.0, 1.0, cobrimento=0.0, estribo_mm=0.0)
     passo = 1.0 - 0.010                                          # entre os eixos das barras dos cantos desta seção de 1 × 1 m
     de = {(round((b.x / passo + 0.5) * (nx - 1)), round((b.y / passo + 0.5) * (ny - 1))): k for k, b in enumerate(bs)}
-    return [(de[a], de[b]) for g in la.grampos_extra if len(g) == 5 and g[0] == "d"
+    return [(de[a], de[b]) for g in grampos_informados(la) if len(g) == 5 and g[0] == "d"
             if (a := (g[1], g[2])) in de and (b := (g[3], g[4])) in de and a != b]
+
+
+def _posicoes_do_lance(arm, tipo: str, nivel: str) -> list:
+    """[(posição, quantidade)] das barras do tipo no lance."""
+    return [(p, q) for p in arm.posicoes if p.tipo == tipo for nv, q in zip(p.lances, p.quantidades, strict=True) if nv == nivel]
+
+
+def _sobe(p) -> float:
+    """Quanto o pé da barra fica acima do nível (cm): a da emenda alternada e a que o TQS desenha mais acima (FR.2b)."""
+    return p.medidas_cm[0] if getattr(p, "alternada", False) and p.medidas_cm else 0.0
+
+
+def _so_passa(p, i: int, lances) -> bool:
+    """No lance `i` a barra só passa, vinda do de baixo (a mesma regra de `pilar_detalhe._barras_do_lance`)."""
+    passa = getattr(p, "passa", ())
+    return lances[i].nivel in passa if passa else bool(i) and lances[i - 1].nivel in p.lances and p.quantidade < sum(p.quantidades)
+
+
+def _sem_par(pontos, outros) -> list[int]:
+    """Os índices de `pontos`, primeiro os mais longe da barra mais próxima de `outros` (a do outro lance)."""
+    def longe(k):
+        return min((math.dist(pontos[k][:2], q[:2]) for q in outros), default=0.0)
+    return sorted(range(len(pontos)), key=lambda k: (-round(longe(k), 3), k))
+
+
+def _repartir(grupo, pos_l, phis_l, cima, do_tqs: bool) -> dict[int, object]:
+    """{barra do arranjo: posição} quando o lance tem duas ou mais posições da mesma bitola (T.7j). O desenho diz quantas são,
+    não quais: HIPÓTESE, a mais curta fica com as barras sem par no lance de cima, a regra das que morrem no nível (19/11/2026).
+    {}: uma posição por bitola, ou os grupos que já têm regra própria (emenda alternada do Estructo, fundação alta, dobra)."""
+    saida: dict = {}
+    for phi in {p.bitola_mm for p, _q in grupo}:
+        do_phi = sorted(((p, q) for p, q in grupo if p.bitola_mm == phi), key=lambda pq: pq[0].comprimento_cm)
+        lugares = [k for k in _sem_par(pos_l, cima) if abs(phis_l[k] - phi) < 1e-9]
+        if len(do_phi) > 1 and sum(q for _p, q in do_phi) == len(lugares) and not any(
+                getattr(p, "curto", False) or getattr(p, "engarrafa", False) or getattr(p, "alternada", False) and not do_tqs
+                for p, _q in do_phi):
+            saida.update(zip(lugares, [p for p, q in do_phi for _ in range(q)], strict=True))
+    return saida
 
 
 TOL_GRAMPO_LIDO = 3.0      # cm: entre a medida do grampo da armação e a tirada da seção ou das duas barras que ele prende
@@ -1156,6 +1195,9 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
     from estructo.pilares.armacao import grupo_alternado, grupo_curto
     from estructo.pilares.arranjos import ArranjoRetangular
     lances, arm, arranjos = dados["lances"], dados["armacao"], dados["arranjos"]
+    # T.7j: o grampo pedido no editor num lance do TQS aparece no corte, mas a tabela importada não ganha a posição dele: o 3D
+    # mostra os grampos da tabela
+    lances = [la if la.grampos_lidos is None else replace(la, grampos_extra=(), grampos_todas=False) for la in lances]
     # bitola de canto diferente (U.13e3d): duas posições longitudinais por lance (cantos e intermediárias), cada barra
     # com a sua bitola e a sua posição; no circular não existe (não há canto)
     mistas = [la.nivel for la in lances if getattr(la, "mista", False) and la.forma == "circular"]
@@ -1239,6 +1281,8 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
 
     engarrafa = {g.nivel: g for g in getattr(arm, "engarrafamentos", ())}
     longs: dict = {}            # ids das longitudinais por lance, na ordem das posições
+    fim_de: dict = {}           # cota do fim da última barra de cada posição
+    ultima: dict = {}           # (id, posição) da última barra posta em cada lugar do arranjo
     encostos: list = []         # (barra dobrada, lance de cima, índice da barra de cima): contato declarado
     hosp = []
     for i, (la, (nx, ny)) in enumerate(zip(lances, arranjos, strict=True)):
@@ -1318,12 +1362,31 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         eixos = []                  # intermediárias (x, y, face_x, eixo sem o gancho): os grampos as seguem na rampa
         corpos = []                 # o eixo sem o gancho de todas, na ordem de `pos_l`: os grampos inclinados (T.7j)
         phis_l = bitolas(la, len(pos_l))
+        # T.7j: posições de mesma bitola e comprimentos diferentes no lance, cada uma com as suas barras
+        do_tqs = bool(getattr(arm, "numeracao_fixa", False))
+        cima_l = assentadas(lances[i + 1], *arranjos[i + 1]) if not ultimo else []
+        do_lance = _repartir(_posicoes_do_lance(arm, "longitudinal", la.nivel), pos_l, phis_l, cima_l, do_tqs)
+        do_pe = _repartir(_posicoes_do_lance(arm, "arranque", la.nivel), pos_l, phis_l, cima_l, do_tqs) if i == 0 else {}
         fim = None
         for k, (x, y, canto, face_x) in enumerate(pos_l):
             pos, pe, fim_k = da_barra(phis_l[k], k in grupo_b, k in grupo_c)
+            if k in do_pe:
+                pos = do_pe[k]
+                fim_k = pe + (pos.comprimento_cm - arm.gancho_arranque_cm) / 100.0
+            arr = None
             if i == 0 and separado:                            # o arranque; as do lance seguem abaixo, no mesmo eixo
                 arr = (pos, pe, fim_k)
                 pos, pe, fim_k = da_barra(phis_l[k], k in grupo_b, arr=False)
+            if k in do_lance:
+                pos = do_lance[k]
+                pe = la.cota_base + (_sobe(pos) / 100.0 if _sobe(pos) else pe - la.cota_base)
+                fim_k = pe + pos.comprimento_cm / 100.0
+            so_passa = (i > 0 or arr is not None) and pos.tipo == "longitudinal" and _so_passa(pos, i, lances)
+            if so_passa and ultima.get(k, ("", 0))[1] == pos.numero:     # já está no 3D, do lance de baixo
+                pe, fim_k = la.cota_base, fim_de[pos.numero]
+            else:
+                so_passa = False
+                fim_de[pos.numero] = fim_k
             fim = fim_k if fim is None else max(fim, fim_k)     # o topo do lance (estribos, hospedeiro): o maior
             corpo = [(x, y, pe), (x, y, fim_k)]
             if alvo is not None:
@@ -1355,20 +1418,41 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                                              postos)
                 postos.append(((x, y), (x + gx, y + gy), phis_l[k] / 1000.0))
                 gancho = [(x + gx, y + gy)] if math.hypot(gx, gy) > 1e-9 else []     # arranque sem gancho: reto
-                if separado:
+                if arr is not None:
                     p_a, pe_a, fim_a = arr
                     nova(p_a, [(*q, pe_a) for q in gancho] + [(x, y, pe_a), (x, y, fim_a)], ACO_FERRO[aco], hid)
                     gancho = []
                 pts = [(*q, pe) for q in gancho] + corpo
             else:
+                if arr is not None:                            # o grupo curto da fundação alta (D-1162), reto
+                    nova(arr[0], [(x, y, arr[1]), (x, y, arr[2])], ACO_FERRO[aco], hid)
                 pts = corpo
-            b_l = nova(pos, pts, ACO_FERRO[aco], hid)
+            b_l = next(b for b in barras if b.id == ultima[k][0]) if so_passa else nova(pos, pts, ACO_FERRO[aco], hid)
+            ultima[k] = (b_l.id, pos.numero)
             corpos.append(corpo)
             if not canto:
                 eixos.append((x, y, face_x, corpo))
             longs.setdefault(i, []).append(b_l.id)
             if alvo is not None:
                 encostos.append((b_l.id, i + 1, par[k]))
+        # chumbadores (fatia 5): cruzam o nível de cima, ao lado das barras do lance de cima que não têm par neste, como no corte
+        # (`pilar_detalhe`), encostados nelas para o lado de dentro da face; no último lance, ao lado das dele
+        chumb = [p for p, q in _posicoes_do_lance(arm, "chumbador", la.nivel) for _ in range(q)]
+        onde = cima_l or pos_l
+        phis_c = bitolas(lances[i + 1], len(cima_l)) if cima_l else phis_l
+        for p_c, k in zip(chumb, _sem_par(onde, pos_l if cima_l else ())):
+            (x, y, canto, face_x), s_c = onde[k], (p_c.bitola_mm + phis_c[k]) / 2000.0
+            la_c = lances[i + 1] if cima_l else la
+            if face_x if not canto else la_c.b >= la_c.h:
+                x -= _sinal(x) * s_c
+            else:
+                y -= _sinal(y) * s_c
+            b_c = nova(p_c, [(x, y, la.cota_topo - p_c.medidas_cm[0] / 100.0), (x, y, la.cota_topo + p_c.medidas_cm[1] / 100.0)],
+                       ACO_FERRO[aco], hid)
+            if cima_l:
+                encostos.append((b_c.id, i + 1, k))
+            else:
+                contatos.add(frozenset((b_c.id, longs[i][k])))
         # estribos e grampos
         p_est, q_est = posicao("estribo", la.nivel)
         # D-420: os estribos ao longo do arranque, dentro da fundação, já estão somados na quantidade do 1º lance; no
@@ -1419,7 +1503,8 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
         grampos = [(p, q) for p in arm.posicoes if p.tipo == "grampo" and la.nivel in p.lances
                    for q in [p.quantidades[p.lances.index(la.nivel)]]]
         # a obra importada antes da T.7j não guardou os grampos do desenho
-        dica = "; importe a obra do TQS de novo" if getattr(arm, "numeracao_fixa", False) and not la.grampos_lidos else ""
+        dica = "; importe a obra do TQS de novo" if getattr(arm, "numeracao_fixa", False) and la.grampos_lidos is None \
+            and not (la.grampos_extra or la.grampos_todas) else ""
 
         def do_grampo(m, tol, qual=""):
             """O grampo da armação de medida mais próxima de `m` (cm)."""
@@ -1428,7 +1513,7 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
                 raise ValueError(f"lance {la.nivel}: a armação não tem o grampo {qual}de {m:.1f} cm que o arranjo pede{dica}")
             return p_g
         # T.7j: os lidos do TQS e os inclinados são medidos no desenho ou ao cm, e não pela seção menos os cobrimentos
-        tol = TOL_GRAMPO_LIDO if la.grampos_lidos else 0.06
+        tol = TOL_GRAMPO_LIDO if la.grampos_lidos is not None else 0.06
         p_em_pe = do_grampo((la.h - 2 * c) * 100.0, tol) if em_pe else None
         p_deit = do_grampo((la.b - 2 * c) * 100.0, tol) if deit else None
         do_inclinado = [do_grampo((math.dist(pos_l[i_a][:2], pos_l[i_b][:2]) + phi_l + 2.0 * phi_t) * 100.0, TOL_GRAMPO_LIDO,

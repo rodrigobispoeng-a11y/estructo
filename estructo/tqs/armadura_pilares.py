@@ -418,20 +418,19 @@ def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
 def _secao_do_lance(la, n: int, secao: dict | None, grampos_por_camada: int, medidas: set) -> dict:
     """T.7j: o arranjo e os grampos do lance retangular com `n` barras, como campos de `LanceArmacao`. Valem os da seção lida do
     desenho do TQS (`_secao_lida`). Sem ela (obra importada antes), o arranjo deduzido de `_arranjo`; aí os grampos só se sabem
-    quando há um em cada barra intermediária da face comprida, todos do mesmo comprimento: é onde o TQS os põe."""
+    quando há um em cada barra intermediária da face comprida, todos do mesmo comprimento: é onde o TQS os põe. HIPÓTESE: na
+    seção quadrada o desenho do TQS está na posição do pilar do Estructo (os lados iguais não dizem se ele foi girado)."""
     if secao and 2 * sum(secao["arranjo"]) - 4 == n:
         nx, ny = secao["arranjo"]
         gs = [tuple(g) for g in secao["grampos"]]
         if (secao["lados"][0] >= secao["lados"][1]) != (la.b >= la.h):        # o desenho tem a seção deitada
             nx, ny = ny, nx
             gs = [(g[0], g[2], g[1], g[4], g[3]) if len(g) == 5 else ("y" if g[0] == "x" else "x", g[1]) for g in gs]
-        # os do editor do Estructo, se houver, entram junto no corte (a tabela importada não muda com eles)
-        return {"arranjo": (nx, ny), "grampos_extra": tuple(dict.fromkeys((*gs, *la.grampos_extra))), "grampos_lidos": True}
+        return {"arranjo": (nx, ny), "grampos_lidos": tuple(gs)}
     nx, ny = _arranjo(la, n, grampos_por_camada)
     if grampos_por_camada and grampos_por_camada == max(nx, ny) - 2 and len(medidas) == 1:
         eixo = "x" if nx >= ny else "y"
-        gs = ((eixo, k) for k in range(1, max(nx, ny) - 1))
-        return {"arranjo": (nx, ny), "grampos_extra": tuple(dict.fromkeys((*gs, *la.grampos_extra))), "grampos_lidos": True}
+        return {"arranjo": (nx, ny), "grampos_lidos": tuple((eixo, k) for k in range(1, max(nx, ny) - 1))}
     return {"arranjo": (nx, ny)}
 
 
@@ -917,9 +916,11 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         cm = 1.0 if dados.get("partes") else escala
         # arranque do TQS: embutimento = o quanto a barra desce abaixo do piso 0 (P1: 41 cm, C=81); estribos e grampos
         # dentro da fundação pelas faixas abaixo do piso 0 (P1: c/12 de −36 a 0 → 3, somados no lance 1 pelo TQS)
-        # T.7j: o gancho do pé é o do TQS; reto lá, reto aqui (saía com os 20 cm do critério, e o topo 20 cm mais baixo)
-        extra_arm["gancho_arranque_cm"] = round(max(f.get("dobra_ini") or 0.0 for f in dados["ferros"] if f["codigo"] == 0
-                                                    and f.get("y") is not None and _lance_do_tqs(f["y"], marcas) == 0))
+        # T.7j: o gancho do pé é o do TQS; reto lá, reto aqui (saía com os 20 cm do critério, e o topo 20 cm mais baixo). A
+        # armação guarda um gancho só: vale o do arranque de mais barras
+        maior = max((f for f in dados["ferros"] if f["codigo"] == 0 and f.get("y") is not None
+                     and _lance_do_tqs(f["y"], marcas) == 0), key=lambda f: int(f["qtd"]))
+        extra_arm["gancho_arranque_cm"] = round(maior.get("dobra_ini") or 0.0)
         extra_arm["embutimento_arranque"] = round((y_do_piso[0] - min(ys_arr)) * cm) / 100.0
         n_fund = 0
         for y1, y2, esp in dados.get("faixas", []):

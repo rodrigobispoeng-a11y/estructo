@@ -10,6 +10,7 @@ c = 2,5, um lance de 300, 12 ø20 com 3 barras na face de 40 e 5 na de 80, estri
 Contando os grampos sem ler onde estão, 7 por camada davam o arranjo errado e o 3D não abria."""
 from __future__ import annotations
 
+import dataclasses
 import math
 import struct
 
@@ -96,9 +97,9 @@ def test_secao_deitada_no_desenho_vai_para_os_lados_do_pilar():
     assert lida["lados"] == [75.0, 35.0] and lida["arranjo"] == [5, 3]
     em_pe = ar.LanceArmacao("Tipo", 0.0, 3.0, 0.40, 0.80, 12, 20.0, 6.3, 0.20)
     r = tp._secao_do_lance(em_pe, 12, lida, 7, {35.0, 27.2})
-    assert r["arranjo"] == (3, 5) and {tuple(sorted(g[1:])) for g in r["grampos_extra"] if g[0] == "d"} == \
+    assert r["arranjo"] == (3, 5) and {tuple(sorted(g[1:])) for g in r["grampos_lidos"] if g[0] == "d"} == \
         {tuple(sorted(g[1:])) for g in NA_SECAO if g[0] == "d"}
-    assert sorted(g for g in r["grampos_extra"] if g[0] != "d") == [("y", 1), ("y", 2), ("y", 3)]
+    assert sorted(g for g in r["grampos_lidos"] if g[0] != "d") == [("y", 1), ("y", 2), ("y", 3)]
 
 
 def test_3d_com_os_grampos_retos_e_inclinados_do_tqs():
@@ -169,7 +170,7 @@ def test_obra_importada_antes_sem_a_secao():
     dados["ferros"] = [f for f in dados["ferros"] if f["n"] != 5]
     dados["ferros"][0]["qtd"] = dados["ferros"][1]["qtd"] = 10                 # 2 × 5 barras, 3 grampos por camada
     lances, arm = _importado(dados)
-    assert lances[0].arranjo == (2, 5) and lances[0].grampos_extra == (("y", 1), ("y", 2), ("y", 3))
+    assert lances[0].arranjo == (2, 5) and lances[0].grampos_lidos == (("y", 1), ("y", 2), ("y", 3))
     assert len([b for b in _3d(lances, arm)[0] if b.marca == 4]) == 51
     with pytest.raises(ValueError, match="importe a obra do TQS de novo"):
         _3d(*_importado(_dados(secao=False)))
@@ -181,3 +182,54 @@ def test_grampo_inclinado_do_editor_no_3d():
     arm = ar.armar_pilar([la], fck=30.0, cobrimento=0.025, prolongamento_topo=0.0, embutimento_arranque=0.40, aco_estribo="CA-50")
     g = next(p for p in arm.posicoes if p.tipo == "grampo" and p.medidas_cm == (28.0,))              # 27,2 ao cm de cima
     assert len([b for b in _3d([la], arm)[0] if b.marca == g.numero]) == g.quantidade > 0
+
+
+def test_grampo_do_editor_no_pilar_importado_nao_fecha_o_3d():
+    """O grampo do editor entra no corte; a tabela importada não muda, e o 3D mostra os grampos dela."""
+    lances, arm = _importado(_dados())
+    for extra in ({"grampos_extra": (("d", 0, 2, 1, 0),)}, {"grampos_extra": (("x", 1),)}, {"grampos_todas": True}):
+        com = [dataclasses.replace(la, **extra) for la in lances]
+        assert len([b for b in _3d(com, arm)[0] if b.marca in (4, 5)]) == 51 + 68
+        assert ar.indices_de_grampos(com[0], set(), set())[1] == {1, 2, 3}
+    assert ar.indices_de_grampos(com[0], set(), set())[0] == {1}                       # «todas»: a do meio da face de 40
+
+
+def _por_numero(barras):
+    return {n: sum(b.marca == n for b in barras) for n in {b.marca for b in barras}}
+
+
+def test_arranque_separado_com_o_grupo_curto_da_fundacao_alta():
+    """FR.2c2 (D-1162): fundação de 2,50 m, parte do arranque entra só 90 cm. Cada posição com todas as suas barras no 3D."""
+    la = ar.LanceArmacao("Tipo", 0.0, 3.0, 0.40, 0.80, 12, 20.0, 6.3, 0.20, arranjo=(3, 5))
+    arm = ar.armar_pilar([la], fck=30.0, cobrimento=0.025, prolongamento_topo=0.0, embutimento_arranque=2.50, arranque_curto_cm=90,
+                         arranque_junto=False, aco_estribo="CA-50")
+    curto = next(p for p in arm.posicoes if p.curto)
+    barras = _3d([la], arm)[0]
+    assert _por_numero(barras) == {p.numero: p.quantidade for p in arm.posicoes} and curto.quantidade > 0
+    assert {round(b.pontos[0][2], 3) for b in barras if b.marca == curto.numero} == {-0.90}
+
+
+def test_posicoes_da_mesma_bitola_com_comprimentos_diferentes():
+    """Lance com 12 barras e o de cima com 10: 10 N1 de 400 e 2 N2 de 297. As 2 curtas são as do meio das faces de 40, que não
+    têm par em cima (2 × 5 barras). 2 chumbadores N3 (100 abaixo e 90 acima do nível) ficam ao lado de barras de cima, no lado
+    de dentro: (20 + 20)/2 = 20 mm entre eixos."""
+    def la(nivel, base, n, arranjo):
+        return ar.LanceArmacao(nivel, base, base + 3.0, 0.40, 0.80, n, 20.0, 6.3, 0.20, arranjo=arranjo, grampos_lidos=())
+    lances = [la("T1", 0.0, 12, (3, 5)), la("T2", 3.0, 10, (2, 5))]
+    P = ar.PosicaoPilar
+    arm = ar.ArmacaoPilar((P(1, "longitudinal", 20.0, 400, 10, ["T1"], quantidades=[10]),
+                           P(2, "longitudinal", 20.0, 297, 2, ["T1"], quantidades=[2]),
+                           P(3, "chumbador", 20.0, 190, 2, ["T1"], (100, 90), quantidades=[2]),
+                           P(4, "longitudinal", 20.0, 297, 10, ["T2"], quantidades=[10]),
+                           P(5, "estribo", 6.3, 234, 30, ["T1", "T2"], (35.0, 75.0), 20, [15, 15])),
+                          {}, (), (), None, 0, numeracao_fixa=True)
+    barras, _h, contatos = co._barras_pilar_no_eixo({"nome": "P1", "lances": lances, "armacao": arm, "arranjos": [(3, 5), (2, 5)],
+                                                     "cobrimento": 0.025, "aco": "CA-50", "aco_estribo": "CA-50"})
+    assert _por_numero(barras) == {1: 10, 2: 2, 3: 2, 4: 10, 5: 30}
+    curtas = [b for b in barras if b.marca == 2]
+    assert all(abs(b.pontos[0][0]) < 1e-9 and b.pontos[-1][2] == pytest.approx(2.97) for b in curtas)
+    for b in (b for b in barras if b.marca == 3):
+        assert (b.pontos[0][2], b.pontos[-1][2]) == (pytest.approx(2.0), pytest.approx(3.9))
+        de_cima = min((o for o in barras if o.marca == 4), key=lambda o: math.dist(o.pontos[0][:2], b.pontos[0][:2]))
+        assert math.dist(de_cima.pontos[0][:2], b.pontos[0][:2]) == pytest.approx(0.020)
+        assert frozenset((b.id, de_cima.id)) in contatos

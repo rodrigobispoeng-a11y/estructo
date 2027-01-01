@@ -1,4 +1,4 @@
-"""T.7j: quantos pilares importados do TQS abrem em 3D, com o motivo dos que não abrem; e as capturas de um deles.
+"""T.7j: quantos pilares importados do TQS abrem em 3D, com o motivo dos que não abrem e as posições com outra quantidade; e as capturas de um deles.
 
 Placar:   python tools/bench/pilares_tqs_3d.py <raiz> <obra.estr>          (obra com a armadura dos pilares importada)
 Captura:  QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1600x1000x24" python tools/bench/pilares_tqs_3d.py <raiz> <obra.estr|exemplo>
@@ -7,7 +7,7 @@ A captura traz o corte do lance do detalhe à esquerda e o 3D à direita. «exem
 import math
 import os
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 if __name__ == "__main__":
     raiz, obra = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -28,14 +28,20 @@ if __name__ == "__main__":
             docs = [d for e in arquivo.abrir(obra).edificios for d in pm.documentos(e)[0]]
     docs = [d for d in docs if (d.aplicacao or {}).get("tipo") == "pilar"]
     if len(sys.argv) < 4:
-        motivos, abrem = defaultdict(list), 0
+        motivos, abrem, fora, total = defaultdict(list), 0, [], 0
         for d in docs:
             try:
-                co._barras_pilar_no_eixo(pdz.de_dados(d.aplicacao["dados"]))
+                dados = pdz.de_dados(d.aplicacao["dados"])
+                no_3d = Counter(b.marca for b in co._barras_pilar_no_eixo(dados)[0])
                 abrem += 1
+                posicoes = [p for p in dados["armacao"].posicoes if p.tipo != "grampo_topo"]
+                total += len(posicoes)
+                fora += [f"{d.nome}: N{p.numero} ({p.tipo}) {p.quantidade} na tabela e {no_3d[p.numero]} no 3D"
+                         for p in posicoes if no_3d[p.numero] != p.quantidade]
             except ValueError as erro:
                 motivos[str(erro)].append(d.nome)
-        print(f"{abrem} de {len(docs)} detalhes abrem em 3D")
+        print(f"{abrem} de {len(docs)} detalhes abrem em 3D; {total - len(fora)} de {total} posições com a quantidade da tabela")
+        print(*fora, sep="\n")
         for motivo, nomes in sorted(motivos.items(), key=lambda kv: -len(kv[1])):
             print(len(nomes), motivo, nomes)
         sys.exit()

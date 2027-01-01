@@ -21,8 +21,10 @@ from estructo.aco import chapa_de_no as cn
 from estructo.aco import concordancia as cc
 from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
-from estructo.aco import ligacao_livres as ll
+from estructo.aco import ligacao_emenda_chapa as emc
+from estructo.aco import ligacao_emenda_tubo as emt
 from estructo.aco import ligacao_emendas as emd
+from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_mesas as ms
 from estructo.aco import ligacao_portico as po
@@ -793,12 +795,15 @@ def _quina(g: lm.Ligacao, p: lm.Peca) -> tuple[np.ndarray | None, lm.Peca | None
 
 def _mao(abas: list[Folha]) -> tuple:
     """O que distingue uma cantoneira da outra. Virada de ponta-cabeça ela troca as abas de lugar e continua a mesma; espelhada, é a peça oposta."""
-    L, r = [a.largura for a in abas], lambda v: round(1e4 * v)
-    da_quina = [[((L[k] - x) if a.quina == "dir" else x, y, d) for x, y, d in a.furos] for k, a in enumerate(abas)]
-    H = abas[0].altura
-    formas = [tuple((r(L[k]), tuple(sorted((r(x), r(H - y if vira else y), r(d)) for x, y, d in da_quina[k]))) for k in ordem)
-              for vira, ordem in ((False, (0, 1)), (True, (1, 0)))]
-    return min(formas), r(H), abas[0].t, abas[0].aco
+    r, deitada = lambda v: round(1e4 * v), abas[0].quina in ("baixo", "cima")
+    L, H = ([a.altura for a in abas], abas[0].largura) if deitada else ([a.largura for a in abas], abas[0].altura)          # as abas e o comprimento
+    da_quina = []                                           # (até a quina, ao longo dela), com a chapa aberta: a segunda aba continua a primeira
+    for k, a in enumerate(abas):
+        longe = a.quina in ("dir", "cima")                  # a quina do lado em que a medida acaba
+        gira = a.quina != (("baixo", "cima") if deitada else ("dir", "esq"))[k]
+        da_quina.append([(L[k] - u if longe else u, H - v if gira else v, d) for x, y, d in a.furos for u, v in (((y, x) if deitada else (x, y)),)])
+    forma = lambda vira, ordem: tuple((r(L[k]), tuple(sorted((r(x), r(H - y if vira else y), r(d)) for x, y, d in da_quina[k]))) for k in ordem)  # noqa: E731
+    return min(forma(False, (0, 1)), forma(True, (1, 0))), r(H), abas[0].t, abas[0].aco
 
 
 def posicoes(g: lm.Ligacao) -> list[Posicao]:
@@ -904,10 +909,13 @@ def _familia(p: lm.Peca) -> str:
     return f"{_sem_outro_lado(p.barra)} {_sem_lado(_parte(p))}" if p.barra else _sem_lado(p.nome)
 
 
-_LADOS = re.compile(r",? *\b(superior(es)?|inferior(es)?|esquerd[oa]|direit[oa]|esq\.|dir\.|em cima|embaixo)|, par \d$|\(outro lado\) ?|^Outro lado: ?", re.IGNORECASE)
+DE_MONTAGEM = "Chapa de montagem"
+_LADOS = re.compile(r",? *\b(superior(es)?|inferior(es)?|esquerd[oa]|direit[oa]|esq\.|dir\.|em cima|embaixo)|, par \d$|(?<=Chapa), (frente|trás)$|(?<=em cima), (frente|trás)$|(?<=embaixo), (frente|trás)$|\(outro lado\) ?|^Outro lado: ?", re.IGNORECASE)
 
 
 def _sem_lado(nome: str) -> str:
+    if nome.startswith(DE_MONTAGEM):                        # «Chapa de montagem, direita, 1»
+        return DE_MONTAGEM
     return re.sub(r"\s+", " ", _LADOS.sub("", nome)).strip(" ,")
 
 
@@ -926,10 +934,13 @@ class Cordao:
     pontos: tuple = ()                                      # onde a seta pode chegar; nada = `ponto`
     trechos: int = 1                                        # na aba deitada, quantas bordas dela o cordão percorre
     comprimento: float = 0.0                                # mm, para escrever; 0 = a borda toda
+    topo: bool = False                                      # a de penetração total, feita na obra com chapa de espera
 
     @property
     def nota(self) -> str:
         """O que vai na cauda do símbolo."""
+        if self.topo:
+            return "PEN. TOTAL"
         return " ".join(x for x in ("TIP." if self.bordas > 1 else "", f"{self.trechos} LADOS" if self.trechos > 1 else "") if x)
 
 
@@ -983,6 +994,13 @@ def cordoes(g: lm.Ligacao) -> list[Cordao]:
         s = max((s for s in g.soldas if g.peca(s.de).barra == q.barra), key=lambda s: float(s.a[2] + s.b[2] - 1e-3 * s.a[1]))
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
         r.append(Cordao(q.barra, q.na, round(s.garganta * 2 ** 0.5, 1), True, 2, meio, s.de, comprimento=q.ponta.comprimento))
+    if _topo_na_obra(g):
+        paredes = {p.barra: p for p in g.pecas if p.barra and p.normal[0] > 0.9}                                # a da frente do desenho, de cada tubo
+        cantos = {b: np.concatenate(p.poligonos) for b, p in paredes.items()}
+        z = float(np.mean([min(c[:, 2], key=abs) for c in cantos.values()]))                                  # o meio da abertura
+        barra, parede = next(iter(paredes.items()))
+        meio = cantos[barra].mean(axis=0)
+        r.append(Cordao(barra, "", 0.0, False, 1, (float(meio[0]), float(meio[1]), z), parede.nome, em_volta=True, topo=True))
     return r
 
 
@@ -1186,7 +1204,13 @@ def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = Tru
     f.seta(em, alvo)
     if c.em_volta:
         f.circulo(vd.N_TEXTOS, em, 0.09)
-    for lado in (-1, 1) if c.dois_lados else (-1,):
+    if c.topo:                                              # a bandeira da obra, o meio V do lado da seta e a chapa de espera do outro
+        f.linha(vd.N_TEXTOS, em, (em[0], em[1] + 0.52))
+        f.cheia([(em[0], em[1] + 0.52), (em[0], em[1] + 0.28), (em[0] + s * 0.32, em[1] + 0.40)])
+        f.linha(vd.N_TEXTOS, (x + 0.60, em[1]), (x + 0.60, em[1] - 0.24))
+        f.linha(vd.N_TEXTOS, (x + 0.60, em[1]), (x + 0.78, em[1] - 0.24))
+        f.poli(vd.N_TEXTOS, [(x + 0.50, em[1]), (x + 0.50, em[1] + 0.12), (x + 0.84, em[1] + 0.12), (x + 0.84, em[1])], fechada=True)
+    for lado in () if c.topo else (-1, 1) if c.dois_lados else (-1,):
         f.poli(vd.N_TEXTOS, [(x + 0.55, em[1]), (x + 0.55, em[1] + lado * 0.24), (x + 0.79, em[1])], fechada=True)
         t = _num(c.perna)
         f.texto(vd.N_TEXTOS, t, (x + 0.48 - largura(t), em[1] + (0.06 if lado > 0 else -0.26)), pd.T)
@@ -1228,8 +1252,13 @@ def _simbolo_do_furo(f: _Prancha, c, r: float, d: float) -> None:
 
 def _simbologia(f: _Prancha, g: lm.Ligacao, x: float, y: float) -> None:
     """O quadro dos símbolos com o canto de cima à esquerda em (x, y); os furos da ligação entram com o diâmetro e o parafuso deles."""
+    _simbologia_de(f, [(b.d + b.folga, b.d) for b in g.parafusos], x, y, [(b.furo, b.d) for b in (g.base.chumbadores if g.base else ())])
+
+
+def _simbologia_de(f: _Prancha, parafusos: list[tuple[float, float]], x: float, y: float, chumbadores: list[tuple[float, float]] = ()) -> None:
+    """Dos (furo, parafuso), em mm."""
     nome = lambda d: bitola(d) if '"' in bitola(d) else f"M{_num(d)}"  # noqa: E731
-    usados = [(b.d + b.folga, f"Par. {nome(b.d)}") for b in g.parafusos] + [(b.furo, f"Chumb. {nome(b.d)}") for b in (g.base.chumbadores if g.base else ())]
+    usados = [(furo, f"Par. {nome(d)}") for furo, d in parafusos] + [(furo, f"Chumb. {nome(d)}") for furo, d in chumbadores]
     celulas = [(s, d, f"ø{_num(d)} | {n if n.startswith(('Par.', 'Chumb.')) else f'Par. {n}'}") for s, d, n in fm.quadro([(round(d, 1), n) for d, n in usados])]
     w, h, linhas = max(largura(t) for *_, t in celulas) + 1.1, 0.75, 2
     colunas = math.ceil(len(celulas) / linhas)
@@ -1525,6 +1554,11 @@ def _emenda_de_pilar(g: lm.Ligacao) -> bool:
     return len(g.extremos) == 2 and g.base is None and all(abs(e.eixos[0][2]) > 0.9 for e in g.extremos)
 
 
+def _topo_na_obra(g: lm.Ligacao) -> bool:
+    """Os dois tubos soldados de topo na obra (MET.14l2): a solda não está em `g.soldas`, porque a malha não a confere."""
+    return any(isinstance(q, emt.SoldaDeTopo | emt.OrelhasNoTubo) for q in g.da_norma)
+
+
 def _de_lado(g: lm.Ligacao) -> np.ndarray:
     """O eixo horizontal da elevação: na base com a chapa de nó na alma do pilar, o das mesas."""
     return Y if g.contraventos and abs(next(p for p in g.pecas if p.nome.startswith(lt.CHAPA_DE_NO)).normal[0]) > 0.9 else X
@@ -1691,7 +1725,7 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
         return Vista(X, Y, corte=-z), z * Z
     if _emenda_de_pilar(g):                                 # a planta: logo acima dos primeiros parafusos do pilar de cima ou, nas chapas de topo, da chapa dele
         acima = [float(b.centro[2]) + b.d / 1000 for b in g.parafusos if b.centro[2] > 1e-6]
-        z = min(acima) if acima else 0.1 + max(p.t for p in g.pecas if p.nome == emd.CHAPA_DE_CIMA)
+        z = min(acima) if acima else 0.1 + max((p.t for p in g.pecas if p.nome == emd.CHAPA_DE_CIMA), default=0.0)
         return Vista(X, Y, corte=-z, inteiros=(PARAFUSO,)), z * Z
     if g.encontro is not None:
         return _rente_ao_encontro(g)
@@ -1806,7 +1840,7 @@ class _Etiquetas:
 
     def _lugar(self, c: _Chamada) -> tuple:
         """O lugar livre com a seta mais curta e que menos cruza o desenho: (canto, para a direita, comprimento, alvo, quantos textos e setas ela risca). Fica reservado."""
-        l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 + largura(c.solda.nota) - largura("TIP.") if c.solda.nota else 1.25, 0.3, 0.3)
+        l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 + largura(c.solda.nota) - largura("TIP.") if c.solda.nota else 1.25, 0.3, 0.55 if c.solda.topo else 0.3)
         k, s, v, a, comp = (x.ravel() for x in np.meshgrid(np.arange(len(c.alvos)), (1, -1), (1, -1), _ANGULOS, _COMPRIMENTOS, indexing="ij"))
         alvo = np.array(c.alvos)[k]
         em = alvo + np.stack([s * np.cos(a), v * np.sin(a)], axis=1) * comp[:, None]
@@ -1893,6 +1927,8 @@ def perfis_dos(p: lt.Parametros) -> dict[str, str]:
         r[f"{p.viga.nome}{lt.OUTRO}"] = ass.outra_viga(p).secao.nome if p.assento is not None and p.assento.duas else (p.outra or p).viga.secao.nome
     if p.contra is not None and p.contra.segunda is not None:
         r[p.contra.segunda.nome] = p.contra.segunda.secao.nome
+    if p.emenda is not None and p.emenda.barra == emc.L_MEIO:
+        r = {nome: f"2 {p.viga.secao.nome}" for nome in r}
     for lado, q in (("", p), (lt.OUTRO, p.outra)):
         r |= {d.barra.nome + lado: f"{'2 ' if d.pecas == 2 else ''}{d.barra.secao.nome}" for d in (q.diagonais if q else ())}
     return r
@@ -1905,7 +1941,7 @@ def _etiquetas_das_pecas(g: lm.Ligacao, q: _Quadro, lista: list[Posicao], perfis
     for p in lista:
         existem = [n for n in p.pecas if any(o.nome == n for o in g.pecas)]
         if alvos := _alvos(_contorno(q, p.pecas)):
-            maos_dela = maos and p.n == 1 and bool(existem) and not g.peca(existem[0]).barra.startswith((ass.ASSENTO, ass.TRAVA))  # a que serve dos dois lados do apoio não tem frente nem trás
+            maos_dela = maos and p.nome == "Cantoneira" and p.n == 1 and bool(existem) and not g.peca(existem[0]).barra.startswith((ass.ASSENTO, ass.TRAVA))  # a que serve dos dois lados do apoio não tem frente nem trás
             onde = "" if not maos_dela else " (atrás)" if g.peca(existem[0]).poligonos[0][:, 1].mean() > 0 else " (na frente)"
             r.append(_Chamada(alvos, f"{p.marca} - {p.na_etiqueta}{onde}"))
     soldas = [_Chamada([q.de(x) for x in c.pontos or (c.ponto,)], solda=c) for c in cordoes(g)]
@@ -2114,9 +2150,13 @@ def _cotar_a_emenda(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> None:
     """À esquerda, as talas da mesa a partir das pontas dos pilares; ou as chapas de topo."""
     zs = lambda ps: [float(c[2]) + s * p.t / 2 * abs(p.normal[2]) for p in ps for pol in p.poligonos for c in pol for s in (-1, 1)]  # noqa: E731
     pontas = [min(zs(p for p in g.pecas if p.barra == e.barra)) if not e.preso else max(zs(p for p in g.pecas if p.barra == e.barra)) for e in g.extremos]
-    chapas = zs(p for p in g.pecas if p.grupo == lm.CHAPA and (p.nome.startswith(("Tala de fora", "Tala de dentro")) or abs(p.normal[2]) > 0.9))
+    if _topo_na_obra(g) and not any(p.grupo == lm.CHAPA for p in g.pecas):                                       # só os dois tubos, soldados de topo
+        return
+    chapas = zs(p for p in g.pecas if p.grupo == lm.CHAPA and (p.nome.startswith(("Tala de fora", "Tala de dentro", "Chapa, ", "Orelha ")) or abs(p.normal[2]) > 0.9))
     if abs(pontas[0] - pontas[1]) < 1e-3 or any(p.nome == emd.CHAPA_DE_CIMA for p in g.pecas):                   # encostadas: a fresta é só da malha
         pontas = [0.0]
+    if orelhas := [zs([p]) for p in g.pecas if p.nome.startswith("Orelha ")]:                                  # e o recuo delas até a ponta do pilar
+        pontas += [f(z) for z, f in ((max(orelhas, key=max), min), (min(orelhas, key=min), max))]
     f.cadeia([q.em((0, z))[1] for z in (min(chapas), *sorted(pontas), max(chapas))], q.limites()[0], (-1, 0), 0.45, 10.0 * ESCALA)
 
 
@@ -2401,6 +2441,14 @@ def _notas(r: lm.Resultado) -> list[str]:
                  f"{_num(t.ponta.solda * math.sqrt(2))} mm de perna e {_num(t.ponta.solda_comprimento)} mm" + (f"; esticador com resistência de cálculo de {_num(t.esticador)} kN, no mínimo." if t.esticador else "."))
     if g.encostos:
         n.append("Pontas dos pilares cortadas em serra ou usinadas, em esquadro, encostadas em toda a seção.")
+        if any(p.nome == emc.DIVISORIA for p in g.pecas):
+            n.append("Chapa divisória com as duas faces usinadas ou planas, para o contato com os pilares em toda a seção.")
+    if any(isinstance(q, emt.NaParede) for q in g.da_norma):
+        n += ["A porca fica dentro do tubo: prever janela de acesso, porca presa por dentro na fábrica ou parafuso de um lado só.", "A janela e o parafuso de um lado só não estão neste cálculo."]
+    if _topo_na_obra(g):
+        n += ["Pilares soldados de topo na obra em toda a volta, com penetração total,", "chapa de espera por dentro do tubo e eletrodo compatível com o aço."]
+        if any(p.nome.startswith("Orelha ") for p in g.pecas):
+            n.append("Orelhas e chapas só para a montagem, até a solda de topo ficar pronta. Podem ser cortadas depois.")
     if emd.de_cantoneira(g):
         if any(p.nome.startswith(emd.COBREJUNTA) for p in g.pecas):
             n.append("Cobrejunta cortada de uma cantoneira maior ou dobrada de chapa, na medida da lista.")
@@ -2580,7 +2628,8 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     if fila:
         funda = fechar(fila, y)
     # lista e notas embaixo
-    ao_lado, y = _tabela(f, lista_de_materiais(g), ini, funda)
+    materiais = lista_de_materiais(g)
+    ao_lado, y = _tabela(f, materiais, ini, funda) if materiais else (ini, funda)          # os tubos soldados de topo não levam peça nenhuma
     if g.parafusos or g.base is not None and g.base.chumbadores:
         _simbologia(f, g, ao_lado + 0.8, funda)
     for t in _notas(r):

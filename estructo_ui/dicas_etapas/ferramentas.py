@@ -49,6 +49,8 @@ DICAS = {
                                    "terça com sucção e o perfil mais leve (NBR 8800 e NBR 14762), fora do modelo.",
     "calculadora.ligacao_metalica": "Calculadora de ligação metálica por elementos finitos: chapa de topo, viga soldada, chapa simples, "
                                     "cantoneiras, emendas, placa de base e nó de treliça (NBR 8800), fora do modelo.",
+    "calculadora.travessas": "Calculadora das travessas que unem dois perfis U ou I e das chapas entre dois perfis encostados: esforços, solda ou "
+                             "parafusos e detalhe (NBR 8800 e EN 1993-1-1), fora do modelo.",
     "calculadora.vento": "Calculadora de vento (NBR 6123): pressões, forças e sucções locais em galpões, telhados múltiplos, "
                          "coberturas isoladas, muros, reservatórios, silos, chaminés, cúpulas, barras, cabos, treliças e torres, fora do modelo.",
     "calculadora.unidades": "Conversor de unidades: força, momento, tensão, carga, peso específico, aço e outras.",

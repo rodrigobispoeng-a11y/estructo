@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QSizePolicy,
+    QSplitter,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -214,6 +215,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
     # aba própria da viga (13/12/2026): o grupo «Viga» (furos, faixas, bitolas) saía recolhido no fim da aba Armaduras;
     # aqui ele e o grupo «Calculadoras» ficam abertos, de fácil acesso como as abas do editor de vigas do TQS
     viga = (AbaRibbon("Viga", (
+        # V.8a (Eng. Rodrigo, 18/11/2026): os diagramas junto do detalhe; a protendida tem os dela na aba Protensão
+        *(() if protendida else (GrupoRibbon("Esforços", (g("diagramas_viga", "Diagramas", "ver_diagramas"),)),)),
         # grupo do elemento: a viga insere e calcula furos (pedido do Eng. Rodrigo, 22/11/2026)
         GrupoRibbon("Viga", (g("furo_viga", "Inserir furo", "furo_viga"),
                              g("editar_furo", "Editar furo", "editar_furo"),
@@ -374,7 +377,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "detalhe_tipico": self.inserir_detalhe_tipico,
                  "verificar_secao": self.verificar_secao, "efeitos_locais": self.efeitos_locais,
                  "multiplicador": self.pedir_multiplicador, "duplicar_ferro": self.duplicar_ferro_selecionado,
-                 "impor_bitola": self.impor_bitola,
+                 "impor_bitola": self.impor_bitola, "diagramas_viga": self.alternar_diagramas_da_viga,
                  "calc_viga": lambda: self.abrir_calculadora_da_viga("viga"),
                  "calc_furo": lambda: self.abrir_calculadora_da_viga("furo"),
                  "calc_flexao_composta": lambda: self.abrir_calculadora_da_viga("flexao_composta"),
@@ -393,6 +396,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                          **{f"extra{k}": n for k, (_t, n, _a) in enumerate(extra_desfazer)}}
         for chave, botao in self.ribbon.botoes.items():
             local = chave.split(".", 1)[1]
+            if local == "diagramas_viga":
+                botao.setCheckable(True)
+                botao.setToolTip("Mostra embaixo do detalhe, no mesmo x, a As adotada × pedida e os esforços da viga")
             if local == "selecionar" or local in self.ferramentas_do_ribbon:
                 botao.setCheckable(True)
                 self.grupo.addButton(botao)
@@ -422,7 +428,15 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.vista.comandoRecusado.connect(lambda m: self.mensagem.setText(m))
         # P.3g3: conferência contínua dos ferros ao lado do desenho, refeita a cada mudança do documento
         meio = QHBoxLayout()
-        meio.addWidget(self.vista, 1)
+        self.diagramas = None
+        if getattr(self.vista.doc, "tipo", "") == "armadura_viga":       # V.8a: o detalhe em cima, os diagramas embaixo
+            self.divisao = QSplitter(Qt.Orientation.Vertical)
+            self.divisao.setObjectName("divisaoDoDetalhe")
+            self.divisao.setChildrenCollapsible(False)
+            self.divisao.addWidget(self.vista)
+            meio.addWidget(self.divisao, 1)
+        else:
+            meio.addWidget(self.vista, 1)
         # a barra lateral com largura constante, com ou sem algo selecionado (pedido do Eng. Rodrigo, 23/11/2026 19h39)
         from PySide6.QtWidgets import QWidget as _QWidget
         self.barra_lateral = _QWidget()
@@ -1919,6 +1933,29 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             preservar = r == QMessageBox.StandardButton.Yes
         self.abrir_3d_depois = True
         return self.pedir_protensao({"tipo": "gerar_cabos", "preservar": bool(preservar)})
+
+    def alternar_diagramas_da_viga(self) -> bool:
+        """V.8a: liga e desliga os diagramas embaixo do detalhe da viga, alinhados com a elevação."""
+        from estructo_ui.janelas.diagramas_do_detalhe import DiagramasDoDetalhe
+        if self.diagramas is None:
+            self.diagramas = DiagramasDoDetalhe(self.vista, lambda viga: self.esforcos_da_viga(viga))
+            self.diagramas.hide()
+            self.divisao.addWidget(self.diagramas)
+        ligar = self.diagramas.isHidden()
+        self.diagramas.setVisible(ligar)
+        if ligar:
+            self.diagramas.atualizar()
+            altura = self.divisao.height()
+            self.divisao.setSizes([altura * 11 // 20, altura * 9 // 20])
+            QTimer.singleShot(0, self.diagramas.painel.alinhar_a_viga)
+        botao = self.ribbon.botoes.get("editor.diagramas_viga")
+        if botao is not None:
+            botao.setChecked(ligar)
+        return True
+
+    def esforcos_da_viga(self, _viga_id):
+        """(DiagramasViga ou None, aviso); quem abriu o editor troca por uma que lê o processamento."""
+        return None, "Sem os esforços: abra o detalhe pelo projeto processado."
 
     def diagramas_da_protendida(self) -> bool:
         """«Diagramas» da aba Protensão: a tela «Diagramas da viga» com a elevação dos cabos (quem abriu o editor)."""

@@ -151,7 +151,7 @@ def _dimensionadas(projeto, edificio, grelhas=None, pavimentos=None, servico=Tru
                     protensao = criterios_protensao(projeto, edificio)
                 desenhar = _desenho_protendida(vp, viga, gabarito, protensao)
             else:
-                desenhar = _desenho_armada(vp, gabarito)
+                desenhar = _desenho_armada(vp, gabarito, pr.parametros_armacao(projeto, edificio, viga) if viga is not None else None)
             if viga is not None and pecas_pre_moldadas.detalhe_nao_executivo(edificio, viga):
                 desenhar = _com_tarja_da_secao(desenhar)
             feitas.append((viga, vp, desenhar))
@@ -203,14 +203,14 @@ def _com_tarja_da_secao(desenhar):
     return com_tarja
 
 
-def _desenho_armada(vp, gabarito):
+def _desenho_armada(vp, gabarito, par=None):
     sem_calculo = getattr(vp, "erro_calculo", None) is not None
 
     def desenhar(nome):
         doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito, sem_calculo=sem_calculo)
         if not sem_calculo and vp.armacao.origem != "TQS":       # P.15d3a: a armadura importada não é a do cálculo
             from estructo.aplicacoes import conferencia_viga as cv
-            exigido = cv.exigencias(doc, vp.dimensionamento, vp.armacao)
+            exigido = cv.exigencias(doc, vp.dimensionamento, vp.armacao, par)
             if exigido:
                 doc.aplicacao["exigido"] = exigido
         return doc

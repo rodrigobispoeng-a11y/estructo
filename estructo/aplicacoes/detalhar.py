@@ -1018,7 +1018,15 @@ def mesmo_calculo(atual, novo) -> bool:
     # pela ordem só com a armadura do cálculo gravada; a planta de lajes de antes do G.9 não a tem e fica ⚠
     from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
     dados = _calculo_pela_ordem if ARMADURA_CALCULADA in (atual.aplicacao or {}) else _aplicacao_sem_objetos
-    return (dados(atual) == dados(novo)
+    antes, agora = dados(atual), dados(novo)
+    if isinstance(antes.get("exigido"), dict) and isinstance(agora.get("exigido"), dict) and "envoltoria" not in antes["exigido"]:
+        # V.8b: o detalhe de viga gravado antes não tem o pedido ao longo da viga; só por isso não fica desatualizado
+        agora = dict(agora, exigido={k: v for k, v in agora["exigido"].items() if k not in ("envoltoria", "degraus")})
+    if "inclinacao" not in antes:            # V.8a: a viga inclinada passou a guardar o ângulo no detalhe
+        agora = {k: v for k, v in agora.items() if k != "inclinacao"}
+    # de que pedido o desenho metálico saiu (MET.22e) e os trechos do perfil (AS.2w) não são cálculo
+    antes, agora = ({k: v for k, v in x.items() if k not in ("inteira", "trechos")} for x in (antes, agora))
+    return (antes == agora
             and atual.multiplicador == novo.multiplicador)
 
 
@@ -1085,6 +1093,11 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     («Gerar elevação e detalhamento dos cabos» sem preservar as edições, 11/12/2026)."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
+    if docs is None and "metalicas" in tipos:
+        from estructo.aplicacoes import metalica_desenho as md
+        m = md.com_as_marcas_dos_perfis(edificio, getattr(projeto, "criterios", None) or ())
+        if m.edificio is not edificio:               # AS.2w: o desenho do perfil que trocou de marca troca de nome antes
+            return m.juntar(detalhar(projeto, m.edificio, tipos, docs, avisos, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, forcar, radiers))
     if docs is None:
         docs, avisos = gerar(projeto, edificio, tipos, pilares, sapatas, blocos, grelhas, muros, cortinas=cortinas,
                              pavimentos=pavimentos, radiers=radiers)
@@ -1124,7 +1137,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             res.iguais.append(atual.nome)         # PG.34: a planta de lajes otimizada não volta ao arranjo rápido
             continue
         # MET.30b e 30c: o desenho de peça metálica de antes ganha as projeções, para criar vistas no editor, e os dados que as tags leem; o do pilar, as peças e as barras do corte de cada lance (T.7b, T.7g)
-        sem_projecoes = any(c in (novo.aplicacao or {}) and c not in (atual.aplicacao or {}) for c in ("projecoes", "dados_das_pecas", "pecas_dos_lances", "barras_do_corte"))
+        sem_projecoes = any(c in (novo.aplicacao or {}) and c not in (atual.aplicacao or {}) for c in ("projecoes", "dados_das_pecas", "pecas_dos_lances", "barras_do_corte", "trechos"))
         refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and (sem_projecoes or not mesmo_desenho(atual, novo))
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como

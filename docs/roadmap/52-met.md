@@ -438,6 +438,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2r Barra mudada ou apagada no programa antes de girar ou mover o edifício continua assim na revisão seguinte do IFC, na peça soldada de vários perfis
 - [x] AS.2t Peso das chapas soldadas também na peça do IFC de um perfil só, e na chapa corrida, repartido entre as barras em que um nó partiu o perfil (D-4470)
 - [x] AS.2u Chapa solta no meio de duas longarinas, na peça do IFC: metade do peso em cada uma, com qualquer giro do edifício (D-4470)
+- [x] AS.2w [validação] Marca própria (PF1, PF2…) do perfil principal dos conjuntos soldados, com um desenho só para os perfis iguais de conjuntos
+  diferentes, também no CNC (pedido do Eng. Rodrigo, 01/01/2027; D-4570)
+- [ ] AS.2x Marca própria também nos perfis secundários soldados e nas barras das treliças (continuação da AS.2w)
 - [ ] AS.2v Barra quase de prumo da peça soldada, mudada no programa num edifício girado, volta a ser a do arquivo se a peça também mudar nele (caso
   raro, com aviso)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher

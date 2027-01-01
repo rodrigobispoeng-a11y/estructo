@@ -5,6 +5,7 @@ era provisório passa a valer.
 """
 from __future__ import annotations
 
+import copy
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -127,6 +128,10 @@ def numerar(edificio, criterios=(), do_zero: bool = False):
     # a peça que mudou e ficou com a marca sai dos avisos ao numerar; o desenho dela segue com ⚠ até ser refeito
     velhos = [x for m in n.mudadas for x in _marcar(edificio, m.classe, m.marca)]
     velhos += _marcar_tipicos(edificio, nomes)
+    if do_zero:                    # o desenho segue com a peça, no lugar em que está na folha
+        trocados = md.com_as_marcas_trocadas(edificio, fb.fabricacao(edificio, criterios), f)
+        velhos = [x for x in velhos if x.id not in trocados]
+        velhos += [cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=copy.deepcopy(trocados[d.id])) for d in edificio.documentos if d.id in trocados]
     return replace(dif, alterados=(*dif.alterados, *velhos))
 
 

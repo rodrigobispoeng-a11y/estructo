@@ -138,7 +138,7 @@ def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
     from estructo.aco import numeracao as nu
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    with nu.manter_os_codigos(escolha is not None and not escolha.inteira):
+    with nu.passar_aos_codigos_novos(escolha is None or escolha.inteira):
         c = md.com_os_codigos_novos(edificio, projeto.criterios, escolha)
         m = md.com_as_marcas_dos_perfis(c.edificio, projeto.criterios, escolha)
         return c.juntar(m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha)))
@@ -146,15 +146,13 @@ def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
 
 def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
     """MET.22e, «Atualizar folhas»: em dia só os desenhos que já existem, quando a estrutura inteira ainda não foi detalhada."""
-    from estructo.aco import numeracao as nu
     from estructo.aplicacoes import detalhar as dt
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    with nu.manter_os_codigos():
-        m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios)
-        ja = {dt.chave(d) for d in m.edificio.documentos if d.tipo == mf.TIPO}
-        inteira = any(d.tipo == mf.TIPO and d.aplicacao.get(INTEIRA) for d in edificio.documentos)
-        return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja))
+    m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios)
+    ja = {dt.chave(d) for d in m.edificio.documentos if d.tipo == mf.TIPO}
+    inteira = any(d.tipo == mf.TIPO and d.aplicacao.get(INTEIRA) for d in edificio.documentos)
+    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja))
 
 
 def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escolha=None, so=None) -> ResultadoEtapa:

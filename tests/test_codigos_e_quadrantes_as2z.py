@@ -14,6 +14,7 @@ import pytest
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nu
+from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import numerar_pecas as np_
 from estructo.criterios.catalogo.metalicas import PREFIXOS, PREFIXOS_ANTIGOS
@@ -130,34 +131,79 @@ def test_gerar_de_novo_troca_os_codigos_no_lugar(antiga):
     assert [d.nome for d in e.documentos] == [d.nome for d in original]
 
 
-@pytest.mark.parametrize("caso", ["numerada", "editada", "uma peça só", "atualizar folhas"])
+@pytest.mark.parametrize("caso", ["numerada", "editada", "locação editada", "uma peça só", "atualizar folhas"])
 def test_a_obra_fica_com_os_codigos_dela(antiga, caso):
+    """A numerada sem «do zero» guarda os códigos que estão nas pranchas, e gerar de novo não tira nenhum desenho de peça da folha."""
     p = copy.deepcopy(antiga)
     e = p.edificios[0]
-    eram = _marcas(e)
+    eram, na_folha = _marcas(e), {d.id for d in e.documentos if d.aplicacao.get("marca")}
     if caso == "numerada":
-        with pytest.MonkeyPatch.context() as m:
-            m.setattr(nu, "com_os_codigos_de_antes", lambda _e: True)
-            cm.Historico(p).executar(np_.numerar(e, p.criterios))
-    if caso == "editada":
-        next(d for d in e.documentos if d.nome == "VG1").verificacao = vf.EDITADA
+        cm.Historico(p).executar(np_.numerar(e, p.criterios))
+    if "editada" in caso:
+        next(d for d in e.documentos if d.nome == ("VG1" if caso == "editada" else "Locação dos pilares")).verificacao = vf.EDITADA
     if caso == "atualizar folhas":
         r = etapas.estrutura_metalica_nas_folhas(p, e)
     elif caso == "uma peça só":
-        from estructo.aplicacoes import metalica_desenho as md
         r = etapas.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset({"VG1"})))
     else:
         r = etapas.estrutura_metalica(p, e)
     cm.aplicar(e, r.diferenca)
-    assert _marcas(e) == eram
+    assert _marcas(e) == eram and na_folha <= {v.documento_id for v in e.vistas_folha}
 
 
-def test_numerar_do_zero_passa_aos_codigos_novos(antiga):
+def test_a_fabricacao_da_os_codigos_das_pranchas_ate_gerar_de_novo(antiga):
+    """O arquivo de corte e as listas saem com os nomes dos desenhos que a obra tem."""
     p = copy.deepcopy(antiga)
     e = p.edificios[0]
-    next(d for d in e.documentos if d.nome == "VG1").verificacao = vf.EDITADA
-    cm.Historico(p).executar(np_.numerar(e, p.criterios, do_zero=True))
+    assert {m.marca for m in fb.fabricacao(e, p.criterios).marcas} <= _marcas(e)
+
+
+def test_numerar_do_zero_passa_aos_codigos_novos_com_os_desenhos(antiga):
+    """O desenho segue com a peça, também o editado, no lugar em que está na folha; desfazer volta."""
+    p = copy.deepcopy(antiga)
+    e = p.edificios[0]
+    editado = next(d for d in e.documentos if d.nome == "VG1")
+    editado.verificacao = vf.EDITADA
+    ids, vistas = {d.id: d.nome for d in e.documentos}, {(v.documento_id, v.folha_id, v.posicao) for v in e.vistas_folha}
+    h = cm.Historico(p)
+    h.executar(np_.numerar(e, p.criterios, do_zero=True))
     assert {"PM.1", "VM.1"} <= {m.marca for m in fb.fabricacao(e, p.criterios).marcas}
+    assert next(d for d in e.documentos if d.id == editado.id).nome == "VM.1"
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    assert {d.id for d in e.documentos if d.aplicacao.get("marca")} == {i for i in ids if i in {d.id for d in antiga.edificios[0].documentos if d.aplicacao.get("marca")}}
+    assert {(v.documento_id, v.folha_id, v.posicao) for v in e.vistas_folha} == vistas
+    h.desfazer()
+    h.desfazer()
+    assert {d.id: d.nome for d in e.documentos} == ids
+
+
+def test_a_tesoura_tambem_troca_de_nome_no_lugar():
+    p, e, *_ = _completo()
+    agora = fb.fabricacao(e, p.criterios)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(nu, "com_os_codigos_de_antes", lambda _e: True)
+        antes = fb.fabricacao(e, p.criterios)
+    assert antes.trelicas and agora.trelicas
+    d = dd.DocumentoDesenho(nome="TS1", tipo="estrutura_metalica", aplicacao={"marca": "TS1"})
+    e.documentos.append(d)
+    novo = md.com_as_marcas_trocadas(e, antes, agora)[d.id]
+    assert (novo.nome, novo.aplicacao["marca"]) == ("TS.1", "TS.1")
+
+
+def test_o_prefixo_escrito_para_os_contraventamentos_vale_na_cobertura_da_obra_antiga():
+    p, e, *_ = _completo()
+    p.criterios = [c for c in p.criterios if c.chave != "metalicas_prefixo_contraventamento"] + [Criterio("metalicas_prefixo_contraventamento", "XF", "edifício", e.id, "Rodrigo")]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(nu, "com_os_codigos_de_antes", lambda _e: True)
+        marcas = {x.marca for x in fb.fabricacao(e, p.criterios).barras if fb.funcao(x.peca) == "Contraventamento"}
+    assert marcas and all(x.startswith("XF") for x in marcas)
+
+
+@pytest.mark.parametrize("marcas, antiga_", [(("XP1", "CH1", "B1"), True), (("XP1", "ch1", "b1"), False), (("VG1", "ch1"), False), (("PM.1", "VG1", "CH1"), False)])
+def test_a_numerada_com_prefixos_proprios_se_conhece_pelas_chapas(monkeypatch, marcas, antiga_):
+    registro = SimpleNamespace(marcas=[SimpleNamespace(marca=m, classe=nu.PECA if m[0] in "XVP" else nu.CHAPA) for m in marcas])
+    monkeypatch.setattr(nu.mf, "da", lambda _e: registro)
+    assert nu.com_os_codigos_de_antes(SimpleNamespace(documentos=[])) is antiga_
 
 
 # --- o que as folhas mostraram ------------------------------------------------------------------------------------------------

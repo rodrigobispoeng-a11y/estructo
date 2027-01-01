@@ -519,11 +519,21 @@ def com_os_codigos_novos(edificio, criterios=(), escolha: Escolha | None = None)
     saida = DesenhosDosPerfis(edificio, edificio)
     if escolha is not None and not escolha.inteira or nu.com_os_codigos_de_antes(edificio):
         return saida
-    with nu.manter_os_codigos():
+    with nu.passar_aos_codigos_novos(False):
         if not nu.com_os_codigos_de_antes(edificio):
             return saida
-        antes = _marcas_por_peca(fb.fabricacao(edificio, criterios))
-    agora = _marcas_por_peca(fb.fabricacao(edificio, criterios))
+        antes = fb.fabricacao(edificio, criterios)
+    novos = com_as_marcas_trocadas(edificio, antes, fb.fabricacao(edificio, criterios))
+    if novos:
+        saida.mudados = {d.id: d for d in edificio.documentos if d.id in novos}
+        saida.edificio = copy.copy(edificio)
+        saida.edificio.documentos = [novos.get(d.id, d) for d in edificio.documentos]
+    return saida
+
+
+def com_as_marcas_trocadas(edificio, f_antes: fb.Fabricacao, f_agora: fb.Fabricacao) -> dict[str, dd.DocumentoDesenho]:
+    """{id: o desenho com o nome de agora}: a mesma peça nas duas fabricações, com a marca que era e a que é."""
+    antes, agora = _marcas_por_peca(f_antes), _marcas_por_peca(f_agora)
     trocas = {(k[0], marca): agora[k] for k, marca in antes.items() if k in agora}
     novos: dict[str, dd.DocumentoDesenho] = {}
     for d in edificio.documentos:
@@ -535,17 +545,13 @@ def com_os_codigos_novos(edificio, criterios=(), escolha: Escolha | None = None)
         nova = trocas.get(("Chapa" if tipo == "Chapa" else "Perfil" if tipo == "Perfil" else "", marca)) or trocas.get(("", marca))
         if nova and nova != marca and resto == marca:
             novos[d.id] = replace(d, nome=f"{tipo} {nova}".strip(), desatualizado=True, aplicacao=d.aplicacao | {"marca": nova})
-    if novos:
-        saida.mudados = {d.id: d for d in edificio.documentos if d.id in novos}
-        saida.edificio = copy.copy(edificio)
-        saida.edificio.documentos = [novos.get(d.id, d) for d in edificio.documentos]
-    return saida
+    return novos
 
 
 def _marcas_por_peca(f: fb.Fabricacao) -> dict[tuple, str]:
     """{("" da montagem, «Perfil» ou «Chapa», a peça, a repetição): marca}: a mesma peça nas duas formas de numerar."""
     saida = {("Chapa", forma): marca for forma, marca in f.chapas.items()}
-    for tipo, marcas in (("", (*f.pilares, *f.vigas, *f.barras)), ("Perfil", f.perfis)):
+    for tipo, marcas in (("", f.marcas), ("Perfil", f.perfis)):
         vezes: dict[tuple, int] = {}
         for m in marcas:
             quais = tuple(mj.trechos_do_perfil(m) if tipo else m.elementos)

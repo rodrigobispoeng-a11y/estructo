@@ -181,31 +181,36 @@ def ordem_da_marca(marca: str) -> tuple:
     return letras, int(marca[len(letras):] or 0), marca
 
 
-_MANTER: ContextVar[bool] = ContextVar("manter_os_codigos", default=False)
+_NOVOS: ContextVar[bool] = ContextVar("passar_aos_codigos_novos", default=False)
 
 
 @contextmanager
-def manter_os_codigos(sim: bool = True):
-    """AS.2z (D-4586): as folhas já montadas, e os desenhos refeitos um a um, se atualizam com os códigos dos desenhos que estão nelas."""
-    antes = _MANTER.set(sim)
+def passar_aos_codigos_novos(sim: bool = True):
+    """AS.2z (D-4586): só o detalhamento da obra inteira troca os códigos da que tem desenhos com os de antes. Numerar, exportar, atualizar as folhas ou refazer
+    um desenho usam os que estão nas pranchas."""
+    antes = _NOVOS.set(sim)
     try:
         yield
     finally:
-        _MANTER.reset(antes)
+        _NOVOS.reset(antes)
 
 
 def com_os_codigos_de_antes(edificio) -> bool:
-    """A obra numerada, ou com desenhos editados ou escolhidos um a um, antes dos códigos com ponto segue com os dela: as peças novas não misturam os
-    dois e nenhum desenho fica sem a peça. A detalhada inteira e sem edição ganha os novos ao gerar o detalhamento de novo."""
+    """A obra numerada ou detalhada antes dos códigos com ponto segue com os dela: as peças novas não misturam os dois e nenhum desenho fica sem a peça. Ao
+    detalhar a obra inteira (`passar_aos_codigos_novos`), a que não está numerada nem tem desenho editado, verificado ou escolhido um a um ganha os novos."""
     from estructo.criterios.catalogo.metalicas import PREFIXOS_ANTIGOS
     registro, velhos = mf.da(edificio), set(PREFIXOS_ANTIGOS.values())
-    if registro is not None and (pecas := [m.marca for m in registro.marcas if m.classe == PECA]):
-        return not any("." in m for m in pecas) and any(ordem_da_marca(m)[0] in velhos for m in pecas)
-    docs = [(str(d.aplicacao.get("marca") or ""), d) for d in edificio.documentos if d.tipo == "estrutura_metalica"]
-    if any("." in m for m, _d in docs):                      # já com os de agora: o VG que aparece foi escolhido
-        return False
+
+    def de_antes(marcas) -> bool:                            # com ponto ou minúscula, já é a de agora: o VG que aparece foi escolhido
+        return not any("." in m or m[:1].islower() for m in marcas) and any(ordem_da_marca(m)[0] in velhos for m in marcas)
+    if registro is not None and (marcas := [m.marca for m in registro.marcas if m.classe in (PECA, PERFIL, CHAPA)]):
+        return de_antes(marcas)
     velhos.discard(PREFIXOS_ANTIGOS["perfil"])               # o desenho só do perfil não diz os códigos dos conjuntos
-    return any(ordem_da_marca(m)[0] in velhos and (_MANTER.get() or d.verificacao != "Gerada" or not d.aplicacao.get("inteira")) for m, d in docs)
+    docs = [d for d in edificio.documentos if d.tipo == "estrutura_metalica"]
+    com_marca = [d for d in docs if d.aplicacao.get("marca")]
+    if not de_antes([str(d.aplicacao["marca"]) for d in com_marca]):
+        return False
+    return not _NOVOS.get() or any(d.verificacao != "Gerada" for d in docs) or not all(d.aplicacao.get("inteira") for d in com_marca)
 
 
 def numerador(edificio, criterios=(), do_zero: bool = False) -> Numerador:
@@ -225,6 +230,8 @@ def numerador(edificio, criterios=(), do_zero: bool = False) -> Numerador:
             invalidos.append(f"{quais} («{v}»)")
             v = padrao
         prefixos[chave] = v
+    if antiga and prefixos[nova := "contraventamento_cobertura"] == PREFIXOS_ANTIGOS["contraventamento"]:
+        prefixos[nova] = prefixos["contraventamento"]        # antes da AS.2z era um critério só
     n = Numerador(registro, prefixos)
     if invalidos:
         n.avisos.append("prefixo de marca fora do padrão, trocado pelo do programa (até 8 letras, sem espaço e sem número no fim): " + ", ".join(invalidos) + ".")

@@ -726,8 +726,9 @@ def _cotas(f: _Folha, oc, n: Ligacao, x, y, para, caixa) -> None:
             pe = f.p((caixa[0], caixa[1]) if lado < 0 else (caixa[2], caixa[3]))[1 - k]
             antes = len(oc.caixas)
             mv.corrente(f, na_folha, pe + lado * fila * f.mm, k == 1, pes=dict.fromkeys(na_folha, pe), oc=oc)
-            if n.do_modelo is not None:                      # a chamada prefere cruzar as linhas a ficar sobre um número
-                oc.caixas += oc.caixas[antes:] * 3
+            if n.do_modelo is not None:                      # a chamada prefere cruzar as linhas a ficar sobre um número ou encostada nele
+                d = 1.2 * f.mm
+                oc.caixas += [(c[0] - d, c[1] - d, c[2] + d, c[3] + d) for c in oc.caixas[antes:]] * 3
 
 
 def _no_esquadro(faces) -> bool:

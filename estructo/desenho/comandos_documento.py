@@ -299,7 +299,7 @@ def chave_conjunto(*chaves) -> str:
     return SEPARADOR_CONJUNTO.join(dict.fromkeys(str(k) for k in chaves if k))
 
 
-_MARCA_NO_TEXTO = re.compile(r"(?<![A-Za-z0-9])N(\d+)(?![0-9])")
+_MARCA_NO_TEXTO = re.compile(r"(?:(?<![A-Za-z0-9])|(?<=\dX))N(\d+)(?![0-9])")
 
 
 def _planta_de_laje(doc) -> bool:

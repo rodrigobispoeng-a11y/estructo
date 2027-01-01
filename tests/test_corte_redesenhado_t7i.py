@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 import pytest
 from test_corte_acompanha_quantidade_t7g import _barra, _conferir, _doc
@@ -404,8 +405,9 @@ def _marcas_batem(doc):
         if o.conjunto and o.id in doc.aplicacao["objetos"]:
             chaves = set(o.conjunto.split("|"))
             assert chaves <= do_lance[lances.get(o.id)], (o.conjunto, do_lance)
-            if o.anotacao is not None and (texto := o.anotacao.texto).startswith("N"):
-                assert texto in chaves
+            if o.anotacao is not None:
+                no_texto = set(re.findall(r"N\d+", o.anotacao.texto))      # também o da faixa, «N2 2XN4»
+                assert no_texto <= chaves, o.anotacao.texto
 
 
 @pytest.mark.parametrize("b, h, n, arranjo, estribo, lances", [
@@ -456,6 +458,52 @@ def test_so_a_bitola_refaz_os_grampos():
     assert grupos() == [4]
     _trocar(doc, "N1", bitola=10.0)
     assert grupos() == [6] and _conferir(doc) == []
+
+
+def test_renumerar_acerta_o_texto_da_faixa():
+    """50 × 20, 8 ø12,5: N1 longitudinal, N2 estribo, N3 dois grampos. Renumerar: estribo N1, grampo N2, longitudinal N3."""
+    doc = _gerado(0.50, 0.20, [8], [(4, 2)])[0]
+
+    def faixa():
+        return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and "XN" in o.anotacao.texto]
+    assert faixa() == ["2XN3"]
+    cd.aplicar(doc, cd.renumerar_ferros(doc))
+    assert faixa() == ["2XN2"]
+    importado = _doc()
+    _trocar(importado, "L1", quantidade=12)
+    cd.aplicar(importado, cd.renumerar_ferros(importado))
+    _marcas_batem(importado)
+
+
+@pytest.mark.parametrize("extra", [(("h", 1),), (("d", 2, 0, 4, 1),)])
+def test_bitola_nova_com_grampos_escolhidos(extra):
+    """A bitola chega ao corte (o «Verificar seção» lê de lá) mesmo quando os grampos não se refazem, e a conferência avisa: 6 precisos."""
+    from estructo.pilares.redesenhar_corte import grampos_a_conferir
+    lance = ar.LanceArmacao("N1", 0.0, 3.0, 1.20, 0.25, 16, 20.0, 8.0, 0.12, arranjo=(8, 2), grampos_extra=extra)
+    arm = ar.armar_pilar([lance], fck=30.0, cobrimento=0.025, prolongamento_topo=0.0, aco_estribo="CA-50")
+    doc = pdt.documentos("P1", [lance], arm, nivel_base="F", cobrimento=0.025, aco_estribo="CA-50")[0]
+    grampos = [o.ferro.grupos for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    antes = copy.deepcopy((doc.objetos, doc.aplicacao))
+    h = cd.HistoricoDocumento(doc)
+    (ident,) = doc.aplicacao["barras_do_corte"]["N1"]
+    h.executar(cd.editar_ferro(doc, ident, bitola=10.0))
+    assert {v["phi"] for v in doc.aplicacao["barras_secao"].values()} == {10.0}
+    assert [o.ferro.grupos for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"] == grampos
+    (aviso,) = grampos_a_conferir(doc)
+    assert aviso[0] == "N1" and aviso[2] == sum(grampos) < aviso[3] == 6
+    h.executar(cd.editar_ferro(doc, ident, bitola=20.0))
+    assert grampos_a_conferir(doc) == []
+    h.desfazer()
+    h.desfazer()
+    assert (doc.objetos, doc.aplicacao) == antes
+
+
+def test_bitola_nova_em_secao_que_nao_se_redesenha():
+    doc = _gerado(0.50, 0.20, [10], [(5, 2)])[0]
+    for v in doc.aplicacao["barras_secao"].values():
+        v["nx"] = v["ny"] = 0                          # como a seção em L, sem arranjo de faces
+    _trocar(doc, "N1", bitola=20.0)
+    assert {v["phi"] for v in doc.aplicacao["barras_secao"].values()} == {20.0}
 
 
 def test_lance_isolado():

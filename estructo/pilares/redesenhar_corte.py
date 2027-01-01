@@ -273,9 +273,10 @@ def acompanhar_renumeracao(doc, dif):
     return _diferenca(doc, novo, dif)
 
 
-def _ligar_aos_ferros(doc, lance: str) -> None:
+def _ligar_aos_ferros(doc, lance: str) -> float:
     """As barras do corte com a posição (N) e a bitola do ferro delas na elevação. A barra que muda de bitola numa posição repetida nos
-    lances ganha N nova (`comandos_documento._posicao_nova_se_repetida`), e o corte ficava com a antiga."""
+    lances ganha N nova (`comandos_documento._posicao_nova_se_repetida`), e o corte ficava com a antiga.
+    Devolve a bitola de canto que o corte tinha, ou 0 se ela não mudou ou se o lance não tem grampos para refazer."""
     _acertar_marcas(doc)
     ferros = _ferros_do_corte(doc, lance)
     mapa = {k: v for k, v in doc.aplicacao["barras_secao"].items() if v.get("lance") == lance}
@@ -304,21 +305,62 @@ def _ligar_aos_ferros(doc, lance: str) -> None:
     bitolas = {f"N{o.ferro.marca}": float(o.ferro.bitola) for o in ferros}
     mudou = [k for k, o in barras.items() if abs(float(mapa[k]["phi"]) - bitolas[o.conjunto]) > TOL]
     if not mudou:
-        return
+        return 0.0
     antiga = _phi_de_canto(mapa.values()) if next(iter(mapa.values()))["nx"] >= 2 else 0.0
     for k in mudou:
         mapa[k]["phi"] = bitolas[barras[k].conjunto]
-    corte = _Corte(doc, lance)
+    try:
+        corte = _Corte(doc, lance)
+    except NaoRedesenha:          # seção que o corte não redesenha (L, U, T): vale a bitola nova, na posição desenhada
+        return 0.0
     vivos = [mapa[k] for k in corte.barras]
     for v, (x, y) in zip(vivos, _eixos_reais(corte, [(v["dx"], v["dy"]) for v in vivos], [v["phi"] for v in vivos])):
         v["x"], v["y"] = x, y
-    if corte.circular or not antiga:
-        return
-    # a bitola muda a distância da barra ao canto, e com ela quem precisa de grampo (18.2.4)
+    return 0.0 if corte.circular else antiga
+
+
+def _grampos_da_bitola(doc, lance: str, antiga: float) -> None:
+    """A bitola muda a distância da barra ao canto, e com ela quem precisa de grampo (18.2.4)."""
+    corte = _Corte(doc, lance)
     arranjo = corte.info["nx"], corte.info["ny"]
-    depois = _eixos_do_arranjo(corte, *arranjo, _phi_de_canto(mapa.values()))
+    depois = _eixos_do_arranjo(corte, *arranjo, _phi_de_canto([v for v in corte.ap["barras_secao"].values() if v.get("lance") == lance]))
     if _abscissas(*depois, corte.phi_t, False) != _abscissas(*_eixos_do_arranjo(corte, *arranjo, antiga), corte.phi_t, False):
+        if _la_do_lance(corte).get("grampos_lidos") is not None:
+            raise NaoRedesenha("os grampos do lance são os do desenho importado")
         _grampos(corte, arranjo, depois)
+
+
+def grampos_a_conferir(doc) -> list[tuple[str, str, int, int, tuple]]:
+    """[(lance, nível dele, grampos por camada, os da 18.2.4, ids das barras)] dos lances em que a bitola mudou, os grampos não puderam
+    se refazer (escolhidos à mão, inclinados, travados, importados) e são menos do que a norma pede com a bitola nova."""
+    if not _tem_vinculo(doc):
+        return []
+    saida = []
+    for lance in doc.aplicacao.get("grampos_a_conferir") or ():
+        try:
+            corte = _Corte(doc, lance)
+        except (NaoRedesenha, ValueError, KeyError, IndexError, StopIteration):
+            continue
+        mapa = [v for v in corte.ap["barras_secao"].values() if v.get("lance") == lance]
+        em_x, em_y = _abscissas(*_eixos_do_arranjo(corte, corte.info["nx"], corte.info["ny"], _phi_de_canto(mapa)), corte.phi_t, False)
+        tem = sum(int(o.ferro.grupos or 1) for o in corte.pecas if o.ferro is not None and o.ferro.tipo == "grampo")
+        if tem < len(em_x) + len(em_y):
+            saida.append((lance, corte.info["nivel"], tem, len(em_x) + len(em_y), tuple(doc.aplicacao["barras_do_corte"][lance])))
+    return saida
+
+
+def _marcar_grampos(doc, lance: str, conferir: bool) -> None:
+    lances = [x for x in doc.aplicacao.get("grampos_a_conferir") or () if x != lance]
+    if conferir:
+        lances.append(lance)
+    if lances or "grampos_a_conferir" in doc.aplicacao:
+        doc.aplicacao["grampos_a_conferir"] = lances
+
+
+def _la_do_lance(corte: _Corte) -> dict:
+    """O lance nos dados do cálculo ou da leitura."""
+    dados = corte.ap.get("dados") or {}
+    return next((x for x in dados.get("lances") or () if (x.get("lance_id") or x.get("nivel")) == corte.lance), {})
 
 
 def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros) -> None:
@@ -531,7 +573,7 @@ def _grampos(corte: _Corte, antes: tuple[int, int], novo) -> None:
     grupos = {o.ferro.marca: int(o.ferro.grupos or 1) for o in ferros}
     tem = sum(grupos.values())
     dados = corte.ap.get("dados") or {}
-    la = next((x for x in dados.get("lances") or () if (x.get("lance_id") or x.get("nivel")) == corte.lance), {})
+    la = _la_do_lance(corte)
     if la.get("grampos_extra"):
         raise NaoRedesenha("o lance tem grampos escolhidos à mão")
     # com mais grampos do que a norma pede, um em toda barra: o redesenho nunca fica com menos proteção do que havia
@@ -687,6 +729,7 @@ def _redesenhar(doc, lance: str, q: int, no_corte: int, editado, delta: int) -> 
     if {o.id for o in _ferros_do_corte(doc, lance)} != {o.id for o in ferros} or any(
             x[0] == lance for x in lances_que_nao_batem(doc, corte.pdt.N_BARRA_CORTE)):
         raise NaoRedesenha(FORA_DO_ESPERADO)
+    _marcar_grampos(doc, lance, False)
 
 
 def _tentar(acao, *args) -> str:
@@ -738,9 +781,16 @@ def acompanhar_ferro(doc, dif):
     feito = False
     for lance, do_corte in novo.aplicacao["barras_do_corte"].items():
         if mudou.keys() & do_corte.keys():
-            tentativa = _trabalho(novo)
-            if not _tentar(_ligar_aos_ferros, tentativa, lance):
-                novo, feito = tentativa, True
+            tentativa, antiga = _trabalho(novo), []
+            if _tentar(lambda d, x, a=antiga: a.append(_ligar_aos_ferros(d, x)), tentativa, lance):
+                continue
+            novo, feito = tentativa, True          # a N e a bitola valem mesmo quando os grampos não se refazem
+            if antiga[0]:
+                tentativa = _trabalho(novo)
+                if motivo := _tentar(_grampos_da_bitola, tentativa, lance, antiga[0]):
+                    tentativa = novo
+                _marcar_grampos(tentativa, lance, bool(motivo))
+                novo = tentativa
     for lance, _nivel, q, n, ids in lances_que_nao_batem(novo, N_BARRA_CORTE):
         e = next((mudou[k] for k in ids if k in mudou), None)
         if e is None or not n:

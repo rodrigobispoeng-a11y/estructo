@@ -26,7 +26,6 @@ from estructo.aplicacoes.metalica_folha import (
     _mm,
     _unicos,
 )
-from estructo.desenho import documento as dd
 from estructo.desenho.projecao_metalica import deslocado
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -409,7 +408,7 @@ def _recortados(n: Ligacao) -> tuple[list[vs.Corpo], list[tuple]]:
             continue
         trechos = [_principal(n, p), *(c for c in p.corpos if id(c) in presas)]
         if p.elemento == pd.ESCADA or len(p.corpos) < 8:     # a dobra do banzo, as almas da barra composta
-            trechos += [c for c in p.corpos if c.tipo == pd.PERFIL and c.dados.nome == p.perfil and ml._afastado(c, n.ponto) < ALEM / 2]
+            trechos += [c for c in p.corpos if c.tipo == pd.PERFIL and c.dados.nome == p.perfil and ml._afastado(c, n.ponto) < ALEM / 2 and _ate(c, n.ponto) < 2 * ALEM]
         limites = []
         for c in {id(c): c for c in trechos}.values():
             if float(max(c.caixa[1] - c.caixa[0])) < LEVE / 2:
@@ -471,46 +470,34 @@ def _montar(o, d: Tipo) -> _Montado:
 
 
 TITULO_MM = 16.0                 # do pé do título ao pé das vistas
-ENTRE_MM = 6.0                   # entre um quadrante e o outro
-# o lugar de um detalhe na folha A1, com os espaçamentos de fábrica: três ou duas colunas, três ou duas linhas
-LARGURAS, ALTURAS = (248.0, 383.0), (171.0, 267.0)
-NA_ESQUERDA = 0.58               # da largura: as chamadas e as cotas ficam do lado da elevação
-
-
-def _quadrantes(m: _Montado) -> tuple[float, float, float, float]:
-    """(largura da esquerda, da direita, altura de baixo, de cima) de que o detalhe precisa, mm de papel: a planta em cima da elevação e a vista de
-    lado ao lado dela, na mesma prumada e no mesmo nível."""
-    (e, p, l, v), mm = m.caixas, m.f.mm
-    return ((max(e[2], p[2]) - min(e[0], p[0])) / mm, max(l[2] - l[0], v[2] - v[0]) / mm, (max(e[3], l[3]) - min(e[1], l[1])) / mm, max(p[3] - p[1], v[3] - v[1]) / mm)
-
-
-def _dividir(a: float, b: float, lugares, fixo: float, parte: float) -> tuple[float, float]:
-    """Os dois lados do quadrante no menor dos `lugares` em que `a` e `b` cabem, com a divisão em `parte` dele ou o mais perto dela que os dois deixam."""
-    livre = next((t for t in lugares if a + b + fixo <= t), a + b + fixo) - fixo
-    lado = min(max(parte * livre, a), livre - b)
-    return lado, livre - lado
+ENTRE_MM = 8.0                   # de papel, entre uma vista e a outra, com as cotas e as chamadas delas
 
 
 def _detalhe(m: _Montado):
-    """Os quatro quadrantes: a planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda."""
+    """Os quatro quadrantes: a planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda. Cada
+    vista fica a `ENTRE_MM` da vizinha; a planta na prumada da elevação e a vista de lado no nível dela."""
     d, f, mm = m.d, m.f, m.f.mm
     e, p, l, v = m.caixas
-    a, b, c, g = _quadrantes(m)
-    w0, w1 = (x * mm for x in _dividir(a, b, LARGURAS, ENTRE_MM, NA_ESQUERDA))
-    h0, h1 = (x * mm for x in _dividir(c, g, ALTURAS, TITULO_MM + ENTRE_MM, 0.5))
-    y0 = TITULO_MM * mm
-    x1, y1 = w0 + ENTRE_MM * mm, y0 + h0 + ENTRE_MM * mm
+    vao = ENTRE_MM * mm
 
-    def no_meio(de: float, tem: float, lo: float, hi: float) -> float:
-        return de + (tem - (hi - lo)) / 2 - lo
-    dx = no_meio(0.0, w0, min(e[0], p[0]), max(e[2], p[2]))
-    dy = no_meio(y0, h0, min(e[1], l[1]), max(e[3], l[3]))
-    lugares = ((dx, dy), (dx, no_meio(y1, h1, p[1], p[3])), (no_meio(x1, w1, l[0], l[2]), dy), (no_meio(x1, w1, v[0], v[2]), no_meio(y1, h1, v[1], v[3])))
+    def acima(x0: float, x1: float, baixo: float, postas) -> float:
+        """Quanto subir a vista de x0 a x1, com o pé em `baixo`, para passar das `postas` que ficam debaixo dela."""
+        return max((c[3] + vao - baixo for c in postas if c[0] < x1 + vao and c[2] > x0 - vao), default=-math.inf)
+    dl = e[2] + vao - l[0]
+    lado = (l[0] + dl, l[1], l[2] + dl, l[3])
+    dp = acima(p[0], p[2], p[1], [e, lado])
+    planta = (p[0], p[1] + dp, p[2], p[3] + dp)
+    # a perspectiva no meio da vista de lado e da planta, sem encostar em nenhuma
+    largura, altura = v[2] - v[0], v[3] - v[1]
+    x0 = max((lado[0] + lado[2] - largura) / 2, planta[2] + vao)
+    y0 = max((planta[1] + planta[3] - altura) / 2, acima(x0, x0 + largura, 0.0, [e, lado]))
+    lugares = [(0.0, 0.0), (0.0, dp), (dl, 0.0), (x0 - v[0], y0 - v[1])]
+    esquerda, pe = min(e[0], planta[0]), min(e[1], lado[1])
     for objetos, (i, j) in zip(m.partes, lugares):
-        f.objetos += [deslocado(q, i, j) for q in objetos]
+        f.objetos += [deslocado(q, i - esquerda, j - pe + TITULO_MM * mm) for q in objetos]
     f.em(0.0, 0.0)
-    mv.titulo(f, f"{d.nome} ({d.quantidade}X)", (0.8 * mm, y0 - 6.0 * mm), sob=d.titulo.upper())
-    return _documento(f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=0, **{dd.CELULA: [0.0, 0.0, x1 + w1, y1 + h1]})
+    mv.titulo(f, f"{d.nome} ({d.quantidade}X)", (0.8 * mm, (TITULO_MM - 6.0) * mm), sob=d.titulo.upper())
+    return _documento(f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=0)
 
 
 def _de_onde(z) -> tuple[float, float]:

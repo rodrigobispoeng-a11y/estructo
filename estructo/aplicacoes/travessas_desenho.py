@@ -18,7 +18,8 @@ ESCALAS = (10, 20, 25, 50)
 LARGO = 24.0                                                # cm de papel, o maior trecho da elevação
 PEDE_CUNHA = 0.05                                           # inclinação da mesa: acima de 1:20 a porca não assenta com arruela plana
 DA_PROTENSAO = f"Parafusos montados com protensão. Faces em contato laminadas, limpas, sem óleo e sem pintura (coeficiente de atrito de {cd.ATRITO:.2f}).".replace("0.", "0,")
-CUNHA_MINIMA = 3.0                                          # mm, na ponta fina da arruela em cunha
+CUNHA = 25.4 * 5 / 16                                       # mm, espessura média da arruela em cunha quadrada (ASTM F436), a que o parafuso atravessa; é a mesma que a RCSC 2020, Tabela C-2.2, soma
+APARA = 0.875                                               # diâmetros, do centro à borda aparada dela, no mínimo (ASTM F436)
 
 
 def vaos(t: tr.Travessas | tr.Espacadoras) -> int:
@@ -47,19 +48,38 @@ def _corpos(t: tr.Travessas) -> list[Polygon]:
     return [Polygon(esq), Polygon([(L - x, y) for x, y in esq])]
 
 
-def _porca(t: tr.Travessas, corpo: Polygon, x: float) -> tuple[float, float, float]:
-    """Por dentro da mesa de baixo, em mm a partir da face de fora dela: a face inclinada nas duas bordas da arruela de um parafuso em `x` e onde a porca assenta."""
+def lado_da_cunha(d: float) -> float:
+    """mm, da arruela em cunha quadrada (ASTM F436): 1 3/4" até o parafuso de 1", 2 1/4" daí em diante."""
+    return 25.4 * (1.75 if d < 25.5 else 2.25)
+
+
+def _ate_a_alma(t: tr.Travessas, x: float) -> float:
+    """mm, do centro do parafuso à borda da arruela em cunha do lado da alma: o meio lado dela, ou o que cabe antes da curva. `x` a partir das costas do U."""
+    p = _perfil(t)
+    return min(lado_da_cunha(t.d) / 2, max(APARA * t.d, x - 1000 * (t.perfil.tw + pf.raios(p)[0])))
+
+
+def aparada(t: tr.Travessas) -> bool:
+    return em_cunha(t) and min(_ate_a_alma(t, 1000 * t.perfil.b - x) for x, _ in t.furos) < lado_da_cunha(t.d) / 2 - 0.5
+
+
+def _arruela(t: tr.Travessas, corpo: Polygon, x: float) -> tuple[tuple[float, float], tuple[float, float], float]:
+    """A arruela de um parafuso em `x`, por dentro da mesa de baixo, em mm: (x, face da mesa) nas duas bordas dela e onde a porca assenta."""
     meio = corpo.intersection(LineString([(x, 0), (x, 500 * t.perfil.h)])).bounds[3]
-    sobe = t.d * inclinacao(t) * (1 if t.alma_por_fora else -1)                                     # mais grossa do lado da alma
-    a, b = meio + sobe, meio - sobe
-    return a, b, max(a, b) + (CUNHA_MINIMA if em_cunha(t) else lmd.ARRUELA)
+    if not em_cunha(t):
+        return (x - t.d, meio), (x + t.d, meio), meio + lmd.ARRUELA
+    alma, ponta = _ate_a_alma(t, x if t.alma_por_fora else 1000 * t.perfil.b - x), lado_da_cunha(t.d) / 2
+    i = inclinacao(t)
+    da_alma, da_ponta = (alma, meio + alma * i), (ponta, meio - ponta * i)                          # a mesa é mais grossa do lado da alma
+    (e, ye), (d, yd) = (da_alma, da_ponta) if t.alma_por_fora else (da_ponta, da_alma)
+    return (x - e, ye), (x + d, yd), meio + CUNHA
 
 
 def aperto(t: tr.Travessas) -> float:
     """mm, da cabeça à porca, já com a arruela: a plana ou, na mesa inclinada, a em cunha."""
     corpo = _corpos(t)[0]
     b = 1000 * t.perfil.b
-    return t.t + max(_porca(t, corpo, b - x)[2] for x, _ in t.furos)
+    return t.t + max(_arruela(t, corpo, b - x)[2] for x, _ in t.furos)
 
 
 def parafuso(t: tr.Travessas) -> str:
@@ -195,12 +215,12 @@ def _corte(f: _Papel, t: tr.Travessas, x0: float, meio: float, base: float) -> t
     colunas = sorted({x for x, _ in t.furos}) if t.presa == tr.PARAFUSADA else []
     for x in colunas:
         xe = 1000 * s.b - x
-        a, b, assenta = _porca(t, corpos[0], xe)
+        (e, a), (d, b), assenta = _arruela(t, corpos[0], xe)
         for lado in (1, -1):                                # o perfil da direita é o espelho
             for baixo in (True, False):
                 v = lambda u, w, lado=lado, baixo=baixo: em((u if lado > 0 else L - u, w if baixo else h - w))  # noqa: E731
                 r, g, cabeca, porca = t.d, t.d / 2, 0.65 * t.d, 0.9 * t.d
-                f.poli(vd.N_TEXTOS, [v(xe - r, a), v(xe + r, b), v(xe + r, assenta), v(xe - r, assenta)], fechada=True)          # a arruela
+                f.poli(vd.N_TEXTOS, [v(e, a), v(d, b), v(d, assenta), v(e, assenta)], fechada=True)          # a arruela
                 f.poli(vd.N_TEXTOS, [v(xe - 0.85 * r, assenta), v(xe + 0.85 * r, assenta), v(xe + 0.85 * r, assenta + porca), v(xe - 0.85 * r, assenta + porca)], fechada=True)
                 f.poli(vd.N_TEXTOS, [v(xe - g, assenta + porca), v(xe - g, assenta + porca + 0.25 * t.d), v(xe + g, assenta + porca + 0.25 * t.d), v(xe + g, assenta + porca)])
                 f.poli(vd.N_TEXTOS, [v(xe - 0.85 * r, -t.t), v(xe + 0.85 * r, -t.t), v(xe + 0.85 * r, -t.t - cabeca), v(xe - 0.85 * r, -t.t - cabeca)], fechada=True)
@@ -218,8 +238,8 @@ def _corte(f: _Papel, t: tr.Travessas, x0: float, meio: float, base: float) -> t
         f.chamada(texto, onde, (alvo[0] + 1.7 * t.d * k, alvo[1]))
         fim = max(fim, onde[0] + lmd.largura(texto))
         if em_cunha(t):
-            a, b, assenta = _porca(t, corpos[0], xe)
-            alvo = em((L - xe - (t.d if a > b else -t.d), h - (min(a, b) + assenta) / 2))             # o lado grosso dela
+            (e, a), (d, b), assenta = _arruela(t, corpos[0], xe)
+            alvo = em((L - (d if a > b else e), h - (min(a, b) + assenta) / 2))             # o lado grosso dela
             l = lmd.largura("arruela em cunha")
             dentro = a > b and t.vao * k > l + 2.0                                                  # entre os perfis, sem atravessar a alma
             onde = (alvo[0] - 0.5, alvo[1] - 0.8) if dentro else (x0 + L * k + 0.6, alvo[1] - 0.9)
@@ -273,6 +293,7 @@ def notas(t: tr.Travessas) -> list[str]:
         r.append(DA_PROTENSAO)
         if em_cunha(t):
             r += [f"Arruela em cunha sob cada porca, na face de dentro da mesa do U, inclinada {lmd._num(100 * inclinacao(t))} %, com a parte fina do lado da alma.",
+                  *(["Aparar a arruela em cunha do lado da alma, para não subir na curva do perfil."] if aparada(t) else []),
                   "Comprimento do parafuso já com a arruela em cunha."]
         else:
             r.append("Comprimento do parafuso com uma arruela, do lado da porca.")

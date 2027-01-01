@@ -195,7 +195,7 @@ class CalculadoraTravessas(QWidget):
         self.casos.setFixedHeight(190)
         self._por_caso("ELU 1", EXEMPLO[AFASTADOS][1])
         mais, menos = QPushButton("Novo caso"), QPushButton("Excluir caso")
-        mais.clicked.connect(lambda *_: self._por_caso(f"ELU {self.casos.rowCount() + 1}", (0.0, 0.0, 0.0)))
+        mais.clicked.connect(lambda *_: self._por_caso(self._nome_livre(), (0.0, 0.0, 0.0)))
         menos.clicked.connect(lambda *_: self.casos.removeRow(self.casos.currentRow() if self.casos.currentRow() >= 0 else self.casos.rowCount() - 1))
         self.novo_caso, self.excluir_caso = mais, menos
         botoes = QWidget()
@@ -356,10 +356,16 @@ class CalculadoraTravessas(QWidget):
             r[nome] = tr.Forcas(*v) if self.tipo.currentData() == AFASTADOS else tr.Forcas(v[0], 0.0, v[2])
         return r
 
+    def _nome_livre(self) -> str:
+        usados = {self.casos.item(i, 0).text().strip() for i in range(self.casos.rowCount()) if self.casos.item(i, 0)}
+        return next(nome for k in range(1, len(usados) + 2) if (nome := f"ELU {k}") not in usados)
+
     def _furos(self) -> tuple[tuple[float, float], ...]:
         xs = [un.ler_numero(x) for x in self.colunas.text().split(";") if x.strip()]
         if not xs:
             raise ValueError("informe a distância da borda da mesa a cada coluna de parafusos")
+        if len(set(xs)) < len(xs):
+            raise ValueError("há duas colunas de parafusos à mesma distância da borda da mesa")
         n, e = self.filas.value(), self.entre_filas.value()
         return tuple((x, e * (i - (n - 1) / 2)) for x in xs for i in range(n))
 
@@ -391,7 +397,7 @@ class CalculadoraTravessas(QWidget):
             if self.tipo.currentData() == ENCOSTADOS:
                 self.vaos.setValue(max(3, math.ceil(L / (40 * s.rmin_componente) - 1e-9)))
                 self._por_diametro(cd.parafuso_padrao(1000 * s.h))
-                self.perna.setValue(max(3.0, min(5.0, math.floor(lig.perna_maxima_na_borda(1000 * s.tf)))))
+                self.perna.setValue(max(3.0, min(5.0, math.floor(lig.perna_maxima_na_borda(1000 * min(s.tf, s.tw))))))
             else:
                 if largura:
                     self.largura.setValue(self._largura_usual(s))
@@ -412,6 +418,7 @@ class CalculadoraTravessas(QWidget):
             falha = str(e)
         self._preenchendo = False
         self._entrada_mudou()
+        self._sem_sugestao = falha
         if falha:
             self.erro.setText(f"⚠ {falha}")
 
@@ -421,6 +428,7 @@ class CalculadoraTravessas(QWidget):
     def _entrada_mudou(self, *_args) -> None:
         if self._preenchendo:
             return
+        self._sem_sugestao = ""
         self._mostrar_campos()
         marcar_desatualizado(self.estado)
         try:
@@ -436,8 +444,9 @@ class CalculadoraTravessas(QWidget):
             p = self.dados()
             r = tr.verificar_espacadoras(p) if isinstance(p, tr.Espacadoras) else tr.verificar(p)
         except ValueError as e:
-            self.erro.setText(f"⚠ {e}")
-            self.estado.definir(FALHA, str(e))
+            motivo = self._sem_sugestao or str(e)           # com medidas que nem a sugestão achou, vale o motivo dela
+            self.erro.setText(f"⚠ {motivo}")
+            self.estado.definir(FALHA, motivo)
             self.resultado, self._contas = None, []
             for t in (self.verificacoes, self.forcas, self.conta):
                 t.setRowCount(0)

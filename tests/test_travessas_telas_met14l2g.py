@@ -50,11 +50,14 @@ def test_a_arruela_em_cunha_so_entra_na_mesa_inclinada():
 
 def test_o_aperto_soma_a_mesa_e_a_cunha():
     """U 8" × 17,10: mesa de 9,5 mm no meio do trecho livre, a (57,4 + 5,59)/2 = 31,5 mm das costas. Parafuso de 15,9 a 25 mm da borda: 32,4 das costas, onde ela tem
-    9,5 − (32,4 − 31,5)/6 = 9,35. Na borda da arruela do lado da alma, mais 15,9/6 = 2,65; a cunha tem 3 mm ali: 9,35 + 2,65 + 3 = 15,0. Com a chapa de 8: 23,0 mm."""
+    9,5 − (32,4 − 31,5)/6 = 9,35. A arruela em cunha quadrada da ASTM F436 tem 5/16" = 7,94 mm no meio, onde o parafuso passa (é o que a RCSC, Tabela C-2.2, manda somar).
+    Com a chapa de 8: 8 + 9,35 + 7,94 = 25,3 mm."""
     t = _t(d=15.9, t=8.0, furos=((25.0, 40.0), (25.0, -40.0)))
-    assert td.aperto(t) == pytest.approx(23.0, abs=0.1)
-    assert td.aperto(replace(t, alma_por_fora=False, furos=((32.4, 40.0), (32.4, -40.0)))) == pytest.approx(23.0, abs=0.1)
+    assert td.aperto(t) == pytest.approx(25.3, abs=0.1)
+    assert td.aperto(replace(t, alma_por_fora=False, furos=((32.4, 40.0), (32.4, -40.0)))) == pytest.approx(25.3, abs=0.1)
     w = _t(W, largura=600.0, d=15.9, t=12.5)
+    # o do U 8" das capturas: 8 + 9,35 + 7,94 + porca e ponta de 1" = 50,7 mm, e 2" são 50,8; com 3/4" a 30 mm da borda (27,4 das costas), a mesa tem 10,2: 51,5, e pede 2 1/4"
+    assert td.parafuso(_t(d=19.0, t=8.0, furos=((30.0, 40.0), (30.0, -40.0)))) == 'ASTM A325 ø 3/4" x 2 1/4"'
     assert td.aperto(w) == pytest.approx(12.5 + 11.0 + 4.0, abs=0.05)                              # chapa, mesa de 11 e arruela plana de 4
 
 
@@ -100,6 +103,44 @@ def test_a_chapa_soldada_passa_da_aba():
     """Perna de 5 mm e mais 3 de cada lado: 76,2 + 16 = 92,2 mm. Parafusada, fica rente."""
     e = tr.Espacadoras(se.secao(L2), A36, 3.0, 0.6, perna=5.0)
     assert e.altura == pytest.approx(92.2) and replace(e, parafuso=12.7).altura == pytest.approx(76.2)
+
+
+@pytest.mark.parametrize("por_fora", (True, False))
+def test_a_arruela_em_cunha_e_a_de_catalogo_e_se_apara_na_alma(por_fora):
+    """Lado de 1 3/4" = 44,45 mm e 1 em 6: a 22,2 mm do centro, na ponta da mesa, tem 7,94 + 22,2/6 = 11,64 mm. Do lado da alma, a curva do U começa antes do meio lado e ela se apara,
+    a não menos de 7/8 do diâmetro do centro (16,7 mm com 3/4")."""
+    t = _t(d=19.0, alma_por_fora=por_fora, furos=tuple((30.0 if por_fora else 27.4, y) for y in (40.0, -40.0)))
+    corpo = td._corpos(t)[0]
+    x = 27.4 if por_fora else 30.0
+    esq, dir_, assenta = td._arruela(t, corpo, x)
+    alma, ponta = (esq, dir_) if por_fora else (dir_, esq)
+    assert abs(ponta[0] - x) == pytest.approx(22.2, abs=0.05) and 16.7 <= abs(alma[0] - x) + 0.05 < 22.2
+    if por_fora:
+        assert assenta - ponta[1] == pytest.approx(11.64, abs=0.05)
+    assert assenta - alma[1] < 7.94 and "Aparar a arruela" in _textos(td.documento(t, "TR1"))
+
+
+def test_o_memorial_leva_a_figura(janela):
+    from estructo_ui.exportar_calculadora import FIGURAS
+    assert type(janela.croqui).__name__ in FIGURAS
+
+
+def test_a_perna_sugerida_passa_na_propria_conta(janela):
+    """2U 4" × 8,04: alma de 4,67 mm, e a borda de chapa abaixo de 6,35 aceita perna até a espessura: 4 mm inteiros."""
+    _por(janela.tipo, ct.ENCOSTADOS)
+    _por(janela.presa, tr.SOLDADA)
+    janela.perfil.setCurrentText(U2)
+    assert janela.perna.value() == 4.0
+
+
+def test_coluna_repetida_e_nome_de_caso(janela):
+    _por(janela.presa, tr.PARAFUSADA)
+    janela.colunas.setText("30; 30")
+    assert not janela.calcular() and "duas colunas" in janela.erro.text()
+    janela.novo_caso.click()
+    janela.casos.removeRow(0)
+    janela.novo_caso.click()
+    assert sorted(janela.casos.item(i, 0).text() for i in range(2)) == ["ELU 1", "ELU 2"]
 
 
 def test_as_chapas_juntam_os_casos():

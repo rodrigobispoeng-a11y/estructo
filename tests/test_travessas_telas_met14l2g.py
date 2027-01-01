@@ -108,13 +108,13 @@ def test_a_chapa_soldada_passa_da_aba():
 @pytest.mark.parametrize("por_fora", (True, False))
 def test_a_arruela_em_cunha_e_a_de_catalogo_e_se_apara_na_alma(por_fora):
     """Lado de 1 3/4" = 44,45 mm e 1 em 6: a 22,2 mm do centro, na ponta da mesa, tem 7,94 + 22,2/6 = 11,64 mm. Do lado da alma, a curva do U começa antes do meio lado e ela se apara,
-    a não menos de 7/8 do diâmetro do centro (16,7 mm com 3/4")."""
+    a não menos de 7/8 do diâmetro do centro (0,875 × 19,0 = 16,6 mm)."""
     t = _t(d=19.0, alma_por_fora=por_fora, furos=tuple((30.0 if por_fora else 27.4, y) for y in (40.0, -40.0)))
     corpo = td._corpos(t)[0]
     x = 27.4 if por_fora else 30.0
     esq, dir_, assenta = td._arruela(t, corpo, x)
     alma, ponta = (esq, dir_) if por_fora else (dir_, esq)
-    assert abs(ponta[0] - x) == pytest.approx(22.2, abs=0.05) and 16.7 <= abs(alma[0] - x) + 0.05 < 22.2
+    assert abs(ponta[0] - x) == pytest.approx(22.2, abs=0.05) and 16.6 <= abs(alma[0] - x) < 22.2
     if por_fora:
         assert assenta - ponta[1] == pytest.approx(11.64, abs=0.05)
     assert assenta - alma[1] < 7.94 and "Aparar a arruela" in _textos(td.documento(t, "TR1"))

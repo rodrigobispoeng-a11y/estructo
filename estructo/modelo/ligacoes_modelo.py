@@ -64,6 +64,8 @@ NO_BANZO_DUPLO = "Soldada, com o banzo duplo parafusado"
 JUSTA, RETANGULAR, ENVOLVE = "Acompanha as barras", "Retangular", "Cobre as barras"          # a última, como a da calculadora (MET.29h)
 PELO_MEIO, PELO_CG = "Pelo meio do perfil", "Pelo centro de gravidade"
 NENHUM = "Nenhum"
+NO_MEIO, NAS_ABAS = "No meio, entre cantoneiras de costas", "No alinhamento das abas, uma por cantoneira"          # MET.37f
+UMA_POR_PERFIL = "No meio, uma chapa em cada perfil"         # como era antes da MET.37e, na quebra do banzo e no apoio
 PELAS_COSTAS, POR_DENTRO = "Pelas costas da alma", "Por dentro do perfil"
 SEM_NERVURA, COM_NERVURA, NERVURA_CENTRAL = "Sem nervura", "Com nervura", "Nervura central"
 NERVURAS = (COM_NERVURA, NERVURA_CENTRAL)
@@ -494,8 +496,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("posicao", "Do início à emenda", None, 0.0, 200000.0, ajuda="Numa peça só; vazio: no meio. Entre duas peças vale o encontro delas."),
         *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO)),
     NO: (
-        _chapa(9.5), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR, ENVOLVE), grupo=CHAPA, ajuda="A que cobre as barras vai até a borda delas e "
+        _chapa(9.5, casas=2), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR, ENVOLVE), grupo=CHAPA, ajuda="A que cobre as barras vai até a borda delas e "
                                      "tem o comprimento soldado escolhido."),
+        Parametro("no_banzo", "No banzo em U", NO_MEIO, opcoes=(NO_MEIO, NAS_ABAS, UMA_POR_PERFIL), grupo=CHAPA, se=(("prender", (SOLDADA,)), ("forma", (JUSTA,))),
+                  ajuda="Só no banzo em U aberto para as barras. No alinhamento das abas são duas chapas, soldadas de topo na ponta das abas, com as cantoneiras afastadas por dentro delas. Para passar de uma para "
+                        "a outra numa ligação pronta, apague-a e crie a nova."),
         _mm("largura", "Largura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Ao longo do perfil que recebe a chapa."),
         _mm("altura", "Altura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Para fora dele."),
         _mm("pe", "Comprimento soldado", None, 30.0, se=(("forma", (ENVOLVE,)),), ajuda="No perfil que recebe a chapa."),
@@ -902,6 +907,16 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None,
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
+    from estructo.geometria.no_do_banzo_u import com_elas, de_costas
+    try:
+        viradas = de_costas(edificio, ligacoes)
+    except LigacaoInvalida as erro:
+        raise cm.ComandoRecusado(str(erro)) from None
+    if viradas:                                                         # MET.37e: as duas cantoneiras em U passam a de costas, na mesma ação
+        dif = lancar(com_elas(edificio, viradas), ligacoes, descricao, puladas, ficam)
+        usadas = {i for e in dif.criados if e.tipo == "LigacaoMetalica" for i in e.objeto.pecas}
+        return replace(dif, alterados=(*dif.alterados, *(cm.Entrada(b.id, "BarraMetalica", "", antes=copy.deepcopy(b), depois=n) for b, n in viradas if b.id in usadas)),
+                       avisos=(*dif.avisos, "As cantoneiras do nó passaram de U para de costas, com a chapa entre elas."))
     ligacoes.sort(key=lambda x: (_vez(x), x.tipo != BASE))              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
@@ -1672,6 +1687,8 @@ def _em_tuplas(v):
 
 def construir_ligacao(dados: dict, construir) -> LigacaoMetalica:
     dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in CAMPOS_DO_PERFIL if isinstance(dados.get(k), list)}}
+    if dados.get("tipo") == NO and isinstance(dados.get("parametros"), dict):               # MET.37e: a de antes se refaz como estava
+        dados["parametros"] = {"no_banzo": UMA_POR_PERFIL, **dados["parametros"]}
     return construir(LigacaoMetalica, dados, "ligação")
 
 

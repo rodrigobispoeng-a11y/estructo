@@ -15,9 +15,9 @@ from estructo_ui.ribbon_dados import (
 ETAPA = Etapa(8, "BIM", "vista3d", (
     AbaRibbon("IFC e coordenação", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
                                           _p("bim.importar_ifc", "Importar IFC", "importar_ifc"),
-                                          # 25/12/2026 (MET.22d): o IFC de fabricação vira um edifício metálico
-                                          _p("bim.edificio_do_ifc", "Edifício metálico do IFC", "novo_edificio",
-                                             palavras=("aço", "fabricação", "estrutura metálica", "TecnoMETAL", "Tekla")))),
+                                          # 25/12/2026 (MET.22d): o IFC de fabricação vira um edifício metálico; 01/01/2027 (IFC.1): o de concreto também
+                                          _p("bim.edificio_do_ifc", "Montar edifício do IFC", "novo_edificio",
+                                             palavras=("edifício metálico do IFC", "concreto armado", "pré-moldado", "importar edifício", "aço", "fabricação", "estrutura metálica", "TecnoMETAL", "Tekla")))),
                       # 28/11/2026 (Eng. Rodrigo): o 3D da estrutura em DXF
                       GrupoRibbon("DXF", (_g("bim.exportar_dxf_3d", "Exportar 3D em DXF", "exportar_dxf_3d",
                                              palavras=("3DFACE", "AutoCAD", "SketchUp", "Revit")),)),

@@ -10,6 +10,7 @@ import math
 from estructo.geometria import ligacoes_de_contravento as lc
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import terca_no_apoio as tn
+from estructo.geometria.no_do_banzo_u import com_elas, de_costas
 from estructo.modelo.barras_metalicas import PILAR
 from estructo.modelo.perfis_metalicos import perfil
 from estructo.modelo import ligacoes_modelo as lm
@@ -74,7 +75,7 @@ def servem(edificio, ordem, valores: dict | None = None) -> list[str]:
     for tipo in _preferidos([todas[i] for i in ordem]):
         for x in candidatas(edificio, tipo, ordem, (valores or {}).get(tipo)):
             try:
-                gl.gerar(edificio, x)
+                gl.gerar(com_elas(edificio, de_costas(edificio, [x])), x)
             except LigacaoInvalida:
                 continue
             saida.append(tipo)

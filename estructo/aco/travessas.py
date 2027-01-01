@@ -409,6 +409,52 @@ def verificar_espacadoras(e: Espacadoras) -> DasEspacadoras:
     return DasEspacadoras(tuple(forcas), (*r, *medidas.values()))
 
 
+@dataclass
+class Espacadoras:
+    """As chapas entre as costas de dois perfis que se encostam nelas, para `na_espacadora`."""
+    perfil: SecaoAco
+    aco: Aco
+    comprimento: float                                      # m
+    passo: float                                            # m, de eixo a eixo das chapas
+    parafuso: float = 0.0                                   # mm; 0 = dois filetes
+    classe: str = "ASTM A325"
+    protendido: bool = True
+    perna: float = 5.0                                      # mm
+    eletrodo: str = "E70"
+    casos: dict[str, Forcas] = field(default_factory=dict)  # só `n` e `v`
+
+    @property
+    def altura(self) -> float:
+        """mm, da chapa. Soldada, ela passa da aba o que os dois cordões pedem para se apoiar (D-4277)."""
+        alto = 1000 * self.perfil.h
+        return alto if self.parafuso else alto + 2 * (self.perna + ALEM_DO_CORDAO)
+
+
+@dataclass(frozen=True)
+class DasEspacadoras:
+    forcas: tuple[tuple[str, float], ...]                   # (caso, kN de cálculo em cada chapa)
+    verificacoes: tuple[tuple[str, str, lig.Conferencia], ...]
+
+    @property
+    def ok(self) -> bool:
+        return all(c.ok for _, _, c in self.verificacoes)
+
+
+def verificar_espacadoras(e: Espacadoras) -> DasEspacadoras:
+    if not e.casos:
+        raise LigacaoInvalida("informe ao menos um caso de carga")
+    forcas, r, medidas = [], [], {}
+    for nome, c in e.casos.items():
+        f, contas = na_espacadora(e.perfil, e.aco, e.comprimento, e.passo, c.n, c.v, e.parafuso, e.classe, e.perna, e.eletrodo, e.protendido)
+        forcas.append((nome, f))
+        for x in contas:
+            if x.disposicao:
+                medidas[x.titulo] = ("Chapa", "", x)
+            else:
+                r.append(("Chapa", nome, x))
+    return DasEspacadoras(tuple(forcas), (*r, *medidas.values()))
+
+
 def _raio_de_um(s: SecaoAco) -> float:
     """m, o raio de giração de um dos perfis no eixo paralelo ao plano da chapa."""
     from estructo.aco.secoes import secao_l

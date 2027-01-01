@@ -135,17 +135,21 @@ INTEIRA = "inteira"                # em `aplicacao`: o desenho saiu com a obra i
 def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
     """MET.22: os desenhos de montagem e fabricação da estrutura metálica em dia com o modelo (`_em_dia`). `escolha` (MET.22e,
     `metalica_desenho.Escolha`): só esses são refeitos, e os outros ficam como estão."""
+    from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha)
+    m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios, escolha)
+    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha))
 
 
 def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
     """MET.22e, «Atualizar folhas»: em dia só os desenhos que já existem, quando a estrutura inteira ainda não foi detalhada."""
     from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    ja = {dt.chave(d) for d in edificio.documentos if d.tipo == mf.TIPO}
+    m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios)
+    ja = {dt.chave(d) for d in m.edificio.documentos if d.tipo == mf.TIPO}
     inteira = any(d.tipo == mf.TIPO and d.aplicacao.get(INTEIRA) for d in edificio.documentos)
-    return _em_dia(projeto, edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja)
+    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja))
 
 
 def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escolha=None, so=None) -> ResultadoEtapa:

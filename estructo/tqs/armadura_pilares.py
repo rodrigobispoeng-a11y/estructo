@@ -78,13 +78,159 @@ def dados_do_pilar(desenho: DesenhoTQS, arquivo: str = "") -> dict:
             "y": f.linhas[0].y if f.linhas else None, "poligono": [list(p) for p in f.poligono],
             "grampo_reto": f.grampo_reto, "grampo_dobra": f.grampo_dobra, "esp": f.espacamento,
             **({"opostos": _opostos(f)} if f.codigo_tipo == 4 and len(f.poligono) == 4 else {}),
+            **({"secao": secao} if (secao := _secao_lida(desenho, f)) else {}),
         })
     titulo = _titulo(desenho)
+    secoes = [s for s in secoes_do_desenho(desenho) if _forma_da_secao(s["contorno"]) != "retangular"]
     return {"origem": ORIGEM, "arquivo": arquivo, "ferros": ferros, "faixas": sorted(faixas),
             "niveis": _niveis(desenho), "avisos": list(desenho.avisos),
             **({"lances_tqs": [titulo.inicio, titulo.fim]} if titulo else {}), "escala": _escala(desenho),
             "escalas": _escalas(desenho),
-            "cobrimento": next((f.cobrimento for f in desenho.ferros if f.cobrimento), None)}
+            "cobrimento": next((f.cobrimento for f in desenho.ferros if f.cobrimento), None),
+            **({"secoes": secoes} if secoes else {})}
+
+
+# --- T.7f: a seção em L, U, T ou poligonal ----------------------------------------------------------------------------
+def secoes_do_desenho(desenho: DesenhoTQS) -> list[dict]:
+    """As seções do pilar no desenho, em cm e com a origem no canto de baixo à esquerda da caixa de cada uma (o TQS desenha a
+    seção em verdadeira grandeza): {"lance": o número do nível de cima dele, "contorno": [[x, y]...], "barras": [[x, y]...],
+    "estribos": [[n, [[x, y]...]]...], "grampos": [[n, xa, ya, xb, yb]...]}. O contorno é a polilinha fechada com símbolos de
+    barra dentro; o estribo e o grampo são o polígono do ferro, girado e posto em cada inserção dele dentro do contorno (a
+    cópia ao lado da seção fica fora)."""
+    from estructo.geometria import poligonos as pg
+    contornos: list[list] = []
+    for p in desenho.polilinhas:
+        pts = _distintos(p)
+        if len(p) < 4 or len(pts) < 3 or math.dist(p[0], p[-1]) > 0.01 or any(_mesmo_anel(pts, c) for c in contornos):
+            continue
+        if any(pg.ponto_no_poligono((x, y), pts) != "fora" for x, y, _c in desenho.simbolos):
+            contornos.append(pts)
+    contornos = [c for c in contornos if not any(o is not c and all(pg.ponto_no_poligono(q, c) != "fora" for q in o)
+                                                 for o in contornos)]                       # a moldura da folha, em volta de tudo
+    pecas = []                                              # (índice do ferro, número, pontos, no desenho)
+    for k, f in enumerate(desenho.ferros):
+        if f.codigo_tipo != 4 or len(f.poligono) < 2:
+            continue
+        for li in f.linhas:
+            co, se = math.cos(math.radians(li.angulo)), math.sin(math.radians(li.angulo))
+            pecas.append((k, f.posicao, [(li.x + co * x - se * y, li.y + se * x + co * y) for x, y in _distintos(f.poligono)]))
+    saida = []
+    for c in contornos:
+        x0, y0 = min(p[0] for p in c), min(p[1] for p in c)
+
+        def nela(pts, x0=x0, y0=y0):
+            return [[round(x - x0, 3), round(y - y0, 3)] for x, y in pts]
+        dentro = [(k, n, pts) for k, n, pts in pecas if pg.ponto_no_poligono(
+            (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts)), c) != "fora"]
+        saida.append({"lance": _lance_da_secao(desenho, {k for k, _n, _p in dentro}), "contorno": nela(c),
+                      "barras": nela([s[:2] for s in desenho.simbolos if pg.ponto_no_poligono(s[:2], c) != "fora"]),
+                      "estribos": [[n, nela(pts)] for _k, n, pts in dentro if len(pts) > 2],
+                      "grampos": [[n, *(v for q in nela(pts) for v in q)] for _k, n, pts in dentro if len(pts) == 2]})
+    return saida
+
+
+def _mesmo_anel(a, b) -> bool:
+    return len(a) == len(b) and all(math.dist(p, q) < 0.01 for p, q in zip(a, b))
+
+
+def _lance_da_secao(desenho: DesenhoTQS, ferros: set[int]) -> int | None:
+    """O nível de cima do lance da seção: no desenho de um lance, o único; no de vários, o do estribo posto nela."""
+    marcas = _niveis(desenho)
+    if len(marcas) == 2:
+        return marcas[-1][0]
+    lances = [_lance_do_tqs(f.linhas[0].y, marcas) for k, f in enumerate(desenho.ferros) if k in ferros and f.linhas]
+    lances = [j for j in lances if j]
+    return max(set(lances), key=lances.count) if lances else None
+
+
+def _forma_da_secao(contorno) -> str:
+    """"retangular", "L", "U" ou "T" (`poligono_equivalente.reconhecer`); "poligonal" nas outras."""
+    from estructo.pilares.poligono_equivalente import reconhecer
+    r = reconhecer([(x / 100.0, y / 100.0) for x, y in contorno])
+    return r.forma if r is not None else "poligonal"
+
+
+def _secao_por_lance(dados: dict, marcas: list, vao) -> dict[int, dict]:
+    """{índice do lance do Estructo: a seção lida}. A seção guarda o número escrito no nível de cima dela; `marcas` são os
+    níveis que ficaram, às vezes com outro número, com o mesmo y."""
+    y_escrito = {int(k): y for k, y in dados.get("niveis") or []}
+    saida: dict[int, dict] = {}
+    for s in dados.get("secoes") or []:
+        y = y_escrito.get(s["lance"])
+        j = next((k for k, ym in marcas[1:] if y is not None and ym >= y - TOL_Y), None)
+        for i in vao(j) if j is not None else ():
+            saida.setdefault(i, s)
+    return saida
+
+
+def _campos_da_secao(s: dict, cobrimento_cm: float) -> dict:
+    """Os campos do `LanceArmacao` com a seção lida, em m."""
+    def m(pts):
+        return tuple((x / 100.0, y / 100.0) for x, y in pts)
+    c = cobrimento_cm or min((v for _n, pts in s["estribos"] for q in pts for v in q), default=0.0)
+    caixas = []
+    for _n, pts in s["estribos"]:
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        caixas.append(tuple(v / 100.0 for v in (min(xs) - c, min(ys) - c, max(xs) + c, max(ys) + c)))
+    contorno = m(s["contorno"])
+    return {"forma": _forma_da_secao(s["contorno"]), "b": max(x for x, _y in contorno), "h": max(y for _x, y in contorno),
+            "arranjo": None, "origem": (0.0, 0.0), "caixas": tuple(caixas), "barras_xy": m(s["barras"]), "contorno": contorno,
+            "estribos_xy": tuple((n, m(pts)) for n, pts in s["estribos"]),
+            "grampos_xy": tuple((g[0], *(v / 100.0 for v in g[1:])) for g in s["grampos"])}
+
+
+def _no_desenho(f, linha) -> list[tuple[float, float]]:
+    """Os vértices do polígono do ferro na inserção `linha` (unidades do desenho)."""
+    a = math.radians(linha.angulo)
+    return [(linha.x + x * math.cos(a) - y * math.sin(a), linha.y + x * math.sin(a) + y * math.cos(a)) for x, y in f.poligono]
+
+
+TOL_FACE = 0.3       # cm: barras da mesma face da seção
+ALCANCE_GRAMPO = 4.0      # cm: da ponta do grampo (por fora do gancho) à barra que ele prende
+
+
+def _secao_lida(desenho: DesenhoTQS, f) -> dict | None:
+    """T.7j: as barras e os grampos da seção em volta da qual está o estribo `f`: {"lados": [l, a] do estribo em cm, "arranjo":
+    [barras na face de cima, barras na face do lado], "grampos": na notação de `LanceArmacao.grampos_extra`}, com x e y do
+    desenho. Cada barra é uma inserção de bloco no centro dela; o estribo e os grampos são postos primeiro no croqui e depois
+    na seção. None: outro tipo de seção (L, U, circular) ou barras fora das faces do retângulo."""
+    n = max(1, f.multiplicador)
+    if f.codigo_tipo != 4 or len(_distintos(f.poligono)) != 4 or len(f.linhas) != 2 * n:
+        return None
+    cantos = [p for li in f.linhas[n:] for p in _no_desenho(f, li)]
+    (x0, y0), (x1, y1) = (min(v) for v in zip(*cantos)), (max(v) for v in zip(*cantos))
+    dentro = [(x, y) for x, y, _camada in desenho.simbolos if x0 < x < x1 and y0 < y < y1]
+    if len(dentro) < 4:
+        return None
+    bx0, bx1 = min(x for x, _y in dentro), max(x for x, _y in dentro)
+    by0, by1 = min(y for _x, y in dentro), max(y for _x, y in dentro)
+    xs = sorted(x for x, y in dentro if abs(y - by1) <= TOL_FACE)
+    ys = sorted(y for x, y in dentro if abs(x - bx1) <= TOL_FACE)
+    eixos = [(x, y) for x in xs for y in (by0, by1)] + [(x, y) for y in ys[1:-1] for x in (bx0, bx1)]
+    if len(eixos) != len(dentro) or any(min(math.dist(e, b) for b in dentro) > 2 * TOL_FACE for e in eixos):
+        return None                                                  # barras que não são as das quatro faces
+
+    def perto(p):
+        i, j = (min(range(len(v)), key=lambda k: abs(v[k] - c)) for v, c in ((xs, p[0]), (ys, p[1])))
+        return (i, j) if math.dist((xs[i], ys[j]), p) <= ALCANCE_GRAMPO else None
+    grampos = []
+    for g in desenho.ferros:
+        if g.codigo_tipo != 4 or len(g.poligono) != 2:
+            continue
+        for li in g.linhas[1:]:
+            a, b = _no_desenho(g, li)
+            if not all(x0 - 1.0 <= x <= x1 + 1.0 and y0 - 1.0 <= y <= y1 + 1.0 for x, y in (a, b)):
+                continue                                             # a seção de outro lance, na mesma folha
+            pa, pb = perto(a), perto(b)
+            if pa is None or pb is None or pa == pb:
+                return None
+            if pa[0] == pb[0]:
+                grampos.append(["x", pa[0]])
+            elif pa[1] == pb[1]:
+                grampos.append(["y", pa[1]])
+            else:
+                grampos.append(["d", *min(pa, pb), *max(pa, pb)])
+    return {"lados": [round(x1 - x0, 1), round(y1 - y0, 1)], "arranjo": [len(xs), len(ys)], "grampos": sorted(grampos)}
 
 
 def ler_pilar(caminho: str | Path) -> dict:
@@ -210,7 +356,7 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
     cada desenho, para a tabela de ferros do TQS (`tabela_dos_lances`)."""
     alturas = alturas or {}
     media = sorted(alturas.values())[len(alturas) // 2] if alturas else 300.0
-    ferros, faixas, niveis, avisos, de_para = [], [], [], [], []
+    ferros, faixas, niveis, avisos, de_para, secoes = [], [], [], [], [], []
     numeros: dict[tuple, list[int]] = {}
     ultimo = 0
     base, ate = 0.0, None
@@ -249,6 +395,11 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
                 aqui[f["n"]] = livre
             n = aqui[f["n"]]
             ferros.append({**f, "n": n, "y": None if y is None else round(base + (y - y0) * cm, 3)})
+        for s in d.get("secoes") or []:
+            no_topo = s["lance"] is None or s["lance"] == marcas[-1][0]
+            secoes.append({**s, "lance": novas[-1][0] if no_topo else s["lance"],
+                           "estribos": [[aqui[n], pts] for n, pts in s["estribos"]],
+                           "grampos": [[aqui[g[0]], *g[1:]] for g in s["grampos"]]})
         de_para.append({"lances": [ini, fim], "arquivo": d["arquivo"], "n": [[a, b] for a, b in sorted(aqui.items())]})
         base, ate = novas[-1][1], fim
     usadas = [p for p in partes if any(p["arquivo"] == x["arquivo"] for x in de_para)] or partes[:1]
@@ -256,7 +407,8 @@ def juntar_lances(partes: list[dict], alturas: dict[int, float] | None = None) -
     return {"origem": ORIGEM, "arquivo": f"{arquivos[0]} a {arquivos[-1]}" if len(arquivos) > 1 else arquivos[0],
             "ferros": ferros, "faixas": sorted(faixas), "niveis": niveis, "avisos": avisos,
             "lances_tqs": [usadas[0]["lances_tqs"][0], usadas[-1]["lances_tqs"][1]], "escala": 1.0,
-            "cobrimento": next((d["cobrimento"] for d in usadas if d.get("cobrimento")), None), "partes": de_para}
+            "cobrimento": next((d["cobrimento"] for d in usadas if d.get("cobrimento")), None), "partes": de_para,
+            **({"secoes": secoes} if secoes else {})}
 
 
 def _lance_do_tqs(y: float, niveis: list) -> int | None:
@@ -345,6 +497,19 @@ def _vao(pontos) -> tuple[float, float]:
     return max(xs) - min(xs), max(ys) - min(ys)
 
 
+def _lados(pts) -> tuple[float, float]:
+    """(largura, altura) do estribo de 4 lados: as da caixa quando ele está nos eixos; girado, a média dos lados opostos."""
+    lados = [math.dist(a, b) for a, b in zip(pts, pts[1:] + pts[:1])]
+    w, h = _vao(pts)
+    if abs(w * h - _area(pts)) <= 0.05 * w * h:
+        return w, h
+    return (lados[0] + lados[2]) / 2.0, (lados[1] + lados[3]) / 2.0
+
+
+def _area(pts) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))) / 2.0
+
+
 def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
     """(nx, ny) do lance retangular com n barras: os grampos por camada são as barras intermediárias da face comprida
     (P1: 6 barras e 1 grampo → 3 × 2; P5 120/20: 12 barras e 4 grampos → 6 × 2); sem grampo, 4 barras nos cantos ou
@@ -358,6 +523,25 @@ def _arranjo(la, n: int, grampos_por_camada: int) -> tuple[int, int]:
     if curta > 2 and min(la.b, la.h) < 0.25:      # face curta estreita: as barras ficam nas faces compridas (hipótese)
         comprida, curta = n // 2, 2
     return (comprida, curta) if la.b >= la.h else (curta, comprida)
+
+
+def _secao_do_lance(la, n: int, secao: dict | None, grampos_por_camada: int, medidas: set) -> dict:
+    """T.7j: o arranjo e os grampos do lance retangular com `n` barras, como campos de `LanceArmacao`. Valem os da seção lida do
+    desenho do TQS (`_secao_lida`). Sem ela (obra importada antes), o arranjo deduzido de `_arranjo`; aí os grampos só se sabem
+    quando há um em cada barra intermediária da face comprida, todos do mesmo comprimento: é onde o TQS os põe. HIPÓTESE: na
+    seção quadrada o desenho do TQS está na posição do pilar do Estructo (os lados iguais não dizem se ele foi girado)."""
+    if secao and 2 * sum(secao["arranjo"]) - 4 == n:
+        nx, ny = secao["arranjo"]
+        gs = [tuple(g) for g in secao["grampos"]]
+        if (secao["lados"][0] >= secao["lados"][1]) != (la.b >= la.h):        # o desenho tem a seção deitada
+            nx, ny = ny, nx
+            gs = [(g[0], g[2], g[1], g[4], g[3]) if len(g) == 5 else ("y" if g[0] == "x" else "x", g[1]) for g in gs]
+        return {"arranjo": (nx, ny), "grampos_lidos": tuple(gs)}
+    nx, ny = _arranjo(la, n, grampos_por_camada)
+    if grampos_por_camada and grampos_por_camada == max(nx, ny) - 2 and len(medidas) == 1:
+        eixo = "x" if nx >= ny else "y"
+        return {"arranjo": (nx, ny), "grampos_lidos": tuple((eixo, k) for k in range(1, max(nx, ny) - 1))}
+    return {"arranjo": (nx, ny)}
 
 
 # EO.5 (07/12/2026, OBRA-3): o desenho do TQS numera só os pisos em que o pilar tem lance; o pavimento que
@@ -524,6 +708,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         abaixo = [mapa[k] for k in mapa if k < j]
         return list(range(max(abaixo) + 1, i + 1)) if abaixo else list(range(0 if acima else i, i + 1))
 
+    compostas = {i: s for i, s in _secao_por_lance(dados, marcas, vao).items() if lances[i].forma != "circular"}      # T.7f
+
     def piso_do_lance(nivel: str) -> int | None:
         """O piso do desenho do TQS no topo do lance do TQS que contém o lance do Estructo."""
         i = por_nivel.get(nivel)
@@ -536,6 +722,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
 
     grupos: dict[int, dict] = {}
     topo: list = []
+    secoes: dict[str, dict] = {}             # T.7j: a seção lida do desenho, por lance do Estructo
     lance_do_ferro = _lances_dos_estribos(dados.get("ferros", []), marcas, y_do_piso, dados.get("faixas", []))
     estribos_do_lance: dict[int, int] = {}
     for k_f, f in enumerate(dados.get("ferros", [])):
@@ -576,7 +763,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         if i is None:
             avisos.append(f"N{n}: lance {j} do TQS sem lance correspondente no Estructo; não importado")
             continue
-        la = lances[i]
+        la, secao = lances[i], compostas.get(i)
         qtd = int(f["qtd"]) * max(1, int(f["mult"]))
         phi = float(f["phi"])
         aco_f = aco if phi in fe.BITOLAS[aco] else "50A"      # ø6,3 e maiores só no CA-50 (NBR 7480)
@@ -622,8 +809,13 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 w, h = _vao(pts)
                 if len(pts) == 4:
                     tipo = "estribo"
-                    largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
-                    em_u = _dois_em_u(dados, f, largura, altura, aco_f)
+                    if secao or la.forma != "retangular":      # T.7f: cada perna tem o seu estribo, na direção dela
+                        largura, altura = _lados(pts)
+                        if secao and f.get("opostos"):
+                            avisos.append(f"N{n}: dois estribos em U na seção que não é retângulo, desenhados fechados (D-4526)")
+                    else:
+                        largura, altura = (max(w, h), min(w, h)) if la.b >= la.h else (min(w, h), max(w, h))
+                        em_u = _dois_em_u(dados, f, largura, altura, aco_f)
                     if em_u:                                   # (costas, perna), como o do pilar-parede do Estructo
                         largura, altura = max(largura, altura), min(largura, altura)
                     medidas = (round(largura, 1), round(altura, 1))
@@ -631,8 +823,9 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                     c = c_da_tabela(dados, n, phi, comprimento(largura / 100.0, altura / 100.0, phi, aco_f))
                 else:
                     tipo = "grampo"
-                    medidas = (round(max(w, h), 1),)
-                    c = c_da_tabela(dados, n, phi, ap._comprimento_grampo_cm(max(w, h) / 100.0, phi, aco_f))
+                    comprido = math.dist(*pts)                 # o inclinado também (T.7j): não é o maior vão da caixa dele
+                    medidas = (round(comprido, 1),)
+                    c = c_da_tabela(dados, n, phi, ap._comprimento_grampo_cm(comprido / 100.0, phi, aco_f))
                 esp = _espacamento(dados, _base_do_lance(y_do_piso, j), y_do_piso.get(j, 1e9))
         g = grupos.setdefault(n, {"tipo": tipo, "phi": phi, "c": c, "medidas": medidas, "esp": esp, "lances": [],
                                   "qtds": [], "y": y, "j": j, "sobe": sobe, "aco": aco_f, "aberto": em_u,
@@ -643,7 +836,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             continue
         trecho = _lance_do_tqs(y, desenhadas) if desenhadas else None
         if la.nivel in g["lances"]:
-            if dados.get("partes") and tipo in ("estribo", "grampo"):
+            if (dados.get("partes") or secao) and tipo in ("estribo", "grampo"):
                 # T.7c: no desenho de um lance só, a posição em dois lugares da seção soma (OBRA-7 P13 lance 3, N5: 13 × 24 duas
                 # vezes = 624 na tabela do TQS)
                 g["qtds"][g["lances"].index(la.nivel)] += qtd
@@ -653,6 +846,9 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                 g["trechos"].append(trecho)
             continue                       # a mesma posição desenhada duas vezes no lance
         partes = [i] if arranque else vao(j)
+        if tipo == "estribo" and f.get("secao"):
+            for k in partes or [i]:
+                secoes.setdefault(lances[k].nivel, f["secao"])
         if len(partes) > 1:
             # o lance do TQS cobre vários do Estructo (EO.5): a barra passa por todos (as mesmas barras, contadas uma
             # vez); estribos e grampos repartidos pela altura de cada um, o grampo pelas camadas do estribo
@@ -753,7 +949,7 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             proximo += 1
     posicoes = posicoes + tuple(extras)
     novos = []
-    for la in lances:
+    for i_la, la in enumerate(lances):
         def doz(tipo, nivel=la.nivel):
             return [(p, q) for p in posicoes if p.tipo == tipo for nv, q in zip(p.lances, p.quantidades)
                     if nv == nivel]
@@ -776,6 +972,8 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
                           + ("fora do detalhe" if so_tqs.ativo() else "fica a do Estructo"))
             novos.append(la)
             continue
+        if so_tqs.ativo() and i_la not in compostas and la.forma not in ("retangular", "circular"):
+            raise so_tqs.ErroSoTQS(f"a seção do lance {la.nivel} não foi lida do desenho do TQS: importe de novo o projeto do TQS")
         mud = {}
         if longas:
             n_tqs = sum(q for _p, q in longas)
@@ -783,10 +981,14 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
             if len(bitolas) > 1:
                 avisos.append(f"lance {la.nivel}: bitolas {sorted(bitolas)} no TQS; a seção do Estructo usa a maior")
             mud.update(n_barras=n_tqs, bitola_mm=max(bitolas), bitola_canto_mm=None)
-            if la.forma == "retangular":
+            if i_la in compostas:
+                mud.update(_campos_da_secao(compostas[i_la], float(dados.get("cobrimento") or 0.0)))
+                if (simbolos := len(mud["barras_xy"])) != n_tqs:
+                    avisos.append(f"lance {la.nivel}: {simbolos} símbolos de barra na seção do TQS e {n_tqs} barras na relação")
+            elif la.forma == "retangular":
                 camadas = estribos[0][1] // (2 if estribos[0][0].aberto else 1) if estribos else 0
                 g_camada = round(sum(q for _p, q in grampos) / camadas) if camadas else 0
-                mud["arranjo"] = _arranjo(la, n_tqs, g_camada)
+                mud.update(_secao_do_lance(la, n_tqs, secoes.get(la.nivel), g_camada, {p.medidas_cm[0] for p, _q in grampos}))
         if estribos:
             p_e = estribos[0][0]
             mud["estribo_mm"] = p_e.bitola_mm
@@ -837,6 +1039,11 @@ def armacao_importada(lances, arm, dados: dict, niveis: list[str], aco_estribo: 
         cm = 1.0 if dados.get("partes") else escala
         # arranque do TQS: embutimento = o quanto a barra desce abaixo do piso 0 (P1: 41 cm, C=81); estribos e grampos
         # dentro da fundação pelas faixas abaixo do piso 0 (P1: c/12 de −36 a 0 → 3, somados no lance 1 pelo TQS)
+        # T.7j: o gancho do pé é o do TQS; reto lá, reto aqui (saía com os 20 cm do critério, e o topo 20 cm mais baixo). A
+        # armação guarda um gancho só: vale o do arranque de mais barras
+        maior = max((f for f in dados["ferros"] if f["codigo"] == 0 and f.get("y") is not None
+                     and _lance_do_tqs(f["y"], marcas) == 0), key=lambda f: int(f["qtd"]))
+        extra_arm["gancho_arranque_cm"] = round(maior.get("dobra_ini") or 0.0)
         extra_arm["embutimento_arranque"] = round((y_do_piso[0] - min(ys_arr)) * cm) / 100.0
         n_fund = 0
         for y1, y2, esp in dados.get("faixas", []):

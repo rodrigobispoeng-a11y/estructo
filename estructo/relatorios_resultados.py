@@ -231,6 +231,7 @@ class Contexto:
         self.caminho_base = ""               # base de índices do escritório (faixa típica); vazio = sem base          # IndicesEdificio escolhidos na «Comparar edifícios» (o 1º é a referência)
         self._vigas: dict[str, object] = {}
         self._ligacoes: dict | None = None
+        self._pecas_dos_pilares: dict = {}              # PRE.15b: as armaduras únicas, guardadas quando há grupos
         self._memorias: dict[tuple, object] = {}             # R.1c: (pilar, lance) → memória do lance
 
     def grupo(self, chave: str):
@@ -300,7 +301,8 @@ class Contexto:
             m = None
             if p is not None and la is not None:
                 proc = replace(self.resultado.pilares, pilares={pilar_id: replace(p, lances=[la], avisos=[])})
-                ms = memorias_de_pilares(self.edificio, {"pilares": proc, "ligacoes_dos_pilares": self._ligacoes_dos_pilares()}, projeto=self.projeto)
+                ms = memorias_de_pilares(self.edificio, {"pilares": proc, "ligacoes_dos_pilares": self._ligacoes_dos_pilares(),
+                                                         "pecas_dos_pilares": self._pecas_dos_pilares}, projeto=self.projeto)
                 m = ms[0] if ms else None
             self._memorias[chave] = m
         return self._memorias[chave]

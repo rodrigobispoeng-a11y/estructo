@@ -28,14 +28,17 @@ def pagina(ctx) -> str:
     if not lista and not paineis and not do_pi and not vigotas and not sem_calculo:
         return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar, painel nem vigota pré-moldada.</p>")
     corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.</p>")
+    lista, provisorias = _das_formas(ctx, lista)
     grupos = pc.grupos(lista)
     for elemento, titulo in ((pc.PILAR, "Pilares"), (pc.VIGA, "Vigas")):
-        do_tipo = [g for g in grupos if g.peca.elemento == elemento]
+        do_tipo = [(g, m) for g, m in zip(grupos, pc.marcas(grupos)) if g.peca.elemento == elemento]
         if not do_tipo:
             continue
         corpo.append(f"<h2>{titulo}</h2>")
         corpo.append(_tabela(["Fôrma", "Peças", "Nomes", "Seção (cm)", "Comprimento (m)", "Folgas (cm)" if elemento == pc.VIGA
-                              else "Embutimento (cm)", "Volume (m³)", "Peso (tf)"], [_linha(g) for g in do_tipo], ALINHAR))
+                              else "Embutimento (cm)", "Volume (m³)", "Peso (tf)"], [_linha(g, m) for g, m in do_tipo], ALINHAR))
+        corpo.append(f"<h2>{titulo} na montagem</h2>")
+        corpo.append(_tabela(["Nome na montagem", "Peça", "Pavimento", "Armação"], _na_montagem(e, do_tipo), ["left", "left", "left", "center"]))
     if paineis:
         corpo.append("<h2>Painéis alveolares</h2>")
         corpo.append(_tabela(["Posição", "Peças", "Lajes", "Seção", "Comprimento (m)", "Largura (cm)", "Volume (m³)", "Peso (tf)"],
@@ -66,7 +69,11 @@ def pagina(ctx) -> str:
     avisos = pc.avisos(e, criterios, lista) + pa.avisos(e, criterios)
     if avisos:
         corpo.append("<h2>Avisos</h2><ul>" + "".join(f"<li>{codigo}: {escape(m)}</li>" for codigo, m in avisos) + "</ul>")
-    corpo.append(_notas("Comprimento da viga: distância entre as faces dos apoios menos a folga em cada ponta.",
+    if provisorias:
+        corpo.append("<p>As marcas dos pilares ainda podem mudar: as bainhas e as barras do topo, que entram na fôrma, dependem do processamento global.</p>")
+    corpo.append(_notas("Nome na montagem: o grupo de fôrma e a letra da peça nele; nas repetidas, as letras sobem com o pavimento. "
+                        "Armação: o desenho da peça no último detalhamento.",
+                        "Comprimento da viga: distância entre as faces dos apoios menos a folga em cada ponta.",
                         "Volume e peso de uma peça, sem descontar os furos; peso com 25 kN/m³ (NBR 6118, 8.2.2)."))
     return _pagina("".join(corpo))
 
@@ -99,7 +106,54 @@ def _da_vigota(v) -> list[str]:
             pc._numero(1000 * v.peso / KN_POR_TF, 0), pc._numero(v.quantidade * v.peso / KN_POR_TF)]
 
 
-def _linha(g) -> list[str]:
+def _das_formas(ctx, lista) -> tuple[list, bool]:
+    """(as peças com a fôrma da prancha, se as marcas dos pilares ainda podem mudar por faltar o cálculo das bainhas e das barras do topo)"""
+    from estructo.aplicacoes import ligacoes_do_pilar as lp
+    projeto, r = getattr(ctx, "projeto", None), ctx.resultado
+    vigas = dict(getattr(r, "vigas", None) or {})
+    if projeto is None or not any(p.elemento == pc.PILAR for p in lista):
+        return lista, False
+    faltam = (any(p.com_capa and not getattr(vigas.get(p.pavimento_id), "vigas", None) for p in lista)
+              or (getattr(r, "diafragmas", None) is None and bool(pa.posicoes(ctx.edificio) or lpi.pecas(ctx.edificio, tuple(projeto.criterios)))))
+    return lp.das_formas(projeto, ctx.edificio, lista, vigas, getattr(r, "diafragmas", None))[0], faltam
+
+
+def _onde(p, pavimento, instancias: int) -> str:
+    """O pavimento e, no que se repete, em que repetições a peça está."""
+    nome = escape(pavimento.nome) if pavimento else ""
+    if instancias <= 1 or not p.repeticoes:
+        return nome + (f" ({p.quantidade}×)" if p.quantidade > 1 else "")
+    return f"{nome}, {'repetição' if len(p.repeticoes) == 1 else 'repetições'} {', '.join(map(str, p.repeticoes))}"
+
+
+def _na_montagem(edificio, grupos) -> list[list[str]]:
+    """PRE.15c (D-4541): uma linha por peça do modelo; a que se repete leva uma letra por repetição."""
+    pavimentos = {p.id: (p, len(edificio.instancias_de(p.id))) for p in edificio.pavimentos}
+    armacoes = _armacoes(edificio)
+    linhas = []
+    for g, marca in grupos:
+        for p, primeiro, ultimo in pc.nomes_na_montagem(g, marca):
+            linhas.append([primeiro if primeiro == ultimo else f"{primeiro} a {ultimo}", escape(p.nome),
+                           _onde(p, *pavimentos.get(p.pavimento_id, (None, 1))), escape(armacoes.get(_chave(p), "—"))])
+    return linhas
+
+
+def _chave(p) -> tuple:
+    return (p.elemento_id, p.pavimento_id, p.ordem) if p.elemento == pc.VIGA else (p.elemento_id,)
+
+
+def _armacoes(edificio) -> dict[tuple, str]:
+    """{peça: nome do desenho de armação dela, «VP1» ou «PP1»}, do último detalhamento."""
+    saida: dict[tuple, str] = {}
+    for d in edificio.documentos:
+        a = getattr(d, "aplicacao", None)
+        if isinstance(a, dict) and a.get("peca_pre_moldada") and a.get("marca") and d.tipo.startswith("armadura"):
+            for x in a.get("elementos") or ():
+                saida[tuple(x) if isinstance(x, (list, tuple)) else (x,)] = a["marca"]
+    return saida
+
+
+def _linha(g, marca: str) -> list[str]:
     p = g.peca
     secoes = dict.fromkeys(f"{t.secao} {pc._numero(t.b * 100, 0)} × {pc._numero(t.h * 100, 0)}".strip()
                            for t in _fora_dos_dentes(p))
@@ -107,7 +161,7 @@ def _linha(g) -> list[str]:
         meio = "; ".join(dict.fromkeys(_folga(par) for par in sorted(g.folgas)))
     else:
         meio = pc._numero(p.embutimento * 100, 0) if p.embutimento > pc.TOL else "—"
-    return [escape(g.nome), str(g.quantidade), escape(", ".join(g.nomes)), ", ".join(secoes), pc._numero(p.comprimento),
+    return [marca, str(g.quantidade), escape(", ".join(g.nomes)), ", ".join(secoes), pc._numero(p.comprimento),
             meio, pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
 
 

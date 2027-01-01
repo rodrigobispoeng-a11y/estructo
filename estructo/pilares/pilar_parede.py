@@ -230,6 +230,23 @@ def esforcos_das_faixas(laminas, n: float, mx: float, my: float) -> list[FaixaPi
     return out
 
 
+def esforcos_das_faixas_por_lamina(laminas, esforcos: dict, fator: float = 1.0) -> list[FaixaPilarParede]:
+    """U.11d2: Ni e Myid das faixas de cada lâmina com os esforços dela no pórtico discretizado (`esforcos`: {id da
+    lâmina: `contrato.EsforcoLamina`}, × `fator`, o γn), no lugar da repartição da seção inteira do
+    `esforcos_das_faixas` (D-307). É a Figura 15.5 em cada lâmina: n_d(s) = N/L + 12·M_plano·s/L³, s do centro para
+    (u1, v1), e Myid = m1yd·ai com m1yd = −M_fora/L (M_fora > 0 comprime a face −2, o Myid > 0 a do eixo 2)."""
+    out = []
+    for lam in laminas:
+        e, L = esforcos[lam.id], lam.comprimento
+        du, dv, _L = _eixo(lam)
+        for i, (t0, t1) in enumerate(divisao_em_faixas(lam)):
+            ai, tm = t1 - t0, (t0 + t1) / 2.0
+            n = (e.N / L + 12.0 * e.M_plano * (tm - L / 2.0) / L ** 3) * ai
+            out.append(FaixaPilarParede(lam.id, i + 1, t0, t1, lam.espessura, (lam.u0 + du * tm, lam.v0 + dv * tm),
+                                        fator * n, -fator * e.M_fora / L * ai))
+    return out
+
+
 # --- U.11b2a: 2ª ordem localizada de cada faixa (15.9.3) -----------------------------------------------------------
 ALFA_B_MAXIMO_FAIXA = 0.6       # 15.9.3: αb não precisa passar de 0,6 quando Myid < M1d,mín
 
@@ -252,22 +269,30 @@ class SegundaOrdemFaixa:
     nm1r: bool = False       # D-3512: λ entre 90 e 140, amplificado com a rigidez secante da seção armada da faixa
 
 
+def faixas_tracionadas(*estacoes) -> list[SegundaOrdemFaixa]:
+    """U.11d2: as faixas tracionadas em cada estação, com o Ni (negativo) e o Myid dela, sem 2ª ordem nem mínimo. Com os
+    esforços de cada lâmina a tração pode não aparecer na verificação da seção inteira."""
+    return [SegundaOrdemFaixa(f.lamina, f.indice, f.largura, f.espessura, 0.0, 0.0, f.n, abs(f.m), 0.0, 1.0, True, abs(f.m))
+            for faixas in estacoes for f in faixas if f.n < 0.0]
+
+
 def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
                              m1d_min_coef=None, cargas_transversais: bool = False, caso_d: str | None = None,
                              altera_mb_tqs: bool = False, nm1r: bool = False, fluencia_phi: float = 0.0,
-                             fck: float = 0.0, n_qp: float | None = None) -> list[SegundaOrdemFaixa]:
+                             fck: float = 0.0, n_qp: float | dict | None = None) -> list[SegundaOrdemFaixa]:
     """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
     exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
     o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
     núcleo). `verificacao`: o `DispensaLocalizados` do lance (ℓe e λi de cada lâmina, Figura 15.4). `fcd` em kPa.
-    - Pilar dispensado pela 15.9.2 (todas as lâminas com λi < 35 e fixado nas lajes): Md,tot = M1d,A em todas.
+    - Pilar dispensado pela 15.9.2 (todas as lâminas com λi < 35 e fixado nas lajes) ou que não é pilar-parede: Md,tot =
+      M1d,A em todas.
     - Myid abaixo de M1d,mín (11.3.3.4.3): M1d,A = M1d,mín e αb ≤ 0,6 (15.9.3).
     - ℓe da faixa: a norma não diz qual (D-308). Padrão CONSERVADOR: ℓe = ℓ (`comprimento`, a faixa como pilar
       isolado sem as lâminas vizinhas); `le_da_lamina` usa o ℓe da Figura 15.4 da lâmina. O redutor 0,85 da 15.9.2
       é só da verificação da dispensa e não entra aqui. λ = ℓe·√12/h; dispensa pela 15.8.2 (λ < λ1).
     - λ ≥ 90 na faixa com 2ª ordem: fora do κ aproximado, `ForaDoDominio`; com `nm1r` (D-3512, critério
       `pilares_esbeltos_nm1r`) e λ ≤ 140, a faixa leva o αb·M1d,A com a fluência da 15.8.4 (`fluencia_phi`, `fck` em
-      MPa; N quase permanente do pilar `n_qp`, na proporção da área da faixa) e cada arranjo o amplifica pelo N-M-1/r (`md_tot_da_faixa`), como o TQS.
+      MPa; N quase permanente do pilar `n_qp`, na proporção da área da faixa, ou {lâmina: N dela}, na da área da lâmina) e cada arranjo o amplifica pelo N-M-1/r (`md_tot_da_faixa`), como o TQS.
     - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão).
     - `cargas_transversais`, `caso_d` e `altera_mb_tqs` vão para o αb como no lance (`esbeltez.analisar_direcao`)."""
     from estructo.pilares.esbeltez import (
@@ -280,7 +305,12 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
 
     coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
     por_lamina = {lam.id: lam for lam in verificacao.laminas}
-    area = sum(f.largura * f.espessura for f in topo)
+    def quase_permanente(f):
+        do_trecho = n_qp.get(f.lamina) if isinstance(n_qp, dict) else n_qp
+        if do_trecho is None:
+            return None
+        area = sum(x.largura * x.espessura for x in topo if not isinstance(n_qp, dict) or x.lamina == f.lamina)
+        return do_trecho * f.largura * f.espessura / area
     out = []
     for ft, fb in zip(topo, base):
         if (ft.lamina, ft.indice) != (fb.lamina, fb.indice):
@@ -300,7 +330,8 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         # λ1 com o αb sem o teto de 0,6 (λ1 menor, mais faixas com 2ª ordem: CONSERVADOR)
         # 15.9.2: a dispensa vale para o pilar inteiro (a condição em todas as lâminas), nunca lâmina a lâmina: com o
         # ℓe = ℓ da faixa, uma lâmina curta dispensada não tira da 2ª ordem as faixas dela (CONSERVADOR)
-        sem_2a = verificacao.dispensa or d.lam < d.lambda_1
+        # U.11d2: a seção sem lâmina acima de 5:1 não é pilar-parede (14.4.2.4) e não tem o efeito localizado da 15.9
+        sem_2a = verificacao.dispensa or not verificacao.pilar_parede or d.lam < d.lambda_1
         pelo_nm1r = nm1r and not sem_2a and LIMITE_PROCESSO <= d.lam <= LAMBDA_MAX_ACOPLADO + 1e-9
         if not sem_2a and d.lam >= LIMITE_PROCESSO and not pelo_nm1r:
             raise ForaDoDominio(f"faixa {ft.lamina}-{ft.indice}: λ = {d.lam:.1f} ≥ 90, fora do processo aproximado "
@@ -308,8 +339,7 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         if sem_2a:
             md = d.m1d_a
         elif pelo_nm1r:
-            md = momento_com_fluencia(m1=ab * d.m1d_a, nd=ni, n_qp=None if n_qp is None else n_qp * a * h / area,
-                                      phi=fluencia_phi, fck=fck, ic=a * h ** 3 / 12.0, le=le)
+            md = momento_com_fluencia(m1=ab * d.m1d_a, nd=ni, n_qp=quase_permanente(ft), phi=fluencia_phi, fck=fck, ic=a * h ** 3 / 12.0, le=le)
         else:
             md = kappa_aproximado_direto(nd=ni, h=h, ac=a * h, fcd=fcd, le=le, lam=d.lam, m1d_a=d.m1d_a,
                                          alfa_b=ab).md_tot

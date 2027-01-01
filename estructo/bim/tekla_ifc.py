@@ -23,7 +23,7 @@ POLEGADAS = {6.35: '1/4"', 7.94: '5/16"', 9.52: '3/8"', 12.7: '1/2"', 15.88: '5/
 ACOS = ((r"A\W?572\W*GR\W*50", "ASTM A572 Gr. 50"), (r"A\W?572\W*GR\W*42", "ASTM A572 Gr. 42"), (r"A\W?36", "ASTM A36"), (r"A\W?992", "ASTM A992"), (r"A\W?588", "ASTM A588"))
 NA_FACE = 0.6                        # mm: da ponta do cilindro do furo à face da parede; o Tekla o deixa 0,1 mm maior
 FOLGA_DO_FURO = 1.35                 # ø do furo sobre o do parafuso, quando o arquivo não o diz
-NO_PARAFUSO = 30.0               # mm: entre as paredes que um parafuso aperta
+ENTRE_AS_PRESAS = 10.0            # mm: a folga entre duas paredes que um parafuso aperta
 QUASE_A_PRUMO = 0.98             # cosseno: a cantoneira de ligação, um pouco girada em relação às outras (11°)
 ENCOSTADA = 3.0                  # mm
 DESLOCADA = 6.0                      # mm: a peça que o modelo tem fora do lugar do furo dela
@@ -261,18 +261,21 @@ def furar(corpos, furos: list[Furo]) -> int:
     return sum(not h.usado for h in furos)
 
 
-def separar_parafusadas(corpos, cordoes) -> list[list]:
+def separar_parafusadas(corpos, cordoes, outros=()) -> list[list]:
     """As peças de um conjunto do arquivo que vão soltas para a obra (pedido do Eng. Rodrigo, 01/01/2027; D-4585): a que se parafusa nas outras e não tem
-    solda com mais nenhuma. Entre duas peças com parafuso e solda vale o parafuso. A que não tem nem um nem outro fica com a principal, a primeira."""
+    solda com mais nenhuma. Entre duas peças com parafuso e solda vale o parafuso, a não ser que ele prenda as duas numa peça de `outros` conjuntos: é reforço
+    soldado de oficina. A que não tem nem um nem outro fica com a principal, a primeira, e o grupo dela é o primeiro."""
     n = len(corpos)
     if n < 2:
         return [corpos]
-    furos = [[(c.R @ p + c.T, c.R @ v) for p, v, _d, _t in c.furos] for c in corpos]
+    furos = [_no_arquivo(c) for c in corpos]
     if not any(furos):
         return [corpos]
     indice = {c.guid: k for k, c in enumerate(corpos)}
     soldas = {(min(i, j), max(i, j)) for x in cordoes if (i := indice.get(x.a)) is not None and (j := indice.get(x.b)) is not None and i != j}
-    presas = {(i, j) for i in range(n) for j in range(i + 1, n) if any(_mesmo_parafuso(a, b) for a in furos[i] for b in furos[j])}
+    de_fora = _Perto([c for c in outros if c.furos and c.guid not in indice])
+    presas = {(i, j) for i in range(n) for j in range(i + 1, n)
+              if any(_mesmo_parafuso(a, b) and not ((i, j) in soldas and (de_fora.no_parafuso(a) or de_fora.no_parafuso(b))) for a in furos[i] for b in furos[j])}
     presas |= {(i, j) for i, j in soldas if _sem_o_furo(corpos[i], corpos[j]) or _sem_o_furo(corpos[j], corpos[i])}
     if not presas:
         return [corpos]
@@ -291,6 +294,23 @@ def separar_parafusadas(corpos, cordoes) -> list[list]:
     return list(grupos.values())
 
 
+def _no_arquivo(c) -> list[tuple]:
+    """[(ponto na primeira face, direção, espessura da parede)] dos furos do corpo."""
+    return [(c.R @ p + c.T, c.R @ v, t) for p, v, _d, t in c.furos]
+
+
+class _Perto:
+    """Os furos dos outros conjuntos."""
+
+    def __init__(self, corpos) -> None:
+        self.corpos = corpos
+        self.lo, self.hi = (np.array([getattr(c, k) for c in corpos]).reshape(-1, 3) for k in ("glo", "ghi"))
+
+    def no_parafuso(self, furo) -> bool:
+        p, folga = furo[0], ENTRE_AS_PRESAS + furo[2]
+        return any(_mesmo_parafuso(furo, b) for k in np.flatnonzero((self.lo - folga <= p).all(1) & (p <= self.hi + folga).all(1)) for b in _no_arquivo(self.corpos[k]))
+
+
 def _sem_o_furo(a, b) -> bool:
     """`b`, sem furo nenhum no arquivo, encosta na parede de `a` onde o furo dela está: falta o furo, e não o parafuso."""
     if b.furos:
@@ -307,9 +327,13 @@ def _sem_o_furo(a, b) -> bool:
 
 
 def _mesmo_parafuso(a, b) -> bool:
+    """Os dois furos na mesma reta, com as paredes encostadas ou quase."""
     d = b[0] - a[0]
-    ao_longo = float(d @ a[1])
-    return abs(float(a[1] @ b[1])) > QUASE_A_PRUMO and abs(ao_longo) < NO_PARAFUSO and float(np.linalg.norm(d - ao_longo * a[1])) < 2.0
+    s = float(d @ a[1])
+    if abs(c := float(a[1] @ b[1])) < QUASE_A_PRUMO or float(np.linalg.norm(d - s * a[1])) > 2.0:
+        return False
+    z = s + math.copysign(b[2], c)
+    return min(s, z) < a[2] + ENTRE_AS_PRESAS and max(s, z) > -ENTRE_AS_PRESAS
 
 
 def _deslocado(corpos, perto, h: Furo, eixo, t: float) -> bool:
@@ -366,8 +390,6 @@ def soldas(f) -> list[Cordao]:
             cima, baixo, comum = p.get(SOLDA[0], {}), p.get(SOLDA[1], {}), p.get("Tekla Weld Common", {})
             pernas = float(_valor(cima, "Size1")), float(_valor(baixo, "Size2"))
             tipos = {str(t) for t, v in ((cima.get("Type1"), pernas[0]), (baixo.get("Type2"), pernas[1])) if v}
-            if not any(pernas):
-                continue
             saida.append(Cordao(a.GlobalId, b.GlobalId, pernas, float(_valor(comum, "Length")), tipos <= {"W10", "10"},
                                 str(comum.get("Assembly type", "")).lower() in ("obra", "site", "field"), str(comum.get("Edge/Around", "")).lower() in ("contorno", "around", "ao redor")))
     return saida
@@ -379,7 +401,7 @@ def das_pecas(cordoes, indice: dict[str, int], tamanho) -> list[tuple]:
     por: dict[tuple, Counter] = defaultdict(Counter)
     for c in cordoes:
         i, j = indice.get(c.a), indice.get(c.b)
-        if i is None or j is None:
+        if i is None or j is None or not any(c.pernas):          # a sem medida une as peças, mas não há o que escrever dela
             continue
         if i == 0 or j != 0 and (tamanho(i), -i) > (tamanho(j), -j):
             i, j = j, i

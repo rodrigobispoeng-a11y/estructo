@@ -338,3 +338,46 @@ def test_chapa_parafusada_na_soldada_sai_solta(tmp_path, furada):
     e, _avisos = la.edificio(str(tmp_path / "ch.ifc"), "CH", nivel=0.0)
     pecas = e.detalhamentos_metalicos[0].pecas
     assert sorted((p.marca, len(p.partes), len(p.soldas)) for p in pecas) == [("CC.1", 2, 1), ("CH.1", 1, 0)]
+
+
+def _partes_de(a, caminho) -> list:
+    a.f.write(str(caminho))
+    e, _avisos = la.edificio(str(caminho), "X", nivel=0.0)
+    return sorted((len(p.partes), len(p.soldas)) for p in e.detalhamentos_metalicos[0].pecas)
+
+
+def test_solda_sem_medida_segura_a_peca_no_conjunto(tmp_path, monkeypatch):
+    a = tk._Tekla()
+    l50 = a.peca("IfcBeam", "CONTRA VENTO", "L50X5", "91", [(0, 0), (50, 0), (50, 5), (5, 5), (5, 50), (0, 50)], 1000.0, (0, 0, 5000.0), (1, 0, 0), (0, 1, 0))
+    dela = a.peca("IfcPlate", "CHAPA", "CH5X50", "92", si._ret(130.0, 50.0), 5.0, (1065.0, 0.0, 5000.0), (0, 0, 1), (1, 0, 0))
+    solta = a.peca("IfcPlate", "CHAPA", "CH5X60", "93", si._ret(80.0, 60.0), 5.0, (1100.0, 0.0, 5005.0), (0, 0, 1), (1, 0, 0))
+    monkeypatch.setattr(tk, "PERNA", 0.0)                                # a de penetração total, sem medida no modelo
+    a.solda(l50, dela, 50.0)
+    a.conjunto("V8", (l50, dela, solta))
+    a.parafuso((1100.0, 0.0, 5010.0), (0, 0, -1), (1, 0, 0), [(0.0, 5.0), (5.0, 5.0)], 31.75)
+    assert _partes_de(a, tmp_path / "s.ifc") == [(1, 0), (2, 0)]         # o conjunto fica; a solda sem medida não se escreve
+
+
+@pytest.mark.parametrize("t", [25.0, 37.5])
+def test_chapa_grossa_parafusada_sai_solta(tmp_path, t):
+    """Duas chapas de topo encostadas: o começo de um furo dista a espessura da chapa do começo do outro, e a folga entre elas é zero."""
+    a = tk._Tekla()
+    w = a.peca("IfcBeam", "VIGA", "W310X38.7", "4", si._i(), 3000.0, (0, 0, 5000.0), (1, 0, 0), (0, 1, 0))
+    dela, outra = (a.peca("IfcPlate", "CHAPA", "CH", m, si._ret(300.0, 400.0), t, (x, 0, 5000.0), (1, 0, 0), (0, 1, 0)) for m, x in (("92", 3000.0), ("93", 3000.0 + t)))
+    a.solda(w, dela, 300.0)
+    a.conjunto("V8", (w, dela, outra))
+    for z in (-180.0, 180.0):
+        a.parafuso((3000.0 + 2 * t, 100.0, 5000.0 + z), (-1, 0, 0), (0, 1, 0), [(0.0, t), (t, t)], 2 * t + 20)
+    assert _partes_de(a, tmp_path / "g.ifc") == [(1, 0), (2, 1)]
+
+
+def test_reforco_soldado_que_o_parafuso_prende_em_outra_peca_fica(tmp_path):
+    a = tk._Tekla()
+    l50 = a.peca("IfcBeam", "CONTRA VENTO", "L50X5", "91", [(0, 0), (50, 0), (50, 5), (5, 5), (5, 50), (0, 50)], 1000.0, (0, 0, 5000.0), (1, 0, 0), (0, 1, 0))
+    reforco = a.peca("IfcPlate", "CHAPA", "CH5X40", "92", si._ret(80.0, 40.0), 5.0, (50.0, 25.0, 5005.0), (0, 0, 1), (1, 0, 0))
+    de_outro = a.peca("IfcPlate", "CHAPA", "CH8X60", "93", si._ret(100.0, 60.0), 8.0, (50.0, 25.0, 4992.0), (0, 0, 1), (1, 0, 0))
+    a.solda(l50, reforco, 240.0)
+    a.conjunto("V8", (l50, reforco))
+    a.conjunto("V9", (de_outro,))
+    a.parafuso((50.0, 25.0, 5010.0), (0, 0, -1), (1, 0, 0), [(0.0, 5.0), (5.0, 5.0), (10.0, 8.0)], 31.75)
+    assert _partes_de(a, tmp_path / "r.ifc") == [(1, 0), (2, 1)]

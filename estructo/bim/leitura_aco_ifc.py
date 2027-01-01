@@ -909,11 +909,11 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         partidos = [g]
         if tekla.ativo and len(g) > 1:
             g.sort(key=lambda c: (not _e_perfil(c), -max(c.hi - c.lo)))
-            partidos = tk.separar_parafusadas(g, [x for c in g for x in soldas_de.get(c.guid, ())])
+            partidos = tk.separar_parafusadas(g, [x for c in g for x in soldas_de.get(c.guid, ())], resto)
         soltos += len(partidos) > 1
-        # o grupo maior é o conjunto do arquivo; se nenhum tem mais de uma peça, não sobra conjunto
-        maior = max(partidos, key=len)
-        grupos += [(q, len(partidos) > 1 and (q is not maior or len(q) == 1)) for q in partidos]
+        # o grupo da peça principal é o conjunto do arquivo; se nenhum tem mais de uma peça, não sobra conjunto
+        sobra = any(len(q) > 1 for q in partidos)
+        grupos += [(q, len(partidos) > 1 and (k > 0 or not sobra)) for k, q in enumerate(partidos)]
     for g, solto in grupos:
         perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
         if perfis:

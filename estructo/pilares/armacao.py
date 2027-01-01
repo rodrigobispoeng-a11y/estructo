@@ -196,6 +196,8 @@ class LanceArmacao:
     lance_id: str = field(default="", compare=False)    # pilares iguais (P1=P2) continuam iguais
     grampos_todas: bool = False
     grampos_extra: tuple = ()
+    # T.7j: os grampos do lance são só os de `grampos_extra`, lidos do desenho do TQS, e não os que a 18.2.4 pediria
+    grampos_lidos: bool = False
     # estribos internos escolhidos pelas barras no editor, como o «Inserir estribo fechado» do TQS V26 (28/11/2026):
     # (("fechado", i0, j0, i1, j1), ...) com i ao longo de b e j ao longo de h, de 0 a nx − 1 e ny − 1; o estribo
     # envolve as barras de i0..i1 × j0..j1
@@ -504,9 +506,10 @@ def grampos_em_toda_barra(la: LanceArmacao, cobrimento: float) -> list[float]:
 
 def indices_de_grampos(la: LanceArmacao, em_pe: set, deitados: set) -> tuple[set, set]:
     """Os grampos do cálculo (índices k das abscissas `em_pe` e das ordenadas `deitados`, 1 a nx − 2 e 1 a ny − 2) com
-    os do editor (`grampos_todas`, `grampos_extra`): (em pé, deitados), sem repetir."""
+    os do editor (`grampos_todas`, `grampos_extra`): (em pé, deitados), sem repetir. Com `grampos_lidos`, os do cálculo não
+    entram."""
     nx, ny = la.arranjo
-    em_pe, deitados = set(em_pe), set(deitados)
+    em_pe, deitados = (set(), set()) if la.grampos_lidos else (set(em_pe), set(deitados))
     if la.grampos_todas:
         em_pe |= set(range(1, nx - 1))
         deitados |= set(range(1, ny - 1))

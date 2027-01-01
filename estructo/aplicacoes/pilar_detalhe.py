@@ -711,6 +711,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     sem = barras_sem_protecao([_B(x=px, y=py) for px, py in pontos], phi_t_mm=la.estribo_mm)
     if any(getattr(p_g, "em_toda_barra", False) for p_g, _g in grampos):
         sem = range(len(pontos))      # grampo sem envolver o estribo: em toda barra que não é de canto (D-425)
+    if getattr(la, "grampos_lidos", False):
+        sem = ()                      # só os lidos do desenho do TQS, em `grampos_extra` (T.7j)
     if aberto:
         # os ganchos dos estribos em U em volta das barras dos cantos, as pontas voltando para dentro (como os grampos)
         d.conjunto = "|".join(_n(p_est))

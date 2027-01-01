@@ -65,6 +65,9 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
   `[próximo][36][x][y]...` (cm, referencial da seção). O vão dos vértices é a medida externa: P1 20/50 com c = 2,5
   tem o estribo (−1, 1), (−1, −14), (44, −14), (44, 1) = 45 × 15 e o grampo (0, 14), (0, −1) = 15. O bloco não é
   alinhado em 4 bytes, por isso a marca é procurada byte a byte.
+- Seção do pilar (T.7j): o estribo (4 vértices) e o grampo (2 vértices) são postos primeiro no croqui (o estribo, tantas vezes
+  quantas o multiplicador; o grampo, uma) e depois na seção, no lugar de cada um. Cada barra da seção é uma inserção de bloco (entidade
+  14 do R10: uint16 do bloco em +8, x e y em double a partir de +10) no centro dela. O grampo inclinado tem os vértices inclinados.
 
 - Ferro com texto próprio (ARN0003V N6 do Mod-Padrão): o registro `[próximo = +12][4]` de 0x1A8 anda (15 bytes no
   exemplo) e os campos de 0x1B8 em diante andam junto; o leitor procura o registro byte a byte a partir de 0x1A8.

@@ -62,7 +62,7 @@ def verificar(v, edificio) -> tuple[list, list[str]]:
 
 
 def _escrito(nomes: dict, pecas) -> str:
-    return f"{nomes.get(pecas[0], pecas[0])} com {'/'.join(nomes[i] for i in pecas[1:] if i in nomes)}"
+    return f"{nomes.get(pecas[0], 'perfil apagado ou de outro tipo')} com {'/'.join(nomes[i] for i in pecas[1:] if i in nomes)}"
 
 
 def com_as_presilhas(v, pecas: list) -> list:

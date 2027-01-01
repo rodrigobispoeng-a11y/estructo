@@ -3734,7 +3734,7 @@ class Verificador:
             avisos.append(f"Contraventamentos com ponta sem a verificação da chapa de nó, por ligação lançada ou por não caber a chapa típica: "
                           f"{', '.join(faltam[:12])}{f' e mais {len(faltam) - 12}' if len(faltam) > 12 else ''}.")
         if sem_conta:
-            avisos.append(f"Nós de treliça com chapa sem a verificação da resistência, por a chapa não ficar no U do banzo, ter sido mudada à mão ou ser parafusada: "
+            avisos.append(f"Nós de treliça com chapa sem a verificação da resistência, por a chapa não ficar no U do banzo, ter sido mudada à mão, ser parafusada ou ter perdido uma das peças: "
                           f"{', '.join(sem_conta[:8])}{f' e mais {len(sem_conta) - 8}' if len(sem_conta) > 8 else ''}.")
         pecas = vt.com_as_presilhas(self, [self.peca(k) for k in range(len(self.pecas))])
         avisos += torcao_ignorada.geral(pecas) + aa.geral(pecas)

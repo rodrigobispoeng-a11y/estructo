@@ -156,7 +156,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 01/01/2027: D-4540; com o critério em 0, o padrão, nada muda
   - [x] PRE.15b O mesmo para os pilares, na prancha e no memorial
     Feito em 01/01/2027: D-4540
-  - [ ] PRE.15c Nome do grupo e letra de cada peça («VP1-a») na lista de peças
+  - [x] PRE.15c Nome do grupo e letra de cada peça («FV1-a») na lista de peças, com o desenho de armação ao lado
+    Feito em 01/01/2027: D-4541
   - [ ] PRE.15d Viga girada 180° como a mesma peça
 - [x] PRE.16 Pranchas de fabricação no formato do TQS (pedido do Eng. Rodrigo, 24/12/2026: «detalhamento de fôrmas e armaduras dos
   elementos pré-moldados idêntico ao TQS»; passa à frente da fila), em partes:

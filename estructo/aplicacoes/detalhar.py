@@ -1018,9 +1018,15 @@ def mesmo_calculo(atual, novo) -> bool:
     # pela ordem só com a armadura do cálculo gravada; a planta de lajes de antes do G.9 não a tem e fica ⚠
     from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
     dados = _calculo_pela_ordem if ARMADURA_CALCULADA in (atual.aplicacao or {}) else _aplicacao_sem_objetos
+    antes, agora = dados(atual), dados(novo)
+    if isinstance(antes.get("exigido"), dict) and isinstance(agora.get("exigido"), dict) and "envoltoria" not in antes["exigido"]:
+        # V.8b: o detalhe de viga gravado antes não tem o pedido ao longo da viga; só por isso não fica desatualizado
+        agora = dict(agora, exigido={k: v for k, v in agora["exigido"].items() if k not in ("envoltoria", "degraus")})
+    if "inclinacao" not in antes:            # V.8a: a viga inclinada passou a guardar o ângulo no detalhe
+        agora = {k: v for k, v in agora.items() if k != "inclinacao"}
     # de que pedido o desenho metálico saiu (MET.22e) e os trechos do perfil (AS.2w) não são cálculo
-    a, b = ({k: v for k, v in dados(d).items() if k not in ("inteira", "trechos")} for d in (atual, novo))
-    return (a == b
+    antes, agora = ({k: v for k, v in x.items() if k not in ("inteira", "trechos")} for x in (antes, agora))
+    return (antes == agora
             and atual.multiplicador == novo.multiplicador)
 
 

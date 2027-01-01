@@ -3384,7 +3384,7 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
             t, o = todas[i]
             return {ps.PILAR: 0, ps.VIGA: 1}.get(t, 2), i not in banzos, -catalogo()[ps.perfis_da_peca(t, o)[0]].massa if t == ps.BARRA else 0.0
         ids = _no_apoio(todas, ids, ordem)
-        if v["prender"] == lm.SOLDADA and v["forma"] == lm.JUSTA:             # MET.37e: na quebra do banzo em U e no apoio, a chapa se solda nos dois perfis
+        if v["prender"] == lm.SOLDADA and v["forma"] == lm.JUSTA and v["no_banzo"] != lm.UMA_POR_PERFIL:             # MET.37e: na quebra do banzo em U e no apoio, a chapa se solda nos dois perfis
             from estructo.geometria.no_do_banzo_u import outro_perfil
             if outro := outro_perfil(edificio, todas, ids):
                 ids = [*ids, outro]

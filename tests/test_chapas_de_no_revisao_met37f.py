@@ -90,3 +90,10 @@ def test_a_folha_sem_chapas_de_no_nao_fala_delas():
     for d in (d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS")):
         t = [x.texto for o in d.objetos for x in (o.anotacao, o.primitiva) if x is not None and getattr(x, "texto", "")]
         assert not any("com a chapa de nó entre elas" in q for q in t)
+
+
+def test_uma_chapa_por_perfil_nao_puxa_o_outro_perfil_sozinha():
+    _p, e, b = _so_uma()
+    for opcao, pecas in ((lgm.UMA_POR_PERFIL, {"BS1", "D1"}), (lgm.NO_MEIO, {"BS1", "D1", "M1"})):
+        [x] = gl.candidatas(e, lgm.NO, [b[k].id for k in ("BS1", "D1")], {"prender": lgm.SOLDADA, "no_banzo": opcao})
+        assert set(x.pecas) == {b[k].id for k in pecas}

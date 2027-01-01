@@ -51,8 +51,9 @@ def _por(e, tipo, pontos=(), base=(), u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0),
 
 
 def _tesoura(e, **valores):
-    """Com a alma dos banzos de pé, a dos oráculos destes testes; a deitada, com as cantoneiras em U, está em test_tesoura_em_u_met37."""
-    return _por(e, cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], **{"quantidade": 4, "alma": "De pé", **valores})
+    """Com a alma dos banzos de pé e o montante do apoio em W, os dos oráculos destes testes; a deitada, com as cantoneiras em U, está em
+    test_tesoura_em_u_met37, e o montante do apoio com o perfil do banzo, em test_montante_do_apoio_met37d."""
+    return _por(e, cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], **{"quantidade": 4, "alma": "De pé", **({} if "perfil_apoio" in valores else {"montante_do_apoio": "W 150 × 22,5"}), **valores})
 
 
 def _das(e, conjunto) -> dict:

@@ -230,7 +230,7 @@ def test_macros_so_aceitam_barra_redonda_no_que_estica(tipo, chave):
     v = {**cj.padroes(tipo), chave: REDONDA}
     for q in cj.PARAMETROS[tipo]:                                             # as condições que põem a peça no jogo
         if q.chave == chave:
-            v |= {c: valores[-1] for c, valores in (q.se or ())}
+            v |= {c[-1] if isinstance(c, tuple) else c: valores[-1] for c, valores in (q.se or ())}          # com duas escolhas possíveis (MET.37d), basta uma
     if (tipo, chave) in cj.ESTICADAS:
         assert cj.conferir(tipo, v)[chave] == REDONDA
     else:

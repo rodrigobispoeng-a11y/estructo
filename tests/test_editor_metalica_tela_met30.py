@@ -81,7 +81,7 @@ def test_pilar_com_chapas_abre_o_conjunto_e_a_peca_simples(principal):
     assert pilar.id in conjunto.aplicacao["elementos"] and not conjunto.aplicacao.get("peca_simples") and len(e.documentos) == antes
     a["editarPecaSimples"].trigger()                                     # criada na hora
     simples = _aberto(principal)
-    assert simples.aplicacao["peca_simples"] and simples.nome == f"Perfil {conjunto.aplicacao['marca']}" and len(e.documentos) == antes + 1
+    assert simples.aplicacao["peca_simples"] and simples.nome.startswith("Perfil PF") and len(e.documentos) == antes + 1
     _menu(j, pilar.id)["editarPecaSimples"].trigger()
     assert _aberto(principal) is simples and len(e.documentos) == antes + 1       # a segunda vez abre a mesma
     j.desfazer_modelo()

@@ -1057,6 +1057,15 @@ def nome_do_perfil(marca: str) -> str:
     return f"Perfil {marca}"
 
 
+def _dos_conjuntos(marca: fb.Marca) -> str:
+    """AS.2w: «DO CONJUNTO VG1» ou «DOS CONJUNTOS VG1 (4×) E VG2 (2×)»."""
+    todos = getattr(marca, "conjuntos", None) or [marca]
+    if len(todos) == 1:
+        return f"DO CONJUNTO {todos[0].marca}"
+    nomes = [f"{m.marca} ({m.quantidade}×)" for m in todos]
+    return f"DOS CONJUNTOS {', '.join(nomes[:-1])} E {nomes[-1]}"
+
+
 def so_o_perfil(d: Desenho) -> Desenho:
     """MET.30: o desenho da peça simples, o perfil do conjunto com os furos e os cortes dele, sem o que se solda nele."""
     return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples, d.uma_ponta, curva=d.curva, paredes=d.paredes[:1])
@@ -1072,7 +1081,7 @@ def ids_do_modelo(o, marca: fb.Marca) -> list[str]:
 
 
 def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=None, simples: bool = False):
-    """A folha da peça; `simples` (MET.30), só do perfil dela. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a
+    """A folha da peça; `simples` (MET.30), só do perfil dela: `marca` é a `fabricacao.MarcaDoPerfil` ou, na peça sem nada soldado, a dela mesma. `cabecalho(f, marca, descrição, segunda linha, x, y)`; `preferidas`: a
     escala dos pilares e a das vigas. O desenho que não cabe em nenhum dos espaços `livre` (mm; None: ao lado e acima do carimbo de uma
     A1) vai para a escala seguinte, a não ser que o projetista tenha escolhido a dele."""
     d = so_o_perfil(da_peca(o, marca.peca)) if simples else da_peca(o, marca.peca)
@@ -1314,7 +1323,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     if d.na_chapa and (outros := {x.aco for _p, x in peca.geometria.perfis} - {aco}):
         aco = f"{aco} na chapa e {', '.join(sorted(outros))} nos perfis"
-    segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
+    do_perfil = f"Perfil {marca.perfil} / " if marca.perfil and not simples else ""
+    segunda = f"{do_perfil}Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
@@ -1331,7 +1341,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.curva is not None:
         notas.append(nota_da_curva(peca))
     if simples:
-        notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
+        notas.append(f"PEÇA SIMPLES: SÓ O PERFIL {_dos_conjuntos(marca)}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca, com_simbolo)):
         notas += soldas
     k = 0

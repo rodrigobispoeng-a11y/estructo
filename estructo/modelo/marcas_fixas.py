@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 from estructo.modelo.elementos import _novo_id
 
 PECA, CHAPA = "Peça", "Chapa"
+PERFIL = "Perfil"                                 # AS.2w: o perfil principal de um conjunto soldado, sem o que se solda nele
 NO, BASE, TORRE = "Nó", "Base", "Torre"           # AS.2b: os nomes dos detalhes típicos: «DET. 03», «BASE 01», «DETALHE 01»
-CLASSES = (PECA, CHAPA, NO, BASE, TORRE)
+CLASSES = (PECA, PERFIL, CHAPA, NO, BASE, TORRE)
 _IDENT = re.compile(r"[^#/+]+")
 SEPARADOR = "#"                  # «id#2»: o segundo trecho do pilar ou da viga; «id#2/TP1»: a primeira chapa de topo dele
 
@@ -23,7 +24,7 @@ SEPARADOR = "#"                  # «id#2»: o segundo trecho do pilar ou da vig
 @dataclass
 class MarcaFixa:
     marca: str = ""
-    classe: str = PECA                                # peça que sai da fábrica, ou chapa
+    classe: str = PECA                                # peça que sai da fábrica, perfil de conjunto ou chapa
     forma: str = ""                                   # o resumo da geometria ao numerar
     pecas: list[str] = field(default_factory=list)    # onde a marca estava (do nó, «id+id», em ordem); vazia: a marca saiu do modelo e o número não se usa de novo
     ficha: dict = field(default_factory=dict)         # `aco.comparar_pecas.ficha` ao numerar, para dizer o que mudou

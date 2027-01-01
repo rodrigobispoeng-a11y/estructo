@@ -85,7 +85,7 @@ def marcar(docs, o, ligacoes, bases) -> None:
 
 def _item(doc) -> str:
     dados = doc.aplicacao or {}
-    return dados["marca"] if dados.get("peca_simples") else dados.get(ITEM) or doc.nome       # a peça simples (MET.30) sai com o conjunto dela
+    return dados.get(ITEM) or doc.nome
 
 
 def tem_escala(doc) -> bool:

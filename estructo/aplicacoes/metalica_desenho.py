@@ -198,8 +198,8 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
         elif x.grupo == GRUPO_CHUMBADORES:
             docs.append(mcb.chumbador(o, x.dados[1], x.dados[0], _cabecalho, (limites or {}).get(CHAPAS)))
     # a peça simples pedida no editor (MET.30) se refaz com a obra ou com o conjunto dela
-    simples = {a["marca"] for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao") if (a or {}).get("peca_simples")}
-    docs += _simples(o, escalas, simples if escolha is None else simples & escolha.desenhos, (limites or {}).get(CONJUNTOS))
+    simples = [a for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao") if (a or {}).get("peca_simples")]
+    docs += _simples(o, escalas, _perfis_com_desenho(f, simples, escolha), (limites or {}).get(CONJUNTOS))
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
         docs += [*([mj.simbologia(d for c in o.f.chapas for _x, _y, d, *_r in c.furos)] if SIMBOLOGIA in quais else ()), *(_lista(o, obra.verificadas, obra.chumbadores) if LISTA in quais else ())]
@@ -415,16 +415,32 @@ def _quadro_de_nos(bases, nos, verificadas=None):
     return _documento(f, QUADRO, LIGACOES, 999)
 
 
-def _simples(o: _Obra, escalas: dict, marcas, livre=None) -> list:
-    return [mj.conjunto(o, m, k, _cabecalho, escalas, livre, simples=True) for k, m in enumerate((*o.f.pilares, *o.f.vigas, *o.f.barras)) if m.marca in marcas]
+def _sozinhas(f: fb.Fabricacao) -> list[fb.Marca]:
+    """O que tem desenho só do perfil: os perfis com marca própria (AS.2w) e as peças que não a têm, a solta e a lida de um IFC."""
+    return [*f.perfis, *(m for m in (*f.pilares, *f.vigas, *f.barras) if not m.perfil)]
+
+
+def _perfis_com_desenho(f: fb.Fabricacao, desenhados: list[dict], escolha: Escolha | None) -> set[int]:
+    """id() de `_sozinhas` que já têm desenho, pelas peças do modelo que ele mostra: o número provisório pode mudar, e o desenho de antes da AS.2w tem a marca do
+    conjunto. Com `escolha`, só os pedidos pelo nome ou por um dos conjuntos."""
+    ids, marcas = {i for a in desenhados for i in a.get("elementos") or ()}, {a["marca"] for a in desenhados}
+
+    def pedido(m) -> bool:
+        return escolha is None or mj.nome_do_perfil(m.marca) in escolha.desenhos or any(c.marca in escolha.desenhos for c in getattr(m, "conjuntos", (m,)))
+    return {id(m) for m in _sozinhas(f) if (not ids.isdisjoint(m.elementos) if m.perfil else m.marca in marcas) and pedido(m)}
+
+
+def _simples(o: _Obra, escalas: dict, quais: set[int], livre=None) -> list:
+    return [mj.conjunto(o, m, k, _cabecalho, escalas, livre, simples=True) for k, m in enumerate(_sozinhas(o.f)) if id(m) in quais]
 
 
 def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
-    """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
+    """MET.30: o desenho só do perfil do conjunto `marca`, pedido no editor; o mesmo para todos os conjuntos com esse perfil (AS.2w). Depois de criado, o
+    Detalhar elementos o refaz com os outros."""
     f = fb.fabricacao(edificio, criterios)
     o = _obra(f.edificio, criterios, f)
     o.cena = mc.montar(f.edificio, f, o.r)                   # as medidas dos rasgos dos tubos
-    return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
+    return next(iter(_simples(o, _escalas(edificio, criterios), {id(m) for m in _sozinhas(f) if any(c.marca == marca for c in getattr(m, "conjuntos", (m,)))})), None)
 
 
 def marca_da_chapa(o, doc) -> str:
@@ -439,8 +455,9 @@ def marca_da_chapa(o, doc) -> str:
 
 
 def marca_do_conjunto(o, doc) -> fb.Marca:
-    """O conjunto de agora do desenho: o que trocou de marca é o que tem mais elementos do modelo em comum com ele."""
-    a, marcas = doc.aplicacao, [*o.f.pilares, *o.f.vigas, *o.f.barras]
+    """O conjunto de agora do desenho ou, na peça simples, o perfil: o que trocou de marca é o que tem mais elementos do modelo em comum com ele."""
+    a = doc.aplicacao
+    marcas = _sozinhas(o.f) if a.get("peca_simples") else [*o.f.pilares, *o.f.vigas, *o.f.barras]
     m, meus = next((m for m in marcas if m.marca == a["marca"]), None), set(a.get("elementos") or ())
     if m is None or meus and not meus & set(mj.ids_do_modelo(o, m)):
         m = max(marcas, key=lambda m: len(meus & set(mj.ids_do_modelo(o, m))), default=None)
@@ -462,8 +479,8 @@ def desenho_da_peca(edificio, criterios, doc):
         novo = mj.chapa(o, c, peca.marca, k, _cabecalho, limites.get(CHAPAS))
         ms.marcar([novo], o, (), ())
         return novo, peca
-    m, marcas = marca_do_conjunto(o, doc), [*o.f.pilares, *o.f.vigas, *o.f.barras]
-    simples = bool(a.get("peca_simples"))
+    m, simples = marca_do_conjunto(o, doc), bool(a.get("peca_simples"))
+    marcas = _sozinhas(o.f) if simples else [*o.f.pilares, *o.f.vigas, *o.f.barras]
     ms.escolher(o, doc, mj.nome_do_perfil(m.marca) if simples else m.marca)
     novo = mj.conjunto(o, m, marcas.index(m), _cabecalho, _escalas(edificio, criterios), limites.get(CONJUNTOS), simples=simples)
     ms.marcar([novo], o, (), ())

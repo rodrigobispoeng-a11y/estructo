@@ -23,7 +23,7 @@ POLEGADAS = {6.35: '1/4"', 7.94: '5/16"', 9.52: '3/8"', 12.7: '1/2"', 15.88: '5/
 ACOS = ((r"A\W?572\W*GR\W*50", "ASTM A572 Gr. 50"), (r"A\W?572\W*GR\W*42", "ASTM A572 Gr. 42"), (r"A\W?36", "ASTM A36"), (r"A\W?992", "ASTM A992"), (r"A\W?588", "ASTM A588"))
 NA_FACE = 0.6                        # mm: da ponta do cilindro do furo à face da parede; o Tekla o deixa 0,1 mm maior
 FOLGA_DO_FURO = 1.35                 # ø do furo sobre o do parafuso, quando o arquivo não o diz
-ENTRE_AS_PRESAS = 10.0            # mm: a folga entre duas paredes que um parafuso aperta
+ENTRE_AS_PRESAS = 50.0            # mm: entre duas paredes de um parafuso, com a chapa de nó de outro conjunto no meio ou sem nada
 QUASE_A_PRUMO = 0.98             # cosseno: a cantoneira de ligação, um pouco girada em relação às outras (11°)
 ENCOSTADA = 3.0                  # mm
 DESLOCADA = 6.0                      # mm: a peça que o modelo tem fora do lugar do furo dela
@@ -327,7 +327,7 @@ def _sem_o_furo(a, b) -> bool:
 
 
 def _mesmo_parafuso(a, b) -> bool:
-    """Os dois furos na mesma reta, com as paredes encostadas ou quase."""
+    """Os dois furos na mesma reta, com as paredes encostadas ou com outra peça entre elas."""
     d = b[0] - a[0]
     s = float(d @ a[1])
     if abs(c := float(a[1] @ b[1])) < QUASE_A_PRUMO or float(np.linalg.norm(d - s * a[1])) > 2.0:
@@ -384,7 +384,7 @@ def soldas(f) -> list[Cordao]:
     for r in f.by_type("IfcRelConnectsWithRealizingElements"):
         a, b = r.RelatingElement, r.RelatedElement
         for w in r.RealizingElements:
-            if not w.is_a("IfcFastener") or a is None or b is None:
+            if not w.is_a("IfcFastener") or w.is_a("IfcMechanicalFastener") or a is None or b is None:
                 continue
             p = conjuntos_de_propriedades(w)
             cima, baixo, comum = p.get(SOLDA[0], {}), p.get(SOLDA[1], {}), p.get("Tekla Weld Common", {})

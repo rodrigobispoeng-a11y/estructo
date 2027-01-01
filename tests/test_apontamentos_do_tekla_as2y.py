@@ -381,3 +381,16 @@ def test_reforco_soldado_que_o_parafuso_prende_em_outra_peca_fica(tmp_path):
     a.conjunto("V9", (de_outro,))
     a.parafuso((50.0, 25.0, 5010.0), (0, 0, -1), (1, 0, 0), [(0.0, 5.0), (5.0, 5.0), (10.0, 8.0)], 31.75)
     assert _partes_de(a, tmp_path / "r.ifc") == [(1, 0), (2, 1)]
+
+
+def test_chapa_de_no_entre_as_duas_e_parafuso_que_nao_e_solda(tmp_path):
+    """Uma L e uma chapa do mesmo conjunto, uma de cada lado de uma chapa de nó de 20 mm de outro; o arquivo liga as duas pelo parafuso, e não por solda."""
+    a = tk._Tekla()
+    l50 = a.peca("IfcBeam", "CONTRA VENTO", "L50X5", "91", [(0, 0), (50, 0), (50, 5), (5, 5), (5, 50), (0, 50)], 1000.0, (0, 0, 5000.0), (1, 0, 0), (0, 1, 0))
+    chapa = a.peca("IfcPlate", "CHAPA", "CH5X40", "92", si._ret(80.0, 40.0), 5.0, (50.0, 25.0, 4975.0), (0, 0, 1), (1, 0, 0))
+    de_no = a.peca("IfcPlate", "CHAPA", "CH20X60", "93", si._ret(100.0, 60.0), 20.0, (50.0, 25.0, 4980.0), (0, 0, 1), (1, 0, 0))
+    a.conjunto("V8", (l50, chapa))
+    a.conjunto("V9", (de_no,))
+    a.parafuso((50.0, 25.0, 5005.0), (0, 0, -1), (1, 0, 0), [(0.0, 5.0), (5.0, 20.0), (25.0, 5.0)], 50.8)
+    a.f.create_entity("IfcRelConnectsWithRealizingElements", a.novo_id(), a.dono, None, None, None, l50, chapa, [a.f.by_type("IfcMechanicalFastener")[0]], None)
+    assert _partes_de(a, tmp_path / "n.ifc") == [(1, 0), (1, 0), (1, 0)]

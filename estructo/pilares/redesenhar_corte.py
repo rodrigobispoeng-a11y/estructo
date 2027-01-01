@@ -163,9 +163,13 @@ class _Corte:
 
 
 def _tracos(corte: _Corte, circulo) -> list:
+    return _tracos_de(corte.doc, circulo)
+
+
+def _tracos_de(doc, circulo) -> list:
     """As linhas do preenchimento (●) do símbolo."""
     c, r = circulo.primitiva.pontos[0], circulo.primitiva.raio * 1.01
-    return [o for o in corte.doc.objetos if o.nivel == circulo.nivel and o.primitiva is not None and o.primitiva.tipo == "Linha"
+    return [o for o in doc.objetos if o.nivel == circulo.nivel and o.primitiva is not None and o.primitiva.tipo == "Linha"
             and all(math.dist(p, c) <= r for p in o.primitiva.pontos)]
 
 
@@ -205,14 +209,78 @@ def _donos(pontos, antigas, quantidades: dict) -> list:
     return saida
 
 
+def _eixos_reais(corte: _Corte, desenho, bitolas) -> list[tuple[float, float]]:
+    """O eixo de cada barra (m, do centro da seção), dado o símbolo dela no desenho: encostada no estribo, como no gerador. Na retangular
+    valem a maior bitola das barras de canto e a maior das outras."""
+    def recuo(phi):
+        return corte.c + (corte.phi_t + phi / 2) / 1000.0
+    if corte.circular:
+        raios = [(corte.B / 2 - recuo(f)) / math.hypot(*p) for p, f in zip(desenho, bitolas)]
+        return [(r * x, r * y) for r, (x, y) in zip(raios, desenho)]
+    mx, my = corte.B / 2 - corte.c - corte.tg, corte.H / 2 - corte.c - corte.tg       # as tangentes, no desenho
+    lados = [(abs(abs(x) - mx) < 1e-4, abs(abs(y) - my) < 1e-4) for x, y in desenho]
+    phi_c = max((f for f, (a, b) in zip(bitolas, lados) if a and b), default=max(bitolas))
+    phi_m = max((f for f, (a, b) in zip(bitolas, lados) if not (a and b)), default=phi_c)
+    saida = []
+    for (x, y), (na_x, na_y) in zip(desenho, lados):
+        r = recuo(phi_c if na_x and na_y else phi_m)
+        xr = math.copysign(corte.B / 2 - r, x) if na_x else x * (corte.B / 2 - recuo(phi_c)) / mx
+        yr = math.copysign(corte.H / 2 - r, y) if na_y else y * (corte.H / 2 - recuo(phi_c)) / my
+        saida.append((xr, yr))
+    return saida
+
+
+def _ferros_do_corte(doc, lance: str) -> list:
+    vinculos = doc.aplicacao["barras_do_corte"].get(lance) or {}
+    return [o for o in doc.objetos if o.id in vinculos and o.ferro is not None]
+
+
+def _ligar_aos_ferros(doc, lance: str) -> None:
+    """As barras do corte com a posição (N) e a bitola do ferro delas na elevação. A barra que muda de bitola numa posição repetida nos
+    lances ganha N nova (`comandos_documento._posicao_nova_se_repetida`), e o corte ficava com a antiga."""
+    ferros = _ferros_do_corte(doc, lance)
+    mapa = {k: v for k, v in doc.aplicacao["barras_secao"].items() if v.get("lance") == lance}
+    barras = {o.id: o for o in doc.objetos if o.id in mapa}
+    no_corte: dict = {}
+    for o in barras.values():
+        no_corte[o.conjunto] = no_corte.get(o.conjunto, 0) + 1
+    na_elevacao: dict = {}
+    for o in ferros:
+        na_elevacao[f"N{o.ferro.marca}"] = na_elevacao.get(f"N{o.ferro.marca}", 0) + int(o.ferro.quantidade)
+    sem_ferro = [c for c in no_corte if c not in na_elevacao]
+    sem_barra = [c for c in na_elevacao if c not in no_corte]
+    novo_nome: dict = {}
+    for c in sem_ferro:
+        iguais = [e for e in sem_barra if na_elevacao[e] == no_corte[c]]
+        if len(sem_ferro) == len(sem_barra) == 1:
+            iguais = sem_barra
+        if len(iguais) != 1 or iguais[0] in novo_nome.values():
+            raise NaoRedesenha(f"não há na elevação um ferro que corresponda às barras {c} do corte")
+        novo_nome[c] = iguais[0]
+    por_raio = {k: _tracos_de(doc, o) for k, o in barras.items() if o.conjunto in novo_nome and o.primitiva.tipo == "Círculo"}
+    for k, o in barras.items():
+        if o.conjunto in novo_nome:
+            for p in (o, *por_raio.get(k, ())):
+                p.conjunto = novo_nome[no] if (no := p.conjunto) in novo_nome else no
+    bitolas = {f"N{o.ferro.marca}": float(o.ferro.bitola) for o in ferros}
+    mudou = [k for k, o in barras.items() if abs(float(mapa[k]["phi"]) - bitolas[o.conjunto]) > TOL]
+    if not mudou:
+        return
+    for k in mudou:
+        mapa[k]["phi"] = bitolas[barras[k].conjunto]
+    corte = _Corte(doc, lance)
+    vivos = [mapa[k] for k in corte.barras]
+    for v, (x, y) in zip(vivos, _eixos_reais(corte, [(v["dx"], v["dy"]) for v in vivos], [v["phi"] for v in vivos])):
+        v["x"], v["y"] = x, y
+
+
 def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros) -> None:
     """Põe as barras novas no corte e no mapa dele."""
     B, H = corte.B, corte.H
     antigas = [((v["dx"], v["dy"]), corte.barras[k].conjunto) for k, v in corte.mapa.items() if k in corte.barras]
     quantidades = _quantidades(corte, n, editado, delta, ferros)
     bitolas = {f"N{o.ferro.marca}": float(o.ferro.bitola) for o in ferros}
-    phi_de = {c: bitolas.get(c) or next(float(corte.mapa[k]["phi"]) for k, o in corte.barras.items() if o.conjunto == c)
-              for c in quantidades}
+    phi_de = {c: bitolas[c] for c in quantidades}
     phi_max = max(phi_de.values())
     if corte.circular:
         if n < 6:
@@ -224,8 +292,6 @@ def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros) -> None:
         u = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n)) for i in range(n)]
         desenho, indices, nx, ny = [(r * a, r * b) for a, b in u], [(-1, -1)] * n, 0, 0
         donos = _donos(desenho, antigas, quantidades)
-        reais = [((B / 2 - corte.c - (corte.phi_t + phi_de[c] / 2) / 1000.0) * a,
-                  (B / 2 - corte.c - (corte.phi_t + phi_de[c] / 2) / 1000.0) * b) for (a, b), c in zip(u, donos)]
     else:
         recuo = 2 * (corte.c + (corte.phi_t + phi_max / 2) / 1000.0)
         nx, ny = arranjo_novo(n, (corte.info["nx"], corte.info["ny"]), (B - recuo, H - recuo), phi_max, min(B, H))
@@ -234,11 +300,7 @@ def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros) -> None:
         desenho = [(x - B / 2, y - H / 2) for x, y in canto]
         donos = _donos(desenho, antigas, quantidades)
         indices = [(corte.pdt._indice_na_face(x, xs), corte.pdt._indice_na_face(y, ys)) for x, y in canto]
-        # os eixos reais, como no gerador: a bitola das barras de canto e a das do meio
-        phi_c = max(phi_de[c] for c in donos[:4])
-        phi_m = max((phi_de[c] for c in donos[4:]), default=phi_c)
-        a, b, _x, _y = corte.pdt._pontos_barras(B, H, nx, ny, corte.c, corte.phi_t, phi_m, phi_c)
-        reais = [(x - B / 2, y - H / 2) for x, y in a + b]
+    reais = _eixos_reais(corte, desenho, [phi_de[c] for c in donos])
     livres = {c: [k for k, o in corte.barras.items() if o.conjunto == c] for c in {c for _p, c in antigas}}
     modelo = {c: (corte.barras[ids[0]], _tracos(corte, corte.barras[ids[0]])) for c, ids in livres.items()}
     modelo = copy.deepcopy(modelo)
@@ -396,7 +458,8 @@ def _faixas(corte: _Corte, depois: dict) -> None:
             o.conjunto = conj_depois
 
 
-def _grampos(corte: _Corte, antes, depois_) -> None:
+def _grampos(corte: _Corte, antes: tuple[int, int], novo) -> None:
+    """Refaz os grampos do lance. `antes`: o arranjo (nx, ny) que estava no corte; `novo`: os `_eixos_do_arranjo` das barras novas."""
     pdt, doc = corte.pdt, corte.doc
     ferros = [o for o in corte.pecas if o.ferro is not None and o.ferro.tipo == "grampo"]
     travadas = set((doc.tqs_editor or {}).get("travadas") or ())
@@ -414,9 +477,11 @@ def _grampos(corte: _Corte, antes, depois_) -> None:
         larguras = [float(t) for t in (round(Hs * 100.0, 1), round(W * 100.0, 1))]
         medida = max(math.dist(a, b) for a, b in zip(o.ferro.pontos, o.ferro.pontos[1:])) / corte.k * 100.0
         return abs(medida - larguras[0]) <= abs(medida - larguras[1])
-    antes_x, antes_y = _abscissas(*antes, corte.phi_t, False)
+    # quantos a norma pedia antes, com qualquer bitola: a da barra pode ter mudado depois de o grampo ser desenhado
+    calculado = max(len(x) + len(y) for x, y in (
+        _abscissas(*_eixos_do_arranjo(corte, *antes, phi), corte.phi_t, False) for phi in (10.0, 12.5, 16.0, 20.0, 25.0, 32.0, 40.0)))
     grupos = {o.ferro.marca: int(o.ferro.grupos or 1) for o in ferros}
-    tem, calculado = sum(grupos.values()), len(antes_x) + len(antes_y)
+    tem = sum(grupos.values())
     dados = corte.ap.get("dados") or {}
     la = next((x for x in dados.get("lances") or () if (x.get("lance_id") or x.get("nivel")) == corte.lance), {})
     if la.get("grampos_extra"):
@@ -424,8 +489,8 @@ def _grampos(corte: _Corte, antes, depois_) -> None:
     # com mais grampos do que a norma pede, um em toda barra: o redesenho nunca fica com menos proteção do que havia
     todas = bool(la.get("grampos_todas")) or tem > calculado or any(
         p.get("em_toda_barra") for p in (dados.get("armacao") or {}).get("posicoes") or ())
-    em_x, em_y = _abscissas(*depois_, corte.phi_t, todas)
-    xs, ys = depois_[2], depois_[3]
+    em_x, em_y = _abscissas(*novo, corte.phi_t, todas)
+    xs, ys = novo[2], novo[3]
     precisa = {True: len(em_x) + len(em_y)} if quadrada else {True: len(em_x), False: len(em_y)}
     atuais: dict = {}
     for o in ferros:
@@ -558,27 +623,24 @@ def _phi_de_canto(barras) -> float:
 
 def _redesenhar(doc, lance: str, q: int, no_corte: int, editado, delta: int) -> None:
     """Redesenha o corte do `lance` no documento de trabalho, com `q` barras na elevação. Recusa com `NaoRedesenha`."""
+    _ligar_aos_ferros(doc, lance)
     corte = _Corte(doc, lance)
     do_usuario = no_corte - len(corte.barras)
     n = q - do_usuario
     if n < 1:
         raise NaoRedesenha("o lance ficou sem barras")
-    vinculos = doc.aplicacao["barras_do_corte"][lance]
-    ferros = [o for o in doc.objetos if o.id in vinculos and o.ferro is not None]
-    eixos = None
-    if not corte.circular:
-        eixos = _eixos_do_arranjo(corte, corte.info["nx"], corte.info["ny"], _phi_de_canto(corte.mapa.values()))
+    ferros = _ferros_do_corte(doc, lance)
     _barras(corte, n, editado, delta, ferros)
-    if eixos is not None:
+    if not corte.circular:
         novo = [v for v in doc.aplicacao["barras_secao"].values() if v["lance"] == lance]
-        _grampos(corte, eixos, _eixos_do_arranjo(corte, novo[0]["nx"], novo[0]["ny"], _phi_de_canto(novo)))
+        _grampos(corte, (corte.info["nx"], corte.info["ny"]), _eixos_do_arranjo(corte, novo[0]["nx"], novo[0]["ny"], _phi_de_canto(novo)))
 
 
-def _tentar(doc, *args) -> str:
-    """O motivo de o corte não se redesenhar; "" quando se redesenhou em `doc`. Um desenho fora do esperado nunca barra a edição do ferro:
+def _tentar(acao, *args) -> str:
+    """O motivo de o corte não se redesenhar; "" quando a `acao` passou. Um desenho fora do esperado nunca barra a edição do ferro:
     o corte fica como está, com o aviso."""
     try:
-        _redesenhar(doc, *args)
+        acao(*args)
     except NaoRedesenha as motivo:
         return str(motivo)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError, StopIteration):
@@ -606,26 +668,31 @@ def _tem_vinculo(doc) -> bool:
     return doc.tipo == "armadura_pilar" and isinstance(doc.aplicacao, dict) and bool(doc.aplicacao.get("barras_do_corte"))
 
 
-def acompanhar_quantidade(doc, dif):
-    """A diferença da edição do ferro mais o redesenho do corte dos lances em que a quantidade dele mudou. Sem mudança de
-    quantidade, com o corte já certo ou quando o corte não se redesenha, a própria `dif`."""
+def acompanhar_ferro(doc, dif):
+    """A diferença da edição do ferro mais o redesenho do corte dos lances em que a quantidade dele mudou. Quando só a
+    bitola muda, as barras do corte ficam onde estão, com a posição e a bitola novas (é delas o «Verificar seção»)."""
     from estructo.aplicacoes.pilar_detalhe import N_BARRA_CORTE
     from estructo.pilares.verificar_secao import lances_que_nao_batem
     if not _tem_vinculo(doc):
         return dif
-    mudou = {e.id: e for e in dif.alterados if _longitudinal(e.antes.ferro) and _longitudinal(e.depois.ferro)
-             and (int(e.antes.ferro.quantidade), e.antes.ferro.bitola) != (int(e.depois.ferro.quantidade), e.depois.ferro.bitola)}
+    mudou = {e.id: e for e in dif.alterados if _longitudinal(e.antes.ferro) and _longitudinal(e.depois.ferro) and any(
+        getattr(e.antes.ferro, c) != getattr(e.depois.ferro, c) for c in ("quantidade", "bitola", "marca"))}
     if not mudou:
         return dif
     novo = _trabalho(doc)
     cd.aplicar(novo, dif)
     feito = False
+    for lance, do_corte in novo.aplicacao["barras_do_corte"].items():
+        if mudou.keys() & do_corte.keys():
+            tentativa = _trabalho(novo)
+            if not _tentar(_ligar_aos_ferros, tentativa, lance):
+                novo, feito = tentativa, True
     for lance, _nivel, q, n, ids in lances_que_nao_batem(novo, N_BARRA_CORTE):
         e = next((mudou[k] for k in ids if k in mudou), None)
         if e is None or not n:
             continue
         tentativa = _trabalho(novo)
-        if _tentar(tentativa, lance, q, n, f"N{e.depois.ferro.marca}",
+        if _tentar(_redesenhar, tentativa, lance, q, n, f"N{e.depois.ferro.marca}",
                    int(e.depois.ferro.quantidade) - int(e.antes.ferro.quantidade)):
             continue
         if any(x[0] == lance for x in lances_que_nao_batem(tentativa, N_BARRA_CORTE)):
@@ -642,7 +709,7 @@ def por_que_nao(doc, lance: str) -> str:
         if x != lance or not n:
             continue
         ferro = next((o.ferro for o in doc.objetos if o.id in ids and o.ferro is not None), None)
-        return _tentar(_trabalho(doc), lance, q, n, f"N{ferro.marca}" if ferro else "", q - n)
+        return _tentar(_redesenhar, _trabalho(doc), lance, q, n, f"N{ferro.marca}" if ferro else "", q - n)
     return ""
 
 

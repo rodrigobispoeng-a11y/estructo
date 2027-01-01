@@ -2310,20 +2310,28 @@ def mover_vertice(doc, *args, **kwargs) -> DiferencaDocumento:
 mover_vertice.__doc__ = (_mover_vertice_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
 
 
-def editar_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
-    """`_editar_ferro_so`, o ferro vinculado (`_com_vinculo`), a chamada (`_com_chamada`) e o corte do pilar juntos."""
-    dif = _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs))))
+def _com_corte(doc, dif: DiferencaDocumento) -> DiferencaDocumento:
+    """T.7i: no detalhe do pilar, o corte da seção acompanha a quantidade e a bitola da barra."""
     if doc.tipo != "armadura_pilar":
         return dif
-    from estructo.pilares.redesenhar_corte import acompanhar_quantidade      # T.7i
-    return acompanhar_quantidade(doc, dif)
+    from estructo.pilares.redesenhar_corte import acompanhar_ferro
+    return acompanhar_ferro(doc, dif)
+
+
+def editar_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
+    """`_editar_ferro_so`, o ferro vinculado (`_com_vinculo`), a chamada (`_com_chamada`) e o corte do pilar juntos."""
+    return _com_corte(doc, _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs)))))
 
 
 editar_ferro.__doc__ = (_editar_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."
 
 
 def editar_forma_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
-    """`_editar_forma_ferro_so`, o ferro vinculado (`_com_vinculo`) e a chamada (`_com_chamada`) juntos."""
+    """`_editar_forma_ferro_so`, o ferro vinculado (`_com_vinculo`), a chamada (`_com_chamada`) e o corte do pilar juntos."""
+    return _com_corte(doc, _editar_forma_com_chamada(doc, *args, **kwargs))
+
+
+def _editar_forma_com_chamada(doc, *args, **kwargs) -> DiferencaDocumento:
     return _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc,
                                                                         _editar_forma_ferro_so(doc, *args, **kwargs))))
 
@@ -2410,7 +2418,7 @@ def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | 
         if not kw:
             continue
         try:
-            dif = editar_forma_ferro(doc, o.id, **kw)
+            dif = _editar_forma_com_chamada(doc, o.id, **kw)
         except ComandoRecusado as erro:
             motivos.append(f"N{o.ferro.marca}: {erro}")
             continue
@@ -2420,8 +2428,8 @@ def editar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str], bitola: float | 
         if motivos:
             raise ComandoRecusado(motivos[0])
         return DiferencaDocumento("Editar ferros", doc.id)
-    return _posicao_nova_se_repetida(doc, DiferencaDocumento(f"Editar {len(ferros)} ferros", doc.id,
-                                                             alterados=tuple(alterados.values())))
+    return _com_corte(doc, _posicao_nova_se_repetida(doc, DiferencaDocumento(f"Editar {len(ferros)} ferros", doc.id,
+                                                                             alterados=tuple(alterados.values()))))
 
 
 # --- faixa vazia e «Adicionar à faixa» (pedido do Eng. Rodrigo, 23/11/2026 12h35–12h36) --------------------------------

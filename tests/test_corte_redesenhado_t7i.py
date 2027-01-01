@@ -326,6 +326,73 @@ def test_a_bitola_menor_que_passa_a_caber_redesenha():
     assert _conferir(doc) == [] and {v["phi"] for v in _mapa(doc, "N1").values()} == {10.0}
 
 
+def _trocar(doc, lance, **campos):
+    ident = next(iter(doc.aplicacao["barras_do_corte"][lance]))
+    cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, ident, **campos))
+    return next(o.ferro for o in doc.objetos if o.id == ident)
+
+
+def _conjuntos(doc, lance):
+    return {o.conjunto for o in doc.objetos if o.id in _mapa(doc, lance)}
+
+
+@pytest.mark.parametrize("junto", [True, False])
+def test_bitola_trocada_em_posicao_repetida(junto):
+    """Três lances iguais: ao mudar a bitola do lance do meio o ferro ganha N nova, e as barras do corte também. 40 × 40 com ø20 e
+    estribo ø8: 31,4 / 6 = 5,23 cm; três barras do meio até 15,7 cm do canto, dentro dos 16: as 5 pedem grampo (18.2.4)."""
+    doc = _gerado(0.40, 0.40, [6] * 3, [(3, 2)] * 3, estribo=8.0)[0]
+    antes = _conjuntos(doc, "N1")
+    f = _trocar(doc, "N2", bitola=20.0, quantidade=18) if junto else (_trocar(doc, "N2", bitola=20.0), _trocar(doc, "N2", quantidade=18))[1]
+    assert _conjuntos(doc, "N2") == {f"N{f.marca}"} != antes == _conjuntos(doc, "N1")
+    assert {v["phi"] for v in _mapa(doc, "N2").values()} == {20.0} and _conferir(doc) == []
+    assert sum(o.ferro.grupos for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"
+               and abs(o.ferro.faixa[0][1] - 3.0) < 1e-6) == 5                 # a faixa começa na base do lance do meio
+    assert max(v["x"] for v in _mapa(doc, "N2").values()) == pytest.approx(0.20 - 0.043)
+
+
+def test_bitola_trocada_que_nao_cabe_e_recusada():
+    doc = _gerado(0.50, 0.14, [8] * 3, [(4, 2)] * 3)[0]
+    _trocar(doc, "N2", bitola=20.0)
+    _trocar(doc, "N2", quantidade=24)
+    assert len(_conferir(doc)) == 1 and "não cabem" in por_que_nao(doc, "N2")
+
+
+def test_so_a_bitola_chega_ao_verificar_secao():
+    """Eixo da barra de canto do ø10: 25 − 2,5 − 0,5 − 0,5 = 21,5 cm; os símbolos não andam."""
+    doc = _gerado(0.50, 0.20, [8] * 3, [(4, 2)] * 3, phi=20.0)[0]
+    onde = [(v["dx"], v["dy"]) for v in _mapa(doc, "N2").values()]
+    _trocar(doc, "N2", bitola=10.0)
+    barras = barras_do_desenho(doc, "N2", pdt.N_BARRA_CORTE)
+    assert {f for _x, _y, f in barras} == {10.0} and max(x for x, _y, _f in barras) == pytest.approx(0.215)
+    assert max(y for _x, y, _f in barras) == pytest.approx(0.065)
+    assert onde == [(v["dx"], v["dy"]) for v in _mapa(doc, "N2").values()]
+    assert {f for _x, _y, f in barras_do_desenho(doc, "N1", pdt.N_BARRA_CORTE)} == {20.0}
+
+
+def test_duas_posicoes_e_bitola_trocada():
+    doc = _gerado(0.50, 0.20, [12, 8, 8], [(6, 2), (4, 2), (4, 2)])[0]
+    ident = next(o.id for o in doc.objetos if o.id in doc.aplicacao["barras_do_corte"]["N1"] and o.ferro.quantidade == 8)
+    h = cd.HistoricoDocumento(doc)
+    h.executar(cd.editar_ferro(doc, ident, bitola=16.0))
+    h.executar(cd.editar_ferro(doc, ident, quantidade=10))
+    assert _conferir(doc) == [] and sorted(v["phi"] for v in _mapa(doc, "N1").values()) == [12.5] * 4 + [16.0] * 10
+
+
+@pytest.mark.parametrize("comando", ["editar_forma_ferro", "editar_ferros"])
+def test_os_outros_comandos_que_mudam_a_barra(comando):
+    """A janela do duplo clique no ferro e a edição de vários ferros."""
+    doc = _gerado(0.50, 0.20, [8] * 3, [(4, 2)] * 3)[0]
+    ident = next(iter(doc.aplicacao["barras_do_corte"]["N2"]))
+    h = cd.HistoricoDocumento(doc)
+    if comando == "editar_forma_ferro":
+        h.executar(cd.editar_forma_ferro(doc, ident, quantidade=12))
+        assert len(_mapa(doc, "N2")) == 12
+    else:
+        h.executar(cd.editar_ferros(doc, [ident], bitola=16.0))
+        assert {v["phi"] for v in _mapa(doc, "N2").values()} == {16.0}
+    assert _conferir(doc) == []
+
+
 def test_lance_isolado():
     docs = _gerado(0.50, 0.20, [8, 8], [(4, 2)] * 2, modelo=pdt.MODELO_LANCE)
     certo = _gerado(0.50, 0.20, [8, 10], [(4, 2), (5, 2)], modelo=pdt.MODELO_LANCE)[1]

@@ -393,6 +393,71 @@ def test_os_outros_comandos_que_mudam_a_barra(comando):
     assert _conferir(doc) == []
 
 
+def _marcas_batem(doc):
+    """A N de cada texto e de cada barra do corte existe num ferro do mesmo lance."""
+    lances = lances_das_pecas(doc)
+    do_lance: dict = {}
+    for o in doc.objetos:
+        if o.ferro is not None:
+            do_lance.setdefault(lances.get(o.id), set()).add(f"N{o.ferro.marca}")
+    for o in doc.objetos:
+        if o.conjunto and o.id in doc.aplicacao["objetos"]:
+            chaves = set(o.conjunto.split("|"))
+            assert chaves <= do_lance[lances.get(o.id)], (o.conjunto, do_lance)
+            if o.anotacao is not None and (texto := o.anotacao.texto).startswith("N"):
+                assert texto in chaves
+
+
+@pytest.mark.parametrize("b, h, n, arranjo, estribo, lances", [
+    (0.50, 0.20, 8, (4, 2), 6.3, 1), (0.50, 0.20, 8, (4, 2), 6.3, 3), (0.30, 0.90, 8, (3, 3), 5.0, 1), (0.60, 0.40, 10, (4, 3), 6.3, 1)])
+@pytest.mark.parametrize("antes", [False, True])
+def test_renumerar_e_depois_mudar_a_quantidade(b, h, n, arranjo, estribo, lances, antes):
+    doc = _gerado(b, h, [n] * lances, [arranjo] * lances, estribo=estribo)[0]
+    (ident,) = doc.aplicacao["barras_do_corte"]["N1"]
+    h_ = cd.HistoricoDocumento(doc)
+    if antes:
+        h_.executar(cd.editar_ferro(doc, ident, bitola=16.0, quantidade=14))
+    marca = next(o.ferro.marca for o in doc.objetos if o.id == ident)
+    inicio = copy.deepcopy((doc.objetos, doc.aplicacao))
+    h_.executar(cd.renumerar_ferros(doc))
+    assert next(o.ferro.marca for o in doc.objetos if o.id == ident) != marca or antes or lances > 1
+    _marcas_batem(doc)
+    for q in (12, 16):
+        h_.executar(cd.editar_ferro(doc, ident, quantidade=q))
+        assert _conferir(doc) == [] and next(o.ferro.quantidade for o in doc.objetos if o.id == ident) == q
+        _marcas_batem(doc)
+    for _ in range(3):
+        h_.desfazer()
+    assert (doc.objetos, doc.aplicacao) == inicio
+
+
+def test_renumerar_o_importado():
+    """N1 e N3 são o mesmo ferro nos dois lances: «use Renumerar», da conferência, junta os dois."""
+    doc = _doc()
+    l2 = _barra(doc, 3).id
+    h = cd.HistoricoDocumento(doc)
+    h.executar(cd.renumerar_ferros(doc))
+    _marcas_batem(doc)
+    assert next(o.ferro.marca for o in doc.objetos if o.id == l2) == next(
+        o.ferro.marca for o in doc.objetos if o.id == next(iter(doc.aplicacao["barras_do_corte"]["L1"])))
+    for lance, q in (("L1", 10), ("L2", 12), ("L1", 16)):
+        h.executar(cd.editar_ferro(doc, next(iter(doc.aplicacao["barras_do_corte"][lance])), quantidade=q))
+        assert _conferir(doc) == [] and len(_mapa(doc, lance)) == q
+        _marcas_batem(doc)
+
+
+def test_so_a_bitola_refaz_os_grampos():
+    """120 × 25, 8 × 2, estribo ø8. ø20: passo de 111,4 / 7 = 15,91 cm, a 1ª do meio protegida (16 cm), 4 grampos. ø10: eixo a 3,8 cm,
+    112,4 / 7 = 16,06 cm, nenhuma protegida: 6."""
+    doc = _gerado(1.20, 0.25, [16], [(8, 2)], phi=20.0, estribo=8.0)[0]
+
+    def grupos():
+        return [o.ferro.grupos for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    assert grupos() == [4]
+    _trocar(doc, "N1", bitola=10.0)
+    assert grupos() == [6] and _conferir(doc) == []
+
+
 def test_lance_isolado():
     docs = _gerado(0.50, 0.20, [8, 8], [(4, 2)] * 2, modelo=pdt.MODELO_LANCE)
     certo = _gerado(0.50, 0.20, [8, 10], [(4, 2), (5, 2)], modelo=pdt.MODELO_LANCE)[1]

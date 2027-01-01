@@ -1787,7 +1787,11 @@ def renumerar_ferros(doc: dd.DocumentoDesenho, ids: Iterable[str] | None = None)
         depois = copy.deepcopy(obj)
         depois.ferro.marca = p.nova
         alterados.append(EntradaDocumento(p.id, antes=copy.deepcopy(obj), depois=depois))
-    return DiferencaDocumento(f"Renumerar {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
+    dif = DiferencaDocumento(f"Renumerar {len(alterados)} ferro(s)", doc.id, alterados=tuple(alterados))
+    if doc.tipo != "armadura_pilar":
+        return dif
+    from estructo.pilares.redesenhar_corte import acompanhar_renumeracao      # T.7i: textos e corte na numeração nova
+    return acompanhar_renumeracao(doc, dif)
 
 
 def trocar_nivel(doc: dd.DocumentoDesenho, ids: Iterable[str], nivel: int) -> DiferencaDocumento:

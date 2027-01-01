@@ -30,6 +30,7 @@ from estructo.pilares import editor_secao as es
 AGREGADO_MM = 19.0             # o mesmo dos arranjos do dimensionamento (`arranjos`)
 FACE_SO_COM_CANTOS = 0.20      # m: até aqui a face com as duas barras de canto não recebe outras
 TOL = 1e-6
+FORA_DO_ESPERADO = "o desenho do lance não está como o detalhe o fez"
 
 
 class NaoRedesenha(ValueError):
@@ -235,9 +236,47 @@ def _ferros_do_corte(doc, lance: str) -> list:
     return [o for o in doc.objetos if o.id in vinculos and o.ferro is not None]
 
 
+def _acertar_marcas(doc) -> None:
+    """Os textos, as barras do corte e as outras peças com a N que o ferro delas tem hoje. O objeto do ferro guarda no `conjunto` a N com
+    que foi desenhado; «Renumerar» troca só a marca do ferro, e o desenho continuava com a antiga. Vale lance a lance."""
+    from estructo.desenho.pecas_do_ferro import lances_das_pecas
+    lances = lances_das_pecas(doc)
+    marcas: dict = {}
+    for o in doc.objetos:
+        chaves = cd.chaves_do_conjunto(o)
+        if o.ferro is not None and o.ferro.marca and len(chaves) == 1:
+            (k,) = chaves
+            if _SO_MARCA.match(k):
+                marcas.setdefault((lances.get(o.id), k), set()).add(int(o.ferro.marca))
+    mapas: dict = {}
+    for (lance, k), novas in marcas.items():
+        if len(novas) == 1 and (n := next(iter(novas))) != int(_SO_MARCA.match(k).group(1)):
+            mapas.setdefault(lance, {})[k] = n
+    for o in doc.objetos:
+        mapa = mapas.get(lances.get(o.id))
+        chaves = (o.conjunto or "").split("|")
+        if not mapa or not mapa.keys() & set(chaves):
+            continue
+        if o.anotacao is not None and o.anotacao.texto:
+            no_texto = {int(_SO_MARCA.match(k).group(1)): mapa[k] for k in chaves if k in mapa}
+            o.anotacao.texto = cd._MARCA_NO_TEXTO.sub(lambda m, d=no_texto: f"N{d.get(int(m.group(1)), int(m.group(1)))}", o.anotacao.texto)
+        o.conjunto = cd.chave_conjunto(*(f"N{mapa[k]}{_SO_MARCA.match(k).group(2)}" if k in mapa else k for k in chaves))
+
+
+def acompanhar_renumeracao(doc, dif):
+    """A diferença do «Renumerar» com os textos e o corte do detalhe do pilar na numeração nova, na mesma ação."""
+    if dif.vazia or doc.tipo != "armadura_pilar" or not isinstance(doc.aplicacao, dict):
+        return dif
+    novo = _trabalho(doc)
+    cd.aplicar(novo, dif)
+    _acertar_marcas(novo)
+    return _diferenca(doc, novo, dif)
+
+
 def _ligar_aos_ferros(doc, lance: str) -> None:
     """As barras do corte com a posição (N) e a bitola do ferro delas na elevação. A barra que muda de bitola numa posição repetida nos
     lances ganha N nova (`comandos_documento._posicao_nova_se_repetida`), e o corte ficava com a antiga."""
+    _acertar_marcas(doc)
     ferros = _ferros_do_corte(doc, lance)
     mapa = {k: v for k, v in doc.aplicacao["barras_secao"].items() if v.get("lance") == lance}
     barras = {o.id: o for o in doc.objetos if o.id in mapa}
@@ -266,12 +305,20 @@ def _ligar_aos_ferros(doc, lance: str) -> None:
     mudou = [k for k, o in barras.items() if abs(float(mapa[k]["phi"]) - bitolas[o.conjunto]) > TOL]
     if not mudou:
         return
+    antiga = _phi_de_canto(mapa.values()) if next(iter(mapa.values()))["nx"] >= 2 else 0.0
     for k in mudou:
         mapa[k]["phi"] = bitolas[barras[k].conjunto]
     corte = _Corte(doc, lance)
     vivos = [mapa[k] for k in corte.barras]
     for v, (x, y) in zip(vivos, _eixos_reais(corte, [(v["dx"], v["dy"]) for v in vivos], [v["phi"] for v in vivos])):
         v["x"], v["y"] = x, y
+    if corte.circular or not antiga:
+        return
+    # a bitola muda a distância da barra ao canto, e com ela quem precisa de grampo (18.2.4)
+    arranjo = corte.info["nx"], corte.info["ny"]
+    depois = _eixos_do_arranjo(corte, *arranjo, _phi_de_canto(mapa.values()))
+    if _abscissas(*depois, corte.phi_t, False) != _abscissas(*_eixos_do_arranjo(corte, *arranjo, antiga), corte.phi_t, False):
+        _grampos(corte, arranjo, depois)
 
 
 def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros) -> None:
@@ -396,6 +443,7 @@ def _escrever(corte: _Corte, linha: list, palavras: list[str], inicio, conjunto:
     corte.apagar(linha[len(palavras):])
 
 
+_SO_MARCA = re.compile(r"^N(\d+)(|~.*)$")
 _COM_VEZES = re.compile(r"^(?:\d+[xX])?(\d+)$")
 _GRAMPO_NA_FAIXA = re.compile(r"^(?:\d+X)?N(\d+)$")
 
@@ -501,7 +549,8 @@ def _grampos(corte: _Corte, antes: tuple[int, int], novo) -> None:
     depois: dict = {}
     # os da seção se redesenham; do grampo cujo ferro foi apagado à mão saem também as sobras do croqui
     sobras = {k for o in na_secao for k in cd.chaves_do_conjunto(o)} - {f"N{k}" for k in marcas}
-    corte.apagar([*na_secao, *(o for o in corte.pecas if o.conjunto in sobras)])
+    sobras -= {f"N{o.ferro.marca}" for o in corte.pecas if o.ferro is not None}
+    corte.apagar([*na_secao, *(o for o in corte.pecas if o.conjunto in sobras and o.ferro is None and o.id not in corte.ap["barras_secao"])])
     for chave, o in list(atuais.items()):
         g = precisa.get(chave, 0)
         if g:
@@ -634,6 +683,10 @@ def _redesenhar(doc, lance: str, q: int, no_corte: int, editado, delta: int) -> 
     if not corte.circular:
         novo = [v for v in doc.aplicacao["barras_secao"].values() if v["lance"] == lance]
         _grampos(corte, (corte.info["nx"], corte.info["ny"]), _eixos_do_arranjo(corte, novo[0]["nx"], novo[0]["ny"], _phi_de_canto(novo)))
+    from estructo.pilares.verificar_secao import lances_que_nao_batem
+    if {o.id for o in _ferros_do_corte(doc, lance)} != {o.id for o in ferros} or any(
+            x[0] == lance for x in lances_que_nao_batem(doc, corte.pdt.N_BARRA_CORTE)):
+        raise NaoRedesenha(FORA_DO_ESPERADO)
 
 
 def _tentar(acao, *args) -> str:
@@ -645,7 +698,7 @@ def _tentar(acao, *args) -> str:
         return str(motivo)
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError, StopIteration):
         logging.getLogger(__name__).exception("corte do pilar não redesenhado")
-        return "o desenho do lance não está como o detalhe o fez"
+        return FORA_DO_ESPERADO
     return ""
 
 
@@ -670,7 +723,8 @@ def _tem_vinculo(doc) -> bool:
 
 def acompanhar_ferro(doc, dif):
     """A diferença da edição do ferro mais o redesenho do corte dos lances em que a quantidade dele mudou. Quando só a
-    bitola muda, as barras do corte ficam onde estão, com a posição e a bitola novas (é delas o «Verificar seção»)."""
+    bitola muda, as barras do corte ficam onde estão, com a posição e a bitola novas (é delas o «Verificar seção»), e os grampos seguem a
+    18.2.4."""
     from estructo.aplicacoes.pilar_detalhe import N_BARRA_CORTE
     from estructo.pilares.verificar_secao import lances_que_nao_batem
     if not _tem_vinculo(doc):
@@ -694,8 +748,6 @@ def acompanhar_ferro(doc, dif):
         tentativa = _trabalho(novo)
         if _tentar(_redesenhar, tentativa, lance, q, n, f"N{e.depois.ferro.marca}",
                    int(e.depois.ferro.quantidade) - int(e.antes.ferro.quantidade)):
-            continue
-        if any(x[0] == lance for x in lances_que_nao_batem(tentativa, N_BARRA_CORTE)):
             continue
         novo, feito = tentativa, True
     return _diferenca(doc, novo, dif) if feito else dif

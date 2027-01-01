@@ -237,6 +237,95 @@ def test_igual_ao_detalhe_gerado_com_a_quantidade_nova(b, h, n0, a0, n1, a1, kw)
     assert pdt.sobreposicoes(doc) == pdt.sobreposicoes(certo) == []
 
 
+@pytest.mark.parametrize("b, h, phi, n0, a0, n1, a1, por_camada", [
+    # eixo da barra de canto a 2,5 + 0,8 + 0,8 = 4,1 cm da face (ø16) ou 4,3 (ø20); o estribo ø8 protege até 16 cm do canto, e no
+    # máximo duas barras nesse trecho (18.2.4)
+    (0.60, 0.40, 16.0, 12, (3, 5), 18, (4, 7), {35.0: 2, 55.0: 5}),     # em x, 51,8 / 3 = 17,3: as 2; em y, 31,8 / 6 = 5,3: 3 em 15,9
+    (0.40, 0.40, 16.0, 4, (2, 2), 10, (4, 3), {}),                      # 31,8 / 3 = 10,6 e 31,8 / 2 = 15,9: todas protegidas
+    (1.20, 0.25, 20.0, 14, (7, 2), 16, (8, 2), {20.0: 4}),              # 111,4 / 7 = 15,91: a 2ª e a 7ª protegidas, as 4 do meio não
+])
+def test_os_grampos_contam_pelos_eixos_reais(b, h, phi, n0, a0, n1, a1, por_camada):
+    """O símbolo da barra no papel fica alguns milímetros fora do eixo dela; perto do limite de 20 vezes a bitola do estribo a conta
+    pelo símbolo mudava o número de grampos na tabela de ferros."""
+    (doc,) = _gerado(b, h, [n0], [a0], phi=phi, estribo=8.0)
+    _editar(doc, next(iter(doc.aplicacao["barras_do_corte"]["N1"])), n1)
+    v = next(iter(_mapa(doc, "N1").values()))
+    assert (v["nx"], v["ny"]) == a1 and _conferir(doc) == []
+    grampos = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    (_ox, _oy), k = es.ajuste_da_secao(doc, "N1")
+    medidas = {float(round(max(math.dist(p, q) for p, q in zip(f.pontos, f.pontos[1:])) / k * 100)): f.quantidade for f in grampos}
+    assert medidas == por_camada
+    assert {f.faixa[3] for f in grampos} <= {25}
+
+
+@pytest.mark.parametrize("b, h, arranjo, altura", [(0.40, 0.40, (2, 2), 1.0), (0.30, 0.90, (3, 2), 0.8), (0.14, 0.40, (2, 2), 0.8)])
+def test_lance_muito_baixo_nao_barra_a_edicao(b, h, arranjo, altura):
+    """A seção é mais alta que o lance: o redesenho não pode impedir a mudança da quantidade."""
+    n = 2 * sum(arranjo) - 4
+    doc = _gerado(b, h, [n] * 2, [arranjo] * 2, altura=altura, estribo=6.3)[0]
+    for lance in ("N1", "N2"):
+        _editar(doc, next(iter(doc.aplicacao["barras_do_corte"][lance])), 10)
+        assert por_que_nao(doc, lance) == ""
+    assert _conferir(doc) == [] and dd.validar(doc) == []
+
+
+def test_falha_no_redesenho_deixa_a_edicao_passar(monkeypatch):
+    from estructo.pilares import redesenhar_corte as rc
+
+    def quebra(*_a):
+        raise ValueError("inesperado")
+    monkeypatch.setattr(rc, "_grampos", quebra)
+    doc = _doc()
+    _editar(doc, _barra(doc, 1).id, 10)
+    assert _barra(doc, 1).ferro.quantidade == 10 and len(_mapa(doc, "L1")) == 8
+    assert por_que_nao(doc, "L1") != ""
+
+
+@pytest.mark.parametrize("apagar", ["comando do Delete", "só o ferro"])
+@pytest.mark.parametrize("n, vezes", [(10, 1), (4, 0)])
+def test_grampo_apagado_a_mao_antes(apagar, n, vezes):
+    doc = _doc()
+    h = _editar(doc, _barra(doc, 1).id, 12)
+    g = next(o.id for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo")
+    h.executar((cd.apagar if apagar == "só o ferro" else cd.apagar_e_renumerar)(doc, [g]))
+    _editar(doc, _barra(doc, 1).id, n)
+    grampos = [o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    assert [f.quantidade for f in grampos] == [1] * vezes
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    assert "2XN4" not in textos and "2x20" not in textos
+    assert textos.count("N4") == 2 * vezes                  # a chamada do croqui e a faixa
+    riscos = [o for o in doc.objetos if o.nivel == pdt.N_NA_SECAO and "N2" not in cd.chaves_do_conjunto(o)]
+    assert len(riscos) == 5 * vezes
+
+
+def test_texto_da_faixa_mudado_de_lugar_acompanha():
+    doc = _doc()
+    _editar(doc, _barra(doc, 1).id, 12)
+    o = next(o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto == "2XN4")
+    for x in [x for x in doc.objetos if x.anotacao is not None and x.anotacao.texto in ("N2", "2XN4") and "|" in x.conjunto]:
+        x.anotacao.pontos = [(x.anotacao.pontos[0][0] + 1.0, x.anotacao.pontos[0][1])]
+    _editar(doc, _barra(doc, 1).id, 14)
+    assert next(x for x in doc.objetos if x.id == o.id).anotacao.texto == "3XN4"
+
+
+def test_barra_mudada_de_lugar_a_mao_fica():
+    doc = _doc()
+    o = next(o for o in doc.objetos if o.id in _mapa(doc, "L1"))
+    o.primitiva.pontos = [(o.primitiva.pontos[0][0] + 0.03, o.primitiva.pontos[0][1])]
+    _editar(doc, _barra(doc, 1).id, 10)
+    assert len(_mapa(doc, "L1")) == 8 and "à mão" in por_que_nao(doc, "L1")
+
+
+def test_a_bitola_menor_que_passa_a_caber_redesenha():
+    """24 ø20 em duas faces de 50 cm não cabem (12 por face: 41,7 / 11 = 3,8 cm, menos que 2,28 + 2); ø10 cabem."""
+    (doc,) = _gerado(0.50, 0.14, [8], [(4, 2)], phi=20.0)
+    ident = next(iter(doc.aplicacao["barras_do_corte"]["N1"]))
+    _editar(doc, ident, 24)
+    assert len(_conferir(doc)) == 1 and "não cabem" in por_que_nao(doc, "N1")
+    cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, ident, bitola=10.0))
+    assert _conferir(doc) == [] and {v["phi"] for v in _mapa(doc, "N1").values()} == {10.0}
+
+
 def test_lance_isolado():
     docs = _gerado(0.50, 0.20, [8, 8], [(4, 2)] * 2, modelo=pdt.MODELO_LANCE)
     certo = _gerado(0.50, 0.20, [8, 10], [(4, 2), (5, 2)], modelo=pdt.MODELO_LANCE)[1]

@@ -18,6 +18,7 @@ inclinado ou escolhido à mão, barra engarrafada) fica como estava, e a confer�
 from __future__ import annotations
 
 import copy
+import logging
 import math
 import re
 from types import SimpleNamespace
@@ -94,6 +95,9 @@ class _Corte:
         if any(o.primitiva is None or o.primitiva.tipo != "Círculo" for o in self.barras.values()):
             raise NaoRedesenha("o lance tem barra engarrafada no corte")
         self.ajuste, self.k = ajuste, ajuste[1]
+        if any(math.dist(o.primitiva.pontos[0], es.para_documento(ajuste, (self.mapa[k]["dx"], self.mapa[k]["dy"]))) > 0.002 * self.k
+               for k, o in self.barras.items()):
+            raise NaoRedesenha("há barras do corte mudadas de lugar à mão")
         self.info = next(iter(self.mapa.values()))
         self.base, self.topo = self.info["base"], self.info["topo"]
         # as peças do lance: as gravadas pelo detalhe; no lance isolado, o desenho inteiro
@@ -201,9 +205,8 @@ def _donos(pontos, antigas, quantidades: dict) -> list:
     return saida
 
 
-def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros):
-    """Põe as barras novas no corte. Devolve (pontos, xs, ys) das tangentes ao estribo, do canto da seção (m); xs e ys vazios na
-    circular."""
+def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros) -> None:
+    """Põe as barras novas no corte e no mapa dele."""
     B, H = corte.B, corte.H
     antigas = [((v["dx"], v["dy"]), corte.barras[k].conjunto) for k, v in corte.mapa.items() if k in corte.barras]
     quantidades = _quantidades(corte, n, editado, delta, ferros)
@@ -219,7 +222,7 @@ def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros):
         if 2 * r_real * math.sin(math.pi / n) < livre_minimo(phi_max) + phi_max / 1000.0 - TOL:
             raise NaoRedesenha("as barras não cabem numa camada com o espaçamento mínimo (NBR 6118, 18.4.2.2)")
         u = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n)) for i in range(n)]
-        desenho, indices, nx, ny, xs, ys = [(r * a, r * b) for a, b in u], [(-1, -1)] * n, 0, 0, [], []
+        desenho, indices, nx, ny = [(r * a, r * b) for a, b in u], [(-1, -1)] * n, 0, 0
         donos = _donos(desenho, antigas, quantidades)
         reais = [((B / 2 - corte.c - (corte.phi_t + phi_de[c] / 2) / 1000.0) * a,
                   (B / 2 - corte.c - (corte.phi_t + phi_de[c] / 2) / 1000.0) * b) for (a, b), c in zip(u, donos)]
@@ -268,14 +271,22 @@ def _barras(corte: _Corte, n: int, editado: str, delta: int, ferros):
             saida.update(novo_mapa)
             novo_mapa = {}
     corte.ap["barras_secao"] = saida
-    return [(x + B / 2, y + H / 2) for x, y in desenho], xs, ys
 
 
 # ----------------------------------------------------------------------------------------------------------- grampos
-def _abscissas(pontos, xs, ys, phi_t: float, todas: bool) -> tuple[list, list]:
-    """Abscissas dos grampos em pé e ordenadas dos deitados (18.2.4), como no gerador."""
+def _eixos_do_arranjo(corte: _Corte, nx: int, ny: int, phi: float):
+    """(pontos tangentes ao estribo no desenho, pontos dos eixos reais, xs, ys do desenho), do canto da seção, na mesma ordem."""
+    args = corte.B, corte.H, nx, ny, corte.c, corte.phi_t, phi, phi
+    a, b, xs, ys = corte.pdt._pontos_barras(*args, corte.tg)
+    c, d, _xs, _ys = corte.pdt._pontos_barras(*args)
+    return a + b, c + d, xs, ys
+
+
+def _abscissas(pontos, eixos, xs, ys, phi_t: float, todas: bool) -> tuple[list, list]:
+    """Abscissas dos grampos em pé e ordenadas dos deitados, no desenho. Quem precisa de grampo sai dos eixos reais (18.2.4, 20 vezes a
+    bitola do estribo a partir do canto), como na armação; o símbolo no papel fica alguns milímetros fora deles."""
     from estructo.pilares.transversal import barras_sem_protecao
-    sem = range(len(pontos)) if todas else barras_sem_protecao([SimpleNamespace(x=x, y=y) for x, y in pontos], phi_t_mm=phi_t)
+    sem = range(len(pontos)) if todas else barras_sem_protecao([SimpleNamespace(x=x, y=y) for x, y in eixos], phi_t_mm=phi_t)
     return (sorted({round(pontos[i][0], 9) for i in sem if xs[0] + TOL < pontos[i][0] < xs[-1] - TOL}),
             sorted({round(pontos[i][1], 9) for i in sem if ys[0] + TOL < pontos[i][1] < ys[-1] - TOL}))
 
@@ -327,17 +338,16 @@ _COM_VEZES = re.compile(r"^(?:\d+[xX])?(\d+)$")
 _GRAMPO_NA_FAIXA = re.compile(r"^(?:\d+X)?N(\d+)$")
 
 
-def _faixas(corte: _Corte, antes: dict, depois: dict) -> None:
-    """O texto da faixa («N2 4XN3») com os grupos novos, no lance e, se ela já os dizia, no trecho da fundação. `antes` e
-    `depois`: {marca: grampos por camada}."""
+def _faixas(corte: _Corte, depois: dict) -> None:
+    """O texto da faixa («N2 4XN3») com os grupos novos, no lance e, se ela já os dizia, no trecho da fundação.
+    `depois`: {marca: grampos por camada}. Sem estribo interno no lance, toda outra posição do texto é de grampo, mesmo a que já foi apagada."""
     pdt, m = corte.pdt, float(corte.ap["escala"]) / 100.0
     f = corte.estribo.ferro
-    x_f, n_est = f.faixa[0][0], f"N{f.marca}"
+    n_est = f"N{f.marca}"
     depois = dict(sorted(depois.items()))
-    conj_antes = {n_est, *(f"N{k}" for k in antes)}
     conj_depois = cd.chave_conjunto(n_est, *(f"N{k}" for k in depois))
     textos = [o for o in corte.pecas if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.nivel == pdt.N_TEXTOS
-              and cd.chaves_do_conjunto(o) == conj_antes and abs(o.anotacao.angulo - math.pi / 2) < TOL and abs(o.anotacao.pontos[0][0] - x_f) < 1.5 * m]
+              and n_est in cd.chaves_do_conjunto(o) and abs(o.anotacao.angulo - math.pi / 2) < TOL]
     linhas = _palavras_em_linhas(textos, pdt, m)
     fundacao_com_grampo = bool(((corte.ap.get("dados") or {}).get("armacao") or {}).get("grampos_fundacao"))
     nomes_g = [f"{g}XN{k}" if g > 1 else f"N{k}" for k, g in depois.items()]
@@ -346,23 +356,28 @@ def _faixas(corte: _Corte, antes: dict, depois: dict) -> None:
     def do_lance(li) -> bool:
         centro = li[0].anotacao.pontos[0][1] + pdt.comprimento_linha([o.anotacao.texto for o in li]) * m / 2
         return corte.base < centro < corte.topo
-    for li, palavras in zip(linhas, todas):
-        marcas = [mm.group(1) for mm in map(_GRAMPO_NA_FAIXA.match, palavras) if mm]
-        if not marcas:
+
+    def de_grampo(w) -> bool:
+        return bool(mm := _GRAMPO_NA_FAIXA.match(w)) and int(mm.group(1)) != f.marca
+    com_grampo = {do_lance(li) for li, palavras in zip(linhas, todas) if any(map(de_grampo, palavras))}
+    for li, palavras, no_lance in [(li, p, do_lance(li)) for li, p in zip(linhas, todas)]:
+        if not any(map(_GRAMPO_NA_FAIXA.match, palavras)):
             continue
-        if not do_lance(li) and not fundacao_com_grampo:
+        if not no_lance and not fundacao_com_grampo:
             continue
-        mantem = [w for w in palavras if not (mm := _GRAMPO_NA_FAIXA.match(w)) or int(mm.group(1)) not in antes]
-        if mantem == palavras and antes:
+        mantem = [w for w in palavras if not de_grampo(w)]
+        if mantem == palavras and no_lance in com_grampo:
             continue                                      # a linha só do estribo, no lance curto (2XN19 numa, 12XN20 na outra)
         novas = mantem + nomes_g
         x, y = li[0].anotacao.pontos[0]
+        if novas == palavras:
+            continue
         if not novas:
             corte.apagar(li)
             continue
         centro = y + pdt.comprimento_linha(palavras) * m / 2
         metade = pdt.comprimento_linha(novas) * m / 2
-        if do_lance(li):
+        if no_lance:
             livre = pdt.FOLGA_FAIXA_NIVEL * m
             if 2 * metade <= corte.topo - corte.base - 2 * livre:
                 centro = min(max(centro, corte.base + livre + metade), corte.topo - livre - metade)
@@ -381,15 +396,15 @@ def _faixas(corte: _Corte, antes: dict, depois: dict) -> None:
             o.conjunto = conj_depois
 
 
-def _grampos(corte: _Corte, pontos_antes, eixos_antes, pontos, xs, ys) -> None:
+def _grampos(corte: _Corte, antes, depois_) -> None:
     pdt, doc = corte.pdt, corte.doc
     ferros = [o for o in corte.pecas if o.ferro is not None and o.ferro.tipo == "grampo"]
     travadas = set((doc.tqs_editor or {}).get("travadas") or ())
     if any(o.ferro.marca in travadas for o in ferros):
         raise NaoRedesenha("os grampos do lance estão travados")
     marcas = {o.ferro.marca for o in ferros}
-    nomes = {f"N{k}" for k in marcas}
-    na_secao = [o for o in corte.pecas if o.nivel == pdt.N_NA_SECAO and o.conjunto and set(o.conjunto.split("|")) <= nomes]
+    n_est = f"N{corte.estribo.ferro.marca}"
+    na_secao = [o for o in corte.pecas if o.nivel == pdt.N_NA_SECAO and o.conjunto and n_est not in cd.chaves_do_conjunto(o)]
     if any(o.primitiva is not None and o.primitiva.tipo == "Polilinha" for o in na_secao):
         raise NaoRedesenha("o lance tem grampo inclinado")
     W, Hs = corte.B - 2 * corte.c, corte.H - 2 * corte.c
@@ -399,7 +414,7 @@ def _grampos(corte: _Corte, pontos_antes, eixos_antes, pontos, xs, ys) -> None:
         larguras = [float(t) for t in (round(Hs * 100.0, 1), round(W * 100.0, 1))]
         medida = max(math.dist(a, b) for a, b in zip(o.ferro.pontos, o.ferro.pontos[1:])) / corte.k * 100.0
         return abs(medida - larguras[0]) <= abs(medida - larguras[1])
-    antes_x, antes_y = _abscissas(pontos_antes, *eixos_antes, corte.phi_t, False)
+    antes_x, antes_y = _abscissas(*antes, corte.phi_t, False)
     grupos = {o.ferro.marca: int(o.ferro.grupos or 1) for o in ferros}
     tem, calculado = sum(grupos.values()), len(antes_x) + len(antes_y)
     dados = corte.ap.get("dados") or {}
@@ -409,7 +424,8 @@ def _grampos(corte: _Corte, pontos_antes, eixos_antes, pontos, xs, ys) -> None:
     # com mais grampos do que a norma pede, um em toda barra: o redesenho nunca fica com menos proteção do que havia
     todas = bool(la.get("grampos_todas")) or tem > calculado or any(
         p.get("em_toda_barra") for p in (dados.get("armacao") or {}).get("posicoes") or ())
-    em_x, em_y = _abscissas(pontos, xs, ys, corte.phi_t, todas)
+    em_x, em_y = _abscissas(*depois_, corte.phi_t, todas)
+    xs, ys = depois_[2], depois_[3]
     precisa = {True: len(em_x) + len(em_y)} if quadrada else {True: len(em_x), False: len(em_y)}
     atuais: dict = {}
     for o in ferros:
@@ -418,8 +434,9 @@ def _grampos(corte: _Corte, pontos_antes, eixos_antes, pontos, xs, ys) -> None:
             raise NaoRedesenha("o lance tem mais de uma posição de grampo no mesmo sentido")
         atuais[chave] = o
     depois: dict = {}
-    # redesenha os da seção
-    corte.apagar(na_secao)
+    # os da seção se redesenham; do grampo cujo ferro foi apagado à mão saem também as sobras do croqui
+    sobras = {k for o in na_secao for k in cd.chaves_do_conjunto(o)} - {f"N{k}" for k in marcas}
+    corte.apagar([*na_secao, *(o for o in corte.pecas if o.conjunto in sobras)])
     for chave, o in list(atuais.items()):
         g = precisa.get(chave, 0)
         if g:
@@ -442,8 +459,7 @@ def _grampos(corte: _Corte, pontos_antes, eixos_antes, pontos, xs, ys) -> None:
             for v in em_y:
                 pdt._grampo_na_secao(d, "v", d.sec(v), d.sec(xs[0]), d.sec(xs[-1]), r, perna)
         corte.colar(d)
-    if depois != grupos:
-        _faixas(corte, grupos, depois)
+    _faixas(corte, depois)
 
 
 def _grupos_do_grampo(corte: _Corte, o, g: int) -> None:
@@ -500,7 +516,7 @@ def _grampo_novo(corte: _Corte, em_pe: bool, largura: float, g: int) -> int:
     grupo = [(o, c) for o, c in grupo if c[0] < x_nivel - TOL and corte.base - TOL <= (c[1] + c[3]) / 2 <= corte.topo + TOL]
     marca = marca_automatica(doc, next(o.ferro for o in croqui(0, None).objetos if o.ferro is not None))
     if not em_pe:
-        d = croqui(marca, (min(c[1] for _o, c in grupo) - canto[1]) / m)
+        d = croqui(marca, (min((c[1] for _o, c in grupo), default=canto[1]) - canto[1]) / m)
         c = pdt.caixa_de(d.objetos, m)
         c = (c[0] + canto[0], c[1] + canto[1], c[2] + canto[0], c[3] + canto[1])
         ocupado = [caixa(o) for o in doc.objetos if o.nivel != pdt.N_INDICACAO]
@@ -508,7 +524,8 @@ def _grampo_novo(corte: _Corte, em_pe: bool, largura: float, g: int) -> int:
         if livre:
             return _por_croqui(corte, d, marca, fundo, topo, s, q)
     alto = pdt.caixa_de(croqui(marca, None).objetos, m)            # à direita do que está na altura dele, como no gerador
-    direita = max(c[2] for _o, c in grupo if c[3] > alto[1] + canto[1] and c[1] < alto[3] + canto[1])
+    direita = max((c[2] for _o, c in grupo if c[3] > alto[1] + canto[1] and c[1] < alto[3] + canto[1]), default=ox)
+    direita = max(direita, ox + corte.k * corte.B / 2)        # no lance baixo, a seção passa da altura dele
     x_g = (direita - canto[0]) / m + pdt.GRAMPO_AFAST
     d = croqui(marca, None, x_g)
     sobra = x_nivel - (pdt.caixa_de(d.objetos, m)[2] + canto[0] + 0.3 * m)
@@ -535,6 +552,10 @@ def _por_croqui(corte: _Corte, d, marca: int, fundo, topo, s: float, q: int) -> 
 
 
 # ------------------------------------------------------------------------------------------------------- o redesenho
+def _phi_de_canto(barras) -> float:
+    return max(float(v["phi"]) for v in barras if v["i"] in (0, v["nx"] - 1) and v["j"] in (0, v["ny"] - 1))
+
+
 def _redesenhar(doc, lance: str, q: int, no_corte: int, editado, delta: int) -> None:
     """Redesenha o corte do `lance` no documento de trabalho, com `q` barras na elevação. Recusa com `NaoRedesenha`."""
     corte = _Corte(doc, lance)
@@ -546,12 +567,24 @@ def _redesenhar(doc, lance: str, q: int, no_corte: int, editado, delta: int) -> 
     ferros = [o for o in doc.objetos if o.id in vinculos and o.ferro is not None]
     eixos = None
     if not corte.circular:
-        a, b, xs, ys = corte.pdt._pontos_barras(corte.B, corte.H, corte.info["nx"], corte.info["ny"], corte.c, corte.phi_t, 0.0, 0.0,
-                                                corte.tg)
-        eixos = (a + b, (xs, ys))
-    pontos, xs, ys = _barras(corte, n, editado, delta, ferros)
+        eixos = _eixos_do_arranjo(corte, corte.info["nx"], corte.info["ny"], _phi_de_canto(corte.mapa.values()))
+    _barras(corte, n, editado, delta, ferros)
     if eixos is not None:
-        _grampos(corte, *eixos, pontos, xs, ys)
+        novo = [v for v in doc.aplicacao["barras_secao"].values() if v["lance"] == lance]
+        _grampos(corte, eixos, _eixos_do_arranjo(corte, novo[0]["nx"], novo[0]["ny"], _phi_de_canto(novo)))
+
+
+def _tentar(doc, *args) -> str:
+    """O motivo de o corte não se redesenhar; "" quando se redesenhou em `doc`. Um desenho fora do esperado nunca barra a edição do ferro:
+    o corte fica como está, com o aviso."""
+    try:
+        _redesenhar(doc, *args)
+    except NaoRedesenha as motivo:
+        return str(motivo)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError, StopIteration):
+        logging.getLogger(__name__).exception("corte do pilar não redesenhado")
+        return "o desenho do lance não está como o detalhe o fez"
+    return ""
 
 
 def _longitudinal(f) -> bool:
@@ -581,7 +614,7 @@ def acompanhar_quantidade(doc, dif):
     if not _tem_vinculo(doc):
         return dif
     mudou = {e.id: e for e in dif.alterados if _longitudinal(e.antes.ferro) and _longitudinal(e.depois.ferro)
-             and int(e.antes.ferro.quantidade) != int(e.depois.ferro.quantidade)}
+             and (int(e.antes.ferro.quantidade), e.antes.ferro.bitola) != (int(e.depois.ferro.quantidade), e.depois.ferro.bitola)}
     if not mudou:
         return dif
     novo = _trabalho(doc)
@@ -592,10 +625,8 @@ def acompanhar_quantidade(doc, dif):
         if e is None or not n:
             continue
         tentativa = _trabalho(novo)
-        try:
-            _redesenhar(tentativa, lance, q, n, f"N{e.depois.ferro.marca}",
-                        int(e.depois.ferro.quantidade) - int(e.antes.ferro.quantidade))
-        except NaoRedesenha:
+        if _tentar(tentativa, lance, q, n, f"N{e.depois.ferro.marca}",
+                   int(e.depois.ferro.quantidade) - int(e.antes.ferro.quantidade)):
             continue
         if any(x[0] == lance for x in lances_que_nao_batem(tentativa, N_BARRA_CORTE)):
             continue
@@ -611,10 +642,7 @@ def por_que_nao(doc, lance: str) -> str:
         if x != lance or not n:
             continue
         ferro = next((o.ferro for o in doc.objetos if o.id in ids and o.ferro is not None), None)
-        try:
-            _redesenhar(_trabalho(doc), lance, q, n, f"N{ferro.marca}" if ferro else "", q - n)
-        except NaoRedesenha as motivo:
-            return str(motivo)
+        return _tentar(_trabalho(doc), lance, q, n, f"N{ferro.marca}" if ferro else "", q - n)
     return ""
 
 

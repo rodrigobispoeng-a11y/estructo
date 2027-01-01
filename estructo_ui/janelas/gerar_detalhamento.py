@@ -74,7 +74,7 @@ class JanelaGerarDetalhamento(QDialog):
             coluna.addWidget(metalica, 4)
             metalica.setEnabled(False)
             self.lista_pavimentos.setMinimumHeight(90)
-            self.resize(780, 860)
+            self.resize(780, 900)
         # SF.1 (Eng. Rodrigo, 19/12/2026): as folhas já geradas que ficaram para trás do modelo ou dos detalhes são
         # atualizadas junto (planta, corte e notas refeitos, textos das lajes otimizados), sem mexer na disposição
         self.edificio = edificio

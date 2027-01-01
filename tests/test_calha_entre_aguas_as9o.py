@@ -368,7 +368,7 @@ def test_solidos_nao_se_cortam():
 def test_prancha_com_o_corte_da_calha_entre_aguas():
     p, e, _tr, tl = naves()
     docs = _docs(p, e)
-    detalhes = _textos(docs[f"Detalhes do telhamento - {tl.nome}"])
+    detalhes = _textos(docs[f"Detalhes das calhas - {tl.nome}"])
     assert any(t.endswith("CALHA ENTRE ÁGUAS") for t in detalhes) and any(t.endswith("CALHA ENTRE ÁGUAS NO CONDUTOR") for t in detalhes)
     assert detalhes.count("80") == 2 and {"400", "150", f"{600 * COS:.0f}"} <= set(detalhes)
     assert any("SUPORTE DA CALHA 1.1/2\" × 1/4\" A CADA 1000 mm" in t for t in detalhes) and "EM FURO OBLONGO NA HORIZONTAL" in detalhes

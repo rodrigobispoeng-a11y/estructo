@@ -430,10 +430,10 @@ def _parte(o, cena, vista, lugar: Lugar, qual: str, escala: int) -> tuple:
         mp.linhas_da_perspectiva(f, mp.da_perspectiva(parte), *mp.olhar(vista.azimute, vista.elevacao), mp.dos_furos(parte.pecas))
         return f, "PERSPECTIVA"
     if b is not None and qual == vd.SUPERIOR:
-        mb.desenhar(f, o, b.numero, b, com_vista=False)
+        mb.desenhar(f, o, b)
         return f, "VISTA SUPERIOR EM CORTE"
     if b is not None and qual == vd.LATERAL:
-        mb._vista(f, o, b, "", 0.0, 0.0, 0.0)
+        mb._vista(f, o, b)
         return f, "VISTA LATERAL"
     if n is not None and n.tipo == mc.NO_PILAR and qual == vd.SUPERIOR:
         ml._no_pilar(f, oc, n)

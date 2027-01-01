@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -466,16 +466,56 @@ def nome_do_desenho(numero: int) -> str:
 
 
 def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int, sob: str = ""):
-    nome = nome_do_desenho(numero)
-    f = _Folha(o.escala(nome, 10 if bs[0].pilares[0].nome else o.escala_tipica("base")))
-    f.em(0.0, 0.0)
-    desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)", sob=sob)
+    """Em quatro quadrantes, como os outros detalhes de ligação (Eng. Rodrigo, 01/01/2027): a planta, a elevação embaixo dela, a vista de lado com as
+    alturas e a perspectiva."""
+    from estructo.aplicacoes import metalica_ligacoes_lidas as ll
+    nome, b = nome_do_desenho(numero), bs[0]
+    f = _Folha(o.escala(nome, 10 if b.pilares[0].nome else o.escala_tipica("base")))
+    partes, caixas = [], []
+    for desenho in (lambda: _vista(f, o, de_frente(b), cotas=False), lambda: desenhar(f, o, b), lambda: _vista(f, o, b), lambda: _perspectiva(f, cena, b)):
+        f.em(0.0, 0.0)
+        f.__dict__.pop("p", None)
+        desenho()
+        partes.append(f.objetos[:])
+        caixas.append(ll._caixa(f))
+        f.objetos.clear()
+    f.__dict__.pop("p", None)
+    ll.em_quadrantes(f, partes, caixas, f"DETALHE BASE {numero:02d} ({len(bs)}X)", "\n".join(x for x in (sob, *_materiais(b), *_do_arquivo(b, b.pilares[0])) if x))
     marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
     return _documento(f, nome, LIGACOES, ordem, pecas=sorted(marcas))
 
 
-def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "", sob: str = "") -> None:
-    """A planta da base com as cotas e, ao lado, a vista com os chumbadores."""
+def de_frente(b: Base) -> Base:
+    """A mesma base com o x dela no lugar do y: a vista de lado desta é a de frente, com a direita da planta à direita."""
+    def g(q):
+        return (-q[1], q[0], *q[2:])
+
+    def contorno(c):
+        return [g(q) for q in c]
+    return replace(b, x=-b.y, y=b.x, bloco=contorno(b.bloco), chapas=[(contorno(c), *z) for c, *z in b.chapas], arruelas=[(contorno(c), *z) for c, *z in b.arruelas],
+                   porcas=[(*g(q[:2]), *q[2:]) for q in b.porcas], grouts=[(contorno(x), contorno(y), *z) for x, y, *z in b.grouts],
+                   chumbadores=[(np.column_stack([-p[:, 1], p[:, 0], p[:, 2]]), *resto) for p, *resto in b.chumbadores], ancoras=[(contorno(c), *z) for c, *z in b.ancoras])
+
+
+def _perspectiva(f: _Folha, cena: mc.Cena, b: Base) -> None:
+    """Do canto: o pé do pilar com as chapas e os chumbadores, cortado na mesma altura das vistas, sobre o bloco."""
+    from estructo.aplicacoes import metalica_criadas as mk
+    from estructo.aplicacoes import metalica_plantas as mp
+    meia = max(abs(v) for q in b.bloco for v in q) + 60.0
+    baixo, alto = -b.altura - 20.0, _corte(b)
+    j = mk.Janela(b.centro + np.array([0.0, 0.0, (alto + baixo) / 2]), np.array(b.x, float), np.array(mv.Z, float), (meia, (alto - baixo) / 2, meia))
+    parte = mk.recortada(cena, j, {i for p in b.pilares for i in (p.elemento_id, *p.elementos) if i} or None)
+    az = math.degrees(math.atan2(-b.y[1], -b.y[0])) + 35.0
+    mp.linhas_da_perspectiva(f, mp.da_perspectiva(parte), *mp.olhar(az, 25.0), mp.dos_furos(parte.pecas))
+
+
+def _corte(b: Base) -> float:
+    """mm acima do bloco em que o pilar sai cortado."""
+    return max(max((p[0][2] for p, _d, _n in b.chumbadores), default=150.0) + 130.0, max((z1 for _c, _z0, z1 in b.chapas), default=0.0) + 230.0)
+
+
+def desenhar(f: _Folha, o, b: Base) -> None:
+    """A planta da base com as cotas."""
     _planta_da_base(f, b)
     xs, ys = zip(*b.bloco)
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -523,10 +563,6 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     if not livre:                                           # do eixo do pilar às bordas do bloco
         corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0)
         corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1)
-    # a chapa e o grout
-    letra = _letra_da_vista(numero)
-    if com_vista:
-        mv.marca_de_vista(f, (x1 / m + 2.3 * passo, (y0 + 0.35 * (y1 - y0)) / m), (-1.0, 0.0), letra)
     p = b.pilares[0]
     d = b.do_modelo
     lidas = _soldas_lidas(b, p)
@@ -538,12 +574,6 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     alvo = f.p(mesa)
     if not lidas:
         _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), *solda)
-    baixo = y0 / m - (3.0 + 1.3 * max(0, len(lidas) - 1)) * passo
-    if not titulo:
-        return
-    mv.titulo(f, titulo, (x0 / m - 0.2 * passo, baixo - 0.6 * passo), sob="\n".join(x for x in (sob, *_materiais(b), *_do_arquivo(b, p)) if x))
-    if com_vista:
-        _vista(f, o, b, letra, x1 / m + 2.3 * passo + 50.0 * f.mm + 3.2 * passo, y0 / m, baixo - 0.6 * passo)
 
 
 def _materiais(b: Base) -> list[str]:
@@ -599,11 +629,6 @@ def _do_arquivo(b: Base, p: mc.Peca) -> list[str]:
     return saida
 
 
-def _letra_da_vista(numero: int) -> str:
-    from estructo.aplicacoes.metalica_folha import letra
-    return letra(numero - 1)
-
-
 def _secao(b: Base, p: mc.Peca) -> list:
     return [b.planta(q) for c in p.corpos if c.tipo == pd.PERFIL for f in c.faces for q in f if abs(p.local(q)[0] - p.s0) < 60] or [(0.0, 0.0)]
 
@@ -625,13 +650,13 @@ def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool, t
     f.solda(N_SOLDA, alvo, onde, sm.solda(q, contorno=contorno, obra=de_obra, cauda="\n".join(["TÍP."] if filete else [*tipo.upper().split(), "TÍP."])))
 
 
-def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo: float) -> None:
-    """A vista de lado: y da base na horizontal e z para cima, com o fundo do bloco em `y` (m da folha)."""
+def _vista(f: _Folha, o, b: Base, cotas: bool = True) -> None:
+    """A vista de lado: y da base na horizontal e z para cima, com o topo do bloco na origem. Sem `cotas`, só o desenho."""
     from estructo.aplicacoes.metalica_folha import _mm
     m, _t, mmp = 1000.0, f.t, f.mm * 1000
     ys = [q[1] for q in b.bloco]
     y0, y1 = min(ys), max(ys)
-    f.em(x - y0 / m, y + b.altura / m)
+    f.em(0.0, 0.0)
     passo = 7.5 * f.mm
     fora = [(g[0], g[1], g[2], g[3]) for g in b.grouts]
     mv.hachura(f, [(y0, -b.altura), (y1, -b.altura), (y1, 0.0), (y0, 0.0)], "Concreto", 1.0)
@@ -643,7 +668,7 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         f.anel(N_CHAPA, [(a, z0), (e, z0), (e, z1), (a, z1)])
     tc = max((z1 for _c, _z0, z1 in b.chapas), default=0.0)
     ponta = max((p[0][2] for p, _d, _n in b.chumbadores), default=150.0)
-    corte = max(ponta + 130.0, tc + 230.0)
+    corte = _corte(b)
     for p in b.pilares:                                     # o pilar em projeção, tracejado
         ys_ = _unicos((q[1] for q in _secao(b, p)), 1.0)
         for v in ys_:
@@ -686,6 +711,8 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         if (round(a), round(z0)) not in ja:
             ja.add((round(a), round(z0)))
             f.anel(N_CHUMBADOR, [(a, z0), (e, z0), (e, z1), (a, z1)])
+    if not cotas:
+        return
     # cotas de cima
     hy = _unicos((p[0][1] for p, _d, _n in b.chumbadores), 2.0)
     cy = [b.planta(p.ponto(p.s0))[1] for p in b.pilares]
@@ -755,8 +782,6 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
             q = f.p((min(v[1] for v in c[0]), c[2]))
             mv.chamada(f, [o.cena.nome(ar[0][0]), "(TÍP.)"], q, (q[0] - 5.0 * f.mm, q[1] + 4.5 * f.mm), -1.0)
     mv.chamada(f, ["VER INDICAÇÃO DO PILAR", "NA PLANTA DE LOCAÇÃO"], alvo, (alvo[0] + 6.0 * f.mm + max(0.0, f.p((hy[-1] if hy else 0, 0))[0] - alvo[0]), alto + 0.35 * passo), 1.0)
-    if letra:
-        mv.titulo(f, f"VISTA {letra}", (esq + 0.35 * (y1 - y0) / m, base_do_titulo))
 
 
 def _fundo(b: Base) -> float:

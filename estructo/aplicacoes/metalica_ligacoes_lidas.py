@@ -515,12 +515,17 @@ ENTRE_MM = 8.0                   # de papel, entre uma vista e a outra, com as c
 
 
 def _detalhe(m: _Montado, sob: str = ""):
-    """Os quatro quadrantes: a planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda. Cada
-    vista fica a `ENTRE_MM` da vizinha; a planta na prumada da elevação e a vista de lado no nível dela."""
-    d, f, mm = m.d, m.f, m.f.mm
-    sob = sob or d.titulo.upper()
+    d, sob = m.d, sob or m.d.titulo.upper()
+    em_quadrantes(m.f, m.partes, m.caixas, f"{d.nome} ({d.quantidade}X)", sob)
+    return _documento(m.f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
+
+
+def em_quadrantes(f: _Folha, partes, caixas, titulo: str, sob: str) -> None:
+    """A planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda. Cada vista fica a `ENTRE_MM` da
+    vizinha; a planta na prumada da elevação e a vista de lado no nível dela. `partes` e `caixas`: elevação, planta, lado e perspectiva."""
+    mm = f.mm
     pe_mm = TITULO_MM + 3.4 * sob.count("\n")
-    e, p, l, v = m.caixas
+    e, p, l, v = caixas
     vao = ENTRE_MM * mm
 
     def acima(x0: float, x1: float, baixo: float, postas) -> float:
@@ -536,11 +541,10 @@ def _detalhe(m: _Montado, sob: str = ""):
     y0 = max((planta[1] + planta[3] - altura) / 2, acima(x0, x0 + largura, 0.0, [e, lado]))
     lugares = [(0.0, 0.0), (0.0, dp), (dl, 0.0), (x0 - v[0], y0 - v[1])]
     esquerda, pe = min(e[0], planta[0]), min(e[1], lado[1])
-    for objetos, (i, j) in zip(m.partes, lugares):
+    for objetos, (i, j) in zip(partes, lugares):
         f.objetos += [deslocado(q, i - esquerda, j - pe + pe_mm * mm) for q in objetos]
     f.em(0.0, 0.0)
-    mv.titulo(f, f"{d.nome} ({d.quantidade}X)", (0.8 * mm, (pe_mm - 6.0) * mm), sob=sob)
-    return _documento(f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
+    mv.titulo(f, titulo, (0.8 * mm, (pe_mm - 6.0) * mm), sob=sob)
 
 
 def _de_onde(z, n: Ligacao) -> tuple[float, float]:

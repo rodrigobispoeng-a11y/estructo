@@ -29,7 +29,8 @@ ASSUNTOS = (PERSPECTIVAS, LOCACAO, PLANTAS, ELEVACOES, TORRES, TELHAS, PISOS, DA
 _MONTAGEM = (("Perspectiva", PERSPECTIVAS), ("Locação", LOCACAO), ("Planta de telhamento", TELHAS), ("Fechamento da parede", TELHAS),
              ("Paginação dos painéis", TELHAS), ("Laje de steel deck", PISOS), ("Pinos da laje", PISOS), ("Planta", PLANTAS),
              ("Detalhes das torres", TORRES))
-_LIGACOES = (("Lista de telhas", DAS_LISTAS), ("Detalhes do telhamento", DETALHES_DAS_TELHAS), ("Chapas recortadas", DETALHES_DAS_TELHAS),
+_LIGACOES = (("Lista de telhas", DAS_LISTAS), ("Detalhes do telhamento", DETALHES_DAS_TELHAS), ("Detalhes das calhas", DETALHES_DAS_TELHAS),
+             ("Chapas recortadas", DETALHES_DAS_TELHAS),
              ("Cortes da laje de steel deck", DETALHES_DOS_PISOS), ("Detalhes típicos da laje", DETALHES_DOS_PISOS),
              ("Vigas mistas", DETALHES_DOS_PISOS))
 _DA_VISTA = {"Vista 3D": PERSPECTIVAS, "Planta": PLANTAS}            # a vista criada pelo usuário, com o nome dele: pelo tipo

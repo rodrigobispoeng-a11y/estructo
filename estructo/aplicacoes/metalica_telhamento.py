@@ -26,6 +26,7 @@ from estructo.aplicacoes.metalica_folha import (
     N_FURO,
     N_MARCA,
     N_OCULTA,
+    N_PERFIL,
     N_QUADRO,
     PLANTA_MM,
     SUBTITULO_MM,
@@ -40,6 +41,7 @@ from estructo.aplicacoes.metalica_folha import (
     letra,
 )
 from estructo.desenho import documento as dd
+from estructo.desenho.dxf_documento import PERSPECTIVA
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import aberturas_cobertura as ac
@@ -56,7 +58,7 @@ from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo.elementos import DesenhoPlanta
 
 COBERTURA, PAREDE, PAINEIS = "Planta de telhamento", "Fechamento da parede", "Paginação dos painéis"
-CORTES, RECORTADAS, LISTA = "Detalhes do telhamento", "Chapas recortadas", "Lista de telhas e painéis"
+CORTES, DAS_CALHAS, RECORTADAS, LISTA = "Detalhes do telhamento", "Detalhes das calhas", "Chapas recortadas", "Lista de telhas e painéis"
 ESCALA_DOS_CORTES = 5
 DISTANCIAS = (3.5, 5.0, 7.0, 9.5, 12.0, 15.0, 19.0, 24.0)               # mm de papel, da seta ao texto
 FICA, EMENDA_DO_CORTE = 260.0, 30.0       # mm: o que se vê da ponta da chapa antes da interrupção, e o vão dela
@@ -129,6 +131,11 @@ class Corte:
             elif y1 < 0 and q[1] < meio:
                 q[1] += encolhe
         return q
+
+    @property
+    def da_calha(self) -> bool:
+        """AS.2z5: os cortes das calhas saem num desenho só deles."""
+        return "CALHA" in self.titulo
 
     @property
     def partes(self) -> list[tuple]:
@@ -258,10 +265,16 @@ def paginacao(o, v: Vista, tabela, ordem: int):
     for texto, alvo in dos_vaos:
         mv.chamada_livre(f, oc, [texto], alvo, nivel=N_QUADRO)
     _hachurar_translucidas(f, oc, v, chapas)
+    if v.em_pe:
+        _ondas(f, oc, v, chapas)
     bx0, by0, bx1, _by1 = f.caixa()
     mv.titulo(f, v.titulo, (bx0, by0 - 6.0 * f.mm))
     _quadros(f, v, [c for k in v.faces for c in chapas[k]], tabela, bx1 + 12.0 * f.mm, caixa[3] + 16.0 * f.mm, sorted(requadros), ap.da_ligacao(o.edificio, ids) if ids else "", _nas_bordas(o.edificio, v))
-    return _documento(f, v.nome, MONTAGEM, ordem)
+    doc = _documento(f, v.nome, MONTAGEM, ordem)
+    for n in doc.niveis:                                     # as ondas na pena fina, para a chapa e as marcas continuarem à frente
+        if n.numero == N_PERFIL:
+            n.nome = f"Ondas das telhas {PERSPECTIVA}"
+    return doc
 
 
 def _nas_bordas(edificio, v: Vista) -> list[str]:
@@ -272,6 +285,46 @@ def _nas_bordas(edificio, v: Vista) -> list[str]:
         return []
     deles = {m.id for m in fc.macros_com_peso(edificio, v.d.macro)}
     return bv.notas_da_cobertura(edificio, [x for x in ac.do_edificio(edificio) if x.tercas in deles])
+
+
+ENTRE_ONDAS_MM = 0.5                     # no papel: duas linhas da onda mais juntas do que isto viram uma
+RAMPA_MM = 1.0                           # no papel: rampa mais estreita do que isto sai só com a borda da onda alta
+
+
+def dobras_da_onda(produto, escala: int) -> list[float]:
+    """Onde a telha vista de frente muda de plano, em m da largura útil: o pé e o alto de cada rampa; na ondulada, o alto e o baixo de cada onda. O que
+    fica junto demais no papel se reduz às bordas da onda alta e, menor ainda, ao meio dela. Vazio nas chapas lisas."""
+    if not produto.altura:
+        return []
+    ondas = max(1, round(produto.util / produto.passo))
+    p, menor = produto.util / ondas, ENTRE_ONDAS_MM * escala / 1000
+    if not produto.crista:
+        return [(k + y) * p for k in range(ondas) for y in ((0.0, 0.5) if p / 2 >= menor else (0.5,)) if k or y]
+    alta, rampa = produto.crista, produto.rampa
+    meia = [alta / 2] if alta >= menor else [0.0]
+    if rampa >= RAMPA_MM * escala / 1000 and alta >= menor and p - alta - 2 * rampa >= menor:
+        meia.append(alta / 2 + rampa)
+    return sorted({round((k + 0.5) * p + lado * m, 6) for k in range(ondas) for m in meia for lado in (-1, 1)})
+
+
+def _ondas(f: _Folha, oc: mv.Ocupado, v: Vista, chapas) -> None:
+    """Pedido do Eng. Rodrigo de 01/01/2027: «Nas vistas de elevações com fechamentos, represente as ondas altas e baixas das telhas». Interrompidas nos
+    vãos, nos recortes e em volta dos textos."""
+    from shapely.geometry import LineString, Polygon, box
+    from shapely.ops import unary_union
+    dobras = dobras_da_onda(v.d.p.produto, f.escala)
+    if not dobras:
+        return
+    textos = unary_union([box(*c) for c in oc.caixas])
+    for k in v.faces:
+        for c in chapas[k]:
+            chapa = Polygon([v.q(k, *p) for p in c.contorno], [[v.q(k, *p) for p in anel] for anel in c.furos])
+            s0, s1 = min(q[1] for q in c.contorno) - 1.0, max(q[1] for q in c.contorno) + 1.0
+            for x in dobras:
+                livre = LineString([v.q(k, c.t0 + x, s0), v.q(k, c.t0 + x, s1)]).intersection(chapa).difference(textos)
+                for g in getattr(livre, "geoms", [livre]):
+                    if g.geom_type == "LineString" and g.length > f.mm:
+                        f.prim(N_PERFIL, "Linha", list(g.coords))
 
 
 def _hachurar_translucidas(f: _Folha, oc: mv.Ocupado, v: Vista, chapas) -> None:
@@ -679,7 +732,8 @@ def _notas(v: Vista, requadros=(), ligacao: str = "", nas_bordas=()) -> list[str
               if any(c.translucida for c in d.p.chapas if c.face in v.faces) else []),
             *([f"Requadro dos vãos: {', '.join(requadros)}. O painel apoia-se e fixa-se nele. {ligacao}".rstrip()] if requadros else []), *nas_bordas,
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
-            *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
+            *([f"Os cortes marcados estão {' e '.join(onde)}."] if (onde := [t for t, calha in (("nos detalhes do telhamento", False), ("nos detalhes das calhas", True))
+                                                                   if any(x.face in v.faces and x.da_calha == calha for x in d.cortes)]) else []),
             *([d.p.faces[k].calha.nota() for k in v.faces if d.p.faces[k].calha][:1]),
             *([d.p.faces[k].rincao.nota() for k in v.faces if d.p.faces[k].rincao][:1]),
             *(["Arremates com o comprimento total; dividir em barras com transpasse."] if any(x.face in v.faces for x, _m in d.arremates) else []),
@@ -1021,20 +1075,21 @@ def _dobras(d: DaMacro, c) -> np.ndarray:
     return np.array(retas).reshape(-1, 2, 3)
 
 
-def detalhes(o, d: DaMacro, das_telhas: list, ordem: int):
-    """Os detalhes típicos da telha e os cortes da macro, na escala 1:5, e a disposição das telhas na escala em que cabe."""
-    if not d.cortes:
+def detalhes(o, d: DaMacro, das_telhas: list, ordem: int, das_calhas: bool = False):
+    """Os detalhes típicos da telha e os cortes da macro, na escala 1:5, e a disposição das telhas na escala em que cabe; ou só os cortes das calhas dela."""
+    cortes, nome = [c for c in d.cortes if c.da_calha == das_calhas], DAS_CALHAS if das_calhas else CORTES
+    if not (cortes if das_calhas else d.cortes):
         return None
     f = _Folha(ESCALA_DOS_CORTES)
     tudo = das_telhas + [c for p in o.cena.pecas for c in p.corpos] + list(o.cena.blocos) + list(o.cena.lajes)
-    f.sublinhado(f"DETALHES DO TELHAMENTO - {d.nome}", (0.0, 0.0), "", TITULO_DETALHE_MM, sd.N_TITULO)
+    f.sublinhado(f"{nome.upper()} - {d.nome}", (0.0, 0.0), "", TITULO_DETALHE_MM, sd.N_TITULO)
     x, y, apoio = 0.0, -12.0 * f.mm, "TERÇA" if d.macro.tipo == cj.COBRIR else "LONGARINA"
-    if (inteira := mt.disposicao(d)) is not None:
+    if not das_calhas and (inteira := mt.disposicao(d)) is not None:
         x = mt.desenhar_disposicao(f, d, inteira, tudo, x, y, inclinacao)
     coluna = x if d.macro.tipo == cj.REVESTIR else 0.0       # o corte da parede inteira fica em pé, à esquerda dos outros
     desde = len(f.objetos)
     solta = False
-    if mt.tem_onda(d):
+    if not das_calhas and mt.tem_onda(d):
         x = mt.secao(f, d, x, y, apoio)
         solta = x + mt.LARGURA_DA_COSTURA * f.mm > PLANTA_MM[0] * f.mm                # não cabe ao lado: abre a fila dos cortes
         if not solta:
@@ -1047,7 +1102,7 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int):
         antes = len(f.objetos)
         x = mt.costura(f, d, x, y)
         fundo = f.caixa(f.objetos[antes:])[1]
-    for c in d.cortes:
+    for c in cortes:
         titulo, q = f"CORTE {c.letra} - {c.titulo}", c.mapa((0.0, c.meia[1][1]))[1]
         antes = len(f.objetos)
 
@@ -1067,9 +1122,9 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int):
         fundo = min(fundo, y0)
         x = x1 + 14.0 * f.mm
     f.em(0.0, 0.0)
-    if notas := mt.notas(d):
+    if not das_calhas and (notas := mt.notas(d)):
         escrever_notas(f, notas, 0.0, f.caixa()[1] - 10.0 * f.mm)
-    return _documento(f, f"{CORTES} - {d.nome}", LIGACOES, ordem)
+    return _documento(f, f"{nome} - {d.nome}", LIGACOES, ordem)
 
 
 def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:

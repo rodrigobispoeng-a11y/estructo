@@ -66,7 +66,8 @@ class ResultadoPilar:
     dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
     localizados: object = None      # pilar_parede.DispensaLocalizados do pilar-parede do modelo (U.11a2)
     faixas: tuple = ()              # pilar_parede.DemandaFaixa verificadas no arranjo (U.11b2b2)
-    faixas_sem_torcao: bool = False     # D-4531: as faixas já foram verificadas sem a Asl de torção (17.7.1.2)
+    # a Asl de torção (17.7.1.2) já saiu das barras das faixas (D-4531) ou o torsor já está nos esforços delas (D-4532)
+    faixas_sem_torcao: bool = False
     # R.1 (28/11/2026, relatório de pilares): λx = ℓe,x/ix e λy = ℓe,y/iy do lance (15.8.2, os mesmos ℓe e a mesma seção
     # bruta da análise de 2ª ordem, `secoes_lance.analisar_lance_pilar_padrao`) e o método de 2ª ordem local usado
     esbeltez: tuple = ()            # (λx, λy)

@@ -36,6 +36,7 @@ class ControleLigacoes(QObject):
         self.j = janela
         self.calculadoras: dict[str, object] = {}    # id da ligação → a ligação aberta na calculadora
         self.lista = None
+        self._dono_da_lista = None                   # o edifício em que ela foi aberta
         self._leitura = None
         self._modelo: tuple | None = None            # (versão, chave do pórtico)
         self._versao = 0
@@ -66,6 +67,14 @@ class ControleLigacoes(QObject):
             self.fechar()
             self._projeto = self.j.projeto
         self.modelo_mudou()
+
+    def tipo_mudou(self) -> None:
+        """D-4610: a lista fecha se o edifício em que foi aberta deixou de ser metálico. A calculadora de uma ligação fica, com a edição que
+        ainda não foi guardada."""
+        from estructo.modelo.pre_moldado import e_metalico
+        if self.lista is not None and shiboken6.isValid(self.lista) and not e_metalico(self._dono_da_lista):
+            self.lista.close()
+            self.lista = None
 
     def chave(self) -> str:
         """A do pórtico de agora: diz se os esforços guardados ainda são os do modelo."""
@@ -124,6 +133,7 @@ class ControleLigacoes(QObject):
         if self.lista is None or not shiboken6.isValid(self.lista):
             self.lista = JanelaLigacoesDoProjeto(self, self.j)
             self.lista.destroyed.connect(lambda *_: setattr(self, "lista", None))
+        self._dono_da_lista = self.edificio
         self.lista.show()
         self.lista.raise_()
         self.lista.activateWindow()

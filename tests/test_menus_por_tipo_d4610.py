@@ -163,3 +163,23 @@ def test_botao_direito_so_tem_o_conjunto_de_fabrica_no_metalico(janela):
     assert janela.conjuntos.tem_aco()
     e.tipo_estrutura = pm.MOLDADA_NO_LOCAL
     assert not janela.conjuntos.tem_aco()
+
+
+def test_mexer_noutro_edificio_nao_fecha_a_lista_nem_a_calculadora_e_a_troca_nao_perde_a_edicao(janela, qtbot):
+    from types import SimpleNamespace
+
+    from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+    a, b = _edificio("A"), _edificio("B", pm.MOLDADA_NO_LOCAL)
+    janela.definir_projeto(_projeto(a, b))
+    lista, soltas = janela.ligacoes.abrir_lista(), []
+    janela.ligacoes.calculadoras["x"] = SimpleNamespace(soltar=lambda: soltas.append("x"), modelo_mudou=lambda: None)
+    combo = janela.barra_topo.pavimento
+    combo.setCurrentIndex(combo.findData(b.pavimentos[1].id))
+    d = JanelaEdificio(b, None, janela.projeto)
+    qtbot.addWidget(d)
+    d.nome.setText("B2")
+    janela._configurar(SubstituirEdificio(janela.projeto, b, d.edificio()))
+    assert b.nome == "B2" and janela.ligacoes.lista is lista and lista.isVisible() and not soltas
+    _trocar_para_concreto(janela, qtbot, a)
+    assert janela.ligacoes.lista is None and not soltas
+    janela.ligacoes.calculadoras.clear()

@@ -6062,8 +6062,7 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         for janela in (*self.vistas_de_trabalho, *(d for d in self.findChildren(QDialog) if d.objectName() in JANELAS_DA_METALICA)):
             if shiboken6.isValid(janela) and not e_metalico(janela.edificio):
                 janela.close()
-        if not self._em_edificio_metalico():
-            self.ligacoes.fechar()
+        self.ligacoes.tipo_mudou()
         for planta in self._plantas():
             if planta.edificio is None or e_pre_moldado(planta.edificio) or COMANDO_DO_PONTO.get(planta.comando) not in SO_NO_PRE_MOLDADO:
                 continue

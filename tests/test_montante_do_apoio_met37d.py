@@ -105,3 +105,24 @@ def test_folha_com_a_nota_do_chanfro():
     p, e = _com()
     textos = " ".join(o.anotacao.texto or "" for d in md.documentos(e, p.criterios)[0] for o in d.objetos if o.anotacao is not None)
     assert "cortados em chanfro" in textos and "48° / 45°" in textos
+
+
+@pytest.mark.parametrize("altura, escala", [(0.3, 10), (0.5, 10), (1.0, 10), (1.5, 15)])
+def test_cortes_em_1_para_10(altura, escala):
+    """Pedido do Eng. Rodrigo de 01/01/2027: 1:10 sempre que os 125 mm da folha bastam; 1,5 m + 0,15 pedem 1:15."""
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e = _galpao()
+    _tesoura(e, alma=cj.AUTOMATICA, perfil_apoio=cj.IGUAL_AO_BANZO, contorno=cj.PARALELOS, altura=altura)
+    (d,) = (d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS"))
+    textos = [o.anotacao.texto for o in d.objetos if o.anotacao is not None]
+    assert textos.count(f"ESCALA 1:{escala}") == 2
+
+
+def test_cortes_na_mesma_escala():
+    """Apoio de 0,90 m, que caberia em 1:10 (0,975 m), e o do 1º nó, de 0,90 + 0,3·1,5 = 1,35 m, que pede 1:15: os dois em 1:15."""
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e = _galpao()
+    _tesoura(e, alma=cj.AUTOMATICA, perfil_apoio=cj.IGUAL_AO_BANZO, altura=0.9, inclinacao=0.3)
+    (d,) = (d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS"))
+    textos = [o.anotacao.texto for o in d.objetos if o.anotacao is not None]
+    assert textos.count("ESCALA 1:15") == 2 and "ESCALA 1:10" not in textos

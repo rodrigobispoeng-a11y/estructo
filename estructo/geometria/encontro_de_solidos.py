@@ -16,11 +16,11 @@ CURTA = 0.05                                 # mm
 def interseccoes(corpos) -> list[tuple[vs.Corpo, np.ndarray]]:
     """[(o corpo mais miúdo dos dois, segmentos (m, 2, 3))] de cada par de corpos que se atravessam ou se encostam."""
     saida, prontas = [], {}
+    minimos, maximos = (np.array([c.caixa[k] for c in corpos]).reshape(-1, 3) for k in (0, 1))
     for j, b in enumerate(corpos):
-        for a in corpos[:j]:
-            lo, hi = np.maximum(a.caixa[0], b.caixa[0]) - NA_FACE, np.minimum(a.caixa[1], b.caixa[1]) + NA_FACE
-            if (lo > hi).any():
-                continue
+        los, his = np.maximum(minimos[:j], b.caixa[0]) - NA_FACE, np.minimum(maximos[:j], b.caixa[1]) + NA_FACE
+        for i in np.flatnonzero((los <= his).all(1)):
+            a, lo, hi = corpos[i], los[i], his[i]
             da, db = (prontas.setdefault(id(c), _Faces(c)).na_caixa(lo, hi) for c in (a, b))
             segs = [s for fa in da for fb in db if (fa.lo <= fb.hi + NA_FACE).all() and (fb.lo <= fa.hi + NA_FACE).all() for s in _das_faces(fa, fb)]
             if segs:

@@ -253,8 +253,8 @@ def test_documentos_e_avisos(desenhado):
 def test_folhas_levam_tudo_e_sao_do_metalico(desenhado):
     p, e, _r = desenhado
     g = gf.gerar(e, (gf.METALICAS,), None, p.criterios_pranchas)
-    assert not g.nao_couberam and len(g.novas) == 6               # as elevações 1 e 3 têm nós diferentes (MET.28)
-    assert g.novas[0].titulo == "Estrutura metálica - montagem"
+    assert not g.nao_couberam and len(g.novas) >= 8               # AS.2z3: um assunto por folha, oito aqui (test_folhas_por_assunto_as2z3)
+    assert g.novas[0].titulo == "Estrutura metálica - perspectivas"
     assert all(f.conteudo.startswith("Estrutura metálica") for f in g.novas)
 
 

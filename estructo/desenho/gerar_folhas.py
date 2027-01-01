@@ -320,13 +320,11 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                 tipicos = [d for d in docs_pav if _ao_pe(d)]
                 docs_pav = [d for d in docs_pav if not _ao_pe(d)]
                 usadas = []
-                for sufixo, docs in _grupos_de_folha(docs_pav) if docs_pav else ():
+                for sufixo, docs in _grupos_de_folha(docs_pav, criterios) if docs_pav else ():
                     modo, formato = _arranjo_metalico(categoria, docs, criterios)
                     if modo == fm.INDIVIDUAL:
-                        docs = _nas_folhas_individuais(edificio, docs, formato, criterios, escritorio, r, novas, criados)
-                        if not docs:
-                            continue
-                        formato = ""
+                        _nas_folhas_individuais(edificio, docs, formato, criterios, escritorio, r, novas, criados)
+                        continue
                     folha = next((f for f in reversed(edificio.folhas) if f.conteudo == conteudo
                                   and f.pavimento_id == pav and f.revisao < 0
                                   and (sufixo in f.titulo if sufixo else
@@ -582,40 +580,37 @@ def _com_campos(detalhe, campos: dict):
 SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "complementar": " - arm. positiva complementar", "negativa": " - arm. negativa",
                  "cisalhamento": " - arm. de cisalhamento",
                  "radier_inferior": " - radier, arm. inferior", "radier_superior": " - radier, arm. superior",      # SE.4b
-                 "met_montagem": " - montagem", "met_ligacoes": " - bases e ligações", "met_conjuntos": " - conjuntos",      # MET.22
-                 "met_chapas": " - chapas e lista de material", "met_lista": " - lista de material"}        # AS.2y
+                 **{x: x for x in fm.ASSUNTOS}}         # MET.22 e AS.2z3: as metálicas, pelo assunto de cada desenho
 
 
 def _arranjo_metalico(categoria: str, docs, criterios) -> tuple[str, str]:
-    """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre."""
+    """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre. As listas não têm peça:
+    vão juntas mesmo com uma chapa por folha."""
     from estructo.aplicacoes import trelicada_desenho as td
-    return (fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")) if categoria == METALICAS else ("", "")
+    if categoria != METALICAS:
+        return "", ""
+    pedido = fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")
+    return ("", "") if pedido[0] == fm.INDIVIDUAL and fm.assunto(docs[0], criterios) == fm.DAS_LISTAS else pedido
 
 
-def _nas_folhas_individuais(edificio, docs, formato: str, criterios, escritorio, r, novas, criados) -> list:
-    """MET.22e: cada peça na folha dela. Devolve os que não têm peça (a simbologia e a lista de material), que vão juntos como sempre."""
-    from estructo.aplicacoes.metalica_folha import CHAPAS
-    from estructo.aplicacoes import trelicada_desenho as td
+def _nas_folhas_individuais(edificio, docs, formato: str, criterios, escritorio, r, novas, criados) -> None:
+    """MET.22e: cada peça na folha dela."""
     from estructo.modelo import emissao as em
-    juntos = [d for d in docs if d.aplicacao.get(td.FOLHA_LAJES) == CHAPAS and not d.aplicacao.get("marca")]
-    pecas = [d for d in docs if all(d is not x for x in juntos)]
 
     def titulo(sufixo: str) -> str:
         base = em.titulo_sugerido(em.CONTEUDO_METALICA, "", edificio.folhas, escritorio, "", criterios)
         return _com_sufixo(base, sufixo, edificio.folhas, "")
-    fora, avisos = fm.individuais(edificio, pecas, formato, criterios, titulo, novas, criados)
+    fora, avisos = fm.individuais(edificio, docs, formato, criterios, titulo, novas, criados)
     r.nao_couberam += [d.nome for d in fora]
-    if pecas:
-        r.resumo.append(f"{ROTULOS[METALICAS]}: {len(pecas) - len(fora)} desenho(s), um por folha em {formato}")
+    r.resumo.append(f"{ROTULOS[METALICAS]}: {len(docs) - len(fora)} desenho(s), um por folha em {formato}")
     r.resumo += avisos
-    return juntos
 
 
-def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
+def _grupos_de_folha(docs: list, criterios=None) -> list[tuple[str, list]]:
     """[(sufixo do título, documentos)]: um grupo só (sem sufixo) quando nenhum documento pede folha própria; senão um
     por folha pedida, na ordem positiva, negativa, cisalhamento e o resto, cada um na ordem pedida (`ordem_na_folha`)."""
     from estructo.aplicacoes import trelicada_desenho as td
-    pedida = {d.id: (d.aplicacao or {}).get(td.FOLHA_LAJES) for d in docs}
+    pedida = {d.id: fm.assunto(d, criterios) or (d.aplicacao or {}).get(td.FOLHA_LAJES) for d in docs}
     if not any(pedida.values()):
         return [("", docs)]
     saida = []
@@ -624,8 +619,6 @@ def _grupos_de_folha(docs: list) -> list[tuple[str, list]]:
         grupo.sort(key=lambda d: (d.aplicacao or {}).get(td.ORDEM_NA_FOLHA, 99))
         if grupo:
             saida.append((SUFIXOS_FOLHA.get(chave, ""), grupo))
-    if any(s == SUFIXOS_FOLHA["met_lista"] for s, _g in saida):              # a lista tem a folha dela: a das chapas não a promete
-        saida = [(" - chapas" if s == SUFIXOS_FOLHA["met_chapas"] else s, g) for s, g in saida]
     return saida
 
 

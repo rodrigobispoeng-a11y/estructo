@@ -1,6 +1,6 @@
 """MET.30d: a moldura e as propriedades de cada vista do desenho da peça metálica, sem tela e na tela.
 
-Oráculos à mão, do galpão de exemplo: a VG1 sai em 1:5; o corte A dela mostra a chapa de topo de 165 × 340 mm. Em 1:2, o desenho em metros do
+Oráculos à mão, do galpão de exemplo: a VM.1 sai em 1:5; o corte A dela mostra a chapa de topo de 165 × 340 mm. Em 1:2, o desenho em metros do
 modelo na escala 1:5 mede 5/2 = 2,5 vezes: 412,5 × 850 mm, com as cotas nas mesmas distâncias de papel e os mesmos números."""
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def test_so_o_texto_trocado_conta_como_edicao(folhas):  # noqa: F811
     assert [x["anotacao"]["texto"] for x in mr.originais(s.original, s.doc, s.acoes)] == ["CORTE A-A"]
 
 
-@pytest.mark.parametrize("nome", ["VG1", "PL3"])
+@pytest.mark.parametrize("nome", ["VM.1", "PM.3"])
 def test_refazer_mantem_a_escala_e_o_titulo(galpao, folhas, nome):  # noqa: F811
     p, e = galpao
     s = Sessao(folhas[nome])
@@ -135,7 +135,7 @@ def test_refazer_mantem_a_escala_e_o_titulo(galpao, folhas, nome):  # noqa: F811
 
 def test_ampliada_acompanha_a_peca_que_mudou(galpao, folhas, outro_modelo):  # noqa: F811
     p, _e = galpao
-    s = Sessao(folhas["PL3"])
+    s = Sessao(folhas["PM.3"])
     s.fazer(mp.alterar(s.doc, "corte A", escala=5))
     r, novo = _refeito(outro_modelo, p.criterios, s.gravado())
     assert r.mudou and mp.ler(novo, "corte A").escala == 5
@@ -299,7 +299,7 @@ def _lugares(s) -> dict:
     return {o.id: [tuple(map(float, q)) for q in (o.primitiva or o.anotacao).pontos] for o in s.doc.objetos}
 
 
-@pytest.mark.parametrize("nome", ["PL2", "PL3", "VG1", "Chapa CH1"])
+@pytest.mark.parametrize("nome", ["PM.2", "PM.3", "VM.1", "Chapa ch1"])
 def test_a_escala_vai_e_volta_sem_nada_mudar_de_lugar(galpao, folhas, nome):  # noqa: F811
     p, e = galpao
     for v in [v["nome"] for v in pj.projecoes(folhas[nome])]:
@@ -370,7 +370,7 @@ def test_janela_devolve_o_que_nao_se_mexeu(qtbot):
 
 def test_vista_3d_muda_de_escala(galpao, folhas, pecas):  # noqa: F811
     s = Sessao(folhas["VM.1"])
-    s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], olhar="Isométrica SO", escala=20)
+    s.usar("Criar vista", (3.0, -2.0), peca=pecas["VM.1"], olhar="Isométrica SO", escala=20)
     antes = _lados(s.vista(_criada(s)))
     s.fazer(mp.alterar(s.doc, _criada(s), titulo="PERSPECTIVA", escala=10, refazer=_refazer(s, galpao)))
     p = mp.ler(s.doc, _criada(s))

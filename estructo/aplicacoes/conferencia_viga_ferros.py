@@ -104,3 +104,25 @@ def perna(f, lado: str, face: str) -> float:
     (px, py), (cx, cy) = (pts[0], pts[1]) if lado == "esq" else (pts[-1], pts[-2])
     dy = (py - cy) * (1.0 if face == "inferior" else -1.0)
     return dy if dy > 0.0 and abs(px - cx) <= 0.02 * dy + 1e-6 else 0.0
+
+
+def gancho(f, lado: str, face: str, fyk: float) -> float:
+    """m, a `perna` que serve de gancho: 8φ retos depois da curva (9.4.2.3), com 5 mm de acerto de desenho; 0 se for menor."""
+    from estructo.vigas import armacao as am
+    p = perna(f, lado, face)
+    return p if p >= (9.0 + am.pino(f.bitola, fyk) / 2.0) * f.bitola / 1000.0 - 0.005 else 0.0
+
+
+def pernas_do_grampo(f, lado: str) -> list[tuple[float, float, bool]]:
+    """[(x da ponta, x da curva, tem a curva?)] de cada perna do grampo de ancoragem do apoio da ponta `lado` da viga. No desenho a perna
+    de trás vai deslocada a 45° (`viga_desenho._grampos_iso`): as duas se medem pela curva da perna da frente, a mais baixa."""
+    pts = f.pontos
+    pernas = []
+    for p, q in zip(pts, pts[1:]):
+        if abs(p[0] - q[0]) > 2.0 * abs(p[1] - q[1]):                # as pernas; o fundo do U é o trecho a 45°
+            ponta, curva = (p, q) if (q[0] > p[0]) is (lado == "dir") else (q, p)
+            pernas.append((ponta, curva))
+    if not pernas:
+        return []
+    frente = min(pernas, key=lambda pq: pq[1][1])[1][0]
+    return [(frente + ponta[0] - curva[0], frente, len(pernas) > 1) for ponta, curva in pernas]

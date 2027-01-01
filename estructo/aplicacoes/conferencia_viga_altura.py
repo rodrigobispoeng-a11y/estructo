@@ -4,24 +4,24 @@ A área pedida vale para a altura útil com que foi calculada, d_ref. Se as barr
 grossas, o centro delas sobe Δ = d_ref − d e cada cm² resiste a menos momento. Com a = λ·x a altura do bloco comprimido que a
 área adotada A pede (NBR 6118:2023, 17.2.2), a área que trabalha é r·A, r = 1 − Δ/(d_ref − a): r·F·(d_ref − r·a/2) fica no máximo
 em F·(d_ref − Δ − a/2), o momento das barras mais afastadas da face (D-4552). O que passa do limite de x/d (14.6.4.3) não entra no bloco.
-As camadas são as do arranjo do detalhamento (18.3.2.2), com todas as barras da face que passam na seção e a maior bitola delas."""
+As camadas são as do arranjo do detalhamento (18.3.2.2), com a maior bitola das barras. Cada barra entra com a área que já ancorou na
+seção, as que mais resistem nas posições mais perto da face; vale o conjunto de barras que resiste mais, de modo que uma barra a mais
+nunca tira o que as outras já resistiam."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from functools import lru_cache
-
-FOLGA_PONTA = 0.02          # m, a de `conferencia_viga`
 
 
 @lru_cache(maxsize=4096)
-def _centro(n: int, phi: float, largura: float, c: float, phi_t: float, brita: float, vibrador: float) -> float:
-    """cm, da face tracionada ao centro das n barras arrumadas em camadas."""
+def _profundidades(n: int, phi: float, largura: float, c: float, phi_t: float, brita: float, vibrador: float) -> tuple[float, ...]:
+    """cm, da face tracionada a cada uma das n barras arrumadas em camadas, da mais perto à mais longe."""
     from estructo.vigas import detalhamento as dt
     try:
-        arranjo = dt.arranjar(n, phi, largura, c, phi_t, brita, vibrador)
-        return sum(b.prof for b in arranjo.barras) / n
+        return tuple(sorted(b.prof for b in dt.arranjar(n, phi, largura, c, phi_t, brita, vibrador).barras))
     except dt.ErroDetalhamento:                      # uma barra só, ou largura em que nem duas cabem: uma por camada
         passo = phi / 10.0 + dt.espacamentos(phi, brita)[1]
-        return c + phi_t / 10.0 + phi / 20.0 + (n - 1) / 2.0 * passo
+        return tuple(c + phi_t / 10.0 + phi / 20.0 + i * passo for i in range(n))
 
 
 def dados(ent, pv, par) -> dict:
@@ -69,25 +69,39 @@ def d_do_pedido(concreto: dict, k: int, face: str, n: int, phi: float, outros: t
                                             concreto["vibrador"][face])
         return h - sum(b.prof for b in principais) / len(principais)
     except dt.ErroDetalhamento:
-        return h - _centro(n + outros[0], max(phi, outros[1]), largura, concreto["c"], concreto["phi_t"], concreto["brita"],
-                           concreto["vibrador"][face])
+        ys = _profundidades(n + outros[0], max(phi, outros[1]), largura, concreto["c"], concreto["phi_t"], concreto["brita"],
+                            concreto["vibrador"][face])
+        return h - sum(ys[-n:]) / n
 
 
-def fracao(ex: dict, barras: list, face: str, s: float, d_ref: float | None, k: int | None, area: float) -> float:
-    """r, no máximo 1, para a `area` (cm²) que trabalha em s; `barras`: as da face (`conferencia_viga._barras`)."""
-    concreto = ex.get("concreto")
-    if concreto is None or d_ref is None or area <= 0.0:
-        return 1.0
-    aqui = [f for _i, f, x0, x1, _lb in barras if x0 - FOLGA_PONTA <= s <= x1 + FOLGA_PONTA]
-    n = sum(f.quantidade for f in aqui)
-    if not n:
+def _conjuntos(partes: list[tuple]) -> Iterator[tuple[float, list[float]]]:
+    """(maior bitola, [cm² de cada barra]) dos conjuntos a comparar: todas as barras primeiro; depois, até cada bitola, as que mais
+    resistem."""
+    barras = sorted(((a / n, f.bitola) for f, a, n in partes for _k in range(n)), reverse=True)
+    for limite in sorted({phi for _a, phi in barras}, reverse=True):
+        ate = [(a, phi) for a, phi in barras if phi <= limite]
+        for m in range(len(ate), 0, -1):
+            yield max(phi for _a, phi in ate[:m]), [a for a, _phi in ate[:m]]
+
+
+def fracao(ex: dict, partes: list[tuple], face: str, d_ref: float | None, k: int | None) -> float:
+    """r, no máximo 1, das `partes` [(ferro, cm² que trabalham na seção, barras)] (`conferencia_viga._parcelas`)."""
+    concreto, tem = ex.get("concreto"), sum(a for _f, a, _n in partes)
+    if concreto is None or d_ref is None or tem <= 0.0:
         return 1.0
     largura, bw, h, bf, hf = concreto["secoes"][k]
-    delta = d_ref - h + _centro(n, max(f.bitola for f in aqui), largura, concreto["c"], concreto["phi_t"], concreto["brita"],
-                                concreto["vibrador"][face])
-    if delta <= 1e-6:
-        return 1.0
-    forca = area * concreto["fyd"] / concreto["sigma"][face]                           # cm² de concreto comprimido
-    a = forca / bf if forca <= bf * hf else (forca - (bf - bw) * hf) / bw
-    braco = d_ref - min(a, concreto["bloco_max"] * d_ref)
-    return max(0.0, 1.0 - delta / braco)
+    melhor = 0.0
+    for phi, areas in _conjuntos(partes):
+        area = sum(areas)
+        if area <= melhor:
+            continue
+        ys = _profundidades(len(areas), phi, largura, concreto["c"], concreto["phi_t"], concreto["brita"], concreto["vibrador"][face])
+        delta = d_ref - h + sum(a * y for a, y in zip(areas, ys)) / area
+        if delta > 1e-6:
+            forca = area * concreto["fyd"] / concreto["sigma"][face]                   # cm² de concreto comprimido
+            bloco = forca / bf if forca <= bf * hf else (forca - (bf - bw) * hf) / bw
+            area *= max(0.0, 1.0 - delta / (d_ref - min(bloco, concreto["bloco_max"] * d_ref)))
+        melhor = max(melhor, area)
+        if melhor >= tem - 1e-9:
+            break
+    return min(1.0, melhor / tem)

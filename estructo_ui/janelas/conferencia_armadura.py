@@ -94,4 +94,4 @@ def posicao_curta(descricao: str) -> str:
     return (descricao.replace("Malha ", "").replace(", barras paralelas a", " ∥")
             .replace("Faixa transversal sob", "faixa sob").replace(", malha ", ", ").replace(" (por ramo)", "")
             .replace(" (cm²/m por ramo)", "/m").replace("pele (cm² por face)", "pele por face").replace("Ancoragem em ", "âncora ")
-            .replace("Trecho de ", "").replace("Positivo do vão ", "vão ").replace(" que chega a ", " até ").removeprefix("Apoio ").removeprefix("Lance "))
+            .replace("Trecho de ", "").replace(" m, e", ", e").replace("Positivo do vão ", "vão ").replace(" que chega a ", " até ").removeprefix("Apoio ").removeprefix("Lance "))

@@ -29,6 +29,7 @@ from estructo.desenho import ferro_desenho as fdz
 
 FOLGA_PONTA = 0.02          # m: acerto de desenho na ponta da barra
 TRASPASSE_LB = 2.5
+TRASPASSE_DA_BARRA = 0.8     # com mais que isso do comprimento dela em comum, a barra é reforço ao lado da outra, e não emenda
 FOLGA_AO_LONGO = 0.005      # fração da As, a mesma de `armacao.FOLGA_NO_APOIO`
 PASSO_AO_LONGO = 0.10       # m
 PERTO_DO_DEGRAU = 1.0       # m: junto do degrau do topo ou do fundo as duas peças não se somam como traspasse
@@ -65,13 +66,14 @@ def _pedido_ao_longo(doc, ex: dict, res, arm, par) -> dict:
     for face, ys, sinal in ((am.INFERIOR, dec.m_max, 1.0), (am.SUPERIOR, dec.m_min, -1.0)):
         barras, pontos = _barras(doc, ex, face), []
         for x, y in _a_cada_passo(am._com_os_degraus(ent, dec.x, ys)):
-            m = sinal * y
+            m, x = sinal * y, round(float(x), 4)                # o x guardado, para a conferência medir no mesmo ponto
             if not ini - 1e-9 <= x <= fim + 1e-9:
                 continue
             torcao = _delta_torcao(res, SimpleNamespace(rotulo="Vão", s=x))       # pedida também na face sem momento
             if m <= am.POSITIVO_NO_APOIO_MINIMO and torcao <= 0.0:
                 continue
-            tem = _as_em(ex, barras, x)
+            partes = _partes_em(ex, barras, x)
+            tem = _area_da_secao(partes)
             outros = am.outros_na_face(arm.barras, face, x, lb_porta)
             abaixada = fator is not None and any(fator(arm.barras, b, x) < 1.0 - 1e-9 for b in arm.barras
                                                  if b.face == face and b.s0 <= x <= b.s1)
@@ -82,8 +84,8 @@ def _pedido_ao_longo(doc, ex: dict, res, arm, par) -> dict:
                 req = min([req] + [d[3] for d in tetos if d[4] == secao])
             req, k = min(tem, req + torcao), va.indice(ex["concreto"], va.secao_em(ent, x, face))
             d = va.d_do_pedido(ex["concreto"], k, face, max(2, math.ceil(req / a1 - 1e-6)), pv.phi_long, outros)
-            req = min(req, tem * va.fracao(ex, barras, face, x, d, k, tem))
-            pontos.append([round(float(x), 4), round(float(req), 4), round(float(d), 3), k])
+            req = min(req, tem * va.fracao(ex, partes, face, d, k))
+            pontos.append([x, round(float(req), 4), round(float(d), 3), k])
         saida[face] = pontos
     return saida
 
@@ -151,10 +153,15 @@ def _area_para(mrd, m: float, n_max: float) -> float:
     return n_max if c is None or c <= max(m, antes) else n_max - resto * (c - m) / (c - antes)
 
 
-def _as_em(ex: dict, barras: list, s: float) -> float:
-    """cm² que trabalham na seção s, com a ancoragem para o lado mais curto (`_parcelas`)."""
+def _partes_em(ex: dict, barras: list, s: float) -> list[tuple]:
+    """As `_parcelas` na seção s, com a ancoragem para o lado mais curto."""
     emendas = not any(abs(s - g) <= PERTO_DO_DEGRAU for g in ex.get("degraus", ()))
-    return sum(a for _f, a in _parcelas(ex, barras, s, emendas=emendas, minimo=True))
+    return _parcelas_em_barras(ex, barras, s, emendas=emendas, minimo=True)
+
+
+def _as_em(ex: dict, barras: list, s: float) -> float:
+    """cm² que trabalham na seção s."""
+    return _area_da_secao(_partes_em(ex, barras, s))
 
 
 def ao_longo(doc, ex: dict) -> dict:
@@ -163,9 +170,10 @@ def ao_longo(doc, ex: dict) -> dict:
     for face, pontos in (ex.get("envoltoria") or {}).items():
         barras, saida[face] = _barras(doc, ex, face), []
         for s, req, *altura in pontos:
-            tem = _as_em(ex, barras, s)
+            partes = _partes_em(ex, barras, s)
+            tem = _area_da_secao(partes)
             # com as camadas mais altas que as do pedido, a área que trabalha; ela só aparece onde falta
-            util = tem * va.fracao(ex, barras, face, s, *altura, tem) if altura else tem
+            util = tem * va.fracao(ex, partes, face, *altura) if altura else tem
             saida[face].append((s, util if falta_ao_longo((s, util, req)) else tem, req))
     return saida
 
@@ -191,7 +199,7 @@ def _linhas_ao_longo(doc, ex: dict, das_secoes: list) -> list[LinhaConferencia]:
                 if not any(f == face and a - PASSO_AO_LONGO - 1e-6 <= s <= b + PASSO_AO_LONGO + 1e-6 for f, s in ruins):
                     s, tem, req = min(trecho, key=lambda q: q[1] / q[2])
                     onde = f"de {a:.2f} a {b:.2f} m" if b - a > 0.005 else f"em {a:.2f} m"
-                    barras = [f for f, _a in _parcelas(ex, _barras(doc, ex, face), s, minimo=True)]
+                    barras = [f for f, *_r in _parcelas_em_barras(ex, _barras(doc, ex, face), s, minimo=True)]
                     saida.append(LinhaConferencia(f"trecho_{face}_{a:.2f}", f"Trecho {onde}, {NOME_FACE[face]}".replace(".", ","),
                                                   _arranjo(barras), tem, req, f"envoltória decalada, pior em {s:.2f} m".replace(".", ",")))
             trecho = []
@@ -267,7 +275,8 @@ def _com_a_armacao_do_calculo(ex: dict, res, arm, par, topo: float, pele: dict, 
     from estructo.aplicacoes import conferencia_viga_pele as vpl
     ent, pv = res.entrada, res.parametros
     calculo = vf.do_calculo(arm, topo, ent, pv.cobrimento * 100.0)
-    ex["concreto"] = va.dados(ent, pv, par)
+    # antes de medir a armação: a barra reta que chega à ponta livre do balanço não conta inteira
+    ex.update(concreto=va.dados(ent, pv, par), livres=vap.pontas_livres(ent, ex), fyk=float(pv.fyk))
     ex["envoltoria"] = _pedido_ao_longo(calculo, ex, res, arm, par)
     flexao = {sf.rotulo: sf.resultado for sf in res.flexao if sf.resultado is not None}
     for sec in ex["secoes"]:
@@ -277,8 +286,8 @@ def _com_a_armacao_do_calculo(ex: dict, res, arm, par, topo: float, pele: dict, 
         largura = ent.largura_das_barras(r.sec.bw / 100.0, sec["face"] == "inferior") * 100.0
         sec["d"] = round(float(r.sec.h - r.d_linha), 3)
         sec["k"] = va.indice(ex["concreto"], (largura, r.sec.bw, r.sec.h, r.sec.bf if r.sec.hf else r.sec.bw, r.sec.hf or 0.0))
-        tem = _area_da_secao(_partes_da_secao(calculo, ex, sec))
-        sec["teto"] = round(tem * va.fracao(ex, _barras(calculo, ex, sec["face"]), sec["face"], sec["s"], sec["d"], sec["k"], tem), 4)
+        partes = _partes_da_secao(calculo, ex, sec)
+        sec["teto"] = round(_area_da_secao(partes) * va.fracao(ex, partes, sec["face"], sec["d"], sec["k"]), 4)
     ex.update(vap.exigencias(ex, res, arm, calculo), ids_grampos=grampos)
     if (da_pele := vpl.exigencias(ex, res, calculo)) is not None:
         ex["pele"] = {**da_pele, "ferros": pele}
@@ -343,18 +352,19 @@ def _ancorada(dist: float, lb: float, bitola: float, minimo: bool) -> float:
 
 def _presa(ex: dict, f, lado: str) -> bool:
     """A barra que chega à ponta da viga está ancorada ali: sobre o apoio ou, na ponta livre do balanço, com gancho."""
-    return lado not in ex.get("livres", ()) or any(vf.perna(f, lado, face) > 0.0 for face in NOME_FACE)
+    return lado not in ex.get("livres", ()) or any(vf.gancho(f, lado, face, ex["fyk"]) for face in NOME_FACE)
 
 
-def _parcelas(ex: dict, barras: list, s: float, lado: str | None = None, emendas: bool = True, minimo: bool = False) -> list[tuple]:
-    """[(ferro, cm² que trabalham na seção)]. A fração de cada barra é a ancoragem reta além da seção sobre ℓb, no máximo 1
+def _parcelas_em_barras(ex: dict, barras: list, s: float, lado: str | None = None, emendas: bool = True, minimo: bool = False) -> list[tuple]:
+    """[(ferro, cm² que trabalham na seção, barras em que eles estão)]. A fração de cada barra é a ancoragem reta além da seção sobre ℓb, no máximo 1
     (9.4.2.5), para o lado pedido ou, sem lado, para o mais curto dos dois. A barra que vai até a ponta da viga ancora no apoio
     (conferido à parte, `conferencia_viga_apoios`) ou, na ponta livre do balanço, no gancho: inteira. Na ponta livre, sem o gancho,
     conta a ancoragem reta.
 
     Traspasse: uma peça termina e a outra começa, com até `TRASPASSE_LB` ℓb em comum (ℓ0t = 2·ℓb com todas emendadas,
-    9.5.2.2.1). Cada peça entra num par só, de preferência com outra igual. O par passa pela seção a força que cada peça ancora
-    dos dois lados dela, no máximo a da peça maior."""
+    9.5.2.2.1). Cada peça entra num par só, de preferência com outra igual ou, entre bitolas diferentes, com a de
+    traspasse mais curto. O par passa pela seção a força que cada peça ancora
+    dos dois lados dela, no máximo a da peça maior, nas barras da menor ou nas que a área pedir."""
     ini, fim = ex["pontas"]
     pecas = []
     for _i, f, x0, x1, lb in barras:
@@ -367,44 +377,54 @@ def _parcelas(ex: dict, barras: list, s: float, lado: str | None = None, emendas
     pares = []
     for i, (f, x0, x1, lb, _v, _d) in enumerate(pecas):
         for j, (g, y0, y1, lg, _w, _e) in enumerate(pecas):
-            if emendas and x0 + 1e-6 < y0 and x1 + 1e-6 < y1 and x1 - y0 <= TRASPASSE_LB * max(lb, lg):
-                pares.append((f.bitola != g.bitola, f.quantidade != g.quantidade, x1 - y0, i, j))
+            comum = x1 - y0
+            if (emendas and x0 + 1e-6 < y0 and x1 + 1e-6 < y1 and comum <= TRASPASSE_LB * max(lb, lg)
+                    and comum <= TRASPASSE_DA_BARRA * min(x1 - x0, y1 - y0)):
+                outra = f.bitola != g.bitola
+                pares.append((outra, not outra and f.quantidade != g.quantidade, comum, i, j))
     saida, usadas = [], set()
     for *_ordem, i, j in sorted(pares):
         if {i, j} & usadas:
             continue
         usadas |= {i, j}
         maior = max((pecas[i][0], pecas[j][0]), key=lambda f: _area([f]))
-        saida.append((maior, min(_area([maior]), pecas[i][5] + pecas[j][5])))
-    saida += [(p[0], p[4]) for k, p in enumerate(pecas) if k not in usadas]
-    return [(f, a) for f, a in saida if a > 1e-3 * _area([f])]
+        a = min(_area([maior]), pecas[i][5] + pecas[j][5])
+        menos = min(pecas[i][0].quantidade, pecas[j][0].quantidade)
+        saida.append((maior, a, min(maior.quantidade, max(menos, math.ceil(a / area_barra_cm2(maior.bitola) - 1e-9)))))
+    saida += [(p[0], p[4], p[0].quantidade) for k, p in enumerate(pecas) if k not in usadas]
+    return [p for p in saida if p[1] > 1e-3 * _area([p[0]])]
+
+
+def _parcelas(*args, **kw) -> list[tuple]:
+    """[(ferro, cm² que trabalham na seção)], de `_parcelas_em_barras`."""
+    return [(f, a) for f, a, _n in _parcelas_em_barras(*args, **kw)]
 
 
 def _partes_da_secao(doc, ex: dict, sec: dict) -> list[tuple]:
     """As `_parcelas` da seção; no apoio, as do lado (ou da face) com menos aço."""
     s, barras = sec["s"], _barras(doc, ex, sec["face"])
     if sec.get("faces_apoio"):                    # comprimida no apoio: nas duas faces dele
-        opcoes = [_parcelas(ex, barras, x) for x in sec["faces_apoio"]]
+        opcoes = [_parcelas_em_barras(ex, barras, x) for x in sec["faces_apoio"]]
     elif sec.get("lados"):
         # no apoio extremo não há barra do outro lado para emendar
         emendas = len(sec["lados"]) == 2 and not sec.get("degrau")
-        opcoes = [_parcelas(ex, barras, s, lado, emendas) for lado in sec["lados"]]
+        opcoes = [_parcelas_em_barras(ex, barras, s, lado, emendas) for lado in sec["lados"]]
     else:
-        opcoes = [_parcelas(ex, barras, s)]
+        opcoes = [_parcelas_em_barras(ex, barras, s)]
     return min(opcoes, key=_area_da_secao)
 
 
 def _area_da_secao(partes: list[tuple]) -> float:
-    return sum(a for _f, a in partes)
+    return sum(a for _f, a, _n in partes)
 
 
 def _linha_da_secao(doc, ex: dict, i: int, sec: dict) -> LinhaConferencia:
     partes = _partes_da_secao(doc, ex, sec)
     tem, texto = _area_da_secao(partes), ""
-    util = tem * va.fracao(ex, _barras(doc, ex, sec["face"]), sec["face"], sec["s"], sec.get("d"), sec.get("k"), tem)
+    util = tem * va.fracao(ex, partes, sec["face"], sec.get("d"), sec.get("k"))
     if util < tem and (tem < sec["req"] or util < min(sec["req"], sec["teto"]) * (1.0 - FOLGA_AO_LONGO)):
         tem, texto = util, "área reduzida pela altura útil das camadas desenhadas"
-    return LinhaConferencia(f"secao{i}", f"{sec['rotulo']}, {NOME_FACE[sec['face']]}", _arranjo([f for f, _a in partes]), tem,
+    return LinhaConferencia(f"secao{i}", f"{sec['rotulo']}, {NOME_FACE[sec['face']]}", _arranjo([f for f, *_r in partes]), tem,
                             sec["req"], texto)
 
 

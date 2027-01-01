@@ -300,8 +300,106 @@ def test_detalhe_gravado_antes_nao_fica_desatualizado(_continua):
 @pytest.mark.parametrize("descricao, na_tabela", [
     ("Ancoragem em P1, embaixo", "âncora P1, embaixo"), ("Positivo do vão 1 que chega a V2, embaixo", "vão 1 até V2, embaixo"),
     ("Vão 1, pele (cm² por face)", "Vão 1, pele por face"), ("Apoio P1, em cima", "P1, em cima"),
-    ("Trecho de 2,71 a 5,07 m, embaixo", "2,71 a 5,07 m, embaixo")])
+    ("Trecho de 2,71 a 5,07 m, embaixo", "2,71 a 5,07, embaixo")])
 def test_nome_curto_na_barra_lateral(descricao, na_tabela):
     """Na coluna estreita do editor a face tem de aparecer; o texto inteiro fica na dica."""
     from estructo_ui.janelas.conferencia_armadura import posicao_curta
     assert posicao_curta(descricao) == na_tabela
+
+
+# --- casos da revisão ------------------------------------------------------------------------------------------------------------
+def _viga_de(xs, pontas, b, h, q):
+    """{nome: detalhe} da viga V1 com pilares em `xs`, de `pontas[0]` a `pontas[1]`."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    from test_grelha_pavimento import _pilar
+    ed = Edificio("x", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    fund, ter = ed.pavimentos
+    for i, x in enumerate(xs, 1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund)
+    v = el.Viga("V1", b=b, h=h, pontos=[(x, 0.0) for x in sorted({*xs, *pontas})])
+    v.cargas.append(el.CargaAplicada(valor=q, descricao="p"))
+    ter.vigas.append(v)
+    (d,) = vm.documentos(Projeto(edificios=[ed]), ed, pavimentos=[ter.id], servico=False)[0]
+    assert not _faltas(d)
+    return d
+
+
+@pytest.mark.parametrize("xs, b, q", [((0.0, 5.0, 10.0), 0.3, 40.0), ((0.0, 5.0, 10.0), 0.2, 25.0), ((0.0, 6.0, 10.0), 0.2, 40.0)])
+def test_acrescentar_barras_nunca_cria_falta(xs, b, q):
+    base = _viga_de(xs, (xs[0], xs[-1]), b, 0.5, q)
+    for face in cv.NOME_FACE:
+        for i in range(len(_ferros(base, face))):
+            for mais in (1, 2, 4):
+                d = copy.deepcopy(base)
+                _ferros(d, face)[i].quantidade += mais
+                assert not _faltas(d), (face, i, mais)
+
+
+def test_altura_util_fica_com_as_barras_que_resistem_mais():
+    """20 × 50, c = 3, ø5: em cima, com o vibrador de 4,5 cm, cabem 2 ø16 por camada (k ≤ (13 − 4,5 + 2 · 2,28)/(1,6 + 2,28) = 3,4,
+    ou seja 3; 4 barras saem em 2 + 2). Pedido com d = 45,7. Com 3 ø16, uma camada: vale tudo. Uma 4ª que só ancora 1 % não baixa o que
+    as outras três já resistiam."""
+    from types import SimpleNamespace
+
+    from estructo.aplicacoes import conferencia_viga_altura as va
+    concreto = {"secoes": [[20.0, 20.0, 50.0, 20.0, 0.0]], "c": 3.0, "phi_t": 5.0, "brita": 19.0, "vibrador": {"superior": 4.5},
+                "sigma": {"superior": 1.8214}, "fyd": 43.478, "bloco_max": 0.36}
+    tres, uma = SimpleNamespace(bitola=16.0, quantidade=3), SimpleNamespace(bitola=16.0, quantidade=1)
+    assert va.fracao({"concreto": concreto}, [(tres, 3 * A16, 3)], "superior", 45.7, 0) == pytest.approx(1.0)
+    tem = 3 * A16 + 0.01 * A16
+    assert tem * va.fracao({"concreto": concreto}, [(tres, 3 * A16, 3), (uma, 0.01 * A16, 1)], "superior", 45.7, 0) >= 3 * A16 - 1e-9
+
+
+@pytest.mark.parametrize("perna, falta", [(15, False), (10, True), (1, True), (0, True)])
+def test_gancho_na_ponta_livre_do_balanco(perna, falta):
+    """Balanço de 1 m, negativos ø12,5: gancho de 9.4.2.3 = 11,5φ = 14,4 cm. Mais curto, a barra só ancora pelo trecho reto."""
+    d = _viga_de((0.0, 5.0), (0.0, 6.0), 0.2, 0.5, 60.0)
+    fim = d.aplicacao["exigido"]["pontas"][1]
+    for f in _ferros(d, "superior", lambda f: abs(cv._intervalo(f)[1] - fim) < 0.02 and f.bitola == 12.5):
+        _perna(f, cv._intervalo(f)[1], perna)
+    assert bool(_faltas(d)) is falta
+
+
+def _com_grampo_mudado(continua, mudar):
+    """V1 em P1 sem o gancho (1,281 cm²) e com o par de grampos ø6,3 (1,247 cm²) mudado por `mudar(ferro)`."""
+    d = copy.deepcopy(continua["V1"])
+    (f,) = _ferros(d, "inferior", lambda f: f.quantidade == 2 and f.bitola == 16.0)
+    _perna(f, -0.07, 0)
+    for g in _ferros(d, "inferior", lambda f: f.bitola == 6.3):
+        mudar(g)
+    (ln,) = _faltas(d)
+    return ln.adotada - 1.281
+
+
+def test_grampo_na_ordem_inversa_e_com_uma_perna_curta(_continua):
+    def inverter(g):
+        g.pontos = g.pontos[::-1]
+
+    def encurtar(i):
+        def f(g):                                            # a perna para na face do apoio: 17 dos 39 cm
+            curva = g.pontos[1 if i == 0 else 2]
+            g.pontos[i] = (curva[0] + 0.17, curva[1])
+        return f
+
+    def tirar(g):
+        del g.pontos[2:]
+    assert _com_grampo_mudado(_continua, lambda g: None) == pytest.approx(1.247, abs=0.005)
+    assert _com_grampo_mudado(_continua, inverter) == pytest.approx(1.247, abs=0.005)
+    assert _com_grampo_mudado(_continua, encurtar(0)) == pytest.approx(1.247 / 2, abs=0.005)
+    assert _com_grampo_mudado(_continua, encurtar(3)) == pytest.approx(1.247 / 2, abs=0.005)
+    # uma perna só, sem a curva: reta, com 17 cm no apoio; ℓb(ø6,3) = 53,37 · 6,3/16 = 21,01 cm
+    assert _com_grampo_mudado(_continua, tirar) == pytest.approx(1.247 / 2 * 17 / 21.01, abs=0.005)
+
+
+def test_reforco_ao_lado_da_outra_barra_nao_e_emenda():
+    """20 × 40 com balanço de 1,5 m: sobre P1 o cálculo põe 2 ø16 de 0,29 a 2,26 m e 2 ø16 de 0,38 a 2,86 m. Têm 1,88 m em comum, quase a
+    barra inteira: somam 8,04 cm² no apoio (os 76 cm de cada lado são o ℓb), e não a área de uma só (a conferência acusava 4,15 < 6,39)."""
+    d = _viga_de((0.0, 7.5, 10.5, 15.5, 23.0), (-1.5, 23.0), 0.2, 0.4, 25.0)
+    ln = next(ln for ln in ca.conferir_documento(d) if ln.descricao == "Apoio P1, em cima")
+    assert ln.adotada == pytest.approx(4 * A16, abs=0.25)
+
+
+def test_barra_que_passa_a_contar_bem_na_estacao():
+    """A 0,2413 m uma ø16 está a 0,1 mm do ℓb,mín: o pedido e a conferência têm de medir no mesmo ponto (`_viga_de` confere)."""
+    _viga_de((0.0, 5.0, 8.0, 10.0), (-1.5, 11.2), 0.15, 0.5, 60.0)

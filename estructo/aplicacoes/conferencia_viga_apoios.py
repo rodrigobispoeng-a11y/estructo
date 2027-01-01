@@ -30,14 +30,19 @@ def _extremos(ent, ini: float, fim: float) -> dict:
     return saida
 
 
+def pontas_livres(ent, ex: dict) -> list[str]:
+    """Os lados da viga que são ponta livre de balanço."""
+    extremos = _extremos(ent, *ex["pontas"])
+    return [lado for lado in ("esq", "dir") if lado not in extremos]
+
+
 def exigencias(ex: dict, res, arm, calculo) -> dict:
-    """{"apoios", "positivos", "livres", "fyk"}; `calculo`: os ferros da armação do cálculo."""
+    """{"apoios", "positivos"}; `calculo`: os ferros da armação do cálculo."""
     from estructo.vigas import armacao as am
     from estructo.vigas.dimensionamento import extremo
     ent, pv, env = res.entrada, res.parametros, res.envoltoria
     extremos = _extremos(ent, *ex["pontas"])
-    saida = {"fyk": float(pv.fyk), "livres": [lado for lado in ("esq", "dir") if lado not in extremos], "apoios": [], "positivos": []}
-    com_fyk = {**ex, "fyk": saida["fyk"]}
+    saida = {"apoios": [], "positivos": []}
     for lado, ap in extremos.items():
         x = ap.s0 if lado == "dir" else ap.s1
         dentro = x - 1e-3 if lado == "dir" else x + 1e-3
@@ -48,7 +53,7 @@ def exigencias(ex: dict, res, arm, calculo) -> dict:
         negativo += [p[1] for p in ex["envoltoria"][am.SUPERIOR] if a <= p[0] <= b]
         item = {"nome": ap.nome, "lado": lado, "x": float(x), "perna_max": ent.secao(dentro)[1] - 2.0 * pv.cobrimento, "req": {}}
         for face, req in ((am.INFERIOR, ancorar + torcao if ancorar else 0.0), (am.SUPERIOR, max(negativo, default=0.0))):
-            req = min(req, _ancorada(com_fyk, calculo, item, face)[0])
+            req = min(req, _ancorada(ex, calculo, item, face)[0])
             if req > 1e-4:
                 item["req"][face] = round(float(req), 4)
         saida["apoios"].append(item)
@@ -63,7 +68,7 @@ def exigencias(ex: dict, res, arm, calculo) -> dict:
             item = {"vao": v.indice, "nome": ap.nome, "lado": lado, "x": float(ap.s0 if lado == "dir" else ap.s1),
                     "extremo": extremos.get(lado) is ap}
             req = sf.resultado.as_adotada / (4.0 if negativo > 0.5 * sf.md else 3.0)
-            req = min(req, _que_chega(com_fyk, calculo, item)[0])
+            req = min(req, _que_chega(ex, calculo, item)[0])
             if req > 1e-4:
                 saida["positivos"].append({**item, "req": round(float(req), 4)})
     return saida
@@ -82,16 +87,14 @@ def _alem_e_dentro(x0: float, x1: float, item: dict) -> tuple[float, float]:
 
 def _ancorada(ex: dict, doc, item: dict, face: str) -> tuple[float, list]:
     """(cm² ancorados além da face do apoio extremo, as barras e os grampos que ancoram ou, sem nenhum, os que passam por ela)."""
-    from estructo.vigas import armacao as am
     ferros, soma, passam, ancoram = vf.do_desenho(doc), 0.0, [], []
     for _i, f, x0, x1, lb in cv._barras(ferros, ex, face):
         alem, dentro = _alem_e_dentro(x0, x1, item)
         if alem <= FOLGA or dentro <= FOLGA:
             continue
         passam.append(f)
-        phi, perna = f.bitola / 1000.0, vf.perna(f, item["lado"], face)
-        gancho = perna >= (9.0 + am.pino(f.bitola, ex["fyk"]) / 2.0) * phi - FOLGA            # 8φ retos depois da curva (9.4.2.3)
-        total = alem + (min(perna, item["perna_max"]) if gancho else 0.0)
+        phi, gancho = f.bitola / 1000.0, vf.gancho(f, item["lado"], face, ex["fyk"])
+        total = alem + min(gancho, item["perna_max"])
         if alem < _reto_minimo(ex, f.bitola) - FOLGA or total < max(0.3 * lb, 10.0 * phi, 0.10) - FOLGA:
             continue
         ancoram.append(f)
@@ -100,12 +103,16 @@ def _ancorada(ex: dict, doc, item: dict, face: str) -> tuple[float, list]:
     for i, f in ferros.lista:
         if i not in ids or cv._face(f, ferros.topo) != face:
             continue
-        # a curva fica no apoio; a perna que entra no vão é que ancora (D-409)
-        pernas, curva = f.pontos[0][0], f.pontos[1][0]
-        alem, dentro = _alem_e_dentro(min(pernas, curva), max(pernas, curva), item)
-        if (curva > pernas) is (item["lado"] == "dir") and alem > FOLGA and dentro > FOLGA:
+        # com a curva no apoio, a perna ancora pelo que entra no vão (D-409); sozinha, é barra reta
+        lb, tem = ex["lb_phi"][face] * f.bitola, 0.0
+        for ponta, curva, no_u in vf.pernas_do_grampo(f, item["lado"]):
+            alem, dentro = _alem_e_dentro(min(ponta, curva), max(ponta, curva), item)
+            if alem > FOLGA and dentro > FOLGA:
+                tem += _area([f]) * min(1.0, dentro / lb, 1.0 if no_u else alem / lb)
+        if tem > 0.0:
+            passam.append(f)
             ancoram.append(f)
-            soma += 2.0 * _area([f]) * min(1.0, dentro / (ex["lb_phi"][face] * f.bitola))
+            soma += tem
     return soma, ancoram or passam
 
 

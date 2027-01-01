@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, replace
 
 from estructo.aplicacoes import alca_da_peca as al
+from estructo.aplicacoes import igualar_pecas as ip
 from estructo.aplicacoes import impossivel_dimensionar as imp
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import pilar_detalhe as pdt
@@ -126,48 +127,75 @@ def zonas_de_estribos(edificio, peca, criterios=()) -> list[tuple[float, float, 
     return zonas
 
 
-def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=None, reacoes=None, ligacoes=None) -> PilarArmado:
-    """A armadura única da peça pelos esforços de ELU de todos os lances, com o concreto e o cobrimento da peça. `ligacoes`: as
-    `peca_ligacoes.LigacoesDoPilar`, com o que as vigas trazem à face e ao topo dele."""
-    from estructo.pilares.armacao_modelo import (
-        _ao_longo_do_eixo,
-        _cotas,
-        aco_do_estribo,
-    )
-    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
-    from estructo.pilares.opcoes import opcoes_dos_criterios
+@dataclass
+class ContaDoPilar:
+    """O que o dimensionamento lê de um pilar; os de um grupo entram juntos em `armar_juntos` (PRE.15b)."""
+    pilar: object
+    peca: object
+    dados: pu.DadosPeca
+    ligacoes: plg.LigacoesDoPilar
+    por: dict                       # {lance: esforços de ELU}
+    cotas: dict                     # {lance: (começo, fim) ao longo da peça, no nível do edifício}
+    lances: list
+    montagem: pmt.DadosMontagem | None
+    casos: list
+    estavel: bool                   # sozinho em pé na montagem
+
+
+def conta_do_pilar(edificio, pilar, peca, esforcos, criterios=(), reacoes=None, ligacoes=None) -> ContaDoPilar:
+    from estructo.pilares.armacao_modelo import _ao_longo_do_eixo, _cotas
     dados = dados_da_peca(edificio, peca, criterios)
-    fck = edificio.pre_moldado.pilar.fck
-    ligacoes = ligacoes or plg.LigacoesDoPilar()
-    da_cinta = _cintamento(edificio, dados, ligacoes, criterios, 5.0, 15.0)
-    # as barras são retas: o estribo mais grosso do topo as recua na peça toda, e o laço do consolo, que passa por fora delas, também (D-3701)
-    recuo_mm = max([da_cinta.phi if da_cinta is not None else 0.0, *(r.phi_cost for _i, _n, r in ligacoes.consolos)])
     por: dict[str, list] = {}
     for e in esforcos or ():
         if e.pilar == pilar.id and e.estado_limite == "ELU":
             por.setdefault(e.lance, []).append(e)
     if not por:
         raise pu.PecaNaoCoberta("sem esforços: processe o edifício")
-    da_peca = replace(pilar, fck=fck, cobrimento=dados.cobrimento)
     cotas = _cotas(esforcos, pilar.id)
     lances = sorted(por, key=lambda k: cotas[k][0])
     eixo = _ao_longo_do_eixo(edificio, pilar)               # no pilar inclinado, a cota vertical vira posição na peça
     cotas = {k: (eixo(z0), eixo(z1)) for k, (z0, z1) in cotas.items()}
     if any(abs(cotas[a][1] - cotas[b][0]) > pc.TOL for a, b in itertools.pairwise(lances)):
         raise pu.PecaNaoCoberta("falta o esforço de algum lance")
-
-    def dimensionar(lance_id, restricao):
-        opcoes = opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id,
-                                      pavimento=lance_id.partition("#")[0], elemento=pilar.id)
-        return dimensionar_lance_do_modelo(edificio, da_peca, lance_id, por[lance_id], opcoes=opcoes,
-                                           cobrimento=dados.cobrimento + max(recuo_mm - 5.0, 0.0) / 1000.0, restricao=restricao)
     montagem = dados_da_montagem(edificio, pilar, peca, dados, criterios, reacoes)
     casos = pmt.casos(montagem) if montagem is not None else []
-    da_montagem, minima = [], pc._criterio("pre_moldados_taxa_minima_pilar", edificio, criterios) * dados.b * dados.h
-    if not all(c.estavel for c in casos):
-        da_montagem = ["na montagem, o pilar sozinho perde a estabilidade: escore-o até ligar as vigas"]
+    return ContaDoPilar(pilar, peca, dados, ligacoes or plg.LigacoesDoPilar(), por, cotas, lances, montagem, casos, all(c.estavel for c in casos))
 
-    na_face = list(ligacoes.tirantes) if pc._criterio("pre_moldados_face_do_consolo", edificio, criterios) else []
+
+def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=None, reacoes=None, ligacoes=None) -> PilarArmado:
+    """A armadura única da peça pelos esforços de ELU de todos os lances, com o concreto e o cobrimento da peça. `ligacoes`: as
+    `peca_ligacoes.LigacoesDoPilar`, com o que as vigas trazem à face e ao topo dele."""
+    return armar_juntos(edificio, [conta_do_pilar(edificio, pilar, peca, esforcos, criterios, reacoes, ligacoes)], criterios, arranque)[0]
+
+
+def armar_juntos(edificio, contas: list[ContaDoPilar], criterios=(), arranque=None) -> list[PilarArmado]:
+    """As peças de mesma fôrma com uma armadura só: as barras e o estribo servem a todos os lances de todas, e em cada altura vale o
+    menor espaçamento."""
+    from estructo.pilares.armacao_modelo import aco_do_estribo
+    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+    dados, peca = contas[0].dados, contas[0].peca
+    fck = edificio.pre_moldado.pilar.fck
+    # as barras são retas: o estribo mais grosso do topo as recua na peça toda, e o laço do consolo, que passa por fora delas, também (D-3701)
+    das_cintas = [x for c in contas if (x := _cintamento(edificio, dados, c.ligacoes, criterios, 5.0, 15.0)) is not None]
+    recuo_mm = max([0.0, *(x.phi for x in das_cintas), *(r.phi_cost for c in contas for _i, _n, r in c.ligacoes.consolos)])
+    da_peca = [replace(c.pilar, fck=fck, cobrimento=dados.cobrimento) for c in contas]
+    lances = [(n, k) for n, c in enumerate(contas) for k in c.lances]
+
+    def dimensionar(chave, restricao):
+        n, lance_id = chave
+        opcoes = opcoes_dos_criterios(criterios, edificio.norma, edificio=edificio.id,
+                                      pavimento=lance_id.partition("#")[0], elemento=contas[n].pilar.id)
+        return dimensionar_lance_do_modelo(edificio, da_peca[n], lance_id, contas[n].por[lance_id], opcoes=opcoes,
+                                           cobrimento=dados.cobrimento + max(recuo_mm - 5.0, 0.0) / 1000.0, restricao=restricao)
+    minima = pc._criterio("pre_moldados_taxa_minima_pilar", edificio, criterios) * dados.b * dados.h
+    sozinhas, sem_arranjo = [c for c in contas if c.casos and c.estavel], []      # as que a montagem também dimensiona
+    na_face = ([t for c in contas for t in c.ligacoes.tirantes]
+               if pc._criterio("pre_moldados_face_do_consolo", edificio, criterios) else [])
+
+    def da_montagem(estribo_mm):
+        filtros = [_filtro_da_montagem(dados, c.montagem, c.casos, estribo_mm) for c in sozinhas]
+        return lambda arranjo: next((x for f in filtros if (x := f(arranjo)) is not None), None)
 
     def arranjos(estribo_mm):
         if na_face:
@@ -179,11 +207,11 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
 
     def _arranjos(estribo_mm, tirantes):
         filtro = pu.FiltroPeca(dados, estribo_mm, minima, tirantes=tirantes)
-        if casos and not da_montagem:
+        if sozinhas and not sem_arranjo:
             try:
-                return pu.arranjo_unico(lances, dimensionar, replace(filtro, montagem=_filtro_da_montagem(dados, montagem, casos, estribo_mm)))
+                return pu.arranjo_unico(lances, dimensionar, replace(filtro, montagem=da_montagem(estribo_mm)))
             except ValueError:                              # nenhum arranjo serve sozinho: a armadura é a das outras situações
-                da_montagem.append("na montagem, o pilar sozinho não resiste com as vigas de um lado só: escore-o até ligar as vigas ou, se houver vigas dos dois lados, monte-as juntas")
+                sem_arranjo.append("na montagem, o pilar sozinho não resiste com as vigas de um lado só: escore-o até ligar as vigas ou, se houver vigas dos dois lados, monte-as juntas")
         return pu.arranjo_unico(lances, dimensionar, filtro)
     phi_t = max(5.0, recuo_mm)
     while True:                                             # o estribo mais grosso recua as barras: confere de novo com ele
@@ -194,40 +222,56 @@ def armar_dimensionado(edificio, pilar, peca, esforcos, criterios=(), arranque=N
         arranjo = res[lances[0]].escolha.arranjo
         if arranjo.bitola_canto_mm is not None:
             raise pu.PecaNaoCoberta("bitola de canto diferente das outras")
-        transversais = [res[k].transversal for k in lances]
-        if any(t is None or t.phi_t is None for t in transversais):
+        transversais = {k: res[k].transversal for k in lances}
+        if any(t is None or t.phi_t is None for t in transversais.values()):
             raise pu.PecaNaoCoberta("sem estribo adotado em algum lance")
-        adotado = max(t.phi_t for t in transversais)
+        adotado = max(t.phi_t for t in transversais.values())
         if adotado <= phi_t or (all(v.atende for v in pu.verificar_fases(arranjo, dados, adotado)) and (
-                not casos or da_montagem or pmt.verificar(arranjo, dados, adotado, montagem, casos).atende)):
+                sem_arranjo or da_montagem(adotado)(arranjo) is None)):
             phi_t = adotado
             break
         phi_t = adotado
-    base = (peca.cota_base if peca.cota_base is not None and not getattr(pilar, "inclinado", False)
-            else cotas[lances[0]][0] - peca.embutimento)
     geral = pc._criterio("pre_moldados_estribo_pilar", edificio, criterios) * 100.0
-    trechos = [(max(cotas[k][0] - base, 0.0), cotas[k][1] - base, min(t.s / 10.0, geral)) for k, t in zip(lances, transversais)]
-    trechos[0] = (0.0, *trechos[0][1:])                     # o trecho no cálice segue o primeiro lance (D-2820)
-    trechos[-1] = (trechos[-1][0], dados.comprimento, trechos[-1][2])
-    trechos = pu.apertar(trechos, zonas_de_estribos(edificio, peca, criterios))
+    trechos, *dos_outros = [_trechos(c, {k: transversais[n, k].s / 10.0 for k in c.lances}, geral) for n, c in enumerate(contas)]
+    trechos = pu.apertar(trechos, [*(t for x in dos_outros for t in x), *zonas_de_estribos(edificio, peca, criterios)])
     no_topo = min(s for _a, b, s in trechos if b > dados.comprimento - min(dados.b, dados.h) + 1e-6)
-    cintamento = _cintamento(edificio, dados, ligacoes, criterios, phi_t, no_topo)
-    armado = _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento, recuo_mm)
-    armado.armada.cintamento, armado.armada.tirantes = cintamento, ligacoes.tirantes
-    armado.armada.contatos = tuple(plg.contatos(ligacoes.topo, dados.cobrimento, pc._criterio("pre_moldados_tensao_almofada_topo", edificio, criterios)))
-    armado.armada.avisos += _avisos_das_ligacoes(arranjo, ligacoes, cintamento) + _avisos_do_contato(armado.armada.contatos)
-    if bc.encontram_barras(ligacoes.bainhas, arranjo, dados.b, dados.h, dados.cobrimento, max(phi_t, recuo_mm)):
-        armado.armada.avisos.append("a bainha da armadura da capa encontra uma barra longitudinal do pilar: afaste as barras da capa ou mude o número de barras do pilar")
-    a = al.do_pilar(peca, *dados.fases, dados.cobrimento, arranjo, max(phi_t, recuo_mm), pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))
-    armado.armada.alca, armado.armada.sem_alca, armado.armada.alcas_fora = a            # PRE.23g
-    armado.peca = replace(peca, alcas_fora=a[2])
-    armado.armada.avisos += al.aviso(armado.armada.sem_alca)
-    if casos:
-        armado.armada.dados_montagem = montagem
-        armado.armada.montagem = pmt.verificar(arranjo, dados, max(phi_t, recuo_mm), montagem, casos)
-    armado.armada.avisos += da_montagem
+    cintas = [x for c in contas if (x := _cintamento(edificio, dados, c.ligacoes, criterios, phi_t, no_topo)) is not None]
+    cintamento = max(cintas, key=lambda x: (x.area, x.phi, -x.espacamento_cm), default=None)
+    saida = []
+    for c in contas:
+        armado = _montar(edificio, c.peca, dados, fck, arranjo, phi_t, trechos, aco_do_estribo(phi_t), arranque, cintamento, recuo_mm)
+        sem_apoio = [] if c.estavel else ["na montagem, o pilar sozinho perde a estabilidade: escore-o até ligar as vigas"]
+        _fechar(edificio, armado, c, cintamento, max(phi_t, recuo_mm), sem_apoio, sem_arranjo, criterios)
+        saida.append(armado)
+    return saida
+
+
+def _trechos(c: ContaDoPilar, espacamentos: dict, geral: float) -> list[tuple[float, float, float]]:
+    base = (c.peca.cota_base if c.peca.cota_base is not None and not getattr(c.pilar, "inclinado", False)
+            else c.cotas[c.lances[0]][0] - c.peca.embutimento)
+    trechos = [(max(c.cotas[k][0] - base, 0.0), c.cotas[k][1] - base, min(espacamentos[k], geral)) for k in c.lances]
+    trechos[0] = (0.0, *trechos[0][1:])                     # o trecho no cálice segue o primeiro lance (D-2820)
+    trechos[-1] = (trechos[-1][0], c.dados.comprimento, trechos[-1][2])
+    return trechos
+
+
+def _fechar(edificio, armado: PilarArmado, c: ContaDoPilar, cintamento, recuo_mm: float, sem_apoio: list, sem_arranjo: list, criterios) -> None:
+    """O que é de cada pilar, com a armadura já escolhida: as ligações dele, a montagem, as alças e os avisos."""
+    a, ligacoes, dados = armado.armada, c.ligacoes, c.dados
+    a.cintamento, a.tirantes = cintamento, ligacoes.tirantes
+    a.contatos = tuple(plg.contatos(ligacoes.topo, dados.cobrimento, pc._criterio("pre_moldados_tensao_almofada_topo", edificio, criterios)))
+    a.avisos += _avisos_das_ligacoes(a.arranjo, ligacoes, cintamento) + _avisos_do_contato(a.contatos)
+    if bc.encontram_barras(ligacoes.bainhas, a.arranjo, dados.b, dados.h, dados.cobrimento, recuo_mm):
+        a.avisos.append(AVISO_BAINHA)
+    a.alca, a.sem_alca, a.alcas_fora = al.do_pilar(c.peca, *dados.fases, dados.cobrimento, a.arranjo, recuo_mm,
+                                                   pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))            # PRE.23g
+    armado.peca = replace(c.peca, alcas_fora=a.alcas_fora)
+    a.avisos += al.aviso(a.sem_alca)
+    if c.casos:
+        a.dados_montagem = c.montagem
+        a.montagem = pmt.verificar(a.arranjo, dados, recuo_mm, c.montagem, c.casos)
+    a.avisos += sem_apoio or (sem_arranjo if a.montagem is not None and not a.montagem.atende else [])
     armado.esperas = ligacoes.esperas
-    return armado
 
 
 def _cintamento(edificio, dados, ligacoes, criterios, estribo_mm: float, espacamento_cm: float) -> plg.Cintamento | None:
@@ -304,21 +348,76 @@ def _montar(edificio, peca, dados, fck, arranjo, phi_t, trechos, aco_t, arranque
     return PilarArmado(peca, armada, lance, estribo, grampos, fases, cinta)
 
 
-def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=None, ligacoes=None) -> dict[str, list]:
-    """{id do pilar: [peça armada, ou o motivo, em texto, da que este cálculo não cobre]}, para o memorial dos pilares pedidos."""
-    lista = nas_pecas([x for x in pc.pecas(edificio, criterios) if x.elemento == pc.PILAR and (pilar_ids is None or x.elemento_id in pilar_ids)],
-                      {k: x.bainhas for k, x in (ligacoes or {}).items()})
-    pilares, reacoes = {p.id: p for p in edificio.pilares}, reacoes_montagem.reacoes(edificio, criterios) if lista else {}
-    saida: dict[str, list] = {}
+AVISO_BAINHA = ("a bainha da armadura da capa encontra uma barra longitudinal do pilar: afaste as barras da capa ou mude o número de barras "
+                "do pilar")
+CRITERIO_IGUALAR = "pre_moldados_igualar_pilares"
+
+
+def armar_pilares(edificio, esforcos, criterios=(), arranque=None, ligacoes=None, resultados=None, pilar_ids=None) -> list[tuple]:
+    """[(peça, `PilarArmado` ou o motivo, em texto, da que este cálculo não cobre)], na ordem do modelo, já com as de mesma fôrma igualadas
+    pelo critério (PRE.15b). Ficam fora a de armadura importada e as que não são de `pilar_ids`; a que a Central recusa (`resultados`) não
+    entra em grupo."""
+    ligacoes = ligacoes or {}
+    a_mais = pc._criterio(CRITERIO_IGUALAR, edificio, criterios)
+    lista = nas_pecas([p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR
+                       and (pilar_ids is None or a_mais > 0.0 or p.elemento_id in pilar_ids)],
+                      {k: x.bainhas for k, x in ligacoes.items()}, {k: x.esperas for k, x in ligacoes.items()})
+    if not lista or not esforcos:
+        return []
+    pilares, reacoes = {p.id: p for p in edificio.pilares}, reacoes_montagem.reacoes(edificio, criterios)
+    saida, contas = [], {}
     for peca in lista:
         pilar = pilares[peca.elemento_id]
         if getattr(pilar, "armadura_tqs", None):
             continue
         try:
-            armada = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque, reacoes, (ligacoes or {}).get(pilar.id)).armada
+            conta = conta_do_pilar(edificio, pilar, peca, esforcos, criterios, reacoes, ligacoes.get(pilar.id))
+            armado = armar_juntos(edificio, [conta], criterios, arranque)[0]
         except (ValueError, KeyError) as erro:
-            armada = str(erro)
-        saida.setdefault(pilar.id, []).append(armada)
+            saida.append((peca, str(erro)))
+            continue
+        saida.append((peca, armado))
+        contas[id(armado)] = conta
+
+    def juntas(xs):
+        novas = armar_juntos(edificio, [contas[id(x)] for x in xs], criterios, arranque)
+        for x, n in zip(xs, novas):
+            if perdidas := _faltas(n, contas[id(x)]) - _faltas(x, contas[id(x)]):
+                raise pu.PecaNaoCoberta(f"com a armadura do grupo, o {x.peca.nome} deixa de atender: {', '.join(sorted(perdidas))}")
+        return novas
+    livres = [x for _p, x in saida if not isinstance(x, str) and imp.recusa_pilar(None, edificio, resultados, x.peca.elemento_id) is None]
+    novas = dict(zip(map(id, livres), ip.igualar(livres, a_mais, familia=_familia, assinatura=assinatura, massa=massa, armar=juntas)))
+    return [(p, novas.get(id(x), x)) for p, x in saida if pilar_ids is None or p.elemento_id in pilar_ids]
+
+
+def _faltas(p: PilarArmado, c: ContaDoPilar) -> set[str]:
+    """O que só gera aviso e a peça não atende: a armadura do grupo não pode acrescentar nenhuma."""
+    a = p.armada
+    return ({f"a face do consolo ({t.eixo})" for t, _area in plg.faces_fracas(a.arranjo, c.ligacoes.tirantes)}
+            | {nome for nome, falta in (("a montagem", a.montagem is not None and not a.montagem.atende), ("a alça", bool(a.sem_alca)),
+                                        ("a bainha da capa", AVISO_BAINHA in a.avisos),
+                                        ("o cintamento do topo", a.cintamento is not None and not a.cintamento.atende)) if falta})
+
+
+def _familia(p: PilarArmado) -> tuple:
+    """Peças de mesma chave têm a mesma fôrma, os mesmos materiais e as mesmas fases de içamento."""
+    return p.peca.forma, p.armada.fck, p.fck_fases, ip.chave(p.armada.dados)
+
+
+def massa(p: PilarArmado) -> float:
+    """kg das barras, estribos e grampos da peça, sem as alças e as esperas do topo."""
+    a = p.armada
+    total = a.arranjo.n_barras * plg._area(a.arranjo.bitola_mm) * 1e4 * sum(b.comprimento_cm for b in a.barras)
+    total += sum(x.quantidade * plg._area(x.bitola_mm) * 1e4 * x.comprimento_cm
+                 for x in (p.estribo, *(g for g, _n in p.grampos), *([p.cinta] if p.cinta else [])))
+    return ip.KG * total / 100.0
+
+
+def pecas_da_memoria(edificio, esforcos, criterios=(), arranque=None, pilar_ids=None, ligacoes=None, resultados=None) -> dict[str, list]:
+    """{id do pilar: [peça armada, ou o motivo, em texto, da que este cálculo não cobre]}, para o memorial dos pilares pedidos."""
+    saida: dict[str, list] = {}
+    for peca, armado in armar_pilares(edificio, esforcos, criterios, arranque, ligacoes, resultados, pilar_ids):
+        saida.setdefault(peca.elemento_id, []).append(armado if isinstance(armado, str) else armado.armada)
     return saida
 
 
@@ -336,25 +435,17 @@ def documentos(edificio, esforcos, criterios=(), arranque=None, so_do_detalhe=No
     """(um documento por grupo de peças de fôrma e armadura iguais, avisos, ids dos pilares desenhados aqui). A peça que
     este cálculo não cobre fica fora dos ids, com o aviso, e sai pelo detalhe por lance; a do
     pilar que a Central recusa (`resultados`) também fica fora, para sair como impossível de dimensionar."""
-    lista = nas_pecas([p for p in pc.pecas(edificio, criterios) if p.elemento == pc.PILAR],
-                      {k: x.bainhas for k, x in (ligacoes or {}).items()}, {k: x.esperas for k, x in (ligacoes or {}).items()})
-    if not lista or not esforcos:
-        return [], [], set()
-    pilares = {p.id: p for p in edificio.pilares}
     grupos: dict[tuple, list[PilarArmado]] = {}
     avisos, feitos = [], set()
-    reacoes = reacoes_montagem.reacoes(edificio, criterios)
-    for peca in lista:
-        pilar = pilares[peca.elemento_id]
-        if getattr(pilar, "armadura_tqs", None) or imp.recusa_pilar(None, edificio, resultados, pilar.id) is not None:
+    for peca, armado in armar_pilares(edificio, esforcos, criterios, arranque, ligacoes, resultados):
+        ident = peca.elemento_id
+        if imp.recusa_pilar(None, edificio, resultados, ident) is not None:
             continue
-        try:
-            armado = armar_dimensionado(edificio, pilar, peca, esforcos, criterios, arranque, reacoes, (ligacoes or {}).get(pilar.id))
-        except (ValueError, KeyError) as erro:
-            avisos.append(f"{peca.nome}: sem a armadura única da peça ({erro}); sai o detalhe por lance")
-            avisos += [f"{peca.nome}: {x}" for x in (ligacoes or {}).get(pilar.id, plg.LigacoesDoPilar()).avisos]
+        if isinstance(armado, str):
+            avisos.append(f"{peca.nome}: sem a armadura única da peça ({armado}); sai o detalhe por lance")
+            avisos += [f"{peca.nome}: {x}" for x in (ligacoes or {}).get(ident, plg.LigacoesDoPilar()).avisos]
             continue
-        feitos.add(pilar.id)
+        feitos.add(ident)
         if len(armado.armada.barras) > 1 and estribos_traspasse != ar.TRASPASSE_CONSTANTE:
             avisos.append(f"{peca.nome}: a peça sai com o estribo constante no traspasse, sem o critério «{estribos_traspasse}»")
         avisos += [f"{peca.nome}: {x}" for x in armado.armada.avisos]

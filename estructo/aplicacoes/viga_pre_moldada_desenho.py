@@ -105,6 +105,7 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
     doc = dd.DocumentoDesenho(tipo="armadura_viga", nome="=".join(nomes), escala=E,
                               niveis=[dd.NivelDesenho(n, t) for n, t in niveis], objetos=d.objetos)
     a = max((m.armada for m in membros), key=lambda x: x.msd)       # a mais solicitada do grupo
+    flecha = max((m.armada.flecha for m in membros if m.armada.flecha), key=lambda f: f.fases[-1].flecha, default=None)
     doc.pasta = pd.PASTA
     doc.multiplicador = quantos
     doc.aplicacao = {"tipo": APLICACAO, "peca_pre_moldada": True, "formato": FORMATO_TQS, "escala": E, "escala_secao": S,
@@ -116,7 +117,7 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                      "ligacao": {"tau": round(a.ligacao.tau_sd, 3), "limite": round(a.ligacao.limite, 3),
                                  "asw": round(a.ligacao.asw, 3), "fck": a.ligacao.fck} if a.ligacao else None,
                      "flechas": [{"fase": f.nome, "cm": round(f.flecha * 100, 3), "limite_cm": round(f.limite * 100, 3), "den": f.den}
-                                 for f in a.flecha.fases] if a.flecha else [],
+                                 for f in flecha.fases] if flecha else [],
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],
                      "modelo_3d": modelo_3d, "elementos": [[m.peca.elemento_id, m.peca.pavimento_id, m.peca.ordem] for m in membros],
                      "objetos": [o.id for o in d.objetos]}

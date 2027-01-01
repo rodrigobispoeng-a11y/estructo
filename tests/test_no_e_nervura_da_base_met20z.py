@@ -248,3 +248,23 @@ def test_o_comando_que_desmarca_a_solda_na_placa_avisa():
     no = o.a(lm.NO)
     (volta,) = lm.ajustar_ligacoes(o.e, lm.lancar(o.e, replace(no, parametros={**no.parametros, "na_base": True}))).avisos
     assert "prende o pilar à placa" in volta
+
+
+@pytest.mark.parametrize("primeiro", ("alta", "baixa"))
+def test_com_duas_chapas_de_no_no_lugar_da_nervura_vale_a_soldada_na_placa(primeiro):
+    """Duas diagonais paralelas, a segunda 350 mm acima: só a chapa de nó de baixo chega à placa. O aviso é o dela, seja qual for a ordem de lançamento."""
+    from copy import deepcopy
+    o = _obra(lm.NA_ALMA, no=False, da_base={"h_nervura": 450.0})
+    alta = next(b for b in o.e.barras_metalicas if b.id != o.diagonal.id and b.perfil == o.diagonal.perfil)
+    alta.inicio, alta.fim = (0.0, 0.0, 0.35), (6.0, 0.0, 4.35)
+    avisos = []
+    for b in (alta, o.diagonal) if primeiro == "alta" else (o.diagonal, alta):
+        dif = lm.ajustar_ligacoes(o.e, lm.lancar(o.e, lm.LigacaoMetalica(lm.proximo_nome(o.e, lm.NO), lm.NO, [o.pilar.id, b.id], {"prender": lm.SOLDADA, "medidas": 5.0})))
+        avisos.append([a for a in dif.avisos if "nervura" in a])
+        o.h.executar(dif)
+    soldadas = {x.nome: "SP" in x.criadas for x in o.e.ligacoes_metalicas if x.tipo == lm.NO}
+    baixa = "CN2" if primeiro == "alta" else "CN1"
+    assert soldadas == {n: n == baixa for n in ("CN1", "CN2")} and set(_reforcos(o)) == {"NVB"}
+    (aviso,) = gl.gerar(o.e, deepcopy(o.a(lm.BASE))).do_no
+    assert baixa in aviso and "prende o pilar à placa" in aviso
+    assert ["não se solda" in a for x in avisos for a in x] == ([True, False] if primeiro == "alta" else [False])

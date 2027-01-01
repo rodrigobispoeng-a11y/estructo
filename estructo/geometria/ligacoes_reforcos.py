@@ -137,9 +137,10 @@ def dar_lugar_ao_no(edificio, x, f) -> None:
     if x.tipo != lm.BASE or not (reforcos := [k for k in f.chapas if k[:2] in ("NV", "TV")]):
         return
     nos = {i: y.nome for y in edificio.ligacoes_metalicas if y.tipo == lm.NO and x.pecas[0] in y.pecas for k, i in y.criadas.items() if k[:2] == "CH"}
-    na_placa = {i for y in edificio.ligacoes_metalicas if y.tipo == lm.NO for k, i in y.criadas.items() if k[:2] == "CH" and f"SP{k[2:]}" in y.criadas}
+    na_placa = {i for y in edificio.ligacoes_metalicas if y.tipo == lm.NO and x.pecas[0] in y.pecas for k, i in y.criadas.items() if k[:2] == "CH" and f"SP{k[2:]}" in y.criadas}
     antes, divididas = len(f.avisos), {}
-    for c in [c for c in edificio.chapas_metalicas if c.id in nos] if nos else ():
+    chapas = [c for c in edificio.chapas_metalicas if c.id in nos] if nos else []
+    for c in chapas:
         for chave in reforcos:
             for k in [k for k in f.chapas if k == chave or k.startswith(f"{chave}/")]:                # as partes de uma travessa já dividida
                 r = f.chapas[k]
@@ -148,9 +149,10 @@ def dar_lugar_ao_no(edificio, x, f) -> None:
                     continue
                 if k[:2] == "NV":
                     _tirar(f, k)
-                    f.avisar(f"A nervura no lugar da chapa de nó {nos[c.id]} não se cria: " + (
-                        "a chapa de nó prende o pilar à placa no plano dela." if c.id in na_placa else
-                        "as duas ficariam no mesmo plano. A chapa de nó não se solda na placa de base, que fica sem reforço desse lado."))
+                    soldada = next((q for q in chapas if q.id in na_placa and onde_ocupa(r, q)[0] is not None), None)               # com duas no lugar dela, vale a da placa
+                    f.avisar(f"A nervura no lugar da chapa de nó {nos[(soldada or c).id]} não se cria: " + (
+                        "a chapa de nó prende o pilar à placa no plano dela." if soldada else
+                        "as duas ocupariam o mesmo lugar. A chapa de nó não se solda na placa de base, que fica sem reforço desse lado."))
                 elif em_cima_dela:
                     f.avisar(f"A chapa de nó {nos[c.id]} corre em cima da travessa: diminua o deslocamento dela.")
                 else:

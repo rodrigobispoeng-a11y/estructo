@@ -31,10 +31,12 @@ def folhas(ctx) -> list[Folha]:
     # cada linha: nome, fôrma, tipo, no modelo, piso, etapa, região, quantidade, seção, comprimento, volume, peso de uma (tf), armação
     linhas = [(x.nome, x.marca, x.peca.elemento.capitalize(), x.peca.nome, x.piso, x.etapa, x.regiao, 1, mpd._secao(x.peca), x.peca.comprimento, x.peca.volume,
                x.peca.peso / KN_POR_TF, armacoes.get(rp._chave(x.peca), "")) for x in mp.pecas_montadas(e, lista)]
-    linhas += _dos_paineis(e, criterios, etapas) + _das_vigotas(e, getattr(ctx.resultado, "lajes", None) or {}, etapas)
+    lajes = getattr(ctx.resultado, "lajes", None) or {}
+    linhas += _dos_paineis(e, criterios, etapas) + _das_vigotas(e, lajes, etapas)
     if not linhas:
         return []
-    aviso = "As marcas dos pilares ainda podem mudar: rode o processamento global." if provisorias else ""
+    aviso = " ".join(t for t, sim in (("As marcas dos pilares ainda podem mudar: rode o processamento global.", provisorias),
+                                      (f"Lista sem as vigotas. {rp.VIGOTAS_SEM_CALCULO}", rp.vigotas_sem_calculo(e, lajes))) if sim)
     saida = [_resumo(linhas, etapas), _das_pecas(linhas, etapas), _das_formas(linhas)]
     for x in saida:
         x.alerta = aviso
@@ -79,7 +81,7 @@ def _resumo(linhas, etapas: mp.Etapas) -> Folha:
                             Coluna("Peças", INTEIRO, 10, True), Coluna("Volume (m³)", DUAS, 14, True), Coluna("Peso (tf)", DUAS, 14, True),
                             Coluna("A mais pesada (tf)", DUAS, 18), Coluna("Qual é", largura=14)),
                  [(*((etapas.nome(xs[0][5]),) if com_etapa else ()), xs[0][4].nome, tipo, sum(x[7] for x in xs), sum(x[7] * x[10] for x in xs),
-                   sum(x[7] * x[11] for x in xs), *max(((x[11], x[0]) for x in xs), key=lambda i: i[0]))
+                   sum(x[7] * x[11] for x in xs), *max(((x[11], x[0]) for x in xs), key=lambda i: round(i[0], 6)))
                   for (_e, _n, tipo), xs in sorted(grupos.items(), key=lambda i: (*i[0][:2], tipos.index(i[0][2])))],
                  "Peso com 25 kN/m³, sem a capa. O pilar conta no pavimento em que nasce.")
 

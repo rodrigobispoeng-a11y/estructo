@@ -133,3 +133,95 @@ def test_apagar_a_viga_desatualiza_so_as_plantas_dela():
     v1 = e.pavimentos[1].vigas[0].id
     entrada = SimpleNamespace(id=v1, tipo="Viga", pavimento_id=e.pavimentos[1].id)
     assert [iv._detalha(d, entrada, "V1") for d in docs] == [False, True, True, False]
+
+
+def _textos(doc):
+    from shapely.geometry import box
+
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm = doc.escala / 1000
+    saida = {}
+    for o in doc.objetos:
+        a = o.anotacao
+        if a is not None and a.texto and (a.texto.startswith(("FV", "FP")) or a.texto.endswith(" tf")) and not a.angulo:
+            (x, y), w = a.pontos[0], largura_do_texto(a.texto, a.altura_texto) * mm
+            saida.setdefault(a.texto, box(x, y, x + w, y + a.altura_texto * mm))
+    return saida
+
+
+def _vigas(doc):
+    from shapely.geometry import Polygon
+    return [Polygon(o.primitiva.pontos) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Polilinha" and len(o.primitiva.pontos) == 4
+            and o.nivel in (240, 245)]
+
+
+def test_nome_nao_cai_sobre_outra_viga():
+    """Uma secundária chega no meio do vão da V1, e as vigas são mais largas que os pilares."""
+    from estructo.modelo import elementos as el
+    _p, e = _com_etapas()
+    tipo = e.pavimentos[1]
+    for v in tipo.vigas:
+        v.b = 0.60
+    tipo.vigas.append(el.Viga("V9", b=0.20, h=0.40, pontos=[(4.0, 0.0), (4.0, 6.0)], regiao="A"))
+    doc = next(d for d in _documentos(e) if d.nome.startswith("Tipo"))
+    textos, vigas = _textos(doc), _vigas(doc)
+    assert sum(t.startswith("FV") for t in textos) >= 2 and len(vigas) == 6          # três vigas e três pilares
+    assert not [t for t, caixa in textos.items() for v in vigas if caixa.distance(v) < 0.4 * doc.escala / 1000]
+
+
+def test_viga_moldada_no_local_numa_repeticao_sai_tracejada():
+    from estructo.modelo import pavimento_tipo as pt
+    _p, e = _com_etapas()
+    v1 = e.pavimentos[1].vigas[0]
+    v1.excecoes = {pt.chave(e.pavimentos[1].id, 3): {"moldada_no_local": True}}
+    doc = next(d for d in _documentos(e) if "(repetição 3)" in d.nome)
+    assert doc.aplicacao["elementos"] == [e.pavimentos[1].vigas[1].id]
+    assert any(o.anotacao is not None and o.anotacao.texto == "Tracejado: moldado no local." for o in doc.objetos)
+
+
+def _quantas(ctx, tmp_path) -> dict:
+    import openpyxl
+
+    from estructo.aplicacoes import planilha_pecas as pp
+    livro = openpyxl.load_workbook(pp.gravar(ctx, tmp_path / "p.xlsx"), data_only=True)
+    saida: dict = {"alerta": livro["Resumo"]["A4"].value or ""}
+    for x in livro["Resumo"].iter_rows(min_row=6, values_only=True):
+        if x[1]:
+            saida[x[1]] = saida.get(x[1], 0) + x[2]
+    return saida
+
+
+def test_planilha_com_paineis_e_vigotas(tmp_path):
+    """Painéis e vigotas saem com a quantidade das posições e da laje calculada; sem o cálculo da laje, a planilha avisa que faltam as vigotas."""
+    from estructo.lajes import paineis_pi as lpi
+    from estructo.lajes import processamento as lpr
+    from estructo.lajes import vigota_montagem as vm
+    from estructo.modelo import pecas_alveolares as pa
+    from tests.test_laje_trelicada_pre_moldada_pre8e import montar
+    from tests.test_tabela_alveolar_pre8b import com_tabela
+    p, e, _pav = com_tabela()
+    quantos = sum(x.quantidade for x in pa.posicoes(e))
+    assert quantos > 0 and not lpi.pecas(e)
+    assert _quantas(_contexto(p, e), tmp_path)["Painel alveolar"] == quantos
+    p, e = montar()[:2]
+    piso = e.pavimentos[1]
+    ctx = _contexto(p, e)
+    vazia = _quantas(ctx, tmp_path)
+    assert "Vigota treliçada" not in vazia and "sem as vigotas" in vazia["alerta"]
+    ctx.resultado.lajes = {piso.id: lpr.processar_pavimento(p, e, piso.id)}
+    cheia = _quantas(ctx, tmp_path)
+    assert cheia["Vigota treliçada"] == sum(v.quantidade for v in vm.pecas(e, ctx.resultado.lajes)) and "sem as vigotas" not in cheia["alerta"]
+
+
+def test_planta_igual_em_todas_as_etapas():
+    """Os círculos dos eixos no mesmo lugar em cada etapa, fora do pavimento inteiro; os de dois eixos juntos não se cruzam."""
+    import math
+
+    from estructo.modelo import elementos as el
+    _p, e = _com_etapas(("A", "B"))
+    e.eixos = [el.Eixo(n, pontos=[(x, -1.0), (x, 1.0)]) for n, x in (("A", 0.0), ("A'", 0.6), ("B", 8.0), ("C", 16.0))]
+    e.eixos.append(el.Eixo("X", pontos=[(0.0, -1.0), (16.0, 2.0)]))
+    circulos = [[tuple(o.primitiva.pontos[0]) for o in d.objetos if o.primitiva is not None and o.primitiva.tipo == "Círculo"] for d in _documentos(e)]
+    assert all(c == circulos[0] and len(c) == 5 for c in circulos)
+    raio = 8.0 * _documentos(e)[0].escala / 1000
+    assert math.dist(circulos[0][0], circulos[0][1]) > 2 * raio and min(y for _x, y in circulos[0][:4]) > 0.2 + raio

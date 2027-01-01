@@ -10,6 +10,8 @@ import math
 from dataclasses import dataclass
 from itertools import pairwise
 
+from shapely.geometry import Polygon, box
+
 from estructo import criterios as cr
 from estructo.aplicacoes import laje_desenho as ld
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
@@ -28,6 +30,7 @@ NIVEIS = ((ld.N_PILAR, "Pilares"), (N_PECA, "Peças desta planta"), (N_CHEIO, "H
           (sd.N_COTA, "Cotas"), (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"), (ld.N_TITULO, "Título"),
           (ld.N_ESCALA, "Escala do título"))
 NOME_MM, DADO_MM, TEXTO_MM, NOTA_MM = 3.0, 2.0, 2.0, 3.6
+ENTRE_LINHAS_MM = 1.6               # a perna do «g» não encosta na linha de baixo
 AFASTA_MM = 1.0                     # do texto à face da peça
 COTA_MM, EIXO_MM, BOLHA_MM, EIXO_TEXTO_MM = 9.0, 16.0, 8.0, 4.0        # da planta à linha de cota, ao fim do eixo; raio do círculo do eixo
 PASSO_COTA_MM = 8.0                 # menor distância entre duas linhas cotadas
@@ -94,6 +97,7 @@ def documentos(edificio, criterios, lista) -> list[dd.DocumentoDesenho]:
 
 
 def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, escala: int) -> dd.DocumentoDesenho:
+    from estructo import planta as pl
     from estructo.geometria import solidos_pecas as sp
     f = sd._Folha(escala)
     mm = f.mm
@@ -107,7 +111,10 @@ def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, es
             if chave in desta:
                 _cheio(f, contorno)
             f.prim(N_PECA if chave in desta else N_JA, "Polilinha", contorno, fechada=True)
-    figuras = _figuras(p, antes, {x.peca.elemento_id for x in montadas})
+    # pré-moldada nesta leitura do pavimento: numa repetição, a viga pode ser moldada no local
+    pre_moldados = {viga_id for viga_id, _n in bordas} | {x.peca.elemento_id for x in montadas if x.peca.elemento == pc.PILAR}
+    todas = pl.figuras_da_planta(p.vista, p.pavimento.id, vizinhos="Nenhum")
+    figuras = _figuras(p, todas, antes, pre_moldados)
     for fig, no_local in figuras:
         for c in fig.contornos:
             if no_local:
@@ -117,11 +124,14 @@ def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, es
                 if (fig.elemento_id, 0) in desta:
                     _cheio(f, list(c))
                 f.prim(ld.N_PILAR if (fig.elemento_id, 0) in desta else N_JA, "Polilinha", list(c), fechada=True)
-    ocupados = [_caixa(c) for fig, _l in figuras for c in fig.contornos]
+    das_vigas = {k: Polygon([*d, *reversed(e)]).buffer(0) for k, (d, e) in bordas.items() if k in desta or k in antes}
+    ocupados = [Polygon(c).buffer(0) for fig, _l in figuras for c in fig.contornos]
     pesos = {(x.peca.elemento_id, x.peca.ordem): x.peca.peso / KN_POR_TF for x in p.pecas}
     for chave, (direita, esquerda) in bordas.items():
         if chave in desta:
-            _nome_da_viga(f, nomes[chave], pesos[chave], direita, esquerda, ocupados)
+            _nome_da_viga(f, nomes[chave], pesos[chave], direita, esquerda, ocupados,
+                          [x for k, x in das_vigas.items() if k != chave])
+    ocupados += das_vigas.values()
     pilares = {fig.elemento_id: fig for fig, _l in figuras if fig.tipo == "Pilar"}
     for x in p.pecas:
         if x.peca.elemento == pc.PILAR and x.peca.elemento_id in pilares:
@@ -130,7 +140,10 @@ def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, es
     for x in montadas:                       # o nome dos que já estão de pé, para achar o apoio de cada viga
         if x.peca.elemento == pc.PILAR and x.peca.elemento_id in pilares and (x.peca.elemento_id, x.peca.ordem) not in desta:
             _nome_do_pilar(f, ((x.nome, DADO_MM),), pilares[x.peca.elemento_id], ocupados)
-    _eixos_e_cotas(f, edificio, p.pavimento, list(pilares.values()))
+    # o quadro é o do pavimento inteiro, com o que ainda não subiu: as plantas das etapas ficam iguais nele
+    da_obra = [_caixa(c) for fig in todas if fig.tipo in ("Pilar", "Viga") for c in fig.contornos]
+    quadro = tuple(g(c[k] for c in da_obra) for k, g in enumerate((min, min, max, max)))
+    _eixos_e_cotas(f, edificio, p.pavimento, [_caixa(x.contornos[0]) for x in todas if x.tipo == "Pilar"], quadro)
     x0, y0, _x1, y1 = f.caixa()
     y = td.quadro_simples(f.objetos, "Peças a montar", COLUNAS, _linhas(p.pecas), x0, y0 - 8.0 * mm, mm)
     for n, texto in enumerate(_notas(edificio, p, etapas, any(no_local for _f, no_local in figuras))):
@@ -183,12 +196,11 @@ def _antes(p: Planta, montadas) -> set[tuple[str, int]]:
     return {k for k, ja in daqui.items() if ja}
 
 
-def _figuras(p: Planta, antes, pre_moldados) -> list[tuple]:
+def _figuras(p: Planta, todas, antes, pre_moldados) -> list[tuple]:
     """[(figura da planta, se é moldada no local)]: os pilares que estão de pé e as vigas que não são pré-moldadas."""
-    from estructo import planta as pl
     desta = {x.peca.elemento_id for x in p.pecas}
     saida = []
-    for fig in pl.figuras_da_planta(p.vista, p.pavimento.id, vizinhos="Nenhum"):
+    for fig in todas:
         if fig.tipo not in ("Pilar", "Viga") or (fig.tipo == "Viga" and fig.elemento_id in pre_moldados):
             continue
         if fig.elemento_id not in pre_moldados:
@@ -203,11 +215,22 @@ def _caixa(contorno) -> tuple[float, float, float, float]:
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _cruza(a, b) -> bool:
-    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+def _lugar(candidatos, ocupados, folga: float):
+    """A `folga` (m) do que está em volta: o primeiro dos `candidatos` (lugar, polígonos dos textos nele) que não cruza nada; se todos cruzam, o que cruza menos."""
+    def cruzado(caixas) -> float:
+        return sum(c.intersection(o).area for c in (x.buffer(folga, join_style="mitre") for x in caixas) for o in ocupados if c.intersects(o))
+    melhor = None
+    for lugar, caixas in candidatos:
+        area = cruzado(caixas)
+        if melhor is None or area < melhor[0] - 1e-9:
+            melhor = area, lugar, caixas
+        if area <= 1e-9:
+            break
+    ocupados += melhor[2]
+    return melhor[1]
 
 
-def _nome_da_viga(f, nome: str, peso: float, direita, esquerda, ocupados) -> None:
+def _nome_da_viga(f, nome: str, peso: float, direita, esquerda, ocupados, outras) -> None:
     """O nome em cima da peça e o peso embaixo, no meio dela; na que cruza outra, o lugar livre mais perto do meio."""
     mm, meio = f.mm, len(direita) // 2
     a, b = [((d[0] + e[0]) / 2, (d[1] + e[1]) / 2) for d, e in ((direita[meio - 1], esquerda[meio - 1]), (direita[meio], esquerda[meio]))]
@@ -223,12 +246,13 @@ def _nome_da_viga(f, nome: str, peso: float, direita, esquerda, ocupados) -> Non
         saida = []
         for texto, h, dy in textos:
             w = largura_do_texto(texto, h) * mm
-            saida.append(_caixa([(centro[0] + u[0] * (s + x) + v[0] * (dy + y), centro[1] + u[1] * (s + x) + v[1] * (dy + y))
-                                 for x in (-w / 2, w / 2) for y in (0.0, h * mm)]))
+            saida.append(Polygon([(centro[0] + u[0] * (s + x) + v[0] * (dy + y), centro[1] + u[1] * (s + x) + v[1] * (dy + y))
+                                  for x, y in ((-w / 2, 0.0), (w / 2, 0.0), (w / 2, h * mm), (-w / 2, h * mm))]))
         return saida
-    passos = [0.0, *(sinal * k * comp / 20 for k in range(1, 8) for sinal in (1, -1))]
-    s = next((s for s in passos if not any(_cruza(c, o) for c in caixas(s) for o in ocupados)), 0.0)
-    ocupados += caixas(s)
+    lugares = [(x, caixas(x)) for x in (0.0, *(sinal * k * comp / 20 for k in range(1, 9) for sinal in (1, -1)))]
+    nomes = ocupados + outras
+    s = _lugar(lugares, nomes, AFASTA_MM / 2 * mm)
+    ocupados += nomes[len(ocupados) + len(outras):]
     for texto, h, dy in textos:
         td._txt(f.objetos, N_NOME, texto, centro[0] + u[0] * s + v[0] * dy, centro[1] + u[1] * s + v[1] * dy, h, "c", giro, mm)
 
@@ -239,25 +263,34 @@ def _secao(peca) -> str:
 
 
 def _nome_do_pilar(f, linhas, fig, ocupados) -> None:
-    """As `linhas` (texto, altura) num canto do pilar: à direita e embaixo, ou no primeiro dos outros que estiver livre."""
+    """As `linhas` (texto, altura) num canto do pilar: à direita e embaixo, ou no primeiro lugar livre, cada vez mais longe dele."""
     mm, (x0, y0, x1, y1) = f.mm, _caixa(fig.contornos[0])
-    d = AFASTA_MM * mm
-    w, h = max(largura_do_texto(t, k) for t, k in linhas) * mm, sum(k * mm for _t, k in linhas) + d * (len(linhas) - 1)
-    cantos = [(x1 + d, y0 - d - h), (x1 + d, y1 + d), (x0 - d - w, y0 - d - h), (x0 - d - w, y1 + d)]
-    x, y = next((c for c in cantos if not any(_cruza((*c, c[0] + w, c[1] + h), o) for o in ocupados)), cantos[0])
-    ocupados.append((x, y, x + w, y + h))
+    w, h = max(largura_do_texto(t, k) for t, k in linhas) * mm, sum(k * mm for _t, k in linhas) + ENTRE_LINHAS_MM * mm * (len(linhas) - 1)
+    lugares = []
+    for d in (AFASTA_MM * mm * k for k in (1, 2, 4, 6, 9)):
+        for x, y in ((x1 + d, y0 - d - h), (x1 + d, y1 + d), (x0 - d - w, y0 - d - h), (x0 - d - w, y1 + d)):
+            lugares.append(((x, y), [box(x, y, x + w, y + h)]))
+    x, y = _lugar(lugares, ocupados, AFASTA_MM / 2 * mm)
     for texto, k in reversed(linhas):
         td._txt(f.objetos, N_NOME, texto, x, y, k, mm=mm)
-        y += k * mm + d
+        y += (k + ENTRE_LINHAS_MM) * mm
 
 
-def _eixos_e_cotas(f, edificio, pavimento, pilares) -> None:
-    """Os eixos de locação com as distâncias entre eles; sem eixos no projeto, as distâncias entre os centros dos pilares."""
-    mm, (x0, y0, x1, y1) = f.mm, f.caixa()
+def _eixos_e_cotas(f, edificio, pavimento, pilares, quadro) -> None:
+    """Os eixos de locação com as distâncias entre eles; sem eixos no projeto, as distâncias entre os centros dos `pilares` (caixas). `quadro`: a
+    caixa do pavimento."""
+    mm, (x0, y0, x1, y1) = f.mm, quadro
     eixos = [e for e in getattr(edificio, "eixos", None) or [] if pavimento.id not in (getattr(e, "ocultos", None) or []) and len(e.pontos) >= 2]
-    em_pe = {round(e.pontos[0][0], 4): e.nome for e in eixos if abs(e.pontos[0][0] - e.pontos[-1][0]) < 1e-6}
-    deitados = {round(e.pontos[0][1], 4): e.nome for e in eixos if abs(e.pontos[0][1] - e.pontos[-1][1]) < 1e-6}
-    centros = [((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in (_caixa(x.contornos[0]) for x in pilares)]
+    em_pe, deitados, soltos = {}, {}, []
+    for e in eixos:
+        (xa, ya), (xb, yb) = e.pontos[0], e.pontos[-1]
+        if len(e.pontos) == 2 and abs(xa - xb) < 1e-6:
+            em_pe[round(xa, 4)] = e.nome
+        elif len(e.pontos) == 2 and abs(ya - yb) < 1e-6:
+            deitados[round(ya, 4)] = e.nome
+        else:
+            soltos.append(e)
+    centros = [((c[0] + c[2]) / 2, (c[1] + c[3]) / 2) for c in pilares]
     for nomes, k, lado, face in ((em_pe, 0, (0.0, 1.0), y1), (deitados, 1, (-1.0, 0.0), x0)):
         posicoes = []
         for v in sorted(nomes or {round(c[k], 4) for c in centros}):
@@ -268,16 +301,30 @@ def _eixos_e_cotas(f, edificio, pavimento, pilares) -> None:
             return (v, face + afasta) if k == 0 else (face - afasta, v)
         for a, b in pairwise(posicoes):
             f.cota(ponto(a, 2.0 * mm), ponto(b, 2.0 * mm), lado, (COTA_MM - 2.0) * mm, b - a)
-        for v, nome in nomes.items():
-            outro = (v, y0 - 3.0 * mm) if k == 0 else (x1 + 3.0 * mm, v)
-            _traco_e_ponto(f, ponto(v, EIXO_MM * mm), outro)
-            centro = ponto(v, (EIXO_MM + BOLHA_MM) * mm)
-            f.prim(N_JA, "Círculo", [centro], raio=BOLHA_MM * mm)
-            td._txt(f.objetos, N_NOME, nome, centro[0], centro[1] - EIXO_TEXTO_MM / 2 * mm, EIXO_TEXTO_MM, "c", mm=mm)
+        ultimo: dict[int, float] = {}                # por fila de círculos, o eixo do último: os eixos juntos sobem de fila
+        for v in sorted(nomes):
+            fila = next(n for n in range(len(nomes)) if v - ultimo.get(n, -math.inf) >= (2 * BOLHA_MM + 1.0) * mm)
+            ultimo[fila] = v
+            fim = (EIXO_MM + fila * (2 * BOLHA_MM + 1.0)) * mm
+            _traco_e_ponto(f, ponto(v, fim), (v, y0 - 3.0 * mm) if k == 0 else (x1 + 3.0 * mm, v))
+            _bolha(f, nomes[v], ponto(v, fim + BOLHA_MM * mm))
+    for e in soltos:                                 # inclinados e quebrados: pelo que foi lançado, sem cota
+        for a, b in pairwise(e.pontos):
+            _traco_e_ponto(f, a, b)
+        (xa, ya), (xb, yb) = e.pontos[0], e.pontos[1]
+        comp = math.dist((xa, ya), (xb, yb)) or 1.0
+        _bolha(f, e.nome, (xa - (xb - xa) / comp * BOLHA_MM * mm, ya - (yb - ya) / comp * BOLHA_MM * mm))
+
+
+def _bolha(f, nome: str, centro) -> None:
+    f.prim(N_JA, "Círculo", [centro], raio=BOLHA_MM * f.mm)
+    td._txt(f.objetos, N_NOME, nome, centro[0], centro[1] - EIXO_TEXTO_MM / 2 * f.mm, EIXO_TEXTO_MM, "c", mm=f.mm)
 
 
 def _traco_e_ponto(f, a, b) -> None:
     comp, mm = math.dist(a, b), f.mm
+    if comp < 1e-9:
+        return
     u, s = ((b[0] - a[0]) / comp, (b[1] - a[1]) / comp), 0.0
     while s < comp:
         for de, ate in ((0.0, 8.0), (9.5, 10.5)):
@@ -303,7 +350,7 @@ def _linhas(pecas) -> list[tuple]:
 
 
 def _notas(edificio, p: Planta, etapas: mp.Etapas, no_local: bool) -> list[str]:
-    pesada = max(p.pecas, key=lambda x: x.peca.peso)
+    pesada = max(p.pecas, key=lambda x: round(x.peca.peso, 6))
     notas = [f"O peso é o de cada peça, sem a capa. A mais pesada desta planta é a {pesada.nome}, com {pc._numero(pesada.peca.peso / KN_POR_TF)} tf."]
     if len(p.repeticoes) > 1:
         notas.append(f"A planta vale para {len(p.repeticoes)} pisos ({_e(etapas.pisos[p.pavimento.id, k].nome for k in p.repeticoes)}); "
@@ -315,7 +362,7 @@ def _notas(edificio, p: Planta, etapas: mp.Etapas, no_local: bool) -> list[str]:
         if niveis:
             notas.append(f"Ligações já solidarizadas nesta etapa: {'; '.join(niveis)}.")
     if p.etapa or any(x.peca.elemento == pc.VIGA for x in p.pecas):
-        notas.append("Em cinza, o que se monta nesta planta; só o contorno, o que já está montado.")
+        notas.append("Cheio, o que se monta nesta planta; só o contorno, o que já está montado.")
     if no_local:
         notas.append("Tracejado: moldado no local.")
     if _com_planta_propria(p.pavimento):

@@ -17,6 +17,13 @@ TITULO = "Peças pré-moldadas"
 ALINHAR = ["left", "center", "left", "center", "center", "center", "center", "center"]
 
 
+VIGOTAS_SEM_CALCULO = "As vigotas das lajes treliçadas dependem do cálculo da laje: rode o processamento global."
+
+
+def vigotas_sem_calculo(edificio, lajes) -> bool:
+    return pm.e_pre_moldado(edificio) and any(x.tipo == "Treliçada" for p in edificio.pavimentos if p.id not in lajes for x in p.lajes)
+
+
 def pagina(ctx) -> str:
     from estructo.relatorios_resultados import _notas, _pagina, _tabela
     e = ctx.edificio
@@ -26,10 +33,11 @@ def pagina(ctx) -> str:
     paineis, do_pi = pa.posicoes(e), lpi.pecas(e, tuple(criterios))
     lajes = getattr(ctx.resultado, "lajes", None) or {}
     vigotas = vm.pecas(e, lajes)
-    sem_calculo = pm.e_pre_moldado(e) and any(x.tipo == "Treliçada" for p in e.pavimentos if p.id not in lajes for x in p.lajes)
+    sem_calculo = vigotas_sem_calculo(e, lajes)
     if not lista and not paineis and not do_pi and not vigotas and not sem_calculo:
         return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar, painel nem vigota pré-moldada.</p>")
-    corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas. <a href='acao:planilha_pecas'>Gravar planilha</a></p>")
+    planilha = " <a href='acao:planilha_pecas'>Gravar planilha</a>" if lista or paineis or do_pi or vigotas else ""
+    corpo.append(f"<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.{planilha}</p>")
     lista, provisorias = _das_formas(ctx, lista)
     grupos = pc.grupos(lista)
     for elemento, titulo in ((pc.PILAR, "Pilares"), (pc.VIGA, "Vigas")):
@@ -64,7 +72,7 @@ def pagina(ctx) -> str:
         corpo.append(_tabela(["Vigota", "Peças", "Laje", "Treliça", "Comprimento (m)", "Volume (m³)", "Peso (kgf)", "Total (tf)"],
                              [_da_vigota(v) for v in vigotas], ALINHAR))
     if sem_calculo:
-        corpo.append("<p>As vigotas das lajes treliçadas dependem do cálculo da laje: rode o processamento global.</p>")
+        corpo.append(f"<p>{VIGOTAS_SEM_CALCULO}</p>")
     todas = [*lista, *paineis, *(p.posicao for p in do_pi), *vigotas]
     volume = sum(p.volume * p.quantidade for p in todas)
     peso = sum(p.peso * p.quantidade for p in todas) / KN_POR_TF

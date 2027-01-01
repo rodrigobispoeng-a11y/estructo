@@ -56,8 +56,8 @@ def test_o_aperto_soma_a_mesa_e_a_cunha():
     assert td.aperto(t) == pytest.approx(25.3, abs=0.1)
     assert td.aperto(replace(t, alma_por_fora=False, furos=((32.4, 40.0), (32.4, -40.0)))) == pytest.approx(25.3, abs=0.1)
     w = _t(W, largura=600.0, d=15.9, t=12.5)
-    # o do U 8" das capturas: 8 + 9,35 + 7,94 + porca e ponta de 1" = 50,7 mm, e 2" são 50,8; com 3/4" a 30 mm da borda (27,4 das costas), a mesa tem 10,2: 51,5, e pede 2 1/4"
-    assert td.parafuso(_t(d=19.0, t=8.0, furos=((30.0, 40.0), (30.0, -40.0)))) == 'ASTM A325 ø 3/4" x 2 1/4"'
+    # 3/4" a 30 mm da borda, 27,4 das costas, onde a mesa tem 10,2: 8 + 10,2 + 7,94 + porca e ponta de 25,4 = 51,5 mm, que pede 2 1/4"
+    assert td.parafuso(_t(d=19.05, t=8.0, furos=((30.0, 40.0), (30.0, -40.0)))) == 'ASTM A325 ø 3/4" x 2 1/4"'
     assert td.aperto(w) == pytest.approx(12.5 + 11.0 + 4.0, abs=0.05)                              # chapa, mesa de 11 e arruela plana de 4
 
 
@@ -108,13 +108,13 @@ def test_a_chapa_soldada_passa_da_aba():
 @pytest.mark.parametrize("por_fora", (True, False))
 def test_a_arruela_em_cunha_e_a_de_catalogo_e_se_apara_na_alma(por_fora):
     """Lado de 1 3/4" = 44,45 mm e 1 em 6: a 22,2 mm do centro, na ponta da mesa, tem 7,94 + 22,2/6 = 11,64 mm. Do lado da alma, a curva do U começa antes do meio lado e ela se apara,
-    a não menos de 7/8 do diâmetro do centro (0,875 × 19,0 = 16,6 mm)."""
-    t = _t(d=19.0, alma_por_fora=por_fora, furos=tuple((30.0 if por_fora else 27.4, y) for y in (40.0, -40.0)))
+    a não menos de 7/8 do diâmetro do centro (0,875 × 19,05 = 16,7 mm)."""
+    t = _t(d=19.05, alma_por_fora=por_fora, furos=tuple((30.0 if por_fora else 27.4, y) for y in (40.0, -40.0)))
     corpo = td._corpos(t)[0]
     x = 27.4 if por_fora else 30.0
     esq, dir_, assenta = td._arruela(t, corpo, x)
     alma, ponta = (esq, dir_) if por_fora else (dir_, esq)
-    assert abs(ponta[0] - x) == pytest.approx(22.2, abs=0.05) and 16.6 <= abs(alma[0] - x) < 22.2
+    assert abs(ponta[0] - x) == pytest.approx(22.2, abs=0.05) and 16.66 <= abs(alma[0] - x) < 22.2
     if por_fora:
         assert assenta - ponta[1] == pytest.approx(11.64, abs=0.05)
     assert assenta - alma[1] < 7.94 and "Aparar a arruela" in _textos(td.documento(t, "TR1"))

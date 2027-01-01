@@ -254,7 +254,7 @@ def _editada(folhas, pecas) -> tuple[Sessao, dict]:
     s.usar("Criar corte", (c[0] - 0.1, y), (c[2] + 0.1, y), (c[0], y - 0.05), (3.0, 3.0), peca=pecas["PL3"], escala=5)
     corrente = next(o for o in s.doc.objetos if o.conjunto.startswith(cm.COTA) and o.anotacao is not None and o.anotacao.texto == "6950")
     s.fazer(cd.apagar(s.doc, cm.grupo_de(s.doc, corrente.id)))
-    aco = next(o for o in s.doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("Aço"))
+    aco = next(o for o in s.doc.objetos if o.anotacao is not None and "Aço A" in o.anotacao.texto)
     s.fazer(cd.editar_anotacao(s.doc, aco.id, texto="GALVANIZADO"))
     s.fazer(pj.mover_vista(s.doc, "corte A", 0.4, -0.2))
     return s, ids
@@ -297,7 +297,7 @@ def test_sem_mudar_o_modelo_nada_muda(galpao, folhas, nome):
 def test_so_o_que_se_editou_vai_nos_originais(editada):
     s, _ids = editada
     originais = {x["anotacao"]["texto"] for x in s.gravado().aplicacao["originais"] if x["anotacao"]}
-    assert "6950" in originais and any(t.startswith("Aço") for t in originais)                      # como a folha os fez
+    assert "6950" in originais and any("Aço A" in t for t in originais)                      # como a folha os fez
     assert len(s.gravado().aplicacao["originais"]) < 10                                             # o corte só movido não entra
 
 
@@ -325,7 +325,7 @@ def test_a_mao_acompanha_a_chapa_que_mudou(galpao, editada, outro_modelo):
     assert tuple(ponta) == pytest.approx((furos[1][0] + 0.0105, furos[1][1]), abs=1e-4)
     textos = _textos(novo.objetos)
     assert "1725" in textos and "1425" not in textos                                                # a cota da folha até a chapa: 1425 + 300
-    assert "GALVANIZADO" in textos and not any(t.startswith("Aço") for t in textos)
+    assert "GALVANIZADO" in textos and not any("Aço A" in t for t in textos)
     # apagada nesta vista, a corrente do comprimento total continua nas outras
     assert textos.count("6950") == _textos(s.doc.objetos).count("6950") == _textos(s.original.objetos).count("6950") - 1
     corte = novo.aplicacao["criadas"][-1]
@@ -381,7 +381,7 @@ def test_gravar_a_edicao_guarda_os_originais(galpao, folhas):
     doc = copy.deepcopy(folhas["PL3"])
     e.documentos.append(doc)
     novos = copy.deepcopy(doc.objetos)
-    aco = next(o for o in novos if o.anotacao is not None and o.anotacao.texto.startswith("Aço"))
+    aco = next(o for o in novos if o.anotacao is not None and "Aço A" in o.anotacao.texto)
     era, aco.anotacao.texto = aco.anotacao.texto, "GALVANIZADO"
     depois = vf.alterar_detalhe(e, doc.id, objetos=novos).alterados[0].depois
     assert [x["anotacao"]["texto"] for x in depois.aplicacao["originais"]] == [era] and depois.verificacao == vf.EDITADA

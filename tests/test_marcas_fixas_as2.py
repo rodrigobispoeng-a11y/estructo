@@ -298,7 +298,8 @@ def test_quadro_prancha_e_cnc_dao_a_mesma_marca(numerado):
     cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
     nomes = " ".join(d.nome for d in e.documentos)
     assert "VG1" in nomes and "VG2" in nomes
-    assert {x.marca: x.quantidade for x in xc.linhas(e) if x.marca[:2] in ("VG", "PL")} == {"PL1": 3, "PL2": 3, "VG1": 6, "VG2": 2}
+    # no CNC, o perfil de cada conjunto tem a marca dele (AS.2w); os de PL1 e PL2 têm furos diferentes, das duas vigas
+    assert {tuple(x.conjuntos): x.quantidade for x in xc.linhas(e) if not x.chapa} == {("PL1",): 3, ("PL2",): 3, ("VG1",): 6, ("VG2",): 2}
 
 
 # --- comparar -----------------------------------------------------------------------------------------------------------

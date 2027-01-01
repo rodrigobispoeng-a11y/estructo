@@ -80,7 +80,7 @@ def na_fabricacao(o, marca: str, simples: bool = False, chapa: bool = False) -> 
         if c is None:
             raise cd.ComandoRecusado(f"a chapa {marca} não existe mais no modelo")
         return Peca(marca, da_chapa(c), True, mj.ancoras_da_chapa(c, marca))
-    m = next((m for m in (*o.f.pilares, *o.f.vigas, *o.f.barras) if m.marca == marca), None)
+    m = next((m for m in (*(o.f.perfis if simples else ()), *o.f.pilares, *o.f.vigas, *o.f.barras) if m.marca == marca), None)
     if m is None:
         raise cd.ComandoRecusado(f"a peça {marca} não existe mais no modelo")
     d = mj.da_peca(o, m.peca)

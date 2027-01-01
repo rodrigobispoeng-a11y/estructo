@@ -214,7 +214,7 @@ def _bit(v: float) -> str:
 
 
 def c_do_estribo_aceito(bitola_mm: float, c_estructo: int, c_tqs: int) -> bool:
-    """D-1010 (Eng. Rodrigo, 29/11/2026: «aceitar a diferença de C»): o estribo importado do TQS usa o C do Estructo, com
+    """D-1010 (Eng. Rodrigo, 29/11/2026: «aceitar a diferença de C»): sem a linha da tabela (D-4523), o estribo importado do TQS usa o C do Estructo, com
     as pontas a 135° da NBR 6118 (9.4.6.1; D-524 item 1), e não o C= do TQS. A diferença confere com ressalva quando o C
     do Estructo não passa do do TQS e a diferença cabe nas duas pontas retas mínimas (2 × 5ø, 9.4.6.1), em cm."""
     dif = c_tqs - c_estructo
@@ -230,7 +230,7 @@ def aco_da_tabela(dados: dict, n: int, bitola_mm: float) -> str | None:
 
 
 def c_da_tabela(dados: dict, n: int, bitola_mm: float, c_estructo: int, folga: float = 0.0) -> int:
-    """D-4520: o C do estribo e do grampo importados é o da tabela de ferros do próprio TQS (`armadura_tqs["tabela"]`),
+    """D-4520 (pilares) e D-4523 (vigas): o C do estribo e do grampo importados é o da tabela de ferros do próprio TQS (`armadura_tqs["tabela"]`),
     como já é o da cinta do bloco (D-528); substitui a D-524 item 1 pela regra «igual ao TQS» (Eng. Rodrigo,
     23/12/2026). Só quando a linha é da mesma bitola e a diferença cabe nas pontas (a mesma folga da D-1010, para os
     dois lados): medida lida errada continua com o C calculado e a conferência a aponta. Sem tabela, o do Estructo.

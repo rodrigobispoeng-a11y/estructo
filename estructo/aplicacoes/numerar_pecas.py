@@ -6,6 +6,7 @@ era provisório passa a valer.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from estructo.aco import comparar_pecas as cp
@@ -99,7 +100,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
             saida.append(LinhaDaMarca(m.marca, mf.PECA, fb.nome_na_lista(m.peca), DO_ARQUIVO, m.quantidade, _descricao(ficha), "", tuple(m.elementos), ficha))
     saida += [LinhaDaMarca(m.marca, m.classe, FUNCAO_DA_CHAPA.get(m.ficha.get("funcao", ""), m.ficha.get("funcao", "")), FORA, 0,
                            _descricao(m.ficha) if m.ficha else "", "O número não se usa de novo", (), m.ficha or None) for m in n.fora_do_modelo]
-    return sorted(saida, key=lambda x: (ORDEM.index(x.situacao), x.classe != mf.PECA, nu.ordem_da_marca(x.marca)))
+    return sorted(saida, key=lambda x: (ORDEM.index(x.situacao), mf.CLASSES.index(x.classe), nu.ordem_da_marca(x.marca)))
 
 
 def numerar(edificio, criterios=(), do_zero: bool = False):
@@ -116,8 +117,9 @@ def numerar(edificio, criterios=(), do_zero: bool = False):
     marcas += [mf.MarcaFixa(m.marca, m.classe, m.forma, [], m.ficha) for m in n.fora_do_modelo]
     marcas = _em_ordem(marcas)
     marcas += nm.guardar(edificio, nomes)
-    pecas = sum(x.classe == mf.PECA for x in n.linhas)
-    texto = f"{'Renumerar do zero' if do_zero else 'Numerar'}: {pecas} marcas de peça e {len(n.linhas) - pecas} de chapa, {len(nomes.grupos)} detalhes típicos"
+    quantas = Counter(x.classe for x in n.linhas)
+    dos_perfis = f", {k} de perfil" if (k := quantas[mf.PERFIL]) else ""
+    texto = f"{'Renumerar do zero' if do_zero else 'Numerar'}: {quantas[mf.PECA]} marcas de peça{dos_perfis} e {quantas[mf.CHAPA]} de chapa, {len(nomes.grupos)} detalhes típicos"
     try:
         dif = mf.guardar(edificio, texto, marcas=marcas)
     except cm.ComandoRecusado:
@@ -132,7 +134,7 @@ _MARCA = re.compile(r"[^\W\d_][\w./-]{0,15}")
 
 
 def trocar_marca(edificio, classe: str, marca: str, nova: str, criterios=(), f: fb.Fabricacao | None = None):
-    """A marca digitada à mão (D-3494): `classe` é «Peça» ou «Chapa». A antiga fica aposentada; os desenhos dela mudam de nome junto."""
+    """A marca digitada à mão (D-3494): `classe` é «Peça», «Perfil» ou «Chapa». A antiga fica aposentada; os desenhos dela mudam de nome junto."""
     from estructo.modelo import comandos as cm
     nova = str(nova).strip()
     f = f or fb.fabricacao(edificio, criterios)
@@ -160,7 +162,12 @@ def trocar_marca(edificio, classe: str, marca: str, nova: str, criterios=(), f: 
     else:
         marcas.append(mf.MarcaFixa(nova, classe, linha.forma, sorted(linha.pecas), cp.ficha(linha.objeto, linha.funcao)))
     dif = mf.guardar(edificio, f"Marca {marca} → {nova}", marcas=_em_ordem(marcas))
-    return replace(dif, alterados=(*dif.alterados, *_desenhos(edificio, classe, marca, nova)))
+    dela = _desenhos(edificio, classe, marca, nova)
+    # AS.2w: o desenho do conjunto diz a marca do perfil, e o do perfil, as dos conjuntos
+    outros = [(mf.PECA, m.marca) for p in f.perfis for m in p.conjuntos if (classe, marca) == (mf.PERFIL, p.marca)] + \
+             [(mf.PERFIL, p.marca) for p in f.perfis if classe == mf.PECA and any(m.marca == marca for m in p.conjuntos)]
+    feitos = {x.id for x in dela}
+    return replace(dif, alterados=(*dif.alterados, *dela, *(x for c, m in outros for x in _marcar(edificio, c, m) if x.id not in feitos)))
 
 
 def _desenhos(edificio, classe: str, marca: str, nova: str) -> list:
@@ -193,7 +200,7 @@ def _marcar_tipicos(edificio, nomes: nm.Nomes) -> list:
 
 
 def _da_marca(edificio, classe: str, marca: str) -> list:
-    """Os desenhos da marca: «VG1», «Chapa TP1» e «Perfil VG1», sem as vistas criadas."""
+    """Os desenhos da marca: «VG1», «Chapa TP1» e «Perfil PF1», sem as vistas criadas."""
     from estructo.aplicacoes.metalica_conjuntos import nome_da_chapa
     from estructo.aplicacoes.metalica_folha import TIPO
     da_chapa, saida = nome_da_chapa(marca), []
@@ -221,10 +228,13 @@ def avisos_da_central(projeto, edificio) -> list:
     if n is None or not n.marcas:
         return []
     f = fb.fabricacao(edificio, projeto.criterios)               # sem as fichas de `linhas`, que pesam numa obra grande
-    saida, chapas = [], []
+    saida, chapas, perfis = [], [], []
     for x in (*f.numeracao.mudadas, *f.numeracao.sem_marca):
         if x.classe == mf.CHAPA:
             chapas.append(x.marca)
+            continue
+        if x.classe == mf.PERFIL:
+            perfis.append(x.marca)
             continue
         ident = next(iter(_ids(edificio, x.pecas[:1])), None)
         if x.situacao == nu.MUDOU:
@@ -236,6 +246,8 @@ def avisos_da_central(projeto, edificio) -> list:
                                ESTRUTURA_METALICA))
     if chapas:
         saida.append(Aviso("ACO-07", AVISO, f"chapas a rever em «Numerar peças»: {nu._lista(chapas)}.", None, ESTRUTURA_METALICA))
+    if perfis:
+        saida.append(Aviso("ACO-07", AVISO, f"perfis de conjuntos a rever em «Numerar peças»: {nu._lista(perfis)}.", None, ESTRUTURA_METALICA))
     return saida
 
 

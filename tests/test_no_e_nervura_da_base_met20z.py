@@ -224,3 +224,47 @@ def test_a_placa_que_ja_nao_se_gera_pode_ser_corrigida():
         gl.gerar(o.e, b)
     o.fazer(lm.lancar(o.e, replace(b, parametros=certos)))
     assert set(_reforcos(o)) == {"NVB"} and not o.a(lm.BASE).problema
+
+
+@pytest.mark.parametrize("primeiro", ("placa", "chapa de nó"))
+@pytest.mark.parametrize(("do_no", "soldada"), (({}, True), ({"na_base": False}, False), ({"forma": lm.RETANGULAR}, True), ({"forma": lm.RETANGULAR, "na_base": False}, False)))
+def test_o_aviso_so_diz_que_a_chapa_prende_o_pilar_quando_ela_se_solda_na_placa(do_no, soldada, primeiro):
+    """MET.20ze: nos dois casos a nervura sai, porque a chapa de nó ocupa o plano dela. Só a soldada na placa de base faz as vezes da nervura."""
+    from copy import deepcopy
+    o = _obra(lm.NA_ALMA, do_no=do_no, primeiro=primeiro)
+    assert set(_reforcos(o)) == {"NVB"} and bool(o.na_placa) is soldada and not _choques(o)
+    (aviso,) = gl.gerar(o.e, deepcopy(o.a(lm.BASE))).do_no
+    assert "nervura no lugar da chapa de nó CN1 não se cria" in aviso
+    assert ("prende o pilar à placa" in aviso) is soldada and ("não se solda na placa de base" in aviso) is not soldada
+
+
+def test_o_comando_que_desmarca_a_solda_na_placa_avisa():
+    """Desmarcar «Soldar na placa de base» deixa a base sem reforço daquele lado: o comando diz na hora, e ao remarcar diz que ela prende de novo."""
+    o = _obra(lm.NA_ALMA)
+    no = o.a(lm.NO)
+    dif = lm.ajustar_ligacoes(o.e, lm.lancar(o.e, replace(no, parametros={**no.parametros, "na_base": False})))
+    assert len(dif.avisos) == 1 and "não se solda na placa de base" in dif.avisos[0]
+    o.h.executar(dif)
+    no = o.a(lm.NO)
+    (volta,) = lm.ajustar_ligacoes(o.e, lm.lancar(o.e, replace(no, parametros={**no.parametros, "na_base": True}))).avisos
+    assert "prende o pilar à placa" in volta
+
+
+@pytest.mark.parametrize("primeiro", ("alta", "baixa"))
+def test_com_duas_chapas_de_no_no_lugar_da_nervura_vale_a_soldada_na_placa(primeiro):
+    """Duas diagonais paralelas, a segunda 350 mm acima: só a chapa de nó de baixo chega à placa. O aviso é o dela, seja qual for a ordem de lançamento."""
+    from copy import deepcopy
+    o = _obra(lm.NA_ALMA, no=False, da_base={"h_nervura": 450.0})
+    alta = next(b for b in o.e.barras_metalicas if b.id != o.diagonal.id and b.perfil == o.diagonal.perfil)
+    alta.inicio, alta.fim = (0.0, 0.0, 0.35), (6.0, 0.0, 4.35)
+    avisos = []
+    for b in (alta, o.diagonal) if primeiro == "alta" else (o.diagonal, alta):
+        dif = lm.ajustar_ligacoes(o.e, lm.lancar(o.e, lm.LigacaoMetalica(lm.proximo_nome(o.e, lm.NO), lm.NO, [o.pilar.id, b.id], {"prender": lm.SOLDADA, "medidas": 5.0})))
+        avisos.append([a for a in dif.avisos if "nervura" in a])
+        o.h.executar(dif)
+    soldadas = {x.nome: "SP" in x.criadas for x in o.e.ligacoes_metalicas if x.tipo == lm.NO}
+    baixa = "CN2" if primeiro == "alta" else "CN1"
+    assert soldadas == {n: n == baixa for n in ("CN1", "CN2")} and set(_reforcos(o)) == {"NVB"}
+    (aviso,) = gl.gerar(o.e, deepcopy(o.a(lm.BASE))).do_no
+    assert baixa in aviso and "prende o pilar à placa" in aviso
+    assert ["não se solda" in a for x in avisos for a in x] == ([True, False] if primeiro == "alta" else [False])

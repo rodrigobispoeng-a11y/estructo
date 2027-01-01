@@ -110,7 +110,12 @@ def _barras_na_altura(ferros, base: float, topo: float) -> int:
 
 
 def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, tuple]]:
-    """T.7g: [(nível do lance, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra.
+    """Os `lances_que_nao_batem` sem o identificador do lance."""
+    return [x[1:] for x in lances_que_nao_batem(doc, nivel_simbolo)]
+
+
+def lances_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, str, int, int, tuple]]:
+    """T.7g: [(lance, nível dele, barras na elevação, barras no corte, ids)] dos lances em que a edição mudou uma coisa e não a outra.
     O ferro que continua com o comprimento desenhado, ou perto dele, conta nos cortes a que o detalhe o ligou (`aplicacao["barras_do_corte"]`: o pé
     alto ou a barra curta podem não chegar ao meio do lance). O posto depois, e o quebrado, dividido, juntado ou esticado, conta nos
     lances que ele atravessa. Detalhe de antes da T.7g não tem o vínculo e não é conferido."""
@@ -147,7 +152,7 @@ def cortes_que_nao_batem(doc, nivel_simbolo: str) -> list[tuple[str, int, int, t
         except ValueError:
             no_corte = 0
         if q != no_corte:
-            saida.append((info["nivel"], q, no_corte, (*ligados, *aqui)))
+            saida.append((lance, info["nivel"], q, no_corte, (*ligados, *aqui)))
     return saida
 
 

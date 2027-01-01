@@ -83,6 +83,9 @@ _DO_CANTO = (_P, Passo("Clique na primeira viga", VIGA), Passo("Clique na viga e
 _DO_NO, _OUTRAS = (Passo("Clique no pilar, na viga ou no banzo que recebe a chapa"), Passo("Clique na barra que chega")), "Clique nas outras barras do nó"
 _NA_PECA = (Passo("Clique no perfil, no ponto em que ele vai"),)
 _NA_PONTA, _NAS_PONTAS = (Passo("Clique no perfil, perto da ponta que recebe a tampa"),), (Passo("Clique no perfil que recebe as tampas"),)
+_DOS_DUPLOS, _OU_O_PARALELO = (Passo("Clique na barra de perfil duplo ou no primeiro dos dois perfis"),), "Clique no perfil paralelo a ele, se forem dois"
+_DO_DUPLO = (Passo("Clique na barra de dois perfis pelas costas"),)
+_DOIS_PERFIS = (Passo("Clique no primeiro perfil"), Passo("Clique no perfil paralelo a ele"))
 _DUAS_NO_PILAR = (_P, Passo("Clique na viga de um lado do pilar", VIGA), Passo("Clique na viga do outro lado", VIGA))
 _DUAS_NA_VIGA = (Passo("Clique na viga de apoio", VIGA), Passo("Clique na viga de um lado dela", VIGA), Passo("Clique na viga do outro lado", VIGA))
 _DA_ESCADA = (Passo("Clique no pé da escada", PONTO), Passo("Clique no topo, na face de cima da viga em que ela chega", PONTO, "Clique no ponto em que ela chega em cima"))
@@ -232,6 +235,16 @@ MODELOS = (
     Modelo("tampa", "906", REFORCOS, "Tampa de perfil soldada", lm.TAMPA, _NA_PONTA, palavras="cap plate end cap tubo fechamento"),
     Modelo("tampa-respiro", "907", REFORCOS, "Tampa de tubo com furo de respiro", lm.TAMPA, _NA_PONTA, {"respiro": "1"}, palavras="cap plate vent hole galvanização tubular"),
     Modelo("tampa-duas", "908", REFORCOS, "Tampas nas duas pontas do perfil", lm.TAMPA, _NAS_PONTAS, {"ponta": lm.NAS_DUAS_PONTAS}, palavras="cap plate end cap tubo fechamento"),
+    Modelo("travejamento-costas", "909", REFORCOS, "Chapas soldadas entre as costas do perfil duplo", lm.TRAVEJAMENTO, _DO_DUPLO, {"peca": lm.ENTRE_AS_COSTAS},
+           palavras="travejamento espaçadora presilha batten stitch plate dupla cantoneira 2L"),
+    Modelo("travejamento-costas-parafusada", "910", REFORCOS, "Chapas parafusadas entre as costas do perfil duplo", lm.TRAVEJAMENTO, _DO_DUPLO,
+           {"peca": lm.ENTRE_AS_COSTAS, "prender": lm.PARAFUSADA}, palavras="travejamento espaçadora presilha batten stitch plate dupla cantoneira 2L"),
+    Modelo("travejamento-dobrada", "911", REFORCOS, "Cantoneiras dobradas por fora do perfil duplo", lm.TRAVEJAMENTO, _DOS_DUPLOS, {"peca": lm.CANTONEIRA_DOBRADA},
+           _OU_O_PARALELO, palavras="travejamento presilha batten bent angle dupla cantoneira 2L"),
+    Modelo("travejamento-em-u", "912", REFORCOS, "Chapas por fora das duas cantoneiras em U", lm.TRAVEJAMENTO, _DOS_DUPLOS, {"peca": lm.CHAPA_POR_FORA}, _OU_O_PARALELO,
+           palavras="travejamento presilha travessa batten dupla cantoneira 2L"),
+    Modelo("travejamento-dois-perfis", "913", REFORCOS, "Travessas entre dois perfis paralelos", lm.TRAVEJAMENTO, _DOIS_PERFIS, {"peca": lm.CHAPA_POR_FORA, "face": lm.NAS_DUAS_FACES},
+           palavras="travejamento quadro travessa batten duplo U"),
 
     Modelo("escada-reta", "1001", ESCADAS, "Escada reta com degraus de chapa", cj.ESCADA, _DA_ESCADA, {"degrau": cj.DE_CHAPA, "prender": cj.PARAFUSADO}, palavras="straight stair lance"),
     Modelo("escada-reta-grade", "1002", ESCADAS, "Escada reta com degraus de grade", cj.ESCADA, _DA_ESCADA, {"degrau": cj.DE_GRADE}, palavras="straight stair grating lance"),

@@ -31,12 +31,12 @@ from estructo_ui.vista_trabalho.fita import acao_da_fita
 
 # na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
 CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.CANTONEIRAS: "Cantoneiras", lgm.VIGA_SOLDADA: "Soldada", lgm.MESAS: "Chapas nas mesas", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio",
-          lgm.JOELHO: "Joelho", lgm.TALAS: "Talas", lgm.EMENDA_TOPO: "Emenda de topo", lgm.EM_VOLTA: "Em volta do pilar", lgm.REFORCO: "Reforço da alma", lgm.DUAS: "Duas vigas", lgm.TAMPA: "Tampa"}
+          lgm.JOELHO: "Joelho", lgm.TALAS: "Talas", lgm.EMENDA_TOPO: "Emenda de topo", lgm.EM_VOLTA: "Em volta do pilar", lgm.REFORCO: "Reforço da alma", lgm.DUAS: "Duas vigas", lgm.TAMPA: "Tampa", lgm.TRAVEJAMENTO: "Travejamento"}
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.ASSENTO: "ligacao_assento", lgm.SOBRE: "ligacao_sobre",
             lgm.CANTONEIRAS: "ligacao_cantoneiras", lgm.CANTONEIRA: "ligacao_cantoneira", lgm.MESAS: "ligacao_mesas", lgm.CRUZAMENTO: "ligacao_cruzamento", lgm.EM_VOLTA: "ligacao_em_volta",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
-            lgm.TAMPA: "ligacao_tampa", lgm.DUAS: "ligacao_duas_vigas",
+            lgm.TAMPA: "ligacao_tampa", lgm.TRAVEJAMENTO: "ligacao_travejamento", lgm.DUAS: "ligacao_duas_vigas",
             lgm.SUPORTE: "ligacao_suporte_terca", lgm.SUPORTE_DA_LONGARINA: "ligacao_suporte_longarina",
             lgm.ENCONTRO: "recorte_encontro", lgm.NA_PONTA: "recorte_ponta", lgm.ABERTURA: "abertura_alma", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
@@ -53,6 +53,7 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
         lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
         lgm.TAMPA: "Escolha um ou mais perfis. O clique no 3D fecha a ponta mais perto dele.",
+        lgm.TRAVEJAMENTO: "Escolha as barras de perfil duplo, ou dois perfis paralelos lançados à parte. As chapas ou as cantoneiras dobradas se repetem ao longo deles.",
         lgm.DUAS: "Escolha o pilar ou a viga de apoio e as duas vigas que chegam a ele, uma de cada lado.",
         lgm.CANTONEIRA: "Escolha o barrote ou a terça que termina e o perfil dobrado em que chega. Uma janela no 3D pega o contorno do vão de uma vez.",
         lgm.REFORCO: "Escolha os pilares: entram as vigas que chegam às mesas deles, com duas chapas em cada nó. Com vigas escolhidas, só elas.",

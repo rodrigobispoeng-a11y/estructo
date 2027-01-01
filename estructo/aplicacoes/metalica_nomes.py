@@ -35,7 +35,7 @@ def _lugares(itens) -> list[str]:
 def _do_no(n) -> str:
     # o calço do meio do X nasce em cada montagem, com outro id: o lugar é o das barras que ele une (MET.22b2)
     solto = n.tipo == mc.CRUZAMENTO and not n.em_tubo
-    return "+".join(sorted(_das_pecas([p]) for p in (*(() if solto else (n.apoio,)), *n.vigas)))
+    return "+".join(sorted(_das_pecas([p]) for p in (*(() if solto or any(v is n.apoio for v in n.vigas) else (n.apoio,)), *n.vigas)))
 
 
 @dataclass

@@ -178,7 +178,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20zb Cálculo da base com a chapa de nó junto das nervuras ou da travessa rasgada (D-4501)
 - [x] MET.20zc No 3D, sem o cordão do rasgo que não encosta na chapa de nó inclinada em planta, e a chapa de nó retangular ou sem solda na placa acima da placa de base (D-4502)
 - [x] MET.20zd Na conta da base, sem o filete do rasgo com a chapa de nó a mais de 30° em planta (D-4501)
-- [ ] MET.20ze A nervura fica quando a chapa de nó no plano dela não se solda na placa de base, ou o aviso diz isso (D-4502)
+- [x] MET.20ze O aviso da nervura que dá lugar à chapa de nó diz quando ela não se solda na placa de base, que fica sem reforço desse lado (D-4502)
 - [ ] MET.20zf Na calculadora e no memorial da base, o aviso de penetração parcial na solda da chapa de nó que chega ao pilar fora de 60° a 120° (D-3350)
 - [ ] MET.20zg Barra que bate na travessa da placa de base, que hoje só avisa; `agrupar` com tolerância nas medidas do pilar de altura variável
 - [x] MET.20t Chumbador contra a armadura da estaca que sobe no bloco (era MET.20q, número também usado pela AS.4) (D-3755)

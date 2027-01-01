@@ -330,7 +330,7 @@ def test_arranque_separado_no_desenho():
     4 φ10, embutimento 60 cm. O desenho leva o arranque curto (N1, C = 120) e as barras de L1 começando no nível de
     baixo (C = 340), afastadas 2 mm de papel (0,10 m em 1:50) uma da outra, como as de lances vizinhos; o arranque vai
     do fundo do embutimento (−0,60) até −0,60 + (120 − 20)/100 = 0,40, 40 cm acima do nível (o traspasse no pé de
-    L1). A colocação 3D recusa."""
+    L1). Na colocação 3D (T.7j; até então recusada) as duas barras vão nas mesmas cotas."""
     ls = [ar.LanceArmacao("L1", 0.0, 3.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L2", 3.0, 6.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12),
           ar.LanceArmacao("L3", 6.0, 9.0, 0.30, 0.14, 4, 10.0, 5.0, 0.12)]
@@ -347,5 +347,7 @@ def test_arranque_separado_no_desenho():
     pos = {p.marca: (p.quantidade, p.comprimento_cm) for p in rf.posicoes(doc, "P10")}
     assert pos == {p.numero: (p.quantidade, p.comprimento_cm) for p in arm.posicoes}
     from estructo.colisao import colocacao as co
-    with pytest.raises(ValueError, match="arranque separado"):
-        co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))
+    barras = co.barras_pilar(pdz.de_dados(doc.aplicacao["dados"]))[0]
+    for marca, pe, topo in ((1, -0.60, 0.40), (3, 0.0, 3.40)):
+        cotas = [[p[2] for p in b.pontos] for b in barras if b.marca == marca and min(p[2] for p in b.pontos) < 1e-9]
+        assert len(cotas) == 4 and all((min(z), max(z)) == (pytest.approx(pe), pytest.approx(topo, abs=0.005)) for z in cotas)

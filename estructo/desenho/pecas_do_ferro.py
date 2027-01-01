@@ -630,6 +630,12 @@ def lances_das_pecas(doc) -> dict[str, int]:
     return {k: i for i, ids in enumerate(ap.get("pecas_dos_lances") or ()) for k in ids}
 
 
+def lances_agrupados(doc) -> dict[int, int]:
+    """{lance: o primeiro do grupo} dos lances do detalhe do pilar que têm uma seção só para vários (T.7l)."""
+    ap = doc.aplicacao if isinstance(getattr(doc, "aplicacao", None), dict) else {}
+    return {i: a for a, b in ap.get("secoes_agrupadas") or () for i in range(a, b + 1)}
+
+
 def e_do_ferro(doc, obj, textos: list, mesmos: list, lances: dict, so_com_lance: bool = False) -> bool:
     """Os textos são deste ferro, entre os `mesmos` da mesma posição? No pilar vale o lance gravado: as barras alternam
     de lado, o traspasse da de baixo encosta na chamada da de cima e, na emenda alternada, o pé fica acima da chamada.

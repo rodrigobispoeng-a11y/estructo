@@ -125,7 +125,9 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
     if so_tqs.ativo() and pilar.forma == "Poligonal":
         from estructo.pilares.poligono_equivalente import equivalente
         geo = equivalente(pilar, pilar.lances[0])[0] if pilar.lances else pilar
-    if geo.forma != "Retangular" and not circular:
+    # T.7f: a L, a U, o T e o polígono sem nome também: a partida é a caixa da seção, com a forma dela, e o contorno, as barras,
+    # os estribos e os grampos vêm da seção lida do desenho (`armacao_importada`)
+    if geo.forma != "Retangular" and not so_tqs.ativo():
         raise ArmacaoNaoCoberta(f"pilar {pilar.forma.lower()} (U.13e)")
     from estructo.modelo.travamento_pilar import grupos_de_trechos
     lances, arranjos, cobs = [], [], set()
@@ -144,12 +146,15 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
                                        numeros=am.numeros_do_lance(edificio, inst.cota, topo.cota)))
             arranjos.append((0, 0))
             continue
-        if geo is not pilar:
-            sec = equivalente(ocorrencia, sec)[1]
-        phi, nx, ny, phi_t, s = arranjo_de_partida(sec.b, sec.h, cob)
-        lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), sec.b, sec.h, 2 * nx + 2 * (ny - 2), phi, phi_t,
-                                   s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny),
-                                   origem=am.origem_do_lance(geo, sec.b, sec.h),   # fatia 5
+        geo_l = ocorrencia
+        if so_tqs.ativo() and pilar.forma == "Poligonal":
+            geo_l, sec = equivalente(ocorrencia, sec)                # cada lance com a forma dele: a L pode virar retângulo
+        forma = _FORMA_DO_LANCE.get(geo_l.forma, "poligonal")
+        b, h = _caixa_da_secao(sec) if forma != "retangular" else (sec.b, sec.h)
+        phi, nx, ny, phi_t, s = arranjo_de_partida(b, h, cob)
+        lances.append(LanceArmacao(topo.nome, esticar(inst.cota), esticar(topo.cota), b, h, 2 * nx + 2 * (ny - 2), phi, phi_t,
+                                   s, tracionadas=True, aco_estribo=_aco_do_estribo(phi_t), arranjo=(nx, ny), forma=forma,
+                                   origem=am.origem_do_lance(geo_l, b, h) if forma == "retangular" else (0.0, 0.0),   # fatia 5
                                    numeros=am.numeros_do_lance(edificio, inst.cota, topo.cota)))   # D-1360
         arranjos.append((nx, ny))
     if not lances:
@@ -157,6 +162,17 @@ def lances_do_pilar(edificio, pilar, unir: bool = True) -> tuple[list[LanceArmac
     if len(cobs) > 1:
         raise ArmacaoNaoCoberta("cobrimento diferente entre os lances (U.13e)")
     return lances, arranjos, nome_do_nivel_base(edificio, lances[0].cota_base), next(iter(cobs))
+
+
+_FORMA_DO_LANCE = {"Retangular": "retangular", "Em L": "L", "Em U": "U", "Em T": "T"}
+
+
+def _caixa_da_secao(sec) -> tuple[float, float]:
+    """(b, h) da caixa da seção do lance: a do polígono, ou a do lance (na L, na U e no T, b e h já são a caixa)."""
+    if not getattr(sec, "poligono", None):
+        return sec.b, sec.h
+    xs, ys = zip(*sec.poligono)
+    return max(xs) - min(xs), max(ys) - min(ys)
 
 
 def fundacao_do_pilar(edificio, pilar):
@@ -572,7 +588,9 @@ def armar(edificio, pilar, estribos_traspasse: str = TRASPASSE_CONSTANTE, arranq
     emb, gancho, na_fundacao, pend_arr = arranque_do_pilar(edificio, pilar, fck, lances[0].bitola_max_mm,
                                                            arranque)                   # D-581
     tir, pend = tirante_do_pilar(edificio, pilar, lances, fck, alfa_0t=tirante_alfa_0t(arranque))   # fatia 7
-    arm = armar_pilar(lances, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
+    # T.7f: a partida da seção em L, U, T ou poligonal só dá os lances, pela caixa dela; as posições são trocadas pelas do TQS
+    na_caixa = [la if la.forma == "circular" else replace(la, forma="retangular") for la in lances]
+    arm = armar_pilar(na_caixa, fck=fck, cobrimento=cob, prolongamento_topo=prolongamento_de_partida(
         fck, lances[-1].bitola_mm), embutimento_arranque=emb, gancho_arranque_cm=gancho,
         estribos_traspasse=estribos_traspasse,
         arranque_junto=arranque_junto(lances, arranque), estribos_fundacao=na_fundacao,  # D-420
@@ -636,7 +654,10 @@ def armar_dimensionado(edificio, pilar, resultados: dict, esforcos, estribos_tra
 def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
     """O que precisa coincidir para dois pilares saírem no mesmo detalhe (sem o nome)."""
     ls = tuple((la.nivel, round(la.cota_base, 4), round(la.cota_topo, 4), round(la.b, 4), round(la.h, 4), la.n_barras,
-                la.bitola_mm, la.estribo_mm, round(la.s_estribo, 4)) for la in lances)
+                la.bitola_mm, la.estribo_mm, round(la.s_estribo, 4), la.forma,
+                tuple(tuple(round(v, 3) for v in p) for p in (*la.caixas, *la.contorno, *la.barras_xy, *la.grampos_xy,
+                                                                *(q for _n, pts in la.estribos_xy for q in pts))))      # T.7f
+               for la in lances)
     ps = tuple((p.tipo, p.bitola_mm, p.comprimento_cm, p.quantidade, tuple(p.lances), p.medidas_cm,
                 p.espacamento_cm) for p in arm.posicoes)
     return ls, tuple(arranjos), nivel_base, ps, arm.embutimento_arranque
@@ -1235,6 +1256,7 @@ def opcoes_de_detalhamento(projeto, edificio) -> dict:
     return {"igualar": bool(v("pilares_igualar_iguais")),
             "modelo": v("pilares_modelo_detalhamento"), "posicao_estribo": v("pilares_posicao_estribo"),
             "escala_secao": n(v("pilares_escala_secao")), "escala_elevacao": n(v("pilares_escala_elevacao")),
+            "secoes_iguais": str(v("pilares_secoes_iguais")),                # T.7l
             "nome_nivel": str(v("detalhamento_nome_nivel"))}                 # 26/11/2026
 
 

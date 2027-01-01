@@ -74,7 +74,7 @@ def test_cortes_da_janela():
 def test_tesoura_vira_o_t_do_banzo_de_baixo():
     from estructo.modelo import conjuntos_metalicos as cm
     c = cm.ConjuntoMetalico(tipo=cm.TESOURA, pontos=[(0.0, 0.0, 6.0), (12.0, 0.0, 6.0)],
-                            parametros={"banzo_superior": TS, "banzo_inferior": TS})
+                            parametros={"banzo_superior": TS, "banzo_inferior": TS, "montante_do_apoio": "W 150 × 22,5"})
     barras = cm.gerar(c)
     angulos = {k[:2]: b.angulo for k, b in barras.items() if b.perfil == TS}
     assert angulos == {"BS": 0.0, "BI": pytest.approx(math.pi)}

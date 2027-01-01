@@ -738,6 +738,11 @@ def inclinacao_da_mesa(p: Perfil) -> float:
     return 0.0 if p.mesa == MESA_PARALELA else INCLINACAO_DA_MESA_U
 
 
+def aba_inclinada(p: Perfil) -> bool:
+    """O U laminado que tem a face de dentro das mesas inclinada: elas são mais finas na ponta."""
+    return p.familia == U_LAMINADO and inclinacao_da_mesa(p) > 0
+
+
 def espessura_da_mesa(p: Perfil, x: float) -> float:
     """(m) A do U laminado a `x` metros da face de fora da alma."""
     referencia = p.b / 2 if p.mesa == MESA_UPN and p.h <= 300 else (p.b + p.tw) / 2

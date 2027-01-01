@@ -55,6 +55,9 @@ SO_NO_PRE_MOLDADO = frozenset({"premoldado.etapas", "vigas.ligacao_9062",
                                "lajes.alveolar", "lajes.pi", "lajes.painel_no_elemento", "lajes.recortar_painel", "lajes.ajustar_ponta",
                                "lajes.retirar_ajustes"})
 
+# janelas não modais da metálica, pelo `objectName`: fecham se o edifício delas muda de tipo
+JANELAS_DA_METALICA = frozenset({"janelaPecasEConjuntos", "janelaListasDoAco", "janelaExportarCNC"})
+
 
 def fora(ids) -> frozenset[str]:
     """Dos comandos `ids`, os que saem no edifício metálico."""

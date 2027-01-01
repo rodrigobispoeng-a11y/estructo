@@ -31,6 +31,8 @@ def test_todo_comando_das_duas_areas_esta_na_lista(janela):
     assert SO_NO_METALICO | SO_NO_PRE_MOLDADO <= ids and not SO_NO_METALICO & SO_NO_PRE_MOLDADO
     assert {i for i in ids if i.startswith("metalica.")} <= SO_NO_METALICO
     assert {i for i in ids if i.startswith("premoldado.")} <= SO_NO_PRE_MOLDADO
+    dos_grupos = {c.id for c in janela.registro.todos() if c.grupo in ("Pré-moldado", "Pré-moldados")}
+    assert len(dos_grupos) == 7 and dos_grupos <= SO_NO_PRE_MOLDADO
 
 
 @pytest.mark.parametrize("tipo, fora, dentro", [
@@ -111,3 +113,53 @@ def test_funcionalidades_so_informa(qtbot):
     caixa = j.caixas[pm.FUNCIONALIDADE]
     assert not caixa.isChecked() and not caixa.isEnabled() and "Dados do edifício" in caixa.toolTip()
     assert pm.FUNCIONALIDADE in j.funcionalidades() and not j.barra.botao_aplicar.isEnabled()
+
+
+def _trocar_para_concreto(janela, qtbot, e):
+    from estructo_ui.janelas.edificio import JanelaEdificio, SubstituirEdificio
+    d = JanelaEdificio(e, None, janela.projeto)
+    qtbot.addWidget(d)
+    d.tipo_estrutura.setCurrentText(pm.MOLDADA_NO_LOCAL)
+    janela._configurar(SubstituirEdificio(janela.projeto, e, d.edificio()))
+
+
+def test_janelas_da_metalica_fecham_quando_o_edificio_deixa_de_ser_metalico(janela, qtbot):
+    e, outro = _edificio("A"), _edificio("B")
+    janela.definir_projeto(_projeto(e, outro))
+    do_a = janela.abrir_vista_de_trabalho()
+    janela.ligacoes.abrir_lista()
+    lista, pecas = janela.ligacoes.lista, janela.abrir_pecas_e_conjuntos()
+    combo = janela.barra_topo.pavimento
+    combo.setCurrentIndex(combo.findData(outro.pavimentos[1].id))
+    do_b = janela.abrir_vista_de_trabalho()
+    assert do_a.isVisible() and do_b.isVisible()               # trocar de pavimento não fecha nada
+    combo.setCurrentIndex(combo.findData(e.pavimentos[1].id))
+    assert lista.isVisible() and pecas.isVisible()
+    _trocar_para_concreto(janela, qtbot, e)
+    assert do_a not in janela.vistas_de_trabalho and janela.vistas_de_trabalho == [do_b] and do_b.isVisible()
+    assert janela.ligacoes.lista is None
+    assert not any(w.objectName() == "janelaPecasEConjuntos" and w.isVisible() for w in janela.findChildren(QDialog))
+
+
+@pytest.mark.parametrize("comando", ["recortar_painel", "ajustar_ponta", "painel_no_elemento", "ligacao_9062"])
+def test_comando_de_pre_moldado_comecado_na_planta_acaba_na_troca(janela, qtbot, comando):
+    e = _edificio(tipo=pm.PRE_MOLDADA)
+    janela.definir_projeto(_projeto(e))
+    janela.selecionar_na_arvore(janela.nos["Edifícios"].child(0).data())
+    janela.abrir_editor(janela.vista_principal.alvo)
+    assert janela.comandos_modelador.iniciar_ponto(comando)
+    planta = janela._planta_de_trabalho()
+    assert planta.comando == comando
+    _trocar_para_concreto(janela, qtbot, e)
+    assert all(p.comando is None for p in janela._plantas())
+
+
+def test_botao_direito_so_tem_o_conjunto_de_fabrica_no_metalico(janela):
+    from estructo.modelo.barras_metalicas import BarraMetalica
+    e = _edificio()
+    e.barras_metalicas.append(BarraMetalica(nome="B1", perfil="W 200 × 15,0", inicio=(0.0, 0.0, 4.0), fim=(5.0, 0.0, 4.0)))
+    janela.definir_projeto(_projeto(e))
+    janela._selecao_3d = frozenset({e.barras_metalicas[0].id})
+    assert janela.conjuntos.tem_aco()
+    e.tipo_estrutura = pm.MOLDADA_NO_LOCAL
+    assert not janela.conjuntos.tem_aco()

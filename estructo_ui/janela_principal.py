@@ -5107,6 +5107,7 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
                 janela.close()
             else:
                 janela.vista.carregar(janela.edificio, janela.vista.cena.pavimento_ativo, enquadrar=False)
+        self._fechar_ferramentas_de_outro_tipo()             # D-4610
         for janela in list(self.vistas_de_trabalho):
             if self.projeto is None or not any(e is janela.edificio for e in self.projeto.edificios):
                 janela.close()
@@ -6052,6 +6053,21 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
             acao.setVisible(not metalico or self.ribbon.etapa_a_vista(numero))
         if not self.acoes_etapa[self.etapa_atual].isVisible():
             self.trocar_etapa(2)
+
+    def _fechar_ferramentas_de_outro_tipo(self) -> None:
+        """D-4610: o que já estava aberto ou começado quando o edifício deixou de ser metálico ou pré-moldado. As vistas de outro edifício,
+        ainda metálico, continuam."""
+        from estructo_ui.comandos_modelador import COMANDO_DO_PONTO
+        from estructo_ui.ferramentas_metalicas import JANELAS_DA_METALICA, SO_NO_PRE_MOLDADO
+        for janela in (*self.vistas_de_trabalho, *(d for d in self.findChildren(QDialog) if d.objectName() in JANELAS_DA_METALICA)):
+            if shiboken6.isValid(janela) and not e_metalico(janela.edificio):
+                janela.close()
+        if not self._em_edificio_metalico():
+            self.ligacoes.fechar()
+        for planta in self._plantas():
+            if planta.edificio is None or e_pre_moldado(planta.edificio) or COMANDO_DO_PONTO.get(planta.comando) not in SO_NO_PRE_MOLDADO:
+                continue
+            planta.ativar_selecionar()
 
     def _avisar_fora_do_tipo(self, id_comando: str) -> None:
         from estructo_ui.ferramentas_metalicas import motivo

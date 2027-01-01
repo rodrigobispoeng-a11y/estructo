@@ -516,6 +516,49 @@ def _aco_do_grampo(p_g, aco_t: str) -> str:
     return a if p_g.bitola_mm in BITOLAS[a] else next((x for x in BITOLAS if p_g.bitola_mm in BITOLAS[x]), a)
 
 
+def croqui_grampo_em_pe(d: "_Det", x_g: float, yc: float, p_g, grupos: int, q: int, aco_f: str, s_txt: str, r: float, perna: float):
+    """O croqui do grampo em pé com o lado inteiro em `x_g`, centrado em `yc` (cm de papel), a medida à esquerda e a chamada em duas
+    linhas à direita. Devolve (ferro, abscissa do croqui seguinte). `q`: grampos de cada um dos `grupos` no lance."""
+    Lg = d.sec(p_g.medidas_cm[0] / 100.0)
+    gp, ga = grampo_em_pe(x_g, yc - Lg / 2, Lg, r, perna)
+    fg = _ferro_do_grampo(d, p_g, grupos, aco_f, gp, ga)
+    txt = f"{p_g.medidas_cm[0]:g}"
+    d.texto(N_TEXTOS_ARMACAO, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
+    xa = x_g + 2 * r + GRAMPO_CHAMADA
+    y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
+    d.palavras(N_TEXTOS_ARMACAO, [_vezes(grupos, q), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0), T, 90.0)
+    d.palavras(N_TEXTOS_ARMACAO, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
+    return fg, xa + LINHA2 + GRAMPO_AFAST
+
+
+def croqui_grampo_deitado(d: "_Det", x0: float, y_leg: float, p_g, grupos: int, q: int, aco_f: str, s_txt: str, r: float, perna: float):
+    """O croqui do grampo deitado a partir de `x0`, abaixo do texto de base `y_leg` (cm de papel): a medida em cima e a chamada
+    embaixo. Devolve (ferro, base da última chamada)."""
+    Lg = d.sec(p_g.medidas_cm[0] / 100.0)
+    y_top = y_leg - CROQUI_GAP - T - MEDIDA_DIST
+    y_ch_g = y_top - 2 * r
+    gp, ga = grampo_deitado(x0, y_ch_g, Lg, r, perna)
+    fg = _ferro_do_grampo(d, p_g, grupos, aco_f, gp, ga)
+    txt = f"{p_g.medidas_cm[0]:g}"
+    d.texto(N_TEXTOS_ARMACAO, txt, (x0 + Lg / 2 - largura(txt) / 2, y_top + MEDIDA_DIST))
+    l1 = [_vezes(grupos, q), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
+    l2 = [f"C/{s_txt}", f"C={p_g.comprimento_cm}"]
+    y_leg = y_ch_g - CHAMADA_CROQUI
+    if comprimento_linha(l1 + l2) <= Lg + 0.4:
+        d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (x0 + CROQUI_RECUO, y_leg))
+    else:
+        d.palavras(N_TEXTOS_ARMACAO, l1, (x0 + CROQUI_RECUO, y_leg))
+        y_leg -= CHAMADA_CROQUI
+        d.palavras(N_TEXTOS_ARMACAO, l2, (x0 + CROQUI_RECUO, y_leg))
+    return fg, y_leg
+
+
+def _ferro_do_grampo(d: "_Det", p_g, grupos: int, aco_f: str, pontos, arcos) -> Ferro:
+    return d.ferro(Ferro(pontos=pontos, bitola=p_g.bitola_mm, aco=aco_f, uso="estribo", marca=p_g.numero, quantidade=grupos,
+                         grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=arcos, faixa_desenhada=False,
+                         esquematico=True, ampliacao=d.E / d.S))
+
+
 def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, esperas, p_est, q_est, grampos,
                  cobrimento: float, aco_t: str, modelo: str, posicao_estribo: str, la_cima, q_fund: int = 0,
                  uma_linha: bool = False):
@@ -740,14 +783,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         em_y = sorted({*em_y, *(round(ys[k], 9) for k in k_y if 0 < k < len(ys) - 1)})
     if grampos:
         d.conjunto = "|".join(_n(*(p_g for p_g, _g in grampos)))    # os grampos na seção (23/11/2026)
-        y1, y2 = d.sec(ys[0]), d.sec(ys[-1])
         for v in em_x:
-            x = d.sec(v)
-            d.linha(N_NA_SECAO, (x + r, y2 - perna_g), (x + r, y2))
-            d.arco(N_NA_SECAO, (x, y2), r, 0.0, 180.0)
-            d.linha(N_NA_SECAO, (x - r, y2), (x - r, y1))
-            d.arco(N_NA_SECAO, (x, y1), r, 180.0, 360.0)
-            d.linha(N_NA_SECAO, (x + r, y1), (x + r, y1 + perna_g))
+            _grampo_na_secao(d, "h", d.sec(v), d.sec(ys[0]), d.sec(ys[-1]), r, perna_g)
         # grampos inclinados do editor (Eng. Rodrigo, 22/11/2026): o desenho do grampo em pé girado para ligar as duas
         # barras (índices no referencial do lance; com a seção girada, abscissa e ordenada trocam)
         for par in ar.grampos_informados(la):
@@ -759,14 +796,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             if not all(0 <= i < len(xs) for i in (ia, ib)) or not all(0 <= j < len(ys) for j in (ja, jb)):
                 continue
             _grampo_inclinado(d, (d.sec(xs[ia]), d.sec(ys[ja])), (d.sec(xs[ib]), d.sec(ys[jb])), r, perna_g)
-        x1, x2 = d.sec(xs[0]), d.sec(xs[-1])
         for v in em_y:
-            y = d.sec(v)
-            d.linha(N_NA_SECAO, (x1 + perna_g, y + r), (x1, y + r))
-            d.arco(N_NA_SECAO, (x1, y), r, 90.0, 270.0)
-            d.linha(N_NA_SECAO, (x1, y - r), (x2, y - r))
-            d.arco(N_NA_SECAO, (x2, y), r, 270.0, 90.0)
-            d.linha(N_NA_SECAO, (x2, y + r), (x2 - perna_g, y + r))
+            _grampo_na_secao(d, "v", d.sec(v), d.sec(xs[0]), d.sec(xs[-1]), r, perna_g)
         d.conjunto = ""
     # legenda das longitudinais embaixo da seção, sempre com o símbolo (Eng. Rodrigo, 19/11/2026: em todos os locais)
     legendas = list(barras_lance) + list(esperas) + [_Barra(b.pos, b.q, "nasce", b.pe) for b in chumbadores]
@@ -801,27 +832,10 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     ferros_grampo = []
     for p_g, grupos in deitados_g:
         d.conjunto = "|".join(_n(p_g))           # o croqui do grampo, a medida e a chamada (23/11/2026)
-        Lg = d.sec(p_g.medidas_cm[0] / 100.0)
-        y_top = y_leg - CROQUI_GAP - T - MEDIDA_DIST
-        y_ch_g = y_top - 2 * r
-        gp, ga = grampo_deitado(cp, y_ch_g, Lg, r, perna_g)
-        fg = Ferro(pontos=gp, bitola=p_g.bitola_mm, aco=_aco_do_grampo(p_g, aco_t), uso="estribo", marca=p_g.numero,
-                   quantidade=grupos, grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=ga,
-                   faixa_desenhada=False, esquematico=True, ampliacao=E / S)
-        d.ferro(fg)
+        fg, y_leg = croqui_grampo_deitado(d, cp, y_leg, p_g, grupos, _q_grampo(p_g, la, grupos, q_est), _aco_do_grampo(p_g, aco_t),
+                                          s_txt, r, perna_g)
         ferros_grampo.append((fg, grupos))
-        txt = f"{p_g.medidas_cm[0]:g}"
-        d.texto(N_TEXTOS_ARMACAO, txt, (cp + Lg / 2 - largura(txt) / 2, y_top + MEDIDA_DIST))
-        l1 = [_vezes(grupos, _q_grampo(p_g, la, grupos, q_est)), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)]
-        l2 = [f"C/{s_txt}", f"C={p_g.comprimento_cm}"]
-        y_leg = y_ch_g - CHAMADA_CROQUI
-        if comprimento_linha(l1 + l2) <= Lg + 0.4:
-            d.palavras(N_TEXTOS_ARMACAO, l1 + l2, (cp + CROQUI_RECUO, y_leg))
-        else:
-            d.palavras(N_TEXTOS_ARMACAO, l1, (cp + CROQUI_RECUO, y_leg))
-            y_leg -= CHAMADA_CROQUI
-            d.palavras(N_TEXTOS_ARMACAO, l2, (cp + CROQUI_RECUO, y_leg))
-        dir_leg = max(dir_leg, cp + Lg + 2 * r)
+        dir_leg = max(dir_leg, cp + d.sec(p_g.medidas_cm[0] / 100.0) + 2 * r)
     d.conjunto = "|".join(_n(p_est))             # o croqui do estribo, as medidas e a chamada (23/11/2026)
     pts, arcos, perna = croqui_estribo(Wp, Hsp, r, g)
     if posicao_estribo == ESTRIBO_AO_LADO:
@@ -869,22 +883,9 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
         x_g = max(max(q[0] for q in pts) if posicao_estribo == ESTRIBO_AO_LADO else Bp, dir_leg) + GRAMPO_AFAST
         for p_g, grupos in grampos:
             d.conjunto = "|".join(_n(p_g))       # o croqui do grampo em pé e a chamada (23/11/2026)
-            Lg = d.sec(p_g.medidas_cm[0] / 100.0)
-            yc = Hp / 2
-            gp, ga = grampo_em_pe(x_g, yc - Lg / 2, Lg, r, perna_g)
-            fg = Ferro(pontos=gp, bitola=p_g.bitola_mm, aco=_aco_do_grampo(p_g, aco_t), uso="estribo", marca=p_g.numero,
-                       quantidade=grupos, grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=ga,
-                       faixa_desenhada=False, esquematico=True, ampliacao=E / S)
-            d.ferro(fg)
+            fg, x_g = croqui_grampo_em_pe(d, x_g, Hp / 2, p_g, grupos, _q_grampo(p_g, la, grupos, q_est), _aco_do_grampo(p_g, aco_t),
+                                          s_txt, r, perna_g)
             ferros_grampo.append((fg, grupos))
-            txt = f"{p_g.medidas_cm[0]:g}"
-            d.texto(N_TEXTOS_ARMACAO, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
-            xa = x_g + 2 * r + GRAMPO_CHAMADA
-            y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
-            d.palavras(N_TEXTOS_ARMACAO, [_vezes(grupos, _q_grampo(p_g, la, grupos, q_est)), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)], (xa, y0),
-                       T, 90.0)
-            d.palavras(N_TEXTOS_ARMACAO, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
-            x_g = xa + LINHA2 + GRAMPO_AFAST
     d.conjunto = ""
     caixa = caixa_de(d.objetos, d.m)
     info = {"chamada": y_fim, "topo": y_cot + COTA_AFAST + COTA_TEXTO + T, "fundo": min(y_fim, caixa[1] / d.m + 0.4) - FUNDO_GRUPO,
@@ -1021,22 +1022,9 @@ def _croqui_aberto(d: "_Det", sec: dict, la, p_est, q_est: int, q_fund: int, gra
         x_g = max(x_cq + ox + Wp + 0.1 + T if posicao_estribo == ESTRIBO_AO_LADO else Bp, sec["dir_leg"]) + GRAMPO_AFAST
         for p_g, grupos in grampos:
             d.conjunto = "|".join(_n(p_g))       # o croqui do grampo em pé e a chamada (23/11/2026)
-            Lg = d.sec(p_g.medidas_cm[0] / 100.0)
-            yc = Hp / 2
-            gp, ga = grampo_em_pe(x_g, yc - Lg / 2, Lg, r, perna_g)
-            fg = Ferro(pontos=gp, bitola=p_g.bitola_mm, aco=_aco_do_grampo(p_g, aco_t), uso="estribo", marca=p_g.numero,
-                       quantidade=grupos, grupos=grupos, tipo="grampo", comprimento_cm=p_g.comprimento_cm, arcos=ga,
-                       faixa_desenhada=False, esquematico=True, ampliacao=E / S)
-            d.ferro(fg)
+            fg, x_g = croqui_grampo_em_pe(d, x_g, Hp / 2, p_g, grupos, _q_grampo(p_g, la, grupos, q_est), _aco_do_grampo(p_g, aco_t),
+                                          s_txt, r, perna_g)
             ferros_grampo.append((fg, grupos))
-            txt = f"{p_g.medidas_cm[0]:g}"
-            d.texto(N_TEXTOS_ARMACAO, txt, (x_g - 0.1, yc - largura(txt) / 2), T, 90.0)
-            xa = x_g + 2 * r + GRAMPO_CHAMADA
-            y0 = yc - Lg / 2 - GRAMPO_CHAMADA_ABAIXO
-            d.palavras(N_TEXTOS_ARMACAO, [_vezes(grupos, _q_grampo(p_g, la, grupos, q_est)), f"N{p_g.numero}", palavras_bitola(p_g.bitola_mm)],
-                       (xa, y0), T, 90.0)
-            d.palavras(N_TEXTOS_ARMACAO, [f"C/{s_txt}", f"C={p_g.comprimento_cm}"], (xa + LINHA2, y0), T, 90.0)
-            x_g = xa + LINHA2 + GRAMPO_AFAST
     d.conjunto = ""
     caixa = caixa_de(d.objetos, d.m)
     info = {"chamada": y_fim, "topo": sec["y_cot"] + COTA_AFAST + COTA_TEXTO + T,

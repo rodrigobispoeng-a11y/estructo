@@ -363,6 +363,7 @@ def test_marca_do_perfil_soldado_no_programa_nao_se_repete(tmp_path):
     def perfis(d):
         return {x.marca for p in d.pecas for x in p.partes if x.tipo == pd.PERFIL}
     e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
+    h.executar(cm.criar(e, el.Viga(nome="V90", perfil="W 360 × 44,6", pontos=[(0.0, 20.0), (6.0, 20.0)]), e.pavimentos[1].id))
     h.executar(np_.numerar(e))
     eram = perfis(e.detalhamentos_metalicos[0])
     do_programa = f"PF{len(eram) + 1}"

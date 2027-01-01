@@ -13,6 +13,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nu
 from estructo.aplicacoes import exportar_cnc as ec
+from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_refazer as mr
@@ -250,6 +251,58 @@ def test_detalhar_um_conjunto_so_nao_mexe_no_desenho_de_outro_perfil(dois_perfis
     for x in ("VG2", "PL1"):
         h.executar(etapas.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset({x}))).diferenca)
         assert {d.nome: d.id for d in _so_do_perfil(e)} == ids
+
+
+@pytest.mark.parametrize("editar, antigo", [(False, False), (True, False), (False, True)])
+def test_dois_perfis_nas_mesmas_vigas_trocam_de_numero(dois_perfis_de_viga, obra, editar, antigo):  # noqa: F811
+    """Os dois pilares das pontas altos: PF3 e PF4 ficam nas mesmas 4 vigas, com 2 mm de diferença. Furos num terceiro pilar criam
+    mais um perfil e empurram os números; as vigas não mudam, e cada desenho segue o perfil dele, no lugar. `antigo`: sem os trechos, que os desenhos de antes não dizem."""
+    p, e, h = dois_perfis_de_viga
+    h.executar(cm.alterar(e, e.pilares[0].id, lances=_com_outro_perfil(e.pilares[0])))
+    for x in ("VG1", "VG2"):
+        h.executar(cm.criar(e, md.peca_simples(e, p.criterios, x)))
+    um, dois = _so_do_perfil(e)
+    assert set(um.aplicacao["elementos"]) == set(dois.aplicacao["elementos"]) and [um.nome, dois.nome] == ["Perfil PF3", "Perfil PF4"]
+    for d in (um, dois):
+        _na_folha(e, h, d.id)
+        if editar:
+            _editar(e, h, d.id)
+    if antigo:
+        for d in _so_do_perfil(e):
+            del d.aplicacao["trechos"]
+
+    def medidas() -> dict:
+        return {f"Perfil {q.marca}": round(q.peca.comprimento, 1) for q in fb.fabricacao(e, p.criterios).perfis}
+    eram = {d.id: medidas()[d.nome] for d in _so_do_perfil(e)}
+    h.executar(lp.parafusos(e, obra[3], (6.0, 2.0), lp.ValoresDosParafusos(linhas=1, passo_h=0.13, onde=lp.FACE_DA_FRENTE)).diferenca)
+    r = etapas.estrutura_metalica(p, e)
+    h.executar(r.diferenca)
+    docs = _so_do_perfil(e)
+    assert {d.id: medidas()[d.nome] for d in docs} == eram and {d.nome for d in docs} == {"Perfil PF4", "Perfil PF5"}
+    assert {v.documento_id for v in e.vistas_folha} == set(eram) and not any("apague" in x or "saiu da folha" in x for x in r.avisos)
+
+
+def test_detalhar_elementos_tambem_troca_o_nome(com_chapa, monkeypatch):
+    """O comando «Detalhar elementos», que não passa pela etapa da estrutura metálica."""
+    from estructo.aplicacoes import detalhar as dtl
+    p, e, h = com_chapa
+    ids = _antigos(p, e, h, monkeypatch, "PL1", "PL2")
+    h.executar(dtl.detalhar(p, e, ("metalicas",)).diferenca)
+    assert [(d.id, d.nome) for d in _so_do_perfil(e)] == [(ids["Perfil PL1"], "Perfil PF1")]
+
+
+def test_com_a_marca_guardada_o_desenho_fica_mesmo_com_as_pecas_trocadas(com_chapa):
+    """As vigas apagadas e lançadas de novo têm outro id; a marca PF2 é a mesma."""
+    p, e, h = com_chapa
+    h.executar(np_.numerar(e, p.criterios))
+    h.executar(cm.criar(e, md.peca_simples(e, p.criterios, "VG1")))
+    ident = _so_do_perfil(e)[0].id
+    _na_folha(e, h, ident)
+    for pav in e.pavimentos:
+        for v in pav.vigas:
+            v.id = f"novo{v.id}"
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    assert [(d.id, d.nome) for d in _so_do_perfil(e)] == [(ident, "Perfil PF2")] and e.vistas_folha
 
 
 def test_o_desenho_segue_o_perfil_quando_o_numero_provisorio_muda(com_chapa):

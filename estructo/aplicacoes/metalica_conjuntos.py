@@ -1075,6 +1075,13 @@ def peso_do_perfil(peca) -> float:
     return peca.geometria.perfis[0][1].peso if isinstance(peca, px.Exata) else peca.peso_do_perfil
 
 
+TRECHOS = "trechos"                # em `aplicacao` do desenho só do perfil: as peças dele (o elemento e o trecho), para achá-lo quando o número provisório muda
+
+
+def trechos_do_perfil(marca: fb.Marca) -> list[str]:
+    return sorted({x for p in marca.pecas if (x := getattr(p, "onde", ""))})
+
+
 def com_o_nome_do_perfil(doc) -> bool:
     """O desenho só do perfil que tem o nome da marca guardada nele; a cópia de «Salvar como» tem outro."""
     a = doc.aplicacao or {}
@@ -1367,7 +1374,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         f.vistas += [{"caixa": [round(float(v), 5) for v in c], "eixo": "", "k": 1.0, "passos": []} for c in caixas]
     doc = _documento(f, nome_do_perfil(marca.marca) if simples else marca.marca, CONJUNTOS, (1500 if simples else 1000) + ordem, marca=marca.marca,
                      elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
-                     pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True} if simples else {}),
+                     pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True, TRECHOS: trechos_do_perfil(marca)} if simples else {}),
                      **({"pecas_no_desenho": p} if (p := [x for v, _qual in vistas for x in v.pecas(simbolos)]) else {}), escala_gerada=esc, ancoras=ancoras(d),
                      **({"soldas_dos_cortes": f.soldas_dos_cortes} if f.soldas_dos_cortes else {}),
                      **({"interrupcao": list(d.interrupcao)} if d.interrupcao else {}),

@@ -428,17 +428,26 @@ def _pedido(m: fb.Marca, escolha: Escolha | None) -> bool:
 
 
 def _perfil_de_agora(f: fb.Fabricacao, a: dict) -> fb.Marca | None:
-    """O perfil que o desenho de `aplicacao` `a` mostra, entre os de `_sozinhas`: o da mesma marca fixa ou, com o número provisório, o que tem as peças mais
-    parecidas com as dele; no empate (a viga em trechos de perfis diferentes), o da marca, ou o do conjunto de que ele tinha a marca antes da AS.2w."""
-    meus, marca = set(a.get("elementos") or ()), a["marca"]
-    if not meus:
-        return next((m for m in _sozinhas(f) if m.marca == marca), None)
-    fixas = f.numeracao is not None and f.numeracao.numerada
+    """O perfil que o desenho de `aplicacao` `a` mostra, entre os de `_sozinhas`: o da mesma marca, se ela está guardada; com o número provisório, o que tem os
+    trechos mais parecidos com os dele. O desenho de antes da AS.2w não diz os trechos: valem as peças do modelo e, no empate (a viga em trechos de dois perfis), o
+    comprimento, a marca e a do conjunto."""
+    marca, sozinhas = a["marca"], _sozinhas(f)
+    mesma = next((m for m in sozinhas if m.marca == marca), None)
+    if mesma is not None and f.numeracao is not None and f.numeracao.numerada:
+        return mesma
+    trechos = a.get(mj.TRECHOS)
+    meus = set(trechos or a.get("elementos") or ())
+    comprimento = max((c[5] - c[2] for c in (a.get("ancoras") or {}).get("corpos") or ()), default=0.0)
+
+    def dele(m) -> set[str]:
+        return set(mj.trechos_do_perfil(m) if trechos else m.elementos)
 
     def nota(m) -> tuple:
-        dele = set(m.elementos)
-        return fixas and m.marca == marca, len(meus & dele) / len(meus | dele), m.marca == marca, any(c.marca == marca for c in getattr(m, "conjuntos", ()))
-    return max((m for m in _sozinhas(f) if meus & set(m.elementos)), key=nota, default=None)
+        q = dele(m)
+        return len(meus & q) / len(meus | q), -round(abs(getattr(m.peca, "comprimento", 0.0) - comprimento), 1), m.marca == marca, \
+            any(c.marca == marca for c in getattr(m, "conjuntos", ()))
+    achado = max((m for m in sozinhas if meus & dele(m)), key=nota, default=None)
+    return achado or (mesma if mesma is not None and (not meus or not mesma.perfil) else None)          # a marca lida do IFC não é provisória
 
 
 def _perfis_com_desenho(f: fb.Fabricacao, desenhados: list[dict], escolha: Escolha | None) -> set[int]:
@@ -469,7 +478,7 @@ class DesenhosDosPerfis:
         from estructo.aplicacoes import detalhar as dt
         from estructo.modelo import comandos as cmd
         if self.edificio is self.original:
-            return replace(r, avisos=[*self.avisos, *r.avisos])
+            return replace(r, avisos=list(dict.fromkeys([*self.avisos, *r.avisos])))
         dif, tipo = r.diferenca, "DocumentoDesenho"
         agora = {d.id: d for d in self.edificio.documentos}
         sai = {x.id for x in dif.apagados if x.tipo == tipo} | {d.id for d in self.repetidos}
@@ -479,7 +488,7 @@ class DesenhosDosPerfis:
         outros = tuple(x for x in dif.apagados if x.tipo not in (tipo, "VistaFolha"))
         apagados = tuple(x for d in self.original.documentos if d.id in sai for x in dt._entradas_apagar(self.original, d))
         dif = replace(dif, alterados=tuple(alterados), apagados=outros + tuple(sorted(apagados, key=lambda x: x.tipo == tipo)))
-        return replace(r, diferenca=dif, avisos=[*self.avisos, *r.avisos])
+        return replace(r, diferenca=dif, avisos=list(dict.fromkeys([*self.avisos, *r.avisos])))
 
 
 def com_as_marcas_dos_perfis(edificio, criterios=(), escolha: Escolha | None = None) -> DesenhosDosPerfis:

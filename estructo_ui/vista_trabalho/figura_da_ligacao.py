@@ -11,6 +11,7 @@ from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lm
+from estructo.modelo import perfis_metalicos as pf
 
 LARGURA, ALTURA, VEZES = 132, 96, 3                       # px na tela; o arquivo tem três vezes, para a tela ampliada
 H, W, L = "W 200 × 46,1", "W 310 × 38,7", 'L 2.1/2" × 1/4"'
@@ -25,6 +26,9 @@ MARCA, NO_MARCA = "#1E7F78", "#FFFFFF"
 def _pela_alma(m: ct.Modelo) -> bool:
     """O modelo só existe na viga que chega à alma do pilar."""
     return m.passos[0].aceita == ct.PILAR and any(m.valores.get(c) for c in ("travas", "dentro", "atras", "nas_mesas"))
+
+
+NO_BANZO_U = ("no-banzo-u", "no-banzo-u-abas")
 
 
 def _barras(m: ct.Modelo) -> list[tuple]:
@@ -44,6 +48,9 @@ def _barras(m: ct.Modelo) -> list[tuple]:
         return [((0, -1.2, 1.2), (0, 1.2, 1.2), "W 410 × 38,8", "Viga"), viga, ((0, 0, 1.2), (-1.6, 0, 1.2), W, "Viga")]
     if m.tipo == lm.DUAS:
         return [((0, 0, 0), (0, 0, 2.4), TUBO if m.valores.get("atravessa") else H, "Pilar"), viga, ((0, 0, 1.2), (-1.6, 0, 1.2), W, "Viga")]
+    if m.id in NO_BANZO_U:
+        dupla = '2L 2" × 1/4" (9,5 mm)' if m.id == "no-banzo-u" else pf.em_u('L 2" × 1/4"', 190.5)
+        return [((-1.5, 0, 1.2), (1.5, 0, 1.2), "U 200 × 75 × 4,75", "Banzo inferior"), ((0, 0, 1.2), (0, 0, 2.4), dupla, "Montante"), ((0, 0, 1.2), (-1.5, 0, 2.2), dupla, "Diagonal")]
     if m.tipo == lm.NO and "tubo" in m.valores:
         return [de_pe, ((0, 0, 1.2), (1.8, 0, 2.6), TUBINHO, "Diagonal"), ((0, 0, 1.2), (1.8, 0, -0.2), TUBINHO, "Diagonal")]
     if m.tipo == lm.NO:
@@ -121,6 +128,8 @@ def exemplo(m: ct.Modelo):
         x = bm.BarraMetalica(f"B{k}", inicio=tuple(map(float, a)), fim=tuple(map(float, b)), perfil=perfil, funcao=funcao)
         if funcao == "Pilar":
             x.angulo = bm.giro_para(x.inicio, x.fim, (0.0, 1.0, 0.0) if _pela_alma(m) else (1.0, 0.0, 0.0))
+        if m.id in NO_BANZO_U and funcao != "Diagonal":         # o U aberto para cima e as costas das cantoneiras no plano da treliça
+            x.angulo = bm.giro_para(x.inicio, x.fim, (0.0, -1.0, 0.0) if k == 1 else (1.0, 0.0, 0.0))
         e.barras_metalicas.append(x)
     if m.tipo == cj.GUARDA_CORPO and m.parametros()["fechar"] == cj.TRAVESSAS_:
         from estructo.modelo import comandos as cm
@@ -184,6 +193,8 @@ def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
         return (0.45, 1.0, 0.62 if m.id == "duas-vigas-viga" else 0.42), 0.36
     if _de_um_lado(m):
         return ((0.55, 1.0, 0.50), 0.36) if m.tipo == lm.ENRIJECEDORES else ((0.85, 1.0, 0.42), 0.34)
+    if m.id in NO_BANZO_U:                                   # por cima da mesa da frente
+        return (0.30, -1.0, 0.62), 0.36
     if m.tipo == lm.NO:
         return (0.25, -1.0, 0.18), 0.36
     if m.tipo == lm.CRUZAMENTO:

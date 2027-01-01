@@ -57,15 +57,21 @@ class _Corpo:
             medidas.append(max((c.length for c in partes if abs(max(sinal * q[1] for q in c.coords) - sinal * n) < 0.05), default=math.inf))
         return medidas
 
+    def inclinada(self, sinal: int, t: float) -> float:
+        """A inclinação da face de dentro, onde a porca assenta: a da mesa do U laminado."""
+        a, b = self.atras(sinal, (t - 4.0, t + 4.0))
+        return abs(a - b) / 8.0 if math.isfinite(a) and math.isfinite(b) else 0.0
+
     def fina(self, sinal: int) -> list[tuple[float, float]]:
         """Os trechos da face em que atrás dela só há a mesa ou a aba, sem a alma nem a curva: onde a porca cabe."""
         _n, de, ate = self.face(sinal)
         ts = np.arange(math.ceil(de) + 0.5, ate, 1.0)
         medidas = self.atras(sinal, ts)
-        limite = 1.35 * sorted(medidas)[len(medidas) // 2] if medidas else 0.0                     # a mesa do U engrossa para a alma
+        firmes = sorted(m for m in medidas if math.isfinite(m))                  # entre as pontas das mesas do U em pé não há material
+        limite = 1.35 * firmes[len(firmes) // 2] if firmes else 0.0                     # a mesa do U engrossa para a alma
         saida: list[list[float]] = []
         for t, m in zip(ts, medidas):
-            if m <= limite:
+            if math.isfinite(m) and m <= limite:
                 if saida and t - saida[-1][1] < 1.01:
                     saida[-1][1] = t
                 else:
@@ -159,7 +165,7 @@ def _faces(par: _Par, v: dict) -> list[int]:
     """+1, a de cima; −1, a de baixo."""
     def serve(sinal: int, minima: float) -> bool:
         (na, a0, a1), (nb, b0, b1) = (c.face(sinal) for c in par.corpos)
-        return abs(na - nb) <= RENTE and min(a1 - a0, b1 - b0) >= minima
+        return abs(na - nb) <= RENTE and min(a1 - a0, b1 - b0) >= minima and (v["prender"] != lm.PARAFUSADA or all(any(t1 - t0 >= FACE_MINIMA for t0, t1 in c.fina(sinal)) for c in par.corpos))
     pedidas = {lm.EM_CIMA: (1,), lm.EMBAIXO: (-1,), lm.NAS_DUAS_FACES: (1, -1)}.get(v["face"])
     if pedidas is None:
         pedidas = tuple(s for s in (1, -1) if serve(s, FACE_MINIMA))
@@ -248,6 +254,8 @@ def _entre_as_costas(obra, v: dict, f, par: _Par, s: str) -> None:
     perna = v["perna"] or f.auto["perna"]
     passa = 0.0 if parafusada else perna + ALEM_DO_CORDAO
     f.auto["largura"] = alto = cima - baixo + 2 * passa
+    if v["largura"] and not parafusada and v["largura"] < cima - baixo + 2 * perna - 0.05:
+        raise LigacaoInvalida(f"a chapa soldada passa das abas para o cordão ter apoio: use pelo menos {cima - baixo + 2 * perna:.0f} mm de través")
     alto = v["largura"] or alto
     contorno = gl._retangulo(-v["comprimento"] / 2, v["comprimento"] / 2, (baixo + cima - alto) / 2, (baixo + cima + alto) / 2)  # noqa: SLF001
     jogo, furos = None, []
@@ -297,6 +305,8 @@ def _por_fora(obra, v: dict, f, par: _Par, s: str, dobrada: bool) -> None:
     f.auto["comprimento"] = _comprida(par, v, dobrada)
     f.auto["perna"] = lg.perna_minima(min(t, max(max(q.tw, q.tf) for q in (pf.perfil(x[0].nome) for x in obra.de.values()))))
     jogo, perna = None, v["perna"] or f.auto["perna"]
+    if parafusada and (ocos := [x for x, q in obra.de.items() if pf.vazio(pf.perfil(q[0].nome))]):
+        raise LigacaoInvalida(f"{obra.nome(ocos[0])} é fechado, e a porca ficaria dentro dele: use a solda")
     if parafusada:
         f.auto["filas"] = 2 if separados and not dobrada else 1
         n = v["filas"] or f.auto["filas"]
@@ -361,7 +371,7 @@ def _por_fora(obra, v: dict, f, par: _Par, s: str, dobrada: bool) -> None:
             perfis = [gl._retangulo(-1.0 * c, 2.0 * c if dobrada else c, *sorted((y * q0, y * q1))) for q0, q1 in (q.extremos(0) for q in par.corpos)]  # noqa: SLF001
             f.vista = gl.Vista(contorno, locais, perfis, "Cantoneira dobrada, de frente para os perfis" if dobrada else "Chapa, de frente para os perfis")
     if jogo is not None:
-        cunha = any(p.forma in ("U", "2UC") and p.familia not in pf.DOBRADOS and pf.inclinacao_da_mesa(p) > PEDE_CUNHA + 1e-9 for p in (pf.perfil(q[0].nome) for q in obra.de.values()))
+        cunha = any(c_.inclinada(sinal, y) > PEDE_CUNHA + 1e-3 for sinal in faces for c_, y in zip(par.corpos, gramis))
         if cunha:
             f.avisar("A mesa do U laminado é inclinada: use arruela em cunha (ASTM F436) do lado da porca. O comprimento do parafuso já conta com ela.")
         for sinal, lugares in todos.items():

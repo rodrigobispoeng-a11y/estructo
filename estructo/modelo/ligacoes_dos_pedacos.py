@@ -215,6 +215,9 @@ def _posicoes(edificio, x) -> list[np.ndarray]:
 
 
 # --- a conta ------------------------------------------------------------------------------------------------------------
+JUNTOS = 0.10                     # m lado a lado: menos do que isso não se traveja
+
+
 class _Conta:
     """As ligações, as soldas e os parafusos que mudam; no fim, a diferença com tudo refeito."""
 
@@ -235,6 +238,7 @@ class _Conta:
         self.projeto = copy.deepcopy(edificio.ligacoes_projeto)          # as dimensionadas: cada lugar segue as peças dele
         self.podem_andar: set[str] = set()           # as emendas levadas até o corte
         self.lugares: dict[str, tuple[str, list]] = {}         # ligação → (a peça de que se mede, os pontos dela no eixo)
+        self.travejadas: dict[str, tuple[int, float]] = {}     # MET.14l2h: travejamento → (a quantidade digitada, o trecho lado a lado de antes, m)
 
     def contato(self, ident: str, outra: str) -> tuple[float, float]:
         return _contato(self.eixos.de(self.todos[ident]), self.eixos.de(self.todos[outra]))
@@ -265,6 +269,7 @@ class _Conta:
 
     def fechar(self):
         from estructo.geometria.ligacoes_metalicas import muitas
+        _repartir_travejamentos(self)
         edificio, saem = self.antes, set(self.saem)
         velhas = {x.id: x for x in edificio.ligacoes_metalicas}
         for i, (peca, pontos) in self.lugares.items():
@@ -434,13 +439,46 @@ def _partir_repetidas(conta: _Conta, x, peca: _Peca, lugares) -> None:
 
 def _partir_travejamento(conta: _Conta, x, peca: _Peca) -> None:
     """MET.14l2h: cada pedaço fica com o seu, distribuído de novo no comprimento dele; a quantidade digitada se reparte."""
-    n, total, de_onde = lm.completos(x)["quantidade"], sum(b - a for _i, a, b in peca.pedacos), copy.deepcopy(x)
+    de_onde = copy.deepcopy(x)
+    if x.id not in conta.travejadas:
+        antes = {i: o for i, (_t, o) in ps.pecas(conta.antes).items()}
+        conta.travejadas[x.id] = lm.completos(x)["quantidade"], _lado_a_lado([antes[i] for i in x.pecas])
     conta.podem_andar.add(x.id)
-    for k, (ident, a, b) in enumerate(peca.pedacos):
+    for k, (ident, _a, _b) in enumerate(peca.pedacos):
         dona = x if k == 0 else conta.outra(de_onde)
-        if n:
-            dona.parametros = {**dona.parametros, "quantidade": math.ceil(n * (b - a) / total - 1e-9)}
+        conta.travejadas[dona.id] = conta.travejadas[x.id]
+        conta.podem_andar.add(dona.id)
         conta.trocar(dona, peca.id, ident)
+
+
+def _lado_a_lado(objetos) -> float:
+    """m em que as peças correm juntas, ao longo da primeira; de uma só, o comprimento dela."""
+    linha = _linha(objetos[0])
+    faixas = [sorted(_abscissa(linha, p) for p in (q[0], q[-1])) for q in map(_linha, objetos)]
+    return min(b for _a, b in faixas) - max(a for a, _b in faixas)
+
+
+def _repartir_travejamentos(conta: _Conta) -> None:
+    """Com os dois perfis partidos, só ficam os pares de pedaços que correm juntos. A quantidade digitada vai na proporção de cada um, e o recuo digitado que não cabe mais volta
+    ao automático."""
+    agora = {i: o for i, (_t, o) in ps.pecas(conta.depois).items()} if conta.travejadas else {}
+    for ident, (n, era) in conta.travejadas.items():
+        x = conta.ligacoes[ident]
+        if ident in conta.saem or any(i not in agora for i in x.pecas):
+            continue
+        comprimento = _lado_a_lado([agora[i] for i in x.pecas])
+        if comprimento < JUNTOS:
+            if any(y.id == ident for y in conta.antes.ligacoes_metalicas):
+                conta.saem.append(ident)
+            else:
+                conta.ligacoes.pop(ident)
+                conta.a_refazer.discard(ident)
+            continue
+        novos = {"quantidade": math.ceil(n * comprimento / era - 1e-9)} if n else {}
+        recuo = lm.completos(x)["recuo"]
+        if recuo is not None and recuo > 1000 * comprimento / ((novos.get("quantidade") or 3) + 1):
+            novos["recuo"] = None
+        x.parametros = {**x.parametros, **novos}
 
 
 def _nas_pontas_de_agora(x) -> None:

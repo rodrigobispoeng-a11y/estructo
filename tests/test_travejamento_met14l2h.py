@@ -217,11 +217,11 @@ def test_a_ligacao_recebe_o_cortante_da_barra_torta():
     parafuso sem protensão: 11,35 kN em cada chapa, que passam de um perfil para ela e dela para o outro."""
     perfil = '2L 3" × 5/16" (6,3 mm)'
     t = _na(perfil, 3.0, quantidade=3, prender=lm.PARAFUSADA, diametro='5/8"')
-    contas = tj.na_ligacao(sc.secao(perfil), A36, 3.0, t, 150.0, 0.0)
+    _qual, contas = tj.na_ligacao(sc.secao(perfil), A36, 3.0, t, [150.0], [0.0])
     corte = next(c for c in contas if "isalhamento no parafuso" in c.titulo)
     # em cada plano, 0,4·Ab·fub/γa2, com a rosca no corte (6.3.3.2): ø5/8", A325
     assert corte.sd == pytest.approx(11.35, rel=5e-3) and corte.rd == pytest.approx(0.4 * math.pi * 1.5875 ** 2 / 4 * 82.5 / 1.35, rel=5e-3)
-    menor = tj.na_ligacao(sc.secao(perfil), A36, 3.0, _na(perfil, 3.0, quantidade=5, prender=lm.PARAFUSADA, diametro='5/8"'), 150.0, 0.0)
+    _qual, menor = tj.na_ligacao(sc.secao(perfil), A36, 3.0, _na(perfil, 3.0, quantidade=5, prender=lm.PARAFUSADA, diametro='5/8"'), [150.0], [0.0])
     assert max(c.sd / c.rd for c in menor) < max(c.sd / c.rd for c in contas)
 
 
@@ -288,3 +288,81 @@ def test_o_conjunto_soldado_diz_em_que_lados_vai_a_solda():
     cm.aplicar(e, etd.estrutura_metalica(p, e).diferenca)
     textos = " ".join(str(getattr(o.anotacao, "texto", "") or "") for d in e.documentos for o in d.objetos if o.anotacao is not None)
     assert "SOLDA EM TRÊS LADOS DE CADA PERFIL, SEM O DO VÃO ENTRE ELES: CH1" in textos
+
+
+def test_a_ligacao_governa_na_combinacao_que_soma_mais():
+    """A força é (|V| + π·N/500/(1 − N/Ne))·Q/I·a: cada parcela pode ser a maior numa combinação e a soma ser a maior em outra."""
+    s, t = sc.secao(U6), _na(U6, 5.0, quantidade=4)
+    ne = math.pi ** 2 * 200e6 * s.iy / 25 * (5 / s.ry) ** 2 / ((5 / s.ry) ** 2 + (0.75 / s.rmin_componente) ** 2)
+    n, v = [0.8 * ne, 0.0, 0.76 * ne], [0.0, 5.0, 4.75]
+    corta = [b + math.pi * a / 500 / (1 - a / ne) for a, b in zip(n, v)]
+    qual, contas = tj.na_ligacao(s, A36, 5.0, t, n, v)
+    assert qual == corta.index(max(corta)) == 2
+    sozinhas = [max(c.sd / c.rd for c in tj.na_ligacao(s, A36, 5.0, t, [a], [b])[1]) for a, b in zip(n, v)]
+    assert max(c.sd / c.rd for c in contas) == pytest.approx(max(sozinhas))
+
+
+def test_a_barra_travada_de_lado_tem_a_ligacao_conferida():
+    """KLy de 2 m e três chapas em 6 m: a compressão aceita (duas ligações, 5.3.6.1), e a ligação também tem conta."""
+    perfil = '2L 4" × 3/8" (8 mm)'
+    assert not isinstance(tj.na_ligacao(sc.secao(perfil), A36, 2.0, _na(perfil, 6.0, quantidade=3), [30.0], [0.0]), str)
+
+
+def test_a_chapa_parafusada_curta_conta_com_a_borda_dela():
+    """45 mm ao longo da barra, ø1/2": lf = 22,5 − (12,7 + 1,5)/2 = 15,4 mm; 1,2·lf·t·fu/γa2 = 1,2·15,4·6,3·400/1,35 = 34,5 kN (6.3.3.3)."""
+    perfil = '2L 3" × 5/16" (6,3 mm)'
+    _q, contas = tj.na_ligacao(sc.secao(perfil), A36, 3.0, _na(perfil, 3.0, quantidade=3, prender=lm.PARAFUSADA, diametro='1/2"', comprimento=45.0), [100.0], [0.0])
+    assert next(c for c in contas if c.titulo == "Pressão de contato na chapa").rd == pytest.approx(34.5, rel=0.01)
+
+
+def test_o_trecho_sem_peca_nao_conta_com_chapas_supostas():
+    """Pilar de 6 m partido num nó a 3 m, com uma peça só, bem no nó: nenhum dos dois trechos tem peça."""
+    _p, e, _h = _lancar(_uma(U6, 6.0), quantidade=1)
+    lancados = tj.no_modelo(e)[e.barras_metalicas[0].id]
+    for a, b in ((0.0, 3.0), (3.0, 6.0)):
+        t = tj.da_peca(lancados, np.array([a, 0.0, 1.0]), np.array([b, 0.0, 1.0]))
+        assert t.quantas == 0 and t.passo == pytest.approx(3.0)
+        with pytest.raises(Exception, match="Aumente a quantidade do travejamento TV1"):
+            tj.compressao(sc.secao(U6), A36, 3.0, 3.0, None, t)
+        assert "não tem nenhuma peça" in tj.nota(sc.secao(U6), t, True)
+
+
+def test_dividir_os_dois_perfis_junta_cada_pedaco_com_o_do_lado():
+    _p, e, h = _lancar(_duas(U8, L=4.0), quantidade=6)
+    h.executar(lm.ajustar_ligacoes(e, ee.dividir(e, [b.id for b in e.barras_metalicas], partes=2)))
+    por_id = {b.id: b for b in e.barras_metalicas}
+    assert len(e.ligacoes_metalicas) == 2 and [x.parametros["quantidade"] for x in e.ligacoes_metalicas] == [3, 3]
+    assert all(por_id[x.pecas[0]].inicio[0] == por_id[x.pecas[1]].inicio[0] for x in e.ligacoes_metalicas)
+    h.desfazer()
+    assert len(e.ligacoes_metalicas) == 1 and len(e.chapas_metalicas) == 12
+
+
+def test_dividir_um_perfil_depois_do_outro():
+    _p, e, h = _lancar(_duas(U8, L=4.0), quantidade=6)
+    for ident in [b.id for b in e.barras_metalicas]:
+        h.executar(lm.ajustar_ligacoes(e, ee.dividir(e, [ident], partes=2)))
+    assert len(e.barras_metalicas) == 4 and [x.parametros["quantidade"] for x in e.ligacoes_metalicas] == [3, 3]
+
+
+def test_dividir_com_o_recuo_que_nao_cabe_mais():
+    _p, e, h = _lancar(_uma(L3, 4.0), quantidade=3, recuo=1500.0)
+    h.executar(lm.ajustar_ligacoes(e, ee.dividir(e, [e.barras_metalicas[0].id], partes=2)))
+    assert [(x.parametros["quantidade"], x.parametros["recuo"]) for x in e.ligacoes_metalicas] == [(2, None), (2, None)]
+
+
+@pytest.mark.parametrize("perfil, giro, valores, texto", ((U8, math.pi / 2, {"prender": lm.PARAFUSADA, "face": lm.NAS_DUAS_FACES}, "faces planas"), ("TQ 150 × 6,30", 0.0, {"prender": lm.PARAFUSADA}, "é fechado"),
+                                                          (None, 0.0, {"largura": 40.0}, "passa das abas")))
+def test_o_parafuso_sem_apoio_e_a_solda_na_folga_se_recusam(perfil, giro, valores, texto):
+    p, e = _edificio(*(_duas(perfil) if perfil else _uma(L3)))
+    for b in e.barras_metalicas:
+        b.angulo = giro
+    with pytest.raises((lm.LigacaoInvalida, cm.ComandoRecusado), match=texto):
+        cm.Historico(p).executar(lm.lancar(e, lp.candidatas(e, lm.TRAVEJAMENTO, [b.id for b in e.barras_metalicas], {**lm.padroes(lm.TRAVEJAMENTO), **valores})))
+
+
+def test_no_u_deitado_a_peca_vai_so_na_alma_e_sem_cunha():
+    p, e = _edificio(*_duas(U8))
+    for b in e.barras_metalicas:
+        b.angulo = math.pi / 2
+    cm.Historico(p).executar(lm.lancar(e, lp.candidatas(e, lm.TRAVEJAMENTO, [b.id for b in e.barras_metalicas], {**lm.padroes(lm.TRAVEJAMENTO), "prender": lm.PARAFUSADA})))
+    assert len({round(c.origem[2], 3) for c in e.chapas_metalicas}) == 1 and not any("cunha" in a for a in lm_avisos(e))

@@ -1516,14 +1516,14 @@ def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: b
 
 
 def _ligacao_do_travejamento(pior: _Pior, s: SecaoAco, aco: Aco, p: _Peca, nomes: list[str], n: np.ndarray, vx: np.ndarray) -> list[str]:
-    """MET.14l2h: a solda ou o parafuso de cada chapa, nas combinações de maior compressão e de maior cortante em x."""
-    comprime, corta = n.max(axis=1), np.abs(vx).max(axis=1)
-    for c in {int(comprime.argmax()), int(corta.argmax())}:
-        contas = tj.na_ligacao(s, aco, p.ly, p.travejamento, max(float(comprime[c]), 0.0), float(corta[c]))
-        if isinstance(contas, str):
-            return [f"Ligação do travejamento sem conta: {contas}."]
-        for x in contas:
-            pior.por(tj.LIGACAO, x.sd, x.rd, x.unidade, nomes[c], x.titulo, None, x.item, x.passos)
+    """MET.14l2h: a solda ou o parafuso de cada chapa, na combinação em que a compressão e o cortante em x, somados, a carregam mais."""
+    if not p.travejamento.quantas:
+        return []
+    contas = tj.na_ligacao(s, aco, p.ly, p.travejamento, n.max(axis=1), np.abs(vx).max(axis=1))
+    if isinstance(contas, str):
+        return [f"Ligação do travejamento sem conta: {contas}."]
+    for x in contas[1]:
+        pior.por(tj.LIGACAO, x.sd, x.rd, x.unidade, nomes[contas[0]], x.titulo, None, x.item, x.passos)
     return []
 
 

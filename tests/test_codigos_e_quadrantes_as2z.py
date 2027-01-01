@@ -6,19 +6,26 @@ Contas à mão com o galpão da MET.21b: a viga do mezanino W 310 × 38,7 chega 
 from __future__ import annotations
 
 import copy
+import math
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nu
+from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import numerar_pecas as np_
 from estructo.criterios.catalogo.metalicas import PREFIXOS, PREFIXOS_ANTIGOS
 from estructo.desenho import documento as dd
 from estructo.desenho import etapas_detalhamento as etapas
+from estructo.desenho import folha as fl
 from estructo.desenho import gerar_folhas as gf
 from estructo.desenho import verificacao as vf
+from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.modelo import Criterio
 from estructo.modelo import comandos as cm
+from estructo.modelo.elementos import DesenhoPlanta
 from tests.test_macros_metalicas_met20d import _completo
 from tools.bench.capturar_met21b import galpao
 
@@ -151,3 +158,24 @@ def test_numerar_do_zero_passa_aos_codigos_novos(antiga):
     next(d for d in e.documentos if d.nome == "VG1").verificacao = vf.EDITADA
     cm.Historico(p).executar(np_.numerar(e, p.criterios, do_zero=True))
     assert {"PM.1", "VM.1"} <= {m.marca for m in fb.fabricacao(e, p.criterios).marcas}
+
+
+# --- o que as folhas mostraram ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("direcao, canto", [((-0.5, -0.9, 0.0), (-1, -1)), ((0.5, 0.9, 0.0), (1, 1)), ((0.9, -0.5, 0.0), (1, -1))])
+def test_a_perspectiva_do_contraventamento_olha_do_lado_em_que_ele_sai(monkeypatch, direcao, canto):
+    """Do lado oposto, a alma do banzo esconde a chapa e a barra."""
+    monkeypatch.setattr(ll.ml, "para_fora", lambda _n, v: np.array(v))
+    az, _el = ll._de_onde((0.0, 0.0, 1.0), SimpleNamespace(do_modelo=SimpleNamespace(vigas=[direcao])))
+    assert canto == (round(math.copysign(1, math.cos(math.radians(az)))), round(math.copysign(1, math.sin(math.radians(az)))))
+
+
+@pytest.mark.parametrize("tipo, largura", [("estrutura_metalica", "tracos"), ("outro", "media")])
+def test_a_nota_comprida_ocupa_na_folha_a_largura_desenhada(tipo, largura):
+    """Só na metálica: 30 letras M de 2 mm passam da média de 0,8 da altura por letra; nos outros desenhos a conta não muda."""
+    texto = "M" * 30
+    doc = dd.DocumentoDesenho(nome="Nota", escala=10, objetos=[dd.ObjetoDesenho(nivel=1, anotacao=DesenhoPlanta(tipo="Texto", id="t", pontos=[(0.0, 0.0)], texto=texto, altura_texto=2.0))])
+    doc.aplicacao = {"tipo": tipo}
+    x0, _y0, x1, _y1 = fl.caixa_ocupada(doc)
+    mm = (x1 - x0) * 1000.0 / 10
+    assert largura_do_texto(texto, 2.0) > 30 * 0.8 * 2.0 + 1.0
+    assert mm == pytest.approx(largura_do_texto(texto, 2.0) if largura == "tracos" else 48.0)

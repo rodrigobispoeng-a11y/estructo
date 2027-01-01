@@ -477,7 +477,7 @@ def _montar(o, d: mn.Tipo, n: Ligacao | None = None) -> _Montado:
         partes.append(f.objetos[:])
         caixas.append(_caixa(f))
         f.objetos.clear()
-    direita, cima = mp.olhar(*_de_onde(z))
+    direita, cima = mp.olhar(*_de_onde(z, n))
     mp.linhas_da_perspectiva(f, [*inteiros, *mp.miudos([b for b in n.parafusos if not isinstance(b, mc.SoldaDaBarra)], [])], direita, cima)
     partes.append(f.objetos[:])
     caixas.append(_caixa(f))
@@ -543,9 +543,16 @@ def _detalhe(m: _Montado, sob: str = ""):
     return _documento(f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
-def _de_onde(z) -> tuple[float, float]:
-    az = math.degrees(math.atan2(z[1], z[0])) if abs(float(z[2])) < 0.9 else mp.AZIMUTE
-    return az + 35.0, 25.0
+def _de_onde(z, n: Ligacao) -> tuple[float, float]:
+    """(azimute, elevação) da perspectiva. No nó do modelo visto de cima, do canto para o qual as barras saem: do outro, o banzo esconde a chapa."""
+    if abs(float(z[2])) < 0.9:
+        return math.degrees(math.atan2(z[1], z[0])) + 35.0, 25.0
+    az = mp.AZIMUTE + 35.0
+    if n.do_modelo is not None:
+        d = sum(ml.para_fora(n.do_modelo, v) for v in n.do_modelo.vigas)
+        if math.hypot(d[0], d[1]) > 0.2:
+            az = max((az + 90.0 * k for k in range(4)), key=lambda a: round(d[0] * math.cos(math.radians(a)) + d[1] * math.sin(math.radians(a)), 6))
+    return az, 25.0
 
 
 def _chamadas(o, n: Ligacao, corpos, vistas) -> list[list]:

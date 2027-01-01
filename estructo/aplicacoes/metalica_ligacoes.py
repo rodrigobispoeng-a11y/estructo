@@ -338,7 +338,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No) -> None:
     corpos = [*cortado([recebe, *outras], do_apoio), *chapas, *_porcas_da_base(o, n, outras, a)]
     barras = []
     for v in n.vigas:
-        d, bs = _para_fora(n, v), n.dos(v)
+        d, bs = para_fora(n, v), n.dos(v)
         # o ponto de trabalho de cada barra: a que chega por baixo da viga vai ao eixo dela, a de cima ao topo (D-3403)
         dela = mc.no_eixo_do_apoio(n.apoio, v, np.mean([b.meio for b in bs], 0), bs[0].d) if len(n.vigas) > 1 else n.ponto
         longe = max(float((b.p - dela) @ d) for b in bs) + BARRA_ALEM
@@ -570,7 +570,7 @@ def _hachurar_o_apoio(f: _Folha, n: mc.No, x, y) -> None:
 def _rasgo(n: mc.No, q) -> float:
     """mm do rasgo do tubo que passa inteiro: a largura da chapa, `q` de frente, medida ao longo dele."""
     x, y = eixos_do_no(n)
-    d, a = _para_fora(n, n.vigas[0]), n.eixo_do_apoio
+    d, a = para_fora(n, n.vigas[0]), n.eixo_do_apoio
     g = np.array([-(d @ y), d @ x])
     return round(float(np.ptp(q @ g)) / abs(float(np.array([a @ x, a @ y]) @ g)))
 
@@ -581,7 +581,7 @@ def _nome_do_apoio(n: mc.No) -> str:
     return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO", mc.fb.BARRA: "PERFIL" if n.requadro else "CONTRAVENTAMENTO"}.get(n.apoio.elemento, "PERFIL")
 
 
-def _para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:
+def para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:
     """A direção da barra, do nó para a outra ponta."""
     d = v.R[:, 0]
     return d if float((np.mean([b.meio for b in n.dos(v)], 0) - n.ponto) @ d) > 0 else -d

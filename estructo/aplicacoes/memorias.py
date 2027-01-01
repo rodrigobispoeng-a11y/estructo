@@ -329,9 +329,14 @@ def memorias_de_pilares(edificio, processamentos, nomes=None, projeto=None) -> l
     ligacoes = (processamentos or {}).get("ligacoes_dos_pilares")            # o relatório por lance as calcula uma vez só
     if ligacoes is None and projeto is not None and proc.esforcos:
         ligacoes = ligacoes_do_pilar.do_modelo(projeto, edificio, dict((processamentos or {}).get("vigas") or {}), processar=False)
-    pecas = pa.pecas_da_memoria(edificio, proc.esforcos, sobrescritas, pm.opcoes_de_arranque(projeto, edificio),
-                                {p.pilar_id for p in proc.pilares.values()},
-                                ligacoes) if proc.esforcos else {}
+    guardadas = (processamentos or {}).get("pecas_dos_pilares")            # idem, com os grupos da PRE.15b, que dependem de todos os pilares
+    igualar = pa.pc._criterio(pa.CRITERIO_IGUALAR, edificio, sobrescritas) > 0.0
+    pecas = guardadas if igualar and guardadas else {}
+    if not pecas and proc.esforcos:
+        ids = None if igualar and guardadas is not None else {p.pilar_id for p in proc.pilares.values()}
+        pecas = pa.pecas_da_memoria(edificio, proc.esforcos, sobrescritas, pm.opcoes_de_arranque(projeto, edificio), ids, ligacoes, proc.resultados)
+        if ids is None:
+            guardadas.update(pecas)
     return mp.memorias_do_processamento(edificio, proc, opcoes_de, gama_c=gama_c, pecas=pecas)
 
 

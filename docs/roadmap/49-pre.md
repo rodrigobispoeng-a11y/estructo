@@ -152,6 +152,12 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 **E. Produzir e montar**
 
 - [ ] PRE.15 Agrupar peças iguais em fôrma e em armação (VP1, PP1, LP1), com a contagem; reusa «Igualar elementos»
+  - [x] PRE.15a Vigas de mesma fôrma com uma armadura só, pela envoltória, com limite de aço a mais em critério
+    Feito em 01/01/2027: D-4540; com o critério em 0, o padrão, nada muda
+  - [x] PRE.15b O mesmo para os pilares, na prancha e no memorial
+    Feito em 01/01/2027: D-4540
+  - [ ] PRE.15c Nome do grupo e letra de cada peça («VP1-a») na lista de peças
+  - [ ] PRE.15d Viga girada 180° como a mesma peça
 - [x] PRE.16 Pranchas de fabricação no formato do TQS (pedido do Eng. Rodrigo, 24/12/2026: «detalhamento de fôrmas e armaduras dos
   elementos pré-moldados idêntico ao TQS»; passa à frente da fila), em partes:
   _Conferido no código em 29/12/2026: PRE.16a a PRE.16g na main._

@@ -114,6 +114,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       25.0, 5.0, 100.0, "adimensional", "D-2820", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_forma_com_armadura", "Pré-moldados: fôrma da peça ao lado da armadura", _G,
                       True, 0.0, 0.0, "adimensional", "D-2820", _ESC, _DIM, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_igualar_vigas", "Pré-moldados: aço a mais admitido para vigas de mesma fôrma saírem com uma armadura só, fração "
+                      "(0 = só as de armadura já igual)", _G, 0.0, 0.0, 10.0, "adimensional", "D-4540", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_igualar_pilares", "Pré-moldados: aço a mais admitido para pilares de mesma fôrma saírem com uma armadura só, fração "
+                      "(0 = só os de armadura já igual)", _G, 0.0, 0.0, 10.0, "adimensional", "D-4540", _ESC, _DIM),
     # PRE.13 (D-2971): armadura mínima, estribos por região e o pilar sozinho na montagem
     DefinicaoCriterio("pre_moldados_taxa_minima_pilar", "Pré-moldados: taxa mínima de armadura longitudinal do pilar", _G,
                       0.01, 0.0, 0.04, "adimensional", "D-2971", _ESC, _DIM),

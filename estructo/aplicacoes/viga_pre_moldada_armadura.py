@@ -43,7 +43,7 @@ def armar_vigas(projeto, edificio, processadas: dict) -> tuple[list[PecaArmada],
         if p.elemento == pc.VIGA:
             por_viga.setdefault(p.elemento_id, []).append(p)
     vigas = {v.id: v for pav in edificio.pavimentos for v in pav.vigas}
-    armadas, avisos, tratadas, continuas = [], [], {}, []
+    armadas, avisos, tratadas, continuas, feitas = [], [], {}, [], []
     for viga_id, pecas in por_viga.items():
         viga = vigas[viga_id]
         proc, vp = processadas.get(viga_id, (None, None))
@@ -58,13 +58,20 @@ def armar_vigas(projeto, edificio, processadas: dict) -> tuple[list[PecaArmada],
             avisos.append(f"{pecas[0].nome.partition('-')[0]}: sem a armadura por peça ({erro}); sai o detalhe por viga")
             continue
         tratadas[viga_id] = ""
+        feitas.append((pecas, vp, len(da_viga)))
         armadas += da_viga
+        if da_viga[0].capa is None:
+            continuas += [x.peca.nome for x in da_viga if _momento_na_ligacao(x.peca, vp.esforco) > MOMENTO_NA_LIGACAO * x.armada.msd]
+    from estructo.aplicacoes import viga_pre_moldada_grupos as vg
+    armadas = vg.igualar(edificio, armadas, criterios)                  # PRE.15a
+    inicio = 0
+    for pecas, vp, quantas in feitas:
+        da_viga = armadas[inicio:inicio + quantas]
+        inicio += quantas
         _guardar_flechas(vp, da_viga)
         avisos += [f"{x.peca.nome}: {a}" for x in da_viga for a in x.armada.avisos]
         if da_viga[0].capa is not None:
             avisos += [f"{pecas[0].nome.partition('-')[0]}, capa: {a}" for a in da_viga[0].capa.avisos]
-            continue
-        continuas += [x.peca.nome for x in da_viga if _momento_na_ligacao(x.peca, vp.esforco) > MOMENTO_NA_LIGACAO * x.armada.msd]
     if continuas:
         avisos.append("armadas como biapoiadas, mas o pórtico tem momento nas ligações delas (articule as vigas nos pilares, para os "
                       f"pilares e a estabilidade não contarem com essa ligação): {', '.join(continuas)}")
@@ -142,10 +149,19 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios, capa=None) -> Pec
     if peca.com_capa and not dados.montagem:
         raise pv.PecaNaoCoberta("sem o caso do peso próprio, a peça sozinha na montagem não se verifica")
     armada = pv.armar(dados)
+    conferir_dobra(peca, armada)
+    return com_as_alcas(edificio, peca, armada, criterios, capa)
+
+
+def conferir_dobra(peca, armada: pv.VigaArmada) -> None:
     livre = min(d[1] if d else armada.dados.secao.h for d in peca.dentes) - 2 * armada.dados.cobrimento
     if perna_minima(armada.cima.phi) > livre * 100.0:
         raise pv.PecaNaoAtende("a dobra das barras de cima não cabe na altura da ponta")
-    alca, sem_alca = al.da_viga(peca, armada, pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))      # PRE.23g
+
+
+def com_as_alcas(edificio, peca, armada: pv.VigaArmada, criterios, capa=None) -> PecaArmada:
+    """PRE.23g: a peça armada com a alça de içamento que cabe entre as barras dela."""
+    alca, sem_alca = al.da_viga(peca, armada, pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))
     armada.icamento = replace(armada.icamento, dispositivo=alca, sem_dispositivo=sem_alca)
     armada.avisos += al.aviso(sem_alca)
     return PecaArmada(peca, armada, capa)

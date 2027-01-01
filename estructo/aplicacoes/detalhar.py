@@ -704,13 +704,13 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     avisos = []
     if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
         avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
-    bainhas, esperas = lp.do_piso(projeto, edificio, grelhas or {}, diafragmas)
+    da_forma, bainhas = lp.das_formas(projeto, edificio, lista, grelhas, diafragmas)
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
     esperas_do_pi = ponta_pi.do_edificio(projeto, edificio, diafragmas)
     avisos += [f"{x.peca}: painel π sem as barras da ponta que passam a força do vento para a cinta: {x.motivo}" for x in esperas_do_pi.values() if x.motivo]
     do_pi = pip.documentos(edificio, criterios, esperas_do_pi) + ppm.documentos(edificio, criterios)
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas, esperas)) + pad.documentos(edificio, criterios) + do_pi, avisos
+    return pd.documentos(edificio, criterios, da_forma) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 
 def _do_diafragma(ctx, avisos: list) -> list:

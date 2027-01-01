@@ -87,6 +87,7 @@ class Peca:
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
     alca: float | None = None       # viga: a distância digitada das alças às pontas (PRE.11d)
     ordem: int = 0                  # viga: o número da peça ao longo do eixo, 1, 2..., como em `geometria.solidos_pecas`
+    repeticoes: tuple = field(default=(), compare=False)        # viga: em que repetições do pavimento ela está, 1, 2...
 
     @property
     def comprimento(self) -> float:
@@ -196,11 +197,11 @@ def _das_vigas(edificio, pav, folga: float) -> list[Peca]:
     parte, com as medidas delas; o que sai igual se soma."""
     if not any(_pre_moldada(v) for v in pav.vigas):
         return []
-    saida: dict[Peca, int] = {}
+    saida: dict[Peca, list[int]] = {}
     for vista, planta, terminam, indices in leituras(edificio, pav):
         for p in _da_planta(vista, planta, folga, terminam):
-            saida[p] = saida.get(p, 0) + len(indices)
-    return [replace(p, quantidade=n) for p, n in saida.items()]
+            saida.setdefault(p, []).extend(indices)
+    return [replace(p, quantidade=len(onde), repeticoes=tuple(sorted(onde))) for p, onde in saida.items()]
 
 
 def leituras(edificio, pav) -> list[tuple]:
@@ -909,6 +910,39 @@ def grupos(lista) -> list[GrupoPecas]:
     for p in lista:
         por_forma.setdefault(p.forma, GrupoPecas(p)).pecas.append(p)
     return list(por_forma.values())
+
+
+PREFIXOS = {PILAR: "P", VIGA: "V"}
+
+
+def marcas(lista_de_grupos) -> list[str]:
+    """«FP1», «FV1»: o nome do grupo de fôrma, contado em cada tipo de peça na ordem dos grupos; é o título da prancha de fôrma."""
+    quantos, saida = Counter(), []
+    for g in lista_de_grupos:
+        letra = PREFIXOS[g.peca.elemento]
+        quantos[letra] += 1
+        saida.append(f"F{letra}{quantos[letra]}")
+    return saida
+
+
+def letra(k: int) -> str:
+    """A letra da peça de ordem `k`, a partir de 0, no grupo: a, b, …, z, aa, ab, …"""
+    texto = ""
+    k += 1
+    while k:
+        k, resto = divmod(k - 1, 26)
+        texto = chr(ord("a") + resto) + texto
+    return texto
+
+
+def nomes_na_montagem(grupo: GrupoPecas, marca: str) -> list[tuple[Peca, str, str]]:
+    """PRE.15c: [(peça, nome da primeira repetição dela, nome da última)], «FV1-a»: cada peça do grupo tem uma letra só dela, como no TQS,
+    para se achar na obra (D-4541)."""
+    saida, ja = [], 0
+    for p in grupo.pecas:
+        saida.append((p, f"{marca}-{letra(ja)}", f"{marca}-{letra(ja + p.quantidade - 1)}"))
+        ja += p.quantidade
+    return saida
 
 
 def _numero(v: float, casas: int = 2) -> str:

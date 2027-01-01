@@ -132,6 +132,13 @@ def _com_capa(edificio, criterios) -> list:
     return [pav for pav in edificio.pavimentos if pav.id in com]
 
 
+def das_formas(projeto, edificio, lista, grelhas=None, diafragmas=None) -> tuple[list, dict]:
+    """(as peças como saem nas pranchas de fôrma, as bainhas): a marca de cada grupo, na prancha e no relatório, conta com as bainhas e as barras
+    do topo dos pilares."""
+    bainhas, esperas = do_piso(projeto, edificio, grelhas or {}, diafragmas)
+    return nas_pecas(lista, bainhas, esperas), bainhas
+
+
 def nas_pecas(pecas, bainhas, esperas=None) -> list:
     """As peças com as bainhas da armadura da capa e as barras que saem do topo (PRE.23o) na fôrma dos pilares."""
     saida = []

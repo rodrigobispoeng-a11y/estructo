@@ -1,11 +1,13 @@
 """Relatório «Peças pré-moldadas» (PRE.4): a lista do que a fábrica produz, por fôrma. Sem Qt."""
 from __future__ import annotations
 
+from dataclasses import replace
 from html import escape
 
 from estructo.lajes import diafragma_pre as dgp
 from estructo.lajes import paineis_pi as lpi
 from estructo.lajes import vigota_montagem as vm
+from estructo.modelo import montagem_pecas as mp
 from estructo.modelo import pecas_alveolares as pa
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
@@ -27,7 +29,7 @@ def pagina(ctx) -> str:
     sem_calculo = pm.e_pre_moldado(e) and any(x.tipo == "Treliçada" for p in e.pavimentos if p.id not in lajes for x in p.lajes)
     if not lista and not paineis and not do_pi and not vigotas and not sem_calculo:
         return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar, painel nem vigota pré-moldada.</p>")
-    corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.</p>")
+    corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas. <a href='acao:planilha_pecas'>Gravar planilha</a></p>")
     lista, provisorias = _das_formas(ctx, lista)
     grupos = pc.grupos(lista)
     for elemento, titulo in ((pc.PILAR, "Pilares"), (pc.VIGA, "Vigas")):
@@ -38,7 +40,9 @@ def pagina(ctx) -> str:
         corpo.append(_tabela(["Fôrma", "Peças", "Nomes", "Seção (cm)", "Comprimento (m)", "Folgas (cm)" if elemento == pc.VIGA
                               else "Embutimento (cm)", "Volume (m³)", "Peso (tf)"], [_linha(g, m) for g, m in do_tipo], ALINHAR))
         corpo.append(f"<h2>{titulo} na montagem</h2>")
-        corpo.append(_tabela(["Nome na montagem", "Peça", "Pavimento", "Armação"], _na_montagem(e, do_tipo), ["left", "left", "left", "center"]))
+        com_etapa = ["Etapa"] if e.pre_moldado.etapas else []
+        corpo.append(_tabela(["Nome na montagem", "Peça", "Pavimento", *com_etapa, "Armação"], _na_montagem(e, do_tipo),
+                             ["left", "left", "left", *["left"] * len(com_etapa), "center"]))
     if paineis:
         corpo.append("<h2>Painéis alveolares</h2>")
         corpo.append(_tabela(["Posição", "Peças", "Lajes", "Seção", "Comprimento (m)", "Largura (cm)", "Volume (m³)", "Peso (tf)"],
@@ -127,15 +131,29 @@ def _onde(p, pavimento, instancias: int) -> str:
 
 
 def _na_montagem(edificio, grupos) -> list[list[str]]:
-    """PRE.15c (D-4541): uma linha por peça do modelo; a que se repete leva uma letra por repetição."""
+    """PRE.15c (D-4541): uma linha por peça do modelo; a que se repete leva uma letra por repetição. PRE.17: com etapas de montagem, uma linha por
+    etapa em que as repetições dela sobem."""
     pavimentos = {p.id: (p, len(edificio.instancias_de(p.id))) for p in edificio.pavimentos}
-    armacoes = _armacoes(edificio)
+    armacoes, etapas = _armacoes(edificio), mp.Etapas(edificio) if edificio.pre_moldado.etapas else None
     linhas = []
     for g, marca in grupos:
         for p, primeiro, ultimo in pc.nomes_na_montagem(g, marca):
-            linhas.append([primeiro if primeiro == ultimo else f"{primeiro} a {ultimo}", escape(p.nome),
-                           _onde(p, *pavimentos.get(p.pavimento_id, (None, 1))), escape(armacoes.get(_chave(p), "—"))])
+            armacao = escape(armacoes.get(_chave(p), "—"))
+            if etapas is None:
+                linhas.append([_de_ate(primeiro, ultimo), escape(p.nome), _onde(p, *pavimentos.get(p.pavimento_id, (None, 1))), armacao])
+                continue
+            por_etapa: dict[int | None, list] = {}
+            for x in mp.da_peca(etapas, marca, p, primeiro.rsplit("-", 1)[1]):
+                por_etapa.setdefault(x.etapa, []).append(x)
+            for etapa, xs in por_etapa.items():
+                parte = replace(p, repeticoes=tuple(x.piso.indice for x in xs)) if p.repeticoes else p
+                linhas.append([_de_ate(xs[0].nome, xs[-1].nome), escape(p.nome), _onde(parte, *pavimentos.get(p.pavimento_id, (None, 1))),
+                               escape(etapas.nome(etapa)), armacao])
     return linhas
+
+
+def _de_ate(primeiro: str, ultimo: str) -> str:
+    return primeiro if primeiro == ultimo else f"{primeiro} a {ultimo}"
 
 
 def _chave(p) -> tuple:
@@ -156,7 +174,7 @@ def _armacoes(edificio) -> dict[tuple, str]:
 def _linha(g, marca: str) -> list[str]:
     p = g.peca
     secoes = dict.fromkeys(f"{t.secao} {pc._numero(t.b * 100, 0)} × {pc._numero(t.h * 100, 0)}".strip()
-                           for t in _fora_dos_dentes(p))
+                           for t in pc.fora_dos_dentes(p))
     if p.elemento == pc.VIGA:
         meio = "; ".join(dict.fromkeys(_folga(par) for par in sorted(g.folgas)))
     else:
@@ -194,13 +212,6 @@ def _da_tabela(p) -> list[str]:
     situacao = f"NÃO VERIFICADO: {escape(v.motivo)}" if v.motivo else f"Atende, {100 * v.aproveitamento:.0f} %" if v.ok else \
         "NÃO ATENDE" if v.limite is not None else f"NÃO ATENDE: a tabela vai até {pc._numero(v.vao_maximo)} m"
     return [p.nome, escape(p.tabela), escape(p.armacao), escape(laje), pc._numero(v.vao), *valores, situacao]
-
-
-def _fora_dos_dentes(p) -> list:
-    """Os trechos sem os dos dentes: a seção da peça é a do corpo dela."""
-    fim = p.comprimento - (p.dentes[1][0] if p.dentes[1] else 0.0)
-    inicio = p.dentes[0][0] if p.dentes[0] else 0.0
-    return [t for t in p.trechos if t.s0 >= inicio - pc.TOL and t.s1 <= fim + pc.TOL]
 
 
 def _folga(par) -> str:

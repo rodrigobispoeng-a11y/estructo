@@ -737,8 +737,19 @@ def _pilares_com_diafragma(ctx):
 
 def _pecas_com_diafragma(ctx):
     avisos: list = []
-    docs, mais = _pecas(ctx.projeto, ctx.edificio, ctx.grelhas, _do_diafragma(ctx, avisos))
-    return docs, avisos + mais
+    diafragmas = _do_diafragma(ctx, avisos)
+    docs, mais = _pecas(ctx.projeto, ctx.edificio, ctx.grelhas, diafragmas)
+    return docs + _montagem_das_pecas(ctx.projeto, ctx.edificio, ctx.grelhas, diafragmas), avisos + mais
+
+
+def _montagem_das_pecas(projeto, edificio, grelhas=None, diafragmas=None) -> list:
+    """PRE.17: a planta de montagem das vigas e dos pilares, por pavimento e etapa, com as marcas das pranchas de fôrma."""
+    from estructo.aplicacoes import ligacoes_do_pilar as lp
+    from estructo.aplicacoes import montagem_pecas_desenho as mpd
+    from estructo.modelo import pecas_pre_moldadas as pc
+    criterios = getattr(projeto, "criterios", ()) or ()
+    lista = pc.pecas(edificio, criterios)
+    return mpd.documentos(edificio, criterios, lp.das_formas(projeto, edificio, lista, grelhas, diafragmas)[0]) if lista else []
 
 
 def _diafragma(ctx):
@@ -944,7 +955,7 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar"),
                                                 ("forma_pre_moldado", "painel_pi"), ("armadura_laje", "painel_pi"),
-                                                ("forma_pre_moldado", "montagem_paineis_pi")},
+                                                ("forma_pre_moldado", "montagem_paineis_pi"), ("forma_pre_moldado", "montagem_pecas")},
          _pecas_com_diafragma),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},

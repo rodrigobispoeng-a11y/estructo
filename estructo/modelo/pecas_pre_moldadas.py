@@ -912,6 +912,13 @@ def grupos(lista) -> list[GrupoPecas]:
     return list(por_forma.values())
 
 
+def fora_dos_dentes(p: Peca) -> list[TrechoPeca]:
+    """Os trechos sem os dos dentes: a seção da peça é a do corpo dela."""
+    fim = p.comprimento - (p.dentes[1][0] if p.dentes[1] else 0.0)
+    inicio = p.dentes[0][0] if p.dentes[0] else 0.0
+    return [t for t in p.trechos if t.s0 >= inicio - TOL and t.s1 <= fim + TOL]
+
+
 PREFIXOS = {PILAR: "P", VIGA: "V"}
 
 

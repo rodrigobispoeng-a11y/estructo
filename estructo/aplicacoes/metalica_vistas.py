@@ -8,6 +8,8 @@ import math
 from itertools import pairwise
 
 import numpy as np
+from shapely import contains_xy
+from shapely.geometry import Polygon
 
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import sapata_desenho as sd
@@ -42,7 +44,8 @@ JUNTO_MM = 0.35                  # linhas paralelas mais perto do que isto, no p
 TRACO_LONGO = (3.6, 1.6)
 TRACO_CURTO = (2.0, 1.0)
 EIXO_LONGO = (9.0, 3.0)
-NIVEL_DO_TIPO = {mc.PARAFUSO: N_FURO, pd.PERFIL: N_PERFIL, pd.CHAPA: N_CHAPA, pd.CHUMBADOR: N_CHUMBADOR, pd.PORCA: N_CHUMBADOR, pd.CONCRETO: N_CONCRETO, pd.GROUT: N_CONCRETO}
+CONCORDANCIA = "concordância"    # a linha em que a curva do perfil encontra a parte reta: cheia, na pena fina das encobertas
+NIVEL_DO_TIPO = {mc.PARAFUSO: N_FURO, CONCORDANCIA: N_OCULTA, pd.PERFIL: N_PERFIL, pd.CHAPA: N_CHAPA, pd.CHUMBADOR: N_CHUMBADOR, pd.PORCA: N_CHUMBADOR, pd.CONCRETO: N_CONCRETO, pd.GROUT: N_CONCRETO}
 X, Y, Z = np.eye(3)
 BOLHA = 1.9                      # raio da bolha dos eixos, em t
 
@@ -195,6 +198,84 @@ def parafuso(f: _Folha, b: mc.Parafuso, centro, direita, cima, simples: bool = F
         caixa(k + 1.12 * ø, b.mm, 0.5 * ø)
     for t in (-ø / 2, ø / 2):
         reta_tracejada(f, N_OCULTA, tuple(p + g * t), tuple(p + e * k * n + g * t))
+
+
+def parafuso_na_vista(f: _Folha, b: mc.Parafuso, centro, direita, cima, corpos) -> None:
+    """O `parafuso`, com o que alguma face dos `corpos` esconde em tracejado."""
+    desde = len(f.objetos)
+    parafuso(f, b, centro, direita, cima)
+    feitos, f.objetos[desde:] = f.objetos[desde:], []
+    direita, cima = np.asarray(direita, float), np.asarray(cima, float)
+    para = np.cross(direita, cima)
+    de_frente = math.hypot(float(b.d @ direita), float(b.d @ cima)) < 0.35
+    pontas = [float((q - centro) @ para) for q in (b.p - 0.62 * b.ø * b.d, b.p + b.mm * b.d)]
+    fundo = max(pontas) if de_frente else sum(pontas) / 2      # de lado, o meio dele
+    na_frente = _na_frente(corpos, centro, direita, cima, para, fundo + 0.5, [float(v) for p in (b.p, b.p + b.mm * b.d) for v in ((p - centro) @ direita, (p - centro) @ cima)], 1.2 * b.ø)
+    for o in feitos:
+        a = o.primitiva
+        if a is None or o.nivel != N_FURO or not na_frente or a.tipo not in ("Linha", "Polilinha", "Círculo"):
+            f.objetos.append(o)
+            continue
+        pts = _de_perto(a, 0.25 * f.mm)
+        em_mm = np.column_stack([(pts[:, 0] - f.x0) * 1000 / f.k, (pts[:, 1] - f.y0) * 1000 / f.k])
+        meios = (em_mm[1:] + em_mm[:-1]) / 2
+        some = np.zeros(len(meios), bool)
+        for poligono, z in na_frente:
+            some |= contains_xy(poligono, meios) & (z(meios) > fundo + 0.5)
+        if not some.any():
+            f.objetos.append(o)
+            continue
+        lim = [0, *(np.nonzero(np.diff(some))[0] + 1).tolist(), len(some)]
+        for i, j in pairwise(lim):
+            if some[i]:
+                _tracejar_linha(f, N_OCULTA, pts[i:j + 1], (1.0, 0.6))
+            else:
+                f.prim(N_FURO, "Polilinha", [tuple(q) for q in pts[i:j + 1].tolist()])
+
+
+def _na_frente(corpos, centro, direita, cima, para, fundo: float, onde, folga: float) -> list[tuple]:
+    """[(contorno na vista, profundidade em cada ponto)] das faces perto do parafuso que passam à frente de `fundo`."""
+    lo, hi = np.array([min(onde[0::2]), min(onde[1::2])]) - folga, np.array([max(onde[0::2]), max(onde[1::2])]) + folga
+    saida = []
+    for c in corpos:
+        for fa in c.faces:
+            q = fa - centro
+            z = q @ para
+            n = vs.normal(fa)
+            if z.max() <= fundo or abs(float(n @ para)) < 0.02:
+                continue
+            xy = np.column_stack([q @ direita, q @ cima])
+            if (xy.max(0) < lo).any() or (xy.min(0) > hi).any():
+                continue
+            p = Polygon(xy).buffer(-0.5)                     # a linha em cima da borda se vê
+            if not p.is_empty:
+                saida.append((p, lambda m, q0=q[0], n=n: (n @ q0 - m[:, 0] * float(n @ direita) - m[:, 1] * float(n @ cima)) / float(n @ para)))
+    return saida
+
+
+def _de_perto(a, passo: float) -> np.ndarray:
+    """A linha, o polígono ou o círculo em pontos a no máximo `passo` (m da folha)."""
+    if a.tipo == "Círculo":
+        n = max(24, math.ceil(2 * math.pi * a.raio / passo))
+        t = np.linspace(0.0, 2 * math.pi, n + 1)
+        return np.column_stack([a.pontos[0][0] + a.raio * np.cos(t), a.pontos[0][1] + a.raio * np.sin(t)])
+    q = np.array(a.pontos, float)
+    if a.fechada:
+        q = np.vstack([q, q[:1]])
+    partes = [np.linspace(i, j, max(1, math.ceil(math.dist(i, j) / passo)) + 1)[:-1] for i, j in pairwise(q)]
+    return np.vstack([*partes, q[-1:]])
+
+
+def _tracejar_linha(f: _Folha, nivel: int, pts, padrao) -> None:
+    """O tracejado que segue a curva: em cada lado curto sozinho ele sairia cheio."""
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    a, k = 0.0, 0
+    while a < s[-1] - 1e-9:
+        b = min(float(s[-1]), a + padrao[k % 2] * f.mm)
+        if k % 2 == 0:
+            t = [a, *(v for v in s.tolist() if a < v < b), b]
+            f.prim(nivel, "Polilinha", [(float(np.interp(v, s, pts[:, 0])), float(np.interp(v, s, pts[:, 1]))) for v in t])
+        a, k = b, k + 1
 
 
 def barra(f: _Folha, pts, d: float, cheia: bool = True, nivel: int = N_CHUMBADOR, roscada: bool = False) -> None:

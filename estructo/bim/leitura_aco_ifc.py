@@ -18,6 +18,7 @@ import numpy as np
 from estructo.aco import biblioteca as bb
 from estructo.bim import barras_do_ifc as bi
 from estructo.bim import peso_das_chapas as pc
+from estructo.bim import tekla_ifc as tk
 from estructo.bim.solidos_ifc import Solidos, ligar_aneis, lugar_no_arquivo, nome_da_secao
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
@@ -28,6 +29,7 @@ from estructo.modelo.apoio_no_lado import topo_da_viga
 CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementProxy", "IfcMechanicalFastener", "IfcFastener",
            "IfcDiscreteAccessory", "IfcFooting", "IfcSlab")
 DE_PERFIL = ("IfcColumn", "IfcBeam", "IfcMember")
+FIXADORES = ("IfcMechanicalFastener", "IfcFastener")
 MARCA_DO_CONJUNTO = ("assembly mark", "assembly_pos", "assembly position", "marca do conjunto")
 MARCA_DA_PECA = ("part mark", "part_pos", "part position", "marca da peça")
 ACO, PERFIL_LIDO = ("grade", "material", "aço"), ("profile", "perfil")
@@ -62,6 +64,8 @@ class _Corpo:
     chave: str = ""                  # o conjunto do arquivo (IfcElementAssembly), se houver
     pontos: np.ndarray = field(default=None, repr=False)
     do_advance: bool = False
+    furos: list = field(default_factory=list, repr=False)      # AS.2y: [(ponto na primeira face, direção, ø, espessura)], os que o arquivo dá fora das faces
+    guid: str = ""
 
     def __post_init__(self) -> None:
         self.R, self.T = self.m[:3, :3], self.m[:3, 3]
@@ -87,7 +91,16 @@ class _Corpo:
         return self.prop(PERFIL_LIDO) or self.nome
 
 
-def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = None) -> list[_Corpo]:
+@dataclass
+class _DoTekla:
+    """AS.2y: o que o arquivo do Tekla traz fora dos corpos."""
+    ativo: bool = False
+    parafusos: list = field(default_factory=list)
+    soldas: list = field(default_factory=list)
+    sem_parede: int = 0                                  # furos que não caem em parede nenhuma
+
+
+def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = None, tekla: _DoTekla | None = None) -> list[_Corpo]:
     import ifcopenshell
     import ifcopenshell.util.unit as uu
     try:
@@ -96,17 +109,20 @@ def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = No
         raise ErroIFCMetalico(f"o arquivo não abre como IFC ({erro}).") from erro
     escala = uu.calculate_unit_scale(f) * 1000.0
     advance = any("advance steel" in f"{a.ApplicationFullName} {a.ApplicationIdentifier}".lower() for a in f.by_type("IfcApplication"))
-    if not _tem_perfil(f, advance):
+    do_tekla = tk.do_tekla(f)
+    if not do_tekla and not _tem_perfil(f, advance):
         raise ErroIFCMetalico(SEM_PERFIL)
     if niveis is not None:
         niveis += _niveis_do_arquivo(f, escala)
-    dono = {}
+    dono, conjuntos = {}, {}
     for r in f.by_type("IfcRelAggregates"):
         if r.RelatingObject.is_a("IfcElementAssembly"):
             for x in r.RelatedObjects:
-                dono[x.id()] = r.RelatingObject.GlobalId
+                dono[x.id()], conjuntos[x.id()] = r.RelatingObject.GlobalId, r.RelatingObject
     saida, solidos, geral = [], Solidos(escala), None
     for classe in CLASSES:
+        if do_tekla and classe in FIXADORES:                 # AS.2y: lidos à parte, com os furos e as soldas
+            continue
         try:
             lista = f.by_type(classe, include_subtypes=False)
         except RuntimeError:                             # a classe não existe neste esquema
@@ -122,14 +138,21 @@ def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = No
             if faces is None:
                 geral = geral or _Malhador()
                 faces = geral(e, m)
-            nome = (e.Name or "").strip()
+            nome = tk.nome(e) if do_tekla else (e.Name or "").strip()
             if faces:
                 props = _propriedades(e, advance)
                 if advance and props.get("Reference") and not _prop(props, MARCA_DA_PECA):
                     props["Part Mark"] = props["Reference"]            # a marca da numeração dele (D-3974)
-                saida.append(_Corpo(classe, nome, props, m, faces, dono.get(e.id(), ""), do_advance=advance))
+                if do_tekla:
+                    tk.propriedades(e, props, conjuntos.get(e.id()))
+                saida.append(_Corpo(tk.classe(e) if do_tekla else classe, nome, props, m, faces, dono.get(e.id(), ""), do_advance=advance, guid=e.GlobalId))
             elif perdidos is not None:
                 perdidos.append(nome or classe)
+    if do_tekla:
+        tekla = tekla if tekla is not None else _DoTekla()
+        tekla.ativo = True
+        tekla.parafusos, furos = tk.parafusos(f, escala, lugar_no_arquivo)
+        tekla.sem_parede, tekla.soldas = tk.furar(saida, furos), tk.soldas(f)
     return saida
 
 
@@ -358,6 +381,9 @@ def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
             unicos.append((p, n, d, [0.0]))
         else:
             igual[3].append(round(float((p - igual[0]) @ igual[1]), 1))
+    for p, n, d, t in c.furos:
+        if not any(abs(d - x[2]) < 1.0 and np.linalg.norm(p - x[0]) < 1.0 for x in unicos):
+            unicos.append((p, n, d, [0.0, round(float(t), 1)]))
     grau = re.sub(r"\s+", " ", c.prop(ACO)).strip()
     return pd.ParteDetalhada(pd.CHAPA, c.nome, c.peca, grau, [[tuple(np.round(p, 2).tolist()) for p in passar(f)] for f in faces],
                              [(*np.round(passar(p), 2).tolist(), *np.round(n @ c.R.T @ R, 4).tolist(), round(d, 1), *onde) for p, n, d, onde in unicos],
@@ -367,6 +393,8 @@ def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
 def perfil_do_catalogo(nome: str) -> str:
     """O nome do catálogo para o do arquivo: «W530X92.00» → «W 530 × 92,0»; "" quando não há."""
     chave = _chave_do_perfil(nome)
+    if nome in pf.catalogo():
+        return nome
     return _catalogo_por_chave().get(chave, "") if chave else ""
 
 
@@ -406,7 +434,7 @@ def _e_perfil(c: _Corpo) -> bool:
 
 def _barra_redonda(c: _Corpo) -> float:
     """O ø (mm) do chumbador ou da barra roscada, pela seção; 0 quando é outra coisa."""
-    if not re.match(r"^\s*(FE|Ø|BARRA|CHUMB|ROD)", c.nome.upper()):
+    if not re.match(r"^\s*(FE|Ø|BARRA|CHUMB|ROD|ANCORAGEM|ANCHOR)", c.nome.upper()):
         return 0.0
     lados = sorted(c.hi - c.lo)
     return float(lados[0])
@@ -453,7 +481,7 @@ def _chumbador(c: _Corpo, formas: dict) -> None:
     R = np.column_stack([es, eu, np.cross(es, eu)])
     pontos = [tuple((np.round((p - a) @ R, 1) + 0.0).tolist()) for p in eixo]
     marca = c.conjunto or c.peca
-    parte = pd.ParteDetalhada(pd.CHUMBADOR, re.sub(r"^FE", "", c.nome.replace("''", '"')), c.peca, c.prop(ACO), [], [], pontos, round(d, 1))
+    parte = pd.ParteDetalhada(pd.CHUMBADOR, re.sub(r"^(FE|CHUMB )", "", c.nome.replace("''", '"')), c.peca, c.prop(ACO), [], [], pontos, round(d, 1))
     chave = ("chumbador", marca, tuple(tuple(round(q) for q in p) for p in (pontos[0], pontos[-1])))
     if formas[chave]:
         formas[chave][0].peca.lugares.append(_lugar(R, a))
@@ -514,7 +542,7 @@ def _conjuntos(corpos: list[_Corpo]) -> list[list[_Corpo]]:
 def _medidas(c: _Corpo) -> tuple[float, float] | None:
     """(altura, largura) em mm da seção que o nome do perfil diz."""
     p = pf.catalogo().get(perfil_do_catalogo(c.secao)) or bi.perfil_do_nome(c.secao)
-    return (p.h or p.b, p.b) if p is not None else None
+    return (p.h or p.b, p.b or p.h) if p is not None else None                 # na barra redonda só há o diâmetro
 
 
 def _pontas_do_perfil(c: _Corpo) -> tuple | None:
@@ -735,7 +763,7 @@ def _iguais(a: np.ndarray, b: np.ndarray) -> bool:
     return bool(cKDTree(a).query(b)[0].max() < 1.0 and cKDTree(b).query(a)[0].max() < 1.0)
 
 
-def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict) -> pd.LugarDaPeca:
+def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict, soldas=(), nome: str = "") -> pd.LugarDaPeca:
     """Põe a peça no lugar dela: na forma que já existe com a mesma geometria ou numa nova."""
     from estructo.aco.pecas_exatas import nos_mesmos_eixos
     resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca, x.aco) for x in partes).items())))
@@ -752,7 +780,7 @@ def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict) -> pd.
                     f.peca.lugares.append(lugar)
                     return lugar
     lugar = _lugar(R, T)
-    formas[resumo].append(_Forma(pd.PecaDetalhada(marca, elemento, partes, [lugar]), nuvem, furos))
+    formas[resumo].append(_Forma(pd.PecaDetalhada(marca, elemento, partes, [lugar], list(soldas), nome), nuvem, furos))
     return lugar
 
 
@@ -770,6 +798,7 @@ class EstruturaLida:
     niveis: list = field(default_factory=list)                 # [(nome, cota em mm)], os pavimentos do arquivo
     barras: list = field(default_factory=list)                 # AS.2i: [`barras_do_ifc.BarraLida`]
     perfis: list = field(default_factory=list)                 # os perfis que o catálogo não tem, como `biblioteca.PerfilProprio`
+    do_tekla: bool = False                                     # AS.2y: as marcas saem pela função das peças
 
 
 def ler(caminho: str) -> EstruturaLida:
@@ -785,13 +814,19 @@ def copiar(lida: EstruturaLida) -> EstruturaLida:
     d = replace(lida.detalhamento, pecas=[replace(p, partes=[replace(x) for x in p.partes], lugares=[lugar(x) for x in p.lugares]) for p in lida.detalhamento.pecas],
                 parafusos=[replace(b, lugares=list(b.lugares)) for b in lida.detalhamento.parafusos])
     return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura), list(lida.niveis),
-                          [replace(x, lugar=lugar(x.lugar)) for x in lida.barras], list(lida.perfis))
+                          [replace(x, lugar=lugar(x.lugar)) for x in lida.barras], list(lida.perfis), lida.do_tekla)
 
 
 def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
     """A leitura com as marcas do arquivo, sem o prefixo comum, e as do programa onde elas faltam ou se repetem. `antes`: o detalhamento da
-    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício."""
+    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício.
+    A do Tekla sai com os códigos pela função da peça (AS.2y, D-4583); a obra lida antes disso fica com as do arquivo."""
+    from estructo.aco import marcas_por_funcao as mpf
     from estructo.aco.pecas_exatas import separar_marcas
+    pela_funcao = crua.do_tekla if antes is None else bool(antes.codigos)
+    revisada = antes
+    if pela_funcao and antes is not None:
+        antes = mpf.como_no_arquivo(antes)
     lida = copiar(crua)
     d = lida.detalhamento
     d.prefixo = _prefixo([p.marca for p in d.pecas if p.elemento in (pd.PILAR, pd.VIGA)])
@@ -811,17 +846,31 @@ def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None
     lida.pilares = [(a, b, m.removeprefix(d.prefixo)) for a, b, m in lida.pilares]
     lida.vigas = [(a, b, m.removeprefix(d.prefixo), e) for a, b, m, e in lida.vigas]
     lida.barras = [replace(x, marca=x.marca.removeprefix(d.prefixo)) for x in lida.barras]
+    if pela_funcao:
+        mpf.dar(d, revisada, reservadas)
+        do_lugar = {id(x): p.marca for p in d.pecas for x in p.lugares}
+        lida.pilares = [(a, b, do_lugar.get(id(a), m)) for a, b, m in lida.pilares]
+        lida.vigas = [(a, b, do_lugar.get(id(a), m), e) for a, b, m, e in lida.vigas]
+        lida.barras = [replace(x, marca=do_lugar.get(id(x.lugar), x.marca)) for x in lida.barras]
     return lida
 
 
 def ler_sem_marcas(caminho: str) -> EstruturaLida:
     """As peças com as marcas inteiras, como estão no arquivo."""
     perdidos, niveis = [], []
-    corpos = _corpos(caminho, perdidos, niveis)
+    tekla = _DoTekla()
+    corpos = _corpos(caminho, perdidos, niveis, tekla)
     if not any(_e_perfil(c) and not DE_CONCRETO.match(c.prop(ACO)) for c in corpos):
         raise ErroIFCMetalico(SEM_PERFIL)
     formas: dict = defaultdict(list)
     parafusos: dict = defaultdict(list)
+    for q in tekla.parafusos:
+        forma = tuple(tuple(map(tuple, (np.round(f, 2) + 0.0).tolist())) for f in q.faces)
+        parafusos[(_polegada(q.diametro), _polegadas_do_comprimento(q.comprimento), forma, tk.aco(q.classe) if not q.classe.upper().startswith("A") else f"ASTM {q.classe}")].append(
+            tuple(np.round(q.lugar, 6).tolist()))
+    soldas_de: dict[str, list] = defaultdict(list)            # pela primeira das duas peças, para cada solda entrar uma vez
+    for x in tekla.soldas:
+        soldas_de[x.a].append(x)
     porcas, blocos, resto, outros, de_fora = [], [], [], [], []
     for c in corpos:
         aco = str(c.prop(ACO) or "")
@@ -834,13 +883,13 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         m = re.match(r"^\s*BOLT\s*\((\w*)\)\s*([\d.]+)\s*[Xx]\s*([\d.]+)", c.nome)
         if m and float(m.group(2)) > 0:
             forma = tuple(tuple(map(tuple, (np.round(f, 2) + 0.0).tolist())) for f in c.faces)            # a porca muda de lugar com a pega
-            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))), forma)].append(
+            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))), forma, "")].append(
                 (*np.round(c.T, 2).tolist(), *np.round(c.R[:, 2], 6).tolist(), *np.round(c.R[:, 0], 6).tolist()))
-        elif m:
+        elif m or c.classe == "Porca":
             porcas.append(c)
         elif _barra_redonda(c):
             _chumbador(c, formas)
-        elif c.classe in ("IfcMechanicalFastener", "IfcFastener"):
+        elif c.classe in FIXADORES:
             outros.append(c.nome or c.classe)                # nem parafuso conhecido nem chapa
         elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0 and not DE_ACO.match(aco):
             blocos.append(c)
@@ -851,11 +900,21 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
 
     def parte(c, R, T):
         """Os corpos de mesma forma no arquivo, na mesma posição da peça, dividem as faces."""
-        chave = (id(c.faces), c.nome, c.peca, c.prop(ACO), *(np.round(c.R.T @ R, 6) + 0.0).ravel().tolist(), *(np.round((c.T - T) @ R, 2) + 0.0).tolist())
+        chave = (id(c.faces), c.nome, c.peca, c.prop(ACO), tuple((*(np.round(p, 1) + 0.0).tolist(), d) for p, _n, d, _t in c.furos), *(np.round(c.R.T @ R, 6) + 0.0).ravel().tolist(), *(np.round((c.T - T) @ R, 2) + 0.0).tolist())
         if chave not in prontas:
             prontas[chave] = _parte(c, R, T)
         return replace(prontas[chave])
+    grupos, soltos = [], 0
     for g in _conjuntos(resto):
+        partidos = [g]
+        if tekla.ativo and len(g) > 1:
+            g.sort(key=lambda c: (not _e_perfil(c), -max(c.hi - c.lo)))
+            partidos = tk.separar_parafusadas(g, [x for c in g for x in soldas_de.get(c.guid, ())], resto)
+        soltos += len(partidos) > 1
+        # o grupo da peça principal é o conjunto do arquivo; se nenhum tem mais de uma peça, não sobra conjunto
+        sobra = any(len(q) > 1 for q in partidos)
+        grupos += [(q, len(partidos) > 1 and (k > 0 or not sobra)) for k, q in enumerate(partidos)]
+    for g, solto in grupos:
         perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
         if perfis:
             principal = perfis[0]
@@ -870,7 +929,8 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             principal, elemento, nome = g[0], pd.AVULSA, ""
             R, T = principal.R, principal.T
         partes = []
-        for c in sorted(g, key=lambda c: (c is not principal, not _e_perfil(c), c.nome, c.peca)):
+        ordem = sorted(g, key=lambda c: (c is not principal, not _e_perfil(c), c.nome, c.peca))
+        for c in ordem:
             x = parte(c, R, T)
             if _e_perfil(c):
                 x.tipo, x.nome = pd.PERFIL, perfil_do_catalogo(c.secao) or c.secao
@@ -879,8 +939,10 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
                 x.espessura = _espessura(c, lados)
                 x.nome = f"Ch {_n(lados[2])} × {_n(lados[1])} × {_n(x.espessura)}"
             partes.append(x)
-        marca = principal.conjunto or principal.peca
-        lugar = _juntar_iguais(marca, elemento, partes, R, T, formas)
+        marca = not solto and principal.conjunto or principal.peca
+        cordoes = [x for c in g for x in soldas_de.get(c.guid, ())]
+        lugar = _juntar_iguais(marca, elemento, partes, R, T, formas,
+                               tk.das_pecas(cordoes, {c.guid: k for k, c in enumerate(ordem)}, lambda k, ordem=ordem: round(_volume(ordem[k]))) if cordoes else (), tk.titulo(principal.nome) if tekla.ativo else "")
         if elemento == pd.PILAR:
             pilares.append((lugar, nome, marca))
         elif elemento == pd.VIGA:
@@ -901,7 +963,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             _juntar_iguais("", pd.AVULSA, [x], R, T, formas)
     pecas = [f.peca for fs in formas.values() for f in fs]
     d = pd.DetalhamentoMetalico(pecas=pecas, parafusos=[
-        pd.ParafusoDetalhado(a, b, lugares=v, faces=[list(f) for f in forma]) for (a, b, forma), v in sorted(parafusos.items())])
+        pd.ParafusoDetalhado(a, b, *([classe] if classe else ()), lugares=v, faces=[list(f) for f in forma]) for (a, b, forma, classe), v in sorted(parafusos.items())])
     if fora:
         avisos.append("perfis fora do catálogo, que saem só no detalhamento, sem peça no modelo: " +
                       ", ".join(f"{n} ({k})" for n, k in sorted(fora.items())) + ".")
@@ -909,13 +971,18 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
     grossas = sum(1 for c in blocos if not str(c.prop(ACO) or "").strip())
     if grossas:
         depois.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
+    if tekla.sem_parede:
+        depois.append(f"{tekla.sem_parede} furo(s) de parafuso não caem em parede nenhuma; confira as ligações no arquivo.")
+    if soltos:
+        depois.append(f"{soltos} conjunto(s) do arquivo têm peças parafusadas, como as mãos francesas: cada uma saiu como peça solta, sem a solda que o arquivo punha "
+                      "na mesma junta.")
     if outros:
         depois.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
     if de_fora:
         depois.append(f"{len(de_fora)} objeto(s) genérico(s) sem marca nem aço, como o concreto de referência, ficaram de fora.")
     if perdidos:
         depois.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
-    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis, barras, list(proprios.values()))
+    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis, barras, list(proprios.values()), tekla.ativo)
 
 
 def _barras(g: list[_Corpo], perfis: list[_Corpo], R, T, marca: str, lugar, proprios: dict) -> list[bi.BarraLida]:

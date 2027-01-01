@@ -3,6 +3,7 @@ ficar em uma folha, locação em outra, elevações e cortes em outra, etc» e �
 Oráculo: a sequência das folhas do detalhamento aprovado por ele em 01/01/2027, escrita aqui à mão."""
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +15,7 @@ from estructo.desenho import folhas_metalicas as fm
 from estructo.desenho import gerar_folhas as gf
 from estructo.modelo import comandos as cm
 from estructo.modelo import vistas_desenho as vd
-from estructo.modelo.pranchas import INDIVIDUAL
+from estructo.modelo.pranchas import INDIVIDUAL, VARIAS
 
 SEQUENCIA = ["perspectivas", "locação dos pilares", "plantas de montagem", "elevações e cortes", "bases e ligações", "conjuntos", "chapas",
              "lista de material"]
@@ -97,10 +98,30 @@ def test_os_nomes_das_regras_sao_os_dos_desenhos():
 
 
 def test_a_folha_de_antes_fica_como_esta(obra):
-    """A obra com a folha «montagem» já montada: o desenho novo não entra nela, vai para a folha do assunto dele."""
+    """A obra com a perspectiva, a locação e uma elevação juntas na folha «montagem»: nada sai de lá nem entra."""
+    from estructo.desenho import folha as fl
     from estructo.modelo import emissao as em
     p, e = obra
     antiga = em.Folha("Estrutura metálica - montagem", em.CONTEUDO_METALICA, "A1", "")
     e.folhas.append(antiga)
-    _folhas(p, e)
-    assert not [v for v in e.vistas_folha if v.folha_id == antiga.id]
+    juntos = {"Perspectiva 1", "Locação dos pilares", "Elevação do eixo 1"}
+    for d in [d for d in e.documentos if d.nome in juntos]:
+        cm.aplicar(e, fl.inserir_vista(e, antiga.id, d.id, criterios=p.criterios_pranchas))
+    antes = [(v.id, v.documento_id, v.posicao) for v in e.vistas_folha if v.folha_id == antiga.id]
+    assert len(antes) == 3
+    folhas = _folhas(p, e)
+    assert [(v.id, v.documento_id, v.posicao) for v in e.vistas_folha if v.folha_id == antiga.id] == antes
+    assert ("perspectivas", ["Perspectiva 2", "Perspectiva 3", "Perspectiva 4"]) in folhas and not juntos & {n for _t, ns in folhas for n in ns}
+
+
+@pytest.mark.parametrize("grupo", [CHAPAS, LIGACOES])
+def test_em_formato_menor_a_numeracao_comeca_no_um(obra, grupo):
+    """A folha A4 em que nada cabe sai, e a do formato maior fica com o título dela, sem começar no 2."""
+    p, e = obra
+    p.criterios_pranchas.arranjo_metalicas = {grupo: (VARIAS, "A4")}
+    g = gf.gerar(e, (gf.METALICAS,), None, p.criterios_pranchas)
+    titulos = [f.titulo for f in g.novas]
+    assert len(set(titulos)) == len(titulos)
+    for a in {re.sub(r" \d+$", "", t) for t in titulos}:
+        da_folha = [t for t in titulos if re.sub(r" \d+$", "", t) == a]
+        assert da_folha == [a, *(f"{a} {k}" for k in range(2, len(da_folha) + 1))]

@@ -360,6 +360,8 @@ def gerar(edificio, categorias, pavimentos=None, criterios=None, escritorio: boo
                     if categoria == METALICAS and folha in novas and p.novas and not fl.vistas_da_folha(edificio, folha.id):
                         novas.remove(folha)          # MET.22d: a planta foi para o formato maior e esta ficou sem desenho
                         edificio.folhas.remove(folha)
+                        for f, titulo in zip(p.novas, [folha.titulo, *(x.titulo for x in p.novas)]):     # a numeração começa na que ficou
+                            f.titulo = titulo
                     else:
                         usadas.append(folha)
                     for f in p.novas:
@@ -585,12 +587,13 @@ SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "complementar": " - arm. positi
 
 def _arranjo_metalico(categoria: str, docs, criterios) -> tuple[str, str]:
     """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre. As listas não têm peça:
-    vão juntas mesmo com uma chapa por folha."""
+    vão juntas, na folha de sempre."""
     from estructo.aplicacoes import trelicada_desenho as td
     if categoria != METALICAS:
         return "", ""
-    pedido = fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")
-    return ("", "") if pedido[0] == fm.INDIVIDUAL and fm.assunto(docs[0], criterios) == fm.DAS_LISTAS else pedido
+    if fm.assunto(docs[0], criterios) == fm.DAS_LISTAS:
+        return "", ""
+    return fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")
 
 
 def _nas_folhas_individuais(edificio, docs, formato: str, criterios, escritorio, r, novas, criados) -> None:

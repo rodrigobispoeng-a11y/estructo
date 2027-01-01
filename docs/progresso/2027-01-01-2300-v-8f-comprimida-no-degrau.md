@@ -13,7 +13,9 @@ Medida, as mesmas 202 vigas sorteadas (sementes 1 e 2), antes e depois: 6 com fa
 As 12 vigas com falta de outras sementes também saem certas.
 
 Pendências (V.8g): negativo escalonado que deixa uma face de apoio sem a As mínima de cima (1,74 contra 1,80 cm²; 3,14 contra 4,59 no P2 da capa de
-`test_capa_vaos_curtos_pre11f.py`): impedir a troca contraria o detalhe da D-3708, que o teste fixa; decidir antes. seção «Vão» com o pico sobre o eixo do apoio (1,33 contra 1,35 cm²): a barra da viga mais alta termina ali com gancho, que a conferência
+`test_capa_vaos_curtos_pre11f.py`): impedir a troca contraria o detalhe da D-3708, que o teste fixa; decidir antes. Seção «Vão» com o pico sobre o eixo do apoio (1,33 contra 1,35 cm²): a barra da viga mais alta termina ali com gancho, que a conferência
 não conta; falta decidir se conta. Apoio extremo com armadura dupla sem trecho reto que baste: só o aviso, como antes (D-2621).
+
+Furo perto do apoio não limita a barra esticada (não testado). O sorteio só confere as vigas que têm pedido calculado.
 
 Detalhe de viga já gravado só muda ao ser refeito. Teste: `tests/test_comprimida_no_degrau_v8f.py`. Captura: `docs/capturas/V.8f-antes-depois.png`.

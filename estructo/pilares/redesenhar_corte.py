@@ -328,6 +328,7 @@ def _grampos_da_bitola(doc, lance: str, antiga: float) -> None:
         if _la_do_lance(corte).get("grampos_lidos") is not None:
             raise NaoRedesenha("os grampos do lance são os do desenho importado")
         _grampos(corte, arranjo, depois)
+        _marcar_grampos(doc, lance, False)          # só refazer os grampos tira o aviso
 
 
 def grampos_a_conferir(doc) -> list[tuple[str, str, int, int, tuple]]:
@@ -787,10 +788,10 @@ def acompanhar_ferro(doc, dif):
             novo, feito = tentativa, True          # a N e a bitola valem mesmo quando os grampos não se refazem
             if antiga[0]:
                 tentativa = _trabalho(novo)
-                if motivo := _tentar(_grampos_da_bitola, tentativa, lance, antiga[0]):
-                    tentativa = novo
-                _marcar_grampos(tentativa, lance, bool(motivo))
-                novo = tentativa
+                if _tentar(_grampos_da_bitola, tentativa, lance, antiga[0]):
+                    _marcar_grampos(novo, lance, True)
+                else:
+                    novo = tentativa
     for lance, _nivel, q, n, ids in lances_que_nao_batem(novo, N_BARRA_CORTE):
         e = next((mudou[k] for k in ids if k in mudou), None)
         if e is None or not n:

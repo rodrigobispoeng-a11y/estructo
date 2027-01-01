@@ -491,8 +491,11 @@ def test_bitola_nova_com_grampos_escolhidos(extra):
     assert [o.ferro.grupos for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"] == grampos
     (aviso,) = grampos_a_conferir(doc)
     assert aviso[0] == "N1" and aviso[2] == sum(grampos) < aviso[3] == 6
-    h.executar(cd.editar_ferro(doc, ident, bitola=20.0))
+    h.executar(cd.editar_ferro(doc, ident, bitola=12.5))                  # ainda pede 6: o aviso continua
+    assert [a[2:4] for a in grampos_a_conferir(doc)] == [(sum(grampos), 6)]
+    h.executar(cd.editar_ferro(doc, ident, bitola=16.0))                  # pede 4
     assert grampos_a_conferir(doc) == []
+    h.desfazer()
     h.desfazer()
     h.desfazer()
     assert (doc.objetos, doc.aplicacao) == antes

@@ -1450,6 +1450,7 @@ class TelaInicialMixin:
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         janela.aplicar_no_modelo = lambda j: self.aplicar_no_editor(edificio, j)
         janela.refazer_na_escala = lambda d, n: self._refeito_na_escala(edificio, d, n)
+        janela.esforcos_da_viga = lambda viga_id: self.esforcos_para_o_editor(edificio, viga_id)          # V.8a
         # Detalhe BIM (01/12/2026): os ferros em 3D vão para a prancha do detalhe 2D, ao lado dele
         janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id, **op: self.detalhe_3d_para_folha(
             edificio, d, jpeg, w, h, lm, nome, **op)
@@ -1496,6 +1497,23 @@ class TelaInicialMixin:
         if planta:                           # seletor de plantas do pavimento no editor de lajes (22/11/2026)
             return self.abrir_documento_do_projeto(edificio, planta, getattr(janela, "vista_ao_trocar", None))
         return janela
+
+    def esforcos_para_o_editor(self, edificio, viga_id):
+        """V.8a: (DiagramasViga ou None, aviso) da viga para o editor de armaduras, do processamento já feito: o editor não
+        processa nada sozinho."""
+        from estructo.analitico.steel_deck_por_ocorrencia import com_as_outras
+        from estructo.vigas import diagramas as dg
+        pav = next((p for p in edificio.pavimentos if any(v.id == viga_id for v in p.vigas)), None)
+        proc = self.processamentos_vigas.get(pav.id) if pav is not None else None
+        if proc is None or viga_id not in proc.vigas:
+            return None, "Os esforços aparecem depois de processar o edifício (F5). Por ora, só a armadura."
+        try:
+            dados = dg.montar(com_as_outras(self.projeto, edificio, proc), viga_id)
+        except ValueError as erro:
+            return None, str(erro)
+        antigo = self.processamento_desatualizado("processamentos_vigas", pav.id)
+        return dados, ("Houve alteração depois do processamento: os esforços são os do último (F5 processa de novo)."
+                       if antigo else "")
 
     def _barras_do_editor_no_reservatorio(self, edificio, antes, objetos) -> bool:
         """RS.4 (Eng. Rodrigo, 23/12/2026: «Haveria um vínculo: modelador, editor de armaduras, calculadora»): a bitola ou o

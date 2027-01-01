@@ -1018,7 +1018,11 @@ def mesmo_calculo(atual, novo) -> bool:
     # pela ordem só com a armadura do cálculo gravada; a planta de lajes de antes do G.9 não a tem e fica ⚠
     from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
     dados = _calculo_pela_ordem if ARMADURA_CALCULADA in (atual.aplicacao or {}) else _aplicacao_sem_objetos
-    return (dados(atual) == dados(novo)
+    antes, agora = dados(atual), dados(novo)
+    if isinstance(antes.get("exigido"), dict) and isinstance(agora.get("exigido"), dict) and "envoltoria" not in antes["exigido"]:
+        # V.8b: o detalhe de viga gravado antes não tem o pedido ao longo da viga; só por isso não fica desatualizado
+        agora = dict(agora, exigido={k: v for k, v in agora["exigido"].items() if k not in ("envoltoria", "degraus")})
+    return (antes == agora
             and atual.multiplicador == novo.multiplicador)
 
 

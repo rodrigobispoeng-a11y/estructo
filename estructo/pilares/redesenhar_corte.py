@@ -239,8 +239,9 @@ def _ferros_do_corte(doc, lance: str) -> list:
 def _acertar_marcas(doc) -> None:
     """Os textos, as barras do corte e as outras peças com a N que o ferro delas tem hoje. O objeto do ferro guarda no `conjunto` a N com
     que foi desenhado; «Renumerar» troca só a marca do ferro, e o desenho continuava com a antiga. Vale lance a lance."""
-    from estructo.desenho.pecas_do_ferro import lances_das_pecas
-    lances = lances_das_pecas(doc)
+    from estructo.desenho.pecas_do_ferro import lances_agrupados, lances_das_pecas
+    grupo = lances_agrupados(doc)             # T.7l: o estribo e o grampo do grupo são um ferro só, no primeiro lance
+    lances = {k: grupo.get(i, i) for k, i in lances_das_pecas(doc).items()}
     marcas: dict = {}
     for o in doc.objetos:
         chaves = cd.chaves_do_conjunto(o)
@@ -761,6 +762,39 @@ def _trabalho(doc):
     return novo
 
 
+def _armadura(f) -> tuple:
+    from estructo.desenho.ferro_desenho import faixa_de
+    fx = faixa_de(f) if f.faixa else None
+    return f.marca, f.bitola, f.aco, f.quantidade, f.comprimento_cm, *((int(fx.quantidade), round(float(fx.espacamento), 5)) if fx else ())
+
+
+def recusar_no_grupo(doc, dif) -> None:
+    """T.7l: a seção agrupada só vale enquanto a armadura dos lances dela é igual; mudar um ferro dela é recusado, com o motivo."""
+    from estructo.desenho.pecas_do_ferro import lances_agrupados, lances_das_pecas
+    if doc.tipo != "armadura_pilar" or not (grupo := lances_agrupados(doc)):
+        return
+    lances = lances_das_pecas(doc)
+    if any(lances.get(e.id) in grupo and e.antes is not None and e.depois is not None and e.antes.ferro is not None
+           and e.depois.ferro is not None and _armadura(e.antes.ferro) != _armadura(e.depois.ferro) for e in dif.alterados):
+        raise cd.ComandoRecusado("esta seção vale para vários lances de armadura igual; para mudar um ferro, gere o detalhe com as "
+                                 "seções repetidas em todos os lances (Critérios, «Pilares: detalhamento»)")
+
+
+def secoes_que_nao_valem(doc) -> list[tuple[int, int, tuple]]:
+    """T.7l: [(primeiro lance, último, ids das barras)] das seções agrupadas em que as barras dos lances deixaram de ser iguais (apagadas,
+    quebradas, juntadas)."""
+    ap = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
+    saida = []
+    for a, b in ap.get("secoes_agrupadas") or ():
+        por_lance = [[o for o in doc.objetos if o.id in ids and _longitudinal(o.ferro) and o.ferro.tipo != "generico"]
+                     for ids in (set(x) for x in ap["pecas_dos_lances"][a:b + 1])]
+        if len({tuple(sorted((int(o.ferro.marca or 0), int(o.ferro.quantidade), float(o.ferro.bitola),
+                              round(sum(math.dist(p, q) for p, q in zip(o.ferro.pontos, o.ferro.pontos[1:])), 2)) for o in os))
+                for os in por_lance}) > 1:
+            saida.append((a, b, tuple(o.id for os in por_lance for o in os)))
+    return saida
+
+
 def _tem_vinculo(doc) -> bool:
     return doc.tipo == "armadura_pilar" and isinstance(doc.aplicacao, dict) and bool(doc.aplicacao.get("barras_do_corte"))
 
@@ -771,6 +805,7 @@ def acompanhar_ferro(doc, dif):
     18.2.4."""
     from estructo.aplicacoes.pilar_detalhe import N_BARRA_CORTE
     from estructo.pilares.verificar_secao import lances_que_nao_batem
+    recusar_no_grupo(doc, dif)
     if not _tem_vinculo(doc):
         return dif
     mudou = {e.id: e for e in dif.alterados if _longitudinal(e.antes.ferro) and _longitudinal(e.depois.ferro) and any(

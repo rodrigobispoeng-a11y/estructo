@@ -2299,7 +2299,10 @@ def _posicao_nova_se_repetida(doc: dd.DocumentoDesenho, dif: DiferencaDocumento)
 def mover_vertice(doc, *args, **kwargs) -> DiferencaDocumento:
     """`_mover_vertice_so` e o ferro vinculado junto (`_com_vinculo`)."""
     try:
-        return _posicao_nova_se_repetida(doc, _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs)))
+        from estructo.pilares.redesenhar_corte import recusar_no_grupo
+        dif = _posicao_nova_se_repetida(doc, _com_vinculo(doc, _mover_vertice_so(doc, *args, **kwargs)))
+        recusar_no_grupo(doc, dif)            # T.7l
+        return dif
     except ValueError as erro:                       # ComandoRecusado é um ValueError
         # revisão de 27/11/2026: a ponta levada ao próprio vértice vizinho (snap no fim da dobra) deixava o trecho sem
         # comprimento e o erro do Python escapava da ferramenta; é uma recusa como as outras, em palavras simples

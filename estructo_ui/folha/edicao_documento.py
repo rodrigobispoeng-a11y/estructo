@@ -754,7 +754,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         avisos = conferir(self.vista.doc)
         if self.vista.doc.tipo == "armadura_pilar":
             from estructo.aplicacoes.pilar_detalhe import N_BARRA_CORTE
-            from estructo.pilares.redesenhar_corte import grampos_a_conferir, por_que_nao
+            from estructo.pilares.redesenhar_corte import grampos_a_conferir, por_que_nao, secoes_que_nao_valem
             from estructo.pilares.verificar_secao import lances_que_nao_batem
             for lance, nivel, q, n, ids in lances_que_nao_batem(self.vista.doc, N_BARRA_CORTE):
                 motivo = por_que_nao(self.vista.doc, lance)      # T.7i: por que o corte não se redesenhou sozinho
@@ -763,6 +763,10 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             for _lance, nivel, tem, pede, ids in grampos_a_conferir(self.vista.doc):
                 avisos.append(Aviso("GRAMPOS-DA-BITOLA", f"Lance até {nivel}: com a bitola nova são precisos {pede} grampos por camada e há "
                                     f"{tem}; ajuste os grampos", ids))
+            niveis = [x["nivel"] for x in (self.vista.doc.aplicacao or {}).get("lances") or ()]
+            for a, b, ids in secoes_que_nao_valem(self.vista.doc):
+                avisos.append(Aviso("SECAO-AGRUPADA", f"Lances até {niveis[a]} … {niveis[b]}: têm uma seção só e as barras deixaram de ser "
+                                    "iguais; gere o detalhe com as seções repetidas em todos os lances", ids))
         self.conferencia.clear()
         for a in avisos:
             item = QListWidgetItem(a.mensagem)
@@ -1625,7 +1629,9 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         for v in sorted(mapa.values(), key=lambda v: v.get("base", 0.0)):
             lances.setdefault(v["lance"], f"Lance até {v['nivel']}")
         if not lances:
-            self.mensagem.setText(f"{comando}: o detalhe não tem a seção desenhada")
+            self.mensagem.setText(f"{comando}: " + ("a seção vale para vários lances; gere o detalhe com as seções repetidas em todos os lances"
+                                                    if (self.vista.doc.aplicacao or {}).get("secoes_agrupadas") else
+                                                    "o detalhe não tem a seção desenhada"))
             return None
         itens = list(lances.items())
         lance_id = itens[0][0] if len(itens) == 1 else self.perguntar_lance_grampo(itens, comando)

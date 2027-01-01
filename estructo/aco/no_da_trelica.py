@@ -20,6 +20,7 @@ ALMA, ALMA_NA_SOLDA = "Alma do banzo, à flexão entre as abas", "Alma do banzo 
 DE_TOPO = "Chapa e aba do banzo junto da solda de topo"
 CANTO_NORMAL, CANTO_CORTE = "Solda do canto, à tração ou à compressão", "Solda do canto, ao corte"
 LEQUE = 2 + math.pi                      # de cada ponta da chapa, em mp: metade de (4 + 2·π)·mp, a da placa apoiada nos dois lados com a força num ponto (Johansen)
+MAIS_LONGA = 2.5                         # vãos: até aqui a relação do momento com a força foi conferida
 FINA = 4.75                              # mm, NBR 14762, 10.2: até aqui o metal-base da solda segue a norma dos dobrados a frio
 
 
@@ -29,14 +30,16 @@ def flexao_da_alma(comprimento: float, vao: float, tw: float, fy: float, pontas:
     return fator_da_compressao(False, uso) * fy * tw ** 2 / 4 * (4 * comprimento / vao + pontas * LEQUE) / GAMA_A1 / 1e3
 
 
-def momento_da_alma(comprimento: float, vao: float, tw: float, fy: float, uso: float = 0.0) -> float:
-    """kN·m no plano da chapa: um binário das duas metades da linha, cada uma só com os lados dela e o leque da ponta mais fraca, a favor da segurança."""
-    return flexao_da_alma(comprimento / 2, vao, tw, fy, 1, uso) * comprimento / 2 / 1e3
+def momento_da_alma(comprimento: float, vao: float, tw: float, fy: float, pontas: int = 2, uso: float = 0.0) -> float:
+    """kN·m no plano da chapa: 0,5·L·N, a relação da NBR 16239 (Tabela 22) para a chapa longitudinal, conferida por análise limite da placa apoiada até L = 2,5 vãos; daí em diante L não
+    cresce (D-4604). Sem alma além de uma das pontas, nenhum dos leques conta."""
+    c = min(comprimento, MAIS_LONGA * vao)
+    return 0.5 * c * flexao_da_alma(c, vao, tw, fy, pontas if pontas == 2 else 0, uso) / 1e3
 
 
 def na_alma(n: float, m: float, comprimento: float, vao: float, tw: float, aco: Aco, pontas: int = 2, uso: float = 0.0) -> lg.Conferencia:
     """A força `n` perpendicular à alma e o momento `m` no plano da chapa, somados em linha reta. A força escrita é a que sozinha aproveitaria o mesmo."""
-    rd, mrd = flexao_da_alma(comprimento, vao, tw, aco.fy, pontas, uso), momento_da_alma(comprimento, vao, tw, aco.fy, uso)
+    rd, mrd = flexao_da_alma(comprimento, vao, tw, aco.fy, pontas, uso), momento_da_alma(comprimento, vao, tw, aco.fy, pontas, uso)
     return lg.Conferencia(ALMA, PLASTIFICACAO, abs(n) + abs(m) * rd / mrd, rd, passos=(
         Passo("Força perpendicular à alma", abs(n), "kN"), Passo("Momento no plano da chapa", abs(m), "kN·m"), Passo("MRd", mrd, "kN·m"),
         Passo("Comprimento da solda", comprimento, "mm"), Passo("Vão da alma entre as abas", vao, "mm"), Passo("tw", tw, "mm"),

@@ -502,11 +502,16 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     return doc
 
 
-def _nota_sem_calculo(o: _Obra, x: fb.Trelica, numero: dict) -> str:
+def _nota_sem_calculo(o: _Obra, x: fb.Trelica, numero: dict) -> list[str]:
     """AS.4r: o apoio do banzo curvo em perfil I que se desenha sem um cálculo aceito, pelas posições do quadro."""
     pos = {b.id: numero[id(b)] for _k, b in x.barras}
     onde = dict.fromkeys(f"posição {pos[c.banzo]} " + (f"com a {pos[c.apoio]}" if c.apoio in pos else "no pilar") for c in lgi.cantos_sem_calculo(o.edificio, o.cantos) if c.banzo in pos)
-    return f"LIGAÇÃO SEM VERIFICAÇÃO: {'; '.join(onde)}. Confira a resistência antes de fabricar." if onde else ""
+    textos = [f"LIGAÇÃO SEM VERIFICAÇÃO: {'; '.join(onde)}. Confira a resistência antes de fabricar."] if onde else []
+    # MET.37g: a tesoura com cantoneiras de costas e banzos de pé, como a em X e a em K
+    sem_conta = {i for q in o.f.trelicas_sem_conta for i in q[1:]}
+    if any(b.id in sem_conta and pf.perfil(b.perfil).forma == "2L" for _k, b in x.barras):
+        textos.append("CHAPAS DE NÓ SEM VERIFICAÇÃO DA RESISTÊNCIA: os banzos não são U deitados. Confira-as antes de fabricar.")
+    return textos
 
 
 def _chegam_no_meio(m, para, diagonais) -> bool:
@@ -592,7 +597,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         mt.marcas_dos_cortes(f, oc, planos, contornos)
     chapas: dict[tuple, str] = {}                            # a de trás do banzo fica no lugar da da frente
     das_barras = _na_frente_das_chapas(x, plano, com_chapa)
-    no_meio, presilhas = False, mt.presilhas(x, plano) if com_chapa else {}            # MET.37g: uma chamada por posição, com a distância entre elas
+    no_meio, presilhas = False, mt.presilhas(x, plano)            # MET.37g: uma chamada por posição, com a distância entre elas
     for c in x.chapas:
         pontos = [p for fa in c.faces for p in fa]
         dentro = com_chapa and _entre_as_mesas(x, d, pontos)
@@ -606,7 +611,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     for c, (barra, lugar, vao) in ((c, presilhas[id(c)]) for c in x.chapas if id(c) in presilhas):
         das_presilhas.setdefault((numero[id(barra)], o.f.chapas[c.chapa], vao), lugar)
     for (_n, nome, vao), lugar in das_presilhas.items():
-        mv.chamada_livre(f, oc, [f"{nome} c/ {vao:.0f}" if vao else nome], lugar, preferir=(1.0, -1.0), distancias=(5.0, 7.0, 9.5, 12.0, 15.0, 19.0))
+        mv.chamada_livre(f, oc, [f"{nome} c/ {vao:.0f}" if vao else nome], lugar, preferir=(1.0, 1.0), distancias=(5.0, 7.0, 9.5, 12.0, 15.0, 19.0))
     ditas = set()
     for q in (baixo, alto):                                  # as linhas de chamada da altura
         oc.reta((-6.0 * t, q), (-3.0 * t, q))
@@ -673,7 +678,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              *([f"Presilhas {' e '.join(sorted({o.f.chapas[c] for c in prendem}))}: entre as duas cantoneiras, em vãos iguais de uma chapa de nó à outra, com a distância de eixo a eixo na "
                 "chamada, uma vez por posição; solda de filete nas duas cantoneiras, dos dois lados."] if presilhas else []),
              *dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.cortadas.get(b.id, ())),
-             *([sem] if (sem := _nota_sem_calculo(o, x, numero)) else [])]
+             *_nota_sem_calculo(o, x, numero)]
     for k, nota in enumerate(notas):
         f.texto(N_QUADRO, nota, (x0, y0 - (2.0 + 2.0 * k) * t), alinhar="esquerda")
     topo = f.caixa()[3]

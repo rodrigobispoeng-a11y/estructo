@@ -80,6 +80,7 @@ class Tipicos:
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
     das_trelicas: list = field(default_factory=list)         # MET.37g: [`ligacoes_metalicas.Feito`] das chapas de nó nos banzos em U
     cantos: list = field(default_factory=list)               # MET.37g: [((montante, ponta), (banzo, ponta), normal do corte)] em meia-esquadria no apoio
+    trelicas_sem_conta: list = field(default_factory=list)   # MET.37g: [[banzo, *barras]] dos nós de treliça com a chapa fora do U do banzo, sem a conta da resistência (D-4603)
     presilhas: dict = field(default_factory=dict)            # MET.37g: barra de duas cantoneiras de costas → quantas presilhas entre elas
     sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
     excentricos: dict = field(default_factory=dict)          # (barra, ponta) → (pilar, vetor em m do cruzamento dos eixos ao ponto de trabalho) (D-3751)
@@ -782,15 +783,14 @@ class _Montagem:
         self._prender_as_cantoneiras(barras, self.pares[ja:])
 
     def _prender_as_cantoneiras(self, barras, daqui) -> None:
-        """MET.37g: as presilhas, chapinhas soldadas entre as duas cantoneiras de costas, com vãos iguais de uma chapa de nó à outra (NBR 8800:2024, 5.3.6.1; D-4606). As que se
-        cruzam em X ficam sem elas, porque já se soldam no cruzamento. Duas cantoneiras em U trabalham soltas e não as levam (D-3830). `daqui`: os pares desta treliça."""
+        """MET.37g: as presilhas, chapinhas soldadas entre as duas cantoneiras de costas, com vãos iguais de uma chapa de nó à outra (NBR 8800:2024, 5.3.6.1; D-4606). Duas cantoneiras em U trabalham soltas e não as levam (D-3830). `daqui`: os pares desta treliça."""
         dela: dict[str, list] = defaultdict(list)
         for x, f in (*daqui, *((x, x) for x in self.e.ligacoes_metalicas)):
             for i in x.pecas:
                 dela[i].append(f)
         for b in barras:
             p = pf.perfil(b.perfil)
-            if p.forma != "2L" or b.flecha or b.id not in self.de or b.id in self.saida.cruzadas:
+            if p.forma != "2L" or b.flecha or b.id not in self.de:
                 continue
             s0, s1, presa = self._entre_as_chapas(b, dela[b.id])
             quantas = mono.ligacoes_minimas(secao(b.perfil), b.comprimento, b.comprimento, b.comprimento, True)
@@ -958,6 +958,7 @@ class _Montagem:
             if all(float(np.array(d) @ self.lado.get(i, d)) >= 0 for i, _k, d in feito.desvios):
                 self.lado.update({i: np.array(d) for i, _k, d in feito.desvios})
                 self.pares.append((x, feito))
+                self.saida.trelicas_sem_conta.append(list(x.pecas))
                 return True
         return False
 

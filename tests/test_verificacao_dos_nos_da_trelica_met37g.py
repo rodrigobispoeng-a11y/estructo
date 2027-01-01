@@ -131,7 +131,24 @@ def test_cada_chapa_na_aba_leva_metade(nas_abas):
     assert "Solda da chapa nos perfis" not in cs              # a de topo, com penetração total, vale o metal-base
 
 
+def test_o_exemplo_pede_as_chapas_nas_abas(de_costas, nas_abas):
+    """Nas tesouras internas a diagonal do apoio puxa a alma do montante de 4,75 mm, no meio do U, mais do que ela aguenta; pelas abas, não."""
+    acima = [x.nome for x in de_costas[3].chapas if x.tipo == "Chapa de nó" and x.nome.startswith("TS") and x.verificacoes[0].aproveitamento > 1]
+    assert {q.split(" em ")[0] for q in acima} == {"TS1.2-D1", "TS1.2-D8", "TS1.3-D1", "TS1.3-D8"}
+    assert max(c.aproveitamento for x in nas_abas[3] for c in x.verificacoes) < 0.5
+
+
 # --- a biblioteca de ligações -------------------------------------------------------------------------------------------------
+def _mudar_a_barra(nome, perfil=""):
+    def mudar(e):
+        b = _barra(e, nome)
+        if perfil:
+            b.perfil = perfil
+        else:
+            e.barras_metalicas.remove(b)
+    return mudar
+
+
 def _com_a_ligacao(*chaves, mudar=None, **parametros):
     p, e = _completo(**BASE)[:2]
     b = {q.nome.removeprefix("TS1.1-"): q for q in e.barras_metalicas if q.nome.startswith("TS1.1-")}
@@ -168,6 +185,39 @@ def test_a_chapa_mudada_a_mao_fica_sem_a_conta():
     _e, chapas, faltam = _com_a_ligacao("BS1", "M2", "D2", mudar=mudar)
     assert not [c for c in chapas if c.tipo == "Chapa de nó"]
     assert len(faltam) == 1 and "TS1.1-BS1" in faltam[0]
+
+
+@pytest.mark.parametrize("mudar", [_mudar_a_barra("TS1.1-D2"), _mudar_a_barra("TS1.1-D2", "W 150 × 13,0"), _mudar_a_barra("TS1.1-BS1", "W 150 × 13,0"),
+                                   lambda e: setattr(e.chapas_metalicas[0], "espessura", 12.5)])
+def test_a_ligacao_que_deixou_de_servir_avisa(mudar):
+    _e, chapas, faltam = _com_a_ligacao("BS1", "M2", "D2", mudar=mudar)
+    assert not [c for c in chapas if c.tipo == "Chapa de nó"] and len(faltam) == 1 and "TS1.1-BS1" in faltam[0]
+
+
+# --- as chapas fora do U, na tesoura de banzos de pé -----------------------------------------------------------------------------
+@pytest.mark.parametrize("trelicado", ["X", "K"])
+def test_a_chapa_fora_do_u_avisa_na_verificacao_e_na_folha(trelicado):
+    """No X e no K a tesoura nasce com os banzos de pé, e a chapa não fica entre as mesas deles."""
+    p, e, v = _verificador(cantoneiras=cj.DUAS_DE_COSTAS, contorno=cj.PARALELOS, trelicado=trelicado)
+    r = v.resultado()
+    assert any("Nós de treliça com chapa sem a verificação" in a and "TS1." in a for a in r.avisos)
+    [d, *_] = [d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS")]
+    textos = [x.texto for o in d.objetos for x in (o.anotacao, o.primitiva) if x is not None and getattr(x, "texto", "")]
+    assert any(q.startswith("CHAPAS DE NÓ SEM VERIFICAÇÃO") for q in textos)
+    assert any(q.startswith("Presilhas CH") for q in textos) and 0 < len([q for q in textos if " c/ " in q]) < 12
+
+
+def test_a_forca_minima_nao_alivia_a_solda_do_banzo():
+    """Montante com −50 kN e diagonal com +10 kN a 53,13°: com a diagonal em 45 kN, a força na solda cairia de (6; −42) para (27; −14). Vale a maior das duas contas."""
+    from estructo.aco import chapa_de_no as cn
+    from estructo.aco.materiais import aco
+    c = cn.Chapa(((-100.0, 20.0), (100.0, 20.0), (100.0, 170.0), (-100.0, 170.0)), 9.5, aco("ASTM A36"), (((-100.0, 20.0), (100.0, 20.0)),), 3.0)
+    direcoes = np.array([(0.0, 1.0), (0.6, 0.8)])
+    reais, com_a_minima = ([list(np.array([n])[:, None] * d) for n, d in zip(q, direcoes)] for q in ((-50.0, 10.0), (-50.0, 45.0)))
+    contas = [(x, k) for q in (reais, com_a_minima) for x, k in cn.nos_apoios(c, np.array(q).transpose(1, 0, 2), [(0.0, 0.0)] * 2)]
+    pior = {x.titulo: x for x, _k in vt._a_pior(contas)}
+    # fluxo na ponta: M = 6·20 = 120 kN·mm; 42/200 + 6·120/200² = 0,228 para baixo e 6/200 = 0,03 ao longo: 0,23
+    assert pior["Solda da chapa nos perfis"].sd == pytest.approx(math.hypot(0.228, 0.03), abs=1e-3)
 
 
 # --- as presilhas -------------------------------------------------------------------------------------------------------------

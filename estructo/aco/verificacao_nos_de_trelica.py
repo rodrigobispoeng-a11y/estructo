@@ -18,6 +18,7 @@ from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.materiais import GAMA_A1
 from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import perfis_metalicos as pf
 
@@ -34,22 +35,25 @@ def verificar(v, edificio) -> tuple[list, list[str]]:
     from estructo.geometria.pecas_de_aco import prismas as ler
     lancadas = [x for x in edificio.ligacoes_metalicas if _de_trelica(edificio, x)]
     tipicos = v.tipicos
+    faltam += [_escrito(nomes, q) for q in tipicos.trelicas_sem_conta]
     if not (lancadas or tipicos.das_trelicas or tipicos.cantos):
-        return [], []
+        return [], faltam
     for q in ler(edificio, inteiras=True):
         prismas.setdefault(q.id, []).append(q)
     feitos = list(tipicos.das_trelicas)
     for x in lancadas:
         f = _como_no_modelo(edificio, x)
         if f is None:
-            faltam.append(" com ".join([nomes.get(x.pecas[0], x.pecas[0]), "/".join(nomes.get(i, i) for i in x.pecas[1:])]))
+            faltam.append(_escrito(nomes, x.pecas))
         else:
             feitos.append(f)
     for f in feitos:
         for no in f.nos[:1]:                                 # a segunda chapa, na outra aba, é igual e leva a mesma metade
             v.checar()
-            if all(v.da_peca(i) for i in (*(b.ident for b in no.barras), *(a[0] for a in no.apoios))):
-                saida.append(_chapa(v, prismas, f, no, nomes))
+            if all(v.da_peca(i) for i in (*(b.ident for b in no.barras), *(a[0] for a in no.apoios))) and (x := _chapa(v, prismas, f, no, nomes)) is not None:
+                saida.append(x)
+            else:
+                faltam.append(_escrito(nomes, [no.apoios[0][0], *(b.ident for b in no.barras)]))
     for montante, banzo, normal in tipicos.cantos:
         if v.da_peca(montante[0]) and v.da_peca(banzo[0]):
             v.checar()
@@ -57,33 +61,38 @@ def verificar(v, edificio) -> tuple[list, list[str]]:
     return saida, faltam
 
 
+def _escrito(nomes: dict, pecas) -> str:
+    return f"{nomes.get(pecas[0], pecas[0])} com {'/'.join(nomes[i] for i in pecas[1:] if i in nomes)}"
+
+
 def com_as_presilhas(v, pecas: list) -> list:
     """A nota do que a conta da barra de duas cantoneiras supõe entre elas, comparada com as presilhas que a prancha traz."""
-    postas = v.tipicos.presilhas
+    postas, com_chapa = v.tipicos.presilhas, {b.ident for f in v.tipicos.das_trelicas for b in f.nos[0].barras}
     saida = []
     for x in pecas:
-        quantas = postas.get(x.elemento_id)
+        quantas = postas.get(x.elemento_id, 0)
         pede = [a for a in x.avisos if a.startswith(CONTA_COM)]
-        if not quantas or not pede:
+        if not pede or not quantas and x.elemento_id not in com_chapa:
             saida.append(x)
             continue
         n = int(pede[0][len(CONTA_COM):].split()[0])
         nota = f"Conta com {n} chapa{'s' if n > 1 else ''} entre as cantoneiras ao longo da barra; a prancha traz {quantas} presilhas soldadas." if quantas >= n else \
-            f"{pede[0]} A prancha traz só {quantas}: lance as que faltam ou use outro perfil."
+            f"{pede[0]} {f'A prancha traz só {quantas}' if quantas else 'A prancha não traz nenhuma, porque a barra é curta demais para elas'}: lance as que faltam ou use outro perfil."
         saida.append(replace(x, avisos=tuple(nota if a == pede[0] else a for a in x.avisos)))
     return saida
 
 
 def _de_trelica(edificio, x) -> bool:
-    """A chapa de nó montada na biblioteca com um banzo em U e só cantoneiras em dupla."""
+    """A chapa de nó montada na biblioteca com alguma barra de treliça de cantoneiras em dupla. As que não são de banzo em U, ou mudaram de forma, ficam sem a conta, com aviso."""
     if x.tipo != lm.NO:
         return False
-    formas = [pf.perfil(b.perfil).forma for i in x.pecas for b in edificio.barras_metalicas if b.id == i and b.perfil in pf.catalogo()]
-    return len(formas) == len(x.pecas) and formas[0] in ("U", "Ue") and any(q in DAS_DUAS for q in formas[1:]) and all(q in (*DAS_DUAS, "U", "Ue") for q in formas[1:])
+    if x.parametros.get("no_banzo") == lm.NAS_ABAS:
+        return True
+    return any(b.id in x.pecas and b.funcao not in bm.PASSAM and b.perfil in pf.catalogo() and pf.perfil(b.perfil).forma in DAS_DUAS for b in edificio.barras_metalicas)
 
 
 def _como_no_modelo(edificio, x) -> gl.Feito | None:
-    """O que a ligação montada cria, com as chapas e as soldas que estão no modelo; nada quando ela não se refaz igual, quando o projetista mudou o contorno da chapa ou quando
+    """O que a ligação montada cria, com as chapas e as soldas que estão no modelo; nada quando ela não se refaz igual, quando o projetista mudou a chapa ou quando
     a conta não é desta forma: chapa parafusada, ou fora do vão do U."""
     try:
         f = gl.gerar(edificio, x)
@@ -94,11 +103,11 @@ def _como_no_modelo(edificio, x) -> gl.Feito | None:
         for chave, o in list(onde.items()):
             if (posto := do_modelo.get(x.criadas.get(chave, ""))) is None:
                 return None
-            if onde is f.chapas and (len(posto.contorno) != len(o.contorno) or max(math.dist(a, b) for a, b in zip(posto.contorno, o.contorno)) > 5e-4 or math.dist(posto.origem, o.origem) > 5e-4):
+            if onde is f.chapas and (abs(posto.espessura - o.espessura) > 0.05 or len(posto.contorno) != len(o.contorno) or max(math.dist(a, b) for a, b in zip(posto.contorno, o.contorno)) > 5e-4 or math.dist(posto.origem, o.origem) > 5e-4):
                 return None
             onde[chave] = posto
-    banzos = {b.id: pf.perfil(b.perfil) for b in edificio.barras_metalicas if b.id in x.pecas}
-    if not f.nos or any(b.furos or banzos[b.ident].forma not in DAS_DUAS for no in f.nos for b in no.barras) or any(banzos[i].forma not in ("U", "Ue") for no in f.nos for i, _g, _f in no.apoios):
+    formas = {b.id: pf.perfil(b.perfil).forma for b in edificio.barras_metalicas if b.id in x.pecas and b.perfil in pf.catalogo()}
+    if not f.nos or any(b.furos or formas.get(b.ident) not in DAS_DUAS for no in f.nos for b in no.barras) or any(formas.get(i) not in ("U", "Ue") for no in f.nos for i, _g, _f in no.apoios):
         return None
     return f
 
@@ -152,11 +161,23 @@ def _pontas_livres(prismas, ident: str, c, trecho, vao: float) -> int:
     return sum(d >= vao / 2000 - 1e-6 for d in (ss[0] - q.s0, q.s1 - ss[1]))
 
 
+def _a_pior(contas) -> list[tuple]:
+    """[(conferência, combinação)] de cada título, a de maior aproveitamento entre as listas dadas."""
+    piores: dict[str, tuple] = {}
+    for x, combo in contas:
+        if x.titulo not in piores or x.aproveitamento > piores[x.titulo][0].aproveitamento:
+            piores[x.titulo] = x, combo
+    return list(piores.values())
+
+
 def _chapa(v, prismas, f, no, nomes):
+    """Nada quando a chapa não encosta em nenhum dos perfis."""
     from estructo.aco import conjuntos_soldados as cs
     c = f.chapas[no.chave]
     contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
     onde = vc.apoios_da_chapa(no, contorno)
+    if not onde:
+        return None
     ks = [_peca(v, b.ident, b.ponta) for b in no.barras]
     banzos = {i: pf.perfil(v.pecas[v.da_peca(i)[0]].perfil) for i, _t in onde}
     nas_abas = pf.perfil(v.pecas[ks[0]].perfil).forma == "2LU"
@@ -181,21 +202,26 @@ def _chapa(v, prismas, f, no, nomes):
     escada = any(k in v._da_escada for k in ks)  # noqa: SLF001
     bruta, _n = misturar(np.stack(do_portico, 1), combos) if escada else (np.stack(do_portico, 1), combos)
     fs, combos = misturar(np.stack(forcas, 1), combos) if escada else (np.stack(forcas, 1), combos)
-    do_banzo = list(cn.nos_apoios(chapa, fs, pontos))
-    if nas_abas:
-        mais_fraco = min(aco_do_banzo.values(), key=lambda a: a.fy)
-        do_banzo = [nt.de_topo(chapa, parede, mais_fraco, fs, pontos)]
-    achados += [(replace(x, passos=minimas + x.passos), "", combos[k]) for x, k in do_banzo]
+    # as forças elevadas a 45 kN, barra por barra, podem somar menos que as do pórtico: vale a pior das duas
+    duas = [(fs, minimas), *([(bruta, ())] if not np.allclose(fs, bruta) else [])]
+    mais_fraco = min(aco_do_banzo.values(), key=lambda a: a.fy)
+    achados += [(x, "", combo) for x, combo in _a_pior(
+        (replace(x, passos=elevada + x.passos), combos[k]) for g, elevada in duas for x, k in ([nt.de_topo(chapa, parede, mais_fraco, g, pontos)] if nas_abas else cn.nos_apoios(chapa, g, pontos)))]
     if not nas_abas:
-        for (i, trecho), (_n, _m, pontas, _l), (n, m, _p, comp) in zip(onde, nt.por_apoio(chapa, fs, pontos), nt.por_apoio(chapa, bruta, pontos)):
+        por_apoio = [(nt.por_apoio(chapa, g, pontos), elevada) for g, elevada in duas]
+        for j, ((i, trecho), (n, m, _p, comp)) in enumerate(zip(onde, nt.por_apoio(chapa, bruta, pontos))):
             quem, q = nomes[i] if len(banzos) > 1 else "", banzos[i]
-            k, z = np.unravel_index(int(np.hypot(pontas[..., 0], pontas[..., 1]).argmax()), pontas.shape[:2])
-            x = nt.alma_na_solda(float(pontas[k, z, 0]), float(pontas[k, z, 1]), q.tw, aco_do_banzo[i])
-            achados.append((replace(x, passos=minimas + x.passos), quem, combos[k]))
+            contas = []
+            for lista, elevada in por_apoio:
+                pontas = lista[j][2]
+                k, z = np.unravel_index(int(np.hypot(pontas[..., 0], pontas[..., 1]).argmax()), pontas.shape[:2])
+                x = nt.alma_na_solda(float(pontas[k, z, 0]), float(pontas[k, z, 1]), q.tw, aco_do_banzo[i])
+                contas.append((replace(x, passos=elevada + x.passos), combos[k]))
+            achados += [(x, quem, combo) for x, combo in _a_pior(contas)]
             vao = q.h - 2 * q.tf
             livres = _pontas_livres(prismas, i, c, trecho, vao) if len(onde) == 1 else 2         # no canto, a alma segue no outro perfil, soldado nela
             uso = _uso_do_banzo(v, i, c.origem)
-            k = int((np.abs(n) / nt.flexao_da_alma(comp, vao, q.tw, aco_do_banzo[i].fy, livres) + np.abs(m) / nt.momento_da_alma(comp, vao, q.tw, aco_do_banzo[i].fy)).argmax())
+            k = int((np.abs(n) / nt.flexao_da_alma(comp, vao, q.tw, aco_do_banzo[i].fy, livres) + np.abs(m) / nt.momento_da_alma(comp, vao, q.tw, aco_do_banzo[i].fy, livres)).argmax())
             achados.append((nt.na_alma(float(n[k]), float(m[k]), comp, vao, q.tw, aco_do_banzo[i], livres, uso), quem, combos[k]))
     usadas = [Verificacao(x.titulo + (f", {quem}" if quem and (len(no.barras) > 1 or quem not in {nomes[b.ident] for b in no.barras}) else ""), x.sd, x.rd, x.unidade, x.aproveitamento,
                           combo, "", None, x.item, x.passos) for x, quem, combo in achados if x.sd > (vc.DESPREZIVEL if x.unidade == "kN" else 1e-4)]
@@ -215,14 +241,17 @@ def _canto(v, prismas, montante, banzo, normal, nomes):
     u = abre - float(abre @ normal) * normal
     u /= np.linalg.norm(u)
     eixos = np.stack([u, np.cross(normal, u), normal])
-    canto = nt.Canto(perfil.h, perfil.b, min(perfil.tw, perfil.tf), 1000 * secao(p.perfil).xg, abs(float(q.R[:, 0] @ normal)), min(aco, v._com(_peca(v, *banzo), "")[1], key=lambda a: a.fy))  # noqa: SLF001
+    do_mais_fraco = min(aco, v._com(_peca(v, *banzo), "")[1], key=lambda a: a.fy)  # noqa: SLF001
+    # a força do pórtico corre no eixo do modelo, que pode não ser o centro geométrico do U: vale a pior das duas posições
+    cantos = [nt.Canto(perfil.h, perfil.b, min(perfil.tw, perfil.tf), xg, abs(float(q.R[:, 0] @ normal)), do_mais_fraco)
+              for xg in (1000 * secao(p.perfil).xg, -1000 * min(y for y, _z in q.secao))]
     usadas = []
     for ident, ponta in (montante, banzo):
         combos, f = v.na_ponta(ident, bool(ponta))
-        for x, c in nt.no_canto(canto, f[:, :3] @ eixos.T, f[:, 3:] @ eixos.T):
-            usadas.append(Verificacao(f"{x.titulo}, com a força de {nomes[ident]}", x.sd, x.rd, x.unidade, x.aproveitamento, combos[c], "", None, x.item, x.passos))
+        for x, combo in _a_pior((x, combos[c]) for canto in cantos for x, c in nt.no_canto(canto, f[:, :3] @ eixos.T, f[:, 3:] @ eixos.T)):
+            usadas.append(Verificacao(f"{x.titulo}, com a força de {nomes[ident]}", x.sd, x.rd, x.unidade, x.aproveitamento, combo, "", None, x.item, x.passos))
     ponto = p.elemento.fim if montante[1] else p.elemento.inicio
     cota = f"{ponto[2]:+.2f}".replace(".", ",")
     return PerfilVerificado(
-        elemento_id=montante[0], nome=f"{nomes[montante[0]]}/{nomes[banzo[0]]}, {cota}", tipo=CANTO, perfil=p.perfil, aco=canto.aco.nome, comprimento=0.0, flambagem=(0.0, 0.0),
+        elemento_id=montante[0], nome=f"{nomes[montante[0]]}/{nomes[banzo[0]]}, {cota}", tipo=CANTO, perfil=p.perfil, aco=do_mais_fraco.nome, comprimento=0.0, flambagem=(0.0, 0.0),
         destravado=0.0, barras=tuple(x.id for x in v.pecas[k].barras), verificacoes=tuple(sorted((x for x in usadas if x.solicitante > 1e-3), key=lambda x: -x.aproveitamento)), avisos=())

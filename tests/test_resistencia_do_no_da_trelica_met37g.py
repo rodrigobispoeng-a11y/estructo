@@ -81,10 +81,28 @@ def test_o_mecanismo_da_alma_nunca_passa_do_retangular():
 
 
 def test_a_forca_e_o_momento_na_alma_se_somam():
-    # MRd = a resistência de meia linha com um leque (2,1053 + 5,1416 = 7,2469 mp) vezes o braço de 100 mm: 7,2469·1410,15/1,1·0,1 = 929,0 N·m
-    assert nt.momento_da_alma(200.0, 190.0, 4.75, 250.0) == pytest.approx(0.9290, abs=1e-4)
-    x = nt.na_alma(-5.0, 0.4645, 200.0, 190.0, 4.75, A36)
+    # MRd = 0,5·L·N (NBR 16239, Tabela 22) = 0,5·0,2·18,580 = 1,858 kN·m; só com os lados, 0,1·4,2105·1410,15/1,1/1000 = 0,540
+    assert nt.momento_da_alma(200.0, 190.0, 4.75, 250.0) == pytest.approx(1.858, abs=1e-3)
+    assert nt.momento_da_alma(200.0, 190.0, 4.75, 250.0, 1) == pytest.approx(0.5398, abs=1e-4)
+    # a linha de mais de dois vãos e meio vale como a de 475 mm
+    assert nt.momento_da_alma(900.0, 190.0, 4.75, 250.0) == pytest.approx(nt.momento_da_alma(475.0, 190.0, 4.75, 250.0))
+    x = nt.na_alma(-5.0, 0.929, 200.0, 190.0, 4.75, A36)
     assert x.aproveitamento == pytest.approx(5.0 / 18.580 + 0.5, abs=1e-3)
+
+
+@pytest.mark.parametrize("vaos", [0.5, 1.0, 2.5, 3.0])
+def test_o_momento_da_alma_pela_analise_limite(vaos):
+    """Oráculo independente: o maior momento que a placa equilibra, por programação linear. A malha grossa erra para mais, e o erro se mede na força, que tem valor exato."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("conferir_alma_met37g", Path(__file__).parents[1] / "tools/bench/conferir_alma_met37g.py")
+    la = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(la)
+    mp, L = 250 * 4.75 ** 2 / 4 / 1.1 / 1e3, vaos * 190.0
+    forca, momento = la.limite(vaos, False, 6), la.limite(vaos, True, 6)
+    exata = nt.flexao_da_alma(L, 190.0, 4.75, 250.0) / mp
+    assert 1.0 <= forca / exata < 1.3
+    assert nt.momento_da_alma(L, 190.0, 4.75, 250.0) / (mp * 0.19) <= momento * exata / forca
 
 
 def test_a_alma_junto_da_solda():

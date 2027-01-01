@@ -1,0 +1,21 @@
+## 01/01/2027 — V.8c, V.8d e V.8e: ganchos, camadas, viga inclinada e pele conferidos a cada edição da viga
+
+- Erro corrigido, da V.8b: a barra encurtada ou trocada pelo editor fica gravada na viga e o detalhe se refaz; o pedido era tirado da armação já
+  editada e a falta sumia. Agora ele sai sempre da armação do cálculo (`VigaProcessada.armacao_calculo`, D-4551).
+- V.8c: em cada apoio extremo, a força que o detalhe ancorou contra o gancho, o trecho reto e os grampos desenhados, embaixo e em cima; em cada
+  apoio, a parte do positivo do vão que passa a face. Na ponta livre do balanço a barra só conta inteira com o gancho.
+- V.8d: se as barras trocadas formam mais camadas, a área que trabalha cai com a altura útil (D-4552). A viga inclinada, que ficava sem
+  conferência, é conferida como a reta.
+- V.8e: armadura de pele e a parcela lateral da torção, com área, comprimento e espaçamento (D-4553).
+- Só aparece linha no que falta: na tabela do editor, na confirmação ao gravar e na Central (ARM-01). Na coluna estreita do editor o nome da
+  posição foi encurtado para a face aparecer.
+- O desenho do detalhe não muda. O detalhe gravado antes não fica desatualizado; ganha as conferências novas ao ser refeito.
+
+Medida: 533 vigas sorteadas e 137 dos testes, sem edição: nenhum aviso das conferências novas. A conferência leva 3 ms por edição na nuvem, como
+antes. Roteiro: `tools/bench/sortear_vigas_conferencia.py`.
+
+Pendências: V.8f (As′ do apoio em que a viga muda de altura, achado no sorteio); na troca do número de ramos do estribo, conferir se a taxa por
+ramo do cálculo acusa a falta (não verificado).
+
+Teste: `tests/test_editor_viga_pontas_v8c.py`. Capturas: `docs/capturas/V.8c-gancho-tirado.png`, `V.8d-viga-inclinada.png` e
+`V.8e-pele-reduzida.png`.

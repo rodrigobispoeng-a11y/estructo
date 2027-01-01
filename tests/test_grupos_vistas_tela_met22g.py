@@ -188,7 +188,8 @@ def test_detalhar_a_selecao_e_so_o_conjunto_dela(tela, monkeypatch):
     _com(monkeypatch, lambda w: None)
     r = j.detalhar_selecao()
     marca = next(x.nome for x in md.inventario(j.vistas_desenho.obra()) if x.grupo == md.GRUPO_CONJUNTOS and e.pilares[0].id in x.elementos)
-    assert [d.nome for d in e.documentos] == [marca] and len(r.novas) == len(e.vistas_folha) == 1
+    # AS.2y2: a folha com pilar leva o esquema de localização num desenho à parte, pedido do Eng. Rodrigo
+    assert [d.nome for d in e.documentos] == [marca, "Localização 1"] and len(r.novas) == 1 and len(e.vistas_folha) == 2
 
 
 def test_vista_da_lista_e_folha_por_chapa_refeita_em_a4(tela, monkeypatch):

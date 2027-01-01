@@ -904,7 +904,12 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         if chave not in prontas:
             prontas[chave] = _parte(c, R, T)
         return replace(prontas[chave])
+    grupos, soltos = [], 0
     for g in _conjuntos(resto):
+        solto = tekla.ativo and tk.parafusado(g, _e_perfil)
+        soltos += solto
+        grupos += [([c], True) for c in g] if solto else [(g, False)]
+    for g, solto in grupos:
         perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
         if perfis:
             principal = perfis[0]
@@ -929,7 +934,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
                 x.espessura = _espessura(c, lados)
                 x.nome = f"Ch {_n(lados[2])} × {_n(lados[1])} × {_n(x.espessura)}"
             partes.append(x)
-        marca = principal.conjunto or principal.peca
+        marca = not solto and principal.conjunto or principal.peca
         cordoes = [x for c in g for x in soldas_de.get(c.guid, ())]
         lugar = _juntar_iguais(marca, elemento, partes, R, T, formas,
                                tk.das_pecas(cordoes, {c.guid: k for k, c in enumerate(ordem)}, lambda k, ordem=ordem: round(_volume(ordem[k]))) if cordoes else (), tk.titulo(principal.nome) if tekla.ativo else "")
@@ -963,6 +968,8 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         depois.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
     if tekla.sem_parede:
         depois.append(f"{tekla.sem_parede} furo(s) de parafuso não caem em parede nenhuma; confira as ligações no arquivo.")
+    if soltos:
+        depois.append(f"{soltos} conjunto(s) do arquivo só de perfis parafusados entre si, como as mãos francesas: cada perfil saiu como peça solta, sem solda.")
     if outros:
         depois.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
     if de_fora:

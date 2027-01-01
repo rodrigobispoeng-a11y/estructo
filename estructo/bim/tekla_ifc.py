@@ -23,6 +23,8 @@ POLEGADAS = {6.35: '1/4"', 7.94: '5/16"', 9.52: '3/8"', 12.7: '1/2"', 15.88: '5/
 ACOS = ((r"A\W?572\W*GR\W*50", "ASTM A572 Gr. 50"), (r"A\W?572\W*GR\W*42", "ASTM A572 Gr. 42"), (r"A\W?36", "ASTM A36"), (r"A\W?992", "ASTM A992"), (r"A\W?588", "ASTM A588"))
 NA_FACE = 0.6                        # mm: da ponta do cilindro do furo à face da parede; o Tekla o deixa 0,1 mm maior
 FOLGA_DO_FURO = 1.35                 # ø do furo sobre o do parafuso, quando o arquivo não o diz
+NO_PARAFUSO = 30.0               # mm: entre as paredes que um parafuso aperta
+QUASE_A_PRUMO = 0.98             # cosseno: a cantoneira de ligação, um pouco girada em relação às outras (11°)
 DESLOCADA = 6.0                      # mm: a peça que o modelo tem fora do lugar do furo dela
 ENTRE_PAREDES = 0.6                  # mm: idem, na espessura
 
@@ -256,6 +258,27 @@ def furar(corpos, furos: list[Furo]) -> int:
         if not h.usado:
             h.usado = _deslocado(corpos, np.flatnonzero((lo - DESLOCADA <= meio).all(1) & (meio <= hi + DESLOCADA).all(1)), h, eixo, t)
     return sum(not h.usado for h in furos)
+
+
+def parafusado(corpos, e_perfil) -> bool:
+    """O conjunto só de perfis que se parafusam uns nos outros, como a mão francesa: é montado na obra, e cada perfil é uma peça solta (pedido do
+    Eng. Rodrigo, 01/01/2027; D-4585). Cada um divide o furo de um parafuso com outro, até juntar todos."""
+    if len(corpos) < 2 or not all(c.furos and e_perfil(c) for c in corpos):
+        return False
+    furos = [[(c.R @ p + c.T, c.R @ n) for p, n, _d, _t in c.furos] for c in corpos]
+    presos, falta = [furos[0]], furos[1:]
+    while falta:
+        k = next((k for k, x in enumerate(falta) if any(_mesmo_parafuso(a, b) for y in presos for a in x for b in y)), None)
+        if k is None:
+            return False
+        presos.append(falta.pop(k))
+    return True
+
+
+def _mesmo_parafuso(a, b) -> bool:
+    d = b[0] - a[0]
+    ao_longo = float(d @ a[1])
+    return abs(float(a[1] @ b[1])) > QUASE_A_PRUMO and abs(ao_longo) < NO_PARAFUSO and float(np.linalg.norm(d - ao_longo * a[1])) < 2.0
 
 
 def _deslocado(corpos, perto, h: Furo, eixo, t: float) -> bool:

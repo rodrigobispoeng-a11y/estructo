@@ -187,7 +187,8 @@ class EscolhaMetalica(QGroupBox):
             self.arvore.blockSignals(True)
             pai.setText(1, f"{n} de {pai.childCount()}")
             self.arvore.blockSignals(False)
-        n = len(fm.nas_folhas(self.edificio, self.nomes())[0])
+        das_folhas = {v.id for v in self.edificio.vistas_folha}                  # os esquemas de localização saem com o desenho deles
+        n = sum(i in das_folhas for i in fm.nas_folhas(self.edificio, self.nomes())[0])
         self.refazer.setText(f"Refazer as folhas já montadas destes desenhos ({n})")
         self.refazer.setEnabled(bool(n))
         if (janela := self.window()) is not self and hasattr(janela, "_atualizar"):

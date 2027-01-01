@@ -19,7 +19,6 @@ from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_vistas as mv
-from estructo.aplicacoes.listas_aco import ordem
 from estructo.aplicacoes.metalica_folha import (
     LIGACOES,
     _documento,

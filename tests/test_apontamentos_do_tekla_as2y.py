@@ -285,3 +285,37 @@ def test_conjunto_girado_ao_contrario_tem_os_textos_de_pe(trelica, monkeypatch):
     monkeypatch.setattr(mj, "giro_da_obra", lambda d, peca: original(d, peca) and original(d, peca) + math.pi)
     _m, doc = _conjunto(o, "VM.1")
     assert all(math.cos(x.anotacao.angulo) > -1e-9 for x in doc.objetos if x.anotacao is not None and x.anotacao.tipo == "Texto")
+
+
+# --- D-4585: o conjunto do arquivo que se parafusa na obra ----------------------------------------------------------------
+def _mao_francesa(a, marca: str, y: float, parafusada: bool, gira: float = 0.0) -> None:
+    """Duas L 50 × 50 × 5 de 1.000 mm em linha, com folga de 20, e uma de 300 mm nas costas delas; no arquivo, soldada nas duas. Com `gira`, o furo da de
+    300 sai `gira` graus fora do prumo das outras."""
+    contorno = [(0, 0), (50, 0), (50, 5), (5, 5), (5, 50), (0, 50)]
+    x = (1, 0, 0)
+    c, s = math.cos(math.radians(gira)), math.sin(math.radians(gira))
+    uma, outra = (a.peca("IfcBeam", "MÃO FRANCESA", "L50X5", n, contorno, 1000.0, (x0, y, 5000.0), x, (0, 1, 0)) for n, x0 in (("91", 0.0), ("92", 1020.0)))
+    de_ligar = a.peca("IfcBeam", "MÃO FRANCESA", "L50X5", "93", contorno, 300.0, (1170.0, y, 5000.0), (-1, 0, 0), (0, -c, s))
+    for p in (uma, outra):
+        a.solda(de_ligar, p, 50.0)
+    a.conjunto(marca, (uma, outra, de_ligar))
+    if parafusada:
+        for px in (920.0, 1120.0):
+            a.parafuso((px, y - 5.0, 5030.0), (0, 1, 0), (0, 0, 1), [(0.0, 5.0), (5.0, 5.0)], 31.75)
+
+
+@pytest.mark.parametrize("gira", [0.0, 3.0])
+def test_mao_francesa_parafusada_sai_em_pecas_soltas(tmp_path, gira):
+    a = tk._Tekla()
+    _mao_francesa(a, "V8", 0.0, True, gira)
+    _mao_francesa(a, "V9", 3000.0, False)
+    a.f.write(str(tmp_path / "mf.ifc"))
+    e, avisos = la.edificio(str(tmp_path / "mf.ifc"), "MF", nivel=0.0)
+    pecas = e.detalhamentos_metalicos[0].pecas
+    # a parafusada vira três peças de um perfil só; a que só tem solda continua um conjunto de três
+    assert sorted((len(p.partes), len(p.soldas), len(p.partes[0].furos)) for p in pecas) == [(1, 0, 1), (1, 0, 1), (1, 0, 2), (3, 2, 0)]
+    assert sorted(p.marca for p in pecas) == ["MF.1", "MF.2", "MF.3", "MF.4"]
+    assert sum("1 conjunto(s) do arquivo só de perfis parafusados" in x for x in avisos) == 1
+    docs = {d.nome: d for d in md.documentos(e, ())[0]}
+    for p in pecas:
+        assert p.marca in docs and any("SOLDA" in (o.anotacao.texto or "").upper() for o in docs[p.marca].objetos if o.anotacao is not None) == (len(p.partes) > 1)

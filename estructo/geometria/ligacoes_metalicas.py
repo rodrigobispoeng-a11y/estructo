@@ -2055,7 +2055,7 @@ def _montar_o_no(obra: _Obra, v: dict, f: Feito, tangentes: dict[str, float]) ->
         raise LigacaoInvalida("a chapa de nó pede pelo menos uma barra além do perfil que a recebe" if i is None else
                               f"{obra.nome(i)} é um perfil I: prenda a ponta dele com a chapa de topo e use a chapa de nó no canto, com a diagonal")
     from estructo.geometria import no_do_banzo_u, no_que_quebra
-    if not outros and not obra.arcos and no_do_banzo_u.montar(obra, v, f, principal, barras):          # MET.37e
+    if not outros and not obra.arcos and no_do_banzo_u.montar(obra, v, f, principal, barras):          # MET.37e, MET.37f
         return
     if (outra := no_que_quebra.a_outra_metade(obra, principal, barras)) is not None:
         no_que_quebra.gerar(obra, v, f, principal, outra, barras, outros)
@@ -3260,7 +3260,8 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
                               "escolha o pilar, as duas vigas e a barra horizontal" if x.tipo == lm.EM_VOLTA else
                               "escolha as duas barras que se cruzam" if x.tipo == lm.CRUZAMENTO else
                               "escolha as peças da ligação")
-    if any(b.id in x.pecas and pf.perfil(b.perfil).forma == "2LU" for b in edificio.barras_metalicas):
+    if not (x.tipo == lm.NO and v["no_banzo"] == lm.NAS_ABAS and "no_banzo" in lm.valendo(x.tipo, v)) and \
+            any(b.id in x.pecas and pf.perfil(b.perfil).forma == "2LU" for b in edificio.barras_metalicas):
         raise LigacaoInvalida("as duas cantoneiras em U se soldam por dentro das mesas dos banzos, sem esta ligação: para usá-la, ponha uma cantoneira só")
     if x.tipo == lm.NO and ve_a_placa and base is None and lados is None:
         from estructo.aco import base_do_no as bn

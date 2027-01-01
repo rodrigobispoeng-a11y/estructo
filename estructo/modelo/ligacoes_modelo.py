@@ -64,6 +64,7 @@ NO_BANZO_DUPLO = "Soldada, com o banzo duplo parafusado"
 JUSTA, RETANGULAR, ENVOLVE = "Acompanha as barras", "Retangular", "Cobre as barras"          # a última, como a da calculadora (MET.29h)
 PELO_MEIO, PELO_CG = "Pelo meio do perfil", "Pelo centro de gravidade"
 NENHUM = "Nenhum"
+NO_MEIO, NAS_ABAS = "No meio, entre cantoneiras de costas", "No alinhamento das abas, uma por cantoneira"          # MET.37f
 PELAS_COSTAS, POR_DENTRO = "Pelas costas da alma", "Por dentro do perfil"
 SEM_NERVURA, COM_NERVURA, NERVURA_CENTRAL = "Sem nervura", "Com nervura", "Nervura central"
 NERVURAS = (COM_NERVURA, NERVURA_CENTRAL)
@@ -494,8 +495,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("posicao", "Do início à emenda", None, 0.0, 200000.0, ajuda="Numa peça só; vazio: no meio. Entre duas peças vale o encontro delas."),
         *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO)),
     NO: (
-        _chapa(9.5), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR, ENVOLVE), grupo=CHAPA, ajuda="A que cobre as barras vai até a borda delas e "
+        _chapa(9.5, casas=2), Parametro("forma", "Contorno", JUSTA, opcoes=(JUSTA, RETANGULAR, ENVOLVE), grupo=CHAPA, ajuda="A que cobre as barras vai até a borda delas e "
                                      "tem o comprimento soldado escolhido."),
+        Parametro("no_banzo", "No banzo em U", NO_MEIO, opcoes=(NO_MEIO, NAS_ABAS), grupo=CHAPA, se=(("prender", (SOLDADA,)), ("forma", (JUSTA,))),
+                  ajuda="Só no banzo em U aberto para as barras. No alinhamento das abas são duas chapas, soldadas de topo na ponta das abas, com as cantoneiras afastadas por dentro delas."),
         _mm("largura", "Largura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Ao longo do perfil que recebe a chapa."),
         _mm("altura", "Altura", None, 30.0, se=(("forma", (RETANGULAR,)),), ajuda="Para fora dele."),
         _mm("pe", "Comprimento soldado", None, 30.0, se=(("forma", (ENVOLVE,)),), ajuda="No perfil que recebe a chapa."),

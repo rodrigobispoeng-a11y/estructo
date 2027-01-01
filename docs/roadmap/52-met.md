@@ -597,6 +597,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   arruela cônica e presilhas
 - [x] MET.37d [validação] Montante do apoio da tesoura com o perfil do banzo, em U aberto para dentro, e canto com os banzos em chanfro (pedido do Eng. Rodrigo, 01/01/2027; D-4600)
 - [x] MET.37e [validação] Treliça de banzos em U com chapas de nó (gusset): opção da tesoura para todos os nós e ligação 812 da biblioteca, por cliques no banzo e nas barras do nó (pedidos do Eng. Rodrigo, 01/01/2027; D-4601)
+- [x] MET.37f [validação] Variação da chapa de nó no banzo em U: duas chapas no alinhamento das abas, com as cantoneiras afastadas; ligação 813 da biblioteca e opção da tesoura (pedido do Eng. Rodrigo, 01/01/2027; D-4602)
 - [x] MET.40 Caixa cinza da ligação, como no Advance Steel (pedido do Eng. Rodrigo, 27/12/2026): as 12 arestas em volta das chapas, dos parafusos e dos chumbadores
   aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Pronto com ok visual
 - [x] MET.40b As caixas das ligações ficam guardadas entre um comando e outro: em 990 ligações, a primeira passagem do mouse depois de cada comando cai de

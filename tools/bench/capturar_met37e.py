@@ -1,6 +1,8 @@
 """Capturas da MET.37e: a biblioteca de ligações e a vista 3D antes e depois dos cliques no banzo, no montante e na diagonal do mesmo nó.
 
-QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met37e.py PASTA"""
+QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met37e.py PASTA [no-banzo-u-abas]
+
+Com o segundo, a variação da MET.37f, com as chapas no alinhamento das abas."""
 import sys
 from pathlib import Path
 
@@ -8,7 +10,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
 
 
-def main(pasta: Path) -> None:
+def main(pasta: Path, modelo: str = "no-banzo-u") -> None:
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
     from estructo.modelo import comandos as cm
@@ -30,7 +32,7 @@ def main(pasta: Path) -> None:
     q.grab()
     q._ajustar = False
     q.camera.alvo, q.camera.escala = (1.7, 0.0, b["BS1"].inicio[2] + 0.02), 420.0
-    v.usar("no-banzo-u")
+    v.usar(modelo)
     for k in ("BS1", "M2", "D2"):
         v._peca_clicada(b[k].id, False)
     app.processEvents()
@@ -42,4 +44,4 @@ def main(pasta: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), *sys.argv[2:3])

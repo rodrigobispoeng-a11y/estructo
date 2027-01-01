@@ -3,6 +3,9 @@
 Ela fica no meio do U, soldada na face de dentro da alma dele, e entra entre as costas das duas cantoneiras de cada montante e diagonal. Onde o banzo quebra
 ou encontra o montante do apoio, a chapa é uma só e se solda nos dois perfis. As cantoneiras que formam um U, encostadas nas mesas, ficam longe dela: a
 ligação as troca pelas mesmas de costas.
+
+MET.37f: a variação com as cantoneiras afastadas, em U. São duas chapas, uma no prolongamento de cada mesa do banzo, soldada de topo na ponta dela, e cada
+cantoneira se solda por dentro da sua.
 """
 from __future__ import annotations
 
@@ -49,7 +52,8 @@ def _rumo(q, p) -> np.ndarray | None:
 
 def gerar(f: gl.Feito, pontas, recebem, v: dict) -> None:
     """`pontas`: as `nos_tipicos._Ponta` das barras do nó, de duas cantoneiras de costas; `recebem`: os prismas do banzo e, na quebra ou no apoio, os dois. `v`: os parâmetros
-    da macro «chapa de nó»."""
+    da macro «chapa de nó»; com `no_banzo` em `NAS_ABAS`, as duas chapas no prolongamento das mesas."""
+    nas_abas = v["no_banzo"] == lm.NAS_ABAS
     espessura, medidas = v["espessura"], v["medidas"] or 5.0
     p, N = pontas[0].p, _uni(np.cross(recebem[0].R[:, 0], pontas[0].G))
     X = _uni(np.cross(pontas[0].G, N))
@@ -72,7 +76,8 @@ def gerar(f: gl.Feito, pontas, recebem, v: dict) -> None:
         fora = dirs(q.R[:, 1]) if pf.perfil(q.nome).forma in ("U", "Ue") else soma
         g = g if g @ fora > 0 else -g
         G = g[0] * X + g[1] * Y
-        almas.append(_Alma(q.id, eixo, g, gl._face_do_apoio(q, gl._pe(q, p), G, N, 0.0), 1000 * max(float((q.origem - p) @ G + y * (q.R[:, 1] @ G) + z * (q.R[:, 2] @ G)) for y, z in q.secao)))
+        mesas = 1000 * max(float((q.origem - p) @ G + y * (q.R[:, 1] @ G) + z * (q.R[:, 2] @ G)) for y, z in q.secao)
+        almas.append(_Alma(q.id, eixo, g, mesas if nas_abas else gl._face_do_apoio(q, gl._pe(q, p), G, N, 0.0), mesas))
     duas = len(almas) == 2
     if duas and abs(almas[0].a @ almas[1].a) > 0.9999:       # em linha reta
         almas, duas = almas[:1], False
@@ -89,9 +94,12 @@ def gerar(f: gl.Feito, pontas, recebem, v: dict) -> None:
     barras = []                                              # [ponta, D, W, meia largura, t, cobre]
     for x in pontas:
         perfil = pf.perfil(x.barra.perfil)
-        if perfil.forma != "2L" or abs(float(x.prisma.R[:, 1] @ N)) < 0.9998:
-            raise lm.LigacaoInvalida("a chapa de nó pede duas cantoneiras de costas, com ela no meio")
-        if abs(perfil.folga - espessura) > 0.05:
+        if perfil.forma != ("2LU" if nas_abas else "2L") or abs(float(x.prisma.R[:, 1] @ N)) < 0.9998:
+            raise lm.LigacaoInvalida("as chapas no alinhamento das abas pedem as duas cantoneiras afastadas, em U" if nas_abas else
+                                     "a chapa de nó pede duas cantoneiras de costas, com ela no meio")
+        if nas_abas and any(abs(pf.largura_interna(pf.perfil(q.nome)) - perfil.b) > 0.5 for q in recebem):
+            raise lm.LigacaoInvalida("as cantoneiras não têm a largura de dentro do banzo: as chapas não ficariam no alinhamento das abas dele")
+        if not nas_abas and abs(perfil.folga - espessura) > 0.05:
             raise lm.LigacaoInvalida("as barras do nó pedem chapas de espessuras diferentes")
         D, meia = _uni(dirs(x.d)), perfil.h / 2
         W, t = np.array([-D[1], D[0]]), 0.0
@@ -129,12 +137,16 @@ def gerar(f: gl.Feito, pontas, recebem, v: dict) -> None:
         from shapely.geometry import Polygon
         cantos = [b[4] * b[1] + a * b[1] + w * b[2] for b in barras for a in (0.0, b[5]) for w in (-b[3], b[3])] if len(barras) == 1 else ()
         contorno = _escrito(gl._em_medidas(Polygon(contorno), [(SimpleNamespace(face=almas[0].face, ident=almas[0].ident), almas[0].g)], medidas, cantos))
-    f.chapa("CH1", p, X, Y, contorno, espessura, v["aco"])
-    f.nos.append(gl.ChapaDeNo("CH1", tuple((m.ident, tuple(m.g), m.face) for m in almas), tuple(
-        gl.PontaNaChapa(x.barra.id, x.k, (0.0, 0.0), tuple(D), tuple(t * D), cobre, 2 * meia) for x, D, _W, meia, t, cobre in barras)))
-    for j, m in enumerate(almas):
-        f.soldar(f"S{j + 1}" if j else "S", m.ident, ["CH1"], v)
-    f.soldar("SB", "CH1", [x.barra.id for x in pontas], v, v["onde"], ps.DOIS_LADOS)
+    # a face de dentro da chapa no plano da face de dentro da mesa, onde a cantoneira encosta
+    fora = (pf.perfil(pontas[0].barra.perfil).b + espessura) / 2000 if nas_abas else 0.0
+    for c, lado in enumerate((1, -1) if nas_abas else (0,)):
+        chave, n = f"CH{c + 1}", str(c + 1) if c else ""
+        f.chapa(chave, p + lado * fora * N, X, Y, contorno, espessura, v["aco"])
+        f.nos.append(gl.ChapaDeNo(chave, tuple((m.ident, tuple(m.g), m.face) for m in almas), tuple(
+            gl.PontaNaChapa(x.barra.id, x.k, (0.0, 0.0), tuple(D), tuple(t * D), cobre, 2 * meia) for x, D, _W, meia, t, cobre in barras)))
+        for j, m in enumerate(almas):                        # na ponta da mesa as duas peças ficam de topo: penetração total
+            f.soldar(f"S{n}{'ab'[j]}" if nas_abas else f"S{j + 1}" if j else "S", m.ident, [chave], {**v, "solda": ps.TOTAL} if nas_abas else v)
+        f.soldar(f"SB{n}", chave, [x.barra.id for x in pontas], v, v["onde"], ps.DOIS_LADOS)
     f.auto["cobre"] = max(b[5] for b in barras)
     f.vista = gl.Vista(contorno, [], [[tuple(map(float, m.face * m.g + a * m.a + w * m.g)) for a, w in ((-300.0 if not duas else 0.0, 0.0), (300.0, 0.0), (300.0, -5.0), (-300.0 if not duas else 0.0, -5.0))]
                                       for m in almas] + [[tuple(map(float, (t + a) * D + w * W)) for a, w in ((0, -meia), (cobre + 80, -meia), (cobre + 80, meia), (0, meia))]
@@ -203,10 +215,18 @@ def outro_perfil(edificio, todas: dict, ids: list[str]) -> str:
 
 
 def montar(obra, v: dict, f: gl.Feito, principal: str, barras: list[str]) -> bool:
-    """A chapa soldada em dois perfis U, quando um deles está em `barras`. Falso: o nó é de um perfil só, ou de outra forma."""
+    """A chapa soldada em dois perfis U, quando um deles está em `barras`, ou as do alinhamento das abas. Falso: o nó é de um perfil só, ou de outra forma."""
+    nas_abas = v["no_banzo"] == lm.NAS_ABAS and "no_banzo" in lm.valendo(lm.NO, v)
     de = {i: obra.de[i][0] for i in (principal, *barras)}
     outros = [i for i in barras if _em_u(de[i].nome)]
-    cantoneiras = [i for i in barras if pf.perfil(de[i].nome).forma == "2L"]
+    cantoneiras = [i for i in barras if pf.perfil(de[i].nome).forma == ("2LU" if nas_abas else "2L")]
+    if nas_abas:
+        if not _em_u(de[principal].nome):
+            raise lm.LigacaoInvalida(f"{obra.nome(principal)} não é um perfil U: só ele tem abas para as chapas de nó continuarem")
+        if len(outros) > 1 or not cantoneiras or len(cantoneiras) + len(outros) != len(barras):
+            raise lm.LigacaoInvalida("as chapas no alinhamento das abas pedem montantes e diagonais de duas cantoneiras afastadas, em U")
+        if not outros:
+            return _num_banzo_so(obra, v, f, principal, cantoneiras)
     if len(outros) != 1 or not _em_u(de[principal].nome) or not cantoneiras or len(cantoneiras) + 1 != len(barras):
         return False
     juntas = [(math.dist(p, q), p) for p, _n in gl._pontas(de[principal]) for q, _m in gl._pontas(de[outros[0]])]
@@ -216,25 +236,47 @@ def montar(obra, v: dict, f: gl.Feito, principal: str, barras: list[str]) -> boo
     if v["prender"] != lm.SOLDADA or v["forma"] != lm.JUSTA or abs(v["desvio"]) > 0.05 or v["recuos"]:
         raise lm.LigacaoInvalida(f"a chapa se solda em {obra.nome(principal)} e em {obra.nome(outros[0])}: use «{lm.SOLDADA}», o contorno «{lm.JUSTA}», e deixe vazios o deslocamento "
                                  "e a distância do nó a cada barra")
-    pontas = []
+    _conferir_e_gerar(obra, v, f, principal, cantoneiras, no, outros)
+    return True
+
+
+def _num_banzo_so(obra, v: dict, f: gl.Feito, principal: str, cantoneiras: list[str]) -> bool:
+    banzo = obra.de[principal][0]
+    if v["forma"] != lm.JUSTA or abs(v["desvio"]) > 0.05 or v["recuos"]:
+        raise lm.LigacaoInvalida(f"nas chapas no alinhamento das abas use o contorno «{lm.JUSTA}», e deixe vazios o deslocamento e a distância do nó a cada barra")
+    no = min((p for p, _n in gl._pontas(obra.de[cantoneiras[0]][0])[:2]), key=lambda p: gl._da_reta(banzo, p))
+    if gl._da_reta(banzo, no) > PERTO:
+        raise lm.LigacaoInvalida(f"{obra.nome(cantoneiras[0])} não chega ao eixo de {obra.nome(principal)}")
+    _conferir_e_gerar(obra, v, f, principal, cantoneiras, no, [])
+    return True
+
+
+def _conferir_e_gerar(obra, v: dict, f: gl.Feito, principal: str, cantoneiras: list[str], no, outros: list[str]) -> None:
+    de, pontas = {i: obra.de[i][0] for i in (principal, *cantoneiras, *outros)}, []
     for i in cantoneiras:
         k, (p, n) = min(enumerate(gl._pontas(de[i])[:2]), key=lambda x: math.dist(x[1][0], no))
         if math.dist(p, no) > 0.025:
-            raise lm.LigacaoInvalida(f"{obra.nome(i)} não chega ao encontro de {obra.nome(principal)} com {obra.nome(outros[0])}")
+            raise lm.LigacaoInvalida(f"{obra.nome(i)} não chega ao encontro de {obra.nome(principal)} com {obra.nome((outros or cantoneiras)[0])}")
         a = de[principal].R[:, 0]
         pontas.append(SimpleNamespace(barra=SimpleNamespace(id=i, perfil=de[i].nome), prisma=de[i], p=np.asarray(no, float), d=-np.asarray(n, float), k=k,
                                       G=_uni(-n - float(-n @ a) * a)))
-    gerar(f, pontas, [de[principal], de[outros[0]]], v)
-    return True
+    gerar(f, pontas, [de[principal], *(de[i] for i in outros)], v)
+
+
+def nas_abas(x) -> bool:
+    return x.tipo == lm.NO and x.parametros.get("no_banzo") == lm.NAS_ABAS
 
 
 def de_costas(edificio, ligacoes) -> list[tuple]:
     """[(barra, a mesma com as cantoneiras de costas)] das que formam um U nas chapas de nó novas: a chapa passa no meio delas."""
     ja, por_id, saida = {x.id for x in edificio.ligacoes_metalicas}, {b.id: b for b in edificio.barras_metalicas}, {}
+    afastadas = {i for x in edificio.ligacoes_metalicas if nas_abas(x) for i in x.pecas[1:]}
     for x in ligacoes:
-        if x.tipo != lm.NO or x.id in ja:
+        if x.tipo != lm.NO or x.id in ja or nas_abas(x):
             continue
         for b in (por_id[i] for i in x.pecas[1:] if i in por_id and pf.perfil(por_id[i].perfil).forma == "2LU"):
+            if b.id in afastadas:
+                raise lm.LigacaoInvalida(f"{b.nome} tem na outra ponta chapas no alinhamento das abas do banzo, que pedem as cantoneiras afastadas: use aqui a mesma ligação")
             um, _dois = pf.separado(b.perfil)
             nome = f"2{um} ({f'{x.parametros["espessura"]:g}'.replace('.', ',')} mm)"
             if nome not in pf.catalogo():

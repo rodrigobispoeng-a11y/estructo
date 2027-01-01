@@ -1002,7 +1002,7 @@ def _exigido_sem_ids(v):
     if not isinstance(v, dict):
         return v
     return {k: ([_exigido_sem_ids(r) for r in x.values()] if k in ("ferros", "estribos") and isinstance(x, dict)
-                else _exigido_sem_ids(x)) for k, x in v.items() if k not in ("desenhados", "outros")}
+                else _exigido_sem_ids(x)) for k, x in v.items() if k not in ("desenhados", "outros", "ids_grampos")}
 
 
 def mesmo_desenho(a, b) -> bool:
@@ -1012,6 +1012,15 @@ def mesmo_desenho(a, b) -> bool:
             and _calculo_pela_ordem(a, da) == _calculo_pela_ordem(b, db))
 
 
+def _exigido_de_antes(exigido: dict) -> dict:
+    """O pedido da viga só com o que o detalhe guardava antes da V.8b: as seções e os estribos."""
+    fora = ("envoltoria", "degraus", "concreto", "apoios", "positivos", "livres", "fyk", "pele")
+    saida = {k: v for k, v in exigido.items() if k not in fora}
+    if "lb_phi" in saida:                            # a viga (as seções das outras exigências não têm a altura útil)
+        saida["secoes"] = [{k: v for k, v in sec.items() if k not in ("d", "k", "teto")} for sec in saida["secoes"]]
+    return saida
+
+
 def mesmo_calculo(atual, novo) -> bool:
     """O cálculo que gerou o detalhe atual é o mesmo de agora: os dados da aplicação (a edição do desenho não os muda)
     e o multiplicador. É o que decide a marca ⚠ do editado ou verificado (D-391, item 3)."""
@@ -1019,9 +1028,11 @@ def mesmo_calculo(atual, novo) -> bool:
     from estructo.aplicacoes.laje_desenho import ARMADURA_CALCULADA
     dados = _calculo_pela_ordem if ARMADURA_CALCULADA in (atual.aplicacao or {}) else _aplicacao_sem_objetos
     antes, agora = dados(atual), dados(novo)
-    if isinstance(antes.get("exigido"), dict) and isinstance(agora.get("exigido"), dict) and "envoltoria" not in antes["exigido"]:
-        # V.8b: o detalhe de viga gravado antes não tem o pedido ao longo da viga; só por isso não fica desatualizado
-        agora = dict(agora, exigido={k: v for k, v in agora["exigido"].items() if k not in ("envoltoria", "degraus")})
+    if isinstance(antes.get("exigido"), dict) and isinstance(agora.get("exigido"), dict) and not {"envoltoria", "concreto"} <= set(antes["exigido"]):
+        # V.8b a V.8e: o detalhe de viga gravado antes não tem o pedido completo; só por isso não fica desatualizado
+        antes, agora = (dict(x, exigido=_exigido_de_antes(x["exigido"])) for x in (antes, agora))
+    if agora.get("inclinacao") and "exigido" not in antes:      # V.8d: a viga inclinada passou a guardar o pedido
+        agora = {k: v for k, v in agora.items() if k != "exigido"}
     if "inclinacao" not in antes:            # V.8a: a viga inclinada passou a guardar o ângulo no detalhe
         agora = {k: v for k, v in agora.items() if k != "inclinacao"}
     # de que pedido o desenho metálico saiu (MET.22e) e os trechos do perfil (AS.2w) não são cálculo

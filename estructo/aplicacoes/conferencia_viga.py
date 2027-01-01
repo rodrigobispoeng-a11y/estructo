@@ -15,14 +15,17 @@ Ao longo da viga (V.8b): além das seções de maior momento, o As pedido pela e
 análise, nas duas faces (`_pedido_ao_longo`), contra as barras que passam ali. É o que acusa a barra encurtada ou deslocada
 que ainda cobre o meio do vão. Só aparece linha no trecho que falta.
 
-O gancho não é conferido. Viga inclinada fica sem a conferência (o desenho dela é girado)."""
+O pedido sai sempre da armação do cálculo, antes das edições gravadas na viga (`VigaProcessada.armacao_calculo`, D-4551). As pontas
+nos apoios estão em `conferencia_viga_apoios` (V.8c), a altura útil das camadas desenhadas em `conferencia_viga_altura` (V.8d), a
+pele em `conferencia_viga_pele` (V.8e) e a viga inclinada, desfeito o giro do desenho, em `conferencia_viga_ferros`."""
 from __future__ import annotations
 
 import math
 
+from estructo.aplicacoes import conferencia_viga_altura as va
+from estructo.aplicacoes import conferencia_viga_ferros as vf
 from estructo.aplicacoes.conferencia_armadura import LinhaConferencia, _area, _arranjo, arranjo_texto, area_barra_cm2
 from estructo.desenho import ferro_desenho as fdz
-from estructo.desenho import relacao_ferros as rf
 
 FOLGA_PONTA = 0.02          # m: acerto de desenho na ponta da barra
 TRASPASSE_LB = 2.5
@@ -45,9 +48,10 @@ def _face(f, topo: float) -> str | None:
 
 
 def _pedido_ao_longo(doc, ex: dict, res, arm, par) -> dict:
-    """{face: [[s, cm²]]}: o As que o momento decalado pede em cada estação (18.3.2.3.1), pela capacidade do arranjo real
+    """{face: [[s, cm², d, seção]]}: o As que o momento decalado pede em cada estação (18.3.2.3.1), pela capacidade do arranjo real
     (`armacao.capacidade`), mais o ΔAsl da torção do vão. Nunca mais que o As que o próprio detalhe do cálculo tem ali
-    (D-4550): onde a conta por barra fica curta sem edição nenhuma, a referência é o que o cálculo deixou."""
+    (D-4550): onde a conta por barra fica curta sem edição nenhuma, a referência é o que o cálculo deixou. `d` é a altura útil do
+    arranjo desse As (V.8d) e `seção`, a posição em `ex["concreto"]["secoes"]`. `doc`: os ferros da armação do cálculo `arm`."""
     from types import SimpleNamespace
 
     from estructo.vigas import armacao as am
@@ -76,7 +80,10 @@ def _pedido_ao_longo(doc, ex: dict, res, arm, par) -> dict:
             if not abaixada and (tetos := [d for d in duplas if d[0] == face and m <= d[2] * (1.0 + 1e-6)]):
                 secao = _secao_resistente(ent, x, face)
                 req = min([req] + [d[3] for d in tetos if d[4] == secao])
-            pontos.append([round(float(x), 4), round(float(min(tem, req + torcao)), 4)])
+            req, k = min(tem, req + torcao), va.indice(ex["concreto"], va.secao_em(ent, x, face))
+            d = va.d_do_pedido(ex["concreto"], k, face, max(2, math.ceil(req / a1 - 1e-6)), pv.phi_long, outros)
+            req = min(req, tem * va.fracao(ex, barras, face, x, d, k, tem))
+            pontos.append([round(float(x), 4), round(float(req), 4), round(float(d), 3), k])
         saida[face] = pontos
     return saida
 
@@ -123,7 +130,7 @@ def _a_cada_passo(pontos: list) -> list[tuple[float, float]]:
 
 def adotada_ao_longo(doc, ex: dict) -> dict:
     """{face: [(s, cm²)]} da armadura desenhada, de uma ponta à outra da viga (o diagrama do editor, V.8a)."""
-    ini, fim = ex["pontas"]
+    doc, (ini, fim) = vf.do_desenho(doc), ex["pontas"]
     n = max(1, math.ceil((fim - ini) / PASSO_AO_LONGO))
     ss = [ini + (fim - ini) * k / n for k in range(n + 1)]
     return {face: [(s, _as_em(ex, barras, s)) for s in ss] for face in NOME_FACE for barras in (_barras(doc, ex, face),)}
@@ -152,8 +159,15 @@ def _as_em(ex: dict, barras: list, s: float) -> float:
 
 def ao_longo(doc, ex: dict) -> dict:
     """{face: [(s, adotada, pedida)]} em cm², nas estações da envoltória; vazio no detalhe gravado antes da V.8b."""
-    return {face: [(s, _as_em(ex, barras, s), req) for s, req in pontos]
-            for face, pontos in (ex.get("envoltoria") or {}).items() for barras in (_barras(doc, ex, face),)}
+    doc, saida = vf.do_desenho(doc), {}
+    for face, pontos in (ex.get("envoltoria") or {}).items():
+        barras, saida[face] = _barras(doc, ex, face), []
+        for s, req, *altura in pontos:
+            tem = _as_em(ex, barras, s)
+            # com as camadas mais altas que as do pedido, a área que trabalha; ela só aparece onde falta
+            util = tem * va.fracao(ex, barras, face, s, *altura, tem) if altura else tem
+            saida[face].append((s, util if falta_ao_longo((s, util, req)) else tem, req))
+    return saida
 
 
 def falta_ao_longo(ponto) -> bool:
@@ -184,12 +198,11 @@ def _linhas_ao_longo(doc, ex: dict, das_secoes: list) -> list[LinhaConferencia]:
     return saida
 
 
-def exigencias(doc, res, arm, par=None) -> dict | None:
-    """`aplicacao["exigido"]` da viga recém-desenhada; None sem seções calculadas ou na viga inclinada."""
+def exigencias(doc, res, arm, par=None, calculo=None) -> dict | None:
+    """`aplicacao["exigido"]` da viga recém-desenhada com a armação `arm`; None sem seções calculadas. `calculo`: a armação antes
+    das edições gravadas na viga, se houver; é dela que saem os limites do pedido (D-4551)."""
     from estructo.vigas import armacao as am
     ent, pv = res.entrada, res.parametros
-    if abs(getattr(ent, "inclinacao", 0.0)) > 1e-9:
-        return None
     # a barra começa no cobrimento da ponta: o Md da ponta da viga se confere ali (como `armacao.descobertos`)
     ini, fim = ent.s_inicio + pv.cobrimento, ent.s_fim - pv.cobrimento
     secoes = []
@@ -211,7 +224,8 @@ def exigencias(doc, res, arm, par=None) -> dict | None:
     estribos, outros = {}, []
     livres = list(arm.barras)
     faixas = [e for e in arm.estribos if not e.suspensao]
-    for id_, f in rf._ferros(doc):
+    pele, grampos, desenho = {}, [], vf.do_desenho(doc)
+    for id_, f in desenho.lista:
         x0, x1 = _intervalo(f)
         if f.faixa is None:
             b = next((b for b in livres if arm.marca(b) == f.marca and b.qtd == f.quantidade
@@ -219,6 +233,11 @@ def exigencias(doc, res, arm, par=None) -> dict | None:
             if b is not None and b.face in NOME_FACE:
                 livres.remove(b)
                 continue
+            if b is not None:
+                livres.remove(b)
+                pele[id_] = vf.alturas_proprias(b, ent, pv.cobrimento * 100.0)
+            elif any(arm.marca(g) == f.marca for g in arm.grampos_ancoragem):
+                grampos.append(id_)
         else:
             meio = (f.faixa[0][0] + f.faixa[1][0]) / 2
             e = next((e for e in faixas if arm.marca(e) == f.marca and abs((e.s0 + e.s1) / 2 - meio) < 2e-3
@@ -238,8 +257,31 @@ def exigencias(doc, res, arm, par=None) -> dict | None:
     if degraus:
         ex["degraus"] = degraus
     if par is not None:
-        ex["envoltoria"] = _pedido_ao_longo(doc, ex, res, arm, par)
+        _com_a_armacao_do_calculo(ex, res, calculo or arm, par, desenho.topo, pele, grampos)
     return ex
+
+
+def _com_a_armacao_do_calculo(ex: dict, res, arm, par, topo: float, pele: dict, grampos: list) -> None:
+    """Completa `ex` com o pedido ao longo da viga, a altura útil, os apoios e a pele, medidos na armação do cálculo (V.8b a V.8e)."""
+    from estructo.aplicacoes import conferencia_viga_apoios as vap
+    from estructo.aplicacoes import conferencia_viga_pele as vpl
+    ent, pv = res.entrada, res.parametros
+    calculo = vf.do_calculo(arm, topo, ent, pv.cobrimento * 100.0)
+    ex["concreto"] = va.dados(ent, pv, par)
+    ex["envoltoria"] = _pedido_ao_longo(calculo, ex, res, arm, par)
+    flexao = {sf.rotulo: sf.resultado for sf in res.flexao if sf.resultado is not None}
+    for sec in ex["secoes"]:
+        if sec.get("faces_apoio") or sec["rotulo"] not in flexao:
+            continue
+        r = flexao[sec["rotulo"]]
+        largura = ent.largura_das_barras(r.sec.bw / 100.0, sec["face"] == "inferior") * 100.0
+        sec["d"] = round(float(r.sec.h - r.d_linha), 3)
+        sec["k"] = va.indice(ex["concreto"], (largura, r.sec.bw, r.sec.h, r.sec.bf if r.sec.hf else r.sec.bw, r.sec.hf or 0.0))
+        tem = _area_da_secao(_partes_da_secao(calculo, ex, sec))
+        sec["teto"] = round(tem * va.fracao(ex, _barras(calculo, ex, sec["face"]), sec["face"], sec["s"], sec["d"], sec["k"], tem), 4)
+    ex.update(vap.exigencias(ex, res, arm, calculo), ids_grampos=grampos)
+    if (da_pele := vpl.exigencias(ex, res, calculo)) is not None:
+        ex["pele"] = {**da_pele, "ferros": pele}
 
 
 def _lados_do_apoio(ent, rotulo: str) -> list[tuple[str, float]]:
@@ -282,11 +324,14 @@ def _referencia(res, e) -> dict:
 
 
 def _barras(doc, ex: dict, face: str) -> list:
-    """[(id, ferro, x0, x1, ℓb)] das barras longitudinais desenhadas na face."""
-    topo = float((doc.aplicacao or {}).get("elevacao_topo") or 0.0)
-    return [(id_, f, *_intervalo(f), ex["lb_phi"][face] * f.bitola) for id_, f in rf._ferros(doc)
-            if id_ not in ex["outros"] and id_ not in ex["estribos"] and f.faixa is None and f.tipo != "estribo"
-            and _face(f, topo) == face]
+    """[(id, ferro, x0, x1, ℓb)] das barras longitudinais desenhadas na face, sem a pele e os grampos de ancoragem."""
+    ferros = vf.do_desenho(doc)
+    if face not in ferros.barras:
+        pele, grampos = ferros.especiais(ex)
+        ferros.barras[face] = [(id_, f, *_intervalo(f), ex["lb_phi"][face] * f.bitola) for id_, f in ferros.lista
+                               if id_ not in ex["outros"] and id_ not in ex["estribos"] and id_ not in pele and id_ not in grampos
+                               and f.faixa is None and f.tipo != "estribo" and _face(f, ferros.topo) == face]
+    return ferros.barras[face]
 
 
 def _ancorada(dist: float, lb: float, bitola: float, minimo: bool) -> float:
@@ -296,10 +341,16 @@ def _ancorada(dist: float, lb: float, bitola: float, minimo: bool) -> float:
     return min(1.0, max(0.0, dist / lb))
 
 
+def _presa(ex: dict, f, lado: str) -> bool:
+    """A barra que chega à ponta da viga está ancorada ali: sobre o apoio ou, na ponta livre do balanço, com gancho."""
+    return lado not in ex.get("livres", ()) or any(vf.perna(f, lado, face) > 0.0 for face in NOME_FACE)
+
+
 def _parcelas(ex: dict, barras: list, s: float, lado: str | None = None, emendas: bool = True, minimo: bool = False) -> list[tuple]:
     """[(ferro, cm² que trabalham na seção)]. A fração de cada barra é a ancoragem reta além da seção sobre ℓb, no máximo 1
-    (9.4.2.5), para o lado pedido ou, sem lado, para o mais curto dos dois. A barra que vai até a ponta da viga ancora no gancho:
-    inteira.
+    (9.4.2.5), para o lado pedido ou, sem lado, para o mais curto dos dois. A barra que vai até a ponta da viga ancora no apoio
+    (conferido à parte, `conferencia_viga_apoios`) ou, na ponta livre do balanço, no gancho: inteira. Na ponta livre, sem o gancho,
+    conta a ancoragem reta.
 
     Traspasse: uma peça termina e a outra começa, com até `TRASPASSE_LB` ℓb em comum (ℓ0t = 2·ℓb com todas emendadas,
     9.5.2.2.1). Cada peça entra num par só, de preferência com outra igual. O par passa pela seção a força que cada peça ancora
@@ -309,8 +360,8 @@ def _parcelas(ex: dict, barras: list, s: float, lado: str | None = None, emendas
     for _i, f, x0, x1, lb in barras:
         if not x0 - FOLGA_PONTA <= s <= x1 + FOLGA_PONTA:
             continue
-        esq = 1.0 if x0 <= ini + FOLGA_PONTA else _ancorada(s - x0, lb, f.bitola, minimo)
-        dir_ = 1.0 if x1 >= fim - FOLGA_PONTA else _ancorada(x1 - s, lb, f.bitola, minimo)
+        esq = 1.0 if x0 <= ini + FOLGA_PONTA and _presa(ex, f, "esq") else _ancorada(s - x0, lb, f.bitola, minimo)
+        dir_ = 1.0 if x1 >= fim - FOLGA_PONTA and _presa(ex, f, "dir") else _ancorada(x1 - s, lb, f.bitola, minimo)
         dois = _area([f]) * min(esq, dir_)
         pecas.append((f, x0, x1, lb, _area([f]) * {"esq": esq, "dir": dir_}[lado] if lado else dois, dois))
     pares = []
@@ -329,9 +380,9 @@ def _parcelas(ex: dict, barras: list, s: float, lado: str | None = None, emendas
     return [(f, a) for f, a in saida if a > 1e-3 * _area([f])]
 
 
-def _linha_da_secao(doc, ex: dict, i: int, sec: dict) -> LinhaConferencia:
+def _partes_da_secao(doc, ex: dict, sec: dict) -> list[tuple]:
+    """As `_parcelas` da seção; no apoio, as do lado (ou da face) com menos aço."""
     s, barras = sec["s"], _barras(doc, ex, sec["face"])
-    nome = f"{sec['rotulo']}, {NOME_FACE[sec['face']]}"
     if sec.get("faces_apoio"):                    # comprimida no apoio: nas duas faces dele
         opcoes = [_parcelas(ex, barras, x) for x in sec["faces_apoio"]]
     elif sec.get("lados"):
@@ -340,11 +391,21 @@ def _linha_da_secao(doc, ex: dict, i: int, sec: dict) -> LinhaConferencia:
         opcoes = [_parcelas(ex, barras, s, lado, emendas) for lado in sec["lados"]]
     else:
         opcoes = [_parcelas(ex, barras, s)]
+    return min(opcoes, key=_area_da_secao)
 
-    def area(partes):
-        return sum(a for _f, a in partes)
-    pior = min(opcoes, key=area)
-    return LinhaConferencia(f"secao{i}", nome, _arranjo([f for f, _a in pior]), area(pior), sec["req"])
+
+def _area_da_secao(partes: list[tuple]) -> float:
+    return sum(a for _f, a in partes)
+
+
+def _linha_da_secao(doc, ex: dict, i: int, sec: dict) -> LinhaConferencia:
+    partes = _partes_da_secao(doc, ex, sec)
+    tem, texto = _area_da_secao(partes), ""
+    util = tem * va.fracao(ex, _barras(doc, ex, sec["face"]), sec["face"], sec["s"], sec.get("d"), sec.get("k"), tem)
+    if util < tem and (tem < sec["req"] or util < min(sec["req"], sec["teto"]) * (1.0 - FOLGA_AO_LONGO)):
+        tem, texto = util, "área reduzida pela altura útil das camadas desenhadas"
+    return LinhaConferencia(f"secao{i}", f"{sec['rotulo']}, {NOME_FACE[sec['face']]}", _arranjo([f for f, _a in partes]), tem,
+                            sec["req"], texto)
 
 
 def _linha_dos_estribos(por_id: dict, ex: dict, id_: str, e: dict) -> LinhaConferencia:
@@ -389,8 +450,11 @@ def _linha_dos_estribos(por_id: dict, ex: dict, id_: str, e: dict) -> LinhaConfe
 
 
 def conferir(doc, ex: dict) -> list[LinhaConferencia]:
-    """As seções da flexão ao longo da viga, os trechos em falta entre elas e, depois, as faixas de estribos."""
-    por_id = dict(rf._ferros(doc))
+    """As seções da flexão ao longo da viga, o que falta entre elas, nos apoios e na pele e, depois, as faixas de estribos."""
+    from estructo.aplicacoes import conferencia_viga_apoios as vap
+    from estructo.aplicacoes import conferencia_viga_pele as vpl
+    doc = vf.do_desenho(doc)
+    por_id = dict(doc.lista)
     secoes = [_linha_da_secao(doc, ex, i, sec) for i, sec in enumerate(ex["secoes"])]
-    return (secoes + _linhas_ao_longo(doc, ex, secoes)
+    return (secoes + _linhas_ao_longo(doc, ex, secoes) + vap.linhas(doc, ex) + vpl.linhas(doc, ex)
             + [_linha_dos_estribos(por_id, ex, id_, e) for id_, e in ex["estribos"].items()])

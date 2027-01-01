@@ -1,0 +1,63 @@
+"""Sorteia vigas contínuas e confere cada detalhe recém-gerado (`conferencia_viga`): sem edição, nada deveria faltar (V.8c a V.8e).
+
+    QT_QPA_PLATFORM=offscreen OMP_NUM_THREADS=1 python tools/bench/sortear_vigas_conferencia.py [semente] [segundos]
+
+De 1 a 4 vãos, com e sem balanço, larguras de 12 a 30 cm e alturas de 40 a 100 cm, 30 % delas com a altura mudando de vão para vão.
+Imprime as vigas com falta e o tempo da conferência. Em 01/01/2027, sementes 1 a 3: 533 vigas, 13 com falta, todas na As′ do apoio,
+quase sempre onde a altura muda (V.8f)."""
+import pathlib
+import random
+import statistics
+import sys
+import time
+
+RAIZ = pathlib.Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
+
+from test_grelha_pavimento import _pilar  # noqa: E402
+
+from estructo.aplicacoes import conferencia_viga as cv  # noqa: E402
+from estructo.aplicacoes import vigas_do_modelo as vm  # noqa: E402
+from estructo.modelo import Edificio, Pavimento, Projeto  # noqa: E402
+from estructo.modelo import elementos as el  # noqa: E402
+
+
+def viga():
+    """(projeto, edifício, pavimento, descrição) de uma viga sorteada."""
+    ed = Edificio("x", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    fund, ter = ed.pavimentos
+    xs = [0.0]
+    for _ in range(random.randint(1, 4)):
+        xs.append(round(xs[-1] + random.choice([2, 3, 4, 5, 6, 7.5]), 2))
+    for i, x in enumerate(xs, 1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund)
+    pts = sorted({-random.choice([0, 0, 0, 1.5]), *xs, xs[-1] + random.choice([0, 0, 0, 1.2])})
+    b, h, q = random.choice([0.12, 0.15, 0.2, 0.3]), random.choice([0.4, 0.5, 0.6, 0.8, 1.0]), random.choice([8, 15, 25, 40, 60])
+    trechos = [{"trecho": i, "b": b, "h": random.choice([0.4, 0.6, 0.8])} for i in range(len(pts) - 1)] if random.random() < 0.3 else []
+    v = el.Viga("V1", b=b, h=h, pontos=[(x, 0.0) for x in pts], secoes_trecho=trechos)
+    v.cargas.append(el.CargaAplicada(valor=q, descricao="p"))
+    ter.vigas.append(v)
+    return Projeto(edificios=[ed]), ed, ter, f"x = {pts}, b = {b}, h = {[t['h'] for t in trechos] or h}, q = {q}"
+
+
+def main() -> None:
+    random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
+    fim = time.time() + (float(sys.argv[2]) if len(sys.argv) > 2 else 50.0)
+    tempos, com_falta = [], 0
+    while time.time() < fim:
+        proj, ed, ter, descricao = viga()
+        for doc in vm.documentos(proj, ed, pavimentos=[ter.id], servico=False)[0]:
+            if not doc.aplicacao.get("exigido"):
+                continue
+            ini = time.perf_counter()
+            linhas = cv.conferir(doc, doc.aplicacao["exigido"])
+            tempos.append((time.perf_counter() - ini) * 1e3)
+            faltas = [f"{x.descricao}: {x.adotada:.2f} < {x.requerida:.2f}" for x in linhas if x.atende is False]
+            com_falta += bool(faltas)
+            if faltas:
+                print(descricao, faltas)
+    print(f"{len(tempos)} vigas, {com_falta} com falta; conferência: mediana {statistics.median(tempos):.1f} ms, máximo {max(tempos):.1f} ms")
+
+
+if __name__ == "__main__":
+    main()

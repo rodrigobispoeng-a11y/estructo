@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTab
 from estructo_ui.tema import CORES, CORES_ESCURO, tema_atual
 
 ALTURA_COMPACTA = 380          # px
-POSICAO_NUMA_LINHA = 16        # letras na coluna da posição da barra lateral
+POSICAO_NUMA_LINHA = 10        # letras na coluna da posição da barra lateral
 COLUNAS = ("Posição", "Adotada", "As adot.\n(cm²)", "As calc.\n(cm²)", "Adot./calc.")
 
 
@@ -89,7 +89,9 @@ class TabelaConferencia(QTableWidget):
 
 
 def posicao_curta(descricao: str) -> str:
-    """«Malha inferior, barras paralelas a x» → «inferior ∥ x»; «Faixa transversal sob P1» → «faixa sob P1»."""
+    """«Malha inferior, barras paralelas a x» → «inferior ∥ x»; «Faixa transversal sob P1» → «faixa sob P1»; «Positivo do vão 1 que
+    chega a V2, embaixo» → «vão 1 até V2, embaixo». O texto inteiro fica na dica da linha."""
     return (descricao.replace("Malha ", "").replace(", barras paralelas a", " ∥")
             .replace("Faixa transversal sob", "faixa sob").replace(", malha ", ", ").replace(" (por ramo)", "")
-            .replace(" (cm²/m por ramo)", "/m").removeprefix("Apoio ").removeprefix("Lance "))
+            .replace(" (cm²/m por ramo)", "/m").replace("pele (cm² por face)", "pele por face").replace("Ancoragem em ", "âncora ")
+            .replace("Trecho de ", "").replace("Positivo do vão ", "vão ").replace(" que chega a ", " até ").removeprefix("Apoio ").removeprefix("Lance "))

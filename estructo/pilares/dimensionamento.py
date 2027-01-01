@@ -22,8 +22,8 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
 - lance com duas estações intermediárias na mesma combinação (rebaixo mais nível auxiliar, nó de escada) sai recusado
   pelos motores do lance (do lado seguro; pendência do U.10b2).
 
-Pilar com `pilar_parede = "Discretizado"`: entram os esforços somados no centroide (seção inteira), leitura
-conservadora até o caso CT-D6 (D-301; o dimensionamento por lâmina é o U.11d2).
+Pilar com `pilar_parede = "Discretizado"` e mais de uma lâmina (L, U, T): a seção inteira é verificada com os esforços
+somados no centroide e, além dela, cada faixa de cada lâmina com os esforços da lâmina no pórtico (U.11d2, D-4530).
 
 Saída: {(id do pilar, lance): ResultadoPilar ou a exceção do dimensionamento}, com o lance como no `EsforcoPilar`
 (id da planta, ou "planta#n"); é a entrada do `avisos.avisos_de_pilares`.
@@ -218,7 +218,13 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     localizados, demandas = None, ()
     for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
         localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
-        if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
+        if localizados is None:
+            continue
+        if not localizados.pilar_parede or localizados.dispensa:
+            # U.11d2: sem efeito localizado, só as combinações com os esforços por lâmina, que a seção inteira não mostra
+            por_lamina = _combinacoes_por_lamina(geo_pilar, geo_lance, do_grupo, d.opcoes)
+            do_grupo = [e for e in do_grupo if e.combinacao in por_lamina]
+        if do_grupo:
             demandas += demandas_das_faixas(geo_pilar, geo_lance, do_grupo, localizados, secao.concreto.fcd, ell, d.opcoes,
                                             secao.concreto.fck)
     if demandas:
@@ -230,6 +236,21 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     return replace(r, localizados=localizados, faixas=demandas)
 
 
+def _combinacoes_por_lamina(pilar, lance, esforcos, opcoes) -> dict:
+    """U.11d2 (D-4530): {combinação: {estação: {lâmina: `EsforcoLamina`}}} das combinações cujas faixas saem dos esforços de
+    cada lâmina no pórtico: pilar com mais de uma lâmina e a combinação só com topo e base (num nó interno as lâminas
+    se ligam de novo e o diagrama delas salta: fica a repartição da seção inteira, D-307)."""
+    from estructo.pilares.laminas import laminas_do_pilar
+    if not opcoes.faixas_do_portico or not any(e.laminas for e in esforcos):
+        return {}
+    ids = {lam.id for lam in laminas_do_pilar(pilar, lance)}
+    por: dict = {}
+    for e in esforcos:
+        por.setdefault(e.combinacao, {})[e.estacao] = {x.lamina: x for x in e.laminas or ()}
+    return {c: est for c, est in por.items()
+            if len(ids) > 1 and set(est) == {"topo", "base"} and all(set(x) == ids for x in est.values())}
+
+
 def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprimento: float, opcoes,
                          fck: float = 0.0) -> tuple:
     """U.11b2b2: Ni e Md,tot de cada faixa do pilar-parede em cada combinação de ELU (15.9.3,
@@ -237,12 +258,16 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
     lâminas), × γn da menor espessura das lâminas (13.2.3: CONSERVADOR, o γn majora os esforços). Combinação com
     estação intermediária: αb = 1 (cargas no vão, 15.8.2; CONSERVADOR, sem decidir se há carga). O ℓe da faixa é o
     padrão conservador da D-308. D-3512: o N quase permanente do pilar (o maior das duas estações, × γn) vai às faixas
-    pela área, nunca pela razão com o N de ELU, que o vento alivia; `fck` em MPa, para a fluência com λ > 90."""
+    pela área, nunca pela razão com o N de ELU, que o vento alivia; `fck` em MPa, para a fluência com λ > 90.
+    U.11d2 (D-4530): com os esforços por lâmina do pórtico (`_combinacoes_por_lamina`), Ni e Myid saem da própria lâmina, e
+    a faixa tracionada também é verificada."""
     from estructo.pilares.dimensoes import gama_n
     from estructo.pilares.laminas import laminas_do_pilar
     from estructo.pilares.pilar_parede import (
         DemandaFaixa,
         esforcos_das_faixas,
+        esforcos_das_faixas_por_lamina,
+        faixas_tracionadas,
         segunda_ordem_das_faixas,
     )
     lams = laminas_do_pilar(pilar, lance)
@@ -251,21 +276,30 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
     por_comb: dict = {}
     for e in esforcos:
         por_comb.setdefault(e.combinacao, {})[e.estacao] = e
+    por_lamina = _combinacoes_por_lamina(pilar, lance, esforcos, opcoes)
     out = []
     for comb, est in por_comb.items():
         if "topo" not in est or "base" not in est:
             raise ValueError(f"{pilar.nome}: combinação {comb} sem topo ou sem base")
-        faixas = []
+        faixas, da_comb = [], por_lamina.get(comb)
         for nome in ("topo", "base"):
+            if da_comb:
+                faixas.append(esforcos_das_faixas_por_lamina(lams, da_comb[nome], g))
+                continue
             n, mx, my = est[nome].no_nucleo(rot)
             faixas.append(esforcos_das_faixas(lams, g * n, g * mx, g * my))
-        qps = [g * est[nome].n_qp for nome in ("topo", "base") if est[nome].n_qp is not None]
+        if da_comb:
+            n_qp = {lam.id: max((g * x.n_qp for x in (da_comb[nome][lam.id] for nome in da_comb) if x.n_qp is not None),
+                                default=None) for lam in lams}
+            out += [DemandaFaixa(comb, f) for f in faixas_tracionadas(*faixas)]
+        else:
+            n_qp = max((g * est[nome].n_qp for nome in ("topo", "base") if est[nome].n_qp is not None), default=None)
         for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, comprimento,
                                           m1d_min_coef=opcoes.m1d_min_coef, caso_d=opcoes.caso_d,
                                           altera_mb_tqs=opcoes.altera_mb_tqs,
                                           cargas_transversais="intermediaria" in est,
                                           nm1r=opcoes.esbelto_nm1r, fluencia_phi=opcoes.fluencia_phi, fck=fck,
-                                          n_qp=max(qps) if qps else None):
+                                          n_qp=n_qp):
             out.append(DemandaFaixa(comb, f))
     return tuple(out)
 
@@ -573,10 +607,11 @@ def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) 
         base = min((e for e in es if e.estacao == "base"), key=lambda e: e.cota)
         topo = max((e for e in es if e.estacao == "topo"), key=lambda e: e.cota)
         meio = [e for e in es if e.estacao == "intermediaria"]
-        saida += [replace(base, lance=alvo), replace(topo, lance=alvo)]
+        # U.11d2: no nível que não trava, as lâminas se ligam de novo; sem o diagrama delas inteiro, só a resultante
+        saida += [replace(base, lance=alvo, laminas=None), replace(topo, lance=alvo, laminas=None)]
         if meio:
             m = max(meio, key=lambda e: (math.hypot(e.Mx, e.My), e.N))
-            saida.append(replace(m, lance=alvo, estacao="intermediaria"))
+            saida.append(replace(m, lance=alvo, estacao="intermediaria", laminas=None))
     return saida
 
 
@@ -612,7 +647,14 @@ def com_o_quase_permanente(snap, resultados, combs, esforcos: list) -> list:
     for e in cm.esforcos_de_pilares(snap, resultados, qp):
         k = (e.pilar, e.lance, e.estacao, round(e.cota, 6))
         maior[k] = max(maior.get(k, 0.0), e.N)
-    return [replace(e, n_qp=maior.get((e.pilar, e.lance, e.estacao, round(e.cota, 6)))) for e in esforcos]
+        for x in e.laminas or ():                          # U.11d2
+            maior[k, x.lamina] = max(maior.get((k, x.lamina), 0.0), x.N)
+    saida = []
+    for e in esforcos:
+        k = (e.pilar, e.lance, e.estacao, round(e.cota, 6))
+        laminas = tuple(replace(x, n_qp=maior.get((k, x.lamina))) for x in e.laminas) if e.laminas else None
+        saida.append(replace(e, n_qp=maior.get(k), laminas=laminas))
+    return saida
 
 
 def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,

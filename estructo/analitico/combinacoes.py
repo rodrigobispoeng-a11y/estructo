@@ -1395,9 +1395,22 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
             fz = -ni                                    # força do trecho de cima no de baixo, z para cima
             n, vx, vy, t = n + ni, vx + vxi, vy + vyi, t + ti + r[0] * vyi - r[1] * vxi
             mx, my = mx + mxi + r[1] * fz, my + myi - r[0] * fz
+        # U.11d2: as lâminas do «Discretizado» vão junto para as faixas da 15.9.3; as faixas do Modelo VI (D-2930), não
+        laminas = tuple(_esforco_da_lamina(pilar, lance, lam, estacao, cota, c, f, b) for lam, _r, f, b in partes
+                        if lam is not None and _intervalo_da_lamina(b) is None) or None
         saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
-                                  "Estructo", n, vx, vy, mx, my, t, gz is not None, gz))
+                                  "Estructo", n, vx, vy, mx, my, t, gz is not None, gz, laminas=laminas))
     return saida
+
+
+def _esforco_da_lamina(pilar, lance, lam, estacao, cota, c, forcas, b) -> EsforcoLamina:
+    """U.11d: as forças da barra `b` (ação global no centro da lâmina) nos eixos da lâmina (`pilares.contrato`)."""
+    n, vx, vy, mx, my, t = forcas
+    e2 = b.v_ref[:2]                                    # z local da barra = e2 da lâmina (portico.pilares)
+    e1 = (e2[1], -e2[0])
+    return EsforcoLamina(pilar, lance, lam, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade], "Estructo", n,
+                         vx * e1[0] + vy * e1[1], vx * e2[0] + vy * e2[1], mx * e2[0] + my * e2[1],
+                         mx * e1[0] + my * e1[1], t)
 
 
 def _segunda_ordem_valida(segunda_ordem, combs) -> dict:
@@ -1476,14 +1489,8 @@ def esforcos_de_laminas(snap, resultados, combs: list[CombinacaoAnalise],
     segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     saida = []
     for pilar, lance, estacao, cota, c, _gz, partes in _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
-        for lam, _r, (n, vx, vy, mx, my, t), b in partes:
-            if lam is None:
-                continue
-            e2 = b.v_ref[:2]                            # z local da barra = e2 da lâmina (portico.pilares)
-            e1 = (e2[1], -e2[0])
-            saida.append(EsforcoLamina(pilar, lance, lam, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
-                                       "Estructo", n, vx * e1[0] + vy * e1[1], vx * e2[0] + vy * e2[1],
-                                       mx * e2[0] + my * e2[1], mx * e1[0] + my * e1[1], t))
+        saida += [_esforco_da_lamina(pilar, lance, lam, estacao, cota, c, f, b) for lam, _r, f, b in partes
+                  if lam is not None]
     return saida
 
 

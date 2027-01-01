@@ -90,6 +90,8 @@ class OpcoesPilar:
     # D-3510: 90 < λ ≤ 140 pelo pilar-padrão N-M-1/r com a rigidez secante, como o TQS Pilar, em vez do método geral.
     # Padrão da classe False (testes do D-1842/D-2021); o dos critérios, sim
     esbelto_nm1r: bool = False
+    # U.11d2 (D-4530): no pilar «Discretizado» com mais de uma lâmina, as faixas com os esforços de cada lâmina do pórtico
+    faixas_do_portico: bool = True
     # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
     # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
     folga_bitola_maior: float = 0.0
@@ -232,6 +234,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
         esbelto_nm1r=bool(v("pilares_esbeltos_nm1r")),                                 # D-3510
+        faixas_do_portico=bool(v("pilares_faixas_do_portico")),                        # D-4530
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
         estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA,
         materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")),                       # D-2431

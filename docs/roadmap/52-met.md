@@ -692,3 +692,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.43g Rigidez da ligação, o que ficou: viga agrupada; rigidez de lado; grelha com o fator refeito quando o perfil muda; várias ligações
   calculadas ao mesmo tempo
 - [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS
+- [x] MET.44 [validação] Tesoura por dois pontos quaisquer no 3D: marcar os apoios, com prévia, e configurar na janela da macro (D-4620)
+- [ ] MET.44b [validação] Treliça por croqui no plano dela: barras livres por layer de função, modelos de partida, divisão em espaços iguais, altura que leva os montantes e as diagonais,
+  apoios de referência e medição

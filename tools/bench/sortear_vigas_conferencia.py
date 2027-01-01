@@ -1,10 +1,11 @@
 """Sorteia vigas contínuas e confere cada detalhe recém-gerado (`conferencia_viga`): sem edição, nada deveria faltar (V.8c a V.8e).
 
-    QT_QPA_PLATFORM=offscreen OMP_NUM_THREADS=1 python tools/bench/sortear_vigas_conferencia.py [semente] [segundos]
+    QT_QPA_PLATFORM=offscreen OMP_NUM_THREADS=1 python tools/bench/sortear_vigas_conferencia.py [semente] [segundos] [largos]
 
 De 1 a 4 vãos, com e sem balanço, larguras de 12 a 30 cm e alturas de 40 a 100 cm, 30 % delas com a altura mudando de vão para vão.
 Imprime as vigas com falta e o tempo da conferência. Em 01/01/2027, sementes 1 a 3: 533 vigas, 13 com falta, todas na As′ do apoio,
-quase sempre onde a altura muda (V.8f)."""
+quase sempre onde a altura muda; com a V.8f, nenhuma nas sementes 1 e 2. `largos`: pilares de 20 a 80 cm, no lugar de 20 (as vigas da
+semente são as mesmas)."""
 import pathlib
 import random
 import statistics
@@ -22,7 +23,10 @@ from estructo.modelo import Edificio, Pavimento, Projeto  # noqa: E402
 from estructo.modelo import elementos as el  # noqa: E402
 
 
-def viga():
+LARGURAS = random.Random(7)
+
+
+def viga(largos: bool = False):
     """(projeto, edifício, pavimento, descrição) de uma viga sorteada."""
     ed = Edificio("x", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Tipo")])
     fund, ter = ed.pavimentos
@@ -30,7 +34,7 @@ def viga():
     for _ in range(random.randint(1, 4)):
         xs.append(round(xs[-1] + random.choice([2, 3, 4, 5, 6, 7.5]), 2))
     for i, x in enumerate(xs, 1):
-        _pilar(ed, f"P{i}", x, 0.0, fund, fund)
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund, b=LARGURAS.choice([0.2, 0.3, 0.5, 0.8]) if largos else 0.20)
     pts = sorted({-random.choice([0, 0, 0, 1.5]), *xs, xs[-1] + random.choice([0, 0, 0, 1.2])})
     b, h, q = random.choice([0.12, 0.15, 0.2, 0.3]), random.choice([0.4, 0.5, 0.6, 0.8, 1.0]), random.choice([8, 15, 25, 40, 60])
     trechos = [{"trecho": i, "b": b, "h": random.choice([0.4, 0.6, 0.8])} for i in range(len(pts) - 1)] if random.random() < 0.3 else []
@@ -45,7 +49,7 @@ def main() -> None:
     fim = time.time() + (float(sys.argv[2]) if len(sys.argv) > 2 else 50.0)
     tempos, com_falta = [], 0
     while time.time() < fim:
-        proj, ed, ter, descricao = viga()
+        proj, ed, ter, descricao = viga("largos" in sys.argv)
         for doc in vm.documentos(proj, ed, pavimentos=[ter.id], servico=False)[0]:
             if not doc.aplicacao.get("exigido"):
                 continue

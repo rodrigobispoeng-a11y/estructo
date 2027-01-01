@@ -18,6 +18,7 @@ from estructo.aplicacoes import choques_da_ligacao as ch
 from estructo.aplicacoes import enrijecer_no_ponto as en
 from estructo.aplicacoes import puxar_ligacao as px
 from estructo.aplicacoes import soldas_no_desenho as sd
+from estructo.geometria.no_do_banzo_u import com_elas, de_costas
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo.ligacoes_modelo import DE_PORTICO, LigacaoInvalida
@@ -707,7 +708,7 @@ class ModoAlcas:
         if self._a_conferir is None:
             return
         (x, feito), self._a_conferir, editor = self._a_conferir, None, self.quadro.editor
-        editor.choques = ch.da_ligacao(self.edificio, x, feito)
+        editor.choques = ch.da_ligacao(com_elas(self.edificio, de_costas(self.edificio, [x])), x, feito)
         editor.batem = [feito.chapas[k] for k in {k for c in editor.choques for k in c.chaves} if k in feito.chapas]
         self.quadro.update()
 

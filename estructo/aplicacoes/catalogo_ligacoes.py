@@ -223,6 +223,11 @@ MODELOS = (
            palavras="gusset hss slotted tube knife plate tubular"),
     Modelo("no-tubo-sanduiche", "811", NOS, "Tubos com chapas sanduíche", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA, "tubo": lm.SANDUICHE}, _OUTRAS,
            palavras="gusset hss tube sandwich plate tubular"),
+    Modelo("no-banzo-u", "812", NOS, "Chapa de nó na treliça de banzos em U", lm.NO, (Passo("Clique no banzo em U"), Passo("Clique num montante ou numa diagonal do nó")),
+           {"prender": lm.SOLDADA, "medidas": 5.0}, "Clique nos outros montantes e diagonais do nó", palavras="gusset tesoura montante diagonal cantoneiras de costas truss"),
+    Modelo("no-banzo-u-abas", "813", NOS, "Chapas de nó nas abas do banzo em U", lm.NO, (Passo("Clique no banzo em U"), Passo("Clique num montante ou numa diagonal do nó")),
+           {"prender": lm.SOLDADA, "no_banzo": lm.NAS_ABAS, "espessura": 4.75, "medidas": 5.0}, "Clique nos outros montantes e diagonais do nó",
+           palavras="gusset tesoura montante diagonal cantoneiras afastadas em U duas chapas truss"),
 
     Modelo("enrijecedores", "901", REFORCOS, "Enrijecedores dos dois lados da alma", lm.ENRIJECEDORES, _NA_PECA, palavras="stiffener nervura"),
     Modelo("enrijecedor-um", "902", REFORCOS, "Enrijecedor de um lado da alma", lm.ENRIJECEDORES, _NA_PECA, {"lado": lm.UM_LADO}, palavras="stiffener nervura"),

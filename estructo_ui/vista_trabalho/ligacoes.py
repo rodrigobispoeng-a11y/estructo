@@ -607,6 +607,7 @@ class ModoLigacoes(UsoDaBiblioteca):
         if not self.tipo_da_ligacao and self.ligacao is None:
             return
         from estructo.geometria.ligacoes_metalicas import gerar, muitas
+        from estructo.geometria.no_do_banzo_u import com_elas, de_costas
         painel, previa, feito, pode, texto = self.painel_ligacao, [], None, False, ""
         try:
             with muitas(self.edificio, len(self.selecao)):
@@ -614,7 +615,7 @@ class ModoLigacoes(UsoDaBiblioteca):
                 dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
             prontas = [e.objeto if e.objeto is not None else e.depois for e in (*dif.criados, *dif.alterados)]
             ligacoes = [o for o in prontas if isinstance(o, lgm.LigacaoMetalica)] or [self.ligacao]
-            feito = gerar(self.edificio, copy.deepcopy(ligacoes[0]))
+            feito = gerar(com_elas(self.edificio, de_costas(self.edificio, ligacoes[:1])), copy.deepcopy(ligacoes[0]))
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
                 previa = [linha for x in prontas if isinstance(x, ps.ChapaMetalica) for c in (x, x.outra_aba) if c is not None for linha in _linhas(c)]

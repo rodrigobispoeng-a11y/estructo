@@ -80,7 +80,7 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 
 - Desenho do pilar `<projeto><ll><nn>.DWG`: `ll` é o lance em que o desenho começa e `nn` um número de ordem. O pilar
   é o do título dentro do desenho («P1 Lances 1 - 4», «P102=P110 … (X2)», «P301-P307»); o número do `NUMPIL.DAT` (pares
-  número / nome) só serve de reserva. Quando há vários desenhos do mesmo pilar, um por lance, só o primeiro é lido
+  número / nome) só serve de reserva. Quando há vários desenhos do mesmo pilar, um por lance, entram todos
   (T.7c).
 - Os textos «1:N» do desenho dão as escalas; a razão entre a maior e a menor converte a altura da elevação em cm.
 - As marcas de piso podem pular um piso que não corta o pilar, e a faixa de estribos pode vir partida no piso 0.
@@ -90,6 +90,12 @@ vai até 0x1BC e depois vêm registros encadeados `[próximo deslocamento int32]
 - Cada posição tem uma representação por lance em que aparece (linha do ferro com o y do pé); o reto abaixo de 0 é o
   arranque (P1 N2 6 ø10 C=81).
 
+- Seção (T.7f): em verdadeira grandeza, 1 unidade = 1 cm. O contorno é uma polilinha fechada, desenhada duas vezes. Cada
+  barra longitudinal é um bloco inserido (entidade R10 tipo 14, 50 bytes, na camada 224): u16 índice do bloco em +8, x e y
+  (doubles) em +10 e +18, as escalas em +26 e +34. Nos 82 desenhos de pilar em L e em U das obras OBRA-4 e OBRA-7, o número
+  de blocos dentro do contorno é o das barras do lance; o símbolo da legenda fica fora.
+- Estribo e grampo (código 4): a primeira inserção é a cópia ao lado da seção, e as outras, as peças na seção. A posição é a
+  inserção mais o polígono girado do ângulo da inserção. Na U, as duas abas são duas inserções do mesmo estribo («2 ×»).
 - Origem do x na viga (D-1014): eixo do primeiro apoio; com balanço no começo, a ponta livre (V202 da OBRA-5).
 - Faixa de estribos pode vir da direita para a esquerda (V207 N3: 129,9 → 29,9 c/28 = 4 estribos).
 

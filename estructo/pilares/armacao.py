@@ -204,11 +204,20 @@ class LanceArmacao:
     # vai do Superior ao Hall e o 4 do Hall à Cobertura; o lance contínuo pelo Hall sem travamento leva os dois);
     # () = sem a numeração do edifício (título pela ordem no pilar, como antes)
     numeros: tuple = field(default=(), compare=False)
+    # T.7f: a seção em L, U, T ou poligonal lida do desenho do TQS, em m, com a origem no canto de baixo à esquerda da caixa:
+    # o contorno, o contorno de cada estribo (número da posição, pontos) e as pontas de cada grampo (número, xa, ya, xb, yb).
+    # Com ela o detalhe não calcula o lugar de nada; `caixas` são os contornos dos estribos mais o cobrimento
+    contorno: tuple = ()
+    estribos_xy: tuple = ()
+    grampos_xy: tuple = ()
 
     def __post_init__(self) -> None:
         # do JSON as listas voltam como listas: tuplas, para comparar e para o hash
         object.__setattr__(self, "numeros", tuple(self.numeros))
         object.__setattr__(self, "grampos_extra", tuple(tuple(p) for p in self.grampos_extra))
+        object.__setattr__(self, "contorno", tuple(tuple(p) for p in self.contorno))
+        object.__setattr__(self, "estribos_xy", tuple((n, tuple(tuple(p) for p in pts)) for n, pts in self.estribos_xy))
+        object.__setattr__(self, "grampos_xy", tuple(tuple(g) for g in self.grampos_xy))
         object.__setattr__(self, "estribos_extra", tuple(tuple(p) for p in self.estribos_extra))
 
     @property

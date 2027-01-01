@@ -1101,9 +1101,10 @@ def _barras_pilar_no_eixo(dados: dict) -> tuple[list, list, set]:
     mistas = [la.nivel for la in lances if getattr(la, "mista", False) and la.forma == "circular"]
     if mistas:
         raise ValueError(f"bitola de canto diferente em lance circular ({', '.join(mistas)})")
-    compostas = [la.nivel for la in lances if la.forma in ("L", "U", "T")]
+    compostas = [la.nivel for la in lances if la.forma in ("L", "U", "T", "poligonal")]
     if compostas:                  # L e U (U.13e3e2): um estribo por retângulo, que a colocação ainda não monta
-        raise ValueError(f"seção em L ou em U nos lances {', '.join(compostas)}: colocação 3D ainda não feita "
+        qual = "polígono" if any(la.forma == "poligonal" for la in lances) else "L ou em U"
+        raise ValueError(f"seção em {qual} nos lances {', '.join(compostas)}: colocação 3D ainda não feita "
                          "(U.13e3e2)")
     if lances and any(p.tipo == "arranque" for p in arm.posicoes) and any(
             p.tipo == "longitudinal" and lances[0].nivel in p.lances for p in arm.posicoes):

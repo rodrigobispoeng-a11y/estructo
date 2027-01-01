@@ -159,6 +159,29 @@ def comprimento(pontos) -> float:
     return sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
 
 
+ENCOSTADO = 0.001           # m
+
+
+def _contornos_simples(contorno: list, furos: list) -> list[tuple[list, list]]:
+    """(contorno, furos) de cada pedaço. A viga cortada por um pilar da largura dela vem num contorno só, que se toca no pilar: quem abre o arquivo
+    mostra um vão e perde os outros (IFC.1). Ela sai com um sólido por vão."""
+    from shapely import set_precision
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from shapely.validation import make_valid
+    fora = Polygon(contorno)
+    juntos = any(math.dist(a, b) < ENCOSTADO / 10 for a, b in zip(contorno, [*contorno[1:], contorno[0]], strict=True))
+    if not juntos and Polygon(contorno, furos).is_valid and all(Polygon(h).distance(fora.exterior) > ENCOSTADO for h in furos):
+        return [(contorno, furos)]
+    # o vazio a menos de um milímetro da borda e os pontos quase iguais não fecham nos leitores de IFC: o vazio abre para fora e os pontos se juntam
+    vazios = [make_valid(Polygon(h)) for h in furos]
+    vazios = unary_union([v.buffer(ENCOSTADO, join_style="mitre") if v.distance(fora.exterior) <= ENCOSTADO else v for v in vazios])
+    area = make_valid(fora).difference(vazios.buffer(ENCOSTADO, join_style="mitre").buffer(-ENCOSTADO, join_style="mitre"))
+    area = set_precision(area, ENCOSTADO / 10)
+    partes = [q for g in getattr(area, "geoms", [area]) for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 1e-6]
+    return [(_anel(q.exterior.coords), [_anel(h.coords) for h in q.interiors]) for q in partes] or [(contorno, furos)]
+
+
 def _anel(pontos) -> list[tuple[float, float]]:
     pts = [(float(x), float(y)) for x, y in pontos]
     if len(pts) > 1 and pts[0] == pts[-1]:
@@ -283,19 +306,20 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
                 corpo, "Body", "Tessellation", [solido])])
         else:
-            externo = f.createIfcPolyline([ponto(x, y) for x, y in contorno + contorno[:1]])
-            furos = [f.createIfcPolyline([ponto(x, y) for x, y in a + a[:1]])
-                     for a in (_anel(h) for h in (p.furos or ())) if len(a) >= 3]
-            perfil = (f.createIfcArbitraryProfileDefWithVoids("AREA", None, externo, furos) if furos else
-                      f.createIfcArbitraryClosedProfileDef("AREA", None, externo))
-            # extrusão a partir do fundo do sólido, em coordenadas do andar (z relativo à cota do pavimento)
-            base = f.createIfcAxis2Placement3D(ponto(0, 0, float(p.z0) - cota), None, None)
-            solido = f.createIfcExtrudedAreaSolid(perfil, base, eixo_z, altura)
-            f.createIfcStyledItem(solido, [_estilo_malha(f, CORES_EXTRA["Capa"], 1.0, estilos_malha) if p.tipo == "Capa"
-                                           else _estilo_malha(f, tuple(p.cor), 1.0, estilos_malha) if getattr(p, "cor", None)
-                                           else estilo], None)
+            pedacos = []
+            for anel, vazios in _contornos_simples(contorno, [a for a in (_anel(h) for h in (p.furos or ())) if len(a) >= 3]):
+                externo = f.createIfcPolyline([ponto(x, y) for x, y in anel + anel[:1]])
+                furos = [f.createIfcPolyline([ponto(x, y) for x, y in a + a[:1]]) for a in vazios]
+                perfil = (f.createIfcArbitraryProfileDefWithVoids("AREA", None, externo, furos) if furos else
+                          f.createIfcArbitraryClosedProfileDef("AREA", None, externo))
+                # extrusão a partir do fundo do sólido, em coordenadas do andar (z relativo à cota do pavimento)
+                base = f.createIfcAxis2Placement3D(ponto(0, 0, float(p.z0) - cota), None, None)
+                pedacos.append(f.createIfcExtrudedAreaSolid(perfil, base, eixo_z, altura))
+                f.createIfcStyledItem(pedacos[-1], [_estilo_malha(f, CORES_EXTRA["Capa"], 1.0, estilos_malha) if p.tipo == "Capa"
+                                                    else _estilo_malha(f, tuple(p.cor), 1.0, estilos_malha) if getattr(p, "cor", None)
+                                                    else estilo], None)
             forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
-                corpo, "Body", "SweptSolid", [solido])])
+                corpo, "Body", "SweptSolid", pedacos)])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
         classe, predef, pset_comum = PINOS if getattr(p, "pinos", 0) else classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação

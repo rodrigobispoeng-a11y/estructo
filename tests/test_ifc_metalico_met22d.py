@@ -151,6 +151,7 @@ def test_comando_cria_o_edificio_no_projeto(caminho, qtbot, monkeypatch):
     j = _janela_com(qtbot, p)
     n = len(j.projeto.edificios)
     monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(caminho))
+    monkeypatch.setattr(edificio_do_ifc, "conferir", lambda _j, _a, resultado, _u: resultado.edificio.nome)       # IFC.1: a prévia, aceita
     assert j.registro.implementado("bim.edificio_do_ifc")
     assert edificio_do_ifc.importar(j)
     monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "")             # AS.2d: o mesmo arquivo de novo pergunta; cancelar não muda nada

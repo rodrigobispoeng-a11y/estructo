@@ -35,7 +35,7 @@ from estructo.modelo import pecas_soldadas as ps
 LEVE = 700.0                     # mm: a peça que cabe nisto é da ligação, e não uma das que ela prende
 JUNTOS = 150.0                   # mm entre os parafusos da mesma peça comprida que são do mesmo nó
 EM_VOLTA = 120.0                 # mm em volta dos parafusos em que as duas ligações têm de ser iguais
-IGUAL = 12.0                     # mm
+IGUAL_NO_FURO, IGUAL_NO_CANTO = 1.0, 2.0          # mm: o modelo repete a mesma ligação com décimos de diferença
 BEIRA = 15.0
 ENCOSTADO = 4.0                  # mm: o modelo tem chapas a 3 mm da peça em que se soldam
 ALEM = 110.0                     # mm das peças compridas mostrados em volta dos parafusos
@@ -55,7 +55,7 @@ class Ligacao:
 
     @property
     def chave(self) -> int:
-        return id(self.parafusos[0]) if self.parafusos else id(self.vigas[0])
+        return id(self)                                     # as duas pontas da mesma barra são dois nós
 
     @property
     def lugar(self) -> np.ndarray:
@@ -229,6 +229,7 @@ class _Forma:
     parafusos: np.ndarray                     # as distâncias ao meio do nó, em ordem
     cantos: dict                              # {perfil ou chapa: as distâncias dos vértices perto do nó}
     raio: float
+    ao_longo: dict                            # {(função, perfil) da peça comprida: as distâncias dos parafusos ao meio do nó, ao longo dela}
 
 
 def _forma(n: Ligacao) -> _Forma:
@@ -238,13 +239,17 @@ def _forma(n: Ligacao) -> _Forma:
     for c in _presas(n.parafusos):
         d = np.linalg.norm(np.vstack(c.faces) - n.ponto, axis=1)
         cantos[f"Ch {c.dados.espessura:.0f}" if c.tipo == pd.CHAPA else c.dados.nome].append(d[d < raio + BEIRA])
+    ao_longo: dict[tuple, list] = defaultdict(list)
     pontas = []                                              # para quantos lados a peça comprida segue além do nó
     for p in n.pecas:
         if not leve(p):
             pontas.append((p.nome.split()[0], p.perfil, 0 if redonda(p) else _continua(n, p)))
+            if n.parafusos:
+                e = _eixo(_principal(n, p))
+                ao_longo[pontas[-1][:2]].append(sorted(abs(float((b.meio - n.ponto) @ e)) for b in n.parafusos))
     chave = (tuple(sorted(Counter((b.nome, b.comprimento) for b in n.parafusos).items())), tuple(sorted(p.perfil for p in n.pecas if leve(p) and p.elemento != ps.CHAPA)),
              tuple(sorted(Counter(pontas).items())))
-    return _Forma(n, chave, do_meio, {k: np.unique(np.round(np.concatenate(v), 1)) for k, v in cantos.items()}, raio)
+    return _Forma(n, chave, do_meio, {k: np.unique(np.round(np.concatenate(v), 1)) for k, v in cantos.items()}, raio, {k: np.array(sorted(v)) for k, v in ao_longo.items()})
 
 
 def _continua(n: Ligacao, p: mc.Peca) -> int:
@@ -256,8 +261,11 @@ def _continua(n: Ligacao, p: mc.Peca) -> int:
 
 
 def _iguais(a: _Forma, b: _Forma) -> bool:
-    """A mesma ligação, direita ou espelhada: as distâncias ao meio do nó não mudam com o giro nem com o espelho."""
-    if a.chave != b.chave or len(a.parafusos) and np.abs(a.parafusos - b.parafusos).max() > IGUAL:
+    """A mesma ligação, direita ou espelhada: as distâncias ao meio do nó não mudam com o giro nem com o espelho,
+    nem o quanto cada parafuso se afasta dele ao longo de cada peça, que diz para que lado a furação está virada."""
+    if a.chave != b.chave or len(a.parafusos) and np.abs(a.parafusos - b.parafusos).max() > IGUAL_NO_FURO:
+        return False
+    if any(np.abs(v - b.ao_longo[k]).max() > IGUAL_NO_FURO for k, v in a.ao_longo.items()):
         return False
     for x, y in ((a, b), (b, a)):
         for k, d in x.cantos.items():
@@ -265,7 +273,7 @@ def _iguais(a: _Forma, b: _Forma) -> bool:
             outros = y.cantos.get(k)
             if not len(d):
                 continue
-            if outros is None or not len(outros) or np.abs(d[:, None] - outros[None]).min(1).max() > IGUAL:
+            if outros is None or not len(outros) or np.abs(d[:, None] - outros[None]).min(1).max() > IGUAL_NO_CANTO:
                 return False
     return True
 

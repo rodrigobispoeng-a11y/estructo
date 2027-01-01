@@ -419,7 +419,7 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     # os detalhes antes das marcas, que têm a peça inteira para se acomodar
     daqui = {id(p) for p in barras}
     etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)] +
-              [(n, n.ponto[:2] / 1000) for n in ll.na_vista(cena, barras)])
+              [(n, n.ponto[:2] / 1000) for n in ll.na_vista(cena, [*barras, *cena.vigas], lambda n: any(id(p) in daqui for p in n.pecas))])
     for p in sorted(barras, key=lambda p: (p.elemento != fb.TRELICA, _em_planta(p))):
         a, b = (q[:2] / 1000 for q in p.pontas)
         if p.elemento_id in contra:

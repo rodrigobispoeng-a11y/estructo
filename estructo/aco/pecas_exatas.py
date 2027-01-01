@@ -840,7 +840,7 @@ def _a_mesma(a: Geometria, b: Geometria) -> bool:
     """Os mesmos perfis, com menos de 1 mm de diferença no comprimento, e as mesmas chapas e furos nos mesmos lugares; a peça pode estar
     lida da outra ponta ou girada meia volta (a espelhada é outra peça). O comprimento de corte da barra dobrada soma os trechos: 2 mm (AS.2w)."""
     if len(a.perfis) != len(b.perfis) or len(a.chapas) != len(b.chapas) or \
-            any(x.nome != y.nome or x.aco != y.aco or abs(x.comprimento - y.comprimento) >= IGUAIS * (2 if x.nome.startswith("Ø") else 1) for (_a, x), (_b, y) in zip(a.perfis, b.perfis)) or \
+            any(x.nome != y.nome or x.aco != y.aco or abs(x.comprimento - y.comprimento) >= IGUAIS * (2 if x.nome.startswith("Ø") and dobras_da_barra(p) is not None else 1) for (p, x), (_b, y) in zip(a.perfis, b.perfis)) or \
             Counter(id(c) for _x, c in a.chapas) != Counter(id(c) for _x, c in b.chapas):
         return False
 

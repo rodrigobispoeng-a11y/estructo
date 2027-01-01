@@ -405,7 +405,7 @@ def _cotas_da_locacao(f: _Folha, o, lista: list[Base], caixa, oc) -> None:
                 pes = {round(pilares[k][1 + eixo], 4): pilares[k][2 - eixo] for k in g}
                 base = float(np.mean([pilares[k][2 - eixo] for k in g]))
                 valores = [round(v, 4) for v in trecho]
-                melhor = min(((oc.peso(_faixa(eixo, valores, base + d * f.mm, f)) + 0.03 * abs(d) + 9.0 * any(abs(base + d * f.mm - v) < 5.0 * f.mm for v in fora[eixo]), d)
+                melhor = min(((oc.peso(_faixa(eixo, valores, base + d * f.mm, f)) + 0.03 * abs(d) + 9.0 * any(o.cena.lidas and abs(base + d * f.mm - v) < 5.0 * f.mm for v in fora[eixo]), d)
                               for d in (9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30)))
                 onde = base + melhor[1] * f.mm
                 mv.corrente(f, valores, onde, eixo == 1, {v: p for v, p in pes.items() if v in valores}, oc)

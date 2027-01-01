@@ -109,11 +109,13 @@ class _Tekla(si._Arquivo):
         return e
 
 
-def gravar(caminho) -> None:
+def gravar(caminho, segundo=(), deitado=()) -> None:
+    """`segundo`: em cada viga, a quantos mm do primeiro fica outro parafuso da terça; `deitado`: as vigas em que
+    ele fica ao longo da viga, e não da terça."""
     a = _Tekla()
     z, x, y = (0, 0, 1), (1, 0, 0), (0, 1, 0)
     w, face, baixo = "W310X38.7", si.H / 2, EIXO_DA_VIGA - si.H / 2
-    for py in (0.0, LARGURA):
+    for n, py in enumerate((0.0, LARGURA)):
         for px, s in ((0.0, 1.0), (VAO, -1.0)):
             pilar = a.peca("IfcColumn", "PILAR", w, "1", si._i(), ALTURA, (px, py, 0), z, (0, -1, 0), "STEEL/A572-GR.50")
             placa = a.peca("IfcPlate", "CHAPA", "CH25X300", "2", si._ret(*PLACA[:2]), PLACA[2], (px, py, -PLACA[2]), z, x)
@@ -128,6 +130,9 @@ def gravar(caminho) -> None:
         viga = a.peca("IfcBeam", "VIGA", w, "4", si._i(), VAO - si.H - 2 * FOLGA, (face + FOLGA, py, EIXO_DA_VIGA), x, y, "STEEL/A572-GR.50")
         a.conjunto("V1", (viga,))
         a.parafuso((VAO / 2 + 40.0, py + 40.0, baixo + si.H + TERCA[3]), (0, 0, -1), x, [(0.0, TERCA[3]), (TERCA[3], si.TF)], 31.75)
+        for s in segundo[n:n + 1]:
+            dx, dy = (s, 0.0) if n in deitado else (0.0, s)
+            a.parafuso((VAO / 2 + 40.0 - dx, py + 40.0 - dy, baixo + si.H + TERCA[3]), (0, 0, -1), x, [(0.0, TERCA[3]), (TERCA[3], si.TF)], 31.75)
     # a alma da terça no plano y-z: o x do contorno na direção x, o y dele para cima
     terca = a.peca("IfcBeam", "TERÇA", "C200X75X20X2", "5", _ue(*TERCA), LARGURA + 200.0, (VAO / 2, LARGURA + 100.0, baixo + si.H + TERCA[0] / 2), (0, -1, 0), x)
     a.conjunto("V2", (terca,))

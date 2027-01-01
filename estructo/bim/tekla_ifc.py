@@ -22,6 +22,7 @@ REDONDA = re.compile(r"^(?:BARRA\.?RED\.?|ROD|RB|D)\s*([\d.]+)$", re.IGNORECASE)
 POLEGADAS = {6.35: '1/4"', 7.94: '5/16"', 9.52: '3/8"', 12.7: '1/2"', 15.88: '5/8"', 19.05: '3/4"', 22.22: '7/8"', 25.4: '1"', 31.75: '1 1/4"', 38.1: '1 1/2"'}
 ACOS = ((r"A\W?572\W*GR\W*50", "ASTM A572 Gr. 50"), (r"A\W?572\W*GR\W*42", "ASTM A572 Gr. 42"), (r"A\W?36", "ASTM A36"), (r"A\W?992", "ASTM A992"), (r"A\W?588", "ASTM A588"))
 NA_FACE = 0.6                        # mm: da ponta do cilindro do furo à face da parede; o Tekla o deixa 0,1 mm maior
+FOLGA_DO_FURO = 1.35                 # ø do furo sobre o do parafuso, quando o arquivo não o diz
 DESLOCADA = 6.0                      # mm: a peça que o modelo tem fora do lugar do furo dela
 ENTRE_PAREDES = 0.6                  # mm: idem, na espessura
 
@@ -184,6 +185,9 @@ def _do_grupo(itens, m, escala, d, furo, dados, saida, furos) -> None:
     solidos = [x for x in itens if x.is_a("IfcExtrudedAreaSolid")]
     so_furos = all(x.SweptArea.is_a("IfcCircleProfileDef") for x in solidos)
     haste, corpo, lado = None, [], None
+    redondos = [x for x in solidos if x.SweptArea.is_a("IfcCircleProfileDef")]
+    # a haste é o cilindro mais comprido do ø do parafuso; o furo pode ter o mesmo ø dela, e a arruela é bem mais larga do que ele
+    da_haste = max((x for x in redondos if abs(2 * x.SweptArea.Radius * escala - d) < 0.05), key=lambda x: x.Depth, default=None)
     for x in solidos:
         p = m @ _eixos(x.Position, escala)
         v = p[:3, :3] @ np.array(x.ExtrudedDirection.DirectionRatios, float) * x.Depth * escala
@@ -191,12 +195,12 @@ def _do_grupo(itens, m, escala, d, furo, dados, saida, furos) -> None:
         if area.is_a("IfcCircleProfileDef"):
             raio = area.Radius * escala
             o = (p @ _dois(area.Position, escala))[:3, 3]
-            if so_furos or furo > d and abs(2 * raio - furo) < 0.05:
+            if so_furos or x is not da_haste and (abs(2 * raio - d) < 0.05 or (abs(2 * raio - furo) < 0.05 if furo > 0 else d < 2 * raio <= FOLGA_DO_FURO * d)):
                 furos.append(Furo(o, o + v, round(2 * raio, 1)))
                 continue
             contorno = np.array([(raio * math.cos(t), raio * math.sin(t)) for t in np.linspace(0.0, 2 * math.pi, 12, endpoint=False)])
             contorno += _dois(area.Position, escala)[:2, 3]
-            if abs(2 * raio - d) < 0.05:
+            if x is da_haste:
                 haste = o, v
         elif area.is_a("IfcArbitraryClosedProfileDef") and area.OuterCurve.is_a("IfcPolyline"):
             contorno = np.array([q.Coordinates[:2] for q in area.OuterCurve.Points], float)[:-1] * escala

@@ -10,6 +10,7 @@ import pytest
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.bim import leitura_aco_ifc as la
 from estructo.bim import tekla_ifc
 from estructo.desenho import etapas_detalhamento as etapas
@@ -147,3 +148,35 @@ def test_o_peso_e_o_da_conta(lido):
     barra = 1.7 * 16 / 2 * (6.35 / 2) ** 2 * np.sin(2 * np.pi / 16) * 7.85e-3
     assert f.peso == pytest.approx(vigas + pilares + placas + chapas + terca + barra, rel=1e-3)
     assert all(p.partes[0].tipo == pd.PERFIL for p in lido[0].detalhamentos_metalicos[0].pecas)
+
+
+def test_a_furacao_diferente_ganha_outro_detalhe(tmp_path):
+    """Dois parafusos a 30 mm numa viga e a 50 na outra são duas ligações; a 50 e 50,4 mm, uma; a 30 mm nas duas, ao longo da terça numa e da viga na
+    outra, duas."""
+    for k, (par, deitado, quantos) in enumerate((((30.0, 50.0), (), 2), ((50.0, 50.4), (), 1), ((30.0, 30.0), (1,), 2))):
+        c = tmp_path / f"{k}.ifc"
+        tk.gravar(c, par, deitado)
+        lidas = [t for t in md.montar(la.edificio(str(c), "Galpão", nivel=0.0)[0]).lidas if len(t.nos[0].parafusos) == 2]
+        assert len(lidas) == quantos and sum(len(t.nos) for t in lidas) == 2
+
+
+def test_furo_do_mesmo_diametro_do_parafuso(tmp_path, monkeypatch):
+    monkeypatch.setattr(tk, "FURO", tk.PARAFUSO)
+    tk.gravar(tmp_path / "justo.ifc")
+    d = la.edificio(str(tmp_path / "justo.ifc"), "Galpão", nivel=0.0)[0].detalhamentos_metalicos[0]
+    assert {(b.diametro, b.comprimento) for b in d.parafusos} == {('1/2"', '1 1/4"')}
+    chapa = next(x for p in d.pecas if p.marca == "P1" for x in p.partes if x.marca == "3")
+    assert len(chapa.furos) == 2
+
+
+def test_as_vistas_chamam_todos_os_detalhes(obra, desenhado):
+    por = {d.nome: _textos(d) for d in desenhado[1].documentos}
+    assert por["Elevação do eixo A"].count("DET. 01") == 2   # a viga nos dois pilares, no detalhe do nó calculado pelo programa
+    vistas = {t for nome, ts in por.items() if nome.startswith(("Elevação", "Planta")) for t in ts}
+    assert {t.nome for t in obra.lidas} <= vistas
+
+
+def test_as_duas_pontas_da_barra_rosqueada_sao_dois_nos():
+    barra, terca, viga = object(), object(), object()
+    a, b = (ll.Ligacao([], [apoio, barra], np.zeros(3)) for apoio in (terca, viga))
+    assert a.chave != b.chave

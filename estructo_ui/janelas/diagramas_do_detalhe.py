@@ -374,6 +374,9 @@ class DiagramasDoDetalhe(QFrame):
             return ""
         if (self.vista.doc.aplicacao or {}).get("inclinacao"):
             return "Viga inclinada: a armadura desenhada não é conferida com a pedida."
+        if not (self.vista.doc.aplicacao or {}).get("exigido"):
+            return ("Este detalhe não guarda a armadura pedida pelo cálculo, e não há com o que comparar a desenhada (armadura importada "
+                    "ou detalhe antigo).")
         return "Este detalhe não tem a armadura pedida ao longo da viga: gere o detalhamento de novo para conferir."
 
     def _altura(self) -> None:

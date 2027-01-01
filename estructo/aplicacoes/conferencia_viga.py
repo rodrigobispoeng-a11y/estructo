@@ -56,8 +56,7 @@ def _pedido_ao_longo(doc, ex: dict, res, arm, par) -> dict:
     lb_face = am._lb_porta(res)
     lb_porta = lb_face if par.porta_na_capacidade else None
     a1, (ini, fim) = area_barra_cm2(pv.phi_long), ex["pontas"]
-    duplas = [(am.INFERIOR if sf.md > 0 else am.SUPERIOR, sf.s, abs(sf.md), sf.resultado.as_adotada) for sf in res.flexao
-              if sf.resultado is not None and sf.resultado.armadura_dupla]
+    duplas = _armaduras_duplas(res)
     saida = {}
     for face, ys, sinal in ((am.INFERIOR, dec.m_max, 1.0), (am.SUPERIOR, dec.m_min, -1.0)):
         barras, pontos = _barras(doc, ex, face), []
@@ -73,11 +72,42 @@ def _pedido_ao_longo(doc, ex: dict, res, arm, par) -> dict:
             abaixada = fator is not None and any(fator(arm.barras, b, x) < 1.0 - 1e-9 for b in arm.barras
                                                  if b.face == face and b.s0 <= x <= b.s1)
             req = 0.0 if m <= am.POSITIVO_NO_APOIO_MINIMO else tem if abaixada else _area_para(lambda n: am._cap_equivalente(cap, face, n, outros, x), m, tem / a1) * a1
-            dupla = min((d for d in duplas if d[0] == face), key=lambda d: abs(d[1] - x), default=None)
-            if dupla is not None and m <= dupla[2] * (1.0 + 1e-6):
-                req = min(req, dupla[3])           # a `capacidade` não conta a As′: o pedido não passa do da seção de armadura dupla
+            # a `capacidade` não conta a As′: na mesma seção de concreto, o pedido não passa do da seção de armadura dupla
+            if not abaixada and (tetos := [d for d in duplas if d[0] == face and m <= d[2] * (1.0 + 1e-6)]):
+                secao = _secao_resistente(ent, x, face)
+                req = min([req] + [d[3] for d in tetos if d[4] == secao])
             pontos.append([round(float(x), 4), round(float(min(tem, req + torcao)), 4)])
         saida[face] = pontos
+    return saida
+
+
+def _secao_resistente(ent, x: float, face: str) -> tuple:
+    """(bw, h, mesa comprimida) em x, para saber se duas seções da viga são iguais."""
+    from estructo.vigas import armacao as am
+    from estructo.vigas.dimensionamento import mesa_flexao
+    if face == am.INFERIOR:
+        mesa = mesa_flexao(ent, x, next((a for a in ent.apoios if a.s0 - 1e-9 <= x <= a.s1 + 1e-9), None))
+    else:
+        mesa = ent.mesa_inf_vao(ent.vao_em(x)) if ent.mesas_inf else None
+    return tuple(round(v, 4) for v in am.secao_no_ponto(ent, x)), tuple(round(v, 6) for v in mesa or ())
+
+
+def _armaduras_duplas(res) -> list[tuple]:
+    """[(face, s, |Md|, As, seção)] das seções com armadura dupla. Fica fora a que foi dimensionada com outra seção que a de s (o
+    lado do apoio que manda, D-4451, ou o vão com a seção variável): o As dela não serve de teto."""
+    from estructo.vigas import armacao as am
+    from estructo.vigas.dimensionamento import secao_flexao
+    ent, saida = res.entrada, []
+    for sf in res.flexao:
+        if sf.resultado is None or not sf.resultado.armadura_dupla:
+            continue
+        face = am.INFERIOR if sf.resultado.positivo else am.SUPERIOR
+        secao = _secao_resistente(ent, sf.s, face)
+        apoio = next((a for a in ent.apoios if a.s0 - 1e-9 <= sf.s <= a.s1 + 1e-9), None)
+        calculo = tuple(round(v * 100.0, 4) for v in secao_flexao(ent, sf.s, apoio))
+        if (ent.secoes or ent.desniveis) and (sf.lado_que_manda or calculo != secao[0]):
+            continue
+        saida.append((face, sf.s, abs(sf.md), sf.resultado.as_adotada, secao))
     return saida
 
 

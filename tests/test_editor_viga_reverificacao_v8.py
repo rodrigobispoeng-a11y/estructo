@@ -184,6 +184,38 @@ def test_armadura_dupla_pede_o_as_da_secao(barras, falta):
     assert bool([x for x in ca.conferir_documento(doc) if x.atende is False]) is falta
 
 
+def test_armadura_dupla_na_viga_que_fica_mais_baixa():
+    """20 × 60 até 5,30 m e 20 × 40 dali em diante, pilar em 5,00 m (armadura dupla na seção de 60), 60 kN/m. Em 5,30 m o momento
+    decalado é 276 kN·m, já na seção de 40. À mão, C30, x/d = 0,45, uma camada (d = 35,5 cm, a favor de passar):
+      x = 15,975; M1 = 20 · 0,8x · 1,8214 · (d − 0,4x) = 465,57 · 29,11 = 13 553 kN·cm; As1 = 465,57/43,478 = 10,71 cm²
+      As2 = (27 600 − 13 553)/(43,478 · (35,5 − 4,5)) = 10,42 cm²; As = 21,1 cm²
+    O As da seção de 60 (18,34 cm²) não serve ali: 6 ø20 (18,85 cm²) no lugar das 4 ø25 passam no apoio e faltam no trecho."""
+    from estructo.modelo import Edificio, Pavimento, Projeto
+    from estructo.modelo import elementos as el
+    from estructo.vigas import processamento as pr
+    from test_grelha_pavimento import _pilar
+    ed = Edificio("x", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 3.0, "Fundação"), Pavimento("Térreo", 3.0, 3.0, "Tipo")])
+    proj = Projeto(edificios=[ed])
+    fund, ter = ed.pavimentos
+    for i, x in enumerate((0.0, 5.0, 10.0), 1):
+        _pilar(ed, f"P{i}", x, 0.0, fund, fund)
+    v = el.Viga("V1", b=0.2, h=0.4, pontos=[(x, 0.0) for x in (0, 5, 5.3, 10)], sem_peso_proprio=True,
+                secoes_trecho=[{"trecho": 0, "b": 0.2, "h": 0.6}, {"trecho": 1, "b": 0.2, "h": 0.6}])
+    v.cargas.append(el.CargaAplicada(valor=60.0, descricao="p"))
+    ter.vigas.append(v)
+    vp = pr.processar_pavimento(proj, ed, ter.id, servico=False).vigas[v.id]
+    assert next(x for x in vp.dimensionamento.flexao if x.rotulo == "Apoio P2").resultado.armadura_dupla
+    doc = _documento(vp.dimensionamento, vp.armacao)
+    for o in _de_cima(doc):
+        if o.ferro.bitola == 25.0:
+            o.ferro.bitola, o.ferro.quantidade = 20.0, 3
+    linhas = {x.descricao: x for x in ca.conferir_documento(doc)}
+    assert linhas["Apoio P2, em cima"].atende
+    (ln,) = _trechos(doc)
+    assert ln.descricao.endswith("em cima") and ln.adotada < ln.requerida
+    _s, adotada, pedida = min(cv.ao_longo(doc, doc.aplicacao["exigido"])["superior"], key=lambda p: abs(p[0] - 5.3001))
+    assert adotada < pedida < 21.1 and pedida > 20.0        # o detalhe do cálculo tem ali menos que os 21,1 (a barra ainda ancora)
+
 # --- V.8a -----------------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def editor(qtbot, _base):
@@ -250,6 +282,13 @@ def test_detalhe_antigo_avisa_que_precisa_ser_gerado_de_novo(qtbot, editor):
     painel = _ligar(qtbot, j)
     assert painel.ordem() == () and "gere o detalhamento de novo" in j.diagramas.aviso.text()
     assert not painel.grab().isNull()
+
+
+def test_detalhe_sem_a_armadura_do_calculo_nao_manda_gerar_de_novo(qtbot, editor):
+    _p, j = editor
+    del j.vista.doc.aplicacao["exigido"]
+    _ligar(qtbot, j)
+    assert "armadura importada" in j.diagramas.aviso.text() and "gere" not in j.diagramas.aviso.text()
 
 
 def test_viga_inclinada_acompanha_a_elevacao_girada(qtbot, editor):

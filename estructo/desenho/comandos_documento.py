@@ -2311,8 +2311,12 @@ mover_vertice.__doc__ = (_mover_vertice_so.__doc__ or "") + "\n\n    O ferro vin
 
 
 def editar_ferro(doc, *args, **kwargs) -> DiferencaDocumento:
-    """`_editar_ferro_so`, o ferro vinculado (`_com_vinculo`) e a chamada (`_com_chamada`) juntos."""
-    return _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs))))
+    """`_editar_ferro_so`, o ferro vinculado (`_com_vinculo`), a chamada (`_com_chamada`) e o corte do pilar juntos."""
+    dif = _posicao_nova_se_repetida(doc, _com_chamada(doc, _com_vinculo(doc, _editar_ferro_so(doc, *args, **kwargs))))
+    if doc.tipo != "armadura_pilar":
+        return dif
+    from estructo.pilares.redesenhar_corte import acompanhar_quantidade      # T.7i
+    return acompanhar_quantidade(doc, dif)
 
 
 editar_ferro.__doc__ = (_editar_ferro_so.__doc__ or "") + "\n\n    O ferro vinculado (vista na elevação ou cópia cotada) acompanha."

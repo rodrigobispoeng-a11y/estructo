@@ -1,0 +1,294 @@
+"""T.7i (01/01/2027): o corte do pilar se redesenha com a quantidade de barras mudada na elevação.
+
+Oráculos, todos à mão ou independentes do redesenho:
+- o arranjo: seção 50 × 20 cm, 4 × 2 barras; 10 barras são 5 × 2 (2 · 5 + 2 · 2 − 4); os eixos das barras de canto ficam a
+  2,5 cm do cobrimento + 0,63 do estribo + 0,625 de meia barra = 3,755 cm da face, e as de cima a 42,49 / 4 = 10,6225 cm;
+- o grampo (NBR 6118, 18.2.4): o estribo ø6,3 protege até 20 · 0,63 = 12,6 cm do canto: a 2ª e a 4ª barras (10,6 cm) estão protegidas
+  e só a do meio (21,2 cm) pede grampo;
+- o desenho inteiro: o que o detalhe gera do zero para o pilar já com a quantidade nova.
+"""
+from __future__ import annotations
+
+import copy
+import math
+
+import pytest
+from test_corte_acompanha_quantidade_t7g import _barra, _conferir, _doc
+
+from estructo.aplicacoes import pilar_detalhe as pdt
+from estructo.desenho import comandos_documento as cd
+from estructo.desenho import documento as dd
+from estructo.desenho.pecas_do_ferro import lances_das_pecas
+from estructo.pilares import armacao as ar
+from estructo.pilares import editor_secao as es
+from estructo.pilares.redesenhar_corte import NaoRedesenha, arranjo_novo, por_que_nao
+from estructo.pilares.verificar_secao import barras_do_desenho
+
+
+def _editar(doc, ident, q):
+    h = cd.HistoricoDocumento(doc)
+    h.executar(cd.editar_ferro(doc, ident, quantidade=q))
+    return h
+
+
+def _mapa(doc, lance):
+    return {k: v for k, v in doc.aplicacao["barras_secao"].items() if v["lance"] == lance}
+
+
+def _gerado(b, h, quantidades, arranjos, phi=12.5, estribo=5.0, modelo=pdt.MODELO_PRUMADA, altura=3.0, forma="retangular",
+            embutimento=None, **armacao):
+    aco = "CA-50" if estribo > 6 else "CA-60"
+    lances = [ar.LanceArmacao(f"N{k + 1}", altura * k, altura * (k + 1), b, h, n, phi, estribo, 0.12, arranjo=a, forma=forma)
+              for k, (n, a) in enumerate(zip(quantidades, arranjos))]
+    arm = ar.armar_pilar(lances, fck=30.0, cobrimento=0.025, prolongamento_topo=0.0, aco_estribo=aco, embutimento_arranque=embutimento,
+                         estribos_fundacao=bool(embutimento), **armacao)
+    return pdt.documentos("P1", lances, arm, nivel_base="FUND", cobrimento=0.025, aco_estribo=aco, embutimento_arranque=embutimento,
+                          modelo=modelo)
+
+
+# --- o arranjo ------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("n, antes, larguras, lado, esperado", [
+    (10, (4, 2), (0.4249, 0.1249), 0.20, (5, 2)),        # a face de 12,5 cm entre cantos continua só com eles
+    (16, (6, 2), (0.4249, 0.1249), 0.20, (8, 2)),
+    (16, (2, 6), (0.1249, 0.4249), 0.20, (2, 8)),
+    (16, (4, 4), (0.325, 0.325), 0.40, (5, 5)),          # quadrada: os mesmos espaçamentos nas duas direções
+    (8, (2, 2), (0.325, 0.325), 0.40, (3, 3)),
+    (6, (2, 2), (0.325, 0.325), 0.40, (3, 2)),           # empate: a 1ª direção
+    (4, (4, 4), (0.325, 0.325), 0.40, (2, 2)),
+    (14, (4, 3), (0.525, 0.325), 0.40, (5, 4)),          # antes 17,5 / 16,25 = 1,08; 13,1 / 10,8 = 1,21 e 10,5 / 16,25 = 0,65
+])
+def test_arranjo_novo(n, antes, larguras, lado, esperado):
+    assert arranjo_novo(n, antes, larguras, 12.5, lado) == esperado
+
+
+def test_a_face_de_cantos_recebe_barras_quando_as_outras_enchem():
+    """Passo mínimo do ø12,5: 2,28 + 1,25 = 3,53 cm. Em 42,49 cm cabem 12 espaços (3,54): 13 barras por face, 26 no total; com 28, a face
+    de 12,49 cm passa a receber: 13 × 3."""
+    assert arranjo_novo(26, (12, 2), (0.4249, 0.1249), 12.5, 0.20) == (13, 2)
+    assert arranjo_novo(28, (12, 2), (0.4249, 0.1249), 12.5, 0.20)[1] > 2
+
+
+@pytest.mark.parametrize("n, motivo", [(9, "ímpar"), (2, "4 barras"), (60, "não cabem")])
+def test_o_que_nao_tem_arranjo(n, motivo):
+    with pytest.raises(NaoRedesenha, match=motivo):
+        arranjo_novo(n, (4, 2), (0.4249, 0.1249), 12.5, 0.20)
+
+
+# --- o pilar importado ------------------------------------------------------------------------------------------------
+def test_dez_barras_no_corte_e_um_grampo_no_meio():
+    doc = _doc()
+    antes_l2 = _mapa(doc, "L2")
+    _editar(doc, _barra(doc, 1).id, 10)
+    assert _conferir(doc) == []
+    barras = sorted(barras_do_desenho(doc, "L1", pdt.N_BARRA_CORTE))
+    xs = [-0.21245 + 0.106225 * k for k in range(5)]
+    assert [(round(x, 6), round(y, 6), f) for x, y, f in barras] == [(round(x, 6), y, 12.5) for x in xs for y in (-0.06245, 0.06245)]
+    assert {(v["nx"], v["ny"]) for v in _mapa(doc, "L1").values()} == {(5, 2)}
+    assert _mapa(doc, "L2") == antes_l2
+    (g,) = [o for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    assert (g.ferro.marca, g.ferro.bitola, g.ferro.quantidade, g.ferro.grupos, g.ferro.faixa[3]) == (4, 6.3, 1, 1, 20)
+    textos = [o.anotacao.texto for o in doc.objetos if o.conjunto == "N4" and o.anotacao is not None]
+    assert sorted(textos) == sorted(["15", "20", "N4", "ø 6.3", "C/15", f"C={g.ferro.comprimento_cm}"])
+    faixa = [o.anotacao.texto for o in doc.objetos if o.conjunto == "N2|N4"]
+    assert sorted(faixa) == sorted(["N2", "N4", "20", "ø 6.3", "C/15"])
+    assert pdt.sobreposicoes(doc) == [] and dd.validar(doc) == []
+
+
+def test_o_grampo_sai_quando_as_barras_voltam_a_quatro():
+    doc = _doc()
+    n = len([o for o in doc.objetos if o.nivel == pdt.N_NA_SECAO])
+    _editar(doc, _barra(doc, 1).id, 12)
+    (g,) = [o for o in doc.objetos if o.ferro is not None and o.ferro.tipo == "grampo"]
+    assert g.ferro.quantidade == 2                       # 6 × 2, passo de 8,5 cm: 3ª e 4ª barras a 17 cm do canto
+    assert {"2x20", "2XN4"} <= {o.anotacao.texto for o in doc.objetos if o.anotacao is not None}
+    _editar(doc, _barra(doc, 1).id, 4)
+    assert _conferir(doc) == [] and len(_mapa(doc, "L1")) == 4
+    assert not [o for o in doc.objetos if "N4" in (o.conjunto or "") or (o.ferro is not None and o.ferro.marca == 4)]
+    assert len([o for o in doc.objetos if o.nivel == pdt.N_NA_SECAO]) == n
+    vivos = {o.id for o in doc.objetos}
+    assert set(doc.aplicacao["objetos"]) == vivos and set(lances_das_pecas(doc)) <= vivos
+
+
+def test_um_desfazer_so_volta_tudo():
+    doc = _doc()
+    antes = copy.deepcopy((doc.objetos, doc.aplicacao))
+    h = _editar(doc, _barra(doc, 1).id, 10)
+    depois = copy.deepcopy((doc.objetos, doc.aplicacao))
+    assert depois != antes
+    h.desfazer()
+    assert (doc.objetos, doc.aplicacao) == antes
+    h.refazer()
+    assert (doc.objetos, doc.aplicacao) == depois
+
+
+def test_quantidade_impar_deixa_o_corte_e_diz_o_motivo():
+    doc = _doc()
+    _editar(doc, _barra(doc, 1).id, 9)
+    assert [x[1:] for x in _conferir(doc)] == [(9, 8)]
+    assert "ímpar" in por_que_nao(doc, "L1") and por_que_nao(doc, "L2") == ""
+
+
+def test_o_circulo_do_usuario_fica_e_conta():
+    """8 barras mais 1 acrescentada à mão no corte; 11 na elevação: 10 do detalhe e a dele."""
+    doc = _doc()
+    ids = [o for o in doc.objetos if o.id in _mapa(doc, "L1")]
+    (x0, y0), (x1, y1) = (ids[0].primitiva.pontos[0], ids[3].primitiva.pontos[0])
+    dele = copy.deepcopy(ids[0])
+    dele.id, dele.primitiva.pontos = "doUsuario", [((x0 + x1) / 2, (y0 + y1) / 2)]
+    doc.objetos.append(dele)
+    _editar(doc, _barra(doc, 1).id, 11)
+    assert _conferir(doc) == [] and len(_mapa(doc, "L1")) == 10
+    assert any(o.id == "doUsuario" for o in doc.objetos)
+
+
+def test_as_marcas_e_os_simbolos_ficam_perto_de_onde_estavam():
+    """12 barras de duas posições (8 que sobem e 4 que morrem, ●); mais 2 nas que morrem: 8 e 6, cada uma com os 9 traços do ●."""
+    doc = _gerado(0.50, 0.20, [12, 8], [(6, 2), (4, 2)])[0]
+    por_id = {o.id: o for o in doc.objetos}
+    ids = {por_id[k].ferro.quantidade: k for k in doc.aplicacao["barras_do_corte"]["N1"]}
+    _editar(doc, ids[4], 6)
+    assert _conferir(doc) == []
+    por_id = {o.id: o for o in doc.objetos}
+    donos = [por_id[k].conjunto for k in _mapa(doc, "N1")]
+    n_morre = f"N{por_id[ids[4]].ferro.marca}"
+    assert sorted((donos.count(c) for c in set(donos))) == [6, 8] and donos.count(n_morre) == 6
+    for k in _mapa(doc, "N1"):
+        c = por_id[k].primitiva
+        tracos = [o for o in doc.objetos if o.nivel == pdt.N_BARRA_CORTE and o.primitiva.tipo == "Linha"
+                  and all(math.dist(p, c.pontos[0]) <= c.raio * 1.001 for p in o.primitiva.pontos)]
+        assert len(tracos) == (9 if por_id[k].conjunto == n_morre else 0)
+
+
+def test_as_duas_posicoes_uma_de_cada_vez():
+    """8 → 9 deixa 13 (ímpar: o corte espera); 4 → 5 fecha 14 e o corte se redesenha com 9 e 5."""
+    doc = _gerado(0.50, 0.20, [12, 8], [(6, 2), (4, 2)])[0]
+    por_id = {o.id: o for o in doc.objetos}
+    ids = {por_id[k].ferro.quantidade: k for k in doc.aplicacao["barras_do_corte"]["N1"]}
+    _editar(doc, ids[8], 9)
+    assert len(_conferir(doc)) == 1
+    _editar(doc, ids[4], 5)
+    por_id = {o.id: o for o in doc.objetos}
+    donos = [por_id[k].conjunto for k in _mapa(doc, "N1")]
+    assert _conferir(doc) == [] and sorted(donos.count(c) for c in set(donos)) == [5, 9]
+
+
+# --- contra o detalhe gerado do zero ------------------------------------------------------------------------------------
+def _retrato(doc, lance):
+    """As peças do corte do lance, no referencial do centro da seção (m): (tipo, pontos)."""
+    (ox, oy), _k = es.ajuste_da_secao(doc, lance)
+    ids = [la["lance"] for la in doc.aplicacao["lances"]]
+    pecas = lances_das_pecas(doc)
+    saida = []
+    for o in doc.objetos:
+        if pecas and pecas.get(o.id) != ids.index(lance):
+            continue
+        rel = None if o.primitiva is None else [(x - ox, y - oy) for x, y in o.primitiva.pontos]
+        if o.nivel == pdt.N_BARRA_CORTE and o.id in doc.aplicacao["barras_secao"]:
+            v = doc.aplicacao["barras_secao"][o.id]
+            saida.append((f"barra {v['i']} {v['j']} {v['nx']} {v['ny']} {v['phi']}", [*rel, (v["x"], v["y"]), (v["dx"], v["dy"])]))
+        elif o.nivel == pdt.N_NA_SECAO:
+            saida.append((f"na seção {o.primitiva.tipo}", rel))
+        elif o.ferro is not None and o.ferro.uso == "estribo":
+            f = o.ferro
+            # a altura do croqui na seção e a faixa; a abscissa depende da largura da legenda
+            saida.append((f"ferro {f.tipo} {f.quantidade} {f.grupos} {f.bitola} {f.aco} {f.comprimento_cm} {f.faixa[3]}",
+                          [(0.0, y - oy) for _x, y in f.pontos] + [(0.0, y) for _x, y in f.faixa[:2]]))
+        elif o.anotacao is not None and o.nivel == pdt.N_TEXTOS_ARMACAO:
+            saida.append((f"texto {o.anotacao.texto}", [(0.0, o.anotacao.pontos[0][1] - oy)]))
+        elif o.anotacao is not None and "|" in (o.conjunto or ""):
+            saida.append((f"faixa {o.anotacao.texto}", [(0.0, o.anotacao.pontos[0][1])]))
+    return saida
+
+
+def _iguais(a, b, tol=2e-4):
+    assert len(a) == len(b), (sorted({n for n, _p in a} ^ {n for n, _p in b}))
+    livres = list(b)
+    for nome, pontos in a:
+        par = next((x for x in livres if x[0] == nome and len(x[1]) == len(pontos)
+                    and all(math.dist(p, q) <= tol for p, q in zip(pontos, x[1]))), None)
+        assert par is not None, (nome, pontos, [x for x in livres if x[0] == nome])
+        livres.remove(par)
+
+
+SECOES = [
+    (0.50, 0.20, 8, (4, 2), 10, (5, 2), {}),
+    (0.50, 0.20, 8, (4, 2), 12, (6, 2), {}),
+    (0.20, 0.50, 8, (2, 4), 12, (2, 6), {}),                                        # em pé na planta, deitada no corte
+    (1.20, 0.25, 16, (8, 2), 12, (6, 2), {"phi": 16.0, "estribo": 6.3}),
+    (0.40, 0.40, 12, (4, 4), 16, (5, 5), {}),                                       # grampos nos dois sentidos, uma posição
+    (0.40, 0.40, 4, (2, 2), 8, (3, 3), {}),
+    (0.60, 0.40, 10, (4, 3), 14, (5, 4), {}),                                       # duas posições de grampo
+    (0.60, 0.40, 14, (5, 4), 8, (3, 3), {}),
+    (1.65, 0.19, 20, (10, 2), 24, (12, 2), {"estribo_parede": ar.ESTRIBO_PAREDE_ABERTO}),
+    (0.50, 0.20, 8, (4, 2), 12, (6, 2), {"grampos": ar.GRAMPO_TODAS}),
+    (0.50, 0.20, 8, (4, 2), 10, (5, 2), {"embutimento": 0.6}),
+    (0.50, 0.20, 8, (4, 2), 12, (6, 2), {"altura": 1.0}),
+    (0.50, 0.50, 8, (0, 0), 10, (0, 0), {"forma": "circular"}),
+]
+
+
+@pytest.mark.parametrize("b, h, n0, a0, n1, a1, kw", SECOES)
+def test_igual_ao_detalhe_gerado_com_a_quantidade_nova(b, h, n0, a0, n1, a1, kw):
+    (doc,) = _gerado(b, h, [n0], [a0], **kw)
+    (certo,) = _gerado(b, h, [n1], [a1], **kw)
+    _editar(doc, next(iter(doc.aplicacao["barras_do_corte"]["N1"])), n1)
+    assert _conferir(doc) == []
+    _iguais(_retrato(doc, "N1"), _retrato(certo, "N1"))
+    assert pdt.sobreposicoes(doc) == pdt.sobreposicoes(certo) == []
+
+
+def test_lance_isolado():
+    docs = _gerado(0.50, 0.20, [8, 8], [(4, 2)] * 2, modelo=pdt.MODELO_LANCE)
+    certo = _gerado(0.50, 0.20, [8, 10], [(4, 2), (5, 2)], modelo=pdt.MODELO_LANCE)[1]
+    doc = docs[1]
+    _editar(doc, next(iter(doc.aplicacao["barras_do_corte"]["N2"])), 10)
+    assert _conferir(doc) == [] and pdt.sobreposicoes(doc) == []
+    _iguais([x for x in _retrato(doc, "N2") if x[0].startswith(("barra", "na seção"))],
+            [x for x in _retrato(certo, "N2") if x[0].startswith(("barra", "na seção"))])
+
+
+@pytest.mark.parametrize("modelo", pdt.MODELOS)
+@pytest.mark.parametrize("b, h, arranjo", [(0.14, 0.40, (2, 2)), (0.40, 0.40, (2, 2)), (0.25, 1.20, (3, 2))])
+def test_o_croqui_novo_nao_cai_em_cima_de_nada(b, h, arranjo, modelo):
+    """O croqui do grampo abre a coluna quando não há lugar entre a seção e as linhas dos níveis."""
+    n = 2 * sum(arranjo) - 4
+    docs = _gerado(b, h, [n] * 2, [arranjo] * 2, modelo=modelo, embutimento=0.6)
+    for doc in docs:
+        for lance in doc.aplicacao["barras_do_corte"]:
+            ident = next(iter(doc.aplicacao["barras_do_corte"][lance]))
+            _editar(doc, ident, 12)
+        assert _conferir(doc) == [] and pdt.sobreposicoes(doc) == [] and dd.validar(doc) == []
+
+
+def test_as_secoes_em_l_continuam_com_o_aviso():
+    doc = _doc()
+    for v in doc.aplicacao["barras_secao"].values():
+        v["nx"] = v["ny"] = 0                       # como o mapa das seções compostas
+    _editar(doc, _barra(doc, 1).id, 10)
+    assert len(_conferir(doc)) == 1 and "retangulares" in por_que_nao(doc, "L1")
+
+
+def test_o_editor_redesenha_e_diz_por_que_nao():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from estructo.modelo import Edificio, Obra, Projeto
+    from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+    app = QApplication.instance() or QApplication([])
+    doc = _doc()
+    ed = Edificio("E", "Residencial")
+    ed.documentos.append(doc)
+    dlg = JanelaDocumentoProjeto(doc, None, Projeto(edificios=[ed], obra=Obra("O", autores=["A"])), ed)
+
+    def avisos():
+        return [t for i in range(dlg.conferencia.count()) if "no corte" in (t := dlg.conferencia.item(i).text())]
+    ident = _barra(dlg.vista.doc, 1).id
+    dlg.vista.comando_documento(cd.editar_ferro, ident, quantidade=10)
+    dlg._conferir()
+    assert avisos() == [] and len(_mapa(dlg.vista.doc, "L1")) == 10
+    dlg.vista.comando_documento(cd.editar_ferro, ident, quantidade=11)
+    dlg._conferir()
+    (aviso,) = avisos()
+    assert "11 barras na elevação e 10 no corte" in aviso and "ímpar" in aviso
+    dlg.deleteLater()
+    app.processEvents()

@@ -754,9 +754,12 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         avisos = conferir(self.vista.doc)
         if self.vista.doc.tipo == "armadura_pilar":
             from estructo.aplicacoes.pilar_detalhe import N_BARRA_CORTE
-            from estructo.pilares.verificar_secao import cortes_que_nao_batem
-            avisos += [Aviso("CORTE-DIVERGENTE", f"Lance até {nivel}: {q} barras na elevação e {n} no corte; ajuste o corte", ids)
-                       for nivel, q, n, ids in cortes_que_nao_batem(self.vista.doc, N_BARRA_CORTE)]
+            from estructo.pilares.redesenhar_corte import por_que_nao
+            from estructo.pilares.verificar_secao import lances_que_nao_batem
+            for lance, nivel, q, n, ids in lances_que_nao_batem(self.vista.doc, N_BARRA_CORTE):
+                motivo = por_que_nao(self.vista.doc, lance)      # T.7i: por que o corte não se redesenhou sozinho
+                avisos.append(Aviso("CORTE-DIVERGENTE", f"Lance até {nivel}: {q} barras na elevação e {n} no corte; ajuste o corte"
+                                    + (f" ({motivo})" if motivo else ""), ids))
         self.conferencia.clear()
         for a in avisos:
             item = QListWidgetItem(a.mensagem)

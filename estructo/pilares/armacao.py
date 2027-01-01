@@ -196,6 +196,8 @@ class LanceArmacao:
     lance_id: str = field(default="", compare=False)    # pilares iguais (P1=P2) continuam iguais
     grampos_todas: bool = False
     grampos_extra: tuple = ()
+    # T.7j: os grampos lidos do desenho do TQS, na notação de `grampos_extra`; com eles, os que a 18.2.4 pediria não entram
+    grampos_lidos: tuple | None = None
     # estribos internos escolhidos pelas barras no editor, como o «Inserir estribo fechado» do TQS V26 (28/11/2026):
     # (("fechado", i0, j0, i1, j1), ...) com i ao longo de b e j ao longo de h, de 0 a nx − 1 e ny − 1; o estribo
     # envolve as barras de i0..i1 × j0..j1
@@ -218,6 +220,8 @@ class LanceArmacao:
         object.__setattr__(self, "contorno", tuple(tuple(p) for p in self.contorno))
         object.__setattr__(self, "estribos_xy", tuple((n, tuple(tuple(p) for p in pts)) for n, pts in self.estribos_xy))
         object.__setattr__(self, "grampos_xy", tuple(tuple(g) for g in self.grampos_xy))
+        if self.grampos_lidos is not None:
+            object.__setattr__(self, "grampos_lidos", tuple(tuple(p) for p in self.grampos_lidos))
         object.__setattr__(self, "estribos_extra", tuple(tuple(p) for p in self.estribos_extra))
 
     @property
@@ -511,15 +515,21 @@ def grampos_em_toda_barra(la: LanceArmacao, cobrimento: float) -> list[float]:
     return [la.h - 2.0 * cobrimento] * max(0, nx - 2) + [la.b - 2.0 * cobrimento] * max(0, ny - 2) + inclinados
 
 
+def grampos_informados(la: LanceArmacao) -> tuple:
+    """Os grampos do lance que não vêm do cálculo: os lidos do TQS e os do editor."""
+    return (*(la.grampos_lidos or ()), *la.grampos_extra)
+
+
 def indices_de_grampos(la: LanceArmacao, em_pe: set, deitados: set) -> tuple[set, set]:
     """Os grampos do cálculo (índices k das abscissas `em_pe` e das ordenadas `deitados`, 1 a nx − 2 e 1 a ny − 2) com
-    os do editor (`grampos_todas`, `grampos_extra`): (em pé, deitados), sem repetir."""
+    os do editor (`grampos_todas`, `grampos_extra`): (em pé, deitados), sem repetir. Com `grampos_lidos`, os do cálculo não
+    entram."""
     nx, ny = la.arranjo
-    em_pe, deitados = set(em_pe), set(deitados)
+    em_pe, deitados = (set(), set()) if la.grampos_lidos is not None else (set(em_pe), set(deitados))
     if la.grampos_todas:
         em_pe |= set(range(1, nx - 1))
         deitados |= set(range(1, ny - 1))
-    for par in la.grampos_extra:
+    for par in grampos_informados(la):
         if len(par) != 2:
             continue                       # inclinado («d», `grampos_inclinados`)
         eixo, k = par[0], int(par[1])
@@ -561,7 +571,7 @@ def grampos_inclinados(la: LanceArmacao, xs, ys) -> list[tuple]:
     externa m)]. Medida como a do grampo reto, h − 2c = distância entre os eixos + φ + 2φt (o grampo envolve as barras
     e o estribo): distância + φ + 2φt, arredondada ao cm de cima (HIPÓTESE, D-513)."""
     out = []
-    for par in la.grampos_extra:
+    for par in grampos_informados(la):
         if len(par) != 5 or par[0] != "d":
             continue
         ia, ja, ib, jb = (int(k) for k in par[1:])

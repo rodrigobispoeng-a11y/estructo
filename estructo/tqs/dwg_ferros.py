@@ -35,7 +35,7 @@ __all__ = ["ASSINATURA_R10", "ErroDWGTQS", "ler_dwg_tqs"]
 
 # Tipos de entidade do DWG R10 usados aqui (numeração do formato anterior ao R13).
 _LINHA, _TEXTO, _FIM_SEQ, _POLILINHA, _VERTICE = 1, 7, 17, 19, 20
-_INSERCAO = 14  # bloco inserido: u16 índice do bloco, x, y, escalas (o símbolo de cada barra na seção do pilar, T.7f)
+_INSERCAO = 14  # número do bloco (u16), x, y e as escalas
 _CIRCULO = 3  # R10: x, y, raio (letras dos blocos de enchimento nas plantas ARP; OBRA-3 R02)
 
 # Campos do cabeçalho do Ferro Inteligente (deslocamentos dentro do bloco de dados).
@@ -203,7 +203,7 @@ class DesenhoTQS:
     linhas: list[LinhaDWG] = field(default_factory=list)
     polilinhas: list[tuple[tuple[float, float], ...]] = field(default_factory=list)
     circulos: list[tuple[float, float, float]] = field(default_factory=list)   # (x, y, raio)
-    simbolos: list[tuple[float, float, int]] = field(default_factory=list)     # blocos inseridos: (x, y, camada), T.7f
+    simbolos: list[tuple[float, float, int]] = field(default_factory=list)   # (x, y, camada) dos blocos; no pilar, as barras da seção
     cotagens: int = 0
     avisos: list[str] = field(default_factory=list)
 
@@ -353,7 +353,7 @@ def ler_dwg_tqs(origem: str | Path | bytes) -> DesenhoTQS:
         elif tipo == _CIRCULO and len(r) >= 32:
             des.circulos.append(struct.unpack_from("<3d", r, 8))
         elif tipo == _INSERCAO and len(r) >= 26:
-            des.simbolos.append((*struct.unpack_from("<2d", r, 10), e.nivel))
+            des.simbolos.append((*struct.unpack_from("<2d", r, 10), struct.unpack_from("<H", r, 4)[0]))
         elif tipo == _TEXTO and (t := texto_r10(e)) is not None:
             x, y, h, s, ang = t
             des.textos.append(TextoDWG(x, y, h, s.replace("{", "ø"), ang))

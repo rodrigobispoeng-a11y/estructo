@@ -713,6 +713,8 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     sem = barras_sem_protecao([_B(x=px, y=py) for px, py in pontos], phi_t_mm=la.estribo_mm)
     if any(getattr(p_g, "em_toda_barra", False) for p_g, _g in grampos):
         sem = range(len(pontos))      # grampo sem envolver o estribo: em toda barra que não é de canto (D-425)
+    if la.grampos_lidos is not None:
+        sem = ()                      # só os lidos do desenho do TQS, abaixo com os do editor (T.7j)
     if aberto:
         # os ganchos dos estribos em U em volta das barras dos cantos, as pontas voltando para dentro (como os grampos)
         d.conjunto = "|".join(_n(p_est))
@@ -731,7 +733,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
     # os grampos do editor (Eng. Rodrigo, 22/11/2026), no referencial do lance: com a seção girada, o em pé do lance
     # fica deitado no desenho
     if getattr(la, "arranjo", None) is not None and (getattr(la, "grampos_todas", False)
-                                                     or getattr(la, "grampos_extra", ())):
+                                                     or ar.grampos_informados(la)):
         k_pe, k_dei = ar.indices_de_grampos(la, set(), set())
         k_x, k_y = (k_dei, k_pe) if girada else (k_pe, k_dei)
         em_x = sorted({*em_x, *(round(xs[k], 9) for k in k_x if 0 < k < len(xs) - 1)})
@@ -748,7 +750,7 @@ def _grupo_secao(E: int, S: int, estilo: Estilo, la, arranjo, barras_lance, espe
             d.linha(N_NA_SECAO, (x + r, y1), (x + r, y1 + perna_g))
         # grampos inclinados do editor (Eng. Rodrigo, 22/11/2026): o desenho do grampo em pé girado para ligar as duas
         # barras (índices no referencial do lance; com a seção girada, abscissa e ordenada trocam)
-        for par in getattr(la, "grampos_extra", ()):
+        for par in ar.grampos_informados(la):
             if len(par) != 5 or par[0] != "d":
                 continue
             ia, ja, ib, jb = (int(k) for k in par[1:])

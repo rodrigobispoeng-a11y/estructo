@@ -73,3 +73,4 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 55 | [55-mt.md](roadmap/55-mt.md) | MT. Fluidez das funcionalidades novas (pedido do Eng. Rodrigo, 25/12/2026) |
 | 56 | [56-bp.md](roadmap/56-bp.md) | BP. Biblioteca de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026: «crie uma central para editar biblioteca de perfis padrão e perfis de usuário, separando em categorias de perfis») |
 | 57 | [57-vn.md](roadmap/57-vn.md) | VN. Vento em edificações, como o Notus (pedido do Eng. Rodrigo, 26/12/2026: «Vamos incorporar uma ferramenta igual no estructo», só no edifício metálico) |
+| 58 | [58-ifc.md](roadmap/58-ifc.md) | IFC. Edifício a partir do IFC (pedido do Eng. Rodrigo, 01/01/2027: «Crie uma opção de montar um edifício inteiro no estructo a partir de uma importação de um IFC») |

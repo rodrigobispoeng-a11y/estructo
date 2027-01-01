@@ -118,6 +118,7 @@ A_DIREITA, A_ESQUERDA, NA_FRENTE, ATRAS = "À direita da linha", "À esquerda da
 NA_PAREDE, NO_PERFIL, COM_GAIOLA, SEM_GAIOLA = "Na parede", "No perfil", "Com gaiola", "Sem gaiola"
 CONCRETO, ALVENARIA = "Concreto", "Alvenaria"
 IGUAIS, OUTRAS = "Iguais às terças", "Escolher"
+IGUAL_AO_BANZO, OUTRO_PERFIL = "Igual ao banzo", "Escolher"                        # MET.37d
 PELA_LARGURA = "Pela largura do vão"                                                # AS.9s
 NADA_NA_BORDA, PAREDE, GUARDA_CORPO_NA_BORDA = "Nada", "Parede", "Guarda-corpo"             # AS.9u5
 BORDAS = ("borda_baixo", "borda_cima", "borda_esquerda", "borda_direita")
@@ -301,7 +302,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _perfil("superior_curvo", "Banzo superior", "TC 114,30 × 6,30", se=_BANZO_CURVO, curvo=True, ajuda="Perfil I ou tubo, os que o cálculo verifica curvos."),
         _perfil("inferior_do_curvo", "Banzo inferior", "TC 114,30 × 6,30", se=_BANZO_CURVO, curvo=True, ajuda="Perfil I ou tubo. Reto ou no mesmo arco do superior."),
         _perfil("montante", "Montantes", 'L 2" × 3/16"'),
-        _perfil("montante_do_apoio", "Montante no apoio", "W 150 × 22,5", se=(("montante_apoio", (ENGASTADO, "Articulado")),)),
+        Parametro("perfil_apoio", "Perfil do montante no apoio", IGUAL_AO_BANZO, opcoes=(IGUAL_AO_BANZO, OUTRO_PERFIL), grupo="Perfis",
+                  se=(*_BANZO_RETO, ("montante_apoio", (ENGASTADO, "Articulado"))),
+                  ajuda="O do banzo superior. Em U deitado, abre para dentro da tesoura e o canto com cada banzo é chanfrado, na bissetriz dos dois."),
+        _perfil("montante_do_apoio", "Montante no apoio", "W 150 × 22,5", se=(("montante_apoio", (ENGASTADO, "Articulado")), (("contorno", "perfil_apoio"), (ARCO_CURVO, OUTRO_PERFIL)))),
         _perfil("diagonal", "Diagonais", 'L 2" × 1/4"'),
         Parametro("alma", "Alma dos banzos", AUTOMATICA, opcoes=(AUTOMATICA, "De pé", "Deitada"), se=_BANZO_RETO, grupo="Perfis",
                   ajuda="Automática: o banzo em U fica deitado, com a alma para fora e as mesas para dentro da tesoura; os outros, de pé. No X e no K, todos de pé."),
@@ -846,6 +850,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
     if tipo not in PARAMETROS:
         raise ConjuntoInvalido(f"macro desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
+    if tipo == TESOURA and "montante_do_apoio" in parametros and "perfil_apoio" not in parametros:          # MET.37d: a de antes guarda o perfil que tem
+        v["perfil_apoio"] = OUTRO_PERFIL
     for p in PARAMETROS[tipo]:
         if p.chave not in valendo(tipo, v):
             continue
@@ -1023,10 +1029,13 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
                     montantes[round(p[0], 6)] = (min(pe, p, key=lambda x: x[1]), max(alto, q, key=lambda x: x[1]))
         for k, (p, q) in enumerate(sorted(montantes.values()), 1):
             no_apoio = p[0] <= tr.TOL or p[0] >= vao - tr.TOL
-            perfil = v["montante_do_apoio"] if no_apoio else alma["montante"]
+            do_banzo = no_apoio and not curvo and v["perfil_apoio"] == IGUAL_AO_BANZO
+            perfil = v["banzo_superior"] if do_banzo else v["montante_do_apoio"] if no_apoio else alma["montante"]
+            para_dentro = 1.0 if p[0] < vao / 2 else -1.0
+            aberto = do_banzo and do_catalogo(perfil).forma in ("U", "Ue") and _deitado(perfil, v)          # as mesas para dentro da tesoura, como as dos banzos
             saida.por(f"{r}M{k}", ponto(p), ponto(q), perfil, "Montante",
                       (not (no_apoio and v["montante_apoio"] == ENGASTADO), True),
-                      ((1.0 if p[0] < vao / 2 else -1.0) * d[0], (1.0 if p[0] < vao / 2 else -1.0) * d[1], 0.0)
+                      tuple(para_dentro * x for x in em_pe) if aberto else tuple(para_dentro * x for x in d)
                       if do_catalogo(perfil).forma in (*DE_COSTAS, "2LU") else None)          # as costas no plano da tesoura e os dois lados iguais
         for k, (p, q) in enumerate(sorted((t.nos[i], t.nos[j]) for papel, i, j in t.barras if papel == "Diagonal"), 1):
             saida.por(f"{r}D{k}", ponto(p), ponto(q), alma["diagonal"], "Diagonal")

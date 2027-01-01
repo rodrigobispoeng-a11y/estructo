@@ -639,6 +639,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              *(["Os eixos das terças mudam de uma tesoura para outra desta marca: ver a planta da cobertura."] if deitada and eixos is None else []),
              *(["Montantes e diagonais em duas cantoneiras, formando um U, soldadas por dentro das mesas dos banzos: uma aba encostada na mesa e a outra para dentro."]
                if por_fora is not None and not any(b.nome in o.f.fora_das_mesas for _k, b in x.barras) else []),
+             *(["Montante do apoio em U, aberto para dentro da treliça, e banzos cortados em chanfro, na bissetriz do canto, e soldados um no outro em todo o contorno."]
+               if any(b.funcao == "Montante" and cs_ and min(map(len, cs_[0].pontas)) and pf.perfil(b.perfil).forma in ("U", "Ue") for _k, b in x.barras for cs_ in [x.cortadas.get(b.id, ())]) else []),
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else []),
@@ -677,13 +679,13 @@ def _corte_da_barra(x: fb.Trelica, barra) -> tuple:
 
 
 def _mesas_dos_banzos(x: fb.Trelica, plano):
-    """A área que as mesas dos banzos cobrem, no plano da treliça, quando a alma são duas cantoneiras por dentro delas; senão, nada."""
+    """A área que as mesas dos banzos, e as do montante do apoio em U, cobrem, no plano da treliça, quando a alma são duas cantoneiras por dentro delas; senão, nada."""
     from shapely.geometry import MultiPoint
     from shapely.ops import unary_union
     if not any(pf.perfil(b.perfil).forma == "2LU" for _k, b in x.barras):
         return None
     return unary_union([MultiPoint([plano([float(v) / 1000 for v in cj.ponto(*q)]) for fa in faces_do_perfil(cj) for q in fa]).convex_hull
-                        for _k, b in x.barras if b.funcao.startswith("Banzo") for cj in x.cortadas.get(b.id, ())])
+                        for _k, b in x.barras if b.funcao.startswith("Banzo") or b.funcao == "Montante" and pf.perfil(b.perfil).forma in ("U", "Ue") for cj in x.cortadas.get(b.id, ())])
 
 
 def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None) -> list:

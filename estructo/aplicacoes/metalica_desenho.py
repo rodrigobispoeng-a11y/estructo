@@ -592,9 +592,11 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         mt.marcas_dos_cortes(f, oc, planos, contornos)
     chapas: dict[tuple, str] = {}                            # a de trás do banzo fica no lugar da da frente
     das_barras = _na_frente_das_chapas(x, plano, com_chapa)
+    no_meio = False
     for c in x.chapas:
         pontos = [p for fa in c.faces for p in fa]
         dentro = com_chapa and _entre_as_mesas(x, d, pontos)
+        no_meio = no_meio or bool(dentro)
         q = _silhueta(f, N_CHAPA, pontos, plano, das_barras if dentro else None, N_OCULTA if dentro else None)
         chapas[tuple(round(sum(v) / len(q), 2) for v in zip(*q))] = o.f.chapas[c.chapa]
     for (cx, cy), nome in sorted(chapas.items()):
@@ -657,7 +659,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *([("Montantes e diagonais" if not any(pf.perfil(b.perfil).forma == "2LU" for _k, b in x.barras) else "Barras 2L da tabela")
-                + " em duas cantoneiras de costas, com a chapa de nó entre elas, soldada na alma do banzo, no meio das mesas."] if com_chapa and x.chapas else []),
+                + " em duas cantoneiras de costas, com a chapa de nó entre elas, soldada na alma do banzo, no meio das mesas."] if no_meio else []),
              *(["Chapas de nó no alinhamento das abas dos banzos, uma de cada lado, soldadas de topo na ponta da aba, com penetração total.",
                 "Duas cantoneiras afastadas, em U, cada uma soldada em filete por dentro da chapa do seu lado."] if nas_abas is not None else
                ["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else []),

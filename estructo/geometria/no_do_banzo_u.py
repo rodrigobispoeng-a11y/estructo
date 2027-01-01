@@ -91,6 +91,14 @@ def gerar(f: gl.Feito, pontas, recebem, v: dict) -> None:
             return almas
         lado = float(d @ (almas[0].a - almas[1].a)) / float(np.linalg.norm(almas[0].a - almas[1].a))
         return almas if abs(lado) < NO_MEIO else almas[:1] if lado > 0 else almas[1:]
+    if nas_abas:
+        for q in recebem:
+            if pf.aba_inclinada(pf.perfil(q.nome)):
+                raise lm.LigacaoInvalida("as abas deste U laminado são mais finas na ponta, e a chapa não ficaria no alinhamento delas: use a chapa de nó no meio")
+            if abs(float(q.R[:, 1] @ N)) > 0.02 or float(dirs(q.R[:, 1]) @ soma) < 0.05:
+                raise lm.LigacaoInvalida("as chapas no alinhamento das abas pedem o banzo em U deitado, aberto para os montantes e as diagonais")
+        if espessura < (aba := max(pf.perfil(q.nome).tf for q in recebem)) - 0.01:
+            f.avisar(f"a chapa de nó, de {espessura:g} mm, é mais fina que a aba do banzo, de {aba:g} mm".replace(".", ","))
     barras = []                                              # [ponta, D, W, meia largura, t, cobre]
     for x in pontas:
         perfil = pf.perfil(x.barra.perfil)
@@ -227,6 +235,8 @@ def montar(obra, v: dict, f: gl.Feito, principal: str, barras: list[str]) -> boo
             raise lm.LigacaoInvalida("as chapas no alinhamento das abas pedem montantes e diagonais de duas cantoneiras afastadas, em U")
         if not outros:
             return _num_banzo_so(obra, v, f, principal, cantoneiras)
+    elif v["no_banzo"] != lm.NO_MEIO or v["prender"] != lm.SOLDADA or v["forma"] != lm.JUSTA or abs(v["desvio"]) > 0.05 or v["recuos"]:
+        return False                                         # as de antes da MET.37e e as que esta chapa não atende: uma chapa por perfil
     if len(outros) != 1 or not _em_u(de[principal].nome) or not cantoneiras or len(cantoneiras) + 1 != len(barras):
         return False
     juntas = [(math.dist(p, q), p) for p, _n in gl._pontas(de[principal]) for q, _m in gl._pontas(de[outros[0]])]

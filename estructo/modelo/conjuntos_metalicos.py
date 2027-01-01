@@ -1068,7 +1068,13 @@ def _da_alma(v: dict) -> dict[str, str]:
     escolhidos = {k: v[k] for k in ("montante", "diagonal")}
     if v["cantoneiras"] == DUAS_DE_COSTAS and {"cantoneiras", "chapa_de_no"} <= valendo(TESOURA, v):
         return {k: _de_costas(p, v["chapa_de_no"]) if pf.perfil(p).forma == "L" else p for k, p in escolhidos.items()}
-    larguras = {pf.largura_interna(pf.perfil(v[k])) for k in ("banzo_superior", "banzo_inferior")}
+    banzos = [pf.perfil(v[k]) for k in ("banzo_superior", "banzo_inferior")]
+    larguras = {pf.largura_interna(p) for p in banzos}
+    if v["cantoneiras"] == DUAS_NAS_ABAS and "chapa_nas_abas" in valendo(TESOURA, v):          # MET.37f
+        if not _deitado(v["banzo_superior"], v) or len(larguras) > 1 or not min(larguras) or any(pf.aba_inclinada(p) for p in banzos):
+            raise ConjuntoInvalido("as chapas de nó no alinhamento das abas pedem os dois banzos em perfil U deitado, da mesma largura e com as abas de espessura constante")
+        if not all(pf.perfil(p).forma == "L" and pf.em_u(p, min(larguras)) for p in escolhidos.values()):
+            raise ConjuntoInvalido("as chapas de nó no alinhamento das abas pedem cantoneiras em que as duas caibam entre as abas dos banzos")
     if not _deitado(v["banzo_superior"], v) or v["cantoneiras"] not in (DUAS_EM_U, DUAS_NAS_ABAS) or len(larguras) > 1 or not (largura := larguras.pop()):
         return escolhidos
     pares = {k: pf.em_u(p, largura) if pf.perfil(p).forma == "L" else "" for k, p in escolhidos.items()}
@@ -2840,6 +2846,8 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     dados["eixos"] = tuple(tuple(p) for p in dados.get("eixos") or ())
     if dados.get("tipo") == TERCAS and isinstance(dados.get("parametros"), dict):          # AS.9n e AS.9o: antes havia uma só na cumeeira e na calha
         dados["parametros"] = {"cumeeira": UMA, "aberta": MESMO_LADO, "calha": UMA, **dados["parametros"]}
+    if dados.get("tipo") == TESOURA and isinstance(dados.get("parametros"), dict):         # MET.37d: a de antes guarda o perfil que tem no apoio
+        dados["parametros"] = {"perfil_apoio": OUTRO_PERFIL, **dados["parametros"]}
     if dados.get("tipo") == AREA and isinstance(dados.get("parametros"), dict):            # AS.9f: a área de antes não levava carga
         dados["parametros"] = {"leva_carga": False, **dados["parametros"]}
     if isinstance(dados.get("parametros"), dict):

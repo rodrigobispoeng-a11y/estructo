@@ -140,3 +140,14 @@ def test_folha(obra):
     for d in (d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS")):
         t = [x.texto for o in d.objetos for x in (o.anotacao, o.primitiva) if x is not None and getattr(x, "texto", "")]
         assert any("no alinhamento das abas" in q for q in t) and not any("de costas" in q for q in t) and any(q.endswith("× 4,75") and q[0].isdigit() for q in t)
+
+
+def test_as_cantoneiras_saem_tracejadas_atras_das_chapas(obra):
+    """Pedido do Eng. Rodrigo, 01/01/2027. A barra entra 80 mm na chapa (1,5 × 50,8 = 76,2, de 5 em 5): atrás dela ficam duas bordas de 80 mm e a ponta de 50,8. Em 1:25, com
+    traço de 2,0 mm e vão de 1,0, cada borda (3,2 mm) tem 2,2 de traço e a ponta (2,03), 2,0: 6,4 mm, ou 160 mm na peça. São 7 montantes e 8 diagonais, 30 pontas."""
+    from estructo.aplicacoes.metalica_folha import N_OCULTA
+    p, e, _t = obra
+    d = next(d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS"))
+    tracos = {tuple(sorted((round(x, 4), round(y, 4)) for x, y in o.primitiva.pontos)) for o in d.objetos if o.primitiva is not None and o.nivel == N_OCULTA
+              and all(-0.1 < x < 12.1 and -0.1 < y < 1.5 for x, y in o.primitiva.pontos)}          # na elevação, fora da vista de cima e dos cortes
+    assert 1000 * sum(math.dist(a, b) for a, b in tracos) == pytest.approx(30 * 160.0, rel=0.05)

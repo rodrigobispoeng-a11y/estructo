@@ -542,9 +542,10 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     por_fora, com_chapa = _mesas_dos_banzos(x, plano), _com_chapa_no_u(x)          # MET.37e
     if com_chapa:
         por_fora = _mesas_dos_banzos(x, plano, com_chapa)
-    nas_abas = _chapas_nas_abas(x, plano, d)                                       # MET.37f: a da frente cobre a ponta das cantoneiras
+    nas_abas = _chapas_nas_abas(x, plano, d)                                       # MET.37f: a da frente cobre a ponta das cantoneiras, que ali sai tracejada
+    atras_das_chapas = None
     if nas_abas is not None:
-        por_fora = por_fora.union(nas_abas)
+        atras_das_chapas, por_fora = nas_abas.difference(por_fora), por_fora.union(nas_abas)
     for _chave, barra in x.barras:
         p = pf.perfil(barra.perfil)
         largura, altura = (p.b, p.h)
@@ -564,7 +565,9 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         if linha:
             contornos += _banzo_curvo(f, x.cortadas.get(barra.id, ()), plano, meia, linha, oc)
         for cj in x.cortadas.get(barra.id, ()) if not linha else ():
-            q = _silhueta(f, N_PERFIL, [cj.ponto(*q) for fa in faces_do_perfil(cj) for q in fa], plano, por_fora if p.forma == "2LU" or barra.id in com_chapa else None)
+            atras = atras_das_chapas if p.forma == "2LU" else None
+            q = _silhueta(f, N_PERFIL, [cj.ponto(*q) for fa in faces_do_perfil(cj) for q in fa], plano, por_fora if p.forma == "2LU" or barra.id in com_chapa else None,
+                          N_OCULTA if atras is not None else None, atras)
             contornos.append(q)
             for p1, p2 in zip(q, (*q[1:], q[0])):
                 oc.reta(p1, p2)
@@ -743,9 +746,10 @@ def _mesas_dos_banzos(x: fb.Trelica, plano, com_chapa=()):
                         for _k, b in x.barras if b.funcao.startswith("Banzo") or b.funcao == "Montante" and pf.perfil(b.perfil).forma in ("U", "Ue") for cj in x.cortadas.get(b.id, ())])
 
 
-def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None, tracejada=None) -> list:
+def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None, tracejada=None, so_ali=None) -> list:
     """O contorno da peça no plano da treliça. `pontos`: em mm, no edifício. Devolve os cantos. `encobre`: a área das peças da frente, em que a
-    linha não se vê e, como no projeto de exemplo, não se desenha, a não ser no nível `tracejada`."""
+    linha não se vê e, como no projeto de exemplo, não se desenha, a não ser no nível `tracejada`; com `so_ali`, só na parte
+    escondida que fica nessa área."""
     from shapely.geometry import MultiPoint
     casco = MultiPoint([plano([float(v) / 1000 for v in p]) for p in pontos]).convex_hull
     q = list(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else list(casco.coords)
@@ -757,7 +761,7 @@ def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None, tracejada=None
             if linha.length > 1e-4:
                 f.prim(nivel, "Polilinha", list(linha.coords))
         if tracejada is not None:
-            atras = casco.exterior.intersection(encobre.buffer(1e-5))
+            atras = casco.exterior.intersection((encobre if so_ali is None else so_ali).buffer(1e-5))
             atras = linemerge(atras) if atras.geom_type == "MultiLineString" else atras
             for linha in getattr(atras, "geoms", [atras]):
                 for a, b in zip(linha.coords, linha.coords[1:]) if linha.length > 1e-4 else ():

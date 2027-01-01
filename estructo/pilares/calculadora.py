@@ -66,10 +66,17 @@ class ResultadoPilar:
     dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
     localizados: object = None      # pilar_parede.DispensaLocalizados do pilar-parede do modelo (U.11a2)
     faixas: tuple = ()              # pilar_parede.DemandaFaixa verificadas no arranjo (U.11b2b2)
+    faixas_sem_torcao: bool = False     # D-4531: as faixas já foram verificadas sem a Asl de torção (17.7.1.2)
     # R.1 (28/11/2026, relatório de pilares): λx = ℓe,x/ix e λy = ℓe,y/iy do lance (15.8.2, os mesmos ℓe e a mesma seção
     # bruta da análise de 2ª ordem, `secoes_lance.analisar_lance_pilar_padrao`) e o método de 2ª ordem local usado
     esbeltez: tuple = ()            # (λx, λy)
     metodo: str = ""                # chave de `METODOS_2A_ORDEM`
+
+    @property
+    def efeito_localizado(self) -> bool:
+        """As faixas têm o efeito localizado da 15.9.3; falso com faixas só pelos esforços das lâminas (D-4530)."""
+        loc = self.localizados
+        return bool(self.faixas) and (loc is None or (loc.pilar_parede and not loc.dispensa))
 
     @property
     def pendencias(self) -> list[str]:
@@ -78,7 +85,7 @@ class ResultadoPilar:
         if (self.localizados is not None and self.localizados.pilar_parede and not self.localizados.dispensa
                 and not self.faixas):
             out.append(f"pilar-parede: {self.localizados.porque}; o processo das faixas (15.9.3) não foi aplicado")
-        if self.faixas and self.torcao_no_arranjo:
+        if self.faixas and self.torcao_no_arranjo and not self.faixas_sem_torcao:
             out.append("pilar-parede com torção: as faixas (15.9.3) foram verificadas sem o desconto da armadura "
                        "longitudinal de torção (17.7.1.2)")
         if self.transversal is not None and any(c.torcoes for c in self.transversal.combinacoes):
@@ -330,6 +337,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     )
     from estructo.pilares.transversal_poligonal import (
         geometria_transversal,
+        secao_sem_torcao_poligonal,
         transversal_poligonal,
     )
 
@@ -341,14 +349,18 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y, d.esp_x2, d.h2)
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
 
+    faixas_sem_torcao = getattr(d.restricao_secao, "desconta_torcao", False)            # D-4531
+
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
+        aceita_secao = (d.restricao_secao.com_torcao(torcao, secao_sem_torcao_poligonal) if torcao and faixas_sem_torcao
+                        else d.restricao_secao)
         escolha = preferir_bitola_maior(
             lambda ac: menor_arranjo_poligonal(lance, esf, 0.0, bitolas=o.bitolas, cobrimento=d.cobrimento,
                                                estribo_mm=phi_t, emenda_traspasse=o.emenda_traspasse,
                                                taxa_maxima=o.taxa_maxima,
                                                fator_vertice=o.fator_vertice, gama_n=g, torcao=torcao,
                                                m1d_min_coef=o.m1d_min_coef, aceita=ac,
-                                               aceita_secao=d.restricao_secao, aco=o.aco_calculo(),
+                                               aceita_secao=aceita_secao, aco=o.aco_calculo(),
                                                **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
@@ -387,7 +399,8 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in escolha.resultado.verificadas)
     return ResultadoPilar(escolha, estribo, pior.cortante_x, pior.cortante_y, sol, arr.area / sec.area, trans, torcao,
-                          dim)
+                          dim,
+                          faixas_sem_torcao=faixas_sem_torcao)
 
 
 def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:

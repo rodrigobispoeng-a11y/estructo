@@ -20,8 +20,10 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_apoios as ma
+from estructo.aplicacoes import metalica_barra_dobrada as mbd
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_esticador as met
+from estructo.aplicacoes import metalica_perfis_dos_conjuntos as mpc
 from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
@@ -573,11 +575,13 @@ def _marcas(v: Vista, lados: bool) -> None:
     """A marca de cada chapa com a seta; as iguais no mesmo lugar juntas. `lados`: diz se está na frente ou atrás da alma (L.A. e L.P.)."""
     f, d = v.f, v.d
     grupos: dict[tuple, list] = {}
+    c0 = d.corpos[0].caixa
+    solta = d.quebrada or d.escada and float(c0[1][0] - c0[0][0]) < 0.75 * (d.acabado[1] - d.acabado[0])       # AS.2w: o banzo em trechos da tesoura lida
     for c, nome in zip(d.corpos, d.nomes):
-        if nome and (c is not d.corpos[0] or d.quebrada):
+        if nome and (c is not d.corpos[0] or solta):
             m = (c.caixa[0] + c.caixa[1]) / 2
             grupos.setdefault((nome, round(m[0] / 5), round(float(m @ v.outro) / 5)), []).append(c)
-    if d.nomes[0] and not d.quebrada:
+    if d.nomes[0] and not solta:
         fica = max(v.tr.fica, key=lambda t: t[1] - t[0])
         w = v.largura([d.corpos[0]])[1]
         mv.chamada_livre(f, v.oc, [d.nomes[0]], v.p(fica[0] + 0.72 * (fica[1] - fica[0]), w), preferir=(1.0, 1.0))
@@ -1077,6 +1081,8 @@ def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=
     A1) vai para a escala seguinte, a não ser que o projetista tenha escolhido a dele."""
     d = so_o_perfil(da_peca(o, marca.peca)) if simples else da_peca(o, marca.peca)
     nome = nome_do_perfil(marca.marca) if simples else marca.marca
+    if not simples and (dobras := mbd.dobrada(d)) is not None:
+        return mbd.documento(o, marca, dobras, ordem, cabecalho, elementos=ids_do_modelo(o, marca))
     d.interrupcao = o.interrupcoes.get(nome)
     if escolhida := o.escala(nome, 0):
         return _na_escala(o, marca, d, ordem, cabecalho, escolhida, simples, True)[0]
@@ -1216,6 +1222,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         w0, w1 = v.largura()
         total = tem_pontas(d)
         refs, dos_furos = o_que_cotar(v, qual == "alma")
+        refs = mpc.com_as_pontas(v, refs) if marca.pontas else refs
         filas = (len(refs) > 2) + bool(dos_furos)
         de_cima, de_baixo = ((2 if total else 1) + 0.4 + (folga is not None and not vistas)) * FILA_MM, (filas + 1) * FILA_MM + (9.0 if filas else 0.0)
         folga_marcas = FOLGA_MARCAS_MM
@@ -1238,6 +1245,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         if _ve_a_curva(d, outro) and not any(feita for feita, _q in vistas if _ve_a_curva(d, feita.outro)):
             _da_curva(v, peca)
         cotar(v, refs, dos_furos, pe0, pe1, ao_lado)
+        if marca.pontas:
+            mpc.cotar_bicos(v)
         if folga and not vistas:
             aos_eixos(v, folga, pe0, *(("DE PT A PT",) if pts else ()))
         s = -1.0 if d.vertical else 1.0
@@ -1268,6 +1277,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             _das_aberturas(v)
         elif v is vistas[0][0]:
             _da_boca(v, peca)
+            if d.escada and o.cena is not None and o.cena.lidas:
+                mpc.inclinacoes(v)
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []
@@ -1330,6 +1341,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
     if d.curva is not None:
         notas.append(nota_da_curva(peca))
+    notas += marca.notas
     if simples:
         notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca, com_simbolo)):

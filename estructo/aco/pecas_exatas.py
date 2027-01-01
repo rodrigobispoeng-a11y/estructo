@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import InitVar, dataclass, field, fields, replace
 from fractions import Fraction
 from functools import cached_property
@@ -386,6 +386,43 @@ class PerfilExato:
         return self.massa * self.comprimento / 1000.0
 
 
+def linha_do_eixo(faces) -> np.ndarray | None:
+    """Os vértices da linha do eixo, de uma ponta à outra; None se o sólido não é uma barra de seção constante."""
+    q = np.vstack(faces)
+    unicos, qual = np.unique(np.round(q, 2), axis=0, return_inverse=True)
+    qual = qual.ravel()
+    # os anéis: na tampa, os vértices da ponta; cada face do lado liga o vértice de um anel ao do seguinte
+    tampas, lados, k = [], defaultdict(list), 0
+    for f in faces:
+        v = qual[k:k + len(f)]
+        k += len(f)
+        if len(f) > 4:
+            tampas.append(set(v.tolist()))
+        for a, b in zip(v, np.roll(v, -1)):
+            lados[int(a)].append(int(b))
+            lados[int(b)].append(int(a))
+    if len(tampas) != 2:
+        return None
+    vistos, anel, meios = set(tampas[0]), set(tampas[0]), []
+    while anel:
+        meios.append(unicos[list(anel)].mean(0))
+        anel = {b for a in anel for b in lados[a]} - vistos
+        vistos |= anel
+    meios = np.array(meios)
+    if len(vistos) != len(unicos) or len(meios) < 2:
+        return None
+    passo = np.diff(meios, axis=0)
+    d = passo / np.linalg.norm(passo, axis=1)[:, None]
+    fica = [0, *(i for i in range(1, len(meios) - 1) if float(d[i - 1] @ d[i]) < math.cos(math.radians(1.0))), len(meios) - 1]
+    return meios[fica]
+
+
+def dobras_da_barra(parte: pd.ParteDetalhada) -> np.ndarray | None:
+    """AS.2w: a linha do eixo da barra redonda com dobra; None nas outras peças."""
+    linha = linha_do_eixo([np.asarray(q, float) for q in parte.faces]) if parte.nome.startswith("Ø") else None
+    return linha if linha is not None and len(linha) > 2 else None
+
+
 def perfil(parte: pd.ParteDetalhada) -> PerfilExato:
     faces = [np.asarray(f, float) for f in parte.faces]
     e = eixo_do_perfil(faces)
@@ -398,6 +435,10 @@ def perfil(parte: pd.ParteDetalhada) -> PerfilExato:
     k = max(range(len(faces)), key=lambda i: abs(float(vetores[i] @ e)))
     area = abs(float(vetores[k] @ e))
     area -= sum(abs(float(_normal(np.asarray(a, float)) @ e)) for i, a in parte.vazios if i == k)
+    if (dobras := dobras_da_barra(parte)) is not None:       # AS.2w: o comprimento de corte, e não o de ponta a ponta
+        passos = np.diff(dobras, axis=0)
+        comprimento = float(np.linalg.norm(passos, axis=1).sum())
+        area = max(float(np.linalg.norm(_normal(f))) for f in faces if len(f) > 4)
     q = faces[k] - np.outer(faces[k] @ e, e)
     return PerfilExato(parte.nome, parte.marca, parte.aco, comprimento, area * DENSIDADE * 1000.0,
                        float(np.linalg.norm(np.roll(q, -1, 0) - q, axis=1).sum()) / 1000.0)
@@ -487,7 +528,7 @@ class Exata:
 
     @property
     def perfil(self) -> str:
-        return f"Ch {self.geometria.peca.partes[0].nome}" if self._da_chapa else self.geometria.perfis[0][1].nome
+        return f"Ch {self.geometria.peca.partes[0].nome.removeprefix('Ch ')}" if self._da_chapa else self.geometria.perfis[0][1].nome
 
     @property
     def aco(self) -> str:
@@ -797,9 +838,9 @@ def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
 
 def _a_mesma(a: Geometria, b: Geometria) -> bool:
     """Os mesmos perfis, com menos de 1 mm de diferença no comprimento, e as mesmas chapas e furos nos mesmos lugares; a peça pode estar
-    lida da outra ponta ou girada meia volta (a espelhada é outra peça)."""
+    lida da outra ponta ou girada meia volta (a espelhada é outra peça). O comprimento de corte da barra dobrada soma os trechos: 2 mm (AS.2w)."""
     if len(a.perfis) != len(b.perfis) or len(a.chapas) != len(b.chapas) or \
-            any(x.nome != y.nome or x.aco != y.aco or abs(x.comprimento - y.comprimento) >= IGUAIS for (_a, x), (_b, y) in zip(a.perfis, b.perfis)) or \
+            any(x.nome != y.nome or x.aco != y.aco or abs(x.comprimento - y.comprimento) >= IGUAIS * (2 if x.nome.startswith("Ø") else 1) for (_a, x), (_b, y) in zip(a.perfis, b.perfis)) or \
             Counter(id(c) for _x, c in a.chapas) != Counter(id(c) for _x, c in b.chapas):
         return False
 
@@ -877,6 +918,23 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
     return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, em_mm(b.comprimento)))]) for b in d.parafusos]
 
 
+def _soldas_lidas(p: pd.PecaDetalhada, g: Geometria) -> tuple:
+    """AS.2w: as soldas que o arquivo traz, uma por peça soldada e perna: três cordões ou mais são o contorno."""
+    from estructo.aco.conjuntos_soldados import SoldaNoDetalhe
+    from estructo.modelo import pecas_soldadas as ps
+    formas = {id(x): f for x, f in g.chapas} | {id(x): f.nome for x, f in g.perfis}
+    por: dict[tuple, list] = {}
+    for i, _j, perna, lados, quantos, comprimento, filete in p.soldas:
+        if (forma := formas.get(id(p.partes[i]))) is not None:
+            por.setdefault((i, forma, perna, filete), []).append((lados, quantos, comprimento))
+    saida = {}
+    for (_i, forma, perna, filete), cordoes in por.items():
+        n = sum(lados * quantos for lados, quantos, _c in cordoes)
+        lados = ps.DOIS_LADOS if n == 2 or all(x[0] == 2 for x in cordoes) else ps.UM_LADO if n == 1 else ps.CONTORNO
+        saida.setdefault((forma, perna, filete), SoldaNoDetalhe(forma, perna, ps.FILETE if filete else ps.TOTAL, lados))
+    return tuple(sorted(saida.values(), key=lambda s: -s.perna))
+
+
 def exatas(edificio):
     """(ids dos elementos já detalhados, [(marca, elemento, geometria, [peças])], chapas avulsas {ChapaExata: n}, parafusos)."""
     nomes = {x.id: x.nome for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas))}
@@ -889,7 +947,7 @@ def exatas(edificio):
             lugares = [x for x in p.lugares if id(x) not in sai]
             if not lugares or not p.partes:
                 continue
-            if p.partes[0].tipo != pd.PERFIL:
+            if p.partes[0].tipo != pd.PERFIL and not (p.soldas and p.partes[0].tipo == pd.CHAPA):           # as chapas que o arquivo diz soldadas saem num conjunto
                 for x in p.partes:
                     if x.tipo == pd.CHAPA and x.faces:
                         avulsas[unica(chapa(x))] += len(lugares)
@@ -901,11 +959,12 @@ def exatas(edificio):
                 continue
             cobertos |= {i for x in lugares for i in x.elementos}
             g = unica.geometria(p)
+            soldas = _soldas_lidas(p, g) if p.soldas else ()
             igual = next((y for y in grupos if y[0] == p.marca and _a_mesma(y[2], g)), None)
             if igual is not None:                            # a mesma marca com décimos de diferença: uma peça só
-                igual[3].extend(Exata(igual[2], x, nomes.get(x.elemento_id, p.marca), p.elemento, p.elemento) for x in lugares)
+                igual[3].extend(Exata(igual[2], x, nomes.get(x.elemento_id, p.marca), p.elemento, p.elemento, soldas=igual[3][0].soldas) for x in lugares)
                 continue
-            grupos.append((p.marca, p.elemento, g, [Exata(g, x, nomes.get(x.elemento_id, p.marca), p.elemento, p.elemento) for x in lugares]))
+            grupos.append((p.marca, p.elemento, g, [Exata(g, x, nomes.get(x.elemento_id, p.marca), p.elemento, p.elemento, soldas=soldas) for x in lugares]))
         for b, lugares in dos_nos:
             if lugares:
                 parafusos[(b.diametro, b.comprimento, b.classe)] += len(lugares)

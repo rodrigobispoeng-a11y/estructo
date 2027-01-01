@@ -513,6 +513,8 @@ class Marca:
     marca: str
     peca: object
     pecas: list
+    notas: tuple = ()                # AS.2w: o que se escreve embaixo do desenho dela
+    pontas: bool = False             # AS.2w: o desenho cota o corte inclinado das pontas
 
     @property
     def quantidade(self) -> int:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -12,6 +12,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
@@ -61,6 +62,7 @@ class Plano:
     tesouras: list = field(default_factory=list)           # as que passam pelo plano, em que as terças dele se apoiam: só o pedaço junto dele
     niveis: list = field(default_factory=list)             # mm: os que se marcam mesmo sem viga
     prolongar: list = field(default_factory=list)          # x (mm) das linhas de pilar que se veem só como eixo
+    fachada: int = 0                                       # AS.2w: o número da face da estrutura, vista de fora
     terreno: bool = True                                   # a linha do pé dos pilares
 
     def __post_init__(self) -> None:
@@ -181,6 +183,8 @@ def _nos_do_plano(cena: mc.Cena, pl: Plano) -> list:
     """[(nó, x, z)] em mm: os que têm o apoio no plano, ou que ficam nele e recebem uma viga dele."""
     meus = {id(p) for p in pl.pecas}
     fora = np.cross(pl.direita, mv.Z)
+    if cena.lidas:
+        return [(n, float((n.ponto - pl.origem) @ pl.direita), float(n.ponto[2])) for n in ll.na_vista(cena, pl.pecas)]
     return [(n, float((n.lugar - pl.origem) @ pl.direita), float(n.lugar[2])) for n in mc.nos(cena)
             if (id(n.apoio) in meus and (n.tipo not in mc.DAS_BARRAS or any(id(v) in meus for v in n.vigas))) or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
 
@@ -542,7 +546,19 @@ def _do_eixo(o, cena, nome, p, d) -> Plano | None:
         h = sorted(float((x - org) @ normal) for x in q.pontas)
         if q.elemento == fb.TRELICA and h[1] - h[0] > 1000 and h[0] < JUNTO_DO_PLANO and h[1] > -JUNTO_DO_PLANO:
             tesouras.append(q)
-    return Plano(org, dire, pecas, sorted(cruzam), tesouras=tesouras)
+    pl = Plano(org, dire, pecas, sorted(cruzam), tesouras=tesouras)
+    return _de_fora(o, nome, pl) if cena.lidas else pl
+
+
+def _de_fora(o, nome: str, pl: Plano) -> Plano:
+    """AS.2w: nos eixos das quatro faces, a elevação é a fachada, vista de fora da obra."""
+    exs, eys = mv.ortogonais(o.eixos)
+    faces = [(eys[:1], mv.X), (exs[-1:], mv.Y), (eys[-1:], -mv.X), (exs[:1], -mv.Y)]
+    for k, (ponta, direita) in enumerate(faces, 1):
+        if ponta and ponta[0][1] == nome:
+            sinal = 1.0 if float(direita @ pl.direita) > 0 else -1.0
+            return replace(pl, direita=sinal * pl.direita, eixos=sorted((sinal * u, n) for u, n in pl.eixos), fachada=k)
+    return pl
 
 
 def _extremos(q: mc.Peca) -> tuple:
@@ -569,8 +585,8 @@ def _uniao(trechos) -> float:
 def _elevacao(o, cena, nomes, pl: Plano, ordem: int):
     us = [float((p - pl.origem) @ pl.direita) for q in pl.pecas for p in _extremos(q)]
     zs = [float(p[2]) for q in pl.pecas for p in _extremos(q)]
-    nome = f"ELEVAÇÃO DO EIXO {nomes[0]}" if len(nomes) == 1 else f"ELEVAÇÃO DOS EIXOS {', '.join(nomes[:-1])} E {nomes[-1]}"
-    do_doc = "Elevação do" + nome.removeprefix("ELEVAÇÃO DO").replace("S EIXOS", "s eixos").replace(" EIXO ", " eixo ")
+    nome = f"FACHADA {pl.fachada} - ELEVAÇÃO DO EIXO {nomes[0]}" if pl.fachada else f"ELEVAÇÃO DO EIXO {nomes[0]}" if len(nomes) == 1 else f"ELEVAÇÃO DOS EIXOS {', '.join(nomes[:-1])} E {nomes[-1]}"
+    do_doc = "Elevação do" + nome.partition("ELEVAÇÃO DO")[2].replace("S EIXOS", "s eixos").replace(" EIXO ", " eixo ")
     f = _Folha(o.escala(do_doc, _escala(ESCALAS_DE_ELEVACAO, (max(us) - min(us), ELEVACAO_MM[0] - 40), (max(zs) - min(zs), ELEVACAO_MM[1] - 60))))
     u0, u1, zp, zt, fundo, oc = vista(f, o, cena, pl, (0.0, 0.0))
     marcas_das_deitadas(f, oc, cena, pl.pecas, pl.direita, pl.origem, zp)

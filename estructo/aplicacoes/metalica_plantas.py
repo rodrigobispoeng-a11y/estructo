@@ -29,6 +29,7 @@ from estructo.aplicacoes.metalica_folha import (
 from estructo.desenho.dxf_documento import PERSPECTIVA
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import pecas_soldadas as ps
 
 AZIMUTE, ELEVACAO = -105.0, 35.264          # graus: de onde se olha a perspectiva
 ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125, 150, 175, 200, 250, 300, 400, 500)
@@ -72,6 +73,21 @@ def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=
         if n.numero in mv.NIVEL_DO_TIPO.values():
             n.nome += " " + PERSPECTIVA
     return d
+
+
+CANTOS = ((-120.0, "FRENTE E ESQUERDA"), (-60.0, "FRENTE E DIREITA"), (60.0, "FUNDOS E DIREITA"), (120.0, "FUNDOS E ESQUERDA"))
+ALTURA_DO_CANTO = 22.0                                   # graus
+
+
+def dos_cantos(o, cena: mc.Cena) -> list:
+    """AS.2w: a estrutura vista dos quatro cantos, com os eixos que se encontram em cada um no título."""
+    corpos, furos = da_perspectiva(cena), dos_furos(cena.pecas)
+    exs, eys = mv.ortogonais(o.eixos)
+    saida = []
+    for k, (az, lados) in enumerate(CANTOS):
+        canto = f"CANTO DOS EIXOS {(exs[0] if math.cos(math.radians(az)) < 0 else exs[-1])[1]} E {(eys[0] if az < 0 else eys[-1])[1]}" if exs and eys else lados
+        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}"))
+    return saida
 
 
 def extensao(corpos, x, y) -> tuple:
@@ -291,6 +307,7 @@ def trecho_maior(v: mc.Peca) -> tuple:
 # --- a planta das vigas -------------------------------------------------------------------------------------------------------
 def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     """`detalhes`: os das ligações; `torres`: as que têm detalhe próprio, com `numero`, `contorno` (m) e `nome`."""
+    from estructo.aplicacoes import metalica_ligacoes_lidas as ll
     dela = {id(v) for v in n.vigas}
     nos = [q for q in mc.nos(cena) if any(id(v) in dela for v in (q.apoio, *q.vigas))]
     pilares = {id(p): p for p in cena.pilares if p.caixa[0][2] < n.z - 700 and p.caixa[1][2] > n.z - 600}
@@ -312,7 +329,8 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     for v in sorted(n.vigas, key=lambda v: float(np.linalg.norm(v.pontas[1] - v.pontas[0]))):
         a, b = trecho_maior(v)
         marca_ao_longo(f, oc, cena.na_planta(v.marca), a, b, meia_largura(v), preferir=_para_dentro(a, b, centro))
-    etiquetas(f, oc, cena, [(q, q.ponto[:2] / 1000) for q in nos if q.chave not in marcados])
+    etiquetas(f, oc, cena, [(q, q.ponto[:2] / 1000) for q in nos if q.chave not in marcados] +
+              [(q, q.ponto[:2] / 1000) for q in ll.na_vista(cena, [*n.vigas, *pilares.values()], lambda q: abs(q.ponto[2] - n.z) < 700)])
     bx0, by0, bx1, _by1 = f.caixa()
     y = by0 - 4.0 * f.mm
     mv.titulo(f, f"PLANTA DE MONTAGEM DAS VIGAS - {n.nome.upper()}", (bx0, y), sob=CF if any(v.marca in cena.contraflechas for v in n.vigas) else "")
@@ -362,7 +380,7 @@ def _tercas(edificio, barras) -> tuple[list, list]:
     xs, ys, sao = [], [], {b.id for b in edificio.barras_metalicas if b.funcao == "Terça"}
     for p in barras:
         a, b = (q[:2] / 1000 for q in p.pontas)
-        if p.elemento_id in sao:
+        if p.elemento_id in sao or p.nome == "Terça":
             if abs(a[0] - b[0]) < 0.001:
                 xs.append(float(a[0]))
             elif abs(a[1] - b[1]) < 0.001:
@@ -373,7 +391,8 @@ def _tercas(edificio, barras) -> tuple[list, list]:
 def cobertura(o, cena: mc.Cena, ordem: int):
     """As barras em qualquer posição (terças, contraventamentos, vigas de cobertura e tesouras) vistas por cima, com os pilares embaixo."""
     from estructo.aco import fabricacao as fb
-    barras = [p for p in cena.pecas if p.elemento in (fb.BARRA, fb.TRELICA) and _em_planta(p) > 500 and not _de_parede(p)]
+    from estructo.aplicacoes import metalica_ligacoes_lidas as ll
+    barras = [p for p in cena.pecas if p.elemento in (fb.BARRA, fb.TRELICA) and _em_planta(p) > 500 and not _de_parede(p)] + _da_cobertura_lida(cena)
     if not barras:
         return None
     xs = [q[:2] / 1000 for p in barras for q in p.caixa] + [p.T[:2] / 1000 for p in cena.pilares]
@@ -399,7 +418,8 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc, meio=tercas)
     # os detalhes antes das marcas, que têm a peça inteira para se acomodar
     daqui = {id(p) for p in barras}
-    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
+    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)] +
+              [(n, n.ponto[:2] / 1000) for n in ll.na_vista(cena, barras)])
     for p in sorted(barras, key=lambda p: (p.elemento != fb.TRELICA, _em_planta(p))):
         a, b = (q[:2] / 1000 for q in p.pontas)
         if p.elemento_id in contra:
@@ -411,6 +431,20 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     bx0, by0, *_ = f.caixa()
     mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm), sob=CF if any(p.marca in cena.contraflechas for p in barras) else "")
     return _documento(f, nome, MONTAGEM, ordem)
+
+
+def _da_cobertura_lida(cena: mc.Cena) -> list:
+    """AS.2w: as peças do arquivo que não estão nos planos das paredes: as tesouras, as terças e o que as trava."""
+    from shapely.geometry import MultiPoint, Point
+    nomeadas = [p for p in cena.pecas if p.nome and p.elemento not in (pd.PILAR, pd.VIGA, ps.CHAPA)]
+    if not nomeadas or len(cena.pilares) < 3:
+        return []
+    dentro = MultiPoint([tuple(p.T[:2]) for p in cena.pilares]).convex_hull.buffer(-DA_PAREDE)
+    return [p for p in nomeadas if p.nome in DA_COBERTURA or not _de_parede(p) and dentro.contains(Point(*(sum(p.pontas) / 2)[:2]))]
+
+
+DA_COBERTURA = ("Terça", "Treliça", "Meio banzo", "Mão francesa")
+DA_PAREDE = 400.0                # mm do contorno dos pilares para dentro
 
 
 def _em_planta(p: mc.Peca) -> float:

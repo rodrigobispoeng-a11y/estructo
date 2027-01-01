@@ -440,6 +440,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2u Chapa solta no meio de duas longarinas, na peça do IFC: metade do peso em cada uma, com qualquer giro do edifício (D-4470)
 - [ ] AS.2v Barra quase de prumo da peça soldada, mudada no programa num edifício girado, volta a ser a do arquivo se a peça também mudar nele (caso
   raro, com aviso)
+- [x] AS.2w IFC de fabricação do Tekla detalhado por inteiro: parafusos, furos e soldas lidos, um detalhe para cada ligação diferente, fachadas, quatro
+  perspectivas, barras dobradas, o corte de cada perfil dos conjuntos soldados e a lista de material no fim (D-4580 a D-4582)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas

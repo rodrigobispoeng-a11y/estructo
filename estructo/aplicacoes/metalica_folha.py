@@ -31,6 +31,7 @@ NIVEIS = ((N_PERFIL, "Perfis"), (N_CHAPA, "Chapas"), (N_FURO, "Furos e parafusos
           (N_CONCRETO, "Concreto e grout"), (N_CHUMBADOR, "Chumbadores"), (N_SOLDA, "Símbolos de solda"),
           (N_SUBTITULO, "Títulos das vistas"), (N_COTA, "Cotas e níveis"), (N_TITULO, "Título"))
 MONTAGEM, LIGACOES, CONJUNTOS, CHAPAS = "met_montagem", "met_ligacoes", "met_conjuntos", "met_chapas"        # `gerar_folhas.SUFIXOS_FOLHA`
+LISTAS = "met_lista"                                         # AS.2w: a lista de material sozinha, no fim
 SUBTITULO_MM = 2.8
 ESCALAS_DE_PLANTA = (50, 75, 100, 125, 150, 200, 250, 500)
 ESCALAS_DE_PECA = (10, 15, 20, 25, 30, 40, 50, 75, 100)

@@ -35,9 +35,11 @@ from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_deck_detalhes as dt
 from estructo.aplicacoes import metalica_gabarito as mg
 from estructo.aplicacoes import metalica_ligacoes as ml
+from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import metalica_nomes as nm
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
+from estructo.aplicacoes import metalica_perfis_dos_conjuntos as mpc
 from estructo.aplicacoes import metalica_trelica as mt
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import metalica_steel_deck as dk
@@ -53,6 +55,7 @@ from estructo.aplicacoes.metalica_folha import (
     ITEM,
     LIGACOES,
     LINHA_MM,
+    LISTAS,
     N_CHAPA,
     N_EIXO,
     N_MARCA,
@@ -117,6 +120,7 @@ class Obra:
     lajes: list                   # AS.9j: as áreas de steel deck, `armadura_laje_mista.DaArea`
     telhas: list                  # AS.9b: as macros de telha e de painel, `metalica_telhamento.DaMacro`
     nomes: nm.Nomes = field(default_factory=nm.Nomes)
+    lidas: list = field(default_factory=list)                # AS.2w: as ligações do modelo de fabricação, `metalica_ligacoes_lidas.Tipo`
 
     @cached_property
     def chumbadores(self) -> list:
@@ -143,12 +147,13 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
     bases = mb.bases(cena)
     nomes = nm.fixar(edificio, torres, ligacoes, bases, do_zero)                     # AS.2b
     mn.nomear(cena, ligacoes)
-    o.escalas = ms.escolhidas(edificio, ligacoes, bases, nomes.numerada)
+    lidas = ll.detalhes(cena, ligacoes, max((d.numero for d in ligacoes), default=len(torres)) + 1)
+    o.escalas = ms.escolhidas(edificio, [*ligacoes, *lidas], bases, nomes.numerada)
     o.interrupcoes = ms.interrupcoes(edificio.documentos)
     lugares = mk.lugares(edificio, ligacoes, bases)
     lajes = dk.areas(edificio, float(_criterio(edificio, criterios, "peso_especifico_concreto_armado")))
     return Obra(o, niveis, torres, ligacoes, bases, lugares, lv.verificacoes(edificio, criterios, lugares, modelo), lajes,
-                mtl.das_macros(edificio, {x.macro.id for x in lajes}), nomes)
+                mtl.das_macros(edificio, {x.macro.id for x in lajes}), nomes, lidas)
 
 
 @dataclass(frozen=True)
@@ -197,6 +202,8 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
             docs.append(mj.chapa(o, c, marca, k, _cabecalho, (limites or {}).get(CHAPAS)))
         elif x.grupo == GRUPO_CHUMBADORES:
             docs.append(mcb.chumbador(o, x.dados[1], x.dados[0], _cabecalho, (limites or {}).get(CHAPAS)))
+    if o.cena.lidas and escolha is None:                     # AS.2w: cada perfil dos conjuntos de mais de um, como sai do corte
+        docs += [mj.conjunto(o, m, k, _cabecalho, escalas, (limites or {}).get(CONJUNTOS)) for k, m in enumerate(mpc.marcas(o), mpc.PRIMEIRO)]
     # a peça simples pedida no editor (MET.30) se refaz com a obra ou com o conjunto dela
     simples = {a["marca"] for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao") if (a or {}).get("peca_simples")}
     docs += _simples(o, escalas, simples if escolha is None else simples & escolha.desenhos, (limites or {}).get(CONJUNTOS))
@@ -208,7 +215,7 @@ def _documentos(edificio, criterios, escolha, limites, modelo, norte) -> tuple[l
     # a vista fora da lista de emissão que já foi desenhada segue em dia com o modelo
     ja_desenhadas = {(a or {}).get("vista_id") for tipo, a in sob_demanda.campos(edificio.documentos, "tipo", "aplicacao") if tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
-    ms.marcar(docs, o, obra.ligacoes, obra.bases)
+    ms.marcar(docs, o, [*obra.ligacoes, *obra.lidas], obra.bases)
     avisos = [*f.avisos, *obra.nomes.avisos()]
     if not vistas:
         return docs, avisos
@@ -251,8 +258,10 @@ def inventario(obra: Obra) -> list[Item]:
         onde = por.get(d, [])
         saida.append(Item(GRUPO_LIGACOES, d, (onde[0].onde + (f" e mais {len(onde) - 1}" if len(onde) > 1 else "")) if onde else "",
                           frozenset(i for x in onde for i in x.elementos if i)))
-    if obra.ligacoes or obra.bases and obra.verificadas:
-        saida.append(Item(GRUPO_LIGACOES, QUADRO, f"{len(obra.ligacoes)} detalhes"))
+    for d in obra.lidas:
+        saida.append(Item(GRUPO_LIGACOES, ll.nome_do_desenho(d), f"{d.quantidade}× {d.titulo}", frozenset(p.elemento_id for n in d.nos for p in n.pecas if p.elemento_id)))
+    if obra.ligacoes or obra.lidas or obra.bases and obra.verificadas:
+        saida.append(Item(GRUPO_LIGACOES, QUADRO, f"{len(obra.ligacoes) + len(obra.lidas)} detalhes"))
     if any(c.parametros.get("viga_mista") for c in obra.o.edificio.conjuntos_metalicos) and \
             (com_pinos := [t for t in vigas_mistas.trechos(obra.o.edificio)[0] if t.linhas]):                      # AS.9g
         saida.append(Item(GRUPO_LIGACOES, vm.NOME, f"{sum(t.quantos for t in com_pinos)} pinos", frozenset(t.apoio.id for t in com_pinos)))
@@ -341,7 +350,8 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
                 d.aplicacao[ITEM] = item
                 docs.append(d)
     if quer(PERSPECTIVA):
-        do_item(PERSPECTIVA, [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))])
+        do_item(PERSPECTIVA, mp.dos_cantos(o, cena) if obra.lidas else
+                [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))])
     if obra.bases and quer(LOCACAO):
         do_item(LOCACAO, [mb.locacao(o, cena, obra.bases)])
     if quer(PLANTAS):
@@ -358,8 +368,11 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
     for d in obra.ligacoes:
         if quer(d.nome):
             do_item(d.nome, ml.desenhos(o, [d], verificada))
+    for d in obra.lidas:
+        if quer(nome := ll.nome_do_desenho(d)):
+            do_item(nome, ll.desenhos(o, [d]))
     if quer(QUADRO):
-        docs.append(_quadro_de_nos(obra.bases, obra.ligacoes, obra.verificadas))
+        docs.append(_quadro_de_nos(obra.bases, obra.ligacoes, obra.verificadas, obra.lidas))
     if obra.lajes:
         lista = fechamentos.lista(o.edificio)[0]
         for k, x in enumerate(obra.lajes):
@@ -395,9 +408,9 @@ def _telhamento(obra: Obra, quer) -> list:
     return docs
 
 
-def _quadro_de_nos(bases, nos, verificadas=None):
+def _quadro_de_nos(bases, nos, verificadas=None, lidas=()):
     """Cada nome de nó, quantas vezes ele se repete e o que ele liga (MET.28), e a ligação do projeto que o verifica, quando há (MET.22c)."""
-    if not nos and not (bases and verificadas):
+    if not nos and not lidas and not (bases and verificadas):
         return None
     f, y = _Folha(ESCALA_DA_LISTA), 0.0
     linhas = mn.linhas_do_quadro(nos)
@@ -407,9 +420,13 @@ def _quadro_de_nos(bases, nos, verificadas=None):
         linhas = [[*x, verificadas[x[0]].no_quadro] for x in linhas]
     if nos:
         _x1, y = _em_colunas(f, 0.0, 0.0, "QUADRO DE DETALHES DOS NÓS", colunas, linhas, f"TOTAL {sum(t.quantidade for t in nos)} NÓS")
+    if lidas:
+        _x1, y = _em_colunas(f, 0.0, y - 8.0 * f.mm if nos else 0.0, "QUADRO DE DETALHES DAS LIGAÇÕES",
+                             (("DETALHE", 18), ("QUANT.", 16), ("LIGAÇÃO", 58), ("PERFIS", 92), ("PARAFUSOS POR NÓ", 62)), ll.linhas_do_quadro(lidas),
+                             f"TOTAL {sum(d.quantidade for d in lidas)} LIGAÇÕES")
     if bases:
         quantas = sorted(Counter(b.numero for b in bases).items())
-        _tabela(f, 0.0, y - 8.0 * f.mm if nos else 0.0, "QUADRO DE BASES", (("BASE", 14), ("QUANT.", 16), *((RESISTENCIA,) if verificadas else ())),
+        _tabela(f, 0.0, y - 8.0 * f.mm if nos or lidas else 0.0, "QUADRO DE BASES", (("BASE", 14), ("QUANT.", 16), *((RESISTENCIA,) if verificadas else ())),
                 [[f"{n:02d}", str(q), *((verificadas[f"Base {n:02d}"].no_quadro,) if verificadas else ())] for n, q in quantas],
                 f"TOTAL {len(bases)}")
     return _documento(f, QUADRO, LIGACOES, 999)
@@ -743,11 +760,12 @@ def _tabela(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, total
 
 
 LINHAS_POR_COLUNA = 70           # da lista de material: mais do que isto, o quadro continua ao lado
+LINHAS_DO_ARQUIVO = 100          # AS.2w: na obra lida do IFC, a lista tem a folha só dela, na altura toda da A1
 
 
-def _em_colunas(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, total: str) -> tuple[float, float]:
+def _em_colunas(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, total: str, altura: int = LINHAS_POR_COLUNA) -> tuple[float, float]:
     """O quadro comprido em pedaços lado a lado, cada um com o cabeçalho, para caber na altura da folha."""
-    pedacos = [linhas[k:k + LINHAS_POR_COLUNA] for k in range(0, len(linhas), LINHAS_POR_COLUNA)] or [[]]
+    pedacos = [linhas[k:k + altura] for k in range(0, len(linhas), altura)] or [[]]
     fundo = y0
     for k, p in enumerate(pedacos):
         d, y = _tabela(f, x0, y0, titulo + (" (CONT.)" if k else ""), colunas, p, total if p is pedacos[-1] else "")
@@ -806,6 +824,7 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
     f = _Folha(ESCALA_DA_LISTA)
     fab, mm = o.f, f.mm
     entre = 12.0 * mm
+    altura, folha = (LINHAS_DO_ARQUIVO, LISTAS) if o.cena.lidas else (LINHAS_POR_COLUNA, CHAPAS)
     lotes = _Lotes(o)
     separa = len(lotes.das_marcas()) + (len(lotes.do_peso()) + 4 if lotes.colunas else 0) > LINHAS_POR_COLUNA or len(fab.chapas) > LINHAS_POR_COLUNA - 15
     folhas = []
@@ -814,7 +833,7 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
         f.sublinhado(nome, (0.0, 12.0 * mm), "", TITULO_DETALHE_MM, N_TITULO)
         f.texto(N_SUBTITULO, f"PESO TOTAL {_dec(fab.peso)} kg ({_dec(fab.peso * 9.80665 / 1000 / KN_POR_TF, 2)} tf)", (_largura(nome, TITULO_DETALHE_MM) * mm + 14.0 * mm, 12.0 * mm),
                 altura_mm=SUBTITULO_MM, alinhar="esquerda")
-        folhas.append(_documento(f, nome.capitalize(), CHAPAS, 1990 + k))
+        folhas.append(_documento(f, nome.capitalize(), folha, 1990 + k))
     # peças
     linhas, total = [], 0.0
     for m, quantas, onde in lotes.das_marcas():
@@ -825,15 +844,17 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
             continue
         a, b = x.acabado
         funcao = fb.nome_na_lista(x)
-        nota = "**" if x.curva is not None else "*" if x.eixo_a_eixo else ""                          # AS.4c
-        linhas.append([m.marca, str(quantas), funcao, x.perfil, _mm(b - a if x.curva is None else x.comprimento) + nota, _dec(x.peso),
+        dobrada = x.perfil.startswith("Ø") and x.comprimento > b - a + 1.0                              # AS.2w
+        nota = "**" if x.curva is not None else "***" if dobrada else "*" if x.eixo_a_eixo else ""     # AS.4c
+        linhas.append([m.marca, str(quantas), funcao, x.perfil, _mm(b - a if x.curva is None and not dobrada else x.comprimento) + nota, _dec(x.peso),
                        _dec(x.peso * quantas), *onde])
     d1, y1 = _em_colunas(f, 0.0, 0.0, "LISTA DE PEÇAS", (("MARCA", 16), ("QUANT.", 16), ("PEÇA", 32), ("PERFIL", 48), ("COMPRIMENTO (mm)", 34), ("kg/un.", 20), ("kg", 22),
-                                                            *lotes.colunas), linhas, f"PESO DAS PEÇAS {_dec(total)} kg")
+                                                            *lotes.colunas), linhas, f"PESO DAS PEÇAS {_dec(total)} kg", altura)
     notas = ["* comprimento de eixo a eixo"] if any(x[4].endswith("*") and not x[4].endswith("**") for x in linhas) else []
-    notas += ["** perfil curvo: comprimento desenvolvido no eixo"] if any(x[4].endswith("**") for x in linhas) else []
+    notas += ["** perfil curvo: comprimento desenvolvido no eixo"] if any(x[4].endswith("**") and not x[4].endswith("***") for x in linhas) else []
+    notas += ["*** barra dobrada: comprimento de corte, no eixo"] if any(x[4].endswith("***") for x in linhas) else []
     if notas:
-        f.texto(N_QUADRO, "; ".join(notas), (0.0, y1 + 2.0 * mm), alinhar="esquerda")
+        f.texto(N_QUADRO, "; ".join(notas), (0.0, y1 + (2.0 if len(linhas) <= altura else -3.0) * mm), alinhar="esquerda")
     if lotes.colunas:                                        # AS.8b: embaixo das peças ou, na folha só delas, ao lado
         _em_colunas(f, *((d1 + entre, 0.0) if separa else (0.0, y1 - 9.0 * mm)), "PESO POR " + " E ".join(nome for nome, _w in lotes.colunas),
                 (*lotes.colunas, ("PEÇAS", 16), ("kg", 22)), lotes.do_peso(), f"PESO TOTAL {_dec(fab.peso)} kg")
@@ -879,7 +900,12 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
         linhas.append([marca, str(n), c.texto("Ch "), c.aco, _dec(c.peso), _dec(n * c.peso)])
     if linhas:
         _d, y2 = _em_colunas(f, *((d2 + entre, 0.0) if separa else (x2, y2 - 9.0 * mm)), "LISTA DE CHAPAS", (("MARCA", 16), ("QUANT.", 16), ("CHAPA", 52), ("AÇO", 34), ("kg/un.", 20), ("kg", 22)), linhas,
-                         f"CHAPAS {_dec(das_chapas)} kg; PINTURA {_dec(das_faces)} m²" + (f"; MADEIRA {_dec(das_pranchas)} kg" if das_pranchas else ""))
+                         f"CHAPAS {_dec(das_chapas)} kg; PINTURA {_dec(das_faces)} m²" + (f"; MADEIRA {_dec(das_pranchas)} kg" if das_pranchas else ""), altura)
+    if o.cena.lidas and (dos_conjuntos := mpc.marcas(o)):    # AS.2w: os que se cortam para os conjuntos soldados; o peso deles já está na lista de peças
+        linhas = [[m.marca, str(m.quantidade), m.peca.perfil, _mm(q.comprimento), _dec(q.peso), _dec(m.quantidade * q.peso), ", ".join(mpc.conjuntos_de(m))]
+                  for m in dos_conjuntos for _p, q in m.peca.geometria.perfis]
+        _em_colunas(f, *((_d + entre, 0.0) if separa else (x2, y2 - 9.0 * mm)), "PERFIS DOS CONJUNTOS SOLDADOS (JÁ CONTADOS NA LISTA DE PEÇAS)",
+                    (("MARCA", 16), ("QUANT.", 16), ("PERFIL", 48), ("COMPRIMENTO (mm)", 34), ("kg/un.", 20), ("kg", 22), ("CONJUNTOS", 52)), linhas, "", altura)
     # parafusos e furos
     x3 = max(d2, f.caixa()[2]) + entre
     topo = 0.0
@@ -902,7 +928,10 @@ def _lista(o: _Obra, verificadas=None, chumbadores=()) -> list:
     notas = ("Medidas em mm e níveis em m; conferir medidas, níveis e locação na obra antes de fabricar.",
              f"Perfis no aço de cada quadro; chapas {r.aco_chapas}; parafusos {r.classe}; chumbadores {fb.CHUMBADOR}." if _acos_dos_criterios(fab, r) else
              "Perfis, chapas, parafusos e chumbadores no aço de cada quadro.",
-             "Solda com eletrodo E70XX; filete com a perna indicada em cada peça, em todo o contorno do encontro.",
+             "Filete com a perna, os lados e o comprimento do modelo de fabricação, indicados em cada peça; eletrodo E70XX, a confirmar." if o.cena.lidas else
+             "Solda com eletrodo E70XX; filete com a perna" + (", os lados e o comprimento indicados em cada peça." if any(p.soldas for p in o.cena.pecas) else
+                                                               " indicada em cada peça, em todo o contorno do encontro."),
+             "Furos, espaçamentos e distâncias às bordas do modelo de fabricação; a resistência das ligações não foi verificada aqui." if o.cena.lidas else
              "Espaçamentos e distâncias dos furos às bordas pela NBR 8800:2024, 6.3.9 e 6.3.11.",
              *([lv.nota(verificadas or {})] if fab.ligacoes or fab.bases or verificadas else []),
              "O peso é o do material líquido, sem perdas, parafusos e solda.",

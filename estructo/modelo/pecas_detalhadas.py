@@ -74,6 +74,9 @@ class PecaDetalhada:
     elemento: str = VIGA
     partes: list[ParteDetalhada] = field(default_factory=list)            # a primeira é o perfil principal
     lugares: list[LugarDaPeca] = field(default_factory=list)
+    # AS.2w: [(índice da parte soldada, da que a segura, perna em mm, 1 ou 2 lados, quantos cordões iguais, comprimento de cada um em mm, se é filete)]
+    soldas: list = field(default_factory=list)
+    nome: str = ""                                    # AS.2w: o que o arquivo diz que a peça é («Terça»), para as listas
 
 
 @dataclass

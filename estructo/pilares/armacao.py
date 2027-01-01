@@ -211,6 +211,8 @@ class LanceArmacao:
         # do JSON as listas voltam como listas: tuplas, para comparar e para o hash
         object.__setattr__(self, "numeros", tuple(self.numeros))
         object.__setattr__(self, "grampos_extra", tuple(tuple(p) for p in self.grampos_extra))
+        if self.grampos_lidos is not None:
+            object.__setattr__(self, "grampos_lidos", tuple(tuple(p) for p in self.grampos_lidos))
         object.__setattr__(self, "estribos_extra", tuple(tuple(p) for p in self.estribos_extra))
 
     @property

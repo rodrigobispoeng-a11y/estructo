@@ -99,6 +99,8 @@ def test_secao_deitada_no_desenho_vai_para_os_lados_do_pilar():
     r = tp._secao_do_lance(em_pe, 12, lida, 7, {35.0, 27.2})
     assert r["arranjo"] == (3, 5) and {tuple(sorted(g[1:])) for g in r["grampos_lidos"] if g[0] == "d"} == \
         {tuple(sorted(g[1:])) for g in NA_SECAO if g[0] == "d"}
+    salvo = dataclasses.replace(em_pe, grampos_lidos=[list(g) for g in r["grampos_lidos"]])            # como volta do arquivo
+    assert hash(salvo) == hash(dataclasses.replace(em_pe, grampos_lidos=r["grampos_lidos"]))
     assert sorted(g for g in r["grampos_lidos"] if g[0] != "d") == [("y", 1), ("y", 2), ("y", 3)]
 
 

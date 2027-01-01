@@ -335,3 +335,17 @@ def test_ligacoes_levam_o_nome_dos_nos(obra):
         d, aviso = mk.documento(o.o, o.cena, v)
         assert d is not None, aviso
         assert any(lugar.detalhe.removeprefix("DET. ") in t for t in _textos(d) if t.startswith("DET. ")), tipo
+
+
+def test_o_esquema_sai_da_folha_que_fica_sem_pilares(obra):
+    """AS.2y2: refeitos só os pilares, a folha continua com os outros conjuntos e perde a «Localização», que mostraria pilares de outra folha."""
+    from estructo.aplicacoes import metalica_pilar as mpl
+    p, e, _o = obra
+    cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)
+    _gerar(p, e)
+    esquemas = {d.id for d in e.documentos if mpl.NA_FOLHA in d.aplicacao}
+    mistas = {v.folha_id for v in e.vistas_folha if v.documento_id in esquemas}
+    ids, vazias = fm.nas_folhas(e, {d.nome for d in e.documentos if mpl.LOCALIZACAO in d.aplicacao})
+    assert esquemas and not vazias and esquemas <= set(ids)
+    cm.aplicar(e, cm.apagar(e, ids))
+    assert mistas <= {v.folha_id for v in e.vistas_folha} and not any(mpl.NA_FOLHA in d.aplicacao for d in e.documentos)

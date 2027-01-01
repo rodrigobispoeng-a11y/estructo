@@ -514,6 +514,8 @@ class Marca:
     peca: object
     pecas: list
     perfil: str = ""             # AS.2w: no conjunto soldado, a marca do perfil principal (`Fabricacao.perfis`)
+    notas: tuple = ()                # AS.2y: o que se escreve embaixo do desenho dela
+    pontas: bool = False             # AS.2y: o desenho cota o corte inclinado das pontas
 
     @property
     def quantidade(self) -> int:
@@ -717,7 +719,11 @@ def linhas_de_parafusos(altura: float, passo: float, borda: float, d: float) -> 
 
 def comprimento_do_parafuso(nome: str, pega: float) -> str:
     """O comercial, de 1/4" em 1/4", que passa da pega com a porca e uma arruela (D-3161)."""
-    quartos = math.ceil((pega + PARAFUSOS[nome][2]) / (POLEGADA / 4) - 1e-9)
+    return em_quartos(math.ceil((pega + PARAFUSOS[nome][2]) / (POLEGADA / 4) - 1e-9))
+
+
+def em_quartos(quartos: int) -> str:
+    """«1 1/4"» de 5 quartos de polegada."""
     inteiro, resto = divmod(quartos, 4)
     return " ".join(x for x in (str(inteiro) if inteiro else "", {0: "", 1: "1/4", 2: "1/2", 3: "3/4"}[resto]) if x) + '"'
 
@@ -1513,7 +1519,7 @@ class _Montador:
         self.num.preparar(mf.PERFIL, itens)
         for forma, ms in grupos.items():
             marca = self.num.marca(mf.PERFIL, forma, self.num.prefixo(mf.PERFIL, ""))
-            f.perfis.append(MarcaDoPerfil(marca, ms[0].peca, [x for m in ms for x in m.pecas], marca, ms))
+            f.perfis.append(MarcaDoPerfil(marca, ms[0].peca, [x for m in ms for x in m.pecas], marca, conjuntos=ms))
             for m in ms:
                 m.perfil = marca
 
@@ -1675,7 +1681,9 @@ def nome_na_lista(x) -> str:
     """Pilar, viga, terça, escada, treliça: o que a peça é, nas listas."""
     if x.elemento == BARRA:
         return x.funcao or "Barra"
-    return x.geometria.nome if isinstance(x, px.Exata) else x.elemento
+    if not isinstance(x, px.Exata):
+        return x.elemento
+    return x.geometria.nome if x.elemento != VIGA else x.geometria.peca.nome or x.geometria.nome          # AS.2y: a longarina que trabalha como viga
 
 
 def funcao(x) -> str:

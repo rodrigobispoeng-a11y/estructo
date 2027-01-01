@@ -20,9 +20,12 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.aplicacoes import metalica_apoios as ma
+from estructo.aplicacoes import metalica_barra_dobrada as mbd
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_esticador as met
+from estructo.aplicacoes import metalica_perfis_dos_conjuntos as mpc
 from estructo.aplicacoes import metalica_pilar as mpl
+from estructo.aplicacoes import metalica_trelica_lida as mtd
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
@@ -573,11 +576,13 @@ def _marcas(v: Vista, lados: bool) -> None:
     """A marca de cada chapa com a seta; as iguais no mesmo lugar juntas. `lados`: diz se está na frente ou atrás da alma (L.A. e L.P.)."""
     f, d = v.f, v.d
     grupos: dict[tuple, list] = {}
+    c0 = d.corpos[0].caixa
+    solta = d.quebrada or d.escada and float(c0[1][0] - c0[0][0]) < 0.75 * (d.acabado[1] - d.acabado[0])       # AS.2y: o banzo em trechos da tesoura lida
     for c, nome in zip(d.corpos, d.nomes):
-        if nome and (c is not d.corpos[0] or d.quebrada):
+        if nome and (c is not d.corpos[0] or solta):
             m = (c.caixa[0] + c.caixa[1]) / 2
             grupos.setdefault((nome, round(m[0] / 5), round(float(m @ v.outro) / 5)), []).append(c)
-    if d.nomes[0] and not d.quebrada:
+    if d.nomes[0] and not solta:
         fica = max(v.tr.fica, key=lambda t: t[1] - t[0])
         w = v.largura([d.corpos[0]])[1]
         mv.chamada_livre(f, v.oc, [d.nomes[0]], v.p(fica[0] + 0.72 * (fica[1] - fica[0]), w), preferir=(1.0, 1.0))
@@ -1105,12 +1110,18 @@ def conjunto(o, marca: fb.Marca, ordem: int, cabecalho, preferidas: dict, livre=
     A1) vai para a escala seguinte, a não ser que o projetista tenha escolhido a dele."""
     d = so_o_perfil(da_peca(o, marca.peca)) if simples else da_peca(o, marca.peca)
     nome = nome_do_perfil(marca.marca) if simples else marca.marca
+    if not simples and (dobras := mbd.dobrada(d)) is not None:
+        return mbd.documento(o, marca, dobras, ordem, cabecalho, elementos=ids_do_modelo(o, marca))
+    if not simples and (trelica := mtd.lida(o, marca.peca)) is not None:          # AS.2y: na posição da obra, como a tesoura
+        return mtd.documento(o, marca, trelica, ordem, cabecalho, _soldas(o, marca.peca), elementos=ids_do_modelo(o, marca))
     d.interrupcao = o.interrupcoes.get(nome)
     if escolhida := o.escala(nome, 0):
-        return _na_escala(o, marca, d, ordem, cabecalho, escolhida, simples, True)[0]
+        return _na_escala(o, marca, d, ordem, cabecalho, escolhida, simples, True, not o.localizacao_na_folha)[0]
     preferida = 20 if d.escada else 10 if d.simples else preferidas["pilar" if d.vertical else "viga"]
-    for onde_fica in (True, False) if d.vertical and livre else (True,):          # MET.37: na folha pequena, o pilar sai sem o esquema de localização, que
-        esc = preferida                                                          # também está na locação dos pilares, antes de pedir um formato maior
+    # MET.37: na folha pequena, o pilar sai sem o esquema de localização, que também está na locação dos pilares, antes de pedir um formato maior.
+    # AS.2y: com um esquema por folha, nenhum pilar leva o seu
+    for onde_fica in (False,) if o.localizacao_na_folha else (True, False) if d.vertical and livre else (True,):
+        esc = preferida
         while True:
             doc, w, h, esc = _na_escala(o, marca, d, ordem, cabecalho, esc, simples, localizar=onde_fica)
             if any(w <= a and h <= b for a, b in livre or LIVRE_NA_A1):
@@ -1215,6 +1226,59 @@ def _inclinacao(f: _Folha, catetos: tuple[float, float], x: float, y: float) -> 
     f.texto(N_COTA, f"{math.hypot(a, b):.0f}", (x + w / 2 - h / n * 1.9 * mm, y + w / n * 1.9 * mm), angulo=ang)
 
 
+INCLINADA = math.radians(0.5), math.radians(60.0)          # o conjunto lido que se desenha inclinado, como fica na obra
+
+
+def giro_da_obra(d: Desenho, peca) -> float:
+    """AS.2y: quanto a vista da alma do conjunto de vários perfis (o meio banzo) gira no papel para ele ficar na posição em que está na obra; 0: nada a girar."""
+    lugar = getattr(peca, "lugar", None)
+    if not d.escada or lugar is None:
+        return 0.0
+    es, _eu, ev = lugar.R.T
+    a = math.atan2(float(es[2]), float(ev[2]))
+    return a if math.hypot(es[2], ev[2]) > 0.9 and (INCLINADA[0] < abs(a) < INCLINADA[1] or abs(a) > math.pi - INCLINADA[1]) else 0.0
+
+
+def _na_posicao(f: _Folha, v: Vista, feitas, a: float, topo: float):
+    """Gira o que a vista `v` desenhou (`feitas`: as faixas de objetos dela) de `a` e a leva para baixo de `topo` (m). Os textos acompanham as cotas.
+    Devolve para onde foi cada ponto da folha."""
+    from estructo.desenho import comandos_documento as cdoc
+    from estructo.modelo.comandos import _girar_objeto
+    objetos = [x for i, j in feitas for x in f.objetos[i:j]]
+    centro = v.p(sum(v.d.acabado) / 2, 0.0)
+    gira = cdoc._rotacao(centro, a)
+
+    for x in objetos:
+        cdoc._transformar(x, lambda p: cdoc._no_ponto(p, gira), lambda q: _girar_objeto(q, centro, a), gira)
+    caixas = [c for x in objetos if (c := dd.caixa_objeto(x)) is not None]
+    desce = topo - max(c[3] for c in caixas)
+    anda = lambda q: (q[0], q[1] + desce)                                                                                 # noqa: E731
+
+    def mover(q) -> None:
+        q.pontos = [anda(p) for p in q.pontos]
+    for x in objetos:
+        cdoc._transformar(x, lambda p: cdoc._no_ponto(p, anda), mover, anda)
+    for x in objetos:                                        # o conjunto lido da direita para a esquerda: os textos se leem do mesmo jeito
+        if (t := x.anotacao) is not None and t.tipo == "Texto" and math.cos(t.angulo) < -1e-9:
+            w, h, c, s = _largura(t.texto, t.altura_texto) * f.mm, t.altura_texto * f.mm, math.cos(t.angulo), math.sin(t.angulo)
+            px_, py_ = t.pontos[0]
+            t.pontos, t.angulo = [(px_ + c * w - s * h, py_ + s * w + c * h)], (t.angulo + math.pi) % (2 * math.pi)
+    return lambda q: anda(gira(q))
+
+
+def _triangulo(f: _Folha, objetos, a, b, meia: float) -> None:
+    """A inclinação do perfil de eixo a–b, fora do que `objetos` já ocupam."""
+    from estructo.aplicacoes import metalica_trelica as mt
+    oc = mv.Ocupado()
+    for x in objetos:
+        if x.primitiva is not None and x.primitiva.tipo in ("Linha", "Polilinha"):
+            for p, q in pairwise(x.primitiva.pontos):
+                oc.reta(p, q)
+        elif x.anotacao is not None and x.anotacao.tipo == "Texto" and (c := dd.caixa_objeto(x)) is not None:
+            oc.caixa(c[0] - f.mm, c[1] - f.mm, c[2] + _largura(x.anotacao.texto, x.anotacao.altura_texto) * f.mm, c[3] + 3.0 * f.mm)
+    mt.inclinacao(f, oc, a, b, meia, True)
+
+
 def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int, simples: bool = False, exata: bool = False, localizar: bool = True):
     """(documento, largura, altura em mm do papel, escala usada)."""
     peca = marca.peca
@@ -1244,6 +1308,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         w0, w1 = v.largura()
         total = tem_pontas(d)
         refs, dos_furos = o_que_cotar(v, qual == "alma")
+        refs = mpc.com_as_pontas(v, refs) if marca.pontas else refs
         filas = (len(refs) > 2) + bool(dos_furos)
         de_cima, de_baixo = ((2 if total else 1) + 0.4 + (folga is not None and not vistas)) * FILA_MM, (filas + 1) * FILA_MM + (9.0 if filas else 0.0)
         folga_marcas = FOLGA_MARCAS_MM
@@ -1266,6 +1331,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         if _ve_a_curva(d, outro) and not any(feita for feita, _q in vistas if _ve_a_curva(d, feita.outro)):
             _da_curva(v, peca)
         cotar(v, refs, dos_furos, pe0, pe1, ao_lado)
+        if marca.pontas:
+            mpc.cotar_bicos(v)
         if folga and not vistas:
             aos_eixos(v, folga, pe0, *(("DE PT A PT",) if pts else ()))
         s = -1.0 if d.vertical else 1.0
@@ -1296,6 +1363,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             _das_aberturas(v)
         elif v is vistas[0][0]:
             _da_boca(v, peca)
+            if d.escada and o.cena is not None and o.cena.lidas:
+                mpc.inclinacoes(v)
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []
@@ -1330,14 +1399,20 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                 x, y = x0, fundo - 12.0 * mm
     dos_cortes = set(f.soldas_dos_cortes)                 # os cortes já levam o símbolo destas
     com_simbolo = dos_cortes | simbolos_de_solda(f, vistas, {k: v for k, v in simbolos.items() if k not in dos_cortes}, faixas)
+    giro = 0.0 if simples else giro_da_obra(d, peca)
+    for (v, qual), feitas in zip(vistas, faixas):
+        if giro and qual == "alma":
+            outras = [c for (_v, q), fs in zip(vistas, faixas) if q != "alma" for i, j in fs for x in f.objetos[i:j] if (c := dd.caixa_objeto(x)) is not None]
+            na_obra = _na_posicao(f, v, feitas, giro, min((c[1] for c in outras), default=f.caixa()[3]) - 6.0 * mm)
+            _triangulo(f, [x for i, j in feitas for x in f.objetos[i:j]], *(na_obra(v.p(s, sum(v.largura(d.perfis[:1])) / 2)) for s in d.acabado), float(np.ptp(v.largura(d.perfis[:1]))) / 2000)
     if pts and pts[1]:
         _inclinacao(f, pts[1], x1 + 14.0 * mm, sum(vistas[0][0].p(0.0, w)[1] for w in vistas[0][0].largura()) / 2)
     if montagem and localizar and any(hasattr(q, "origem") for m in o.f.pilares for q in m.pecas):
         baixo = min(c[1] for c in caixas) - 10.0 * mm if caixas else y1
         if baixo - mpl.altura(o) * mm >= y0 - 1.0 * mm:      # embaixo dos cortes, se couber sem passar do pé do pilar; se não, ao lado deles
-            mpl.esquema(o, f, marca, x1 + 12.0 * mm, baixo)
+            mpl.esquema(mpl.dados(o), f, (marca.marca,), x1 + 12.0 * mm, baixo)
         else:
-            mpl.esquema(o, f, marca, max(c[2] for c in caixas) + 6.0 * mm, y1)
+            mpl.esquema(mpl.dados(o), f, (marca.marca,), max(c[2] for c in caixas) + 6.0 * mm, y1)
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     if d.na_chapa and (outros := {x.aco for _p, x in peca.geometria.perfis} - {aco}):
@@ -1361,6 +1436,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         notas.append(f"SOLDA EM TRÊS LADOS DE CADA PERFIL, SEM O DO VÃO ENTRE ELES: {', '.join(tres)}")
     if d.curva is not None:
         notas.append(nota_da_curva(peca))
+    notas += marca.notas
     if simples:
         notas.append(f"PEÇA SIMPLES: SÓ O PERFIL {_dos_conjuntos(marca)}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca, com_simbolo)):
@@ -1371,17 +1447,19 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             f.texto(N_QUADRO, linha, (x0, y0 - (4.0 + 3.6 * k) * mm), alinhar="esquerda")
             k += 1
     x0, y0, x1, y1 = f.caixa()
+    retas = [x for x in vistas if not (giro and x[1] == "alma")]                       # a que girou não se edita por vista
     if tr.cortes or folga:                                   # sem trecho interrompido, o desenho já mede a peça
-        f.vistas += [v.do_editor() for v, _qual in vistas]
+        f.vistas += [v.do_editor() for v, _qual in retas]
         f.vistas += [{"caixa": [round(float(v), 5) for v in c], "eixo": "", "k": 1.0, "passos": []} for c in caixas]
     doc = _documento(f, nome_do_perfil(marca.marca) if simples else marca.marca, CONJUNTOS, (1500 if simples else 1000) + ordem, marca=marca.marca,
                      elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
                      pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True, TRECHOS: trechos_do_perfil(marca)} if simples else {}),
-                     **({"pecas_no_desenho": p} if (p := [x for v, _qual in vistas for x in v.pecas(simbolos)]) else {}), escala_gerada=esc, ancoras=ancoras(d),
+                     **({"pecas_no_desenho": p} if (p := [x for v, _qual in retas for x in v.pecas(simbolos)]) else {}), escala_gerada=esc, ancoras=ancoras(d),
                      **({"soldas_dos_cortes": f.soldas_dos_cortes} if f.soldas_dos_cortes else {}),
                      **({"interrupcao": list(d.interrupcao)} if d.interrupcao else {}),
+                     **({mpl.LOCALIZACAO: mpl.dados(o)} if montagem and o.localizacao_na_folha else {}),
                      dados_das_pecas=dados_das_pecas(o, d, peca),
-                     projecoes=[*(v.projecao(qual if qual == "alma" else f"mesa {k}", fs) for k, ((v, qual), fs) in enumerate(zip(vistas, faixas))),
+                     projecoes=[*(v.projecao(qual if qual == "alma" else f"mesa {k}", fs) for k, ((v, qual), fs) in enumerate(zip(vistas, faixas)) if (v, qual) in retas),
                                 *(c.projecao for c in lista if c.projecao is not None)])
     return doc, (x1 - x0) / mm, (y1 - y0) / mm, esc
 

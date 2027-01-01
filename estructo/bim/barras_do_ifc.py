@@ -37,7 +37,8 @@ TENTATIVAS = 5
 FLECHA = 5.0                     # mm: do arco à corda de cada trecho da peça curva
 TERCA = "Terça"
 _PAPEIS = ((r"purlin|ter[cç]a", TERCA), (r"diagonal", "Diagonal"), (r"montante|vertical|\bpost", "Montante"),
-           (r"(fw|flange).*(lo|bottom)|banzo.*inf|bottom.*chord", "Banzo inferior"), (r"fw_up|banzo|chord", "Banzo"))
+           (r"(fw|flange).*(lo|bottom)|banzo.*inf|bottom.*chord", "Banzo inferior"), (r"fw_up|banzo|chord", "Banzo"),
+           (r"m[aã]o[ -]francesa", bm.MAO), (r"corrente", bm.CORRENTE), (r"contra\s?vent", "Contraventamento"), (r"longarina|\bgirt", bm.LONGARINA))
 
 
 @dataclass
@@ -66,12 +67,15 @@ DOBRADO_MAXIMO = 8.0             # mm: o U sem nome de laminado até esta parede
 
 
 def _mm(v: float, casas: int = 0) -> str:
-    return (f"{v:.{casas}f}" if casas or abs(v - round(v)) > 0.05 else f"{v:.0f}").replace(".", ",")
+    return (f"{v:.{casas or 1}f}" if casas or abs(v - round(v)) > 0.05 else f"{v:.0f}").replace(".", ",")
 
 
 @lru_cache(maxsize=None)
 def perfil_do_nome(nome: str) -> bb.PerfilProprio | None:
     """O perfil que a designação diz por inteiro: «L 40x40x2,00mm», «Ue 400x75x25x4,75», «Met 40x40x1,5»; None se ela não basta."""
+    if m := re.match(r'^Ø (?:(\d+) )?(\d+)(?:/(\d+))?"$|^Ø ([\d,]+) mm$', nome):      # AS.2y: a barra redonda que o catálogo não tem
+        d = float(m[4].replace(",", ".")) if m[4] else 25.4 * (float(m[1] or 0) + float(m[2]) / float(m[3] or 1))
+        return bb.PerfilProprio(nome, bb.BARRA_REDONDA, CATEGORIA, h=round(d, 2))
     texto = re.sub(r"(\(H\)|MM)$", "", nome.upper().replace(",", ".").replace("×", "X").replace(" ", ""))
     m = re.match(r"^([A-Z]+)([\d.]+(?:X[\d.]+)+)$", texto)
     forma = next((x for x in _FORMAS if m and x[0] == m[1]), None)

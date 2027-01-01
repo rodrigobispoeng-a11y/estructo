@@ -762,14 +762,16 @@ def _metalicas(projeto, edificio, escolha=None):
     """MET.22: a montagem e a fabricação da estrutura metálica, pela geometria do modelo e pelos critérios do detalhe. `escolha`
     (`metalica_desenho.Escolha`): só esses desenhos."""
     from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_folha as mf
     from estructo.desenho import folhas_metalicas as fm
     from estructo.modelo.pre_moldado import e_metalico
     if not e_metalico(edificio):
         return [], []
     from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
     modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo,
-                         getattr(projeto, "norte", 0.0))
+    pranchas = getattr(projeto, "criterios_pranchas", None)
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(pranchas), modelo,
+                         getattr(projeto, "norte", 0.0), not fm.uma_por_folha(pranchas, mf.CONJUNTOS))
 
 
 def _muros(projeto, edificio, calculados=None):

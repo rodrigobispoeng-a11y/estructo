@@ -156,17 +156,22 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     """Os desenhos que saem só da geometria, refeitos: o editado ou verificado à mão fica, com a marca ⚠, e o gerado de uma peça que não
     existe mais sai, também da folha. Com `escolha`, só os escolhidos mudam; `so`: as chaves dos que podem entrar."""
     from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import metalica_pilar as mpl
     from estructo.aplicacoes import painel_pi_desenho as pip
     from estructo.aplicacoes import vigota_montagem_desenho as vmd
     from estructo.desenho import verificacao as vf
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
     if getattr(escolha, "inteira", False):           # MET.34c: a obra inteira e os gabaritos pedidos
         escolha = None
+    if detalhador == "metalicas" and escolha is None:          # AS.2y: o esquema dos pilares de cada folha acompanha as marcas
+        docs += mpl.em_dia(edificio, docs)
     if so is not None:
         docs = [d for d in docs if dt.chave(d) in so]
     if detalhador == "metalicas":                    # quem saiu com a obra inteira continua marcado
         marcados = {dt.chave(d) for d in edificio.documentos if d.tipo == tipo and d.aplicacao.get(INTEIRA)}
         for d in docs:
+            if mpl.NA_FOLHA in d.aplicacao:          # o esquema é da folha, não da obra
+                continue
             if (escolha is None and so is None) or dt.chave(d) in marcados:
                 d.aplicacao[INTEIRA] = True
     r = dt.detalhar(projeto, edificio, (detalhador,), docs=docs, avisos=avisos)

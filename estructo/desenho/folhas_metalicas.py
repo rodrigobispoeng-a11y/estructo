@@ -27,6 +27,10 @@ def arranjo(criterios, grupo: str) -> tuple:
     return tuple((getattr(criterios, "arranjo_metalicas", None) or {}).get(grupo, ()))
 
 
+def uma_por_folha(criterios, grupo: str) -> bool:
+    return arranjo(criterios, grupo)[:1] == (INDIVIDUAL,)
+
+
 def espacos(formato: str, criterios=None) -> tuple[tuple[float, float], ...]:
     """(largura, altura) em mm dos lugares livres da folha, ao lado e acima do carimbo."""
     from estructo.desenho import folha as fl
@@ -91,11 +95,18 @@ def individuais(edificio, docs, formato: str, criterios, titulo, novas, criados)
 
 def nas_folhas(edificio, nomes=None) -> tuple[list[str], list]:
     """(ids das vistas dos desenhos metálicos nas folhas ainda não emitidas, folhas que ficam vazias sem elas). `nomes`: só esses
-    desenhos ou itens do inventário."""
+    desenhos ou itens do inventário. O esquema de localização da folha que fica sem pilares sai inteiro, com o desenho dele (AS.2y)."""
     from estructo.aplicacoes.metalica_folha import ITEM, TIPO
+    from estructo.aplicacoes.metalica_pilar import LOCALIZACAO, NA_FOLHA
     docs = {d.id for d in edificio.documentos if d.tipo == TIPO and (nomes is None or d.nome in nomes or d.aplicacao.get(ITEM) in nomes)}
     abertas = {f.id: f for f in edificio.folhas if f.revisao < 0}
     vistas = [v for v in edificio.vistas_folha if v.documento_id in docs and v.folha_id in abertas]
     tiradas = {v.id for v in vistas}
-    com_outras = {v.folha_id for v in edificio.vistas_folha if v.id not in tiradas}
-    return [v.id for v in vistas], [abertas[i] for i in dict.fromkeys(v.folha_id for v in vistas) if i not in com_outras]
+    esquemas = {d.id for d in edificio.documentos if d.tipo == TIPO and NA_FOLHA in d.aplicacao}
+    pilares = {d.id for d in edificio.documentos if d.tipo == TIPO and LOCALIZACAO in d.aplicacao}
+    ficam = [v for v in edificio.vistas_folha if v.id not in tiradas and v.documento_id not in esquemas]
+    sem_pilar = {v.folha_id for v in vistas} - {v.folha_id for v in ficam if v.documento_id in pilares}
+    dos_esquemas = [v for v in edificio.vistas_folha if v.documento_id in esquemas and v.folha_id in sem_pilar]
+    ids = [*(v.id for v in vistas if v.documento_id not in esquemas), *(i for v in dos_esquemas for i in (v.id, v.documento_id))]
+    com_outras = {v.folha_id for v in ficam}
+    return ids, [abertas[i] for i in dict.fromkeys(v.folha_id for v in vistas) if i not in com_outras]

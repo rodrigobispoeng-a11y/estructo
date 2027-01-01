@@ -445,6 +445,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.2x Marca própria também nos perfis secundários soldados e nas barras das treliças (continuação da AS.2w)
 - [ ] AS.2v Barra quase de prumo da peça soldada, mudada no programa num edifício girado, volta a ser a do arquivo se a peça também mudar nele (caso
   raro, com aviso)
+- [x] AS.2y IFC de fabricação do Tekla detalhado por inteiro: parafusos, furos e soldas lidos, um detalhe para cada ligação diferente, fachadas, quatro
+  perspectivas, barras dobradas, o corte de cada perfil dos conjuntos soldados e a lista de material no fim (D-4580 a D-4582)
+- [x] AS.2y2 Apontamentos do Eng. Rodrigo no detalhamento lido do Tekla: códigos pela função, detalhes em quatro quadrantes, linhas de concordância, o
+  escondido em tracejado, perspectivas em 1/100 na mesma folha, localização uma vez por folha de pilares, parafuso comprido e a treliça e o meio banzo na
+  posição da obra; peça parafusada sai solta (D-4583 a D-4585)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas

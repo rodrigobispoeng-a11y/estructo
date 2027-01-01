@@ -586,12 +586,12 @@ SUFIXOS_FOLHA = {"positiva": " - arm. positiva", "complementar": " - arm. positi
 
 
 def _arranjo_metalico(categoria: str, docs, criterios) -> tuple[str, str]:
-    """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre. As listas não têm peça:
-    vão juntas, na folha de sempre."""
+    """MET.22e: (uma ou várias por folha, formato) do conjunto de peças destes documentos; vazios, o de sempre. As listas e as
+    bases com a locação vão juntas, na folha de sempre."""
     from estructo.aplicacoes import trelicada_desenho as td
     if categoria != METALICAS:
         return "", ""
-    if fm.assunto(docs[0], criterios) == fm.DAS_LISTAS:
+    if fm.assunto(docs[0], criterios) in (fm.DAS_LISTAS, fm.LOCACAO):
         return "", ""
     return fm.arranjo(criterios, (docs[0].aplicacao or {}).get(td.FOLHA_LAJES)) or ("", "")
 

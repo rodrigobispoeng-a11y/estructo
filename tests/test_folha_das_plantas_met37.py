@@ -33,3 +33,28 @@ def test_contraventamento_so_com_o_eixo_tracejado():
     x0, x1 = min(q[0] for t in tracos for q in t), max(q[0] for t in tracos for q in t)
     assert x1 - x0 == pytest.approx(12.0, abs=0.06)                                  # chega aos nós, e não às chapas
     assert max(math.dist(a, b) for a, b in tracos) * 1000 / 50 <= 3.61
+
+
+def test_a_diagonal_interrompida_no_x_sai_inteira_na_elevacao():
+    """Pedido do Eng. Rodrigo de 01/01/2027: «Ficou faltando um lado do contraventamento». No galpão do MET.21b o eixo B tem um X embaixo e outro em cima,
+    no vão de 6 m: quatro diagonais, duas para cada lado, e cada uma de eixo a eixo dos pilares, 6 m."""
+    from tools.bench.capturar_met21b import galpao
+    p, e = galpao()
+    [doc] = [d for d in md.documentos(e, p.criterios)[0] if d.nome == "Elevação do eixo B"]
+    tracos = [sorted(o.primitiva.pontos) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Linha"]
+    inteiros = [(a, b) for a, b in tracos if 0.2 < abs(a[1] - b[1]) / max(abs(a[0] - b[0]), 1e-9) < 0.8
+                and math.dist(a, b) * 1000 / doc.escala == pytest.approx(3.6, abs=0.01)]
+    diagonais: list[list] = []
+    for a, b in inteiros:                                                            # os traços da mesma reta
+        for reta in diagonais:
+            (x0, y0), (x1, y1) = reta[0]
+            if all(abs((x1 - x0) * (q[1] - y0) - (y1 - y0) * (q[0] - x0)) / math.dist((x0, y0), (x1, y1)) < 0.02 for q in (a, b)):
+                reta.append((a, b))
+                break
+        else:
+            diagonais.append([(a, b)])
+    assert len(diagonais) == 4
+    assert sorted(r[0][1][1] > r[0][0][1] for r in diagonais) == [False, False, True, True]
+    for r in diagonais:
+        xs = [q[0] for t in r for q in t]
+        assert max(xs) - min(xs) == pytest.approx(6.0, abs=0.27)                     # menos o último traço, que sai cortado (5,2 mm em 1:50)

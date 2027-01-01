@@ -37,6 +37,7 @@ ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125,
 PERSPECTIVA_MM = (620.0, 430.0)
 DO_CANTO_MM = (330.0, 200.0)             # AS.2y: as quatro cabem numa folha A1
 ESCALAS_DOS_CANTOS = tuple(x for x in ESCALAS_DA_PERSPECTIVA if x >= 100)          # Eng. Rodrigo, 01/01/2027: em 1:100
+ESCALAS_MAIORES_DOS_CANTOS = (50, 75)    # a maior em que as quatro cabem na folha, antes do 1:100: «adote a que obtiver o melhor aproveitamento» (01/01/2027)
 MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
 MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
 MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
@@ -80,6 +81,7 @@ def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=
 
 ESCALA_DAS_CONCORDANCIAS = 20                            # em escala menor as duas linhas do raio encostam uma na outra
 CANTOS = ((-120.0, "FRENTE E ESQUERDA"), (-60.0, "FRENTE E DIREITA"), (60.0, "FUNDOS E DIREITA"), (120.0, "FUNDOS E ESQUERDA"))
+DO_TITULO_MM = 16.0                                      # de papel: o título e a escala embaixo da perspectiva
 ALTURA_DO_CANTO = 19.0                                   # graus
 
 
@@ -88,10 +90,32 @@ def dos_cantos(o, cena: mc.Cena) -> list:
     corpos, furos = da_perspectiva(cena), dos_furos(cena.pecas)
     exs, eys = mv.ortogonais(o.eixos)
     saida = []
+    maior = next((x for x in ESCALAS_MAIORES_DOS_CANTOS if _cabem_os_cantos(corpos, x)), 0)
+    escalas, papel = ((maior,), (math.inf, math.inf)) if maior else (ESCALAS_DOS_CANTOS, DO_CANTO_MM)
     for k, (az, lados) in enumerate(CANTOS):
         canto = f"CANTO DOS EIXOS {(exs[0] if math.cos(math.radians(az)) < 0 else exs[-1])[1]} E {(eys[0] if az < 0 else eys[-1])[1]}" if exs and eys else lados
-        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, DO_CANTO_MM, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}", escalas=ESCALAS_DOS_CANTOS))
+        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, papel, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}", escalas=escalas))
     return saida
+
+
+def _cabem_os_cantos(corpos, escala: int) -> bool:
+    """As quatro perspectivas numa folha A1, em fileiras de cima para baixo: a fileira que passa da altura do carimbo só tem a largura ao lado dele."""
+    from estructo.desenho import folhas_metalicas as fm
+    from estructo.modelo.pranchas import CriteriosPranchas
+    if not corpos:
+        return False
+    c = CriteriosPranchas()
+    (largura, acima), (ao_lado, altura) = fm.espacos("A1", c)
+    x = topo = da_fileira = 0.0
+    for az, _lados in CANTOS:
+        lo, hi = extensao(corpos, *olhar(az, ALTURA_DO_CANTO))
+        w, h = (hi[0] - lo[0]) / escala, (hi[1] - lo[1]) / escala + DO_TITULO_MM
+        if x and x + w > (largura if topo + max(da_fileira, h) <= acima else ao_lado):
+            x, topo, da_fileira = 0.0, topo + da_fileira + c.espacamento_vertical, 0.0
+        if x + w > (largura if topo + h <= acima else ao_lado) or topo + h > altura:
+            return False
+        x, da_fileira = x + w + c.espacamento_horizontal, max(da_fileira, h)
+    return True
 
 
 def extensao(corpos, x, y) -> tuple:
@@ -369,12 +393,25 @@ def contraventamentos(edificio) -> dict:
     return {b.id: b for b in edificio.barras_metalicas if b.funcao == "Contraventamento"}
 
 
-def eixo_do_contraventamento(p: mc.Peca, b) -> tuple:
-    """As pontas do eixo, em mm: de nó a nó, ou até onde a caixa da vista cortou a peça."""
-    s = (np.vstack([fa for c in p.corpos if c.tipo == pd.PERFIL for fa in c.faces]) - p.T) @ p.R[:, 0]
-    nos = [np.array(q, float) * 1000 for q in (b.inicio, b.fim)]
-    return tuple(min(nos, key=lambda q: float(np.linalg.norm(q - p.ponto(fim)))) if abs(onde - fim) < CORTADA_MM else p.ponto(onde)
-                 for onde, fim in ((float(s.min()), p.s0), (float(s.max()), p.s1)))
+def eixos_dos_contraventamentos(pecas, contra: dict) -> list[tuple]:
+    """(ponta, ponta), em mm, do eixo de cada barra de `contra`: de nó a nó, ou até onde a caixa da vista cortou a peça. A barra interrompida
+    no cruzamento do X são dois pedaços na cena e um eixo só no desenho."""
+    por: dict[str, list] = {}
+    for p in pecas:
+        por.setdefault(p.elemento_id, []).append(p)
+    return [_eixo_da_barra(ps, contra[i]) for i, ps in por.items()]
+
+
+def _eixo_da_barra(pedacos, b) -> tuple:
+    inicio, fim = (np.array(q, float) * 1000 for q in (b.inicio, b.fim))
+    d = (fim - inicio) / np.linalg.norm(fim - inicio)
+    pontas = []                                              # (o ponto, se a peça acaba nele sem ser cortada pela vista)
+    for p in pedacos:
+        s = (np.vstack([fa for c in p.corpos if c.tipo == pd.PERFIL for fa in c.faces]) - p.T) @ p.R[:, 0]
+        pontas += [(p.ponto(onde), abs(onde - da_peca) < CORTADA_MM) for onde, da_peca in ((float(s.min()), p.s0), (float(s.max()), p.s1))]
+    perto = float(np.linalg.norm(fim - inicio)) / 4          # a ponta do pedaço no meio do vão não é a do nó
+    return tuple(no if inteira and np.linalg.norm(no - q) < perto else q
+                 for no, (q, inteira) in ((inicio, min(pontas, key=lambda x: float(x[0] @ d))), (fim, max(pontas, key=lambda x: float(x[0] @ d)))))
 
 
 def eixo_tracejado(f: _Folha, oc: mv.Ocupado, a, b) -> None:
@@ -416,9 +453,8 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     mv.desenhar(f, ls)
     for a in ls:
         oc.reta(f.p(a.a), f.p(a.b))
-    for p in barras:
-        if p.elemento_id in contra:
-            eixo_tracejado(f, oc, *(q[:2] for q in eixo_do_contraventamento(p, contra[p.elemento_id])))
+    for pontas in eixos_dos_contraventamentos([p for p in barras if p.elemento_id in contra], contra):
+        eixo_tracejado(f, oc, *(q[:2] for q in pontas))
     exs, eys = mv.ortogonais(o.eixos)
     caixa = (float(x0), float(y0), float(x1), float(y1))
     tercas = _tercas(o.edificio, barras)

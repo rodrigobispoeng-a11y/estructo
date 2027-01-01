@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from test_fabricacao_metalica_met22 import galpao
 
@@ -17,7 +18,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import vistas_desenho as vd
 from estructo.modelo.pranchas import INDIVIDUAL, VARIAS
 
-SEQUENCIA = ["perspectivas", "locação dos pilares", "plantas de montagem", "elevações e cortes", "bases e ligações", "conjuntos", "chapas",
+SEQUENCIA = ["perspectivas", "locação dos pilares e bases", "plantas de montagem", "elevações e cortes", "ligações", "conjuntos", "chapas",
              "lista de material"]
 
 
@@ -39,9 +40,9 @@ def obra():
 
 
 def _tipo(nome: str) -> str:
-    return next(t for comeco, t in (("Perspectiva", "perspectivas"), ("Locação", "locação dos pilares"), ("Planta", "plantas de montagem"),
-                                    ("Elevação", "elevações e cortes"), ("Base", "bases e ligações"), ("Detalhe", "bases e ligações"),
-                                    ("Quadro", "bases e ligações"), ("Chapa", "chapas"), ("Chumbador", "chapas"), ("Simbologia", "chapas"),
+    return next(t for comeco, t in (("Perspectiva", "perspectivas"), ("Locação", "locação dos pilares e bases"), ("Planta", "plantas de montagem"),
+                                    ("Elevação", "elevações e cortes"), ("Base", "locação dos pilares e bases"), ("Detalhe", "ligações"),
+                                    ("Quadro", "ligações"), ("Chapa", "chapas"), ("Chumbador", "locação dos pilares e bases"), ("Simbologia", "chapas"),
                                     ("Lista", "lista de material"), ("", "conjuntos")) if nome.startswith(comeco))
 
 
@@ -50,7 +51,7 @@ def test_cada_tipo_na_folha_dele_e_na_sequencia_aprovada(obra):
     assert list(dict.fromkeys(t for t, _n in folhas)) == SEQUENCIA
     for titulo, nomes in folhas:
         assert nomes and {_tipo(n) for n in nomes} == {titulo}, (titulo, nomes)
-    assert folhas[0][1] == [f"Perspectiva {k}" for k in (1, 2, 3, 4)] and folhas[1][1] == ["Locação dos pilares"]
+    assert folhas[0][1] == [f"Perspectiva {k}" for k in (1, 2, 3, 4)] and folhas[1][1] == ["Locação dos pilares", "Base 01", "Chumbador CB1"]
 
 
 def test_uma_chapa_por_folha_deixa_a_simbologia_com_a_lista(obra):
@@ -58,7 +59,7 @@ def test_uma_chapa_por_folha_deixa_a_simbologia_com_a_lista(obra):
     p.criterios_pranchas.arranjo_metalicas = {CHAPAS: (INDIVIDUAL, "A3")}
     folhas = _folhas(p, e)
     assert folhas[-1] == ("lista de material", ["Lista de material", "Simbologia dos furos"])
-    assert [n for t, n in folhas if t.startswith("Chapa ")] and all(len(n) == 1 for t, n in folhas if t.startswith(("Chapa ", "Chumbador ")))
+    assert [n for t, n in folhas if t.startswith("Chapa ")] and all(len(n) == 1 for t, n in folhas if t.startswith("Chapa "))
 
 
 def _doc(grupo, nome, **dados):
@@ -72,7 +73,8 @@ def _doc(grupo, nome, **dados):
     (MONTAGEM, "Perspectiva - detalhe 1", {"item": "Detalhes das torres e escadas"}, fm.TORRES),
     (LIGACOES, "Detalhes do telhamento - TL1", {}, fm.DETALHES_DAS_TELHAS), (LIGACOES, "Chapas recortadas - TP1", {}, fm.DETALHES_DAS_TELHAS),
     (LIGACOES, "Cortes da laje de steel deck", {}, fm.DETALHES_DOS_PISOS), (LIGACOES, "Vigas mistas", {}, fm.DETALHES_DOS_PISOS),
-    (LIGACOES, "Lista de telhas e painéis", {}, fm.DAS_LISTAS), (LIGACOES, "Nó do meu jeito", {"item": "Detalhe 03"}, fm.BASES_E_LIGACOES),
+    (LIGACOES, "Lista de telhas e painéis", {}, fm.DAS_LISTAS), (LIGACOES, "Nó do meu jeito", {"item": "Detalhe 03"}, fm.DAS_LIGACOES),
+    (LIGACOES, "Base do portão", {"pecas": ["PM.1"]}, fm.LOCACAO),
     (MONTAGEM, "Planta que é corte", {"vista_id": "x", "tipo_da_vista": vd.CORTE}, fm.ELEVACOES),
     (MONTAGEM, "Canto norte", {"vista_id": "x", "tipo_da_vista": vd.PERSPECTIVA}, fm.PERSPECTIVAS),
     (MONTAGEM, "Nível 2", {"vista_id": "x", "tipo_da_vista": vd.PLANTA}, fm.PLANTAS), (CONJUNTOS, "PM.1", {"marca": "PM.1"}, fm.DOS_CONJUNTOS),
@@ -125,3 +127,22 @@ def test_em_formato_menor_a_numeracao_comeca_no_um(obra, grupo):
     for a in {re.sub(r" \d+$", "", t) for t in titulos}:
         da_folha = [t for t in titulos if re.sub(r" \d+$", "", t) == a]
         assert da_folha == [a, *(f"{a} {k}" for k in range(2, len(da_folha) + 1))]
+
+
+@pytest.mark.parametrize("lado, altura, escala", [
+    # olhado a 60° do lado, o prédio de lado L em planta tem L (sen 60° + cos 60°) = 1,366 L de largura, e de altura H cos 19° + 1,366 L sen 19°. A folha tem 794 mm de largura até 365 mm do alto e
+    # 619 mm daí até 562 mm; entre vistas, 20 mm, e mais 16 mm do título
+    (10.0, 5.0, 50),          # 273 × 200 em 1:50: duas fileiras de duas, 566 × 420
+    (12.0, 9.0, 75),          # 328 em 1:50: duas ao lado do carimbo pedem 676. Em 1:75, 219 × 201: três em cima, 696, e uma embaixo
+    (20.0, 6.0, 100)])        # 364 em 1:75: duas ao lado do carimbo pedem 748. Em 1:100, 273 cada, 566
+def test_a_maior_escala_em_que_as_quatro_perspectivas_cabem(lado, altura, escala):
+    from estructo.aplicacoes import metalica_plantas as mp
+    caixa = SimpleNamespace(caixa=(np.zeros(3), np.array([lado, lado, altura]) * 1000))
+    assert next((x for x in mp.ESCALAS_MAIORES_DOS_CANTOS if mp._cabem_os_cantos([caixa], x)), 100) == escala
+
+
+def test_as_quatro_perspectivas_na_mesma_folha(obra):
+    """O galpão de exemplo, 307 mm de largura em 1:50, não cabe aos pares ao lado do carimbo (634 > 619): sai em 1:75, numa folha só."""
+    p, e = obra
+    assert {d.escala for d in e.documentos if d.nome.startswith("Perspectiva ")} == {75}
+    assert sum(t == "perspectivas" for t, _n in _folhas(p, e)) == 1

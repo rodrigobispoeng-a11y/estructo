@@ -120,9 +120,8 @@ def vista(f: _Folha, o, cena: mc.Cena, pl: Plano, canto) -> tuple:
     mv.desenhar(f, mv.sem_coladas(ls, 0.3 * f.escala, True), traco=mv.TRACO_LONGO)
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
-    for p in pl.pecas:
-        if id(p) in contra:
-            mp.eixo_tracejado(f, oc, *((float((v - centro) @ d), float(v[2] - centro[2])) for v in mp.eixo_do_contraventamento(p, contra[id(p)])))
+    for pontas in mp.eixos_dos_contraventamentos([p for p in pl.pecas if id(p) in contra], {b.id: b for b in contra.values()}):
+        mp.eixo_tracejado(f, oc, *((float((v - centro) @ d), float(v[2] - centro[2])) for v in pontas))
     meus = {id(p) for p in pl.pecas if id(p) not in contra}
     vistos = set()
     for b in cena.parafusos:

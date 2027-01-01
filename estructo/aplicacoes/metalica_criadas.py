@@ -240,8 +240,8 @@ def _em_planta(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     mv.desenhar(f, ls)
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
-    for p in so_eixo:
-        mp.eixo_tracejado(f, oc, *(((q - centro) @ u, (q - centro) @ v) for q in mp.eixo_do_contraventamento(p, contra[p.elemento_id])))
+    for pontas in mp.eixos_dos_contraventamentos(so_eixo, contra):
+        mp.eixo_tracejado(f, oc, *(((q - centro) @ u, (q - centro) @ v) for q in pontas))
     vistos = set()
     for b in parte.parafusos:
         w = b.meio - centro

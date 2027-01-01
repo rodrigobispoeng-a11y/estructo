@@ -454,6 +454,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   pela função (PM.1, pm1) e quatro perspectivas em 1:100 (pedido do Eng. Rodrigo, 01/01/2027; D-4586)
 - [x] AS.2z2 Perspectiva do detalhe: linha de encontro entre chapas e perfis e entre chapas, e raio de fora nos perfis dobrados (pedido do Eng. Rodrigo, 01/01/2027)
 - [x] AS.2z3 Uma folha para cada tipo de desenho da estrutura metálica, na sequência da obra aprovada (pedido do Eng. Rodrigo, 01/01/2027)
+- [x] AS.2z4 As duas diagonais do X na elevação, base e chumbador na folha da locação e perspectivas na maior escala que couber (apontamentos do Eng. Rodrigo, 01/01/2027)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas

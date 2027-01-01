@@ -10,7 +10,7 @@ from __future__ import annotations
 from estructo.aplicacoes.metalica_folha import CHAPAS, CONJUNTOS, ITEM, LIGACOES, LISTAS, MONTAGEM
 from estructo.modelo.pranchas import INDIVIDUAL, VARIAS
 
-GRUPOS = {CONJUNTOS: "Peças e conjuntos", CHAPAS: "Chapas", LIGACOES: "Ligações e bases"}
+GRUPOS = {CONJUNTOS: "Peças e conjuntos", CHAPAS: "Chapas", LIGACOES: "Ligações"}
 OPCOES = ((), (INDIVIDUAL, "A4"), (INDIVIDUAL, "A3"), (INDIVIDUAL, "A2"), (VARIAS, "A2"), (VARIAS, "A1"))
 FOLGA_MM = 6.0                         # entre o desenho e a moldura
 SERIE = ("A4", "A3", "A2", "A1", "A0")
@@ -18,12 +18,12 @@ SERIE = ("A4", "A3", "A2", "A1", "A0")
 # AS.2z3 (Eng. Rodrigo, 01/01/2027: «Não misture as pranchas: perspectivas deve ficar em uma folha, locação em outra, elevações e cortes em
 # outra, etc» e «Siga a mesma sequência e lógica do detalhe da quadra»): o assunto de cada folha, na ordem em que saem. É o sufixo do título
 PERSPECTIVAS, LOCACAO, PLANTAS, ELEVACOES, TORRES, TELHAS, PISOS = (
-    " - perspectivas", " - locação dos pilares", " - plantas de montagem", " - elevações e cortes", " - torres e escadas",
+    " - perspectivas", " - locação dos pilares e bases", " - plantas de montagem", " - elevações e cortes", " - torres e escadas",
     " - telhamento e fechamentos", " - lajes de steel deck")
-BASES_E_LIGACOES, DETALHES_DAS_TELHAS, DETALHES_DOS_PISOS = (
-    " - bases e ligações", " - detalhes do telhamento e dos fechamentos", " - detalhes das lajes de steel deck e dos pinos")
+DAS_LIGACOES, DETALHES_DAS_TELHAS, DETALHES_DOS_PISOS = (
+    " - ligações", " - detalhes do telhamento e dos fechamentos", " - detalhes das lajes de steel deck e dos pinos")
 DOS_CONJUNTOS, DAS_CHAPAS, DAS_LISTAS = " - conjuntos", " - chapas", " - lista de material"
-ASSUNTOS = (PERSPECTIVAS, LOCACAO, PLANTAS, ELEVACOES, TORRES, TELHAS, PISOS, BASES_E_LIGACOES, DETALHES_DAS_TELHAS, DETALHES_DOS_PISOS,
+ASSUNTOS = (PERSPECTIVAS, LOCACAO, PLANTAS, ELEVACOES, TORRES, TELHAS, PISOS, DAS_LIGACOES, DETALHES_DAS_TELHAS, DETALHES_DOS_PISOS,
             DOS_CONJUNTOS, DAS_CHAPAS, DAS_LISTAS)
 # pelo começo do item do inventário ou, sem ele, do nome do desenho: o primeiro que serve
 _MONTAGEM = (("Perspectiva", PERSPECTIVAS), ("Locação", LOCACAO), ("Planta de telhamento", TELHAS), ("Fechamento da parede", TELHAS),
@@ -44,13 +44,17 @@ def assunto(doc, criterios=None) -> str:
         return DOS_CONJUNTOS
     if grupo == LISTAS:
         return DAS_LISTAS
+    if grupo == CHAPAS and nome.startswith("Chumbador"):     # «junto com o detalhe da base na mesma folha da locação» (Eng. Rodrigo, 01/01/2027)
+        return LOCACAO
     if grupo == CHAPAS:       # com uma chapa por folha, a simbologia dos furos vai com a lista, e não sozinha
         return DAS_LISTAS if not ap.get("marca") and (nome.startswith("Lista") or uma_por_folha(criterios, CHAPAS)) else DAS_CHAPAS
     if grupo not in (MONTAGEM, LIGACOES):
         return ""
     if ap.get("vista_id"):
-        return _DA_VISTA.get(ap.get("tipo_da_vista"), ELEVACOES) if grupo == MONTAGEM else BASES_E_LIGACOES
-    regras, resto = (_MONTAGEM, ELEVACOES) if grupo == MONTAGEM else (_LIGACOES, BASES_E_LIGACOES)
+        return _DA_VISTA.get(ap.get("tipo_da_vista"), ELEVACOES) if grupo == MONTAGEM else DAS_LIGACOES
+    if grupo == LIGACOES and "pecas" in ap:                  # só o detalhe da base guarda as peças; o nome dele o usuário pode trocar
+        return LOCACAO                                       # «Faça o detalhe de base junto com a planta de locação» (Eng. Rodrigo, 01/01/2027)
+    regras, resto = (_MONTAGEM, ELEVACOES) if grupo == MONTAGEM else (_LIGACOES, DAS_LIGACOES)
     return next((a for comeco, a in regras if nome.startswith(comeco)), resto)
 
 

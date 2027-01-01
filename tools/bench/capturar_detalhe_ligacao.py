@@ -26,6 +26,8 @@ from PySide6.QtWidgets import QApplication
 from estructo.aco import ancoragem as anc
 from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
+from estructo.aco import ligacao_emenda_chapa as emc
+from estructo.aco import ligacao_emenda_tubo as emt
 from estructo.aco import ligacao_emendas as emd
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_mef as lm
@@ -91,7 +93,12 @@ NA_VIGA = {"topo_viga_compensada": tv.COMPENSADA, "topo_viga_frontal": tv.FRONTA
 EMENDAS = {"emenda_pilar_fora": ("W 250 × 73,0", "W 250 × 73,0", {}), "emenda_pilar_calcos": ("W 310 × 38,7", "W 310 × 52,0", {}),
            "emenda_pilar_dentro": ("W 310 × 97,0", "W 310 × 97,0", {"mesas": emd.DENTRO}), "emenda_pilar_duplas": ("W 310 × 97,0", "W 310 × 97,0", {"mesas": emd.DUPLAS, "encostadas": False}),
            "emenda_pilar_chapas": ("W 250 × 73,0", "W 310 × 97,0", {"como": emd.CHAPAS}), "emenda_pilar_chapas_face": ("W 250 × 73,0", "W 310 × 97,0", {"como": emd.CHAPAS, "alinhado": emd.DIREITA}),
-           **{f"emenda_{k}": ('L 3" × 5/16"', "", {"barra": k}) for k in emd.DA_CANTONEIRA}}         # MET.14l: pilar de cima, de baixo e escolhas
+           **{f"emenda_{k}": ('L 3" × 5/16"', "", {"barra": k}) for k in emd.DA_CANTONEIRA},         # MET.14l: pilar de cima, de baixo e escolhas
+           "emenda_pilar_divisoria": ("W 250 × 73,0", "W 250 × 73,0", {"divisoria": 19.0}), "emenda_pilar_divisoria_degrau": ("W 250 × 73,0", "W 250 × 89,0", {"divisoria": 25.0}),
+           "emenda_tubo_caixa": ("TQ 200 × 9,50", "TQ 200 × 9,50", {"como": emt.CAIXA}), "emenda_tubo_montagem": ("TQ 200 × 9,50", "TQ 200 × 9,50", {"como": emt.OBRA, "etapa": emt.MONTAGEM}),
+           "emenda_tubo_montagem_4": ("TR 300 × 200 × 9,50", "TR 300 × 200 × 9,50", {"como": emt.OBRA, "etapa": emt.MONTAGEM, "faces": 4}),
+           "emenda_tubo_pronta": ("TQ 200 × 8,00", "TQ 200 × 9,50", {"como": emt.OBRA}), "emenda_tubo_chapas": ("TQ 150 × 8,00", "TQ 200 × 9,50", {"como": emd.CHAPAS}),
+           "emenda_l_meio": ('L 3" × 5/16"', "", {"barra": emc.L_MEIO}), "emenda_l_meio_livre": ('L 4" × 3/8"', "", {"barra": emc.L_MEIO, "na_livre": True})}        # MET.14l2d
 
 
 def emenda(qual: str) -> lt.Parametros:

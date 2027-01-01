@@ -22,6 +22,7 @@ from estructo.aco.secoes import SecaoAco
 SOLDADA, PARAFUSADA = "soldada", "parafusada"
 A36 = Aco("ASTM A36", 250.0, 400.0)
 FOLGA_DO_FURO = 1.5                                         # mm, furo-padrão
+ALEM_DO_CORDAO = 3.0                                        # mm, da chapa espaçadora além da perna
 
 
 @dataclass(frozen=True)
@@ -349,6 +350,52 @@ def na_espacadora(s: SecaoAco, aco: Aco, comprimento: float, passo: float, n: fl
     alto, t, folga = 1000 * s.h, 1000 * s.tw, 1000 * s.folga
     x = cd.Forcas(f, 0.0, 0.0, mz=f * (s.folga + s.tw) / 2)
     return f, (cd.conferir_parafuso(x, parafuso, classe, alto, t, folga, aco, protendido) if parafuso else cd.conferir_solda(x, perna, eletrodo, alto, t, folga, aco))
+
+
+@dataclass
+class Espacadoras:
+    """As chapas entre as costas de dois perfis que se encostam nelas, para `na_espacadora`."""
+    perfil: SecaoAco
+    aco: Aco
+    comprimento: float                                      # m
+    passo: float                                            # m, de eixo a eixo das chapas
+    parafuso: float = 0.0                                   # mm; 0 = dois filetes
+    classe: str = "ASTM A325"
+    protendido: bool = True
+    perna: float = 5.0                                      # mm
+    eletrodo: str = "E70"
+    casos: dict[str, Forcas] = field(default_factory=dict)  # só `n` e `v`
+
+    @property
+    def altura(self) -> float:
+        """mm, da chapa. Soldada, ela passa da aba o que os dois cordões pedem para se apoiar (D-4277)."""
+        alto = 1000 * self.perfil.h
+        return alto if self.parafuso else alto + 2 * (self.perna + ALEM_DO_CORDAO)
+
+
+@dataclass(frozen=True)
+class DasEspacadoras:
+    forcas: tuple[tuple[str, float], ...]                   # (caso, kN de cálculo em cada chapa)
+    verificacoes: tuple[tuple[str, str, lig.Conferencia], ...]
+
+    @property
+    def ok(self) -> bool:
+        return all(c.ok for _, _, c in self.verificacoes)
+
+
+def verificar_espacadoras(e: Espacadoras) -> DasEspacadoras:
+    if not e.casos:
+        raise LigacaoInvalida("informe ao menos um caso de carga")
+    forcas, r, medidas = [], [], {}
+    for nome, c in e.casos.items():
+        f, contas = na_espacadora(e.perfil, e.aco, e.comprimento, e.passo, c.n, c.v, e.parafuso, e.classe, e.perna, e.eletrodo, e.protendido)
+        forcas.append((nome, f))
+        for x in contas:
+            if x.disposicao:
+                medidas[x.titulo] = ("Chapa", "", x)
+            else:
+                r.append(("Chapa", nome, x))
+    return DasEspacadoras(tuple(forcas), (*r, *medidas.values()))
 
 
 def _raio_de_um(s: SecaoAco) -> float:

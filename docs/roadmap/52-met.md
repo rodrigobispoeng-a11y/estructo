@@ -120,7 +120,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14l2d As emendas da MET.14l2 na calculadora: campos, notas e detalhe em DXF (MET.14l2a e MET.14l2b; as travessas ficam na MET.14l2g)
 - [ ] MET.14l2e As emendas da MET.14l e da MET.14l2 no 3D e no nó do projeto
 - [ ] MET.14l2f As emendas comparadas com o CYPE Connect
-- [ ] MET.14l2g As travessas de perfis duplos (MET.14l2c) na calculadora: campos, detalhe em DXF e a nota da arruela em cunha no U
+- [x] MET.14l2g As travessas de perfis duplos (MET.14l2c) na calculadora: campos, detalhe em DXF e a nota da arruela em cunha no U
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
 - [ ] MET.14o Tubos: pilar, diagonal, emenda e base de tubo redondo, quadrado e retangular (22 componentes)

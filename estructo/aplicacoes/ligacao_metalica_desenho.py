@@ -1252,8 +1252,13 @@ def _simbolo_do_furo(f: _Prancha, c, r: float, d: float) -> None:
 
 def _simbologia(f: _Prancha, g: lm.Ligacao, x: float, y: float) -> None:
     """O quadro dos símbolos com o canto de cima à esquerda em (x, y); os furos da ligação entram com o diâmetro e o parafuso deles."""
+    _simbologia_de(f, [(b.d + b.folga, b.d) for b in g.parafusos], x, y, [(b.furo, b.d) for b in (g.base.chumbadores if g.base else ())])
+
+
+def _simbologia_de(f: _Prancha, parafusos: list[tuple[float, float]], x: float, y: float, chumbadores: list[tuple[float, float]] = ()) -> None:
+    """Dos (furo, parafuso), em mm."""
     nome = lambda d: bitola(d) if '"' in bitola(d) else f"M{_num(d)}"  # noqa: E731
-    usados = [(b.d + b.folga, f"Par. {nome(b.d)}") for b in g.parafusos] + [(b.furo, f"Chumb. {nome(b.d)}") for b in (g.base.chumbadores if g.base else ())]
+    usados = [(furo, f"Par. {nome(d)}") for furo, d in parafusos] + [(furo, f"Chumb. {nome(d)}") for furo, d in chumbadores]
     celulas = [(s, d, f"ø{_num(d)} | {n if n.startswith(('Par.', 'Chumb.')) else f'Par. {n}'}") for s, d, n in fm.quadro([(round(d, 1), n) for d, n in usados])]
     w, h, linhas = max(largura(t) for *_, t in celulas) + 1.1, 0.75, 2
     colunas = math.ceil(len(celulas) / linhas)

@@ -6,6 +6,7 @@ Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...]
 os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i), os de
 `CONTRAVENTOS` (MET.14j), os de `ASSENTOS` (MET.14k e MET.14k2), os de `EMENDAS` (MET.14l), os de `NA_VIGA` (MET.14i2) e os de `CANTOS` (AS.4s);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
+os de `TRAVESSAS` (MET.14l2g);
 com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
 from __future__ import annotations
@@ -36,7 +37,9 @@ from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacao_topo_viga as tv
 from estructo.aco import secoes as se
+from estructo.aco import travessas as tr
 from estructo.aplicacoes import ligacao_metalica_desenho as de
+from estructo.aplicacoes import travessas_desenho as td
 from estructo.desenho import dxf_documento, saida_folha
 
 ACO = lm.Aco("ASTM A572 Gr. 50", 345.0, 450.0)
@@ -255,14 +258,31 @@ def parametros(tipo: str) -> lt.Parametros:
     return p
 
 
+A36 = lm.Aco("ASTM A36", 250.0, 400.0)
+U8 = 'U 8" × 17,10'
+TRAVESSAS = {"travessas_u_soldadas": (U8, tr.SOLDADA, True), "travessas_u": (U8, tr.PARAFUSADA, True), "travessas_u_costas": (U8, tr.PARAFUSADA, False),
+             "travessas_i": ("W 200 × 46,1", tr.PARAFUSADA, True), "travessas_i_soldadas": ("W 200 × 46,1", tr.SOLDADA, True),
+             "espacadoras_l": ('2L 3" × 5/16" (6,3 mm)', tr.SOLDADA, True), "espacadoras_u": ('2U 4" × 8,04 (6,3 mm)', tr.PARAFUSADA, True)}         # MET.14l2g
+
+
+def das_travessas(tipo: str):
+    perfil, presa, por_fora = TRAVESSAS[tipo]
+    if tipo.startswith("espacadoras"):
+        return td.documento_espacadoras(tr.Espacadoras(se.secao(perfil), A36, 3.0, 0.6, 12.7 if presa == tr.PARAFUSADA else 0.0), "TR1")
+    return td.documento(tr.sugerir(se.secao(perfil), A36, 300.0 if perfil == U8 else 600.0, 6.0, presa, por_fora, {"ELU 1": tr.Forcas(400.0)}), "TR1")
+
+
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.CONTORNO, lt.ASSENTO, lt.SOBRE, lt.EMENDA_PILAR, lt.EMENDA_L)), *ASSENTOS, *EMENDAS, *NA_VIGA, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, *QUEBRA, *NO_APOIO, "simples_u", "canto_tc"]:
-        p = parametros(tipo)
-        vazio = np.zeros(0)
-        r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])
-        doc = de.documento(r, "LM1", de.perfis_dos(p))
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.CONTORNO, lt.ASSENTO, lt.SOBRE, lt.EMENDA_PILAR, lt.EMENDA_L)), *ASSENTOS, *EMENDAS, *NA_VIGA, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA, *QUEBRA, *NO_APOIO, *TRAVESSAS, "simples_u", "canto_tc"]:
+        if tipo in TRAVESSAS:
+            doc = das_travessas(tipo)
+        else:
+            p = parametros(tipo)
+            vazio = np.zeros(0)
+            r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])
+            doc = de.documento(r, "LM1", de.perfis_dos(p))
         dxf_documento.exportar(doc, str(pasta / f"met-13b-{tipo}.dxf"))
         saida_folha.exportar_pdf_documento(doc, pasta / f"met-13b-{tipo}.pdf")
         png(pasta / f"met-13b-{tipo}.pdf", pasta / f"met-13b-{tipo}.png", 130)

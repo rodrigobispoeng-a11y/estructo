@@ -220,9 +220,9 @@ def test_a_prancha_tem_quatro_detalhes_e_as_chapas(obra):
     assert len(do_vao) == 10 and {len(n.parafusos) for n in do_vao} <= {2, 4}
     docs = md.documentos(e, p.criterios)[0]
     textos = {d.nome: str(d) for d in docs}
-    assert {"Chapa CH1", "Chapa CH2", "Quadro de nós"} <= set(textos) and sum(n.startswith("Detalhe ") for n in textos) == 6
+    assert {"Chapa ch1", "Chapa ch2", "Quadro de nós"} <= set(textos) and sum(n.startswith("Detalhe ") for n in textos) == 6
     assert mn.LIGACAO_DO_VAO in textos["Quadro de nós"] and "Ch 217,6 × 140 × 4,75" in textos["Lista de material"]
-    assert "SEÇÃO DA DOBRA" in textos["Chapa CH1"]
+    assert "SEÇÃO DA DOBRA" in textos["Chapa ch1"]
 
 
 # --- tela -----------------------------------------------------------------------------------------------------------

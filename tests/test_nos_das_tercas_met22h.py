@@ -36,7 +36,7 @@ def _desenhos(p, e) -> dict:
     saida = {}
     for d in e.documentos:
         textos = [o.anotacao.texto for o in d.objetos if o.anotacao is not None and o.anotacao.texto]
-        if any(t.startswith("VISTA AO LONGO DA") for t in textos):
+        if any(t.startswith("SUPORTE DE") for t in textos):
             xs = [q[0] for o in d.objetos if o.anotacao is not None for q in o.anotacao.pontos]
             saida[d.nome] = textos, max(xs) - min(xs)
     return saida
@@ -67,7 +67,7 @@ def test_o_detalhe_da_terca_continua(continua):
     ds = _desenhos(*copy.deepcopy(continua))
     assert len(ds) == 2
     textos, largura = max(ds.values(), key=lambda v: v[1])
-    assert {"TERÇA", "NO TRANSPASSE", "04x PARAFUSOS", "02x PARAFUSOS", "VIGA", "VISTA AO LONGO DA TERÇA"} <= {t for x in textos for t in x.split("\n")}
+    assert {"TERÇA", "NO TRANSPASSE", "04x PARAFUSOS", "02x PARAFUSOS", "VIGA"} <= {t for x in textos for t in x.split("\n")}
     assert {"70", "80", "30", "10", "200"} <= set(textos)
     assert largura < 3.5                                                 # o transpasse e as duas vistas, e não a terça inteira
 

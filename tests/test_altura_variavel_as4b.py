@@ -262,7 +262,7 @@ def test_a_prancha_desenha_as_duas_alturas():
 def test_a_prancha_cota_a_altura_de_cada_ponta():
     from estructo.aplicacoes import metalica_desenho as md
     p, e, _b = _obra()
-    d = next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "BR1")
+    d = next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "BR.1")
     textos = repr(d.objetos)
     assert all(f"'{h}'" in textos for h in (300, 600, 6000))
 

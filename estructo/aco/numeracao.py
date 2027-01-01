@@ -12,15 +12,18 @@ import hashlib
 import json
 import re
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from estructo.modelo import marcas_fixas as mf
 from estructo.modelo.marcas_fixas import CHAPA, PECA, PERFIL
 
 FIXA, MUDOU, SEM_MARCA = "Numerada", "Mudou depois de numerada", "Sem marca"
-_PREFIXO = re.compile(r"[^\W\d_](?:[\w.-]{0,6}[^\W\d_]|-)?")               # letra no começo; no fim, letra ou hífen: o número vem em seguida
+_PREFIXO = re.compile(r"[^\W\d_](?:[\w.-]{0,6}[^\W\d_.]|[\w-]{0,6}\.|-)?")     # letra no começo; no fim, letra, hífen ou ponto: o número vem em seguida
+DA_COBERTURA = "Contraventamento da cobertura"
 # a função da peça, ou o prefixo com que `aco.fabricacao` conhece a chapa → a chave do critério «metalicas_prefixo_…»
-DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cobertura": "viga_cobertura", "Contraventamento": "contraventamento",
+DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cobertura": "viga_cobertura", "Contraventamento": "contraventamento", DA_COBERTURA: "contraventamento_cobertura",
              "Tirante": "tirante", "Corrente": "corrente", "Longarina": "longarina", "Montante de fechamento": "montante",
              "Mão-francesa": "mao_francesa", "Tesoura": "tesoura", "Pilar treliçado": "pilar_trelicado", "Conjunto de chapas": "conjunto",
              "Longarina de escada": "longarina_escada", "Travessa de escada": "travessa_escada", "Guarda-corpo": "guarda_corpo",
@@ -128,8 +131,11 @@ class Numerador:
         return nova
 
     def prefixo(self, classe: str, funcao: str) -> str:
-        chave = "perfil" if classe == PERFIL else DA_FUNCAO.get(funcao, "barra") if classe == PECA else DA_CHAPA[funcao]
-        return self.prefixos[chave]
+        """Do perfil sem prefixo próprio, o da peça em minúsculas e sem ponto: pm1 é o de um PM.1."""
+        da_peca = DA_FUNCAO.get(funcao, "barra")
+        if classe == PERFIL:
+            return self.prefixos["perfil"] or self.prefixos[da_peca].rstrip(".-").lower()
+        return self.prefixos[da_peca if classe == PECA else DA_CHAPA[funcao]]
 
     # -- o que dizer
     @property
@@ -175,18 +181,51 @@ def ordem_da_marca(marca: str) -> tuple:
     return letras, int(marca[len(letras):] or 0), marca
 
 
+_MANTER: ContextVar[bool] = ContextVar("manter_os_codigos", default=False)
+
+
+@contextmanager
+def manter_os_codigos(sim: bool = True):
+    """AS.2z (D-4586): as folhas já montadas, e os desenhos refeitos um a um, se atualizam com os códigos dos desenhos que estão nelas."""
+    antes = _MANTER.set(sim)
+    try:
+        yield
+    finally:
+        _MANTER.reset(antes)
+
+
+def com_os_codigos_de_antes(edificio) -> bool:
+    """A obra numerada, ou com desenhos editados ou escolhidos um a um, antes dos códigos com ponto segue com os dela: as peças novas não misturam os
+    dois e nenhum desenho fica sem a peça. A detalhada inteira e sem edição ganha os novos ao gerar o detalhamento de novo."""
+    from estructo.criterios.catalogo.metalicas import PREFIXOS_ANTIGOS
+    registro, velhos = mf.da(edificio), set(PREFIXOS_ANTIGOS.values())
+    if registro is not None and (pecas := [m.marca for m in registro.marcas if m.classe == PECA]):
+        return not any("." in m for m in pecas) and any(ordem_da_marca(m)[0] in velhos for m in pecas)
+    docs = [(str(d.aplicacao.get("marca") or ""), d) for d in edificio.documentos if d.tipo == "estrutura_metalica"]
+    if any("." in m for m, _d in docs):                      # já com os de agora: o VG que aparece foi escolhido
+        return False
+    velhos.discard(PREFIXOS_ANTIGOS["perfil"])               # o desenho só do perfil não diz os códigos dos conjuntos
+    return any(ordem_da_marca(m)[0] in velhos and (_MANTER.get() or d.verificacao != "Gerada" or not d.aplicacao.get("inteira")) for m, d in docs)
+
+
 def numerador(edificio, criterios=(), do_zero: bool = False) -> Numerador:
     """`do_zero`: como se a obra nunca tivesse sido numerada."""
     from estructo.criterios import valor_efetivo
-    from estructo.criterios.catalogo.metalicas import PREFIXOS
+    from estructo.criterios.catalogo.metalicas import PREFIXOS, PREFIXOS_ANTIGOS
+    registro = None if do_zero else mf.da(edificio)
+    antiga = not do_zero and com_os_codigos_de_antes(edificio)
     prefixos, invalidos = {}, []
     for chave, (quais, padrao) in PREFIXOS.items():
-        v = str(valor_efetivo("metalicas_prefixo_" + chave, criterios, edificio.norma, edificio=edificio.id).valor).strip()
-        if not _PREFIXO.fullmatch(v):
+        efetivo = valor_efetivo("metalicas_prefixo_" + chave, criterios, edificio.norma, edificio=edificio.id)
+        v, de_antes = str(efetivo.valor).strip(), PREFIXOS_ANTIGOS.get(chave, PREFIXOS_ANTIGOS["contraventamento"])
+        # o edifício guarda uma cópia de cada padrão do programa quando é criado: a dos códigos de antes não é escolha de ninguém
+        if v == padrao or v == de_antes and getattr(efetivo.sobrescrita, "autor", "") == "cópia do padrão":
+            v = de_antes if antiga else padrao
+        if not _PREFIXO.fullmatch(v) and v != padrao:
             invalidos.append(f"{quais} («{v}»)")
             v = padrao
         prefixos[chave] = v
-    n = Numerador(None if do_zero else mf.da(edificio), prefixos)
+    n = Numerador(registro, prefixos)
     if invalidos:
         n.avisos.append("prefixo de marca fora do padrão, trocado pelo do programa (até 8 letras, sem espaço e sem número no fim): " + ", ".join(invalidos) + ".")
     for d in edificio.detalhamentos_metalicos:        # a peça do arquivo que voltou aos critérios não deixa o número dela livre

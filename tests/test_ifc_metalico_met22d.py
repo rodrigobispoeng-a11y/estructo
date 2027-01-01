@@ -109,7 +109,7 @@ def test_grava_e_le_o_mesmo_detalhamento(lido, tmp_path):
 def test_desenhos_e_elementos_de_cada_conjunto(desenhado):
     p, e, _r = desenhado
     nomes = {d.nome: d for d in e.documentos}
-    assert {"Perspectiva da estrutura metálica", "Locação dos pilares", "PL1", "VG1", "Chapa 10", "Chapa 20", "Lista de material", "Simbologia dos furos"} <= set(nomes)
+    assert {"Perspectiva 1", "Locação dos pilares", "PL1", "VG1", "Chapa 10", "Chapa 20", "Lista de material", "Simbologia dos furos"} <= set(nomes)
     assert set(nomes["PL1"].aplicacao["elementos"]) == {x.id for x in e.pilares}
     assert nomes["VG1"].aplicacao["elementos"] == [e.pavimentos[1].vigas[0].id]
     textos = [str(o.anotacao.texto) for o in nomes["VG1"].objetos if o.anotacao is not None and o.anotacao.texto]
@@ -317,7 +317,7 @@ def test_marca_dos_criterios_nao_repete_a_do_arquivo(tmp_path):
     e.barras_metalicas.append(BarraMetalica(nome="B1", perfil=next(n for n in pf.catalogo() if pf.perfil(n).forma == "L"), funcao="Contraventamento",
                                             inicio=(0, 0, 0), fim=(6, 0, 2.9)))
     marcas = [m.marca for m in fb.fabricacao(e).barras]
-    assert "CV1" in marcas and len(marcas) == len(set(marcas)) == 2
+    assert "CV.1" in marcas and len(marcas) == len(set(marcas)) == 2
 
 
 @pytest.mark.parametrize("h, b, tw, tf, nome", [(201, 165, 6.2, 10.2, "W200X35.90"), (162, 154, 8.1, 11.6, "W150X37.10")])

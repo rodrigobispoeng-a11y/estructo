@@ -169,7 +169,7 @@ def test_as_vistas_do_detalhe_ficam_a_8_mm_uma_da_outra():
         g.anel(0, [(1000.0 * x, 1000.0 * y) for x, y in ((c[0], c[1]), (c[2], c[1]), (c[2], c[3]), (c[0], c[3]))])
         return g.objetos
     caixas = [(-20.0, -30.0, 20.0, 30.0), (-30.0, -10.0, 25.0, 10.0), (-15.0, -30.0, 15.0, 40.0), (0.0, 0.0, 50.0, 35.0)]
-    m = ll._Montado(SimpleNamespace(nome="DET. 01", quantidade=1, titulo="X", numero=1), f, [quadro(c) for c in caixas], caixas)
+    m = ll._Montado(SimpleNamespace(nome="DET. 01", quantidade=1, espelhados=0, titulo="X", numero=1), f, [quadro(c) for c in caixas], caixas)
     doc = ll._detalhe(m)
     postas = [(min(x), min(y), max(x), max(y)) for o in doc.objetos[:4] for x, y in [zip(*(p[:2] for p in o.primitiva.pontos))]]
     e, p, l, v = postas

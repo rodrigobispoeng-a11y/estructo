@@ -18,9 +18,9 @@ def test_arruela_do_tamanho_da_lista(obra):
     o, docs = obra
     for c, *_ in o.bases[0].arruelas:
         assert max(x for x, _y in c) - min(x for x, _y in c) == pytest.approx(80.0)
-    assert [c.largura for c, m in o.o.f.chapas.items() if m == "AR1"] == [80.0]
+    assert [c.largura for c, m in o.o.f.chapas.items() if m == "ar1"] == [80.0]
     [doc] = [d for d in docs if d.nome == "Base 01"]
-    assert {"AR1", "(TÍP.)"} <= {a.texto for a in _textos(doc)}
+    assert {"ar1", "(TÍP.)"} <= {a.texto for a in _textos(doc)}
 
 
 def _textos(doc):

@@ -497,7 +497,7 @@ def test_a_divisa_dos_pisos_nao_depende_do_arredondamento(y):
 def test_marca_da_barra_do_requadro():
     from estructo.aco import numeracao
     from estructo.criterios.catalogo.metalicas import PREFIXOS
-    assert PREFIXOS[numeracao.DA_FUNCAO[bm.REQUADRO]][1] == "RQ"
+    assert PREFIXOS[numeracao.DA_FUNCAO[bm.REQUADRO]][1] == "RQ."
 
 
 def test_detalhe_da_ligacao_do_requadro_nas_pranchas():
@@ -512,4 +512,4 @@ def test_detalhe_da_ligacao_do_requadro_nas_pranchas():
     assert len(das_barras) == len(chapas) and all(n.requadro and n.tipo == mc.DE_BARRA for n in das_barras)
     textos = [str(getattr(o.anotacao, "texto", "") or "") for d in md.documentos(e, p.criterios)[0] if d.nome.startswith("Detalhe") for o in d.objetos]
     assert "REQUADRO" in textos and "CONTRAVENTAMENTO" not in textos
-    assert "VISTA AO LONGO DA VIGA" in textos and "VISTA AO LONGO DO VIGA" not in textos
+    assert "REQUADRO" in textos

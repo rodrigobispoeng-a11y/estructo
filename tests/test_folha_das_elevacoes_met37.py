@@ -40,7 +40,7 @@ def test_chapa_solta_so_no_eixo_dela(obra):
 def test_terca_com_marca_e_tesouras_de_topo(obra):
     planos, textos, _docs = obra
     [longa] = [t for n, t in textos.items() if "1" in n]
-    assert longa.count("TR1") == 3
+    assert longa.count("TÇ.1") == 3
     assert [len(planos[n].tesouras) for n in ("1", "2", "A", "D")] == [4, 4, 0, 0]
 
 

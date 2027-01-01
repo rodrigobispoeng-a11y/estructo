@@ -120,7 +120,7 @@ def test_cortes_da_cobertura():
     assert {"CORTE A - BEIRAL", "CORTE B - CUMEEIRA", "CORTE C - LATERAL"} <= set(t)
     # as abas da cumeeira têm 300 mm, as do rufo 200, e a telha passa 100 mm da terça
     assert t.count("300") == 2 and t.count("200") == 2 and "100" in t
-    assert {"TL1-A1  CUMEEIRA", "TL1-A2  RUFO LATERAL"} <= set(t) and any(x.startswith("TR1  Ue 200") for x in t)
+    assert {"TL1-A1  CUMEEIRA", "TL1-A2  RUFO LATERAL"} <= set(t) and any(x.startswith("TÇ.1  Ue 200") for x in t)
     assert t.count("TRAPEZOIDAL 40/980, 0,50 mm") == 3
 
 
@@ -135,7 +135,7 @@ def test_o_corte_lateral_mostra_a_terca():
     a_frente = [(1000 * t - x.centro[0]) * np.sign(olha[0]) for t in tercas]
     assert min(a for a in a_frente if a > 0) == pytest.approx(50.0, abs=11.0) and abs(olha[0]) > 0.9
     t = _textos(_docs(p, e)["Detalhes do telhamento - TL1"])
-    assert any(q.startswith("TR1  Ue 200") for q in t[t.index("CORTE C - LATERAL"):])
+    assert any(q.startswith("TÇ.1  Ue 200") for q in t[t.index("CORTE C - LATERAL"):])
 
 
 def test_cobertura_girada_sai_com_as_tercas_na_horizontal():

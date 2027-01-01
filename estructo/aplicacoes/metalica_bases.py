@@ -209,7 +209,7 @@ def _no_edificio(o: Base, c) -> list:
 def _marca_da_arruela(o, b: Base) -> list[tuple[str, int]]:
     """A marca na lista de chapas da arruela da base típica, pelo tamanho dela; a do modelo já vem marcada."""
     lados = {round(max(q[0] for q in c) - min(q[0] for q in c)) for c, _a, _b, _m in b.arruelas}
-    return [(m, 1) for c, m in o.f.chapas.items() if m.startswith(fb.ARRUELA) and round(c.largura) in lados][:1]
+    return [(m, 1) for c, m in o.f.chapas.items() if getattr(c, "prefixo", "") == fb.ARRUELA and round(c.largura) in lados][:1]
 
 
 def _planta_da_base(f: _Folha, o: Base, simples: bool = False) -> None:

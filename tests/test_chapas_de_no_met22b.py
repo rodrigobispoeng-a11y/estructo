@@ -42,7 +42,7 @@ def test_barras_da_alma_cortadas_na_face_dos_banzos(obra):
     """Tesoura de 12 m, 0,50 m no apoio e 10 % de inclinação, painéis de 1,50 m, banzos U 150 (75 mm do eixo até a face). À mão:
     o eixo do montante tem h - 75 - 75/cos α; a ponta mais comprida, mais meia largura · tg α (50,8 da cantoneira, 152 do W 150 × 22,5)."""
     _p, _e, f = obra
-    x = _marca(f, "TS1").peca
+    x = _marca(f, "TS.1").peca
     corte = {k: round(c.comprimento, 1) for k, c in x.perfis}
     tg = 0.1
     cos = 1 / math.sqrt(1 + tg ** 2)
@@ -61,7 +61,7 @@ def _de_banzos_paralelos(trelicado, altura, onde):
     p, e = _galpao()
     _tesoura(e, contorno=cj.PARALELOS, trelicado=trelicado, altura=altura)
     f = fb.fabricacao(e, _com(p, e, "no_trelica", onde))
-    return {b.id: b for b in e.barras_metalicas}, f, _marca(f, "TS1").peca
+    return {b.id: b for b in e.barras_metalicas}, f, _marca(f, "TS.1").peca
 
 
 def test_diagonal_do_k_cortada_na_face_do_montante():
@@ -120,7 +120,7 @@ def test_barra_com_uma_ponta_sem_no_nao_entorta(trelicado, altura, painel):
     m = {b.id: b for b in e.barras_metalicas}
     f = fb.fabricacao(e, p.criterios)
     assert any("sem a chapa de nó típica" in a for a in f.avisos)
-    for _k, c in _marca(f, "TS1").peca.perfis:
+    for _k, c in _marca(f, "TS.1").peca.perfis:
         d = np.subtract(m[c.elemento_id].fim, m[c.elemento_id].inicio)
         assert abs(float(np.array(c.origem[1]) @ d) / np.linalg.norm(d)) == pytest.approx(1.0, abs=1e-6)
 
@@ -209,7 +209,7 @@ def test_diagonal_rasa_leva_chapa_no_banzo():
 
 def test_peso_da_tesoura_e_o_das_barras_cortadas(obra):
     _p, _e, f = obra
-    x = _marca(f, "TS1").peca
+    x = _marca(f, "TS.1").peca
     from estructo.modelo import perfis_metalicos as pf
     barras = sum(pf.perfil(c.perfil).massa * c.comprimento / 1000 for _k, c in x.perfis)
     assert x.peso == pytest.approx(barras + sum(c.chapa.peso for c in x.chapas))
@@ -240,7 +240,7 @@ def test_barra_cortada_nao_fica_torta_nem_entra_no_banzo(trelicado, onde):
 def test_contraventamento_vertical_cabe_entre_os_pilares(obra):
     """O X entre os pilares, a 5 m um do outro e com 6 m de altura: √(5² + 6²) = 7,810 m de eixo a eixo."""
     _p, _e, f = obra
-    m = _marca(f, "CV2")
+    m = _marca(f, "CV.1")
     c = m.peca
     assert m.quantidade == 4 and not c.eixo_a_eixo
     assert c.comprimento < math.hypot(5000, 6000) - 2 * 123 / (5000 / math.hypot(5000, 6000))          # as mesas do HP 250, a 123 mm do eixo
@@ -254,7 +254,7 @@ def test_furos_da_ponta(obra):
     """Dois parafusos de 3/4" (19,05 mm): passo 3·d = 57,2, em múltiplo de 5 mm, 60; borda mínima da NBR 8800:2024, 6.3.11.1, 1,25·d = 24 na aba
     de 63,5 mm, com o furo no meio dela. E o do cruzamento, no meio do vão: (2,5; 2,9875) m no X dos pilares, que vai do topo da chapa de base, a 75 mm, ao eixo da W 200, a 5,90 m, e (3,0; 2,5) m em planta no da cobertura."""
     _p, _e, f = obra
-    for nome, eixos, meio in (("CV1", (0, 1), (3000, 2500)), ("CV2", (1, 2), (2500, 2987.5))):
+    for nome, eixos, meio in (("CC.1", (0, 1), (3000, 2500)), ("CV.1", (1, 2), (2500, 2987.5))):
         c = _marca(f, nome).peca
         s = sorted(x.s for x in c.furos)
         assert len(s) == 5 and s[1] - s[0] == pytest.approx(60) and s[4] - s[3] == pytest.approx(60)
@@ -327,9 +327,9 @@ def test_contraventamento_vai_para_o_corte_cnc(obra):
     from estructo.aplicacoes import exportar_cnc as ec
     p, e, f = obra
     xs = {x.marca: x for x in ec.linhas(e, p.criterios, f)}
-    assert xs["CV2"].peca.comprimento == pytest.approx(_marca(f, "CV2").peca.comprimento, abs=0.05) and len(xs["CV2"].peca.furos) == 5
-    assert xs["CH1"].quantidade == 4 and len(xs["CH1"].peca.furos) == 2
-    assert xs["TS1"].peca is None and ec.TRELICA in xs["TS1"].avisos
+    assert xs["CV.1"].peca.comprimento == pytest.approx(_marca(f, "CV.1").peca.comprimento, abs=0.05) and len(xs["CV.1"].peca.furos) == 5
+    assert xs["ch1"].quantidade == 4 and len(xs["ch1"].peca.furos) == 2
+    assert xs["TS.1"].peca is None and ec.TRELICA in xs["TS.1"].avisos
 
 
 def test_ponta_sem_lugar_para_a_chapa_sai_no_aviso(monkeypatch):
@@ -436,7 +436,7 @@ def test_chapas_dos_dois_lados_do_perfil_no_mesmo_plano():
 def test_parafusos_por_ponta_pelo_criterio():
     p, e, *_ = _completo()
     f = fb.fabricacao(e, _com(p, e, "parafusos_contraventamento", "3"))
-    c = _marca(f, "CV2").peca
+    c = _marca(f, "CV.1").peca
     assert len(c.furos) == 3 + 1 + 3
 
 
@@ -450,7 +450,7 @@ def test_folha_da_tesoura_traz_o_corte_e_as_chapas(obra):
     p, e, _f = obra
     ds, _avisos = md.documentos(e, p.criterios)
     textos = {str(x) for d in ds for x in _textos(d)}
-    assert {"CORTE (mm)", "PONTAS", "CHAPAS DE UMA TS1", "1586", "38° / 32°", "CONTRAVENTAMENTO", "BANZO"} <= textos
+    assert {"CORTE (mm)", "PONTAS", "CHAPAS DE UMA TS.1", "1586", "38° / 32°", "CONTRAVENTAMENTO", "BANZO"} <= textos
     assert "EIXO A EIXO (mm)" not in textos
 
 

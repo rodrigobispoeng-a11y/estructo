@@ -51,7 +51,7 @@ def _criada(s) -> str:
 
 # --- a moldura --------------------------------------------------------------------------------------------------------------
 def test_moldura_de_cada_vista_contem_o_que_e_dela(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     caixas = mp.molduras(s.doc)
     assert set(caixas) == {"mesa 0", "alma", "corte A"}
     for nome, c in caixas.items():
@@ -63,7 +63,7 @@ def test_moldura_de_cada_vista_contem_o_que_e_dela(folhas):  # noqa: F811
 
 # --- a escala da vista gerada pela folha --------------------------------------------------------------------------------------
 def test_corte_da_folha_em_outra_escala(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     antes = {o.id: o for o in s.doc.objetos}
     s.fazer(mp.alterar(s.doc, "corte A", escala=2))
     v = s.vista("corte A")
@@ -88,14 +88,14 @@ def test_corte_da_folha_em_outra_escala(folhas):  # noqa: F811
 
 
 def test_vista_que_cresce_nao_passa_por_cima_das_outras(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.fazer(mp.alterar(s.doc, "alma", escala=2))
     caixas = mp.molduras(s.doc)
     assert not any(mp._cruzam(caixas["alma"], c) for n, c in caixas.items() if n != "alma")
 
 
 def test_cota_nova_mede_a_peca_na_vista_ampliada(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.fazer(mp.alterar(s.doc, "corte A", escala=2))
     x0, y0, x1, _y1 = s.vista("corte A")["caixa"]
     cota = s.usar("Cota horizontal", (x0, y0), (x1, y0), None, (x0, y0 - 0.1))
@@ -106,7 +106,7 @@ def test_cota_nova_mede_a_peca_na_vista_ampliada(folhas):  # noqa: F811
 
 
 def test_so_o_texto_trocado_conta_como_edicao(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.fazer(mp.alterar(s.doc, "corte A", escala=2))
     assert mr.originais(s.original, s.doc, s.acoes) == []
     s.fazer(mp.alterar(s.doc, "corte A", titulo="CORTE NA CHAPA"))
@@ -144,7 +144,7 @@ def test_ampliada_acompanha_a_peca_que_mudou(galpao, folhas, outro_modelo):  # n
 
 
 def test_voltar_a_escala_da_folha(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.fazer(mp.alterar(s.doc, "corte A", escala=2))
     s.fazer(mp.alterar(s.doc, "corte A", escala=5, escala_escrita=False))
     assert "ampliadas" not in s.doc.aplicacao and _lados(s.vista("corte A")) == pytest.approx([0.165, 0.340], abs=1e-3)
@@ -154,7 +154,7 @@ def test_voltar_a_escala_da_folha(folhas):  # noqa: F811
 
 # --- o título -----------------------------------------------------------------------------------------------------------------
 def test_titulo_da_vista_que_nao_tinha(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     assert mp.ler(s.doc, "alma").titulo == ""
     s.fazer(mp.alterar(s.doc, "alma", titulo="ELEVAÇÃO", escala_escrita=True))
     p = mp.ler(s.doc, "alma")
@@ -185,7 +185,7 @@ def test_corte_criado_muda_de_escala_e_do_que_mostra(galpao, folhas, pecas):  # 
 
 
 def test_detalhe_muda_de_escala(galpao, folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     a = s.vista("alma")["caixa"]
     s.usar("Vista de detalhe", (a[0], a[3]), (a[0] + 0.05, a[3]), (2.0, -2.0), fator=2.0)
     s.fazer(mp.alterar(s.doc, _criada(s), escala=1, refazer=_refazer(s, galpao)))
@@ -211,7 +211,7 @@ def test_recusas(folhas, pecas):  # noqa: F811
 def editor(qtbot, galpao, folhas):  # noqa: F811
     from estructo_ui.folha.editor_documento import janela_do_documento
     p, e = galpao
-    w = janela_do_documento(copy.deepcopy(folhas["VG1"]), projeto=p, edificio=e)
+    w = janela_do_documento(copy.deepcopy(folhas["VM.1"]), projeto=p, edificio=e)
     qtbot.addWidget(w)
     w.resize(1500, 900)
     w.show()
@@ -369,7 +369,7 @@ def test_janela_devolve_o_que_nao_se_mexeu(qtbot):
 
 
 def test_vista_3d_muda_de_escala(galpao, folhas, pecas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.usar("Criar vista", (3.0, -2.0), peca=pecas["VG1"], olhar="Isométrica SO", escala=20)
     antes = _lados(s.vista(_criada(s)))
     s.fazer(mp.alterar(s.doc, _criada(s), titulo="PERSPECTIVA", escala=10, refazer=_refazer(s, galpao)))

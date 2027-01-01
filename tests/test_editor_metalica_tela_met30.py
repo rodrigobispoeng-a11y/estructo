@@ -81,7 +81,7 @@ def test_pilar_com_chapas_abre_o_conjunto_e_a_peca_simples(principal):
     assert pilar.id in conjunto.aplicacao["elementos"] and not conjunto.aplicacao.get("peca_simples") and len(e.documentos) == antes
     a["editarPecaSimples"].trigger()                                     # criada na hora
     simples = _aberto(principal)
-    assert simples.aplicacao["peca_simples"] and simples.nome.startswith("Perfil PF") and len(e.documentos) == antes + 1
+    assert simples.aplicacao["peca_simples"] and simples.nome.startswith("Perfil pm") and len(e.documentos) == antes + 1
     _menu(j, pilar.id)["editarPecaSimples"].trigger()
     assert _aberto(principal) is simples and len(e.documentos) == antes + 1       # a segunda vez abre a mesma
     j.desfazer_modelo()
@@ -91,7 +91,7 @@ def test_pilar_com_chapas_abre_o_conjunto_e_a_peca_simples(principal):
 def test_viga_sem_solda_tem_um_desenho_so_e_chapa_abre_o_dela(principal):
     j, e = principal.j, principal.e
     principal.com_desenhos()
-    sem_solda = next(d for d in e.documentos if d.nome == "VG1")
+    sem_solda = next(d for d in e.documentos if d.nome == "VM.1")
     sem_solda.aplicacao["pecas_no_desenho"] = []
     a = _menu(j, sem_solda.aplicacao["elementos"][0])
     assert [x.text() for x in a.values()] == ["Editar desenho da peça"]
@@ -145,7 +145,7 @@ def test_botao_direito_na_vista_de_trabalho_e_no_3d_dela(principal, qtbot):
 
 # --- o editor --------------------------------------------------------------------------------------------------------------
 def test_faixa_so_com_ferramentas_da_metalica_e_lista_das_pecas(editor):
-    w = editor("PL3")
+    w = editor("PM.3")
     assert w.conferencia.count() == len({x["marca"] for x in w.vista.doc.aplicacao["pecas_no_desenho"]})
     assert w.botao_3d.isHidden()
     for nome in w.ferramentas_do_ribbon.values():
@@ -154,7 +154,7 @@ def test_faixa_so_com_ferramentas_da_metalica_e_lista_das_pecas(editor):
 
 
 def test_cota_pela_tela_arrasta_grip_e_edita_o_texto(editor, monkeypatch):
-    w = editor("PL3")
+    w = editor("PM.3")
     v, n = w.vista, len(w.vista.doc.objetos)
     x0, y0, x1, y1 = next(c for c in v.doc.aplicacao["vistas"])["caixa"]
     assert w.usar(M + "Cota horizontal")
@@ -180,7 +180,7 @@ def test_cota_pela_tela_arrasta_grip_e_edita_o_texto(editor, monkeypatch):
 
 
 def test_solda_propriedades_e_gravacao(editor, monkeypatch):
-    w = editor("PL3")
+    w = editor("PM.3")
     v, n = w.vista, len(w.vista.doc.objetos)
     from estructo.desenho import simbolos_metalica as sm
     espec = sm.solda(sm.lado("Filete", tamanho="6"), contorno=True)
@@ -197,7 +197,7 @@ def test_solda_propriedades_e_gravacao(editor, monkeypatch):
 
 
 def test_vista_de_detalhe_grava_tambem_os_dados_do_desenho(editor, monkeypatch):
-    w = editor("PL3")
+    w = editor("PM.3")
     v = w.vista
     monkeypatch.setattr(w, "perguntar_numero", lambda *a: 2.0)
     assert w.usar(M + "Vista de detalhe")
@@ -211,7 +211,7 @@ def test_vista_de_detalhe_grava_tambem_os_dados_do_desenho(editor, monkeypatch):
 
 
 def test_apagar_marca_acusa_na_lista_e_marcar_todas_repoe(editor):
-    w = editor("PL3")
+    w = editor("PM.3")
     w._selecionar_aviso(w.conferencia.item(0))
     marca = w.conferencia.item(0).data(Qt.ItemDataRole.UserRole)
     assert w.vista.selecionados
@@ -251,7 +251,7 @@ def editor_do_projeto(qtbot, pronto):
 
 def test_criar_corte_e_vista_pelos_botoes(editor_do_projeto):
     from estructo_ui.folha.editor_metalica import CORTE, VISTA
-    w = editor_do_projeto("VG1")
+    w = editor_do_projeto("VM.1")
     perguntas = []
     w.perguntar_corte = lambda letra, antes: perguntas.append((letra, dict(antes))) or {"cotas": True, "ocultas": False, "ate": "distancia", "distancia": 50.0}
     w.perguntar_vista = lambda peca, antes: perguntas.append((peca.marca, dict(antes))) or {"olhar": "Ponta do fim", "escala": 20, "cotas": True, "ocultas": True}
@@ -262,7 +262,7 @@ def test_criar_corte_e_vista_pelos_botoes(editor_do_projeto):
         w.vista._mostrar_previa(q)
         w.vista.clicar_ponto(q)
     w.botoes[VISTA].click()
-    assert perguntas[1][0] == "VG1" and perguntas[1][1]["ocultas"] is False                       # a última escolha volta na janela seguinte
+    assert perguntas[1][0] == "VM.1" and perguntas[1][1]["ocultas"] is False                       # a última escolha volta na janela seguinte
     w.vista.clicar_ponto((3.0, -2.0))
     assert [c["titulo"] for c in w.vista.doc.aplicacao["criadas"]] == ["CORTE B-B", "VISTA PONTA DO FIM"]
     campos = w.campos_alterados()
@@ -276,7 +276,7 @@ def test_criar_corte_e_vista_pelos_botoes(editor_do_projeto):
 
 
 def test_janela_da_vista_mostra_a_previa_e_sugere_a_escala(qtbot, editor_do_projeto):
-    w = editor_do_projeto("VG1")
+    w = editor_do_projeto("VM.1")
     j = w.janela_da_vista(w.peca_do_modelo(), {"escala": 5})
     qtbot.addWidget(j)
     assert j.valores() == {"olhar": "De cima", "escala": 5, "cotas": True, "ocultas": True} and j.amostra.tracos
@@ -306,7 +306,7 @@ def test_refazer_do_modelo_na_janela(editor_do_projeto, pronto):
         c.origem = (c.origem[0], c.origem[1], c.origem[2] + 0.3)
     for q in outro.parafusos_metalicos[:3]:
         q.lugares = [(float(x), float(y), float(z) + 0.3) for x, y, z in q.lugares]
-    w = editor_do_projeto("PL3", outro, desatualizado=True, verificacao="Editada")
+    w = editor_do_projeto("PM.3", outro, desatualizado=True, verificacao="Editada")
     assert "Refazer do modelo" in w.mensagem.text()
     assert w.peca_do_modelo() is None and "mudou no modelo" in w.mensagem.text()
     assert w.vista.iniciar_ferramenta(M + "Texto", texto="PINTAR")
@@ -326,23 +326,23 @@ def test_refazer_do_modelo_na_janela(editor_do_projeto, pronto):
 def test_refazer_avisa_antes_do_que_nao_tem_lugar(editor_do_projeto, pronto):
     sem = copy.deepcopy(pronto.e)
     del sem.chapas_metalicas[:3], sem.parafusos_metalicos[:3]
-    w, perguntas = editor_do_projeto("PL3", sem), []
+    w, perguntas = editor_do_projeto("PM.3", sem), []
     w.confirmar = lambda texto: bool(perguntas.append(texto))
-    assert not w.refazer_do_modelo() and "CH1" in perguntas[0] and not w.alterado()
+    assert not w.refazer_do_modelo() and "ch1" in perguntas[0] and not w.alterado()
     w.confirmar = lambda texto: True
     assert w.refazer_do_modelo() and w.alterado()
 
 
 def test_sem_projeto_ou_sem_mudanca_so_avisa(editor, editor_do_projeto):
-    w = editor("PL3")
+    w = editor("PM.3")
     assert not w.refazer_do_modelo() and "pelo projeto" in w.mensagem.text()
     assert not w.usar(M + "Criar corte") and w.botao_selecionar.isChecked()
-    w = editor_do_projeto("Chapa CH1")
+    w = editor_do_projeto("Chapa ch1")
     assert not w.refazer_do_modelo() and w.mensagem.text().endswith("já está como no modelo") and not w.alterado()
 
 
 def test_menu_da_direita_move_a_vista(editor):
-    w = editor("VG1")
+    w = editor("VM.1")
     pedidos = []
     w.vista.acaoPedida.connect(lambda acao, _i: pedidos.append(acao))
     from estructo.desenho import projecao_metalica as pj

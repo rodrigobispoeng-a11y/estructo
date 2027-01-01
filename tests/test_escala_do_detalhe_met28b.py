@@ -79,7 +79,7 @@ def test_no_dobro_da_escala_o_desenho_cresce_menos_que_o_dobro(obra):
     assert 1.1 < papel(novo) / papel(antes) < 2.0
 
 
-@pytest.mark.parametrize("nome", ["Perspectiva da estrutura metálica", "Locação dos pilares", "Elevação do eixo A", "VG1", "Chapa LT1"])
+@pytest.mark.parametrize("nome", ["Perspectiva 1", "Locação dos pilares", "Elevação do eixo A", "VM.1", "Chapa lt1"])
 def test_os_outros_desenhos_tambem_trocam_de_escala(obra, nome):
     p, e = obra
     antes = next((d for d in e.documentos if d.nome == nome), None)
@@ -96,7 +96,7 @@ def _nas_folhas(p, e):
     cm.aplicar(e, r.diferenca)
 
 
-@pytest.mark.parametrize("nome, n", [("Detalhe 01", 5), ("Detalhe 03", 4), ("Base 01", 10)])
+@pytest.mark.parametrize("nome, n", [("Detalhe 01", 9), ("Detalhe 03", 5), ("Base 01", 10)])
 def test_o_detalhe_ampliado_nao_sai_da_folha_nem_cobre_os_vizinhos(obra, nome, n):
     p, e = obra
     _nas_folhas(p, e)
@@ -224,9 +224,9 @@ def _vista(e, nome):
 def test_criterio_leva_junto_a_vista_da_folha(obra):
     p, e = obra
     _nas_folhas(p, e)
-    p.criterios = [*p.criterios, Criterio("metalicas_detalhe_escala_ligacao", "5", "edifício", e.id)]
+    p.criterios = [*p.criterios, Criterio("metalicas_detalhe_escala_ligacao", "15", "edifício", e.id)]
     cm.aplicar(e, etapas.estrutura_metalica_nas_folhas(p, e).diferenca)
-    assert {(_doc(e, n).escala, _vista(e, n).escala) for n in ("Detalhe 01", "Detalhe 02", "Detalhe 03")} == {(5, 5)}
+    assert {(_doc(e, n).escala, _vista(e, n).escala) for n in ("Detalhe 01", "Detalhe 02", "Detalhe 03")} == {(15, 15)}
     for f in e.folhas:
         assert not fl.conflitos_da_folha(e, f, p.criterios_pranchas)
 

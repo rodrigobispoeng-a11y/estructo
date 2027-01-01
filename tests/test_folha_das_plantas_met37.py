@@ -18,7 +18,7 @@ def test_cobertura_cota_entre_as_tercas():
     entre = [a for a in textos if a.texto == "1500"]
     assert len(entre) == 8
     [y] = {round(a.pontos[0][1], 3) for a in entre}                                  # uma fila só, em cima
-    assert y > max(a.pontos[0][1] for a in textos if a.texto.startswith("TR1"))
+    assert y > max(a.pontos[0][1] for a in textos if a.texto.startswith("TÇ.1"))
     assert Counter(a.texto for a in textos)["12000"] == 2                            # entre os eixos segue em cima e embaixo
 
 

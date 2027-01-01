@@ -439,7 +439,7 @@ def _parte(o, cena, vista, lugar: Lugar, qual: str, escala: int) -> tuple:
         ml._no_pilar(f, oc, n)
         return f, "VISTA SUPERIOR EM CORTE"
     if n is not None and n.tipo != mc.NO_PILAR and qual == vd.FRONTAL:
-        ml._suporte(o, f, oc, n, False) if n.tipo == mc.DE_TERCA else ml._contraventamento(o, f, oc, n, False) if n.tipo == mc.DE_BARRA else ml._cruzamento(o, f, oc, n) if n.tipo == mc.CRUZAMENTO else ml._em_vista(f, oc, n)
+        ml._suporte(o, f, oc, n) if n.tipo == mc.DE_TERCA else ml._contraventamento(o, f, oc, n) if n.tipo == mc.DE_BARRA else ml._cruzamento(o, f, oc, n) if n.tipo == mc.CRUZAMENTO else ml._em_vista(f, oc, n)
         return f, "VISTA FRONTAL"
     frente, lado = horizontais(lugar)
     if qual == vd.SUPERIOR:

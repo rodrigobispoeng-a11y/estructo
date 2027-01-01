@@ -21,6 +21,7 @@ import numpy as np
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import gabarito_tubo as gt
+from estructo.aco import numeracao as nu
 from estructo.aco import pecas_exatas as px
 from estructo.aco.conjuntos_soldados import faces_do_perfil
 from estructo.aplicacoes import importar_ligacoes as il
@@ -43,6 +44,7 @@ from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_parafusos as mpf
 from estructo.aplicacoes import metalica_perfis_dos_conjuntos as mpc
+from estructo.aplicacoes import metalica_quadrantes as mq
 from estructo.aplicacoes import metalica_trelica as mt
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import metalica_steel_deck as dk
@@ -356,8 +358,7 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
                 d.aplicacao[ITEM] = item
                 docs.append(d)
     if quer(PERSPECTIVA):
-        do_item(PERSPECTIVA, mp.dos_cantos(o, cena) if obra.lidas else
-                [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))])
+        do_item(PERSPECTIVA, mp.dos_cantos(o, cena))
     if obra.bases and quer(LOCACAO):
         do_item(LOCACAO, [mb.locacao(o, cena, obra.bases)])
     if quer(PLANTAS):
@@ -373,7 +374,7 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
     docs += mb.detalhes(o, cena, [b for b in obra.bases if quer(mk.nome_da_base(b))], verificada)
     for d in obra.ligacoes:
         if quer(d.nome):
-            do_item(d.nome, ml.desenhos(o, [d], verificada))
+            do_item(d.nome, mq.desenhos(o, [d], verificada))
     for d in obra.lidas:
         if quer(nome := ll.nome_do_desenho(d)):
             do_item(nome, ll.desenhos(o, [d]))
@@ -510,6 +511,47 @@ class DesenhosDosPerfis:
         apagados = tuple(x for d in self.original.documentos if d.id in sai for x in dt._entradas_apagar(self.original, d))
         dif = replace(dif, alterados=tuple(alterados), apagados=outros + tuple(sorted(apagados, key=lambda x: x.tipo == tipo)))
         return replace(r, diferenca=dif, avisos=list(dict.fromkeys([*self.avisos, *r.avisos])))
+
+
+def com_os_codigos_novos(edificio, criterios=(), escolha: Escolha | None = None) -> DesenhosDosPerfis:
+    """AS.2z (D-4586): a obra detalhada inteira antes dos códigos com ponto, sem numeração e sem edição à mão: cada desenho troca de nome, VG1 para VM.1, e
+    fica no lugar em que está na folha."""
+    saida = DesenhosDosPerfis(edificio, edificio)
+    if escolha is not None and not escolha.inteira or nu.com_os_codigos_de_antes(edificio):
+        return saida
+    with nu.manter_os_codigos():
+        if not nu.com_os_codigos_de_antes(edificio):
+            return saida
+        antes = _marcas_por_peca(fb.fabricacao(edificio, criterios))
+    agora = _marcas_por_peca(fb.fabricacao(edificio, criterios))
+    trocas = {(k[0], marca): agora[k] for k, marca in antes.items() if k in agora}
+    novos: dict[str, dd.DocumentoDesenho] = {}
+    for d in edificio.documentos:
+        if d.tipo == TIPO and mpl.NA_FOLHA in d.aplicacao:
+            novos[d.id] = replace(d, aplicacao=d.aplicacao | {mpl.NA_FOLHA: [trocas.get(("", m), m) for m in d.aplicacao[mpl.NA_FOLHA]]})
+        if d.tipo != TIPO or not (marca := d.aplicacao.get("marca")):
+            continue
+        tipo, _, resto = d.nome.rpartition(" ")
+        nova = trocas.get(("Chapa" if tipo == "Chapa" else "Perfil" if tipo == "Perfil" else "", marca)) or trocas.get(("", marca))
+        if nova and nova != marca and resto == marca:
+            novos[d.id] = replace(d, nome=f"{tipo} {nova}".strip(), desatualizado=True, aplicacao=d.aplicacao | {"marca": nova})
+    if novos:
+        saida.mudados = {d.id: d for d in edificio.documentos if d.id in novos}
+        saida.edificio = copy.copy(edificio)
+        saida.edificio.documentos = [novos.get(d.id, d) for d in edificio.documentos]
+    return saida
+
+
+def _marcas_por_peca(f: fb.Fabricacao) -> dict[tuple, str]:
+    """{("" da montagem, «Perfil» ou «Chapa», a peça, a repetição): marca}: a mesma peça nas duas formas de numerar."""
+    saida = {("Chapa", forma): marca for forma, marca in f.chapas.items()}
+    for tipo, marcas in (("", (*f.pilares, *f.vigas, *f.barras)), ("Perfil", f.perfis)):
+        vezes: dict[tuple, int] = {}
+        for m in marcas:
+            quais = tuple(mj.trechos_do_perfil(m) if tipo else m.elementos)
+            k = vezes[quais] = vezes.get(quais, 0) + 1
+            saida[(tipo, quais, k)] = m.marca
+    return saida
 
 
 def com_as_marcas_dos_perfis(edificio, criterios=(), escolha: Escolha | None = None) -> DesenhosDosPerfis:

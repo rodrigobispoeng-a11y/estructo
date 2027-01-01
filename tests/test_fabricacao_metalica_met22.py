@@ -75,7 +75,7 @@ def _cruzam(f):
 # --- as peças ---------------------------------------------------------------------------------------------------------
 def test_pilares_iguais_numa_marca_so(pronto):
     f = pronto[2]
-    canto, meio = _marca(f, "PL1"), _marca(f, "PL2")
+    canto, meio = _marca(f, "PM.1"), _marca(f, "PM.2")
     assert [x.nome for x in canto.pecas] == ["P1", "P3", "P4", "P6"] and [x.nome for x in meio.pecas] == ["P2", "P5"]
     # do bloco ao topo são 7.000 mm; saem 50 de grout e 25 da chapa de base
     assert canto.peca.comprimento == meio.peca.comprimento == pytest.approx(7000 - 50 - 25)
@@ -86,7 +86,7 @@ def test_pilares_iguais_numa_marca_so(pronto):
 
 
 def test_peso_do_pilar_com_as_chapas(pronto):
-    x = _marca(pronto[2], "PL1").peca
+    x = _marca(pronto[2], "PM.1").peca
     base = 390 * 430 * 25 * ACO - 4 * math.pi * 27**2 / 4 * 25 * ACO
     enrijecedor = (79 * 290 - 2 * fb.CHANFRO**2 / 2) * 9.5 * ACO
     # da alma até 79,7 da mesa + 10 de folga + 40 + 40 de bordas; três furos a cada 75
@@ -98,9 +98,9 @@ def test_peso_do_pilar_com_as_chapas(pronto):
 def test_comprimento_das_vigas_entre_os_apoios(pronto):
     f = pronto[2]
     # V3 a V5 chegam às mesas: 8.000 − 317 = 7.683 com as chapas, menos duas de 16 no perfil
-    assert _marca(f, "VG2").quantidade == 6 and _marca(f, "VG2").peca.comprimento == pytest.approx(8000 - 317 - 32)
+    assert _marca(f, "VM.2").quantidade == 6 and _marca(f, "VM.2").peca.comprimento == pytest.approx(8000 - 317 - 32)
     # V1 e V2 chegam às almas, com a ponta 10 mm além das mesas do pilar: 6.000 − 167 − 20; quatro vãos em dois níveis
-    assert _marca(f, "VG1").quantidade == 8 and _marca(f, "VG1").peca.comprimento == pytest.approx(6000 - 167 - 20)
+    assert _marca(f, "VM.1").quantidade == 8 and _marca(f, "VM.1").peca.comprimento == pytest.approx(6000 - 167 - 20)
 
 
 def test_parafusos_contados_e_com_o_comprimento_da_pega(pronto):
@@ -138,7 +138,7 @@ def test_vigas_iguais_dos_dois_lados_dividem_o_parafuso():
     c = {k[1]: n for k, n in f.parafusos.items() if k[0] == '3/4"' and n}
     assert c == {'2 1/4"': 4 * 2 * 6, '2 3/4"': 2 * 2 * 6} and _cruzam(f) == []
     # entre as almas: 6.000 − 7,6, menos duas chapas de 16
-    assert _marca(f, "VG1").peca.comprimento == pytest.approx(6000 - 7.6 - 32)
+    assert _marca(f, "VM.1").peca.comprimento == pytest.approx(6000 - 7.6 - 32)
 
 
 def test_vigas_diferentes_dos_dois_lados_nao_sobrepoem_furos():
@@ -166,7 +166,7 @@ def test_lista_fecha_com_a_soma_das_pecas(pronto):
     f = pronto[2]
     arruelas = 24 * (80 * 80 - math.pi * 27**2 / 4) * 9.5 * ACO
     assert f.peso == pytest.approx(sum(x.peso for m in f.marcas for x in m.pecas) + arruelas)
-    # cada chapa soldada aparece na lista uma vez por peça: base e enrijecedores, chapas de topo da VG2 e chapas simples da VG1
+    # cada chapa soldada aparece na lista uma vez por peça: base e enrijecedores, chapas de topo da VM.2 e chapas simples da VM.1
     soldadas = sum(len(getattr(x, "partes", ())) for m in f.marcas for x in m.pecas)
     assert sum(n for c, n in f.quantas.items() if c.prefixo != fb.ARRUELA) == soldadas == 6 * 9 + 6 * 2 + 8 * 2
 
@@ -244,8 +244,8 @@ def test_tesoura_marca_uma_vez_as_iguais():
 def test_documentos_e_avisos(desenhado):
     _p, e, r = desenhado
     nomes = {d.nome for d in e.documentos}
-    assert {"Locação dos pilares", "Planta de montagem das vigas - Mezanino", "Perspectiva da estrutura metálica", "Simbologia dos furos", "Planta da cobertura", "PL1", "PL2", "VG1", "VG2", "VC1", "TR1",
-            "Chapa B1", "Chapa TP1", "Lista de material"} <= nomes
+    assert {"Locação dos pilares", "Planta de montagem das vigas - Mezanino", "Perspectiva 1", "Simbologia dos furos", "Planta da cobertura", "PM.1", "PM.2", "VM.1", "VM.2", "VC.1", "TÇ.1",
+            "Chapa b1", "Chapa tp1", "Lista de material"} <= nomes
     assert any("sem verificação da resistência" in a for a in r.avisos)
     assert not any("TQS" in str(t) for d in e.documentos for t in d.objetos)
 
@@ -253,14 +253,14 @@ def test_documentos_e_avisos(desenhado):
 def test_folhas_levam_tudo_e_sao_do_metalico(desenhado):
     p, e, _r = desenhado
     g = gf.gerar(e, (gf.METALICAS,), None, p.criterios_pranchas)
-    assert not g.nao_couberam and len(g.novas) == 7               # as elevações 1 e 3 têm nós diferentes (MET.28)
+    assert not g.nao_couberam and len(g.novas) == 6               # as elevações 1 e 3 têm nós diferentes (MET.28)
     assert g.novas[0].titulo == "Estrutura metálica - montagem"
     assert all(f.conteudo.startswith("Estrutura metálica") for f in g.novas)
 
 
 def test_editado_a_mao_fica(desenhado):
     p, e, _r = desenhado
-    d = next(d for d in e.documentos if d.nome == "VG1")
+    d = next(d for d in e.documentos if d.nome == "VM.1")
     antes = d.verificacao
     d.verificacao = vf.EDITADA
     e.pavimentos[1].vigas[0].perfil = "W 310 × 32,7"
@@ -269,7 +269,7 @@ def test_editado_a_mao_fica(desenhado):
         novos = {x.id: x for x in r.diferenca.alterados}
         assert d.id not in {x.id for x in r.diferenca.apagados}
         assert d.id not in novos or novos[d.id].depois.objetos == d.objetos
-        assert "VG1: editado ou verificado, não refeito" in r.avisos
+        assert "VM.1: editado ou verificado, não refeito" in r.avisos
     finally:
         d.verificacao = antes
         e.pavimentos[1].vigas[0].perfil = "W 310 × 38,7"
@@ -299,4 +299,4 @@ def test_perspectiva_com_a_pena_fina(desenhado):
     p = next(d for d in docs if d.nome.startswith("Perspectiva"))
     usados = {o.nivel for o in p.objetos if o.primitiva is not None and o.nivel != md.N_TITULO}
     assert usados and all(sf.espessura_impressa_do_nivel(p, n.nome) == pytest.approx(0.13) for n in p.niveis if n.numero in usados)
-    assert all(sf.espessura_impressa_do_nivel(d, n.nome) >= 0.2 for d in docs if d is not p for n in d.niveis)
+    assert all(sf.espessura_impressa_do_nivel(d, n.nome) >= 0.2 for d in docs if not d.nome.startswith("Perspectiva") for n in d.niveis)

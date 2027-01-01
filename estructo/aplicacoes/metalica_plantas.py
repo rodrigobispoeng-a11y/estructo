@@ -35,6 +35,7 @@ AZIMUTE, ELEVACAO = -105.0, 35.264          # graus: de onde se olha a perspecti
 ESCALAS_DA_PERSPECTIVA = (20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, 120, 125, 150, 175, 200, 250, 300, 400, 500)
 PERSPECTIVA_MM = (620.0, 430.0)
 DO_CANTO_MM = (330.0, 200.0)             # AS.2y: as quatro cabem numa folha A1
+ESCALAS_DOS_CANTOS = tuple(x for x in ESCALAS_DA_PERSPECTIVA if x >= 100)          # Eng. Rodrigo, 01/01/2027: em 1:100
 MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
 MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
 MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
@@ -88,7 +89,7 @@ def dos_cantos(o, cena: mc.Cena) -> list:
     saida = []
     for k, (az, lados) in enumerate(CANTOS):
         canto = f"CANTO DOS EIXOS {(exs[0] if math.cos(math.radians(az)) < 0 else exs[-1])[1]} E {(eys[0] if az < 0 else eys[-1])[1]}" if exs and eys else lados
-        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, DO_CANTO_MM, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}"))
+        saida.append(perspectiva(o, corpos, f"PERSPECTIVA {k + 1} - {canto}", k / 10, DO_CANTO_MM, furos=furos, de_onde=(az, ALTURA_DO_CANTO), nome=f"Perspectiva {k + 1}", escalas=ESCALAS_DOS_CANTOS))
     return saida
 
 

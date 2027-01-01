@@ -20,7 +20,7 @@ def obra():
 
 
 def _folhas(p, e, **k):
-    return {d.aplicacao["marca"]: d for d in md.documentos(e, p.criterios, **k)[0] if str((d.aplicacao or {}).get("marca", "")).startswith("PL")}
+    return {d.aplicacao["marca"]: d for d in md.documentos(e, p.criterios, **k)[0] if str((d.aplicacao or {}).get("marca", "")).startswith("PM.")}
 
 
 def _textos(d):
@@ -44,14 +44,14 @@ def test_folha_do_pilar(obra):
     for marca, d in folhas.items():
         t = _textos(d)
         assert {"EL. +6,00", "EL. +0,05", "(TOPO)", "(PÉ)", "LOCALIZAÇÃO", "N"} <= set(t)
-        assert t.count("FACE") == (2 if marca == "PL1" else 3)      # o PL1 é igual nas duas mesas: a face C não se repete
+        assert t.count("FACE") == (2 if marca == "PM.1" else 3)      # o PM.1 é igual nas duas mesas: a face C não se repete
         # dois pilares por marca: o nome e a letra A ao lado de cada um
         assert t.count(marca) == 2 + 1
 
 
 def test_norte_girado(obra):
     for norte in (0.0, math.pi / 2):                              # horário, a partir de Y
-        d = _folhas(*obra[:2], norte=norte)["PL1"]
+        d = _folhas(*obra[:2], norte=norte)["PM.1"]
         n = next(o.anotacao or o.primitiva for o in d.objetos if "N" in (getattr(o.anotacao, "texto", ""), getattr(o.primitiva, "texto", ""))).pontos[0]
         setas = [o.primitiva.pontos for o in d.objetos if o.primitiva is not None and o.primitiva.fechada and len(o.primitiva.pontos) == 3]
         ponta, a, b = (np.array(p) for p in min(setas, key=lambda s: math.dist(s[0], n)))

@@ -12,14 +12,16 @@
 - O desenho do detalhe não muda. O detalhe gravado antes não fica desatualizado; ganha as conferências novas ao ser refeito.
 
 - Corrigido na revisão: aviso falso ao acrescentar barras; gancho curto demais aceito na ponta do balanço; grampo com uma perna só.
-- Corrigido, da P.15d3a: duas barras quase inteiras lado a lado eram tomadas como emenda e o apoio saía em falta sem edição.
+- Corrigido, da P.15d3a: duas barras quase inteiras lado a lado eram tomadas como emenda e o apoio saía em falta sem edição. Elas somam, cada uma
+  com o que ancora dos dois lados da seção.
 
 Medida: 533 vigas sorteadas e 137 dos testes, sem edição: nenhum aviso das conferências novas. A conferência leva 3 ms por edição na nuvem, como
 antes. Roteiro: `tools/bench/sortear_vigas_conferencia.py`.
 
 Pendências: V.8f (As′ do apoio com armadura dupla, achado no sorteio); `juncao.achar` toma a barra errada quando há duas de mesma face, trecho e
 bitola com quantidades diferentes; costela redesenhada com outra marca soma no positivo (sai também o aviso da pele); na troca do número de ramos do estribo, conferir se a taxa por
-ramo do cálculo acusa a falta (não verificado).
+ramo do cálculo acusa a falta (não verificado); o dimensionamento para com divisão por zero em 2 entradas sintéticas
+com furo, seção variável e torção juntos (já existia).
 
 Teste: `tests/test_editor_viga_pontas_v8c.py`. Capturas: `docs/capturas/V.8c-gancho-tirado.png`, `V.8d-viga-inclinada.png` e
 `V.8e-pele-reduzida.png`.

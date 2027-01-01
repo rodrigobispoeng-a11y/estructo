@@ -5,8 +5,8 @@ grossas, o centro delas sobe Δ = d_ref − d e cada cm² resiste a menos moment
 área adotada A pede (NBR 6118:2023, 17.2.2), a área que trabalha é r·A, r = 1 − Δ/(d_ref − a): r·F·(d_ref − r·a/2) fica no máximo
 em F·(d_ref − Δ − a/2), o momento das barras mais afastadas da face (D-4552). O que passa do limite de x/d (14.6.4.3) não entra no bloco.
 As camadas são as do arranjo do detalhamento (18.3.2.2), com a maior bitola das barras. Cada barra entra com a área que já ancorou na
-seção, as que mais resistem nas posições mais perto da face; vale o conjunto de barras que resiste mais, de modo que uma barra a mais
-nunca tira o que as outras já resistiam."""
+seção, as que mais resistem nas posições mais perto da face (ordem suposta: D-4552, item 1); vale o conjunto de barras que resiste
+mais, de modo que uma barra a mais não tira o que as outras já resistiam."""
 from __future__ import annotations
 
 from collections.abc import Iterator

@@ -364,7 +364,8 @@ def _parcelas_em_barras(ex: dict, barras: list, s: float, lado: str | None = Non
     Traspasse: uma peça termina e a outra começa, com até `TRASPASSE_LB` ℓb em comum (ℓ0t = 2·ℓb com todas emendadas,
     9.5.2.2.1). Cada peça entra num par só, de preferência com outra igual ou, entre bitolas diferentes, com a de
     traspasse mais curto. O par passa pela seção a força que cada peça ancora
-    dos dois lados dela, no máximo a da peça maior, nas barras da menor ou nas que a área pedir."""
+    dos dois lados dela, no máximo a da peça maior, nas barras da menor ou nas que a área pedir. Com quase todo o comprimento
+    em comum (`TRASPASSE_DA_BARRA`) são barras lado a lado: somam, cada uma com o que ancora dos dois lados."""
     ini, fim = ex["pontas"]
     pecas = []
     for _i, f, x0, x1, lb in barras:
@@ -374,12 +375,14 @@ def _parcelas_em_barras(ex: dict, barras: list, s: float, lado: str | None = Non
         dir_ = 1.0 if x1 >= fim - FOLGA_PONTA and _presa(ex, f, "dir") else _ancorada(x1 - s, lb, f.bitola, minimo)
         dois = _area([f]) * min(esq, dir_)
         pecas.append((f, x0, x1, lb, _area([f]) * {"esq": esq, "dir": dir_}[lado] if lado else dois, dois))
-    pares = []
+    pares, ao_lado = [], set()
     for i, (f, x0, x1, lb, _v, _d) in enumerate(pecas):
         for j, (g, y0, y1, lg, _w, _e) in enumerate(pecas):
             comum = x1 - y0
-            if (emendas and x0 + 1e-6 < y0 and x1 + 1e-6 < y1 and comum <= TRASPASSE_LB * max(lb, lg)
-                    and comum <= TRASPASSE_DA_BARRA * min(x1 - x0, y1 - y0)):
+            if emendas and x0 + 1e-6 < y0 and x1 + 1e-6 < y1 and comum <= TRASPASSE_LB * max(lb, lg):
+                if comum > TRASPASSE_DA_BARRA * min(x1 - x0, y1 - y0):
+                    ao_lado |= {i, j}
+                    continue
                 outra = f.bitola != g.bitola
                 pares.append((outra, not outra and f.quantidade != g.quantidade, comum, i, j))
     saida, usadas = [], set()
@@ -391,7 +394,7 @@ def _parcelas_em_barras(ex: dict, barras: list, s: float, lado: str | None = Non
         a = min(_area([maior]), pecas[i][5] + pecas[j][5])
         menos = min(pecas[i][0].quantidade, pecas[j][0].quantidade)
         saida.append((maior, a, min(maior.quantidade, max(menos, math.ceil(a / area_barra_cm2(maior.bitola) - 1e-9)))))
-    saida += [(p[0], p[4], p[0].quantidade) for k, p in enumerate(pecas) if k not in usadas]
+    saida += [(p[0], p[5] if k in ao_lado else p[4], p[0].quantidade) for k, p in enumerate(pecas) if k not in usadas]
     return [p for p in saida if p[1] > 1e-3 * _area([p[0]])]
 
 

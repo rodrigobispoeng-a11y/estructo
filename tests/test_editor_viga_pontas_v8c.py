@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import math
+from types import SimpleNamespace
 
 import pytest
 
@@ -403,3 +404,13 @@ def test_reforco_ao_lado_da_outra_barra_nao_e_emenda():
 def test_barra_que_passa_a_contar_bem_na_estacao():
     """A 0,2413 m uma ø16 está a 0,1 mm do ℓb,mín: o pedido e a conferência têm de medir no mesmo ponto (`_viga_de` confere)."""
     _viga_de((0.0, 5.0, 8.0, 10.0), (-1.5, 11.2), 0.15, 0.5, 60.0)
+
+
+@pytest.mark.parametrize("lado", ["esq", "dir"])
+def test_emenda_com_peca_curta_sobre_o_apoio_nao_conta_em_dobro(lado):
+    """Uma 2 ø20 acaba 60 cm depois do apoio e uma 2 ø20 curta, de 81 cm, começa 18 cm antes dele, com 78 cm em comum. ℓb = 95,3 cm (C30, má
+    aderência: (2,0/4)·43,48/0,228). O que atravessa o apoio é o que cada uma ancora no lado curto dela: (60 + 18)/95,3 · 6,28 = 5,14 cm²;
+    somando cada lado em separado dava (1 + 18/95,3) · 6,28 = 7,47."""
+    barras = [(i, SimpleNamespace(bitola=20.0, quantidade=2, faixa=None), x0, x1, 0.953) for i, (x0, x1) in enumerate(((3.86, 5.60), (4.82, 5.63)))]
+    partes = cv._parcelas_em_barras({"pontas": (0.0, 20.0), "livres": [], "fyk": 500.0}, barras, 5.0, lado)
+    assert sum(a for _f, a, _n in partes) == pytest.approx(5.14, abs=0.01)

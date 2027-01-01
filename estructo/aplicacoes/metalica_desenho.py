@@ -82,7 +82,6 @@ from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
-from estructo.modelo import conjuntos_metalicos as cjm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
 from estructo.modelo import ligacoes_iguais as lgi

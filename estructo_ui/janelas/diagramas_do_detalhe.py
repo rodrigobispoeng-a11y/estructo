@@ -5,6 +5,8 @@ vista do editor: o zoom e o movimento do desenho levam os diagramas junto. O pri
 o As que a envoltória decalada pede (V.8b, `conferencia_viga.ao_longo`); ele muda a cada edição e sai em vermelho onde falta."""
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
@@ -22,7 +24,7 @@ NOME_FACE = {"superior": "em cima", "inferior": "embaixo"}
 
 def dados_do_detalhe(doc) -> dg.DiagramasViga:
     """A viga do detalhe sem os esforços (o modelo não foi processado): só o eixo e os apoios, para o diagrama do As."""
-    ap = doc.aplicacao
+    ap = doc.aplicacao or {}
     comprimento = float(ap.get("comprimento_elevacao") or 0.0)
     apoios = [dg.Apoio("", "pilar" if a.get("pilar") else "viga", float(a["s0"]), float(a["s1"])) for a in ap.get("apoios_elevacao") or ()]
     return dg.DiagramasViga(ap.get("viga_id") or "", doc.nome, comprimento, 0.0, 0.0, apoios, [],
@@ -79,7 +81,8 @@ class PainelDoDetalhe(PainelDiagramas):
         vp = self.vista.canvas.viewport()
         desvio = self.mapFromGlobal(vp.mapToGlobal(QPoint(0, 0))).x()
         escala, (cx, _cy) = self.vista.estado_da_vista()
-        return desvio + vp.rect().center().x() - cx * escala, escala
+        inclinacao = float((self.vista.doc.aplicacao or {}).get("inclinacao") or 0.0)
+        return desvio + vp.rect().center().x() - cx * escala, escala * math.cos(inclinacao)
 
     def _x(self, s: float) -> float:
         x0, escala = self._origem_e_escala()
@@ -331,6 +334,7 @@ class DiagramasDoDetalhe(QFrame):
         self.rolagem.setWidget(self.painel)
         coluna.addWidget(self.rolagem, 1)
         self._viga: str | None = None
+        self._dos_esforcos = ""
         vista.documentoMudou.connect(self._documento_mudou)
 
     def _documento_mudou(self) -> None:
@@ -345,8 +349,7 @@ class DiagramasDoDetalhe(QFrame):
             self._viga = viga
             dados, aviso = self.esforcos(viga) if self.esforcos is not None else (None, "")
             self.painel.por(dados if dados is not None else dados_do_detalhe(self.vista.doc))
-            self.aviso.setText(aviso)
-            self.aviso.setVisible(bool(aviso))
+            self._dos_esforcos = aviso
             self.combinacao.blockSignals(True)
             self.combinacao.clear()
             for n, t in self.painel.d.combinacoes:
@@ -355,12 +358,23 @@ class DiagramasDoDetalhe(QFrame):
                 self.combinacao.setCurrentIndex(self.combinacao.findData(self.painel.selecionadas[0]))
             self.combinacao.blockSignals(False)
             self._fixar_escala(self.escala.isChecked())
+        aviso = " ".join(t for t in (self._sem_armadura(), self._dos_esforcos) if t)
+        self.aviso.setText(aviso)
+        self.aviso.setVisible(bool(aviso))
         tem = self.painel.ordem()
         for k, m in self.marcas.items():
             m.setVisible(k in tem)
         for w in (self.combinacao, self.escala, *self.opcoes.values()):
             w.setVisible(bool(self.painel.d.combinacoes))
         self._altura()
+
+    def _sem_armadura(self) -> str:
+        """Por que não há o diagrama do As neste detalhe."""
+        if self.painel.as_ao_longo:
+            return ""
+        if (self.vista.doc.aplicacao or {}).get("inclinacao"):
+            return "Viga inclinada: a armadura desenhada não é conferida com a pedida."
+        return "Este detalhe não tem a armadura pedida ao longo da viga: gere o detalhamento de novo para conferir."
 
     def _altura(self) -> None:
         self.painel.setMinimumHeight(self.painel.altura_pedida())

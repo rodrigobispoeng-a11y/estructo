@@ -1022,6 +1022,8 @@ def mesmo_calculo(atual, novo) -> bool:
     if isinstance(antes.get("exigido"), dict) and isinstance(agora.get("exigido"), dict) and "envoltoria" not in antes["exigido"]:
         # V.8b: o detalhe de viga gravado antes não tem o pedido ao longo da viga; só por isso não fica desatualizado
         agora = dict(agora, exigido={k: v for k, v in agora["exigido"].items() if k not in ("envoltoria", "degraus")})
+    if "inclinacao" not in antes:            # V.8a: a viga inclinada passou a guardar o ângulo no detalhe
+        agora = {k: v for k, v in agora.items() if k != "inclinacao"}
     return (antes == agora
             and atual.multiplicador == novo.multiplicador)
 

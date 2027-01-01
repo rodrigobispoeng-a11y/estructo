@@ -1506,7 +1506,7 @@ class TelaInicialMixin:
         pav = next((p for p in edificio.pavimentos if any(v.id == viga_id for v in p.vigas)), None)
         proc = self.processamentos_vigas.get(pav.id) if pav is not None else None
         if proc is None or viga_id not in proc.vigas:
-            return None, "Os esforços aparecem depois de processar o edifício (F5). Por ora, só a armadura."
+            return None, "Os esforços aparecem depois de processar o edifício (F5)."
         try:
             dados = dg.montar(com_as_outras(self.projeto, edificio, proc), viga_id)
         except ValueError as erro:

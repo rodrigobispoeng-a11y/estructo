@@ -124,6 +124,66 @@ def test_detalhe_gravado_antes_nao_fica_desatualizado(doc):
     assert not dtl.mesmo_calculo(antigo, doc)
 
 
+def _documento(res, arm):
+    from estructo.aplicacoes import viga_desenho as vd
+    from estructo.vigas import armacao as am
+    d = vd.documento(res, arm, "V")
+    d.aplicacao["exigido"] = cv.exigencias(d, res, arm, am.ParametrosArmacao())
+    assert not [ln for ln in ca.conferir_documento(d) if ln.atende is False]
+    return d
+
+
+def _de_cima(doc):
+    return [o for o in doc.objetos if o.ferro is not None and not o.ferro.vinculo and o.ferro.faixa is None
+            and cv._face(o.ferro, doc.aplicacao["elevacao_topo"]) == "superior"]
+
+
+def test_torcao_pedida_na_face_sem_momento():
+    """Vão biapoiado com 10 kN·m de torção: em cima não há momento, mas a torção pede 0,02110 · 12,75 = 0,269 cm² (conta à mão em
+    `test_vigas_torcao_detalhe`). Sem nenhuma barra em cima, falta."""
+    from test_vigas_torcao_detalhe import _caso
+    doc = _documento(*_caso())
+    pedidas = {round(req, 3) for s, _a, req in cv.ao_longo(doc, doc.aplicacao["exigido"])["superior"] if 0.5 <= s <= 4.5}
+    assert pedidas == {0.269}
+    for o in _de_cima(doc):
+        doc.objetos.remove(o)
+    (ln,) = [x for x in ca.conferir_documento(doc) if x.atende is False]
+    assert ln.descricao.endswith("em cima") and ln.adotada == 0.0 and ln.requerida == pytest.approx(0.269, abs=1e-3)
+
+
+def test_ponta_reta_abaixo_do_minimo_nao_ancora():
+    """Barra de ø12,5 com ℓb = 50 cm: ℓb,mín = max(0,3 · 50; 10 · 1,25; 10) = 15 cm. Com 14 cm além da seção não conta; com 16, 16/50."""
+    assert cv._ancorada(0.14, 0.50, 12.5, True) == 0.0
+    assert cv._ancorada(0.16, 0.50, 12.5, True) == pytest.approx(0.32)
+    assert cv._ancorada(0.14, 0.50, 12.5, False) == pytest.approx(0.28)
+    assert cv._ancorada(0.11, 0.30, 12.5, True) == 0.0                # 10 φ = 12,5 cm manda
+
+
+def test_negativo_da_viga_de_secao_variavel_cortado():
+    """O caso da revisão: 2 ø12,5 de cima começam 50 cm depois; junto da ponta nova elas ainda não têm o ℓb,mín."""
+    from test_vigas_secao_variavel import _v40
+    v = _v40()
+    doc = _documento(v.dimensionamento, v.armacao)
+    (f,) = [o.ferro for o in _de_cima(doc) if abs(cv._intervalo(o.ferro)[0] - 3.566) < 0.01]
+    x0 = cv._intervalo(f)[0]
+    f.pontos = [(4.07 if abs(x - x0) < 1e-6 else x, y) for x, y in f.pontos]
+    (ln,) = _trechos(doc)
+    assert ln.descricao.endswith("em cima")
+
+
+@pytest.mark.parametrize("barras, falta", [(3, False), (2, True)])
+def test_armadura_dupla_pede_o_as_da_secao(barras, falta):
+    """Apoio com armadura dupla que pede 11,73 cm²: 10 ø12,5 (12,27) trocadas por 6 ø16 = 12,06 cm² atendem; por 4 ø16 = 8,04, não."""
+    from test_comprimida_do_apoio_embaixo_d2621 import _dois
+    doc = _documento(*_dois(64.0, comprimida_do_apoio=True))
+    assert next(x for x in ca.conferir_documento(doc) if x.descricao == "Apoio P2, em cima").requerida == pytest.approx(11.73, abs=0.01)
+    dois = [o.ferro for o in _de_cima(doc) if o.ferro.quantidade == 5 and o.ferro.bitola == 12.5]
+    assert len(dois) == 2
+    for f in dois:
+        f.bitola, f.quantidade = 16.0, barras
+    assert bool([x for x in ca.conferir_documento(doc) if x.atende is False]) is falta
+
+
 # --- V.8a -----------------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def editor(qtbot, _base):
@@ -182,3 +242,24 @@ def test_diagramas_no_mesmo_x_da_elevacao_e_a_edicao_aparece(qtbot, editor):
     j.diagramas.escala.setChecked(True)
     assert painel.escala_fixa["As"] == pytest.approx(painel.limite("As"))
     assert not painel.grab().isNull()
+
+
+def test_detalhe_antigo_avisa_que_precisa_ser_gerado_de_novo(qtbot, editor):
+    _p, j = editor
+    del j.vista.doc.aplicacao["exigido"]["envoltoria"]
+    painel = _ligar(qtbot, j)
+    assert painel.ordem() == () and "gere o detalhamento de novo" in j.diagramas.aviso.text()
+    assert not painel.grab().isNull()
+
+
+def test_viga_inclinada_acompanha_a_elevacao_girada(qtbot, editor):
+    """O x do desenho é s·cos α: com α = 30° os 4 m de s ocupam 4 · 0,8660 = 3,464 m do desenho."""
+    import math
+
+    from PySide6.QtCore import QPointF
+    _p, j = editor
+    painel = _ligar(qtbot, j)
+    j.vista.doc.aplicacao["inclinacao"] = math.radians(30)
+    canvas = j.vista.canvas
+    alvo = painel.mapFromGlobal(canvas.viewport().mapToGlobal(canvas.mapFromScene(QPointF(3.4641, 0.0)))).x()
+    assert painel._x(4.0) == pytest.approx(alvo, abs=1.5) and painel._s(painel._x(4.0)) == pytest.approx(4.0)

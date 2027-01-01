@@ -325,6 +325,8 @@ def test_o_trecho_sem_peca_nao_conta_com_chapas_supostas():
         with pytest.raises(Exception, match="Aumente a quantidade do travejamento TV1"):
             tj.compressao(sc.secao(U6), A36, 3.0, 3.0, None, t)
         assert "não tem nenhuma peça" in tj.nota(sc.secao(U6), t, True)
+    longe = tj.da_peca(lancados, np.array([3.05, 0.0, 1.0]), np.array([9.05, 0.0, 1.0]))
+    assert "não passa de" in tj.nota(sc.secao(U6), longe, False)                   # 300·rmin < 6 m (5.2.8.2)
 
 
 def test_dividir_os_dois_perfis_junta_cada_pedaco_com_o_do_lado():

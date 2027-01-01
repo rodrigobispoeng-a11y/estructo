@@ -91,9 +91,10 @@ def compressao(s, aco, lx: float, ly: float, lz: float | None, t: NaBarra) -> ba
 def nota(s, t: NaBarra, comprimida: bool) -> str:
     n, nomes = t.quantas, " e ".join(t.nomes)
     if not n:
-        return f"O travejamento {nomes} não tem nenhuma peça entre as pontas deste trecho."
-    texto = f"O travejamento {nomes} entra na conta: {n} peça{'s' if n > 1 else ''} no trecho, a até {t.passo:.2f} m uma da outra e das pontas".replace(".", ",")
-    texto += ", soldadas." if t.soldada and n > 1 else ", soldada." if t.soldada else ", com parafusos de aperto normal."
+        texto = f"O travejamento {nomes} não tem nenhuma peça entre as pontas deste trecho."
+    else:
+        texto = f"O travejamento {nomes} entra na conta: {n} peça{'s' if n > 1 else ''} no trecho, a até {t.passo:.2f} m uma da outra e das pontas".replace(".", ",")
+        texto += ", soldadas." if t.soldada and n > 1 else ", soldada." if t.soldada else ", com parafusos de aperto normal."
     if not comprimida and t.passo > mono.ESBELTEZ_COMPONENTE * s.rmin_componente:
         texto += f" Faltam peças: à tração, a distância não passa de {mono.ESBELTEZ_COMPONENTE * s.rmin_componente:.2f} m (5.2.8.2).".replace(".", ",", 1)
     return texto

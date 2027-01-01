@@ -255,7 +255,7 @@ def _entre_as_costas(obra, v: dict, f, par: _Par, s: str) -> None:
     passa = 0.0 if parafusada else perna + ALEM_DO_CORDAO
     f.auto["largura"] = alto = cima - baixo + 2 * passa
     if v["largura"] and not parafusada and v["largura"] < cima - baixo + 2 * perna - 0.05:
-        raise LigacaoInvalida(f"a chapa soldada passa das abas para o cordão ter apoio: use pelo menos {cima - baixo + 2 * perna:.0f} mm de través")
+        raise LigacaoInvalida(f"a chapa soldada passa das abas para o cordão ter apoio: use pelo menos {math.ceil(cima - baixo + 2 * perna - 0.05)} mm de través")
     alto = v["largura"] or alto
     contorno = gl._retangulo(-v["comprimento"] / 2, v["comprimento"] / 2, (baixo + cima - alto) / 2, (baixo + cima + alto) / 2)  # noqa: SLF001
     jogo, furos = None, []

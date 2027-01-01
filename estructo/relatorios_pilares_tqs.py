@@ -852,9 +852,16 @@ def coluna_secao(la, forma: str) -> str:
 
 
 def _faixas_do_lance(ctx, pilar_id: str, numero: int) -> tuple:
-    """As demandas das faixas do pilar-parede (15.9.3) verificadas no lance; vazio sem efeitos localizados."""
+    """As demandas das faixas do pilar-parede (15.9.3) verificadas no lance; vazio sem efeitos localizados (as faixas só
+    pelos esforços das lâminas, D-4530, não contam)."""
     proc = ctx.lance_processado(pilar_id, numero)
-    return () if proc is None or proc.erro is not None else tuple(getattr(proc.resultado, "faixas", ()) or ())
+    if proc is None or proc.erro is not None or not _efeito_localizado(proc.resultado):
+        return ()
+    return tuple(proc.resultado.faixas)
+
+
+def _efeito_localizado(r) -> bool:
+    return bool(getattr(r, "efeito_localizado", getattr(r, "faixas", ())))
 
 
 def _metodo_selec(la, localizado: bool = False) -> str:
@@ -1640,7 +1647,7 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
                             int(_rotulo_da_combinacao(ctx, sec.combinacao)[0] or 0),
                             sel=(arr0.n_barras, la.rho * 100.0) if la.rho is not None else None,
-                            localizados=bool(getattr(r0, "faixas", ())))
+                            localizados=_efeito_localizado(r0))
         novos[(pid, la.numero)] = (lance, op)
     if novos and ctx.resultado is not None and hasattr(ctx.resultado, "lispil"):
         ctx.resultado.lispil.update(novos)

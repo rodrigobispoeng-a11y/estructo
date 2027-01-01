@@ -215,20 +215,23 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     por_medida: dict = {}
     for e in es:
         por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
-    localizados, demandas = None, ()
+    localizados, demandas, das_laminas = None, (), False
     for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
         localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
         if localizados is None:
             continue
+        por_lamina = _combinacoes_por_lamina(geo_pilar, geo_lance, do_grupo, d.opcoes)
+        das_laminas = das_laminas or bool(por_lamina)
         if not localizados.pilar_parede or localizados.dispensa:
             # U.11d2: sem efeito localizado, só as combinações com os esforços por lâmina, que a seção inteira não mostra
-            por_lamina = _combinacoes_por_lamina(geo_pilar, geo_lance, do_grupo, d.opcoes)
             do_grupo = [e for e in do_grupo if e.combinacao in por_lamina]
         if do_grupo:
             demandas += demandas_das_faixas(geo_pilar, geo_lance, do_grupo, localizados, secao.concreto.fcd, ell, d.opcoes,
                                             secao.concreto.fck)
     if demandas:
-        d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
+        filtro = filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro)
+        filtro.desconta_torcao = das_laminas                          # D-4531
+        d = replace(d, restricao_secao=filtro)
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
     from estructo.pilares.memoria_lances import guardado
@@ -324,6 +327,10 @@ def filtro_do_lance(pilar, lance_id: str, demandas, concreto) -> "FiltroFaixas":
     return filtro_das_faixas(geo_pilar, geo_lance, demandas, concreto, geometria_do_lance(geo_pilar, geo_lance)[-1])
 
 
+def _descontada(descontar, argumentos, secao):
+    return descontar(secao, *argumentos)
+
+
 class FiltroFaixas:
     """VI.10d7 (desempenho dos pilares-parede da OBRA-4): o filtro das faixas da 15.9.3 de um lance. Chamado com a
     seção armada, devolve o motivo da primeira faixa que não resiste (`pilar_parede.verificar_faixas`) ou None.
@@ -338,6 +345,17 @@ class FiltroFaixas:
         self.laminas, self.demandas, self.concreto = laminas, tuple(demandas), concreto
         self._c, self._s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
         self.ultima: int | None = None            # índice da demanda que recusou o último arranjo
+        self.desconta_torcao = False              # D-4531: quem dimensiona chama `com_torcao` com a Asl de cada combinação
+        self._descontos: dict = {}                # {combinação: (seção armada) → seção sem a Asl de torção (17.7.1.2)}
+
+    def com_torcao(self, torcao: dict, descontar) -> "FiltroFaixas":
+        """D-4531: o mesmo filtro com a armadura de torção fora das barras das faixas, combinação a combinação: `torcao`
+        {combinação: argumentos} e `descontar`(seção, *argumentos) → seção, os da verificação das seções do lance."""
+        import copy
+        from functools import partial
+        novo = copy.copy(self)
+        novo.ultima, novo._descontos = None, {c: partial(_descontada, descontar, a) for c, a in torcao.items()}
+        return novo
 
     def _barras(self, secao):
         from estructo.concreto.secao.geometria import Barra
@@ -346,10 +364,19 @@ class FiltroFaixas:
 
     def __call__(self, secao):
         from estructo.pilares.pilar_parede import primeira_falha_das_faixas
-        motivo, i = primeira_falha_das_faixas(self.laminas, self._barras(secao), self.demandas, self.concreto)
-        if motivo is not None:
-            self.ultima = i
-        return motivo
+        grupos: dict = {}
+        for i, d in enumerate(self.demandas):
+            grupos.setdefault(d.combinacao if d.combinacao in self._descontos else None, []).append(i)
+        for comb, indices in grupos.items():
+            motivo, i = primeira_falha_das_faixas(self.laminas, self._barras(self._sem_a_torcao(secao, comb)),
+                                                  tuple(self.demandas[k] for k in indices), self.concreto)
+            if motivo is not None:
+                self.ultima = indices[i]
+                return motivo
+        return None
+
+    def _sem_a_torcao(self, secao, comb):
+        return self._descontos[comb](secao) if comb in self._descontos else secao
 
     def previa(self, secao):
         """Motivo se a demanda que recusou o arranjo anterior também recusa este (o texto da faixa dessa demanda, que
@@ -358,6 +385,10 @@ class FiltroFaixas:
         from estructo.pilares.pilar_parede import motivo_da_demanda
         if self.ultima is None:
             return None
+        try:
+            secao = self._sem_a_torcao(secao, self.demandas[self.ultima].combinacao)
+        except ValueError as erro:                             # a torção consome a barra (17.7.1.2)
+            return str(erro)
         return motivo_da_demanda(self.laminas, self._barras(secao), self.demandas, self.concreto, self.ultima)
 
 

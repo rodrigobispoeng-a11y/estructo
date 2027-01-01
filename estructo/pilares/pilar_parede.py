@@ -284,7 +284,8 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
     exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
     o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
     núcleo). `verificacao`: o `DispensaLocalizados` do lance (ℓe e λi de cada lâmina, Figura 15.4). `fcd` em kPa.
-    - Pilar dispensado pela 15.9.2 (todas as lâminas com λi < 35 e fixado nas lajes): Md,tot = M1d,A em todas.
+    - Pilar dispensado pela 15.9.2 (todas as lâminas com λi < 35 e fixado nas lajes) ou que não é pilar-parede: Md,tot =
+      M1d,A em todas.
     - Myid abaixo de M1d,mín (11.3.3.4.3): M1d,A = M1d,mín e αb ≤ 0,6 (15.9.3).
     - ℓe da faixa: a norma não diz qual (D-308). Padrão CONSERVADOR: ℓe = ℓ (`comprimento`, a faixa como pilar
       isolado sem as lâminas vizinhas); `le_da_lamina` usa o ℓe da Figura 15.4 da lâmina. O redutor 0,85 da 15.9.2
@@ -329,7 +330,8 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         # λ1 com o αb sem o teto de 0,6 (λ1 menor, mais faixas com 2ª ordem: CONSERVADOR)
         # 15.9.2: a dispensa vale para o pilar inteiro (a condição em todas as lâminas), nunca lâmina a lâmina: com o
         # ℓe = ℓ da faixa, uma lâmina curta dispensada não tira da 2ª ordem as faixas dela (CONSERVADOR)
-        sem_2a = verificacao.dispensa or d.lam < d.lambda_1
+        # U.11d2: a seção sem lâmina acima de 5:1 não é pilar-parede (14.4.2.4) e não tem o efeito localizado da 15.9
+        sem_2a = verificacao.dispensa or not verificacao.pilar_parede or d.lam < d.lambda_1
         pelo_nm1r = nm1r and not sem_2a and LIMITE_PROCESSO <= d.lam <= LAMBDA_MAX_ACOPLADO + 1e-9
         if not sem_2a and d.lam >= LIMITE_PROCESSO and not pelo_nm1r:
             raise ForaDoDominio(f"faixa {ft.lamina}-{ft.indice}: λ = {d.lam:.1f} ≥ 90, fora do processo aproximado "

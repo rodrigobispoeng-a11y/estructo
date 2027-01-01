@@ -166,5 +166,55 @@ def test_pilar_em_u_dimensionado_por_lamina():
     assert "15.9.3" in filtro(antes.escolha.secao)
 
 
+def _dimensionar(forma, abas, n=900.0, t=0.0, h=3.0, **opcoes):
+    """Pilar «Discretizado» com N centrado repartido pela área das lâminas e, na combinação, o momento torsor `t`."""
+    from tests.test_pilar_dimensionamento_modelo import _modelo
+    ed, p, pav = _modelo(forma, abas=abas)
+    p.cobrimento, p.pilar_parede = 0.03, "Discretizado"
+    lams = laminas_do_pilar(p, p.lance(pav.id))
+    area = sum(x.area for x in lams)
+    es = [EsforcoPilar(p.id, pav.id, est, z, "C1", N=n, T=t, laminas=tuple(
+        EsforcoLamina(p.id, pav.id, x.id, est, z, "C1", N=n * x.area / area) for x in lams))
+        for est, z in (("base", 0.0), ("topo", h))]
+    return dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(**opcoes))[(p.id, pav.id)]
+
+
+def test_t_que_nao_e_pilar_parede_fica_sem_segunda_ordem_localizada():
+    """T de abas 0,80 × 0,20: mesa de 0,80 = 4 × 0,20, não é pilar-parede (14.4.2.4), com λi = 3,46·3,0/0,20 = 51,9 ≥ 35 na mesa.
+    As faixas entram só com o M1d,mín: Md,tot = Ni·(0,015 + 0,03·0,20) = 0,021·Ni. Com ℓ = 5,4 m (λ = 93,5), sem recusa."""
+    for h in (3.0, 5.4):
+        r = _dimensionar("Em T", [(0.8, 0.2), (0.8, 0.2)], h=h)
+        assert not isinstance(r, Exception), r
+        assert r.ok and not r.localizados.pilar_parede and not r.localizados.dispensa and not r.efeito_localizado
+        assert r.faixas and all(d.faixa.md_tot == pytest.approx(0.021 * d.faixa.ni) for d in r.faixas)
+
+
+def test_torcao_descontada_nas_faixas_das_laminas():
+    """D-4531: com T = 40 kN·m, a Asl de torção sai das barras também nas faixas e o lance atende sem a pendência."""
+    r = _dimensionar("Em L", [(0.8, 0.2), (0.8, 0.2)], n=1500.0, t=40.0)
+    assert r.torcao_no_arranjo and r.faixas and r.faixas_sem_torcao and r.ok, r.pendencias
+    # sem as faixas do pórtico, o lance também atende: a mudança não cria pendência
+    assert _dimensionar("Em L", [(0.8, 0.2), (0.8, 0.2)], n=1500.0, t=40.0, faixas_do_portico=False).ok
+
+
+def test_filtro_com_torcao_desconta_so_na_combinacao_dela():
+    """Lâmina 0,60 × 0,20 (uma faixa), 4 φ20 e tração de 400 kN: 4·3,1416·43,478 = 546,4 kN resistem. Com a torção
+    consumindo metade da área, 273,2 kN não resistem, e só na combinação que tem torção."""
+    from estructo.concreto.secao.geometria import Barra, SecaoConcreto
+    from estructo.concreto.secao.materiais import Concreto
+    (lam,) = laminas_da_secao("Retangular", 0.6, 0.2)
+    conc = Concreto(30.0)
+    sec = SecaoConcreto.retangular(conc, 0.6, 0.2, [Barra(x, y, 20.0) for x in (-0.25, 0.25) for y in (-0.06, 0.06)])
+    faixa = pp.SegundaOrdemFaixa("L1", 1, 0.6, 0.2, 0.0, 0.0, -400.0, 0.0, 0.0, 1.0, True, 0.0)
+    filtro = dm.FiltroFaixas([lam], (pp.DemandaFaixa("A", faixa), pp.DemandaFaixa("B", faixa)), conc, 0.0)
+    assert filtro(sec) is None
+
+    def metade(secao, fator):
+        return replace(secao, barras=[replace(b, bitola_mm=b.bitola_mm * fator ** 0.5) for b in secao.barras])
+    com = filtro.com_torcao({"B": (0.5,)}, metade)
+    assert "(B; 15.9.3)" in com(sec) and com.ultima == 1 and "(B; 15.9.3)" in com.previa(sec)
+    assert filtro(sec) is None and filtro.ultima is None
+
+
 def test_sem_lamina_o_contrato_nao_muda():
     assert EsforcoPilar("P", "L", "topo", 3.0, "C1").laminas is None

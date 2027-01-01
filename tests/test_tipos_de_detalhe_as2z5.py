@@ -133,3 +133,23 @@ def test_caixas_na_janela(qtbot, obra_com_calha):
     w.tipos[md.DE_TELHAS].click()
     w.tipos[md.DE_CALHAS].click()
     assert w.escolha() is None
+
+
+def test_atualizar_folhas_nao_perde_os_cortes_das_calhas(monkeypatch):
+    """A obra parcial detalhada antes do AS.2z5 tem os cortes das calhas no desenho do telhamento. Ao atualizar as folhas, eles vão para o desenho delas,
+    com aviso."""
+    from estructo.desenho import etapas_detalhamento as etapas
+    from estructo.modelo import comandos as cm
+    p, e, telha, _pag = _com_calha()
+    nome, das_calhas = f"Detalhes do telhamento - {telha.nome}", f"Detalhes das calhas - {telha.nome}"
+    with monkeypatch.context() as antes:                     # como era: todos os cortes num desenho só
+        antes.setattr(mt.Corte, "da_calha", False)
+        cm.aplicar(e, etapas.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset({nome}))).diferenca)
+    assert [d.nome for d in e.documentos] == [nome] and any("CALHA" in t for t in _textos(e.documentos[0]) if t.startswith("CORTE "))
+    r = etapas.estrutura_metalica_nas_folhas(p, e)
+    cm.aplicar(e, r.diferenca)
+    docs = {d.nome: d for d in e.documentos}
+    assert set(docs) == {nome, das_calhas} and sum(a.startswith(das_calhas) for a in r.avisos) == 1
+    assert not any("CALHA" in t for t in _textos(docs[nome]) if t.startswith("CORTE ")) and any("BEIRAL COM CALHA" in t for t in _textos(docs[das_calhas]))
+    r = etapas.estrutura_metalica_nas_folhas(p, e)           # da segunda vez não há o que avisar
+    assert not any(a.startswith(das_calhas) for a in r.avisos)

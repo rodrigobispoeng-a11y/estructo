@@ -77,9 +77,11 @@ def test_cada_viga_que_chega_tem_a_corrente_dela(pronta):
     assert cotas.count("125") == 2 and cotas.count("75") == 2 and cotas.count("100") == 1 and "50" not in cotas
 
 
-def test_as_quatro_perspectivas_em_1_100(pronta):
+def test_as_quatro_perspectivas_na_mesma_escala(pronta):
+    """«teste também a escala 1/75 e adote a que obtiver o melhor aproveitamento da folha» (Eng. Rodrigo, 01/01/2027); antes, fixas em 1:100. O 1:100 segue
+    valendo na obra maior: `test_folhas_por_assunto_as2z3.py`."""
     ps = [d for d in pronta.edificios[0].documentos if d.nome.startswith("Perspectiva")]
-    assert [d.nome for d in ps] == [f"Perspectiva {k}" for k in (1, 2, 3, 4)] and {d.escala for d in ps} == {100}
+    assert [d.nome for d in ps] == [f"Perspectiva {k}" for k in (1, 2, 3, 4)] and {d.escala for d in ps} == {75}
 
 
 # --- os códigos ---------------------------------------------------------------------------------------------------------------

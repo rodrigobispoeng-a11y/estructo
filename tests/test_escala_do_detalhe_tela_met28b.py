@@ -118,11 +118,11 @@ def test_no_editor_com_edicao_a_escala_nao_perde_a_edicao(tela, monkeypatch):
 def test_salvar_e_verificar_ajusta_a_folha_numa_acao_so(tela, monkeypatch):
     from estructo.desenho import folha as fl
     j, e = tela
-    # só a base e o primeiro detalhe: em quatro quadrantes (AS.2z) os outros enchem a folha, e com ela cheia a folha avisa, como em
+    # só o primeiro detalhe (a base vai com a locação, AS.2z4): em quatro quadrantes (AS.2z) os outros enchem a folha, e com ela cheia a folha avisa, como em
     # `test_escala_do_detalhe_met28b.py`
     outros = {d.id for d in e.documentos if d.nome.startswith("Detalhe ") and d.nome != "Detalhe 01"}
     e.vistas_folha[:] = [v for v in e.vistas_folha if v.documento_id not in outros]
-    assert {"Base 01"} == {d.nome for d in e.documentos for v in e.vistas_folha
+    assert {"Quadro de nós"} >= {d.nome for d in e.documentos for v in e.vistas_folha
                            if v.documento_id == d.id and v.folha_id == _vista(e).folha_id} - {"Detalhe 01"}
 
     def fazer(janela):

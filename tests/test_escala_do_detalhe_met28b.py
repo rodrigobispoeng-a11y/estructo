@@ -96,7 +96,8 @@ def _nas_folhas(p, e):
     cm.aplicar(e, r.diferenca)
 
 
-@pytest.mark.parametrize("nome, n", [("Detalhe 01", 9), ("Detalhe 03", 5), ("Base 01", 10)])
+# AS.2z4: sem a base, que foi para a folha da locação, o quadro de nós fica ao lado do Detalhe 03, que em 1:5 pede 292 mm e acha 291 livres: em 1:6 cabe
+@pytest.mark.parametrize("nome, n", [("Detalhe 01", 9), ("Detalhe 03", 6), ("Base 01", 10)])
 def test_o_detalhe_ampliado_nao_sai_da_folha_nem_cobre_os_vizinhos(obra, nome, n):
     p, e = obra
     _nas_folhas(p, e)

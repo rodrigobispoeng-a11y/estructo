@@ -25,6 +25,7 @@ NA_FACE = 0.6                        # mm: da ponta do cilindro do furo à face 
 FOLGA_DO_FURO = 1.35                 # ø do furo sobre o do parafuso, quando o arquivo não o diz
 NO_PARAFUSO = 30.0               # mm: entre as paredes que um parafuso aperta
 QUASE_A_PRUMO = 0.98             # cosseno: a cantoneira de ligação, um pouco girada em relação às outras (11°)
+ENCOSTADA = 3.0                  # mm
 DESLOCADA = 6.0                      # mm: a peça que o modelo tem fora do lugar do furo dela
 ENTRE_PAREDES = 0.6                  # mm: idem, na espessura
 
@@ -260,19 +261,49 @@ def furar(corpos, furos: list[Furo]) -> int:
     return sum(not h.usado for h in furos)
 
 
-def parafusado(corpos, e_perfil) -> bool:
-    """O conjunto só de perfis que se parafusam uns nos outros, como a mão francesa: é montado na obra, e cada perfil é uma peça solta (pedido do
-    Eng. Rodrigo, 01/01/2027; D-4585). Cada um divide o furo de um parafuso com outro, até juntar todos."""
-    if len(corpos) < 2 or not all(c.furos and e_perfil(c) for c in corpos):
+def separar_parafusadas(corpos, cordoes) -> list[list]:
+    """As peças de um conjunto do arquivo que vão soltas para a obra (pedido do Eng. Rodrigo, 01/01/2027; D-4585): a que se parafusa nas outras e não tem
+    solda com mais nenhuma. Entre duas peças com parafuso e solda vale o parafuso. A que não tem nem um nem outro fica com a principal, a primeira."""
+    n = len(corpos)
+    if n < 2:
+        return [corpos]
+    furos = [[(c.R @ p + c.T, c.R @ v) for p, v, _d, _t in c.furos] for c in corpos]
+    if not any(furos):
+        return [corpos]
+    indice = {c.guid: k for k, c in enumerate(corpos)}
+    soldas = {(min(i, j), max(i, j)) for x in cordoes if (i := indice.get(x.a)) is not None and (j := indice.get(x.b)) is not None and i != j}
+    presas = {(i, j) for i in range(n) for j in range(i + 1, n) if any(_mesmo_parafuso(a, b) for a in furos[i] for b in furos[j])}
+    presas |= {(i, j) for i, j in soldas if _sem_o_furo(corpos[i], corpos[j]) or _sem_o_furo(corpos[j], corpos[i])}
+    if not presas:
+        return [corpos]
+    ligadas = {k for par in soldas | presas for k in par}
+    de = list(range(n))
+
+    def raiz(i: int) -> int:
+        while de[i] != i:
+            i = de[i]
+        return i
+    for i, j in [*sorted(soldas - presas), *((0, k) for k in range(1, n) if k not in ligadas)]:
+        de[raiz(j)] = raiz(i)
+    grupos: dict[int, list] = defaultdict(list)
+    for k, c in enumerate(corpos):
+        grupos[raiz(k)].append(c)
+    return list(grupos.values())
+
+
+def _sem_o_furo(a, b) -> bool:
+    """`b`, sem furo nenhum no arquivo, encosta na parede de `a` onde o furo dela está: falta o furo, e não o parafuso."""
+    if b.furos:
         return False
-    furos = [[(c.R @ p + c.T, c.R @ n) for p, n, _d, _t in c.furos] for c in corpos]
-    presos, falta = [furos[0]], furos[1:]
-    while falta:
-        k = next((k for k, x in enumerate(falta) if any(_mesmo_parafuso(a, b) for y in presos for a in x for b in y)), None)
-        if k is None:
-            return False
-        presos.append(falta.pop(k))
-    return True
+    for p, v, d, t in a.furos:
+        q, z = (a.R @ p + a.T - b.T) @ b.R, (a.R @ v) @ b.R
+        for f in b.faces:
+            m = np.cross(f - f[0], np.roll(f, -1, 0) - f[0]).sum(0)
+            if (k := np.linalg.norm(m)) > 1e-6 and abs(float(m @ z)) > QUASE_A_PRUMO * k:
+                s = float((f[0] - q) @ m) / float(z @ m)
+                if min(abs(s), abs(s - t)) < ENCOSTADA and _dentro(q, z, m / k, f, d / 2):
+                    return True
+    return False
 
 
 def _mesmo_parafuso(a, b) -> bool:
@@ -301,14 +332,14 @@ def _deslocado(corpos, perto, h: Furo, eixo, t: float) -> bool:
     return bool(iguais or dentro)
 
 
-def _dentro(a, z, n, face) -> bool:
-    """A reta do furo cruza a face dentro do contorno dela."""
+def _dentro(a, z, n, face, raio: float = 0.0) -> bool:
+    """A reta do furo cruza a face dentro do contorno dela; com `raio`, o furo inteiro."""
     from shapely.geometry import Point, Polygon
     q = a + z * (float((face[0] - a) @ n) / float(z @ n))
     x = _unitario(np.cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0)))
     y = np.cross(n, x)
     p = Polygon([((v - q) @ x, (v - q) @ y) for v in face])
-    return p.buffer(0).distance(Point(0.0, 0.0)) < 0.5
+    return p.buffer(0).buffer(-raio).distance(Point(0.0, 0.0)) < 0.5
 
 
 # --- soldas -------------------------------------------------------------------------------------------------------------

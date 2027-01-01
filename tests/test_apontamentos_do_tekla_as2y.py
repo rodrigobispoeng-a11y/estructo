@@ -7,6 +7,7 @@ from dataclasses import replace
 from itertools import pairwise
 from types import SimpleNamespace
 
+import ifc_metalico_sintetico as si
 import ifc_tekla_sintetico as tk
 import ifc_tekla_trelica_sintetico as tt
 import numpy as np
@@ -315,7 +316,25 @@ def test_mao_francesa_parafusada_sai_em_pecas_soltas(tmp_path, gira):
     # a parafusada vira três peças de um perfil só; a que só tem solda continua um conjunto de três
     assert sorted((len(p.partes), len(p.soldas), len(p.partes[0].furos)) for p in pecas) == [(1, 0, 1), (1, 0, 1), (1, 0, 2), (3, 2, 0)]
     assert sorted(p.marca for p in pecas) == ["MF.1", "MF.2", "MF.3", "MF.4"]
-    assert sum("1 conjunto(s) do arquivo só de perfis parafusados" in x for x in avisos) == 1
+    assert sum("1 conjunto(s) do arquivo têm peças parafusadas" in x for x in avisos) == 1
     docs = {d.nome: d for d in md.documentos(e, ())[0]}
     for p in pecas:
         assert p.marca in docs and any("SOLDA" in (o.anotacao.texto or "").upper() for o in docs[p.marca].objetos if o.anotacao is not None) == (len(p.partes) > 1)
+
+
+@pytest.mark.parametrize("furada", [True, False])
+def test_chapa_parafusada_na_soldada_sai_solta(tmp_path, furada):
+    """Uma L com uma chapa de 130 × 50 × 5 soldada nela, e outra de 80 × 60 × 5 presa nessa por um parafuso, que no arquivo também leva solda: a primeira fica no
+    conjunto, a segunda vai solta. Com `furada` falso, o arquivo só traz o furo da chapa de fora."""
+    a = tk._Tekla()
+    l50 = a.peca("IfcBeam", "CONTRA VENTO", "L50X5", "91", [(0, 0), (50, 0), (50, 5), (5, 5), (5, 50), (0, 50)], 1000.0, (0, 0, 5000.0), (1, 0, 0), (0, 1, 0))
+    dela = a.peca("IfcPlate", "CHAPA", "CH5X50", "92", si._ret(130.0, 50.0), 5.0, (1065.0, 0.0, 5000.0), (0, 0, 1), (1, 0, 0))
+    solta = a.peca("IfcPlate", "CHAPA", "CH5X60", "93", si._ret(80.0, 60.0), 5.0, (1100.0, 0.0, 5005.0), (0, 0, 1), (1, 0, 0))
+    a.solda(l50, dela, 50.0)
+    a.solda(dela, solta, 50.0)
+    a.conjunto("V8", (l50, dela, solta))
+    a.parafuso((1100.0, 0.0, 5010.0), (0, 0, -1), (1, 0, 0), [(0.0, 5.0), *([(5.0, 5.0)] if furada else [])], 31.75)
+    a.f.write(str(tmp_path / "ch.ifc"))
+    e, _avisos = la.edificio(str(tmp_path / "ch.ifc"), "CH", nivel=0.0)
+    pecas = e.detalhamentos_metalicos[0].pecas
+    assert sorted((p.marca, len(p.partes), len(p.soldas)) for p in pecas) == [("CC.1", 2, 1), ("CH.1", 1, 0)]

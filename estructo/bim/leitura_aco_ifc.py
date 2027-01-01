@@ -906,9 +906,14 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         return replace(prontas[chave])
     grupos, soltos = [], 0
     for g in _conjuntos(resto):
-        solto = tekla.ativo and tk.parafusado(g, _e_perfil)
-        soltos += solto
-        grupos += [([c], True) for c in g] if solto else [(g, False)]
+        partidos = [g]
+        if tekla.ativo and len(g) > 1:
+            g.sort(key=lambda c: (not _e_perfil(c), -max(c.hi - c.lo)))
+            partidos = tk.separar_parafusadas(g, [x for c in g for x in soldas_de.get(c.guid, ())])
+        soltos += len(partidos) > 1
+        # o grupo maior é o conjunto do arquivo; se nenhum tem mais de uma peça, não sobra conjunto
+        maior = max(partidos, key=len)
+        grupos += [(q, len(partidos) > 1 and (q is not maior or len(q) == 1)) for q in partidos]
     for g, solto in grupos:
         perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
         if perfis:
@@ -969,7 +974,8 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
     if tekla.sem_parede:
         depois.append(f"{tekla.sem_parede} furo(s) de parafuso não caem em parede nenhuma; confira as ligações no arquivo.")
     if soltos:
-        depois.append(f"{soltos} conjunto(s) do arquivo só de perfis parafusados entre si, como as mãos francesas: cada perfil saiu como peça solta, sem solda.")
+        depois.append(f"{soltos} conjunto(s) do arquivo têm peças parafusadas, como as mãos francesas: cada uma saiu como peça solta, sem a solda que o arquivo punha "
+                      "na mesma junta.")
     if outros:
         depois.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
     if de_fora:

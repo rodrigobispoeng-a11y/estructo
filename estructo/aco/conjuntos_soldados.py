@@ -506,6 +506,19 @@ def _do_conjunto(c) -> list[_Parte]:
     return saida
 
 
+def so_o_perfil(c) -> _Parte:
+    """O perfil do `fabricacao.Conjunto`, sem as chapas."""
+    return _do_conjunto(replace(c, partes=()))[0]
+
+
+def perfil_sozinho(x, parte: _Parte) -> Soldado:
+    """AS.2w: o perfil principal `parte` da peça `x`. A `chave` é a menor das oito posições em que uma barra se vira sem mudar de mão: a do pilar, a da viga e a da
+    cantoneira com uma aba no lugar da outra dão a mesma."""
+    o, R = _quadro(x)
+    girado = np.column_stack([R[:, 0], R[:, 2], -R[:, 1]])
+    return min((Soldado("", x.elemento_id, x.nome, "", [parte], o, q) for q in (R, girado)), key=lambda s: s.chave)
+
+
 def _da_exata(x: px.Exata) -> list[_Parte]:
     o, es, eu, ev = x.origem
     R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)

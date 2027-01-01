@@ -260,13 +260,13 @@ def test_o_que_o_editor_desenha_sai_no_dxf(tmp_path, folhas):
 def test_peca_simples_do_conjunto(galpao, folhas):
     p, e = galpao
     inteiro, so = folhas["PL3"], md.peca_simples(e, p.criterios, "PL3")
-    assert so.nome == "Perfil PL3" and so.aplicacao["peca_simples"] and 0 < so.aplicacao["peso"] < inteiro.aplicacao["peso"]
+    assert so.nome == "Perfil PF2" and so.aplicacao["peca_simples"] and 0 < so.aplicacao["peso"] < inteiro.aplicacao["peso"]
     assert not any((o.anotacao is not None and o.anotacao.texto.startswith("CH")) for o in so.objetos)
     assert md.peca_simples(e, p.criterios, "ZZ") is None
     e2 = copy.deepcopy(e)
-    assert "Perfil PL3" not in folhas
+    assert "Perfil PF2" not in folhas
     e2.documentos.append(so)
-    assert "Perfil PL3" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
+    assert "Perfil PF2" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
 
 
 def test_as_47_ferramentas_da_metalica():

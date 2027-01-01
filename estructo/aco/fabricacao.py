@@ -513,6 +513,7 @@ class Marca:
     marca: str
     peca: object
     pecas: list
+    perfil: str = ""             # AS.2w: no conjunto soldado, a marca do perfil principal (`Fabricacao.perfis`)
 
     @property
     def quantidade(self) -> int:
@@ -523,6 +524,12 @@ class Marca:
         """Os ids, no modelo, de tudo o que esta marca cobre: a viga, o pilar ou a barra de cada peça; na treliça, todas as barras."""
         ids = [i for p in self.pecas for i in ([b.id for _k, b in p.barras] if isinstance(p, Trelica) else getattr(p, "elementos", None) or [p.elemento_id])]
         return list(dict.fromkeys(i for i in ids if i))
+
+
+@dataclass
+class MarcaDoPerfil(Marca):
+    """AS.2w: o perfil principal igual em um ou mais conjuntos soldados, sem o que se solda nele. `peca` é a do primeiro conjunto, a que se desenha."""
+    conjuntos: list[Marca] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -564,6 +571,7 @@ class Fabricacao:
     vigas: list[Marca] = field(default_factory=list)
     barras: list[Marca] = field(default_factory=list)
     trelicas: list[Marca] = field(default_factory=list)
+    perfis: list[MarcaDoPerfil] = field(default_factory=list)
     chapas: dict[Chapa, str] = field(default_factory=dict)                    # forma → marca
     quantas: Counter = field(default_factory=Counter)                         # forma → quantidade no edifício
     parafusos: Counter = field(default_factory=Counter)                       # (ø, comprimento, aço) → quantidade
@@ -1419,6 +1427,7 @@ class _Montador:
     def montar(self) -> Fabricacao:
         self.prontos: list[Conjunto] = []
         self.trelicas: list[Trelica] = []
+        self.soldados: dict[str, cs.Soldado] = {}            # marca → um dos conjuntos soldados dela
         self.fixacao_da_ligacao: dict[int, int] = {}         # nº da ligação → nº da fixação dela
         todos = {p.id for p in self.e.pilares} | {v.id for pav in self.e.pavimentos for v in pav.vigas}
         if todos - self.cobertos:                          # com tudo já detalhado, nada a montar pelos critérios
@@ -1469,6 +1478,7 @@ class _Montador:
         if self.num.numerada:                              # as listas e as folhas seguem os números, não a ordem do modelo
             for lista in (f.pilares, f.vigas, f.barras, f.trelicas):
                 lista.sort(key=lambda m: nu.ordem_da_marca(m.marca))
+        self._marcar_os_perfis()
         f.avisos += self.num.conferir()
         self._avisar_dos_vencidos()
         f.avisos = list(dict.fromkeys(f.avisos))
@@ -1483,6 +1493,30 @@ class _Montador:
         for x, forma in pecas:
             grupos.setdefault(forma, []).append(x)
         return [Marca(self.num.marca(mf.PECA, forma, self.num.prefixo(mf.PECA, funcao(xs[0]))), xs[0], xs) for forma, xs in grupos.items()]
+
+    def _marcar_os_perfis(self) -> None:
+        """AS.2w (D-4570): por último, para as marcas das peças e das chapas não mudarem com as dos perfis."""
+        f, itens, grupos = self.f, [], {}
+        self.num.reservar(mf.PERFIL, (p.marca for _m, _e, g, _p in self.grupos for p, _q in g.perfis if p.marca))
+        contraflechas = {x.onde: x.contraflecha for x in self.soldadas.absorvidos}
+        for m in (*f.pilares, *f.vigas, *f.barras):
+            if isinstance(m.peca, Conjunto):
+                parte = cs.so_o_perfil(m.peca) if m.peca.partes else None
+            else:
+                parte = s.partes[0] if (s := self.soldados.get(m.marca)) is not None and len(s.partes) > 1 else None
+            if parte is None or parte.tipo != pd.PERFIL:
+                continue
+            x = cs.perfil_sozinho(m.peca, parte)
+            contraflecha = getattr(m.peca, "contraflecha", 0.0) or contraflechas.get(m.peca.onde, 0.0)
+            forma = nu.assinatura((x.chave, contraflecha, m.peca.eixo_a_eixo, sorted(round(r[4], 1) for r in parte.recortes)))
+            itens += [(forma, mf.PERFIL, y.onde, x) for y in m.pecas]
+            grupos.setdefault(forma, []).append(m)
+        self.num.preparar(mf.PERFIL, itens)
+        for forma, ms in grupos.items():
+            marca = self.num.marca(mf.PERFIL, forma, self.num.prefixo(mf.PERFIL, ""))
+            f.perfis.append(MarcaDoPerfil(marca, ms[0].peca, [x for m in ms for x in m.pecas], marca, ms))
+            for m in ms:
+                m.perfil = marca
 
     def _marca_da_chapa(self, c) -> str:
         return self.num.marca(mf.CHAPA, nu.assinatura(nu.da_chapa(c)), self.num.prefixo(mf.CHAPA, c.prefixo))
@@ -1590,6 +1624,7 @@ class _Montador:
         saida = self.soldadas.marcar(lambda x: self.num.marca(mf.PECA, nu.assinatura(x.chave), self.num.prefixo(mf.PECA, funcao(x))))
         for marca, g, iguais, pecas in saida:
             {PILAR: f.pilares, VIGA: f.vigas}.get(iguais[0].elemento, f.barras).append(Marca(marca, pecas[0], pecas))
+            self.soldados[marca] = iguais[0]
             f.conjuntos[marca] = [tuple(i for i in x.ids if i not in tipicas) for x in iguais]
             for _p, c in g.chapas:
                 if isinstance(c, px.ChapaExata):               # as dos critérios já foram contadas

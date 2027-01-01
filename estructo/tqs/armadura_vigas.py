@@ -10,8 +10,8 @@ Correspondência (formato em docs/inventario/TQS-DWG-FERROS.md):
 - ferro reto → `BarraViga` (face de cima quando as dobras vão para baixo), trecho reto e dobras como no TQS
   (C = reto + dobras, conferido na V1 e V8);
 - estribo → um `EstriboViga` por faixa, n = ⌈comprimento da faixa / espaçamento⌉ (bate com o «15 ø 5», «14 ø 5»,
-  «12 ø 5», «11 ø 5» das capturas), medidas externas b − 2c e h − 2c com o cobrimento do desenho do TQS (14/35 → 9 × 30 com 2,5); ponta de 135° pela
-  NBR 6118 (9.4.6.1, `gancho_estribo`), já que a fórmula do C= do TQS não foi conferida (D-524);
+  «12 ø 5», «11 ø 5» das capturas), medidas externas b − 2c e h − 2c com o cobrimento do desenho do TQS (14/35 → 9 × 30 com 2,5); o C= é o da
+  tabela de ferros do TQS (D-4523), ou, sem ela, o da ponta de 135° da NBR 6118 (9.4.6.1, `gancho_estribo`; D-524);
 - grampo → `GrampoAncoragem` com perna = trecho reto e largura = dobra (V8 N12: 2 × 63 + 9 = 135 = C= do TQS).
 """
 
@@ -24,6 +24,7 @@ from pathlib import Path
 
 from estructo.desenho import ferros as fe
 from estructo.tqs.dwg_ferros import DesenhoTQS, ler_dwg_tqs
+from estructo.tqs.tabela_ferros import c_da_tabela
 from estructo.vigas import armacao as am
 
 ORIGEM = "TQS"
@@ -300,6 +301,13 @@ def _aco_da_posicao(n: int, phi: float, acos_tabela: dict[int, str], padrao: str
     return padrao
 
 
+def _com_c_da_tabela(peca, dados: dict, n: int):
+    """D-4523 (T.7d): o estribo (`EstriboViga` ou `PecaFuro`) com o C da tabela de ferros do TQS, como no pilar (D-4520). A forma
+    b × h não muda: a diferença vai para as duas pontas."""
+    dif = c_da_tabela(dados, n, peca.phi, peca.comprimento) - peca.comprimento
+    return dataclasses.replace(peca, gancho=peca.gancho + dif / 2.0) if dif else peca
+
+
 def _posicao_do_interno(n: int, dados: dict, avisos: list) -> int:
     """D-1768: o número do estribo interno do conjunto de 4 ramos fechado do TQS, N + 1 (o TQS pula esse número nos
     ferros do desenho e o põe na tabela). Se outro ferro do desenho já o usa, o primeiro livre depois do último."""
@@ -411,13 +419,15 @@ def armacao_importada(entrada, dados: dict, aco: str = "50A", cobrimento_cm: flo
                                    am.largura_estribo(b_ext, ramos, phi) if ramos > 2 and not conjunto else b_ext,
                                    f["h"] - 2 * c, am.gancho_estribo(phi), s0, s1, papel="externo" if conjunto else "",
                                    fechado=bool(f.get("fechado")))                  # D-1018: lado de cima sobreposto
+                interno = dataclasses.replace(e, b=am.largura_estribo_interno(b_ext, ramos, phi), papel="interno",
+                                              fechado=False) if conjunto else None
+                e = _com_c_da_tabela(e, dados, n)
                 estribos.append(e)
                 marcas[id(e)] = n
-                if conjunto:
-                    e = dataclasses.replace(e, b=am.largura_estribo_interno(b_ext, ramos, phi), papel="interno",
-                                            fechado=False)
-                    estribos.append(e)
-                    marcas[id(e)] = n_interno
+                if interno is not None:
+                    interno = _com_c_da_tabela(interno, dados, n_interno)
+                    estribos.append(interno)
+                    marcas[id(interno)] = n_interno
             if soma != int(f["qtd"]) * max(1, int(f["mult"])):
                 avisos.append(f"N{n}: {soma} estribos pelas faixas e {f['qtd']} no TQS")
         elif tipo == "grampo":
@@ -470,7 +480,7 @@ def _furos_importados(entrada, dados: dict, cobrimento_cm: float, marcas: dict, 
     escritório), no furo da viga do Estructo de mesmo nome (`entrada.furos`, criado na importação):
     - barras retas: a mais alta no detalhe vai acima do furo («sup»), a mais baixa abaixo («inf»), C = o reto do TQS;
     - estribos: com a altura da viga, de suspensão; os outros, do banzo de altura mais perto (acima: do topo da viga ao
-      furo; abaixo: do furo ao fundo); C pelo Estructo (pontas a 135°, D-524), como os outros estribos importados.
+      furo; abaixo: do furo ao fundo); C da tabela do TQS, como os outros estribos importados (D-4523).
     A faixa de suspensão é a cota do detalhe («15 20 15»); sem ela, a do reforço construtivo (D-416)."""
     por_furo: dict[str, list] = {}
     for f in dados.get("ferros", []):
@@ -505,6 +515,7 @@ def _furos_importados(entrada, dados: dict, cobrimento_cm: float, marcas: dict, 
                 papel = min((("sup", hs), ("inf", hi)), key=lambda t: abs(t[1] - f["h"]))[0]
             p = am.PecaFuro(furo.nome, papel, "estribo", int(f["qtd"]) * max(1, int(f["mult"])), phi,
                             b=f["b"] - 2 * c, h=f["h"] - 2 * c, gancho=am.gancho_estribo(phi))
+            p = _com_c_da_tabela(p, dados, int(f["n"]))
             pecas.append(p)
             marcas[id(p)] = int(f["n"])
         saida.append(am.FuroArmado(furo.nome, furo.s, a, hf, topo, furo.circular, hs, hi, faixa, tuple(pecas)))

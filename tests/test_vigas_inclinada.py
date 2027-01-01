@@ -75,3 +75,12 @@ def test_faces_verticais_e_barra_rebatida_na_inclinacao(desenho):
         k = max(range(len(pts) - 1), key=lambda i: math.dist(pts[i], pts[i + 1]))
         (x0, y0), (x1, y1) = pts[k], pts[k + 1]
         assert (y1 - y0) / (x1 - x0) == pytest.approx(-0.1, abs=1e-9)
+
+
+def test_detalhe_guarda_a_inclinacao_para_os_diagramas_do_editor(desenho):
+    """V.8a: a face de dentro do apoio da direita, em s no cálculo, sai em s·cos α no desenho."""
+    vd, doc, _arm = desenho
+    assert doc.aplicacao["inclinacao"] == pytest.approx(ALFA)
+    xs = [p[0] for o in doc.objetos if o.nivel == vd.N_FACES and o.primitiva is not None for p in o.primitiva.pontos]
+    s = doc.aplicacao["apoios_elevacao"][1]["s0"]
+    assert abs(s - s * math.cos(ALFA)) > 0.01 and min(abs(x - s * math.cos(ALFA)) for x in xs) < 1e-3

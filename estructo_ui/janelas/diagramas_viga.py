@@ -101,6 +101,7 @@ class PainelDiagramas(QWidget):
         self.base: tuple[float, float] | None = None  # tamanho lógico do desenho, fixado no enquadramento
         self._arrasto: QPointF | None = None
         self.enquadrar_sempre = False                 # opção: acompanhar o tamanho da janela (sem zoom nem movimento)
+        self._limites: dict[str, float] | None = None # as escalas da pintura em curso (`_limite`)
         self.setMouseTracking(True)
         self.setMinimumHeight(520)
 
@@ -149,12 +150,21 @@ class PainelDiagramas(QWidget):
         fixa = self.escala_fixa.get(chave)
         if fixa:
             return abs(fixa)
-        vals = [abs(na_tela(chave, v)) for c in self.curvas(chave) for v in c.valores]
-        if self.envoltoria and chave != "w":
-            vals += [abs(na_tela(chave, v)) for c in self.d.grandezas[chave].curvas for v in c.valores]
-        vals += [abs(na_tela(chave, v)) for v in self.momento_do_cabo()[1]] if chave == "M" else []
-        m = max(vals, default=0.0)
+        curvas = self.d.grandezas[chave].curvas if self.envoltoria and chave != "w" else self.curvas(chave)
+        series = [c.valores for c in curvas if c.valores] + ([m] if chave == "M" and (m := self.momento_do_cabo()[1]) else [])
+        m = abs(na_tela(chave, max((max(max(v), -min(v)) for v in series), default=0.0)))
         return m if m > 1e-9 else 1.0
+
+    def _limite(self, chave: str) -> float:
+        """`limite`, calculado uma vez por pintura: `_y` o pede a cada ponto das curvas."""
+        if self._limites is None:
+            return self.limite(chave)
+        if chave not in self._limites:
+            self._limites[chave] = self.limite(chave)
+        return self._limites[chave]
+
+    def _envoltoria(self, chave: str) -> tuple:
+        return self.d.grandezas[chave].envoltoria()
 
     def momento_do_cabo(self) -> tuple[tuple, tuple]:
         """Protendida: (s, −Mp) em kN·m, o momento da protensão (P∞) invertido para o mesmo sentido do momento
@@ -173,7 +183,13 @@ class PainelDiagramas(QWidget):
             meia = (base - topo) / 2 - 4
             meio = (topo + base) / 2
         sinal = 1.0 if SINAL_PARA_BAIXO[chave] else -1.0
-        return meio + sinal * valor_tela / self.limite(chave) * meia
+        return meio + sinal * valor_tela / self._limite(chave) * meia
+
+    def _pontos(self, chave: str, r: QRectF, s, valores) -> list[QPointF]:
+        """Os pontos de uma curva (valores internos): `_x` e `_y` são lineares, e a reta de cada um sai de dois pontos."""
+        x0, y0 = self._x(0.0), self._y(chave, r, 0.0)
+        mx, my = self._x(1.0) - x0, self._y(chave, r, na_tela(chave, 1.0)) - y0
+        return [QPointF(x0 + mx * a, y0 + my * b) for a, b in zip(s, valores)]
 
     # --- desenho ------------------------------------------------------------------------------------------------
     # --- vista: tamanho lógico, zoom e deslocamento ------------------------------------------------------------
@@ -218,6 +234,13 @@ class PainelDiagramas(QWidget):
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nome do Qt)
         if self.base is None or self.enquadrar_sempre:
             self.enquadrar()
+        self._limites = {}
+        try:
+            self._pintar()
+        finally:
+            self._limites = None
+
+    def _pintar(self) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(CORES.fundo_vista))
@@ -326,7 +349,7 @@ class PainelDiagramas(QWidget):
         p.drawText(QPointF(self._x(0.0), r.top() + 18), origem)
         x0, x1 = self._x(0.0), self._x(self.d.comprimento)
         y0 = self._y(chave, r, 0.0)
-        lim = self.limite(chave)
+        lim = self._limite(chave)
         # quadriculado cinza claro (pedido de 18/11/2026): verticais nas divisões de x, horizontais a cada quarto da escala
         p.setPen(QPen(_tom("grade"), 1))
         topo_g, base_g = self._y(chave, r, -lim if chave != "w" else 0.0), self._y(chave, r, lim)
@@ -350,11 +373,9 @@ class PainelDiagramas(QWidget):
                    Qt.AlignmentFlag.AlignRight, f"escala {escala}: ±{_fmt(lim)} {u}")
         # envoltória (preenchida)
         if self.envoltoria and chave != "w":
-            s, vmax, vmin = g.envoltoria()
+            s, vmax, vmin = self._envoltoria(chave)
             if s:
-                pol = QPolygonF([QPointF(self._x(a), self._y(chave, r, na_tela(chave, b))) for a, b in zip(s, vmax)]
-                                + [QPointF(self._x(a), self._y(chave, r, na_tela(chave, b)))
-                                   for a, b in zip(reversed(s), reversed(vmin))])
+                pol = QPolygonF(self._pontos(chave, r, s, vmax) + self._pontos(chave, r, s, vmin)[::-1])
                 cor = _tom("envoltoria")
                 cor.setAlphaF(self.opacidade)
                 p.setPen(Qt.PenStyle.NoPen)
@@ -364,7 +385,7 @@ class PainelDiagramas(QWidget):
         for c in curvas:
             cor = _tom("w") if chave == "w" else self.cor(c.combinacao)
             caminho = QPainterPath()
-            pts = [QPointF(self._x(s), self._y(chave, r, na_tela(chave, v))) for s, v in zip(c.s, c.valores)]
+            pts = self._pontos(chave, r, c.s, c.valores)
             if not pts:
                 continue
             preench = QPainterPath(QPointF(pts[0].x(), y0))

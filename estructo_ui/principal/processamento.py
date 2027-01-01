@@ -2374,6 +2374,12 @@ class ProcessamentoMixin:
         self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
         return self._calculadora_perfil_metalico
 
+    def abrir_calculadora_travessas(self):
+        """MET.14l2g: calculadora das travessas de perfis duplos (NBR 8800:2024 e EN 1993-1-1). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_travessas import CalculadoraTravessas
+        self._calculadora_travessas = _mostrar_e_calcular(vigiar_verificacao(CalculadoraTravessas(calcular_ao_abrir=False)))
+        return self._calculadora_travessas
+
     def abrir_calculadora_ligacao_metalica(self, tipo: str = ""):
         """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular, já no `tipo` pedido.
         Nada entra no projeto."""

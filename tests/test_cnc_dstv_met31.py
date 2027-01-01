@@ -337,12 +337,14 @@ def test_pecas_da_obra_com_as_medidas_da_fabricacao(obra):
     from estructo.aplicacoes import exportar_cnc as ec
     p, e = obra
     xs = {x.marca: x for x in ec.linhas(e, p.criterios)}
-    assert (xs["PL1"].quantidade, xs["PL1"].peca.comprimento) == (4, pytest.approx(6925)) and xs["VG2"].peca.comprimento == pytest.approx(7651)
-    assert xs["PL1"].peca.quantidade == 4 and {f.d for f in xs["PL1"].peca.furos} == {21.0}
+    # os perfis dos conjuntos têm marca própria (AS.2w): PF1 é o dos 4 pilares PL1 e dos 2 PL2, iguais sem as chapas; PF2, o da viga VG2
+    assert (xs["PF1"].quantidade, xs["PF1"].peca.comprimento) == (6, pytest.approx(6925)) and xs["PF2"].peca.comprimento == pytest.approx(7651)
+    assert xs["PF1"].conjuntos == ["PL1", "PL2"] and xs["PF2"].conjuntos == ["VG2"] and not {"PL1", "PL2", "VG2"} & set(xs)
+    assert xs["PF1"].peca.quantidade == 6 and {f.d for f in xs["PF1"].peca.furos} == {21.0}
     # seis furos por viga em cada uma das duas mesas que recebem a V3, a V4 ou a V5, no mezanino e na cobertura
-    assert len([f for f in xs["PL1"].peca.furos if f.face in "ou"]) == 12
+    assert len([f for f in xs["PF1"].peca.furos if f.face in "ou"]) == 12
     # os furos da mesa ficam simétricos em relação à alma: 167 de largura
-    ys = sorted({round(f.y, 1) for f in xs["PL1"].peca.furos})
+    ys = sorted({round(f.y, 1) for f in xs["PF1"].peca.furos})
     assert len(ys) == 2 and sum(ys) == pytest.approx(167)
     assert xs["B1"].quantidade == 6 and len(xs["B1"].peca.furos) == 4 and xs["B1"].conjuntos == ["PL1", "PL2"]
     # de eixo a eixo não sai: o comprimento não é o de corte
@@ -357,10 +359,10 @@ def test_arquivos_gravados_por_tipo(obra, tmp_path):
     r = ec.gravar(xs, tmp_path, ordem="Galpão")
     perfis, chapas = (sum(x.peca is not None and x.chapa == k for x in xs) for k in (False, True))
     assert len(r.arquivos) == perfis + 2 * chapas
-    assert (tmp_path / "NC perfis" / "PL1.nc1").exists() and (tmp_path / "NC chapas" / "B1.nc1").exists() and (tmp_path / "DXF chapas" / "B1.dxf").exists()
-    dados = (tmp_path / "NC perfis" / "PL1.nc1").read_bytes()
-    assert dados.isascii() and dados.startswith(b"ST\r\n** PL1.nc1\r\n  Galpao\r\n")
-    assert nc.ler(dados.decode("ascii")).quantidade == 4
+    assert (tmp_path / "NC perfis" / "PF1.nc1").exists() and (tmp_path / "NC chapas" / "B1.nc1").exists() and (tmp_path / "DXF chapas" / "B1.dxf").exists()
+    dados = (tmp_path / "NC perfis" / "PF1.nc1").read_bytes()
+    assert dados.isascii() and dados.startswith(b"ST\r\n** PF1.nc1\r\n  Galpao\r\n")
+    assert nc.ler(dados.decode("ascii")).quantidade == 6
     assert ec.gravar(xs, tmp_path / "b", (ec.DXF,)).arquivos == [tmp_path / "b" / "DXF chapas" / f"{x.marca}.dxf" for x in xs if x.chapa and x.peca]
 
 
@@ -385,14 +387,14 @@ def test_janela_escolhe_e_grava(obra, tmp_path):
     from estructo_ui.janelas.exportar_cnc import JanelaExportarCNC
     p, e = obra
     j = JanelaExportarCNC(p, e, "", marcas=["VG2"])
-    assert {x.marca for x in j.escolhidas()} == {"VG2", "TP1"} and not j.botao.isEnabled()
+    assert {x.marca for x in j.escolhidas()} == {"PF2", "TP1"} and not j.botao.isEnabled()
     assert "sem verificação da resistência" in j.aviso.text()
     j.pasta.setText(str(tmp_path))
     j.dxf.setChecked(False)
     j.lista.setChecked(False)
     assert j.botao.isEnabled()
     r = j.exportar()
-    assert {a.name for a in r.arquivos} == {"VG2.nc1", "TP1.nc1"} and "2 arquivos" in j.aviso.text()
+    assert {a.name for a in r.arquivos} == {"PF2.nc1", "TP1.nc1"} and "2 arquivos" in j.aviso.text()
     j.marcar(lambda x: x.chapa)
     assert all(x.chapa for x in j.escolhidas())
     # a que não sai não se marca, e o motivo aparece no lugar do desenho

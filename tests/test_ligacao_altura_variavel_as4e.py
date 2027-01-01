@@ -225,9 +225,9 @@ def test_o_cnc_do_modelo_lista_as_tres_chapas(monkeypatch):
     e, b, _c = _pilar_no_modelo("Abaixo")
     f = fb.fabricacao(e)
     m = next(m for m in f.marcas if b.id in m.elementos)
-    antes, = [x for x in ec.linhas(e, f=f) if x.marca == m.marca]
+    antes, = [x for x in ec.linhas(e, f=f) if x.marca == (m.perfil or m.marca)]
     assert antes.peca is None and antes.avisos == [ec.EIXO_A_EIXO]
     m.peca = trocar(m.peca, eixo_a_eixo=False)
-    linhas = {x.marca.removeprefix(f"{m.marca}-"): x for x in ec.linhas(e, f=f) if x.marca.startswith(m.marca)}
+    linhas = {x.marca.removeprefix(f"{m.perfil or m.marca}-"): x for x in ec.linhas(e, f=f) if x.marca.startswith(m.perfil or m.marca)}
     assert {"ALMA", "MESA1", "MESA2"} <= set(linhas) and all(linhas[k].peca is not None and linhas[k].chapa for k in ("ALMA", "MESA1", "MESA2"))
     assert linhas["ALMA"].descricao.startswith("Alma de IV 300/800")

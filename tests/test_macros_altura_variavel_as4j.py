@@ -231,7 +231,7 @@ def test_a_viga_vai_ao_cnc_em_tres_chapas(tipo, valores):
     f = fb.fabricacao(g.e)
     m = next(m for m in f.marcas if g.VX.id in m.elementos)
     m.peca = replace(m.peca, eixo_a_eixo=False)
-    linhas = [q for q in ex.linhas(g.e, f=f) if q.marca.startswith(m.marca)]
+    linhas = [q for q in ex.linhas(g.e, f=f) if q.marca.startswith(m.perfil or m.marca)]
     pecas = {q.marca.rpartition("-")[2]: q for q in linhas}
     assert {"ALMA", "MESA1", "MESA2"} <= set(pecas), [(q.marca, q.avisos) for q in linhas]
     furos = {k: len(pecas[k].peca.furos) for k in ("ALMA", "MESA1", "MESA2")}

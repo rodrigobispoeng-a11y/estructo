@@ -289,11 +289,12 @@ def test_peca_simples_tem_a_escala_dela(obra):
     """MET.30: o desenho só do perfil troca de escala sem mudar o do conjunto, e o contrário."""
     p, e = obra
     marca = next(d.nome for d in e.documentos if d.aplicacao.get("tipo_peca", d.nome).startswith("V") and "marca" in d.aplicacao)
-    e.documentos.append(md.peca_simples(e, p.criterios, marca))
+    simples = md.peca_simples(e, p.criterios, marca)
+    e.documentos.append(simples)
     antes = _doc(e, marca).escala
     n = 15 if antes != 15 else 20
-    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, f"Perfil {marca}").id, n))
-    assert (_doc(e, f"Perfil {marca}").escala, _doc(e, marca).escala) == (n, antes)
-    assert _doc(e, f"Perfil {marca}").aplicacao["peca_simples"]
+    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, simples.nome).id, n))
+    assert (_doc(e, simples.nome).escala, _doc(e, marca).escala) == (n, antes)
+    assert _doc(e, simples.nome).aplicacao["peca_simples"]
     cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
-    assert (_doc(e, f"Perfil {marca}").escala, _doc(e, marca).escala) == (n, antes)
+    assert (_doc(e, simples.nome).escala, _doc(e, marca).escala) == (n, antes)

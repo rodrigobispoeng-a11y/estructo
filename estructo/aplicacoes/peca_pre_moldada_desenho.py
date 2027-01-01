@@ -32,7 +32,6 @@ NIVEIS = ((N_SECAO, "Peça"), (N_AUXILIAR, "Furos e arestas encobertas"), (N_COT
           (N_CALICE, "Trecho no cálice"), (N_FURO, "Furo de levantamento e bainhas"),
           (N_PINO, "Pinos dos consolos"), (N_ESPERA, "Barras que saem do topo"),
           (N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
-PREFIXOS = {pc.PILAR: "P", pc.VIGA: "V"}
 SUBTITULO_MM = 2.8
 COTA_1, COTA_2, COTA_3 = 4.0, 7.0, 10.0      # afastamento das linhas de cota (em t = 2 mm de papel)
 TEXTO_DA_COTA = 1.4                  # altura que o texto ocupa acima da linha de cota (t)
@@ -63,12 +62,8 @@ def documentos(edificio, criterios=(), lista=None) -> list[dd.DocumentoDesenho]:
     lista = pc.pecas(edificio, criterios) if lista is None else lista
     if not lista:
         return []
-    docs, quantos = [], {}
-    for k, g in enumerate(pc.grupos(lista)):
-        letra = PREFIXOS[g.peca.elemento]
-        quantos[letra] = quantos.get(letra, 0) + 1
-        docs.append(documento_do_grupo(edificio, g, criterios, k, f"F{letra}{quantos[letra]}"))
-    return docs
+    grupos = pc.grupos(lista)
+    return [documento_do_grupo(edificio, g, criterios, k, marca) for k, (g, marca) in enumerate(zip(grupos, pc.marcas(grupos)))]
 
 
 def documento_do_grupo(edificio, grupo, criterios=(), ordem: int = 0, marca: str = "",

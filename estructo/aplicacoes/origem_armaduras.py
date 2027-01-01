@@ -382,7 +382,7 @@ def _voltam(edificio, guarda: dict) -> tuple[list, list[dict]]:
 def _com_outra_armadura(edificio, docs, puros) -> set[str]:
     """Os ids dos detalhes editados que o Estructo desenhou, no todo ou em parte, embora o elemento tenha armadura do TQS: o
     bloco de arranjo que não se desenha com os ferros do TQS e o pilar com lances completados. `puros`: os detalhes de
-    `documentos_so_tqs`, com os de fôrma mudada. O que não se desenha sem o processamento (viga protendida, pilar em L) não
+    `documentos_so_tqs`, com os de fôrma mudada. O que não se desenha sem o processamento (viga protendida) não
     tem o puro, mas tem os ferros do TQS: continua sendo do TQS."""
     from estructo.aplicacoes.detalhar import chave
     com_puro = {chave(d) for d in puros}

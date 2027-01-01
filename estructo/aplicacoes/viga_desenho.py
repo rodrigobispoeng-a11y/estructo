@@ -2028,6 +2028,8 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
                      # dos apoios e o comprimento da viga na elevação (m do documento, x = s)
                      "apoios_elevacao": [{"s0": a.s0, "s1": a.s1, "pilar": a.tipo == "pilar"} for a in ent.apoios],
                      "comprimento_elevacao": ent.comprimento,
+                     # V.8a: na viga inclinada o x do desenho é s·cos α (`_inclinar`)
+                     **({"inclinacao": ent.inclinacao} if abs(getattr(ent, "inclinacao", 0.0)) > 1e-9 else {}),
                      "insercao": {"cobrimento": v.par.cobrimento, "estribo": v.par.phi_estribo / 1000.0,
                                   "niveis_faces": [N_TEXTOS], "nivel_ferro": N_ELEVACAO, "nivel_copia": N_FERRO},
                      # o furo não corta a armadura longitudinal (pedido de 23/11/2026): a maior bitola de cada face (mm)

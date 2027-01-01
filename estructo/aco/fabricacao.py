@@ -1519,7 +1519,7 @@ class _Montador:
         self.num.preparar(mf.PERFIL, itens)
         for forma, ms in grupos.items():
             marca = self.num.marca(mf.PERFIL, forma, self.num.prefixo(mf.PERFIL, ""))
-            f.perfis.append(MarcaDoPerfil(marca, ms[0].peca, [x for m in ms for x in m.pecas], marca, ms))
+            f.perfis.append(MarcaDoPerfil(marca, ms[0].peca, [x for m in ms for x in m.pecas], marca, conjuntos=ms))
             for m in ms:
                 m.perfil = marca
 

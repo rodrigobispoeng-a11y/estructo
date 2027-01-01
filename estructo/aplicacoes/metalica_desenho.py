@@ -87,6 +87,7 @@ from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import lotes_aco as la
+from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas
 from estructo.unidades import KN_POR_TF
@@ -433,7 +434,7 @@ def _perfil_de_agora(f: fb.Fabricacao, a: dict) -> fb.Marca | None:
     comprimento, a marca e a do conjunto."""
     marca, sozinhas = a["marca"], _sozinhas(f)
     mesma = next((m for m in sozinhas if m.marca == marca), None)
-    if mesma is not None and f.numeracao is not None and f.numeracao.numerada:
+    if mesma is not None and f.numeracao is not None and (marca, mf.PERFIL if mesma.perfil else mf.PECA) in {(x.marca, x.classe) for x in f.numeracao.guardadas}:
         return mesma
     trechos = a.get(mj.TRECHOS)
     meus = set(trechos or a.get("elementos") or ())

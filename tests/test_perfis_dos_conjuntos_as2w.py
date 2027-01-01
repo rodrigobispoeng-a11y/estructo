@@ -282,6 +282,42 @@ def test_dois_perfis_nas_mesmas_vigas_trocam_de_numero(dois_perfis_de_viga, obra
     assert {v.documento_id for v in e.vistas_folha} == set(eram) and not any("apague" in x or "saiu da folha" in x for x in r.avisos)
 
 
+@pytest.mark.parametrize("perfis_numerados", [False, True])
+def test_na_obra_numerada_a_marca_que_nao_foi_guardada_e_provisoria(com_chapa, obra, monkeypatch, perfis_numerados):  # noqa: F811
+    """Numerada antes da AS.2w, sem marca de perfil guardada, ou com o perfil surgido depois de numerar: o desenho da viga não passa a ser o de um pilar."""
+    p, e, h = com_chapa
+
+    def altos():
+        for k in (0, -1):
+            h.executar(cm.alterar(e, e.pilares[k].id, lances=_com_outro_perfil(e.pilares[k])))
+    if perfis_numerados:
+        h.executar(np_.numerar(e, p.criterios))
+        altos()
+    else:
+        altos()
+        with monkeypatch.context() as m:
+            m.setattr(fb._Montador, "_marcar_os_perfis", lambda s: None)
+            h.executar(np_.numerar(e, p.criterios))
+    f = fb.fabricacao(e, p.criterios)
+    for m in f.vigas:
+        h.executar(cm.criar(e, md.peca_simples(e, p.criterios, m.marca)))
+
+    def medidas() -> dict:
+        return {q.marca: (q.peca.perfil, round(q.peca.comprimento, 1)) for q in fb.fabricacao(e, p.criterios).perfis}
+    eram = {d.id: medidas()[d.aplicacao["marca"]] for d in _so_do_perfil(e)}
+    nomes = {d.nome for d in _so_do_perfil(e)}
+    h.executar(lp.parafusos(e, obra[3], (6.0, 2.0), lp.ValoresDosParafusos(linhas=1, passo_h=0.13, onde=lp.FACE_DA_FRENTE)).diferenca)
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    assert len(eram) == 2 and {d.id: medidas()[d.aplicacao["marca"]] for d in _so_do_perfil(e)} == eram and {d.nome for d in _so_do_perfil(e)} != nomes
+
+
+def test_detalhar_um_conjunto_nao_troca_o_nome_dos_outros(com_chapa, monkeypatch):
+    p, e, h = com_chapa
+    ids = _antigos(p, e, h, monkeypatch, "PL1", "PL2", "VG1")
+    h.executar(etapas.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset({"VG1"}))).diferenca)
+    assert {d.nome: d.id for d in _so_do_perfil(e)} == {"Perfil PL1": ids["Perfil PL1"], "Perfil PL2": ids["Perfil PL2"], "Perfil PF2": ids["Perfil VG1"]}
+
+
 def test_detalhar_elementos_tambem_troca_o_nome(com_chapa, monkeypatch):
     """O comando «Detalhar elementos», que não passa pela etapa da estrutura metálica."""
     from estructo.aplicacoes import detalhar as dtl

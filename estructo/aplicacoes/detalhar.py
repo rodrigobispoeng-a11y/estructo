@@ -1087,7 +1087,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     («Gerar elevação e detalhamento dos cabos» sem preservar as edições, 11/12/2026)."""
     if any(t not in TIPOS for t in tipos):
         raise ValueError(f"tipo de detalhamento desconhecido: {[t for t in tipos if t not in TIPOS]}")
-    if "metalicas" in tipos:
+    if docs is None and "metalicas" in tipos:
         from estructo.aplicacoes import metalica_desenho as md
         m = md.com_as_marcas_dos_perfis(edificio, getattr(projeto, "criterios", None) or ())
         if m.edificio is not edificio:               # AS.2w: o desenho do perfil que trocou de marca troca de nome antes

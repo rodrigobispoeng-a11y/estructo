@@ -249,9 +249,53 @@ def test_lance_armado_pela_faixa_tracionada(angulo):
 
 
 def test_torcao_ja_esta_nas_faixas():
-    """D-4534: o pórtico já levou o torsor às faixas, como o TQS. A Asl segue na seção inteira e não sai das barras delas."""
+    """D-4534 e D-4536: o pórtico já levou o torsor às faixas, como o TQS (equilíbrio do pórtico em faixas). A Asl não sai das barras
+    delas nem das da seção inteira: o arranjo com T é o mesmo do lance sem T. O estribo continua com a torção."""
     r, *_ = _parede(1500.0, 5.0, 20.0, t=60.0)
-    assert r.torcao_no_arranjo and r.faixas and r.faixas_sem_torcao and not r.pendencias
+    sem_t, *_ = _parede(1500.0, 5.0, 20.0)
+    assert r.ok and r.faixas and r.faixas_sem_torcao and r.torcao_no_arranjo == {}, r.pendencias
+    assert r.escolha.arranjo == sem_t.escolha.arranjo
+    assert r.transversal.asl_torcao > 0.0 and sem_t.transversal.asl_torcao == 0.0
+    antes, *_ = _parede(1500.0, 5.0, 20.0, t=60.0, faixas_do_portico=False)
+    assert antes.torcao_no_arranjo and antes.escolha.arranjo.area > r.escolha.arranjo.area
+
+
+def test_torcao_da_combinacao_sem_faixas_segue_descontada():
+    """A combinação com nó interno não tem as faixas do pórtico (D-4532): a Asl dela continua fora das barras, e só a dela."""
+    _r, _p, _pav, es = _parede(1500.0, 5.0, 20.0, t=60.0)
+    ed, p, pav = _modelo("Retangular", b=1.50, h=0.25)
+    p.cobrimento, p.pilar_parede = 0.03, "Inércia à torção aproximada"
+    todos = [dataclasses.replace(e, pilar=p.id, lance=pav.id) for e in es]
+    outra = [dataclasses.replace(e, combinacao="C2") for e in todos]
+    todos += [*outra, dataclasses.replace(outra[0], estacao="intermediaria", cota=1.5)]
+    (r,) = dm.dimensionar_pilares(ed, todos, opcoes=OpcoesPilar()).values()
+    assert r.torcao_nas_faixas == ("C1",) and set(r.torcao_no_arranjo) == {"C2"}
+    assert "descontada das barras na" in r.destino_da_asl("C2") and "D-4536" in r.destino_da_asl("C1")
+
+
+def test_torsor_arma_a_parede_pela_flexao_das_faixas():
+    """Premissa da D-4536: T = V·0,75 com V oposto nas duas faixas; em 3,0 m, M na espessura = ±V·1,5. Com T = 60, V = 80 kN e
+    M = 120 kN·m por faixa. Braço de no máximo 0,25 − 0,03 = 0,22 m: sem N, cada faixa pediria ao menos 120/(0,22·fyd) = 12,5 cm² na
+    face tracionada; o N de 100 kN por faixa alivia no máximo 100/fyd = 2,3 cm²."""
+    ed, p, pav = _modelo("Retangular", b=1.50, h=0.25)
+    p.cobrimento, p.pilar_parede = 0.03, "Inércia à torção aproximada"
+    es = [EsforcoPilar(p.id, pav.id, est, 3.0 if est == "topo" else 0.0, "C1", N=200.0, T=60.0, laminas=tuple(
+        _lam(k, est, 100.0, mf=s * lado * 120.0, faixa=(x, 0.0, 1.0, 0.0, 0.75, 0.25))
+        for k, x, lado in (("F1", -0.375, -1), ("F2", 0.375, 1)))) for est, s in (("base", 1), ("topo", -1))]
+    (r,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar()).values()
+    assert r.ok and r.torcao_no_arranjo == {}, r.pendencias
+    # as duas faces das duas faixas (o momento troca de sinal do topo para a base)
+    assert r.escolha.arranjo.area * 1e4 > 4 * (120.0 / (0.22 * FYD) - 100.0 / FYD)
+
+
+@pytest.mark.parametrize("b, parede", [(1.25, False), (1.27, True)])
+def test_retangulo_ate_cinco_para_um_nao_tem_faixas(b, parede):
+    """D-4535: 14.4.2.4 define o pilar-parede pela maior dimensão acima de cinco vezes a menor. Com 1,25 × 0,25 (5:1) o lance
+    é armado só pela seção inteira, como o TQS; com 1,27 × 0,25, pelas faixas."""
+    r, *_ = _parede(400.0, 2.0, 15.0, dn=700.0, b=b)
+    antes, *_ = _parede(400.0, 2.0, 15.0, dn=700.0, b=b, faixas_do_portico=False)
+    assert r.localizados.pilar_parede is parede and bool(r.faixas) is parede
+    assert (r.escolha.arranjo == antes.escolha.arranjo) is not parede
 
 
 def test_no_interno_ou_criterio_desligado_fica_com_a_secao_inteira():
@@ -295,3 +339,39 @@ def test_poligono_do_tqs_que_e_um_t():
     por = pp.barras_das_faixas_do_portico([d.faixa.lugar for d in r.faixas], barras)
     f1 = next(d.faixa.lugar for d in r.faixas if d.faixa.lamina == "F1")
     assert sum(math.pi * b.bitola_mm ** 2 / 400 for b in por[f1]) > 500.0 / FYD
+
+
+def test_cinco_para_um_exato_nao_e_pilar_parede():
+    """D-4535: 1,80 > 5 · 0,36 em ponto flutuante, mas não na 14.4.2.4."""
+    from types import SimpleNamespace
+    assert not pp.eh_pilar_parede([SimpleNamespace(comprimento=1.80, espessura=0.36)])
+    assert pp.eh_pilar_parede([SimpleNamespace(comprimento=1.81, espessura=0.36)])
+
+
+def test_torcao_na_secao_nao_retangular():
+    """D-4536 no L, no U e no T (parede 1,50 × 0,25 com um ressalto de 0,20 × 0,20; centroide a 0,04·0,225/0,415 = 0,0217 m do
+    eixo da parede): o arranjo com T é o do lance sem T; com o critério desligado, a Asl sai das barras e ele cresce."""
+    ed, p, pav = _modelo("Retangular", b=1.50, h=0.25)
+    p.cobrimento, p.pilar_parede, p.forma = 0.03, "Inércia à torção aproximada", "Poligonal"
+    p.lance(pav.id).poligono = [(-0.75, -0.125), (0.75, -0.125), (0.75, 0.125), (0.10, 0.125), (0.10, 0.325), (-0.10, 0.325),
+                                (-0.10, 0.125), (-0.75, 0.125)]
+    def lance(t, **opcoes):
+        es = [EsforcoPilar(p.id, pav.id, est, z, "C1", N=1500.0, T=t, laminas=tuple(
+            _lam(k, est, 750.0, faixa=(x, -0.0217, 1.0, 0.0, 0.75, 0.25)) for k, x in (("F1", -0.375), ("F2", 0.375))))
+            for est, z in (("base", 0.0), ("topo", 3.0))]
+        (r,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(**opcoes)).values()
+        return r
+    r, sem_t, antes = lance(40.0), lance(0.0), lance(40.0, faixas_do_portico=False)
+    assert r.ok and r.faixas and r.torcao_no_arranjo == {} and any(c.torcoes for c in r.transversal.combinacoes), r.pendencias
+    assert r.escolha.arranjo == sem_t.escolha.arranjo
+    assert antes.torcao_no_arranjo and antes.escolha.arranjo.area > r.escolha.arranjo.area
+
+
+def test_tela_diz_onde_entrou_a_asl(qtbot):
+    from estructo_ui.janelas.calculadora_pilar import JanelaCalculadoraPilar
+    j = JanelaCalculadoraPilar()
+    qtbot.addWidget(j)
+    j.resultado, j.erro = _parede(1500.0, 5.0, 20.0, t=60.0)[0], None
+    assert "o torsor já está nos esforços das faixas" in j._html() and "(descontada das barras" not in j._html()
+    j.resultado = _parede(1500.0, 5.0, 20.0, t=60.0, faixas_do_portico=False)[0]
+    assert "(descontada das barras na verificação do arranjo" in j._html()

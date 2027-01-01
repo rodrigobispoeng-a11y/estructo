@@ -30,7 +30,7 @@ LIMITE_PROCESSO = 90.0      # 15.9.3: processo aproximado só com λi < 90
 
 def eh_pilar_parede(laminas) -> bool:
     """14.4.2.4: alguma lâmina com a maior dimensão maior que 5 vezes a menor."""
-    return any(max(lam.comprimento, lam.espessura) > 5.0 * min(lam.comprimento, lam.espessura) for lam in laminas)
+    return any(max(lam.comprimento, lam.espessura) > 5.0 * min(lam.comprimento, lam.espessura) + 1e-9 for lam in laminas)
 
 
 def comprimento_equivalente(ell: float, b: float, vinculos: tuple[str, str]) -> tuple[float, str]:

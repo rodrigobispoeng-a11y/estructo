@@ -27,6 +27,7 @@ from estructo.aplicacoes.metalica_folha import (
     _unicos,
 )
 from estructo.desenho.dxf_documento import PERSPECTIVA
+from estructo.geometria import encontro_de_solidos as enc
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
@@ -103,6 +104,8 @@ def linhas_da_perspectiva(f: _Folha, corpos, x, y, furos=()) -> None:
     """O desenho com o meio dos corpos na origem de `f`."""
     lo, hi = extensao(corpos, x, y)
     if f.escala <= ESCALA_DAS_CONCORDANCIAS:
+        corpos = [enc.com_os_raios(c) if c.tipo == pd.PERFIL else c for c in corpos]
+        furos = [*furos, *enc.interseccoes([c for c in corpos if c.tipo in (pd.PERFIL, pd.CHAPA)])]
         furos = [*furos, *((replace(c, tipo=mv.CONCORDANCIA), c.concordancias) for c in corpos if c.concordancias is not None and len(c.concordancias))]
     ls = vs.perspectiva(corpos, x, y, MENOR_LINHA_MM * f.escala, furos)
     meio = (lo + hi) / 2

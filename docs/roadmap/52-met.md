@@ -452,6 +452,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2y3 Vistas dos detalhes de ligação a 8 mm uma da outra (pedido do Eng. Rodrigo, 01/01/2027)
 - [ ] AS.2z [validação] «Gerar detalhamento» da estrutura modelada no programa na forma aprovada na obra do Tekla: ligações em quatro quadrantes, códigos
   pela função (PM.1, pm1) e quatro perspectivas em 1:100 (pedido do Eng. Rodrigo, 01/01/2027; D-4586)
+- [x] AS.2z2 Perspectiva do detalhe: linha de encontro entre chapas e perfis e entre chapas, e raio de fora nos perfis dobrados (pedido do Eng. Rodrigo, 01/01/2027)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas

@@ -1465,7 +1465,7 @@ class LanceLispil:
     h: float                   # cm
     opcoes: tuple              # OpcaoBitola, das bitolas que passam
     adotada: int               # índice em `opcoes` do arranjo adotado (-1 se nenhuma coincide)
-    as_nec: float              # cm²
+    as_nec: float | None       # cm²; None: as faixas da 15.9.3 também armam o lance, e só a seção inteira não o dá (D-4530)
     lambda_1: float | None
     lam: float | None
     fnd: float                 # tf
@@ -1642,7 +1642,8 @@ def dados_lispil_todos(ctx, pavimento_id: str = "", processos: int | None = None
         maior = max(dirs, key=lambda e: e.lam, default=None)
         lam = max(la.esbeltez) if la.esbeltez else (maior.lam if maior else None)
         b, h = _dimensoes(la)
-        lance = LanceLispil(la.numero, la.nivel, b, h, tuple(linhas), adotada, as_nec,
+        lance = LanceLispil(la.numero, la.nivel, b, h, tuple(linhas), adotada,
+                            None if getattr(r0, "faixas", ()) else as_nec,
                             maior.lambda_1 if maior else None, lam,
                             _tf(sec.n), round(sec.mx * TF_CM_POR_KNM, 1) + 0.0, round(sec.my * TF_CM_POR_KNM, 1) + 0.0,
                             int(_rotulo_da_combinacao(ctx, sec.combinacao)[0] or 0),
@@ -1696,7 +1697,7 @@ def linhas_lance_lispil(la: LanceLispil) -> list[str]:
         else:
             ini = " " * 25
         meio = (f"{o.bitola:>5.1f}{o.estribo:>5.1f}{o.nb:>4}{_ou_traco(o.nb_h):>4}{_ou_traco(o.nb_b):>4}{o.as_cm2:>7.2f}{o.rho:>4.1f}"
-                + (f"{'':7}" if la.localizados else f"{la.as_nec:>7.2f}")) if o is not None else f"{'SEM ARRANJO':^40}"
+                + (f"{'':7}" if la.localizados or la.as_nec is None else f"{la.as_nec:>7.2f}")) if o is not None else f"{'SEM ARRANJO':^40}"
         lado = direita[k] if k < len(direita) else f"{'':17}|{'':42}|"
         linhas.append(f"|{ini}{meio}|{lado}")
     for k in range(len(linhas), len(direita)):

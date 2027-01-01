@@ -197,6 +197,30 @@ def test_torcao_descontada_nas_faixas_das_laminas():
     assert _dimensionar("Em L", [(0.8, 0.2), (0.8, 0.2)], n=1500.0, t=40.0, faixas_do_portico=False).ok
 
 
+def test_torcao_com_a_faixa_governando_o_arranjo():
+    """L 0,80 × 0,20 com N = 1500 kN, 1400 kN deles passados da L1 para a L2, e T = 40 kN·m só em C1. O arranjo sai das faixas
+    (a seção inteira pede menos) e, com a Asl da torção descontada à parte das barras, cada faixa de cada combinação passa."""
+    from estructo.pilares.transversal_poligonal import secao_sem_torcao_poligonal
+    from tests.test_pilar_dimensionamento_modelo import _modelo
+    ed, p, pav = _modelo("Em L", abas=[(0.8, 0.2), (0.8, 0.2)])
+    p.cobrimento, p.pilar_parede = 0.03, "Discretizado"
+    lams = laminas_do_pilar(p, p.lance(pav.id))
+    area = sum(x.area for x in lams)
+    es = [EsforcoPilar(p.id, pav.id, est, z, c, N=1500.0, T=t, laminas=tuple(
+        EsforcoLamina(p.id, pav.id, x.id, est, z, c, N=1500.0 * x.area / area + d, M_plano=s * 20.0, M_fora=s * 3.0)
+        for x, d in zip(lams, (-1400.0, 1400.0), strict=True)))
+        for c, t in (("C1", 40.0), ("C2", 0.0)) for est, z, s in (("base", 0.0, 1), ("topo", 3.0, -1))]
+    (r,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar()).values()
+    (inteira,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(faixas_do_portico=False)).values()
+    assert r.ok and r.faixas_sem_torcao and set(r.torcao_no_arranjo) == {"C1"}
+    assert r.escolha.arranjo.area > 1.2 * inteira.escolha.arranjo.area
+    sec = r.escolha.secao
+    filtro = dm.filtro_do_lance(p, pav.id, r.faixas, sec.concreto)
+    for d in r.faixas:
+        s = secao_sem_torcao_poligonal(sec, *r.torcao_no_arranjo["C1"]) if d.combinacao == "C1" else sec
+        assert pp.primeira_falha_das_faixas(filtro.laminas, filtro._barras(s), (d,), filtro.concreto)[0] is None
+
+
 def test_filtro_com_torcao_desconta_so_na_combinacao_dela():
     """Lâmina 0,60 × 0,20 (uma faixa), 4 φ20 e tração de 400 kN: 4·3,1416·43,478 = 546,4 kN resistem. Com a torção
     consumindo metade da área, 273,2 kN não resistem, e só na combinação que tem torção."""

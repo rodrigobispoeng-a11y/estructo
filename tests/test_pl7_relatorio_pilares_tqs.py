@@ -116,6 +116,14 @@ def test_lispil_linhas_do_efeito_localizado_como_a_referencia():
     assert len(linhas) == 2
 
 
+def test_lispil_sem_as_nec_quando_as_faixas_tambem_armam_o_lance():
+    """D-4530: dispensado dos efeitos localizados, mas com faixas pelas lâminas do pórtico: As,nec em branco, não o da seção só."""
+    la = rpt.LanceLispil(8, "Cobertura", 20, 200, (rpt.OpcaoBitola(10, 5, 20, 10, 0, 15.71, 0.4),), 0, 9.9, 87.9, 52.0, 5.3,
+                         16.5, 0.0, 1)
+    com, sem = rpt.linhas_lance_lispil(la)[0], rpt.linhas_lance_lispil(replace(la, as_nec=None))[0]
+    assert "   9.90" in com and "9.90" not in sem and len(com) == len(sem)
+
+
 # --------------------------------------------------------------------------------- SELEC
 def test_selec_do_pilar_parede(parede):
     ctx, _p = parede

@@ -2054,7 +2054,9 @@ def _montar_o_no(obra: _Obra, v: dict, f: Feito, tangentes: dict[str, float]) ->
         i = next((i for i in outros if i in obra.arcos), None)
         raise LigacaoInvalida("a chapa de nó pede pelo menos uma barra além do perfil que a recebe" if i is None else
                               f"{obra.nome(i)} é um perfil I: prenda a ponta dele com a chapa de topo e use a chapa de nó no canto, com a diagonal")
-    from estructo.geometria import no_que_quebra
+    from estructo.geometria import no_do_banzo_u, no_que_quebra
+    if not outros and not obra.arcos and no_do_banzo_u.montar(obra, v, f, principal, barras):          # MET.37e
+        return
     if (outra := no_que_quebra.a_outra_metade(obra, principal, barras)) is not None:
         no_que_quebra.gerar(obra, v, f, principal, outra, barras, outros)
         return
@@ -3381,6 +3383,10 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
             t, o = todas[i]
             return {ps.PILAR: 0, ps.VIGA: 1}.get(t, 2), i not in banzos, -catalogo()[ps.perfis_da_peca(t, o)[0]].massa if t == ps.BARRA else 0.0
         ids = _no_apoio(todas, ids, ordem)
+        if v["prender"] == lm.SOLDADA and v["forma"] == lm.JUSTA:             # MET.37e: na quebra do banzo em U e no apoio, a chapa se solda nos dois perfis
+            from estructo.geometria.no_do_banzo_u import outro_perfil
+            if outro := outro_perfil(edificio, todas, ids):
+                ids = [*ids, outro]
         x = nova(ids)
         if any(getattr(todas[i][1], "flecha", 0.0) and pf.perfil(todas[i][1].perfil).forma in pf.FECHADAS for i in x.pecas[1:]):
             x.parametros["prender"] = lm.SOLDADA             # o tubo só se prende assim

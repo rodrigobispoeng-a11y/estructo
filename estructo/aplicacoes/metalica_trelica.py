@@ -285,6 +285,8 @@ def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
         oc = mv.Ocupado()
         for z in ls:
             oc.reta(f.p(z.a), f.p(z.b))
+        for u in (caixa[0], caixa[2]):                       # as linhas de chamada da largura, que se cota em cima
+            oc.reta(f.p((u, caixa[3])), (f.p((u, 0))[0], f.p((0, caixa[3]))[1] + 6.0 * mm))
         for c in chapas:
             if dela := [q for z in ls if z.corpo.dono is c.dono and z.corpo.tipo == pd.CHAPA for q in (z.a, z.b)]:
                 ponta = max(dela, key=lambda q: q[0])

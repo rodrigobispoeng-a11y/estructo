@@ -80,6 +80,7 @@ PARA_A_CUMEEIRA, MESMO_LADO = "Para a cumeeira, simétricas", "Todas para o mesm
 X_TRACAO, X_DUPLO, DIAGONAL, V_INVERTIDO = "X só à tração", "X à tração e à compressão", "Diagonal simples", "V invertido"
 TODOS, EXTREMOS, LISTA = "Todos", "Primeiro e último", "Escolher"
 DUAS_EM_U, UMA_CANTONEIRA = "Duas, em U por dentro dos banzos", "Uma"
+DUAS_DE_COSTAS = "Duas de costas, com chapas de nó"                                # MET.37e
 ZIGUE, MONTANTES, TRAVESSAS = "Zigue-zague", "Travessas e diagonais", "Só travessas"
 NA_CUMEEIRA, NAS_DUAS, SEM_INCLINADA = "Junto à cumeeira", "Na cumeeira e no beiral", "Sem inclinadas"
 DOIS_LADOS, UM_LADO = "Dos dois lados", "De um lado só"
@@ -309,8 +310,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _perfil("diagonal", "Diagonais", 'L 2" × 1/4"'),
         Parametro("alma", "Alma dos banzos", AUTOMATICA, opcoes=(AUTOMATICA, "De pé", "Deitada"), se=_BANZO_RETO, grupo="Perfis",
                   ajuda="Automática: o banzo em U fica deitado, com a alma para fora e as mesas para dentro da tesoura; os outros, de pé. No X e no K, todos de pé."),
-        Parametro("cantoneiras", "Cantoneiras dos montantes e diagonais", DUAS_EM_U, opcoes=(DUAS_EM_U, UMA_CANTONEIRA), grupo="Perfis", se=(*_BANZO_RETO, ("alma", (AUTOMATICA, "Deitada"))),
-                  ajuda="As duas encostam por dentro das mesas dos banzos em U deitados. Com outro perfil ou com os banzos de larguras diferentes, fica uma."),
+        Parametro("cantoneiras", "Cantoneiras dos montantes e diagonais", DUAS_EM_U, opcoes=(DUAS_EM_U, DUAS_DE_COSTAS, UMA_CANTONEIRA), grupo="Perfis", se=(*_BANZO_RETO, ("alma", (AUTOMATICA, "Deitada"))),
+                  ajuda="Em U, as duas encostam por dentro das mesas dos banzos em U deitados; com outro perfil ou com os banzos de larguras diferentes, fica uma. De costas, "
+                        "cada nó recebe uma chapa (gusset), soldada no banzo e entre as duas cantoneiras."),
+        Parametro("chapa_de_no", "Chapas de nó, mm", "9,5", opcoes=tuple(f"{t:g}".replace(".", ",") for t in pf.CHAPAS_DA_DUPLA), grupo="Perfis",
+                  se=(*_BANZO_RETO, ("alma", (AUTOMATICA, "Deitada")), ("cantoneiras", (DUAS_DE_COSTAS,))), ajuda="A espessura, igual ao afastamento entre as duas cantoneiras."),
         Parametro("banzo_apoio", "Banzos no apoio", "Articulados", opcoes=("Articulados", "Engastados"), grupo="Perfis"), *_REPETIR),
     TERCAS: (
         Parametro("posicao", "Posição", NOS, opcoes=(NOS, ESPACAMENTO)),
@@ -1056,11 +1060,28 @@ def _da_alma(v: dict) -> dict[str, str]:
     """MET.37: o perfil dos montantes e das diagonais da tesoura: as duas cantoneiras em U por dentro das mesas dos banzos, se couberem, ou o escolhido."""
     from estructo.modelo import perfis_metalicos as pf
     escolhidos = {k: v[k] for k in ("montante", "diagonal")}
+    if v["cantoneiras"] == DUAS_DE_COSTAS and {"cantoneiras", "chapa_de_no"} <= valendo(TESOURA, v):
+        return {k: _de_costas(p, v["chapa_de_no"]) if pf.perfil(p).forma == "L" else p for k, p in escolhidos.items()}
     larguras = {pf.largura_interna(pf.perfil(v[k])) for k in ("banzo_superior", "banzo_inferior")}
     if not _deitado(v["banzo_superior"], v) or v["cantoneiras"] != DUAS_EM_U or len(larguras) > 1 or not (largura := larguras.pop()):
         return escolhidos
     pares = {k: pf.em_u(p, largura) if pf.perfil(p).forma == "L" else "" for k, p in escolhidos.items()}
     return pares if all(pares.values()) else escolhidos
+
+
+def _de_costas(cantoneira: str, chapa: str) -> str:
+    """O nome no catálogo das duas de costas, com a chapa de nó entre elas."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    nome = f"2{cantoneira} ({chapa} mm)"
+    if nome not in catalogo():
+        raise ConjuntoInvalido(f"{cantoneira}: o catálogo não tem as duas de costas com a chapa de {chapa} mm; escolha outra cantoneira")
+    return nome
+
+
+def com_chapas_de_no(edificio) -> set[str]:
+    """MET.37e: as barras das tesouras em que se pediu a chapa em cada nó."""
+    return {i for c in edificio.conjuntos_metalicos if c.tipo == TESOURA and c.parametros.get("cantoneiras") == DUAS_DE_COSTAS
+            and "chapa_de_no" in valendo(TESOURA, {**padroes(TESOURA), **c.parametros}) for i in c.barras.values()}
 
 
 def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:

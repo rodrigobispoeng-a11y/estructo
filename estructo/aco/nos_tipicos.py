@@ -21,8 +21,10 @@ from estructo.aco import ligacoes as lg
 from estructo.aco.ligacao_contravento import ponta_do_flexivel
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria import no_do_banzo_u as nu
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import esticadores as es
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
@@ -130,6 +132,7 @@ class _Montagem:
         for q in self.prismas:
             self.de[q.id].append(q)
         self.pares: list[tuple] = []
+        self.com_chapa = cj.com_chapas_de_no(original)       # MET.37e: as barras das tesouras que pedem a chapa em todos os nós
         self.prontas = _prontas(original)
         self.do_modelo = {(i, k): d for x in original.ligacoes_metalicas for i, k, d in x.desvios if float(np.linalg.norm(d)) > ENCOSTA}
         # barra → para que lado da chapa ela vai; a que uma ligação do modelo já encosta numa chapa fica do mesmo lado na outra ponta
@@ -740,6 +743,7 @@ class _Montagem:
                 nos[q.id, j, tuple(np.round(p, MESMO_NO) + 0.0), tuple(np.round(n, 1) + 0.0)].append(x)
         # na quebra do banzo, a diagonal do outro lado pode cair no outro trecho dele, longe do montante do nó
         self.montantes_do_no = {_no_de(x.p): x for xs in nos.values() for x in xs if x.barra.funcao == "Montante"}
+        nos = self._chapas_no_u(nos, banzos + montantes)
         soldadas = []
         dos_montantes = {q.id for q in montantes}
         do_meio = [x for k, x in nos.items() if k[0] in dos_montantes]
@@ -798,7 +802,7 @@ class _Montagem:
             if any(pf.perfil(x.barra.perfil).forma == "2LU" or _por_dentro(x) is not None for x in pontas):
                 self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)]), self._nas_mesas(todas)))
                 continue
-            if (self.r.no_trelica == EM_TODOS or _cruzam(pontas) or _rasa(pontas)) and self._chapa_soldada(pontas, pontas[0].banzo.id in de_lado):
+            if (self.r.no_trelica == EM_TODOS or any(x.barra.id in self.com_chapa for x in pontas) or _cruzam(pontas) or _rasa(pontas)) and self._chapa_soldada(pontas, pontas[0].banzo.id in de_lado):
                 continue
             if _cruzam(pontas):
                 self.saida.sem_no.update({x.barra.nome: "as barras se cruzam antes do apoio e não cabe a chapa de nó" for x in pontas})
@@ -812,6 +816,36 @@ class _Montagem:
                 f.cortar(x.barra.id, corte, x.p - ALEM * x.d, -x.G)
             self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)]), f))
         return soldadas
+
+    def _chapas_no_u(self, nos: dict, perfis) -> dict:
+        """MET.37e: a chapa de cada nó da tesoura que a pede, dentro do U dos banzos. Na quebra e no apoio ela se solda nos dois perfis que se encontram, e as
+        barras dos dois lados ficam na mesma. Devolve os nós que sobram, [_Ponta] por chave."""
+        juntos: dict[tuple, list] = defaultdict(list)
+        for chave, xs in nos.items():
+            if xs[0].barra.id in self.com_chapa and pf.largura_interna(pf.perfil(xs[0].banzo.nome)) and float(xs[0].banzo.R[:, 1] @ xs[0].G) > 0.99:
+                juntos[_no_de(xs[0].p)].append(chave)
+        prontos = set()
+        for chaves in juntos.values():
+            todas = [x for c in chaves for x in nos[c]]
+            barras = [x for x in todas if pf.perfil(x.barra.perfil).forma == "2L"]
+            if not barras:
+                continue
+            p, minhas = barras[0].p, {x.barra.id for x in barras}
+            recebem = [barras[0].banzo, *(q for q in perfis if q.id not in minhas and q.id != barras[0].banzo.id and gl._da_reta(q, p) < CHEGA and not _no_meio(q, p))][:2]
+            espessura = pf.perfil(barras[0].barra.perfil).folga
+            try:
+                f = gl.Feito()
+                nu.gerar(f, barras, recebem, lm.conferir(lm.NO, {"prender": lm.SOLDADA, "espessura": espessura, "aco": self.r.aco_chapas, "medidas": MEDIDAS}))
+                if self._vizinhas(f):
+                    raise lm.LigacaoInvalida("a chapa do outro banzo já ocupa o lugar: aumente a altura da tesoura")
+            except lm.LigacaoInvalida as erro:
+                self.saida.sem_no.update({x.barra.nome: f"sem chapa de nó: {erro}" for x in barras})
+                continue
+            outras = {x.barra.id for x in todas if (x.barra.id, x.k) not in self.chanfradas} - minhas
+            f.cortes += [c for c in self._nas_mesas(todas).cortes if c[0] in outras]
+            self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[*(q.id for q in recebem), *(x.barra.id for x in barras)]), f))
+            prontos.update(chaves)
+        return {c: xs for c, xs in nos.items() if c not in prontos}
 
     def _nas_mesas(self, pontas) -> gl.Feito:
         """MET.37: o nó sem chapa das cantoneiras em U, soldadas por dentro das mesas do banzo: o montante vai até junto da alma dele; a diagonal, até

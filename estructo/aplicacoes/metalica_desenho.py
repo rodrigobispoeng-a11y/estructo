@@ -56,6 +56,7 @@ from estructo.aplicacoes.metalica_folha import (
     N_CHAPA,
     N_EIXO,
     N_MARCA,
+    N_OCULTA,
     N_PERFIL,
     N_QUADRO,
     N_SUBTITULO,
@@ -81,6 +82,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cjm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
 from estructo.modelo import ligacoes_iguais as lgi
@@ -538,7 +540,9 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     numero = {id(q[1]): i for i, (_c, lista) in enumerate(grupos.items(), 1) for q in lista}
     ja, oc, das_tags, barras, contornos = set(), mv.Ocupado(), [], [], []
     diagonais = [(plano(b.inicio), plano(b.fim)) for _k, b in x.barras if b.funcao == "Diagonal"]
-    por_fora = _mesas_dos_banzos(x, plano)
+    por_fora, com_chapa = _mesas_dos_banzos(x, plano), _com_chapa_no_u(x)          # MET.37e
+    if com_chapa:
+        por_fora = _mesas_dos_banzos(x, plano, com_chapa)
     for _chave, barra in x.barras:
         p = pf.perfil(barra.perfil)
         largura, altura = (p.b, p.h)
@@ -558,7 +562,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         if linha:
             contornos += _banzo_curvo(f, x.cortadas.get(barra.id, ()), plano, meia, linha, oc)
         for cj in x.cortadas.get(barra.id, ()) if not linha else ():
-            q = _silhueta(f, N_PERFIL, [cj.ponto(*q) for fa in faces_do_perfil(cj) for q in fa], plano, por_fora if p.forma == "2LU" else None)
+            q = _silhueta(f, N_PERFIL, [cj.ponto(*q) for fa in faces_do_perfil(cj) for q in fa], plano, por_fora if p.forma == "2LU" or barra.id in com_chapa else None)
             contornos.append(q)
             for p1, p2 in zip(q, (*q[1:], q[0])):
                 oc.reta(p1, p2)
@@ -582,8 +586,11 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     if deitada:
         mt.marcas_dos_cortes(f, oc, planos, contornos)
     chapas: dict[tuple, str] = {}                            # a de trás do banzo fica no lugar da da frente
+    das_barras = _na_frente_das_chapas(x, plano, com_chapa)
     for c in x.chapas:
-        q = _silhueta(f, N_CHAPA, [p for fa in c.faces for p in fa], plano)
+        pontos = [p for fa in c.faces for p in fa]
+        dentro = com_chapa and _entre_as_mesas(x, d, pontos)
+        q = _silhueta(f, N_CHAPA, pontos, plano, das_barras if dentro else None, N_OCULTA if dentro else None)
         chapas[tuple(round(sum(v) / len(q), 2) for v in zip(*q))] = o.f.chapas[c.chapa]
     for (cx, cy), nome in sorted(chapas.items()):
         mv.chamada_livre(f, oc, [nome], (cx, cy), preferir=(0.4, 1.4 if cy > 0.15 * H else -1.4), distancias=(5.0, 7.0, 9.5, 12.0, 15.0, 19.0))
@@ -595,7 +602,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         if barra.id in curvas:                               # AS.4o: ao longo do arco, longe do número, que fica no meio dele
             a_, b_, sobe = mt.trecho_do_arco(curvas[barra.id])
             meia += sobe
-        mt.perfil_na_barra(f, oc, a_, b_, meia, pf.escrito(barra.perfil), lado)
+        mt.perfil_na_barra(f, oc, a_, b_, meia, f"2 {barra.perfil[1:].rpartition(' (')[0]}" if barra.id in com_chapa and pf.perfil(barra.perfil).forma == "2L" else pf.escrito(barra.perfil), lado)
     for a_, b_, meia, barra, _lado in barras:
         if barra.funcao != "Montante" and barra.id not in curvas and numero[id(barra)] not in ditas and mt.inclinacao(f, oc, a_, b_, meia, barra.funcao.startswith("Banzo")):
             ditas.add(numero[id(barra)])
@@ -638,11 +645,13 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              "PT: ponto de trabalho, o encontro dos eixos das barras no nó. Os triângulos dão a inclinação das barras, com a distância de PT a PT em mm.",
              *(["Os eixos das terças mudam de uma tesoura para outra desta marca: ver a planta da cobertura."] if deitada and eixos is None else []),
              *(["Montantes e diagonais em duas cantoneiras, formando um U, soldadas por dentro das mesas dos banzos: uma aba encostada na mesa e a outra para dentro."]
-               if por_fora is not None and not any(b.nome in o.f.fora_das_mesas for _k, b in x.barras) else []),
+               if por_fora is not None and not com_chapa and not any(b.nome in o.f.fora_das_mesas for _k, b in x.barras) else []),
              *(["Montante do apoio em U, aberto para dentro da treliça, e banzos cortados em chanfro, na bissetriz do canto, e soldados um no outro em todo o contorno."]
                if any(b.funcao == "Montante" and cs_ and min(map(len, cs_[0].pontas)) and pf.perfil(b.perfil).forma in ("U", "Ue") for _k, b in x.barras for cs_ in [x.cortadas.get(b.id, ())]) else []),
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
+             *([("Montantes e diagonais" if not any(pf.perfil(b.perfil).forma == "2LU" for _k, b in x.barras) else "Barras 2L da tabela")
+                + " em duas cantoneiras de costas, com a chapa de nó entre elas, soldada na alma do banzo, no meio das mesas."] if com_chapa and x.chapas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else []),
              *dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.cortadas.get(b.id, ())),
              *([sem] if (sem := _nota_sem_calculo(o, x, numero)) else [])]
@@ -678,19 +687,44 @@ def _corte_da_barra(x: fb.Trelica, barra) -> tuple:
     return round(sum(c.comprimento for c in cs_)), " / ".join(f"{a}°" for a in angulos), alma and any(c.eixo_a_eixo for c in cs_)
 
 
-def _mesas_dos_banzos(x: fb.Trelica, plano):
+def _com_chapa_no_u(x: fb.Trelica) -> set[str]:
+    """MET.37e: as barras de duas cantoneiras de costas da tesoura de banzos em U deitados: a chapa de nó fica entre as mesas deles."""
+    minhas = {b.id for _k, b in x.barras if pf.perfil(b.perfil).forma == "2L"}
+    deitados = all(pf.perfil(b.perfil).forma in ("U", "Ue") and abs(bm.eixos_locais(b.inicio, b.fim, b.angulo)[1][2]) > 0.5 for _k, b in x.barras if b.funcao.startswith("Banzo"))
+    return minhas if deitados else set()
+
+
+def _entre_as_mesas(x: fb.Trelica, d, pontos) -> bool:
+    """A chapa, em mm no edifício, fica no meio do U dos banzos, e não na face de fora, como a do contraventamento."""
+    banzo = next(b for _k, b in x.barras if b.funcao.startswith("Banzo"))
+    longe = [abs((p[1] / 1000 - banzo.inicio[1]) * d[0] - (p[0] / 1000 - banzo.inicio[0]) * d[1]) for p in pontos]
+    return max(longe) < pf.perfil(banzo.perfil).h / 2000
+
+
+def _na_frente_das_chapas(x: fb.Trelica, plano, com_chapa: set[str]):
+    """O que cobre as chapas de nó na vista: as mesas da frente e as cantoneiras da frente."""
+    if not com_chapa:
+        return None
+    from shapely.geometry import MultiPoint
+    from shapely.ops import unary_union
+    return unary_union([_mesas_dos_banzos(x, plano, com_chapa),
+                        *(MultiPoint([plano([float(v) / 1000 for v in peca.ponto(*q)]) for fa in faces_do_perfil(peca) for q in fa]).convex_hull
+                          for _k, b in x.barras if pf.perfil(b.perfil).forma == "2L" for peca in x.cortadas.get(b.id, ()))])
+
+
+def _mesas_dos_banzos(x: fb.Trelica, plano, com_chapa=()):
     """A área que as mesas dos banzos, e as do montante do apoio em U, cobrem, no plano da treliça, quando a alma são duas cantoneiras por dentro delas; senão, nada."""
     from shapely.geometry import MultiPoint
     from shapely.ops import unary_union
-    if not any(pf.perfil(b.perfil).forma == "2LU" for _k, b in x.barras):
+    if not com_chapa and not any(pf.perfil(b.perfil).forma == "2LU" for _k, b in x.barras):
         return None
     return unary_union([MultiPoint([plano([float(v) / 1000 for v in cj.ponto(*q)]) for fa in faces_do_perfil(cj) for q in fa]).convex_hull
                         for _k, b in x.barras if b.funcao.startswith("Banzo") or b.funcao == "Montante" and pf.perfil(b.perfil).forma in ("U", "Ue") for cj in x.cortadas.get(b.id, ())])
 
 
-def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None) -> list:
+def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None, tracejada=None) -> list:
     """O contorno da peça no plano da treliça. `pontos`: em mm, no edifício. Devolve os cantos. `encobre`: a área das peças da frente, em que a
-    linha não se vê e, como no projeto de exemplo, não se desenha."""
+    linha não se vê e, como no projeto de exemplo, não se desenha, a não ser no nível `tracejada`."""
     from shapely.geometry import MultiPoint
     casco = MultiPoint([plano([float(v) / 1000 for v in p]) for p in pontos]).convex_hull
     q = list(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else list(casco.coords)
@@ -701,6 +735,12 @@ def _silhueta(f: _Folha, nivel: int, pontos, plano, encobre=None) -> list:
         for linha in getattr(vista, "geoms", [vista]):
             if linha.length > 1e-4:
                 f.prim(nivel, "Polilinha", list(linha.coords))
+        if tracejada is not None:
+            atras = casco.exterior.intersection(encobre.buffer(1e-5))
+            atras = linemerge(atras) if atras.geom_type == "MultiLineString" else atras
+            for linha in getattr(atras, "geoms", [atras]):
+                for a, b in zip(linha.coords, linha.coords[1:]) if linha.length > 1e-4 else ():
+                    _tracejar(f, tracejada, a, b, mv.TRACO_CURTO)
         return q
     f.prim(nivel, "Polilinha", q, fechada=True)
     return q

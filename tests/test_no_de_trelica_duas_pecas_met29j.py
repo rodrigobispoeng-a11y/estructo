@@ -34,7 +34,7 @@ ALMA_OU_ABA = {DUPLA: 2 * 4.76, BANZO: 2 * 6.35, L2: 4.76, U6: 5.08}            
 def tesoura(**valores):
     """O galpão com uma tesoura de duas águas ao lado, de 12 m, toda de duplas cantoneiras afastadas 8 mm."""
     g = galpao()
-    v = {"banzo_superior": BANZO, "banzo_inferior": BANZO, "montante": DUPLA, "diagonal": DUPLA, **valores}
+    v = {"banzo_superior": BANZO, "banzo_inferior": BANZO, "montante": DUPLA, "diagonal": DUPLA, "montante_do_apoio": "W 150 × 22,5", **valores}
     g.h.executar(cj.lancar(g.e, cj.ConjuntoMetalico("TS1", cj.TESOURA, [(20.0, 0.0, 6.0), (32.0, 0.0, 6.0)], parametros=v)))
     return g
 

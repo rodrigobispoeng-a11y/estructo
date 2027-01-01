@@ -902,6 +902,16 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None,
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
+    from estructo.geometria.no_do_banzo_u import com_elas, de_costas
+    try:
+        viradas = de_costas(edificio, ligacoes)
+    except LigacaoInvalida as erro:
+        raise cm.ComandoRecusado(str(erro)) from None
+    if viradas:                                                         # MET.37e: as duas cantoneiras em U passam a de costas, na mesma ação
+        dif = lancar(com_elas(edificio, viradas), ligacoes, descricao, puladas, ficam)
+        usadas = {i for e in dif.criados if e.tipo == "LigacaoMetalica" for i in e.objeto.pecas}
+        return replace(dif, alterados=(*dif.alterados, *(cm.Entrada(b.id, "BarraMetalica", "", antes=copy.deepcopy(b), depois=n) for b, n in viradas if b.id in usadas)),
+                       avisos=(*dif.avisos, "As cantoneiras do nó passaram de U para de costas, com a chapa entre elas."))
     ligacoes.sort(key=lambda x: (_vez(x), x.tipo != BASE))              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:

@@ -358,6 +358,20 @@ def test_marca_da_peca_criada_no_programa_nao_se_repete(tmp_path):
     assert sorted(m.marca for m in fb.fabricacao(e).vigas) == ["VG1", "VG2", "VG3", "VG4"]
 
 
+def test_marca_do_perfil_soldado_no_programa_nao_se_repete(tmp_path):
+    """AS.2w: o perfil de um conjunto soldado no programa tem o PF seguinte aos do arquivo; o perfil que chega no arquivo novo pula esse número."""
+    def perfis(d):
+        return {x.marca for p in d.pecas for x in p.partes if x.tipo == pd.PERFIL}
+    e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
+    h.executar(np_.numerar(e))
+    eram = perfis(e.detalhamentos_metalicos[0])
+    do_programa = f"PF{len(eram) + 1}"
+    assert eram == {f"PF{k + 1}" for k in range(len(eram))}
+    h.executar(mf.guardar(e, "teste", marcas=[*mf.da(e).marcas, mf.MarcaFixa(do_programa, mf.PERFIL, "forma", ["V90"])]))
+    r = ri.revisar(e, _crua(tmp_path, _sem_marca(5000, 5500, 5200)))
+    assert perfis(r.depois) - eram == {f"PF{len(eram) + 2}"}
+
+
 def test_marca_escrita_no_arquivo_igual_a_do_programa_avisa(tmp_path):
     e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
     h.executar(cm.criar(e, el.Viga(nome="V90", perfil="W 360 × 44,6", pontos=[(0.0, 20.0), (6.0, 20.0)]), e.pavimentos[1].id))

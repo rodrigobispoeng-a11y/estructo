@@ -13,6 +13,7 @@ import re
 from dataclasses import replace
 
 from estructo.aplicacoes import metalica_bases as mb
+from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import ligacoes_verificadas as lv
 from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, GABARITO, ITEM, QUADRO, TIPO
@@ -113,10 +114,14 @@ def na_escala(edificio, criterios, doc, n: int, modelo: str = lv.SEM_CHAVE):
     else:
         d = copy.copy(doc)
         d.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != LUGAR} | {ESCOLHIDA: int(n)}
+        if d.aplicacao.get("peca_simples") and (m := next((m for x, m in md.so_do_perfil(edificio, criterios) if x.id == doc.id), None)) is not None:
+            d.nome = mj.nome_do_perfil(m.marca)                                          # AS.2w: a marca do perfil pode ter mudado
         e.documentos = [*(x for x in edificio.documentos if x.id != doc.id), d]          # por último: vale sobre as outras escolhas
-        escolha = md.Escolha(desenhos=frozenset({_item(doc)}))
+        escolha = md.Escolha(desenhos=frozenset({_item(d)}))
     docs, _avisos = md.documentos(e, criterios, escolha, modelo=modelo)
-    novo = next((x for x in docs if (x.aplicacao.get("vista_id") == vista if vista else x.nome == doc.nome)), None)
+    novo = next((x for x in docs if (x.aplicacao.get("vista_id") == vista if vista else x.nome == d.nome)), None)
+    if novo is not None:
+        mj.marca_ate_detalhar(doc, novo)
     if novo is not None and INTEIRA in doc.aplicacao:
         novo.aplicacao[INTEIRA] = doc.aplicacao[INTEIRA]
     return novo

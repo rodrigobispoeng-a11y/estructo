@@ -15,8 +15,12 @@ from estructo.aco import numeracao as nu
 from estructo.aplicacoes import exportar_cnc as ec
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_escala as ms
+from estructo.aplicacoes import metalica_refazer as mr
 from estructo.aplicacoes import numerar_pecas as np_
+from estructo.desenho import comandos_documento as cd
 from estructo.desenho import etapas_detalhamento as etapas
+from estructo.desenho import folha as fl
+from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
 from estructo.modelo import marcas_fixas as mf
 
@@ -99,37 +103,166 @@ def test_o_desenho_do_conjunto_diz_a_marca_do_perfil(com_chapa):
     assert not any(x.startswith("Perfil ") for x in docs)                     # o do perfil só sai a pedido
 
 
-def test_os_desenhos_de_antes_viram_um(com_chapa):
-    """«Perfil PL1» e «Perfil PL2», de uma versão anterior, saem do projeto e entra o «Perfil PF1»."""
-    p, e, h = com_chapa
-    h.executar(etapas.estrutura_metalica(p, e).diferenca)
-    novo = md.peca_simples(e, p.criterios, "PL1")
-    for m in fb.fabricacao(e, p.criterios).pilares:
-        velho = copy.deepcopy(novo)
-        velho.id, velho.nome = f"velho{m.marca}", f"Perfil {m.marca}"
-        velho.aplicacao |= {"marca": m.marca, "elementos": m.elementos}
-        h.executar(cm.criar(e, velho))
-    h.executar(etapas.estrutura_metalica(p, e).diferenca)
-    assert [d.nome for d in e.documentos if d.aplicacao.get("peca_simples")] == ["Perfil PF1"]
-
-
-def test_o_desenho_segue_o_perfil_quando_o_numero_provisorio_muda(com_chapa):
-    """Um pilar de outro perfil toma o PF2, que era o das vigas. Ele é mais alto, e as peças de viga que chegam nele ficam mais curtas: os dois perfis de viga saem
-    desenhados, e o do pilar, que ninguém pediu, não."""
-    p, e, h = com_chapa
-    h.executar(cm.criar(e, md.peca_simples(e, p.criterios, "VG1")))
-    vigas = {v.id for pav in e.pavimentos for v in pav.vigas}
-    h.executar(cm.alterar(e, e.pilares[-1].id, lances=_com_outro_perfil(e.pilares[-1])))
-    h.executar(etapas.estrutura_metalica(p, e).diferenca)
-    docs = {d.nome: set(d.aplicacao["elementos"]) for d in e.documentos if d.aplicacao.get("peca_simples")}
-    assert set(docs) == {"Perfil PF3", "Perfil PF4"} and set().union(*docs.values()) == vigas
-
-
 def _com_outro_perfil(pilar) -> list:
     lances = copy.deepcopy(pilar.lances)
     for x in lances:
         x.perfil = "HP 250 × 85,0"
     return lances
+
+
+def _so_do_perfil(e) -> list:
+    return [d for d in e.documentos if d.aplicacao.get("peca_simples")]
+
+
+def _antigos(p, e, h, monkeypatch, *marcas) -> dict:
+    """Os desenhos só do perfil como saíam antes: um por conjunto, com a marca dele."""
+    with monkeypatch.context() as m:
+        m.setattr(fb._Montador, "_marcar_os_perfis", lambda s: None)
+        for x in marcas:
+            h.executar(cm.criar(e, md.peca_simples(e, p.criterios, x)))
+    assert [d.nome for d in _so_do_perfil(e)] == [f"Perfil {x}" for x in marcas]
+    return {d.nome: d.id for d in _so_do_perfil(e)}
+
+
+def _na_folha(e, h, ident: str) -> None:
+    folha = fl.folha_nova_para(e, ident)
+    e.folhas.append(folha)
+    h.executar(fl.inserir_vista(e, folha.id, ident))
+
+
+def _editar(e, h, ident: str) -> None:
+    doc = copy.deepcopy(next(d for d in e.documentos if d.id == ident))
+    next(o for o in doc.objetos if o.anotacao is not None and "Aço A" in o.anotacao.texto).anotacao.texto = "GALVANIZADO"
+    h.executar(vf.alterar_detalhe(e, ident, objetos=doc.objetos))
+
+
+def _escala(e, h, ident: str, n: int) -> None:
+    doc = next(d for d in e.documentos if d.id == ident)
+    h.executar(cm.alterar(e, ident, aplicacao=doc.aplicacao | {ms.ESCOLHIDA: n}))
+
+
+@pytest.mark.parametrize("so_as_folhas", [False, True])
+def test_os_desenhos_de_antes_viram_um_no_lugar(com_chapa, monkeypatch, so_as_folhas):
+    """Fica o que está na folha, com o mesmo id, a vista e a escala escolhida; um desfazer devolve os dois."""
+    p, e, h = com_chapa
+    ids = _antigos(p, e, h, monkeypatch, "PL1", "PL2")
+    _na_folha(e, h, ids["Perfil PL2"])
+    _escala(e, h, ids["Perfil PL2"], 30)
+    antes = copy.deepcopy((e.documentos, e.vistas_folha))
+    r = (etapas.estrutura_metalica_nas_folhas if so_as_folhas else etapas.estrutura_metalica)(p, e)
+    h.executar(r.diferenca)
+    doc, = _so_do_perfil(e)
+    assert (doc.id, doc.nome, doc.escala, doc.aplicacao["marca"], doc.aplicacao["quantidade"]) == (ids["Perfil PL2"], "Perfil PF1", 30, "PF1", 6)
+    assert [(v.documento_id, v.escala) for v in e.vistas_folha] == [(doc.id, 30)] and not doc.desatualizado and not any("Perfil P" in a for a in r.avisos)
+    h.desfazer()
+    assert (e.documentos, e.vistas_folha) == antes
+
+
+def test_o_gerado_que_sai_da_folha_e_dito(com_chapa, monkeypatch):
+    p, e, h = com_chapa
+    ids = _antigos(p, e, h, monkeypatch, "PL1", "PL2")
+    for i in ids.values():
+        _na_folha(e, h, i)
+    r = etapas.estrutura_metalica(p, e)
+    h.executar(r.diferenca)
+    assert len(e.vistas_folha) == len(_so_do_perfil(e)) == 1 and "Perfil PL2: saiu da folha; o perfil dele está no desenho Perfil PF1" in r.avisos
+
+
+def test_o_desenho_antigo_editado_troca_de_nome_e_guarda_a_edicao(com_chapa, monkeypatch):
+    """Fica ele, com ⚠, e não nasce outro; refeito do modelo, fica em dia."""
+    p, e, h = com_chapa
+    ids = _antigos(p, e, h, monkeypatch, "PL1", "PL2")
+    _editar(e, h, ids["Perfil PL2"])
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    doc, = _so_do_perfil(e)
+    assert (doc.id, doc.nome, doc.desatualizado) == (ids["Perfil PL2"], "Perfil PF1", True) and "GALVANIZADO" in _texto(doc)
+    refeito = copy.deepcopy(doc)
+    cd.aplicar(refeito, mr.refazer(e, p.criterios, doc).diferenca)
+    h.executar(vf.alterar_detalhe(e, doc.id, objetos=refeito.objetos, aplicacao=refeito.aplicacao))
+    r = etapas.estrutura_metalica(p, e)
+    h.executar(r.diferenca)
+    doc, = _so_do_perfil(e)
+    assert (doc.nome, doc.desatualizado, doc.aplicacao["quantidade"]) == ("Perfil PF1", False, 6) and "GALVANIZADO" in _texto(doc)
+
+
+def test_dois_editados_do_mesmo_perfil_ficam_com_aviso(com_chapa, monkeypatch):
+    p, e, h = com_chapa
+    for i in _antigos(p, e, h, monkeypatch, "PL1", "PL2").values():
+        _editar(e, h, i)
+    for _ in range(2):
+        r = etapas.estrutura_metalica(p, e)
+        h.executar(r.diferenca)
+        assert [d.nome for d in _so_do_perfil(e)] == ["Perfil PF1", "Perfil PL2"]
+        assert [a for a in r.avisos if a.startswith("Perfil PL2: editado ou verificado; o perfil dele agora está no desenho Perfil PF1")]
+
+
+def test_refazer_ou_trocar_a_escala_antes_de_detalhar(com_chapa, monkeypatch):
+    """O nome e a marca continuam os de antes até o detalhamento, que os troca juntos; a troca de escala não conta como edição."""
+    p, e, h = com_chapa
+    ids = _antigos(p, e, h, monkeypatch, "VG1")
+    h.executar(ms.trocar(e, p.criterios, ids["Perfil VG1"], 30))
+    doc, = _so_do_perfil(e)
+    assert (doc.nome, doc.aplicacao["marca"], doc.escala, doc.verificacao) == ("Perfil VG1", "VG1", 30, vf.GERADA)
+    _editar(e, h, doc.id)
+    novo = copy.deepcopy(_so_do_perfil(e)[0])
+    cd.aplicar(novo, mr.refazer(e, p.criterios, novo).diferenca)
+    assert novo.aplicacao["marca"] == "VG1" and "GALVANIZADO" in _texto(novo)
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    doc, = _so_do_perfil(e)
+    assert (doc.nome, doc.aplicacao["marca"], doc.escala) == ("Perfil PF2", "PF2", 30)
+
+
+def test_a_copia_com_outro_nome_nao_se_mexe(com_chapa):
+    p, e, h = com_chapa
+    h.executar(cm.criar(e, md.peca_simples(e, p.criterios, "PL1")))
+    copia = copy.deepcopy(_so_do_perfil(e)[0])
+    copia.id, copia.nome, copia.verificacao = "copia", "Perfil do pilar, para orçamento", vf.EDITADA
+    h.executar(cm.criar(e, copia))
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    assert {d.nome for d in _so_do_perfil(e)} == {"Perfil PF1", copia.nome}
+
+
+@pytest.fixture
+def dois_perfis_de_viga(com_chapa):
+    """O último pilar com um perfil mais alto: as peças de viga que chegam nele ficam mais curtas, e uma viga do modelo tem trechos de dois perfis."""
+    p, e, h = com_chapa
+    h.executar(cm.alterar(e, e.pilares[-1].id, lances=_com_outro_perfil(e.pilares[-1])))
+    f = fb.fabricacao(e, p.criterios)
+    tres, quatro = (next(q for q in f.perfis if q.marca == x) for x in ("PF3", "PF4"))
+    assert set(tres.elementos) & set(quatro.elementos) and [c.marca for c in (*tres.conjuntos, *quatro.conjuntos)] == ["VG1", "VG2"]
+    return p, e, h
+
+
+def test_so_o_desenho_pedido_se_repete(dois_perfis_de_viga):
+    """O do outro perfil da mesma viga não sai sem ser pedido, nem volta depois de apagado."""
+    p, e, h = dois_perfis_de_viga
+    h.executar(cm.criar(e, md.peca_simples(e, p.criterios, "VG1")))
+    for _ in range(2):
+        h.executar(etapas.estrutura_metalica(p, e).diferenca)
+        assert [d.nome for d in _so_do_perfil(e)] == ["Perfil PF3"]
+
+
+def test_detalhar_um_conjunto_so_nao_mexe_no_desenho_de_outro_perfil(dois_perfis_de_viga):
+    p, e, h = dois_perfis_de_viga
+    for x in ("VG1", "VG2"):
+        h.executar(cm.criar(e, md.peca_simples(e, p.criterios, x)))
+    ids = {d.nome: d.id for d in _so_do_perfil(e)}
+    for x in ("VG2", "PL1"):
+        h.executar(etapas.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset({x}))).diferenca)
+        assert {d.nome: d.id for d in _so_do_perfil(e)} == ids
+
+
+def test_o_desenho_segue_o_perfil_quando_o_numero_provisorio_muda(com_chapa):
+    """O pilar de outro perfil toma o PF2, que era o das vigas: o desenho da viga continua o dela, com o número novo, no mesmo lugar."""
+    p, e, h = com_chapa
+    h.executar(cm.criar(e, md.peca_simples(e, p.criterios, "VG1")))
+    antes = copy.deepcopy(_so_do_perfil(e)[0])
+    _na_folha(e, h, antes.id)
+    h.executar(cm.alterar(e, e.pilares[-1].id, lances=_com_outro_perfil(e.pilares[-1])))
+    h.executar(etapas.estrutura_metalica(p, e).diferenca)
+    doc, = _so_do_perfil(e)
+    assert antes.nome == "Perfil PF2" and doc.nome in ("Perfil PF3", "Perfil PF4") and doc.id == antes.id == e.vistas_folha[0].documento_id
+    assert "W 310 × 38,7" in _texto(doc)
 
 
 def test_a_escala_do_desenho_do_perfil_e_so_dele(com_chapa):

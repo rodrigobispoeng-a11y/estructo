@@ -41,7 +41,7 @@ def do_pilar(g):  # noqa: F811
     """(marca, linha do CNC) do P1."""
     from estructo.aplicacoes import exportar_cnc as ec
     m = next(m for m in fb.fabricacao(g.e, g.projeto.criterios).marcas if g.p1.id in m.elementos or getattr(m.peca, "elemento_id", "") == g.p1.id)
-    return m, next(x for x in ec.linhas(g.e, g.projeto.criterios) if x.marca == m.marca)
+    return m, next(x for x in ec.linhas(g.e, g.projeto.criterios) if x.marca == m.perfil)
 
 
 def da_alma(x) -> list:

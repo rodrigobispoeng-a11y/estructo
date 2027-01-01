@@ -988,7 +988,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "barras_do_corte", "pecas_dos_lances", "numeros",     # `numeros`: os da locação (SE.8b)
                                                "vistas", "pecas_no_desenho", "soldas_dos_cortes",                        # MET.30: só para as cotas e marcas do editor
                                                "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas", "ampliadas", "textos_das_vistas", "passos_devidos",  # MET.30b
-                                               "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
+                                               "dados_das_pecas", "barras_do_desenho", "inteira")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -1181,7 +1181,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                 res.divididos.append(d.nome)
                 apagados += _entradas_apagar(edificio, d)
             elif _outras_estacas(d, sem_detalhe) or (k[1] == "tubulao" and _dividido(k, criaveis)) or _lances_em_outro(d, criaveis) \
-                    or _planta_ampliada_refeita(d, criaveis) or _perfil_com_outra_marca(d, docs):
+                    or _planta_ampliada_refeita(d, criaveis):
                 if d.verificacao == vf.GERADA:
                     res.divididos.append(d.nome)
                     apagados += _entradas_apagar(edificio, d)
@@ -1269,13 +1269,6 @@ def _planta_ampliada_refeita(doc, docs) -> bool:
         return False
     return any(d.pavimento_id == doc.pavimento_id and set(a["lajes"]) & set((d.aplicacao or {}).get("lajes") or ()) for d in docs
                if (d.aplicacao or {}).get("tipo") == ld.TIPO)
-
-
-def _perfil_com_outra_marca(doc, docs) -> bool:
-    """AS.2w: o desenho só do perfil («Perfil VG1», «Perfil VG2») cujas peças saíram agora no de outra marca («Perfil PF1»)."""
-    a = doc.aplicacao or {}
-    return bool(a.get("peca_simples")) and any(set(a.get("elementos") or ()) & set(d.aplicacao.get("elementos") or ()) for d in docs
-                                               if (d.aplicacao or {}).get("peca_simples"))
 
 
 def _avisar_estribos_nas_duas_plantas(existentes: dict, docs, alterados, res) -> None:

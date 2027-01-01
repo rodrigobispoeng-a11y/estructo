@@ -81,21 +81,23 @@ class ArmadurasElementoMixin:
         from dataclasses import replace
 
         from estructo.aplicacoes import metalica_desenho as md
+        from estructo.desenho import etapas_detalhamento as etapas
         from estructo.desenho import verificacao as vf
         from estructo.modelo import comandos as cm
         doc = md.peca_simples(e, getattr(self.projeto, "criterios", ()) or (), conjunto.aplicacao.get("marca", ""))
         if doc is None:
             return None
         titulo = f"Desenho da peça simples {doc.aplicacao['marca']}"
-        ja = next((d for d in e.documentos if d.tipo == doc.tipo and d.nome == doc.nome and (d.aplicacao or {}).get("peca_simples")), None)
+        ja = next((d for d, m in md.so_do_perfil(e, getattr(self.projeto, "criterios", ()) or ()) if m is not None and m.marca == doc.aplicacao["marca"]), None)
         if ja is None:
             dif = cm.Diferenca(titulo, e.id, criados=(cm.Entrada(doc.id, "DocumentoDesenho", "", len(e.documentos), doc),))
         elif ja.verificacao != vf.GERADA:                     # AS.2w: o do mesmo perfil, feito antes de a peça existir e já editado
             self.statusBar().showMessage(f"{ja.nome} foi editado ou verificado e ainda não conta esta peça: use «Refazer do modelo» para incluí-la", 8000)
             return ja
         else:
-            dif = replace(cm.alterar(e, ja.id, escala=doc.escala, niveis=doc.niveis, objetos=doc.objetos, aplicacao=doc.aplicacao, desatualizado=False), descricao=titulo)
-        return next((d for d in e.documentos if d.nome == doc.nome and d.tipo == doc.tipo), None) if self._executar_dominio(dif) else None
+            # o mesmo desenho, com esta peça, o nome de agora e a escala que ele tinha
+            dif = replace(etapas.estrutura_metalica(self.projeto, e, md.Escolha(desenhos=frozenset({doc.nome}))).diferenca, descricao=titulo)
+        return next((d for d in e.documentos if d.id == (doc if ja is None else ja).id), None) if self._executar_dominio(dif) else None
 
     @staticmethod
     def _ha_fabricacao() -> bool:

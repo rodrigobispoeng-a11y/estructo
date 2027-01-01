@@ -1075,6 +1075,18 @@ def peso_do_perfil(peca) -> float:
     return peca.geometria.perfis[0][1].peso if isinstance(peca, px.Exata) else peca.peso_do_perfil
 
 
+def com_o_nome_do_perfil(doc) -> bool:
+    """O desenho só do perfil que tem o nome da marca guardada nele; a cópia de «Salvar como» tem outro."""
+    a = doc.aplicacao or {}
+    return bool(a.get("peca_simples")) and doc.nome == nome_do_perfil(a["marca"])
+
+
+def marca_ate_detalhar(doc, novo) -> None:
+    """AS.2w: o desenho refeito sozinho guarda a marca do nome dele; o nome e a marca mudam juntos ao gerar o detalhamento."""
+    if com_o_nome_do_perfil(doc):
+        novo.aplicacao["marca"] = doc.aplicacao["marca"]
+
+
 def ids_do_modelo(o, marca: fb.Marca) -> list[str]:
     """O que a marca cobre no modelo: as peças e, no conjunto soldado, as chapas e os perfis unidos a elas."""
     return list(dict.fromkeys([*marca.elementos, *(i for ids in o.f.conjuntos.get(marca.marca, ()) for i in ids)]))

@@ -360,7 +360,7 @@ def _parafusos(f: _Folha, cena: mc.Cena, pl: Plano, oc, zp: float) -> None:
     for n in mc.nos(cena):
         if id(n.apoio) not in meus:
             continue
-        for v in n.vigas:
+        for v in n.vigas if n.tipo != mc.TRAVEJAMENTO else ():
             if id(v) not in meus:
                 continue
             bs = n.dos(v)

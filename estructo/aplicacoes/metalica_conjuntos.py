@@ -1328,6 +1328,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if corte := met.nota_do_cabo(peca.perfil, peca.comprimento):
         notas.append(corte)
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
+    if tres := sorted(com_simbolo & {o.f.chapas.get(s.peca) or str(s.peca) for s in _lista_de_soldas(peca) if s.lados == ps.TRES_LADOS}):
+        notas.append(f"SOLDA EM TRÊS LADOS DE CADA PERFIL, SEM O DO VÃO ENTRE ELES: {', '.join(tres)}")
     if d.curva is not None:
         notas.append(nota_da_curva(peca))
     if simples:
@@ -1427,7 +1429,7 @@ def _soldas_do_editor(o, c) -> dict:
             filetes = na_alma[nome]
             nas_pontas, na_alma_ = (" NAS PONTAS", " NA ALMA") if getattr(s.peca, "biseis", ()) else ("", "")
             cauda = f"{cauda}{nas_pontas}\nFILETE {_mm(filetes.perna)}{na_alma_}{', 2 LADOS' if filetes.lados == ps.DOIS_LADOS else ''}"
-        saida[nome] = sm.solda(q, dict(q) if s.lados == ps.DOIS_LADOS else None, contorno=s.lados == ps.CONTORNO, cauda=cauda)
+        saida[nome] = sm.solda(q, dict(q) if s.lados in (ps.DOIS_LADOS, ps.AO_LONGO) else None, contorno=s.lados == ps.CONTORNO, cauda=cauda)
     return saida
 
 
@@ -1502,7 +1504,8 @@ def _soldas(o, c, fora=frozenset()) -> list[str]:
             por.setdefault((s.tipo, s.lados, s.eletrodo, (s.trecho, s.passo)), {})[nome] = s.perna
     notas = []
     for (tipo, lados, eletrodo, (trecho, passo)), pecas in por.items():
-        onde = {ps.CONTORNO: " EM TODO O CONTORNO", ps.DOIS_LADOS: " NOS DOIS LADOS", ps.UM_LADO: " EM UM LADO"}[lados]
+        onde = {ps.CONTORNO: " EM TODO O CONTORNO", ps.DOIS_LADOS: " NOS DOIS LADOS", ps.UM_LADO: " EM UM LADO", ps.AO_LONGO: " NOS DOIS LADOS, AO LONGO DO PERFIL",
+                ps.TRES_LADOS: " EM TRÊS LADOS"}[lados]
         aco = f", {eletrodo}" if eletrodo != ps.ELETRODOS[0] else ""           # o E70XX é o da nota geral
         quanto = f", {_mm(trecho)} mm A CADA {_mm(passo)} mm" if passo else ""
         notas.append(f"SOLDA DE {tipo.upper()}{onde}{quanto}{aco}: " + "; ".join(f"{m} {_mm(v)} mm" if v else m for m, v in sorted(pecas.items())))

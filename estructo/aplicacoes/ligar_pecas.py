@@ -16,12 +16,14 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 
+DUPLOS = ("2L", "2UC", "2LU")     # os que se travejam sozinhos (MET.14l2h)
 PRUMO = 0.98                      # seno com a horizontal a partir do qual a peça é pilar para a escolha do tipo
 DEITADA = 0.02
 DE_TRELICA = ("Contraventamento", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")      # pedem chapa de nó
 _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
              lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
              lm.TAMPA: ("Clique no perfil, perto da ponta que recebe a tampa",),
+             lm.TRAVEJAMENTO: ("Clique na barra de perfil duplo ou no primeiro dos dois perfis paralelos",),
              lm.DUAS: ("Clique no apoio: o pilar ou a viga entre as duas", "Clique na viga de um lado", "Clique na viga do outro lado"),
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
@@ -88,7 +90,8 @@ def _preferidos(pecas) -> tuple[str, ...]:
     barras = sum(t == ps.BARRA for t, _o in pecas)
     if len(pecas) == 1:
         t, o = pecas[0]
-        return (lm.BASE, lm.REFORCO) if t == ps.PILAR or t == ps.BARRA and o.funcao == PILAR else ()
+        duplo = (lm.TRAVEJAMENTO,) if (q := ps.perfis_da_peca(t, o)) and q[0] and perfil(q[0]).forma in DUPLOS else ()
+        return duplo + ((lm.BASE, lm.REFORCO) if t == ps.PILAR or t == ps.BARRA and o.funcao == PILAR else ())
     if len(pecas) > 2:
         nas_pontas = (lm.TOPO, lm.SIMPLES, *((lm.DUAS,) if len(pecas) == 3 else ()), lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.MESAS)
         return (*((lm.EM_VOLTA,) if len(pecas) == 4 else ()), lm.NO, *nas_pontas) if barras else nas_pontas
@@ -129,6 +132,12 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
             lc.normal_do_cruzamento(gl._Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=list(ordem))), *ordem)  # noqa: SLF001
         except LigacaoInvalida as erro:
             return str(erro)
+    if tipo == lm.TRAVEJAMENTO:
+        try:
+            gl.gerar(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=list(ordem)))
+        except LigacaoInvalida as erro:
+            return str(erro)
+        return f"{_e(nomes)} já têm travejamento" if len(ordem) > 1 else f"{nomes[0]} já tem travejamento"
     if tipo == lm.DUAS and len(ordem) == 3:
         return f"{_e(nomes[1:])} não chegam a lados opostos de {nomes[0]}, ou uma delas já tem ligação ali"
     if len(ordem) != 2:

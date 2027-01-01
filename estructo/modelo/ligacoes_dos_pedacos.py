@@ -7,6 +7,7 @@ emenda entre as duas peças sai; a ligação que prende as duas de outro modo im
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -372,6 +373,8 @@ def _presas(edificio, ids) -> bool:
 def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
     if x.tipo in NAS_PONTAS:
         return _partir_na_ponta(conta, x, peca)
+    if x.tipo == lm.TRAVEJAMENTO:
+        return _partir_travejamento(conta, x, peca)
     lugares = _posicoes(conta.antes, x) if x.pecas == [peca.id] and x.id in {y.id for y in conta.antes.ligacoes_metalicas} else []
     if x.tipo in lm.DE_EMENDA and lugares:
         s = _abscissa(peca.linha, lugares[0])
@@ -427,6 +430,17 @@ def _partir_repetidas(conta: _Conta, x, peca: _Peca, lugares) -> None:
         conta.lugares[dona.id] = (onde, pontos)
         conta.trocar(dona, peca.id, onde)
         dona = None
+
+
+def _partir_travejamento(conta: _Conta, x, peca: _Peca) -> None:
+    """MET.14l2h: cada pedaço fica com o seu, distribuído de novo no comprimento dele; a quantidade digitada se reparte."""
+    n, total, de_onde = lm.completos(x)["quantidade"], sum(b - a for _i, a, b in peca.pedacos), copy.deepcopy(x)
+    conta.podem_andar.add(x.id)
+    for k, (ident, a, b) in enumerate(peca.pedacos):
+        dona = x if k == 0 else conta.outra(de_onde)
+        if n:
+            dona.parametros = {**dona.parametros, "quantidade": math.ceil(n * (b - a) / total - 1e-9)}
+        conta.trocar(dona, peca.id, ident)
 
 
 def _nas_pontas_de_agora(x) -> None:
@@ -534,7 +548,7 @@ def ao_unir(edificio, dif, ids, fica_id: str):
         return dif
     conta = _Conta(edificio, dif)
     fica = next(o for o in (*conta.depois.barras_metalicas, *(v for p in conta.depois.pavimentos for v in p.vigas)) if o.id == fica_id)
-    linha = _linha(fica)
+    linha, travejadas = _linha(fica), []
     for x in list(conta.ligacoes.values()):
         dentro = [i for i in x.pecas if i in ids]
         if not dentro:
@@ -547,6 +561,16 @@ def ao_unir(edificio, dif, ids, fica_id: str):
             raise cm.ComandoRecusado(f"{x.nome} prende {lm._nomes(nomes)}: apague-a antes de unir")  # noqa: SLF001
         if x.tipo in NAS_PONTAS:
             _unir_na_ponta(conta, x, linha, fica)
+            continue
+        if x.tipo == lm.TRAVEJAMENTO:                        # um só, distribuído de novo na peça inteira; a quantidade digitada se soma
+            conta.podem_andar.add(x.id)
+            conta.trocar(x, dentro[0], fica_id)
+            if igual := next((y for y in travejadas if set(y.pecas) == set(x.pecas)), None):
+                n = [lm.completos(y)["quantidade"] for y in (igual, x)]
+                igual.parametros = {**igual.parametros, "quantidade": sum(n) if all(n) else 0}
+                conta.saem.append(x.id)
+            else:
+                travejadas.append(x)
             continue
         if lugares := _posicoes(edificio, x):
             conta.lugares[x.id] = (fica_id, lugares)

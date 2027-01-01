@@ -36,6 +36,7 @@ CODIGOS = {
     "804": "cruzamento", "805": "contorno", "806": "no-envolve", "807": "no-uma",
     "808": "no-soldado-retangular", "809": "cruzamento-parafuso", "810": "no-tubo-rasgada", "811": "no-tubo-sanduiche",
     "315": "joelho-reforco-diagonal", "412": "duas-vigas-pilar", "413": "duas-vigas-viga", "414": "duas-vigas-atravessa",
+    "909": "travejamento-costas", "910": "travejamento-costas-parafusada", "911": "travejamento-dobrada", "912": "travejamento-em-u", "913": "travejamento-dois-perfis",
     "906": "tampa", "907": "tampa-respiro", "908": "tampa-duas", "901": "enrijecedores", "902": "enrijecedor-um", "903": "enrijecedores-tres",
     "904": "enrijecedores-curtos", "905": "enrijecedores-penetracao",
     "1001": "escada-reta", "1002": "escada-reta-grade",

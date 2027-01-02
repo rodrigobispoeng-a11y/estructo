@@ -66,11 +66,11 @@ PARTES: tuple[tuple[str, tuple[Capitulo, ...]], ...] = (
     )),
     ("Entrega", (
         _cap(15, "armaduras", "Armaduras", "Detalhamento automático e os editores de armadura.", "Armaduras/Armaduras",
-             pronto=False),
+             pronto=True),
         _cap(16, "documentacao", "Documentação", "Folhas, plantas de fôrmas, tabelas, emissão e memorial.",
-             "Documentação/Documentação", pronto=False),
+             "Documentação/Documentação", pronto=True),
         _cap(17, "bim", "BIM e troca com outros programas", "IFC, volumetria, compatibilização e outros programas.",
-             "BIM/IFC e coordenação", "BIM/Volumetria", "BIM/Tekla", "BIM/TQS", pronto=False),
+             "BIM/IFC e coordenação", "BIM/Volumetria", "BIM/Tekla", "BIM/TQS", pronto=True),
     )),
     ("Estruturas especiais", (
         _cap(18, "metalica", "Estrutura metálica", "Pórticos, cobertura, fechamento, pisos e escadas de aço.",

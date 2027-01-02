@@ -5,7 +5,7 @@ import re
 
 import pytest
 from PySide6.QtCore import QPointF, QSettings, Qt, QUrl
-from PySide6.QtGui import QTextCursor
+from PySide6.QtGui import QTextCursor, QTextTable
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -369,10 +369,10 @@ def test_pdf_que_nao_da_para_gravar_avisa(janela, tmp_path, monkeypatch):
     assert len(avisos) == 1
 
 
-def test_pdf_nao_deixa_titulo_figura_nem_linha_partidos(manual):
+@pytest.mark.parametrize("altura", [1400.0, 1000.0])
+def test_pdf_nao_deixa_titulo_figura_nem_linha_partidos(manual, altura):
     from estructo_ui import relatorio_pdf as rp
     from estructo_ui.manual.pdf import _figura
-    altura = 1400.0
     for c in SUMARIO:
         doc = rp.documento(manual.pagina(c, PAPEL).html, type("F", (), {"altura_pagina": altura}), None, _figura)
         juntar(doc, altura)
@@ -387,6 +387,9 @@ def test_pdf_nao_deixa_titulo_figura_nem_linha_partidos(manual):
             if solto and (bloco.blockFormat().headingLevel() or "\ufffc" in bloco.text()):
                 assert folha(bloco) == folha(bloco, True) == folha(seguinte), f"{c.nome}: {bloco.text()}"
             bloco = seguinte
+        for quadro in [q for q in doc.rootFrame().childFrames() if isinstance(q, QTextTable)]:      # MA.4: só a borda na outra folha repetia o cabeçalho sobre o texto
+            fim = layout.blockBoundingRect(quadro.lastCursorPosition().block()).bottom()
+            assert fim // altura == (layout.frameBoundingRect(quadro).bottom() - 1) // altura, c.nome
 
 
 # ---------------------------------------------------------------- capítulos 12 a 14 (MA.3)
@@ -536,3 +539,107 @@ def test_viga_pilar_e_sapata_dos_capitulos_13_e_14(janela):
     assert f"**{_v(meio.wk, 3)} mm**" in FONTES["dimensionamento"]
     novas = {(x[0], x[1]): x for x in linhas_resultados(r2.vigas[sup], "tf·m", "tf")}
     assert f"de {linhas['V4', 'Vão 1'][2].split()[0]} para {novas['V4', 'Vão 1'][2]}" in FONTES["dimensionamento"]
+
+
+def _barras(n: int, phi_cm: float) -> float:
+    import math
+    return n * math.pi * phi_cm ** 2 / 4
+
+
+@pytest.mark.lento
+def test_bitolas_furo_e_folhas_dos_capitulos_15_a_17(janela, tmp_path):
+    """A V4 com barras finas e com o furo da hidráulica, as áreas somadas à mão e as folhas do sobrado."""
+    from estructo import resultados_grupos as rgp
+    from estructo.modelo import comandos as cm
+    s = exemplo.Sobrado(janela).montar()
+    sup = s.pavimento("Superior")
+    v4 = next(v for v in sup.vigas if v.nome == "V4")
+
+    def situacao(r):
+        """(vigas que não atendem, motivos da V4, fissura no vão, tabela «Adotada × calculada» da V4)."""
+        g = next(g for g in rgp.grupos(s.edificio, r, janela.central) if g.chave == rgp.VIGAS)
+        motivos = " ".join(next(e for e in g.elementos if e.nome == "V4" and e.local == "Superior").motivos)
+        viga = next(v for v in r.vigas[sup.id].vigas.values() if v.nome == "V4")
+        return g.contagem()[rgp.NAO_ATENDE], motivos, next(f.wk for f in viga.fissuracao.secoes if f.rotulo == "Vão 1")
+    assert situacao(s.processar_na_tela())[2] == pytest.approx(0.301, abs=5e-4)
+    _escrito("armaduras", f"**{_v(_barras(2, 1.6), 2)} cm²**", f"{_v(_barras(2, 1.6), 2)} / 3,18 = {_v(_barras(2, 1.6) / 3.18, 2)}")
+    # a folha de cada assunto: 15 com a das perspectivas, que é a etapa demorada
+    assert s.gerar_folhas(exemplo.FOLHAS_SEM_PERSPECTIVAS) == 14
+    assert "**15 folhas**" in FONTES["documentacao"] and f"**{15 * 2} arquivos**" in FONTES["documentacao"]
+    # barras finas: 10 mm resolve, 12,5 mm piora
+    s.com_v4_de_barras_finas()
+    n, _motivos, wk = situacao(s.processar_na_tela())
+    assert n == 0
+    _escrito("armaduras", f"5 × {_v(_barras(1, 1.0), 3)} = **{_v(_barras(5, 1.0), 2)} cm²**", f"**{_v(wk, 3)} mm** e as 15 vigas atendem")
+    janela._executar_dominio(cm.alterar(s.edificio, v4.id, bitolas_impostas={"Vão 1": 12.5}))
+    n, _motivos, wk = situacao(s.processar_na_tela())
+    assert n == 1
+    _escrito("armaduras", f"3 × {_v(_barras(1, 1.25), 3)} = **{_v(_barras(3, 1.25), 2)} cm²**", f"a fissura piora: **{_v(wk, 3)} mm**")
+    # o ramal da hidráulica: três interferências, o furo de 15 cm não passa e o de 12,5 cm passa
+    janela._executar_dominio(cm.alterar(s.edificio, v4.id, bitolas_impostas={}))
+    s.com_hidraulica(tmp_path / "Sobrado-HID.ifc")
+    janela.perguntar_criar_furos = lambda _n: True
+    assert janela.verificar_interferencias() == 3 and "**três** itens" in FONTES["bim"]
+    assert janela.verificar_interferencias() == 0
+    furo, = sup.furos_viga
+    assert (furo.largura, furo.distancia, furo.posicao) == pytest.approx((0.15, -0.05, 2.5))
+    assert f"= **{_v(40 / 2 - 5 - 15 / 2)} cm**" in FONTES["bim"]
+    assert "o banzo tracionado (7,5 cm)" in situacao(s.processar_na_tela())[1]
+    janela._executar_dominio(cm.alterar(s.edificio, furo.id, largura=0.125))
+    assert "uro F1" not in situacao(s.processar_na_tela())[1]
+
+
+def test_contas_de_aco_dos_capitulos_15_e_16():
+    _escrito("armaduras", f"6 × {_v(_barras(1, 1.0), 3)} = **{_v(_barras(6, 1.0), 2)} cm²**", f"15 × 0,785 = **{_v(_barras(15, 1.0), 2)} cm²**",
+             f"{534 + 19 + 19} cm**")
+    from estructo.modelo.pranchas import CriteriosPranchas
+    k = CriteriosPranchas().acrescimo_peso
+    _escrito("documentacao", f"{_v(k)} % a mais", f"**{400 * (1 + k / 100):.0f} kg**")
+
+
+def test_ifc_de_ida_e_volta_e_volumetria_do_capitulo_17(janela, tmp_path):
+    """O IFC do sobrado tem as 49 peças contadas à mão e volta com os mesmos elementos, sem as cargas; a base furada confere."""
+    import math
+    from collections import Counter
+
+    import ifcopenshell
+
+    from estructo.bim import edificio_ifc as ei
+    from estructo.geometria.volumetria import volume
+    s = exemplo.Sobrado(janela).montar()
+    janela.perguntar_escopo_ifc, janela.perguntar_armaduras_ifc = (lambda _o: "edificio"), (lambda: False)
+    caminho = str(tmp_path / "Sobrado.ifc")
+    assert janela.exportar_ifc(s.edificio, caminho) == caminho
+    conta = Counter(x.is_a() for x in ifcopenshell.open(caminho).by_type("IfcElement"))
+    assert conta == {"IfcColumn": 6 * 3, "IfcBeam": 7 * 3, "IfcSlab": 4, "IfcFooting": 6}
+    _escrito("bim", "6 pilares × 3 lances", "7 vãos × 3 pavimentos", f"**{sum(conta.values())} peças**")
+    volta = ei.montar(ei.ler(caminho), "Volta", {}, janela.projeto.criterios, None).edificio
+    lajes = [x for p in volta.pavimentos for x in p.lajes]
+    assert (len(volta.pilares), sum(len(p.vigas) for p in volta.pavimentos), len(lajes),
+            sum(len(p.sapatas) for p in volta.pavimentos)) == (6, 15, 4, 6)
+    assert not any(x.cargas for x in lajes)
+    s.com_base_furada()
+    base, = s.pavimento("Cobertura").volumetria
+    v = 2.0 * 1.5 * 0.15 - math.pi * 0.15 ** 2 * 0.15
+    assert volume(base) == pytest.approx(v, rel=1e-3)          # o cilindro do programa é facetado
+    _escrito("bim", f"**{_v(v, 3)} m³**", f"= {_v(v * 2.55, 2)} tf", f"**{_v(v * 2.55 / 3.0, 2)} tf/m²**")
+
+
+# ---------------------------------------------------------------- telas corrigidas ao escrever os capítulos 15 a 17 (MA.4)
+def test_unidades_dos_criterios_de_distribuicao(qtbot):
+    from estructo_ui.janelas.criterios_pranchas import JanelaCriteriosPranchas
+    w = JanelaCriteriosPranchas(exemplo.projeto_novo())
+    qtbot.addWidget(w)
+    textos = {k: c.text() for k, c in w.campos.items() if hasattr(c, "suffix")}
+    assert [textos[k] for k in ("regularizacao_contrapiso", "ampliacao_chamada", "transparencia_desnivel_planta_pdf", "acrescimo_peso", "margem_esquerda")] == [
+        "10,0 cm", "2,0 ×", "50 %", "7,5 %", "25,0 mm"]
+
+
+def test_botoes_do_tqs_so_no_detalhe_importado():
+    from estructo_ui.folha.edicao_documento import ribbon_do_editor
+
+    def textos(**k):
+        from PySide6.QtWidgets import QToolButton
+        return " ".join(b.text().replace("\n", " ") for b in ribbon_do_editor(**k).findChildren(QToolButton))
+    for tipo in ("armadura_viga", "armadura_pilar", "armadura_laje", "armadura_fundacao"):
+        assert "Tornar editável" not in textos(tipo_documento=tipo) and "Tornar editável" in textos(tipo_documento=tipo, tqs=True)

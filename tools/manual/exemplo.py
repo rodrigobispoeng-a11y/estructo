@@ -24,6 +24,14 @@ RADIER = ((-0.5, -0.5), (10.5, 5.5))
 KV_DO_RADIER = 2000.0 * TF
 VENTO = {"v0": 35.0, "s1": 1.0, "categoria": "III", "classe": "A", "s3": 1.0}
 V4_MAIS_ALTA = 0.50
+V4_BARRAS_FINAS = {"Vão 1": 10.0}
+FOLHAS_SEM_PERSPECTIVAS = ("formas", "fundacoes", "pilares", "vigas", "lajes", "cortes")
+# (nome, ponto inicial, direção, comprimento), em metros; tubos de 100 mm
+RAMAL = ("Ramal 100 mm", (1.0, 2.5, 2.75), (1.0, 0.0, 0.0), 8.0)
+PRUMADA = ("Prumada 100 mm", (4.0, 1.0, 0.0), (0.0, 0.0, 1.0), 6.5)
+TUBO = 0.10
+BASE, FURO_DA_BASE = ((6.5, 1.5), (8.5, 3.0)), ((7.5, 2.25), (7.65, 2.25))
+ALTURA_DA_BASE = 0.15
 PAREDE, ALVENARIA = ((1.0, 3.5), (4.0, 3.5)), {"tipo": "CER14", "altura": "2,80"}
 REGIAO, ARQUIVO = ((6.5, 3.0), (8.5, 3.0), (8.5, 4.5), (6.5, 4.5)), "0,250"
 RESERVATORIO = (2.5, 2.5)
@@ -238,6 +246,52 @@ class Sobrado:
         self.j._executar_dominio(cm.alterar(self.edificio, viga.id, h=V4_MAIS_ALTA))
         return self
 
+    def com_v4_de_barras_finas(self) -> "Sobrado":
+        """A V4 do Superior com 10 mm no vão, pelo «Impor bitola» do capítulo 15."""
+        viga = next(v for v in self.pavimento("Superior").vigas if v.nome == "V4")
+        self.j._executar_dominio(cm.alterar(self.edificio, viga.id, bitolas_impostas=dict(V4_BARRAS_FINAS)))
+        return self
+
+    def gerar_folhas(self, categorias=None) -> int:
+        """O «Gerar detalhamento» do capítulo 16; `categorias` None = todas. Devolve quantas folhas há."""
+        from PySide6.QtWidgets import QDialog
+
+        from estructo_ui.janelas.gerar_detalhamento import JanelaGerarDetalhamento
+        exec_ = QDialog.exec
+
+        def escolher(d, *a) -> int:
+            if not isinstance(d, JanelaGerarDetalhamento):
+                return exec_(d, *a)
+            d.marcar(set(d.caixas) if categorias is None else set(categorias))
+            return int(QDialog.DialogCode.Accepted)
+        QDialog.exec = escolher
+        try:
+            self.j.registro.executar("documentacao.gerar_detalhamento")
+        finally:
+            QDialog.exec = exec_
+        return len(self.edificio.folhas)
+
+    def com_hidraulica(self, caminho, *tubos) -> "Sobrado":
+        """Grava o IFC da hidráulica (os tubos do capítulo 17) e o carrega no edifício."""
+        from estructo.modelo.modelos_ifc import novo_modelo
+        gravar_tubos(caminho, tubos or (RAMAL, PRUMADA))
+        self.edificio.modelos_ifc.append(novo_modelo(str(caminho), "EST × HID"))
+        return self
+
+    def com_base_furada(self) -> "Sobrado":
+        """A base de equipamento do capítulo 17: uma caixa menos um cilindro, na Cobertura."""
+        from estructo.modelo import volumetria as vol
+        pl, objetos = self.planta("Cobertura"), self.pavimento("Cobertura").volumetria
+        for comando, pontos in (("volumetria.caixa", BASE), ("volumetria.cilindro", FURO_DA_BASE)):
+            self.j.registro.executar(comando)
+            for p in pontos:
+                pl.ponto_escolhido(p)
+            pl.cancelar()
+            if comando == "volumetria.caixa":
+                self.j._executar_dominio(vol.alterar_volumetria(self.edificio, objetos[-1].id, altura=ALTURA_DA_BASE))
+        self.j._executar_dominio(vol.combinar_volumetria(self.edificio, [o.id for o in objetos[-2:]], "Diferença"))
+        return self
+
     def com_vento(self) -> "Sobrado":
         """O vento do capítulo 12, com o Ca pelo botão «Calcular Ca» da janela do edifício."""
         from estructo.modelo.vento import Vento
@@ -254,3 +308,29 @@ class Sobrado:
         self.copiar()
         self.fundacao()
         return self
+
+
+def gravar_tubos(caminho, tubos) -> None:
+    """Um IFC4 só com os tubos, como viria do projeto de hidráulica."""
+    import ifcopenshell
+    import ifcopenshell.guid
+    m = ifcopenshell.file(schema="IFC4")
+    novo, guid = m.create_entity, ifcopenshell.guid.new
+
+    def ponto(*v):
+        return novo("IfcCartesianPoint", v)
+
+    def direcao(*v):
+        return novo("IfcDirection", v)
+    origem = novo("IfcAxis2Placement3D", ponto(0.0, 0.0, 0.0))
+    contexto = novo("IfcGeometricRepresentationContext", None, "Model", 3, 1e-5, origem)
+    unidades = novo("IfcUnitAssignment", (novo("IfcSIUnit", None, "LENGTHUNIT", None, "METRE"),))
+    novo("IfcProject", guid(), None, "Hidráulica do sobrado", None, None, None, None, (contexto,), unidades)
+    for nome, inicio, d, comprimento in tubos:
+        circulo = novo("IfcCircleProfileDef", "AREA", None, novo("IfcAxis2Placement2D", ponto(0.0, 0.0)), TUBO / 2)
+        solido = novo("IfcExtrudedAreaSolid", circulo, origem, direcao(0.0, 0.0, 1.0), comprimento)
+        forma = novo("IfcShapeRepresentation", contexto, "Body", "SweptSolid", (solido,))
+        lugar = novo("IfcAxis2Placement3D", ponto(*inicio), direcao(*d), direcao(*((0.0, 0.0, 1.0) if d[0] else (1.0, 0.0, 0.0))))
+        novo("IfcPipeSegment", guid(), None, nome, None, None, novo("IfcLocalPlacement", None, lugar),
+             novo("IfcProductDefinitionShape", None, None, (forma,)))
+    m.write(str(caminho))

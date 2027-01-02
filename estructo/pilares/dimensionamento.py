@@ -268,7 +268,7 @@ def com_as_faixas_da_barra_unica(pilar, lance_id: str, esforcos, comprimento: fl
     faixas = faixas_do_lance(pilar, pilar.lance(planta), opcoes.faixa_comprimento_max, opcoes.faixa_larguras_max)
     if not faixas or len(faixas) < 2:
         return esforcos
-    return [e if e.laminas else replace(e, laminas=esforcos_da_barra_unica(e, faixas, e.do_lance[0] if e.do_lance else comprimento))
+    return [e if e.laminas else replace(e, trechos=None, laminas=esforcos_da_barra_unica(e, faixas, e.do_lance[0] if e.do_lance else comprimento))
             for e in esforcos]
 
 
@@ -287,7 +287,7 @@ def _laminas_por_combinacao(esforcos) -> dict:
         pontas = [{x.lamina: x for x in xs} for trecho in trechos for xs in trecho]
         if any(set(p) != set(pontas[0]) for p in pontas):
             continue
-        z0, z1 = est["base"].cota, est["topo"].cota
+        z0, z1 = (next(iter(p.values())).cota for p in (pontas[0], pontas[-1]))     # as das lâminas: na etapa de montagem (PRE.10) o lance é outro
         out[comb] = {"topo": pontas[-1], "base": pontas[0],
                      "nos": [((next(iter(p.values())).cota - z0) / (z1 - z0), p) for p in pontas[1:-1]]}
     return out
@@ -777,7 +777,8 @@ def _trechos_unidos(esforcos) -> tuple | None:
         do_lance = trechos_das_laminas(est["base"], est.get("topo"), "intermediaria" in est)
         if not do_lance:
             return None
-        trechos += do_lance
+        # o lance contínuo na etapa de montagem (PRE.10) vem repetido em cada lance do modelo: os trechos dele entram uma vez
+        trechos += [t for t in do_lance if t not in trechos]
     iguais = assinatura(trechos[0][0])
     return tuple(trechos) if all(assinatura(p) == iguais for trecho in trechos for p in trecho) else None
 

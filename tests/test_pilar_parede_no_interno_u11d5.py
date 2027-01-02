@@ -16,11 +16,13 @@ from dataclasses import replace
 
 import pytest
 
+from estructo.analitico import carga_concentrada_piso as ccp
 from estructo.analitico import combinacoes as cbn
 from estructo.analitico import contrato as ct
 from estructo.analitico import portico
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos.cargas import QUASE_PERMANENTE
+from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.modelo import Pavimento
 from estructo.modelo import elementos as el
 from estructo.pilares import dimensionamento as dm
@@ -154,9 +156,11 @@ def test_no_na_reta_entre_base_e_topo_fica_com_o_alfa_b_das_pontas():
 def test_no_fora_da_reta_e_carga_no_vao():
     """A 0,4 da altura, −50 kN·m logo acima do nó (a reta dá 0) e N = 1100 embaixo dele: αb = 1 (15.8.2 b), M1d,A = 50 (> 1100·0,0225 = 24,75)
     e Ni = 1100. λ1 = (25 + 12,5·(50/1100)/0,25)/1 = 27,3 → 35 < λ = 41,57: há 2ª ordem. Pelo κ aproximado (15.8.3.3.3), Md,tot é a raiz
-    positiva de 19.200·M² + (3840·h·N − λ²·h·N − 19.200·αb·M1)·M − 3840·αb·h·N·M1 = 0. No plano, o momento do nó, −70."""
-    *pontas, meio = _meio([(0.4, (1100.0, -10.0, 0.0)), (0.4, (1005.0, -70.0, -50.0))])
+    positiva de 19.200·M² + (3840·h·N − λ²·h·N − 19.200·αb·M1)·M − 3840·αb·h·N·M1 = 0. No plano, um de
+    cada sinal: αb·MA = (0,6 − 0,4·30/60)·60 = 24 das pontas e o do nó, −70."""
+    *pontas, outro, meio = _meio([(0.4, (1100.0, -10.0, 0.0)), (0.4, (1005.0, -70.0, -50.0))])
     assert len(pontas) == 4 and not meio.com_sinal
+    assert outro == replace(meio, m_plano=pytest.approx(24.0))
     n, h, m1, lam = 1100.0, 0.25, 50.0, 3.0 * math.sqrt(12) / 0.25
     b = 3840 * h * n - lam ** 2 * h * n - 19200 * m1
     md = (-b + math.sqrt(b * b + 4 * 19200 * 3840 * h * n * m1)) / (2 * 19200)
@@ -164,7 +168,7 @@ def test_no_fora_da_reta_e_carga_no_vao():
     assert not meio.dispensada and meio.md_tot == pytest.approx(md, rel=1e-6) and md > 50.0
 
 
-def _parede(n_no, t=0.0, trechos=True, **opcoes):
+def _parede(n_no, t=0.0, trechos=True, antes=list, **opcoes):
     """Parede 1,50 × 0,25 (duas faixas), lance de 3,0 m com nó a 1,2 m: 200 kN em cada faixa nas pontas e, logo abaixo do nó, `n_no` a
     menos na F1 e a mais na F2 (os vizinhos do nó trocam força entre as faixas)."""
     ed, p, pav = _modelo("Retangular", b=1.50, h=0.25)
@@ -177,7 +181,7 @@ def _parede(n_no, t=0.0, trechos=True, **opcoes):
     es = [EsforcoPilar(p.id, pav.id, "base", 0.0, "C1", N=400.0, T=t, laminas=b),
           EsforcoPilar(p.id, pav.id, "intermediaria", 1.2, "C1", N=400.0, My=0.75 * n_no, T=t, laminas=abaixo),
           EsforcoPilar(p.id, pav.id, "topo", 3.0, "C1", N=400.0, T=t, laminas=t3, trechos=((b, abaixo), (acima, t3)) if trechos else None)]
-    (r,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(**opcoes)).values()
+    (r,) = dm.dimensionar_pilares(ed, antes(es), opcoes=OpcoesPilar(**opcoes)).values()
     return r, p, pav
 
 
@@ -189,6 +193,35 @@ def test_lance_armado_pela_faixa_tracionada_no_no():
     barras = dm.filtro_do_lance(p, pav.id, r.faixas, r.escolha.secao.concreto)._barras(r.escolha.secao)
     f1 = pp.barras_das_faixas_do_portico([d.faixa.lugar for d in r.faixas], barras)[(-0.375, 0.0, 1.0, 0.0, 0.75, 0.25)]
     assert sum(math.pi * b.bitola_mm ** 2 / 400 for b in f1) > 500.0 / FYD
+
+
+def test_carga_concentrada_do_piso_fica_com_a_resultante(monkeypatch):
+    """D-4220: a força do piso não vem por faixa. Com 3000 kN dela, as faixas somam 400 + 3000 = 3400 kN, e não os 400 do pórtico."""
+    monkeypatch.setattr(ccp, "no_portico", lambda *_a: (object(), {"X": "carga concentrada"}, []))
+    monkeypatch.setattr(ccp, "_tipos", lambda _s: {})
+    monkeypatch.setattr(ccp, "_fatores_por_nome", lambda *_a: {"C1": 1.0})
+
+    def com_a_carga(es):
+        lance = es[0].pilar, es[0].lance
+        forcas = {(*lance, e.estacao, round(e.cota, 4)): Esforcos(3000.0, 0.0, 0.0, 0.0, 0.0, 0.0) for e in es}
+        monkeypatch.setattr(ccp, "_nos_lances", lambda *_a: ({"X": forcas}, {lance: ["X"]}))
+        extra = ccp.nos_pilares(None, None, [], es, 1.4)
+        assert len(extra) == 3 and all(e.laminas is None and e.trechos is None for e in extra)
+        return extra
+    r, *_ = _parede(0.0, antes=com_a_carga)
+    assert r.faixas and sum(d.faixa.ni for d in r.faixas) == pytest.approx(3400.0)
+    assert r.faixas[0].combinacao == "C1 com carga concentrada"
+
+
+def test_lance_continuo_da_etapa_de_montagem():
+    """PRE.10: o lance contínuo da etapa (0 a 6 m, nó a 3 m) vem repetido em cada lance do modelo, com a cota dele: o nó segue a meia
+    altura das lâminas; unidos no modelo, os trechos entram uma vez só."""
+    p, (base, topo) = _u_de_dois_trechos(100.0)
+    copias = [[replace(base, lance=lance.pavimento_id, cota=z), replace(topo, lance=lance.pavimento_id, cota=z + 3.0)] for lance, z in zip(p.lances[-2:], (0.0, 3.0), strict=True)]
+    for es in copias:
+        ((_c, est),) = dm._laminas_por_combinacao(es).items()
+        assert [s for s, _p in est["nos"]] == pytest.approx([0.5, 0.5])
+    assert dm._trechos_unidos(copias[0] + copias[1]) == topo.trechos
 
 
 def test_torcao_fora_das_barras_tambem_com_no_interno():

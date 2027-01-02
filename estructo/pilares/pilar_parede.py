@@ -340,7 +340,7 @@ def demandas_da_faixa_do_portico(lamina: str, topo, base, lugar, verificacao, fc
       M1d,A, sem o momento no plano (as pontas já têm os dois).
     `nos` (U.11d5, D-4640): os esforços dela logo abaixo e logo acima de cada nó interno, [(fração da altura do lance, `EsforcoLamina`)].
     São seções verificadas como as pontas e entram na 2ª ordem do lance (`segunda_ordem_das_faixas`); o momento no plano que a
-    acompanha é o maior entre o αb·MA das pontas do lance e os dos nós, que já estão no vão."""
+    acompanha é o maior entre o αb·MA das pontas do lance e os dos nós, que já estão no vão, um de cada sinal."""
     w, t = lugar[4:6]
     out, faixas = [], []
     for e in (topo, base, *(x for _s, x in nos)):
@@ -350,10 +350,11 @@ def demandas_da_faixa_do_portico(lamina: str, topo, base, lugar, verificacao, fc
                                      lugar=lugar, com_sinal=True))
     maior, menor = sorted((fator * topo.M_plano, fator * base.M_plano), key=abs, reverse=True)
     no_meio = maior * max(0.6 + 0.4 * menor / maior, 0.4) if maior else 0.0
-    no_meio = max((no_meio, *(fator * x.M_plano for _s, x in nos)), key=abs)
+    no_plano = [no_meio, *(fator * x.M_plano for _s, x in nos)]
+    no_plano = [max(no_plano), min(no_plano)] if min(no_plano) < 0.0 < max(no_plano) else [max(no_plano, key=abs)]
     internas = [(s, fs) for (s, _x), fs in zip(nos, faixas[2:], strict=True)]
     for f in segunda_ordem_das_faixas(*faixas[:2], verificacao, fcd, comprimento, n_qp=n_qp, internas=internas, **kw):
-        out.append(replace(f, lugar=lugar, m_plano=0.0 if f.dispensada else no_meio))
+        out += [replace(f, lugar=lugar, m_plano=m) for m in ([0.0] if f.dispensada else no_plano)]
     return out
 
 

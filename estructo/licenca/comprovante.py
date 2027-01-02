@@ -6,7 +6,8 @@ canônico dos dados (chaves em ordem, sem espaços, UTF-8), o mesmo de `estructo
 Regras (Eng. Rodrigo, 02/01/2027, D-923):
 - válido = assinatura confere, produto «estructo», máquina = esta, agora ≤ `valido_ate` (o site põe emissão + 24 horas; no
   teste, o fim dos 15 dias);
-- o «agora» é o maior entre o relógio, a emissão do comprovante e a última vez registrada: atrasar o relógio não estende;
+- atrasar o relógio não estende: o «agora» nunca volta (`Licenca.agora_confiavel`), e relógio mais de 1 hora atrás da última
+  vez registrada pede para confirmar pela internet;
 - sem comprovante válido o programa não abre. Se ele vence com o programa aberto, a edição para (modo de leitura) e a
   janela de licença pede para entrar de novo ou fechar, com a pergunta de sempre para salvar o projeto.
 """
@@ -98,13 +99,12 @@ class Situacao:
 
 
 def situacao(envelope: dict | None, *, chave_publica_b64: str, maquina: str, agora: datetime,
-             ultima_vista: datetime | None = None, exigir: bool = True) -> Situacao:
+             relogio_atrasado: bool = False, exigir: bool = True) -> Situacao:
     """Situação da licença neste computador (sem internet: só o comprovante guardado)."""
     if not exigir:
         return Situacao(Estado.DISPENSADA, "Cópia de desenvolvimento: licença não exigida.")
     if not chave_publica_b64:
         return Situacao(Estado.NAO_LIGADA, "Licenciamento online ainda não ligado nesta versão (uso interno).")
-    agora = max(agora, ultima_vista) if ultima_vista else agora
     if not envelope:
         return Situacao(Estado.SEM_ATIVACAO, "Entre com a sua conta e instale uma licença para continuar.", agora=agora)
     try:
@@ -114,6 +114,9 @@ def situacao(envelope: dict | None, *, chave_publica_b64: str, maquina: str, ago
     if dados.get("maquina") != maquina:
         return Situacao(Estado.INVALIDA, "Comprovante de outro computador. Entre de novo.", dados, agora)
     agora = max(agora, instante(dados["emitido_em"]))
+    if relogio_atrasado:
+        return Situacao(Estado.INVALIDA, "A data ou a hora deste computador voltou no tempo. Acerte no Windows e conecte-se à "
+                        "internet para continuar.", dados, agora)
     if agora > instante(dados["valido_ate"]):
         motivo = ("O teste terminou. Para continuar, instale uma licença." if dados.get("teste") else
                   "Passaram 24 horas sem confirmar a licença. Conecte-se à internet para continuar.")

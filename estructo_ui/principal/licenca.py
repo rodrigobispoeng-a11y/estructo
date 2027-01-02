@@ -2,7 +2,7 @@
 
 - `abrir_com_licenca`: o portão, chamado pelo `app.py` antes da janela principal. Sem licença nem teste valendo, pede para
   entrar e instalar; se a pessoa sai, o programa fecha.
-- Com o programa aberto: confere a cada minuto e renova de 2 em 2 minutos em segundo plano, o que também diz
+- Com o programa aberto: confere a cada minuto e renova de minuto em minuto em segundo plano, o que também diz
   ao site que a licença está aberta aqui. Sem internet há 12 horas, a barra de
   estado mostra quanto falta para fechar; na última hora, um aviso. Terminou (24 horas, teste, bloqueio ou
   aberta em outro computador): a edição para
@@ -26,7 +26,7 @@ from estructo.licenca.servico import Licenca
 AVISO_SEM_INTERNET = timedelta(hours=12)
 AVISO_FINAL = timedelta(hours=1)
 CONFERIR_MS = 60_000
-RENOVAR_S = 120                             # o site considera aberto quem deu sinal há menos de 5 minutos
+RENOVAR_S = 50                              # a cada conferência; é por este sinal que outro computador pede a licença
 PERGUNTAR_DE_NOVO_S = 600                   # quem cancelou o fechamento para salvar é perguntado de novo
 
 
@@ -44,7 +44,10 @@ def abrir_com_licenca(splash=None, licenca: Licenca | None = None) -> Licenca | 
         splash.avancar(50, "Conferindo a licença…")
     try:
         # com o comprovante valendo, internet lenta não segura a abertura
-        licenca.renovar(tempo=5 if valendo else cliente.TEMPO_LIMITE)
+        renovada = licenca.renovar(tempo=5 if valendo else cliente.TEMPO_LIMITE)
+        if renovada is None and not valendo and licenca.guardado.token:
+            motivo = ("Sem internet para confirmar a licença. Para abrir sem internet, marque antes, em Arquivo › Licença, «Usar "
+                      "sem internet neste computador».")
     except (cliente.Recusado, ValueError) as erro:
         motivo = str(erro)
     if licenca.situacao().modo == Modo.COMPLETO:

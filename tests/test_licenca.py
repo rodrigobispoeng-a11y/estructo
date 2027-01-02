@@ -130,8 +130,8 @@ def test_teste_de_15_dias():
 
 def test_relogio_atrasado_nao_estende_a_licenca():
     kw = {"chave_publica_b64": PUBLICA_B64, "maquina": MAQ}
-    s = comprovante.situacao(_envelope(), agora=_t("2026-11-29T03:00:00Z"), ultima_vista=_t("2026-11-30T05:00:00Z"), **kw)
-    assert s.estado == Estado.VENCIDA
+    s = comprovante.situacao(_envelope(), agora=_t("2026-11-29T03:00:00Z"), relogio_atrasado=True, **kw)
+    assert s.estado == Estado.INVALIDA
     s = comprovante.situacao(_envelope(), agora=_t("2026-11-01T00:00:00Z"), **kw)            # conta da emissão
     assert s.restante == timedelta(hours=24)
 
@@ -180,10 +180,11 @@ SERIE = "EST-7KQM-4XTB-9RWP"
 
 class SiteFalso:
     """O site respondendo como `estructocalc-site/app/licenca_estructo.py` (assinado com a semente do TEST 1), com uma
-    licença. `aberta_em`: o outro computador com o programa aberto."""
+    licença. `aberta_em`: o outro computador a que ela está presa; `demora`: pedidos até ele parar (None: está sem internet)."""
 
     def __init__(self, agora, com_licenca=True):
         self.agora, self.fora_do_ar, self.recusar, self.aberta_em, self.fechados = agora, False, None, "", []
+        self.demora = 0
         self.instaladas, self.com_licenca, self.teste = {}, com_licenca, "nao" if com_licenca else "disponivel"
 
     def _comprovante(self, m, horas=24, **mais):
@@ -199,9 +200,12 @@ class SiteFalso:
         return {"licencas": [linha] if self.com_licenca else [], "teste": self.teste}
 
     def _vez(self, assumir):
-        if self.aberta_em and not assumir:
-            raise cliente.Recusado(409, f"Em uso no computador {self.aberta_em}.",
-                                   {"codigo": "em_uso", "computador": self.aberta_em})
+        if self.aberta_em and not (assumir and self.demora == 0):
+            if assumir and self.demora:
+                self.demora -= 1
+            raise cliente.Recusado(409, f"Em uso no computador {self.aberta_em}.", {
+                "codigo": "em_uso", "computador": self.aberta_em, "conectado": self.demora is not None,
+                "livre_em": "2026-11-30T03:00:00Z"})
         self.aberta_em = ""
 
     def entrar(self, email, senha, m):
@@ -235,6 +239,8 @@ class SiteFalso:
         return {"comprovante": self._comprovante(m)}
 
     def fechar(self, m, token, tempo):
+        if self.fora_do_ar:
+            raise cliente.SemConexao("sem internet")
         self.fechados.append(m)
         return {}
 
@@ -242,7 +248,7 @@ class SiteFalso:
 def _licenca(tmp_path, relogio, site=None, **kw):
     site = site or SiteFalso(lambda: relogio[0], **kw)
     return Licenca(pasta=tmp_path, chave_publica=PUBLICA_B64, exigir=True, id_maquina=MAQ, nome_maquina="PC",
-                   versao="0.1.900", agora=lambda: relogio[0], cliente_site=site), site
+                   versao="0.1.900", agora=lambda: relogio[0], decorrido=lambda: 0.0, cliente_site=site), site
 
 
 def _instalada(tmp_path, relogio):
@@ -292,16 +298,52 @@ def test_licenca_aberta_em_outro_computador(tmp_path):
     site.aberta_em = "NOTE"
     with pytest.raises(cliente.Recusado):
         lic.renovar()
-    assert lic.em_uso == "NOTE" and lic.situacao().modo == Modo.LEITURA
-    lic.fechar()
-    assert site.fechados == []                            # a vez é do outro: fechar aqui não solta a dele
+    assert lic.em_uso["computador"] == "NOTE" and lic.situacao().modo == Modo.LEITURA
+    assert site.fechados == [MAQ]                         # parou aqui e avisou: só então o site passa a licença adiante
     site.fora_do_ar = True                                # desligar a internet não traz a licença de volta
     lic2, _ = _licenca(tmp_path, relogio, site)
     assert lic2.renovar() is None and lic2.situacao().modo == Modo.LEITURA
     site.fora_do_ar = False
-    assert lic.renovar(assumir=True).estado == Estado.ATIVA and lic.em_uso == ""
+    assert lic.renovar(assumir=True).estado == Estado.ATIVA and lic.em_uso == {}
+
+
+def test_ao_sair_a_licenca_fica_livre_ou_reservada(tmp_path):
+    relogio = [_t("2026-11-29T03:00:00Z")]
+    lic, site = _instalada(tmp_path, relogio)
     lic.fechar()
     assert site.fechados == [MAQ]
+    site.fora_do_ar = True                                # fechou e desligou a internet: não abre, pode estar em outro
+    lic2, _ = _licenca(tmp_path, relogio, site)
+    assert lic2.renovar() is None and lic2.situacao().modo == Modo.LEITURA
+    site.fora_do_ar = False
+    assert lic2.renovar().estado == Estado.ATIVA
+    lic2.reservar = True                                  # vai para a obra: a licença fica presa a este computador
+    lic2.fechar()
+    assert site.fechados == [MAQ]
+    site.fora_do_ar = True
+    assert _licenca(tmp_path, relogio, site)[0].situacao().modo == Modo.COMPLETO
+
+
+def test_sair_sem_internet_mantem_a_licenca_neste_computador(tmp_path):
+    relogio = [_t("2026-11-29T03:00:00Z")]
+    lic, site = _instalada(tmp_path, relogio)
+    site.fora_do_ar = True                                # o site não soube: ela continua presa aqui, e aqui continua abrindo
+    lic.fechar()
+    assert _licenca(tmp_path, relogio, site)[0].situacao().modo == Modo.COMPLETO
+
+
+def test_atrasar_o_relogio_nao_da_mais_tempo(tmp_path):
+    relogio, aberto = [_t("2026-11-29T03:00:00Z")], [0.0]
+    lic, site = _instalada(tmp_path, relogio)
+    lic.decorrido = lambda: aberto[0]
+    lic._marcar(relogio[0])
+    aberto[0] = 1800                                      # meia hora de programa aberto com o relógio parado por alguém
+    assert lic.registrar_abertura().restante == timedelta(hours=23, minutes=30)
+    aberto[0] = 2 * 3600
+    assert lic.registrar_abertura().modo == Modo.COMPLETO and lic.situacao().estado == Estado.INVALIDA
+    lic2, _ = _licenca(tmp_path, relogio, site)           # reabrir com o relógio atrasado também não serve
+    s = lic2.situacao()
+    assert s.estado == Estado.INVALIDA and "voltou no tempo" in s.motivo
 
 
 def test_testar_sem_licenca_no_cadastro(tmp_path):

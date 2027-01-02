@@ -10,6 +10,7 @@ com o site roda fora da linha da interface (até 15 s sem resposta).
 from __future__ import annotations
 
 import contextlib
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
@@ -17,6 +18,7 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDialog,
     QFormLayout,
     QFrame,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QProgressDialog,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -35,11 +38,12 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.licenca import cliente
-from estructo.licenca.comprovante import Estado, Modo, Situacao
+from estructo.licenca.comprovante import Estado, Modo, Situacao, instante
 from estructo.licenca.servico import EM_USO, Licenca
 
 STATUS = {"disponivel": "Disponível", "instalada": "Instalada", "bloqueada": "Bloqueada", "vencida": "Vencida"}
 DIAS_TESTE = 15
+REPETIR_PEDIDO_S, LIMITE_ESPERA_S = 5, 150
 
 
 def _dia(texto: str | None) -> str:
@@ -54,14 +58,27 @@ def texto_restante(situacao: Situacao) -> str:
     return f"{minutos // 60} h" if minutos >= 60 else f"{minutos} min"
 
 
-def perguntar_em_uso(computador: str, pai: QWidget | None, aberto: bool = False, gerenciar: bool = True) -> str:
-    """A licença está aberta em outro computador: «aqui», «gerenciar» ou «sair» (a pessoa escolhe qual fica)."""
+def _hora(texto: str | None) -> str:
+    return instante(texto).astimezone().strftime("%d/%m às %H:%M") if texto else ""
+
+
+def perguntar_em_uso(em_uso: dict, pai: QWidget | None, aberto: bool = False, gerenciar: bool = True) -> str:
+    """A licença está em outro computador: «aqui», «gerenciar» ou «sair» (a pessoa escolhe qual fica)."""
+    computador = em_uso.get("computador")
     caixa = QMessageBox(QMessageBox.Icon.Question, "Licença em uso", f"Esta licença está em uso no computador {computador}.",
                         QMessageBox.StandardButton.NoButton, pai)
     caixa.setObjectName("perguntaLicencaEmUso")
-    caixa.setInformativeText("O Estructo roda em um computador por vez. Se você usar aqui, ele fecha lá em até 2 minutos, e "
-                             "quem estiver lá pode salvar o projeto.")
-    aqui = caixa.addButton("Continuar aqui e fechar lá" if aberto else "Usar aqui e fechar lá", QMessageBox.ButtonRole.AcceptRole)
+    if em_uso.get("conectado"):
+        explicacao = ("O Estructo roda em um computador por vez. Se você usar aqui, ele para lá em até 2 minutos, e quem estiver "
+                      "lá ainda pode salvar o projeto.")
+    else:
+        caixa.setIcon(QMessageBox.Icon.Warning)
+        explicacao = (f"{computador} está sem internet ou foi reservado para uso sem internet, e por isso a licença continua presa "
+                      f"a ele. Conecte-o e feche o Estructo lá. Sem isso, ela fica livre em {_hora(em_uso.get('livre_em'))}.")
+    caixa.setInformativeText(explicacao)
+    texto = ("Tentar de novo" if not em_uso.get("conectado") else "Continuar aqui e parar lá" if aberto else
+             "Usar aqui e parar lá")
+    aqui = caixa.addButton(texto, QMessageBox.ButtonRole.AcceptRole)
     outra = caixa.addButton("Gerenciar licenças…", QMessageBox.ButtonRole.ActionRole) if gerenciar else None
     sair = caixa.addButton("Fechar aqui" if aberto else "Sair" if gerenciar else "Cancelar", QMessageBox.ButtonRole.RejectRole)
     caixa.setDefaultButton(aqui)
@@ -70,25 +87,88 @@ def perguntar_em_uso(computador: str, pai: QWidget | None, aberto: bool = False,
     return {aqui: "aqui", outra: "gerenciar"}.get(caixa.clickedButton(), "sair")
 
 
+class EsperaLicenca(QProgressDialog):
+    """«Usar aqui»: repete o pedido até o outro computador parar, ele ficar sem internet ou a pessoa desistir."""
+
+    def __init__(self, assumir: Callable[[], Situacao | None], computador: str, pai: QWidget | None) -> None:
+        super().__init__(f"Esperando o computador {computador} parar o Estructo…\nLeva até 2 minutos.", "Desistir", 0, 0, pai)
+        self.setWindowTitle("Licença em uso")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setMinimumDuration(0)
+        self.setMinimumWidth(420)
+        self.setAutoClose(False)
+        self.setAutoReset(False)
+        self.assumir, self.conseguiu, self.erro = assumir, False, None
+        self._limite = time.monotonic() + LIMITE_ESPERA_S
+        self._executor = ThreadPoolExecutor(max_workers=1)
+        self._futuro = self._executor.submit(assumir)
+        self._relogio = QTimer(self)
+        self._relogio.setInterval(100)
+        self._relogio.timeout.connect(self._conferir)
+        self._relogio.start()
+        self._proxima: float | None = None
+
+    def _conferir(self) -> None:
+        if self._proxima is not None:
+            if time.monotonic() >= self._proxima:
+                self._proxima, self._futuro = None, self._executor.submit(self.assumir)
+            return
+        if not self._futuro.done():
+            return
+        self.erro = self._futuro.exception()
+        if self.erro is None and self._futuro.result() is None:
+            self.erro = cliente.SemConexao("sem conexão")
+        esperando = isinstance(self.erro, cliente.Recusado) and self.erro.codigo == EM_USO and self.erro.dados.get("conectado")
+        if esperando and time.monotonic() < self._limite:
+            self._proxima = time.monotonic() + REPETIR_PEDIDO_S
+            return
+        self._relogio.stop()
+        self.conseguiu = self.erro is None
+        self.done(0)
+
+    def exec(self) -> int:
+        resultado = super().exec()
+        self._relogio.stop()
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        return resultado
+
+
+def usar_aqui(assumir: Callable[[], Situacao | None], em_uso: dict, pai: QWidget | None, aberto: bool = False,
+              gerenciar: bool = True) -> tuple[str, str]:
+    """Pergunta qual computador fica e espera o outro parar. («aqui» se conseguiu, «gerenciar» ou «sair»; motivo do erro)."""
+    while True:
+        resposta = perguntar_em_uso(em_uso, pai, aberto, gerenciar)
+        if resposta != "aqui":
+            return resposta, ""
+        espera = EsperaLicenca(assumir, em_uso.get("computador", ""), pai)
+        espera.exec()
+        if espera.conseguiu:
+            return "aqui", ""
+        if isinstance(espera.erro, cliente.Recusado) and espera.erro.codigo == EM_USO:
+            em_uso = espera.erro.dados          # desistiu, ou o outro computador está sem internet: pergunta de novo
+            continue
+        return "gerenciar", texto_do_erro(espera.erro)
+
+
+def texto_do_erro(erro: BaseException | None) -> str:
+    if erro is None:
+        return ""
+    if isinstance(erro, cliente.SemConexao):
+        return "Sem conexão com o site. Confira a internet e tente de novo."
+    return str(erro) or erro.__class__.__name__
+
+
 def resolver_licenca(licenca: Licenca, pai: QWidget | None = None, motivo: str = "",
                      ao_mudar: Callable[[Situacao], None] | None = None) -> bool:
     """O programa não pode seguir sem licença: escolher o computador ou abrir o gerenciador. False: a pessoa saiu."""
     if licenca.em_uso:
-        resposta = perguntar_em_uso(licenca.em_uso, pai, aberto=pai is not None)
+        resposta, motivo = usar_aqui(lambda: licenca.renovar(assumir=True), licenca.em_uso, pai, aberto=pai is not None)
         if resposta == "sair":
             return False
-        if resposta == "aqui":
-            motivo = "Sem conexão com o site. Confira a internet e tente de novo."
-            try:
-                situacao = licenca.renovar(assumir=True)
-                if situacao is not None and situacao.modo == Modo.COMPLETO:
-                    if ao_mudar is not None:
-                        ao_mudar(situacao)
-                    return True
-            except (cliente.Recusado, ValueError) as erro:
-                motivo = str(erro)
-        else:
-            motivo = ""
+        if licenca.situacao().modo == Modo.COMPLETO:
+            if ao_mudar is not None:
+                ao_mudar(licenca.situacao())
+            return True
     return JanelaLicenca(licenca, pai, portao=True, ao_mudar=ao_mudar, motivo=motivo).exec() == QDialog.DialogCode.Accepted
 
 
@@ -135,6 +215,13 @@ class JanelaLicenca(QDialog):
         self.paginas.addWidget(self.pagina_entrar)
         self.paginas.addWidget(self.pagina_licencas)
         coluna.addWidget(self.paginas, 1)
+
+        self.sem_internet = QCheckBox("Usar sem internet neste computador (ao fechar, a licença fica presa a ele por até 24 horas)")
+        self.sem_internet.setObjectName("usarSemInternet")
+        self.sem_internet.setToolTip("Ao fechar o Estructo, a licença fica presa a este computador por até 24 horas, para abrir "
+                                     "sem internet.\nNesse tempo ela não abre em outro. Vale para o próximo fechamento.")
+        self.sem_internet.toggled.connect(lambda sim: setattr(self.licenca, "reservar", sim))
+        coluna.addWidget(self.sem_internet)
 
         self.mensagem = QLabel()
         self.mensagem.setObjectName("mensagemLicenca")
@@ -275,6 +362,8 @@ class JanelaLicenca(QDialog):
             self.email.setText(self.licenca.email or (s.dados or {}).get("email") or "")
         self.rotulo_conta.setText(f"Conta: {self.licenca.email}")
         self._preencher_tabela()
+        self.sem_internet.setVisible(ativa and not s.teste)
+        self.sem_internet.setChecked(self.licenca.reservar)
         self.botao_reconectar.setVisible(ligada and not conectado and not ativa and bool(self.licenca.guardado.token))
         self.botao_ok.setVisible(self.portao or conectado)
         self.botao_sair.setVisible(self.portao or not conectado)
@@ -359,13 +448,17 @@ class JanelaLicenca(QDialog):
                 self.ao_mudar(self.situacao)
             if isinstance(erro, cliente.Recusado) and erro.codigo == EM_USO and assumir is not None:
                 self.mensagem.hide()
-                if perguntar_em_uso(str(erro.dados.get("computador")), self, gerenciar=False) == "aqui":
-                    self._pedir(assumir, texto, sucesso)
+                resposta, motivo = usar_aqui(assumir, erro.dados, self, gerenciar=False)
+                self.atualizar()
+                if self.ao_mudar is not None:
+                    self.ao_mudar(self.situacao)
+                if resposta == "aqui":
+                    self._mostrar(sucesso)
+                elif motivo:
+                    self._mostrar(motivo, erro=True)
                 return
-            if isinstance(erro, cliente.SemConexao):
-                self._mostrar("Sem conexão com o site. Confira a internet e tente de novo.", erro=True)
-            elif erro is not None:
-                self._mostrar(str(erro) or erro.__class__.__name__, erro=True)
+            if erro is not None:
+                self._mostrar(texto_do_erro(erro), erro=True)
             elif sucesso:
                 self._mostrar(sucesso)
             else:
@@ -409,11 +502,13 @@ class JanelaLicenca(QDialog):
     def atualizar_lista(self) -> None:
         self._pedir(self.licenca.listar, "Consultando o site…")
 
-    def _conferida(self, acao: Callable[[], Situacao]) -> Callable[[], None]:
-        """Comprovante recém-emitido que já chega vencido: o relógio deste computador está adiantado."""
-        def rodar() -> None:
-            if acao().estado == Estado.VENCIDA:
+    def _conferida(self, acao: Callable[[], Situacao]) -> Callable[[], Situacao]:
+        """Comprovante recém-emitido que já chega sem valer: o relógio deste computador está errado."""
+        def rodar() -> Situacao:
+            situacao = acao()
+            if situacao.estado != Estado.ATIVA:
                 raise RuntimeError("A data ou a hora deste computador está errada. Acerte no Windows e tente de novo.")
+            return situacao
         return rodar
 
     def instalar(self) -> None:
@@ -433,7 +528,7 @@ class JanelaLicenca(QDialog):
         daqui = self._daqui(x)
         onde = "deste computador" if daqui else "de " + ", ".join(c.get("nome") or "outro computador" for c in x["computadores"])
         consequencia = "O Estructo deixa de funcionar aqui" if daqui else "O Estructo deixa de funcionar lá"
-        alvo = self.licenca.maquina if daqui else None
+        alvo = self.licenca.maquina if daqui else None        # de longe, o site recusa se ela estiver em uso
         if QMessageBox.question(self, "Desinstalar a licença", f"Desinstalar a licença {x['serie']} {onde}?\n\n{consequencia} "
                                 "até instalar outra licença. Nenhum projeto é alterado.") == QMessageBox.StandardButton.Yes:
             self._pedir(lambda: self.licenca.desinstalar(x["serie"], alvo), "Desinstalando…",

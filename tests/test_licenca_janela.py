@@ -25,7 +25,7 @@ CAPTURAS = Path(os.environ["ESTRUCTO_CAPTURAS"]) if os.environ.get("ESTRUCTO_CAP
 def _licenca(tmp_path, relogio, site=None, **kw):
     site = site or SiteFalso(lambda: relogio[0], **kw)
     return Licenca(pasta=tmp_path / "lic", chave_publica=PUBLICA_B64, exigir=True, id_maquina=MAQ,
-                   nome_maquina="NOTE-RODRIGO", versao="0.1.900", agora=lambda: relogio[0], cliente_site=site), site
+                   nome_maquina="NOTE-RODRIGO", versao="0.1.900", agora=lambda: relogio[0], decorrido=lambda: 0.0, cliente_site=site), site
 
 
 @pytest.fixture
@@ -130,11 +130,10 @@ def test_instalar_licenca_aberta_em_outro_computador_pergunta(tmp_path, qtbot, r
     d = _janela_licenca(qtbot, lic, portao=True)
     _entrar(d)
     respostas, perguntas = ["sair", "aqui"], []
-    monkeypatch.setattr(tela, "perguntar_em_uso", lambda pc, *a, **k: perguntas.append(pc) or respostas.pop(0))
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda em_uso, *a, **k: perguntas.append(em_uso["computador"]) or respostas.pop(0))
     for ativa in (False, True):
         d.botao_instalar.click()
         d.esperar()
-        d.esperar()                                       # a segunda conversa, quando escolhe usar aqui
         assert (d.situacao.estado == Estado.ATIVA) is ativa
     assert perguntas == ["PC-ESCRITORIO"] * 2
 
@@ -146,21 +145,26 @@ def test_pergunta_de_qual_computador_fica(qtbot, botao, resposta):
 
     from estructo_ui.janelas.licenca import perguntar_em_uso
 
+    em_uso = {"computador": "PC-ESCRITORIO", "conectado": botao != 2, "livre_em": "2026-11-30T15:00:00Z"}
+
     def clicar():
         caixa = QApplication.activeModalWidget()
         assert "PC-ESCRITORIO" in caixa.text()
         if botao == 0:
             _capturar(caixa, "G15.4-5-em-uso.png")
+        if botao == 2:
+            assert "30/11 às" in caixa.informativeText()
+            _capturar(caixa, "G15.4-7-presa-sem-internet.png")
         caixa.buttons()[[b.text()[:4] for b in caixa.buttons()].index(("Usar", "Gere", "Sair")[botao])].click()
     QTimer.singleShot(50, clicar)
-    assert perguntar_em_uso("PC-ESCRITORIO", None) == resposta
+    assert perguntar_em_uso(em_uso, None) == resposta
 
 
 def test_portao_da_abertura(tmp_path, qtbot, relogio, monkeypatch):
     from estructo_ui.janelas import licenca as tela
     from estructo_ui.principal.licenca import abrir_com_licenca
     perguntas = []
-    monkeypatch.setattr(tela, "resolver_licenca", lambda lic, motivo="": perguntas.append((lic.em_uso, motivo)) or False)
+    monkeypatch.setattr(tela, "resolver_licenca", lambda lic, motivo="": perguntas.append((lic.em_uso.get("computador", ""), motivo)) or False)
     lic, _ = _licenca(tmp_path, relogio)
     assert abrir_com_licenca(licenca=lic) is None and perguntas == [("", "")]
     lic, site = _instalada(tmp_path, relogio)
@@ -179,7 +183,31 @@ def test_escolher_usar_aqui_assume_a_licenca(tmp_path, qtbot, relogio, monkeypat
     monkeypatch.setattr(tela, "perguntar_em_uso", lambda *a, **k: "sair")
     assert not tela.resolver_licenca(lic)
     monkeypatch.setattr(tela, "perguntar_em_uso", lambda *a, **k: "aqui")
+    monkeypatch.setattr(tela, "REPETIR_PEDIDO_S", 0.05)
+    site.demora = 2                                       # o outro computador só para no terceiro pedido
     assert tela.resolver_licenca(lic) and site.aberta_em == "" and lic.situacao().estado == Estado.ATIVA
+
+
+def test_outro_computador_sem_internet_nao_cede_a_licenca(tmp_path, qtbot, relogio, monkeypatch):
+    from estructo_ui.janelas import licenca as tela
+    lic, site = _instalada(tmp_path, relogio)
+    site.aberta_em, site.demora = "NOTE", None
+    with pytest.raises(Exception, match="NOTE"):
+        lic.renovar()
+    respostas, vistos = ["aqui", "sair"], []
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda em_uso, *a, **k: vistos.append(em_uso["conectado"]) or respostas.pop(0))
+    assert not tela.resolver_licenca(lic) and vistos == [False, False]
+    assert lic.situacao().estado == Estado.SEM_ATIVACAO
+
+
+def test_espera_o_outro_computador_parar(qtbot):
+    from estructo_ui.janelas.licenca import EsperaLicenca
+    espera = EsperaLicenca(lambda: None, "PC-ESCRITORIO", None)
+    qtbot.addWidget(espera)
+    espera.show()
+    _capturar(espera, "G15.4-6-esperando.png")
+    qtbot.waitUntil(lambda: espera.erro is not None)      # sem conexão: para de esperar
+    assert not espera.conseguiu
 
 
 def test_sem_internet_avisa_e_ao_fim_das_24_horas_para(janela, tmp_path, qtbot, relogio, monkeypatch):
@@ -230,6 +258,10 @@ def test_arquivo_licenca_com_o_programa_aberto(janela, tmp_path, qtbot, relogio,
     janela.iniciar_licenca(lic)
     janela.abrir_licenca()
     d = janela.janela_licenca
+    assert d.sem_internet.isVisibleTo(d)
+    d.sem_internet.click()
+    assert lic.reservar
+    _capturar(d, "G15.4-8-arquivo-licenca.png")
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     d.botao_desinstalar.click()
     d.esperar()

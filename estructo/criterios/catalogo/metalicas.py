@@ -40,21 +40,30 @@ def _medida(chave: str, rotulo: str, padrao: float, minimo: float, maximo: float
 
 
 # AS.2 (D-3491): o prefixo da marca pela função da peça ou da chapa; o que não tem linha própria sai como «outras barras»
+# AS.2z (D-4586): o conjunto em maiúsculas com ponto, PM.1; a peça simples em minúsculas sem ponto, pm1
 PREFIXOS: dict[str, tuple[str, str]] = {
-    "pilar": ("pilares", "PL"), "viga": ("vigas", "VG"), "barra": ("outras barras", "BR"), "terca": ("terças", "TR"),
-    "viga_cobertura": ("vigas de cobertura", "VC"), "contraventamento": ("contraventamentos", "CV"), "tirante": ("tirantes", "TI"),
-    "corrente": ("linhas de corrente", "BR"), "longarina": ("longarinas", "BR"), "montante": ("montantes de fechamento", "BR"),
-    "mao_francesa": ("mãos-francesas", "BR"), "tesoura": ("tesouras", "TS"), "pilar_trelicado": ("pilares treliçados", "PT"),
-    "conjunto": ("conjuntos só de chapas", "CJ"), "cantoneira": ("cantoneiras de ligação", "CL"),
-    "perfil": ("perfis dos conjuntos soldados", "PF"),                    # AS.2w (D-4570)
-    "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
-    "chapa_topo": ("chapas de topo e emendas", "TP"), "chapa_ligacao": ("chapas de ligação", "LT"), "enrijecedor": ("enrijecedores", "ER"),
-    "arruela": ("arruelas de chapa", "AR"), "longarina_escada": ("longarinas de escada", "LE"),
-    "travessa_escada": ("travessas de escada", "TE"), "guarda_corpo": ("peças de guarda-corpo", "GC"), "grade": ("grades de piso", "GR"),
-    "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
-    "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
-    "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD"),
-    "esticador": ("esticadores dos tirantes", "ES"), "manilha": ("manilhas dos cabos", "MA"), "laco": ("laços dos cabos, com sapatilho e grampos", "LC")}
+    "pilar": ("pilares", "PM."), "viga": ("vigas", "VM."), "barra": ("outras barras", "BR."), "terca": ("terças", "TÇ."),
+    "viga_cobertura": ("vigas de cobertura", "VC."), "contraventamento": ("contraventamentos", "CV."), "contraventamento_cobertura": ("contraventamentos da cobertura", "CC."),
+    "tirante": ("tirantes", "TI."),
+    "corrente": ("linhas de corrente", "CR."), "longarina": ("longarinas", "LG."), "montante": ("montantes de fechamento", "MT."),
+    "mao_francesa": ("mãos-francesas", "MF."), "tesoura": ("tesouras", "TS."), "pilar_trelicado": ("pilares treliçados", "PT."),
+    "conjunto": ("conjuntos só de chapas", "CJ."), "cantoneira": ("cantoneiras de ligação", "CL."),
+    "perfil": ("perfis dos conjuntos soldados", ""),                    # AS.2w (D-4570); vazio: o da peça, em minúsculas e sem ponto
+    "chapa": ("chapas lançadas no modelo", "ch"), "chapa_base": ("chapas de base", "b"),
+    "chapa_topo": ("chapas de topo e emendas", "tp"), "chapa_ligacao": ("chapas de ligação", "lt"), "enrijecedor": ("enrijecedores", "er"),
+    "arruela": ("arruelas de chapa", "ar"), "longarina_escada": ("longarinas de escada", "LE."),
+    "travessa_escada": ("travessas de escada", "TE."), "guarda_corpo": ("peças de guarda-corpo", "GC."), "grade": ("grades de piso", "gr"),
+    "nervura_piso": ("nervuras de piso", "NV."), "requadro_piso": ("requadros de piso", "RQ."),
+    "marinheiro": ("peças de escada marinheiro", "EM."), "barra_chata": ("barras chatas curvadas", "bc"),
+    "helicoidal": ("peças de escada helicoidal", "EH."), "madeira": ("pranchas de madeira", "md"),
+    "esticador": ("esticadores dos tirantes", "es"), "manilha": ("manilhas dos cabos", "ma"), "laco": ("laços dos cabos, com sapatilho e grampos", "lc")}
+# os de antes da AS.2z, que a obra já numerada com eles continua usando
+PREFIXOS_ANTIGOS = {"pilar": "PL", "viga": "VG", "barra": "BR", "terca": "TR", "viga_cobertura": "VC", "contraventamento": "CV", "tirante": "TI",
+                    "corrente": "BR", "longarina": "BR", "montante": "BR", "mao_francesa": "BR", "tesoura": "TS", "pilar_trelicado": "PT", "conjunto": "CJ",
+                    "cantoneira": "CL", "perfil": "PF", "chapa": "CH", "chapa_base": "B", "chapa_topo": "TP", "chapa_ligacao": "LT", "enrijecedor": "ER",
+                    "arruela": "AR", "longarina_escada": "LE", "travessa_escada": "TE", "guarda_corpo": "GC", "grade": "GR", "nervura_piso": "NV",
+                    "requadro_piso": "RQ", "marinheiro": "EM", "barra_chata": "BC", "helicoidal": "EH", "madeira": "MD", "esticador": "ES", "manilha": "MA",
+                    "laco": "LC"}
 
 
 def _prefixo(chave: str, quais: str, padrao: str) -> DefinicaoCriterio:

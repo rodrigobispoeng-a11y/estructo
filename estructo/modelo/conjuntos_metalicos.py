@@ -237,6 +237,7 @@ SUPORTES = {nome: (b * 0.0254, t * 0.0254) for nome, b, t in (               # A
     ('1.1/4" × 3/16"', 1.25, 3 / 16), ('1.1/4" × 1/4"', 1.25, 1 / 4), ('1.1/2" × 1/4"', 1.5, 1 / 4), ('1.1/4" × 3/8"', 1.25, 3 / 8), ('1.1/2" × 3/8"', 1.5, 3 / 8),
     ('2" × 3/8"', 2.0, 3 / 8), ('2" × 1/2"', 2.0, 1 / 2), ('2.1/2" × 1/2"', 2.5, 1 / 2), ('3" × 1/2"', 3.0, 1 / 2), ('3" × 5/8"', 3.0, 5 / 8))}
 TELAS = ("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283")        # AS.9j
+ATE_A_MESA, NA_MARCA = "Até a ponta da mesa", "Na linha marcada"               # AS.2z7: a borda da laje de steel deck
 _NO_DECK = (("linha", (pr.DECK,)),)
 _COM_USO = (*_NO_DECK, ("vibracao", tuple(USOS)))
 SEM_TRANSLUCIDA, COM_TRANSLUCIDA = "Não", "Em faixas do beiral ao alto"                 # AS.9d
@@ -492,6 +493,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("sentido", "Sentido das chapas", ATRAVESSA, opcoes=(ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA),
                   ajuda="De apoio a apoio: atravessa as vigas e barras que mais correm na área."),
         _medida("afastar", "Afastar do plano", 0.0, -5.0, 5.0, ajuda="Para cima no piso; para quem olha, na vista de pé."),
+        Parametro("borda", "Borda sobre viga de aço", ATE_A_MESA, opcoes=(ATE_A_MESA, NA_MARCA), se=_NO_DECK,
+                  ajuda="No lado livre marcado no eixo ou em cima da mesa da viga, a fôrma e a laje vão até a ponta de fora da mesa, onde fica a contenção do concreto."),
         _medida("laje", "Altura total da laje", 0.15, 0.05, 1.0, se=(("linha", (pr.DECK,)),), ajuda="Do fundo da onda à face de cima do concreto."),
         Parametro("fck", "Concreto da laje (fck)", 25.0, "resistencia", minimo=20.0, maximo=90.0, casas=0, se=(("linha", (pr.DECK,)),)),
         Parametro("escoras", "Linhas de escora por vão", 0, minimo=0, maximo=3, se=(("linha", (pr.DECK,)),),

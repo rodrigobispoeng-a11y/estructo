@@ -12,22 +12,21 @@ from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes.metalica_folha import (
-    LIGACOES,
     N_PERFIL,
     N_SUBTITULO,
-    _documento,
     _Folha,
-    _largura,
     _mm,
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA
-from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 
 DO_CABO = 170.0                  # mm do terminal do cabo mostrados depois da chapa de olhal
 DA_REDONDA = 70.0                # mm de barra redonda mostrados depois da chapa de ponta
 ALEM_DOS_PARAFUSOS = 260.0       # mm de viga mostrados depois da ligação
+
+
+DISTANCIAS = (6.0, 9.0, 12.0, 16.0, 20.0, 25.0, 32.0, 40.0)         # mm de papel, da chamada à peça
 
 
 def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
@@ -48,10 +47,12 @@ def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
         return x, y if float((np.mean([b.meio for b in n.parafusos], 0) - n.ponto) @ y) > 0 else -y
     if n.tipo in mc.DAS_BARRAS:                              # de frente para a chapa
         para = n.parafusos[0].d.copy()
-        if abs(para[2]) > 0.7:                               # a da cobertura, vista por cima, com o banzo na horizontal
+        if abs(para[2]) > 0.7 or n.tipo == mc.TRAVEJAMENTO:  # a da cobertura, vista por cima, com o banzo na horizontal; no travejamento, sempre com a barra deitada
             para *= math.copysign(1.0, para[2])
             x = n.eixo_do_apoio - (n.eixo_do_apoio @ para) * para
             x *= 1.0 if (round(float(x[0]), 3), float(x[1])) > (0.0, 0.0) else -1.0
+            if abs(para[2]) <= 0.7 and np.cross(para, x)[2] < 0:             # o que é de cima na barra fica em cima, como no corte
+                para = -para
         else:
             x = np.cross(mv.Z, para)
             x *= 1.0 if (round(float(x[0]), 3), float(x[1])) > (0.0, 0.0) else -1.0
@@ -95,34 +96,6 @@ def detalhes(nos, primeiro: int = 1) -> list[mn.Tipo]:
 
 def nome_do_desenho(d: mn.Tipo) -> str:
     return f"Detalhe {d.numero:02d}"
-
-
-def desenhos(o, ds: list[mn.Tipo], verificada=None) -> list:
-    """`verificada`: {«DET. 03»: a linha embaixo do título, da ligação dimensionada} (MET.22c)."""
-    return [_detalhe(o, d, 300 + d.numero, (verificada or {}).get(d.nome, "")) for d in ds]
-
-
-# --- o desenho --------------------------------------------------------------------------------------------------------------
-def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
-    n = d.nos[0]
-    nome = nome_do_desenho(d)
-    f = _Folha(o.escala(nome, min(o.escala_tipica("ligacao"), ESCALA_DO_TRAVEJAMENTO) if n.tipo == mc.TRAVEJAMENTO else o.escala_tipica("ligacao")))
-    f.em(0.0, 0.0)
-    oc = mv.Ocupado()
-    if n.tipo == mc.DE_TERCA:
-        _suporte(o, f, oc, n)
-    elif n.tipo == mc.TRAVEJAMENTO:
-        _travejamento(o, f, oc, n)
-    elif n.tipo == mc.DE_BARRA or n.em_tubo:
-        _contraventamento(o, f, oc, n)
-    elif n.tipo == mc.CRUZAMENTO:
-        _cruzamento(o, f, oc, n)
-    else:
-        {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
-    x0, y0, x1, _y1 = f.caixa()
-    texto, espelhados = mn.titulo(d)
-    mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob="; ".join(x for x in (espelhados, verificada) if x))
-    return _documento(f, nome, LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
 def _parafusadas(corpos, bs) -> list:
@@ -256,7 +229,7 @@ def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
 def _chamar(f, oc, chamadas) -> None:
     for textos, alvo, para in chamadas:
         mv.chamada_livre(f, oc, textos, f.p(alvo), nivel=mv.N_MARCA, preferir=(float(para[0]) * 1.4, float(para[1]) * 1.4),
-                         distancias=(6.0, 9.0, 12.0, 16.0, 20.0, 25.0))
+                         distancias=DISTANCIAS)
 
 
 def _na_ligacao(n: mc.No, v: mc.Peca) -> vs.Corpo:
@@ -338,7 +311,6 @@ def _o_que_e(n: mc.No, v: mc.Peca) -> str:
 
 
 ALEM_DA_CHAPA = 110.0            # mm do perfil que recebe a chapa, mostrados de cada lado dela
-ENTRE_AS_VISTAS = 34.0           # mm no papel
 BARRA_ALEM = 170.0               # mm da barra depois do último parafuso
 
 
@@ -353,11 +325,11 @@ def _porcas_da_base(o, n: mc.No, chapas, a) -> list:
     return saida
 
 
-def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
+def _contraventamento(o, f: _Folha, oc, n: mc.No) -> None:
     """MET.22b: a chapa de nó do contraventamento, de frente, com as medidas dos furos e da ponta de cada barra, e olhando ao longo do perfil que a
     recebe."""
     x, y = eixos_do_no(n)
-    para, a = np.cross(x, y), n.eixo_do_apoio
+    a = n.eixo_do_apoio
     chapas = n.chapas
     pts = np.vstack([q for c in chapas for q in c.faces] + [np.array([b.p, b.p + b.d * b.mm]) for b in n.parafusos])
     s = (pts - n.ponto) @ a
@@ -369,7 +341,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
     corpos = [*cortado([recebe, *outras], do_apoio), *chapas, *_porcas_da_base(o, n, outras, a)]
     barras = []
     for v in n.vigas:
-        d, bs = _para_fora(n, v), n.dos(v)
+        d, bs = para_fora(n, v), n.dos(v)
         # o ponto de trabalho de cada barra: a que chega por baixo da viga vai ao eixo dela, a de cima ao topo (D-3403)
         dela = mc.no_eixo_do_apoio(n.apoio, v, np.mean([b.meio for b in bs], 0), bs[0].d) if len(n.vigas) > 1 else n.ponto
         longe = max(float((b.p - dela) @ d) for b in bs) + BARRA_ALEM
@@ -442,8 +414,6 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
             key=lambda p: min(float(np.linalg.norm(p - np.array([d @ x, d @ y]) * 150)) for _v, d, *_r in barras))
     chamadas.append(([_nome_do_apoio(n), mn.perfil_do_apoio(n)], r, r / (np.linalg.norm(r) or 1.0)))
     _chamar(f, oc, chamadas)
-    if com_corte:
-        _ao_longo(f, n, corpos, para, a)
 
 
 def _cruzamento(o, f: _Folha, oc, n: mc.No) -> None:
@@ -478,11 +448,11 @@ def _cruzamento(o, f: _Folha, oc, n: mc.No) -> None:
     _chamar(f, oc, chamadas)
 
 
-def _suporte(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
+def _suporte(o, f: _Folha, oc, n: mc.No) -> None:
     """MET.22h: o suporte da terça ou da longarina, olhando ao longo do perfil que o recebe, que aparece em corte: a chapa, os furos e as pontas das
-    terças; ao lado, a vista ao longo da terça."""
+    terças."""
     x, y = eixos_do_no(n)
-    para, a, recebe, chapas, nervuras = np.cross(x, y), n.eixo_do_apoio, n.perfil_do_apoio, n.chapas, n.nervuras
+    para, recebe, chapas, nervuras = np.cross(x, y), n.perfil_do_apoio, n.chapas, n.nervuras
 
     def em(c, e) -> tuple[float, float]:
         q = (np.vstack(c.faces) - n.ponto) @ e
@@ -511,7 +481,7 @@ def _suporte(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
         _quebra(f, oc, p, q)
     baixo, alto = min(em(c, y)[0] for c in tercas), max(em(c, y)[1] for c in tercas)
     c0 = max(chapas, key=lambda c: em(c, y)[1])
-    (cx0, cx1), (cy0, cy1) = em(c0, x), em(c0, y)
+    cx1, (cy0, cy1) = em(c0, x)[1], em(c0, y)
     fim = max(em(c, x)[1] for c in tercas), min(em(c, x)[0] for c in tercas)
     # à direita, a folga e a altura da terça; à esquerda, os furos na chapa; em cima, os furos e as pontas ao longo da terça
     tombada = abs(float(n.parafusos[0].d @ y)) > TOMBADA      # aqui sairia encurtada: as alturas vão para a vista ao longo da terça
@@ -534,12 +504,17 @@ def _suporte(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
         b = min(n.na_alma, key=lambda b: float((b.meio - n.ponto) @ (x + y)))
         chamadas.append(([*_textos(n.na_alma), "NO TRANSPASSE"], np.array([(b.meio - n.ponto) @ x, (b.meio - n.ponto) @ y - 0.7 * b.ø]), (-0.4, -1.0)))
     _chamar(f, oc, chamadas)
-    if com_corte:
-        _ao_longo_da_terca(f, n, placas, x, y, a, max(cx1, *(p[0] for p in furos[:len(n.parafusos)])) + 40.0, c0 if tombada else None)
+
+
+def alturas_na_lateral(f: _Folha, oc, n: mc.No) -> None:
+    """A chapa do suporte inclinada em relação à terça: as alturas dela saem na vista de lado, em verdadeira grandeza."""
+    x, y = eixos_do_no(n)
+    if n.tipo == mc.DE_TERCA and abs(float(n.parafusos[0].d @ y)) > TOMBADA:
+        c0 = max(n.chapas, key=lambda c: float((np.vstack(c.faces) @ y).max()))
+        _alturas(f, oc, n, c0, [c for v in n.vigas for c in v.corpos if c.tipo == pd.PERFIL], x, np.cross(y, x), y)
 
 
 TOMBADA = 0.05                    # seno do ângulo entre a chapa do suporte e a perpendicular da viga
-COTA_AO_LADO = 12.0               # mm de papel
 CABE_O_TEXTO_MM = 3.5
 
 
@@ -547,30 +522,27 @@ ALEM_DO_TRAVEJAMENTO = 90.0       # mm de perfil mostrados de cada lado da chapa
 ESCALA_DO_TRAVEJAMENTO = 5        # a peça tem de 60 a 300 mm: na de 1/10 as cotas não cabem
 
 
-def _travejamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
-    """MET.14l2h: a chapa ou a cantoneira dobrada de frente, com os furos cotados, e o corte pelos parafusos, com os dois perfis e a distância deles."""
-    a = n.eixo_do_apoio
+def _travejamento(f: _Folha, oc, n: mc.No) -> None:
+    """MET.14l2h: a chapa ou a cantoneira dobrada de frente, com os furos cotados."""
     x, y = eixos_do_no(n)
     para = np.cross(x, y)
 
     def faixa(corpos, e) -> tuple[float, float]:
         q = (np.vstack([fa for c in corpos for fa in c.faces]) - n.ponto) @ e
         return float(q.min()), float(q.max())
-    # de frente só as do lado de quem olha: as da outra face são iguais
-    da_frente = max((faixa(p.corpos, para)[1] for p in n.soltas), default=0.0)
-    vistas = [p for p in n.soltas if faixa(p.corpos, para)[1] > da_frente - 1.0]
-    meus = [b for b in n.parafusos if any(p is q for p in b.pecas for q in vistas)]
+    vistas, meus = _da_frente(n, para)
     chapas = [c for p in vistas for c in p.corpos]
     perfis = [c for v in {id(v): v for v in (n.apoio, *n.vigas)}.values() for c in v.corpos if c.tipo == pd.PERFIL]
     (x0, x1), (y0, y1) = faixa(chapas, x), faixa(chapas, y)
     lo, hi = x0 - ALEM_DO_TRAVEJAMENTO, x1 + ALEM_DO_TRAVEJAMENTO
-    aparados = cortado(perfis, [(n.ponto + lo * x, x), (n.ponto + hi * x, -x)])
+    planos = [(n.ponto + lo * x, x), (n.ponto + hi * x, -x)]
+    aparados = cortado(perfis, planos)
     _linhas(f, oc, [*aparados, *chapas], n, x, y, ocultas=lambda c: c.tipo == pd.CHAPA)
     _parafusos_da_vista(f, n, meus, x, y)
     dele = faixa(perfis, x)
     comeca = max(lo, dele[0])
     for v in {id(v): v for v in (n.apoio, *n.vigas)}.values():
-        w = faixa([c for c in v.corpos if c.tipo == pd.PERFIL], y)
+        w = faixa(cortado([c for c in v.corpos if c.tipo == pd.PERFIL], planos), y)
         for t in (lo, hi):
             if dele[0] < t - 1.0 < t + 1.0 < dele[1]:
                 _quebra(f, oc, (t, w[0]), (t, w[1]))
@@ -585,14 +557,22 @@ def _travejamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
                 ([c.marca, ("" if c.perfil.startswith("L ") else "Ch ") + c.perfil], np.array([x0 + 0.3 * (x1 - x0), y0]), (-0.4, -1.0)),
                 (list(dict.fromkeys(v.perfil for v in (n.apoio, *n.vigas))), np.array([comeca + 0.2 * ((x0 if x0 - comeca > 20.0 else x1) - comeca), w0]), (-1.0, -1.0))]
     _chamar(f, oc, chamadas)
-    if com_corte:
-        _corte_do_travejamento(f, n, perfis, a, para, max((b.meio - n.ponto) @ a for b in meus))
 
 
-def _corte_do_travejamento(f: _Folha, n: mc.No, perfis, a, para, s: float) -> None:
-    """À direita da vista: a seção dos dois perfis na linha de parafusos, e as chapas das duas faces."""
+def _da_frente(n: mc.No, para) -> tuple[list, list]:
+    """(as chapas soltas do lado de quem olha, os parafusos delas): as da outra face são iguais."""
+    frente = {id(p): float(((np.vstack([fa for c in p.corpos for fa in c.faces]) - n.ponto) @ para).max()) for p in n.soltas}
+    vistas = [p for p in n.soltas if frente[id(p)] > max(frente.values()) - 1.0]
+    return vistas, [b for b in n.parafusos if any(p is q for p in b.pecas for q in vistas)]
+
+
+def corte_do_travejamento(f: _Folha, n: mc.No) -> None:
+    """No lugar da vista de lado: a seção dos dois perfis na linha de parafusos, com a distância deles, e as chapas das duas faces."""
     from estructo.aplicacoes.metalica_conjuntos import hachurar
     from estructo.modelo import perfis_metalicos as pf
+    a, para = n.eixo_do_apoio, np.cross(*eixos_do_no(n))
+    perfis = [c for v in {id(v): v for v in (n.apoio, *n.vigas)}.values() for c in v.corpos if c.tipo == pd.PERFIL]
+    s = max((b.meio - n.ponto) @ a for b in _da_frente(n, para)[1])
     if s < np.mean([c.caixa for p in n.soltas for c in p.corpos], (0, 1)) @ a - n.ponto @ a:          # de onde a aba dobrada se vê atrás do corte
         a, s = -a, max(float((b.meio - n.ponto) @ -a) for b in n.parafusos)
     y = np.array(mv.Z, float) - float(a[2]) * a              # a seção em pé; na barra vertical, com a face das chapas para cima
@@ -606,8 +586,6 @@ def _corte_do_travejamento(f: _Folha, n: mc.No, perfis, a, para, s: float) -> No
             corpos.append(replace(inteiro, arestas=linhas) if c.tipo == pd.PERFIL else inteiro)
     ls = mv.linhas(f, corpos, n.ponto, x, y)
     q = np.array([p for linha in ls for p in (linha.a, linha.b)])
-    _x0, y0, x1, y1 = f.caixa()
-    f.em(x1 + ENTRE_AS_VISTAS * f.mm - float(q[:, 0].min()) / 1000, (y0 + y1) / 2 - float(q[:, 1].min() + q[:, 1].max()) / 2000)
     for v in {id(v): v for v in (n.apoio, *n.vigas)}.values():
         p = pf.catalogo().get(v.perfil)
         forma = [(k.contorno, k.vazio) for k in pf.contornos(p)] if p is not None else []
@@ -621,7 +599,6 @@ def _corte_do_travejamento(f: _Folha, n: mc.No, perfis, a, para, s: float) -> No
     if len(meio) > 1:
         _cadeia(f, oc, [(u, float(q[:, 1].max())) for u in meio], (0.0, 1.0), 8.0)
     pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
-    f.em(0.0, 0.0)
     f.texto(N_SUBTITULO, "CORTE NOS PARAFUSOS", (pe[0], pe[1] - 6.0 * f.mm), alinhar="esquerda")
 
 
@@ -677,68 +654,10 @@ def _hachurar_o_apoio(f: _Folha, n: mc.No, x, y) -> None:
     hachurar(f, n.perfil_do_apoio, no_papel(pf.contorno(p)), [no_papel(vazio)] if vazio else [])
 
 
-def _ao_longo_da_terca(f: _Folha, n: mc.No, placas, x, y, a, corte: float, cotar=None) -> None:
-    """À direita da primeira vista: a viga de lado, a espessura da chapa e a seção da terça encostada nela. `cotar`: a chapa inclinada, com as alturas
-    medidas ao longo dela."""
-    direita = np.cross(y, x)                                 # olhando de +x para o nó
-    recebe = cortado([n.perfil_do_apoio], [(n.ponto - 1.6 * ALEM_DA_CHAPA * a, a), (n.ponto + 1.6 * ALEM_DA_CHAPA * a, -a)])
-    tercas = []
-    for c in (c for v in n.vigas for c in v.corpos if c.tipo == pd.PERFIL):
-        inteiro, linhas = vs._fatia(c, n.ponto + corte * x, -x, False)
-        if inteiro is not None:
-            tercas.append(replace(inteiro, arestas=linhas) if len(linhas) else inteiro)
-    corpos = [*recebe, *placas, *tercas]
-    ls = mv.linhas(f, corpos, n.ponto, direita, y)
-    q = np.array([p for linha in ls for p in (linha.a, linha.b)])
-    _x0, y0, x1, y1 = f.caixa()
-    f.em(x1 + (ENTRE_AS_VISTAS / 2 + (0.0 if cotar is None else COTA_AO_LADO)) * f.mm - float(q[:, 0].min()) / 1000, 0.0)
-    oc = mv.Ocupado()
-    mv.desenhar(f, ls)
-    _parafusos_da_vista(f, n, n.parafusos, direita, y)
-    if cotar is not None:
-        _alturas(f, oc, n, cotar, [c for v in n.vigas for c in v.corpos if c.tipo == pd.PERFIL], x, direita, y)
-    r = (np.vstack(recebe[0].faces) - n.ponto) @ y
-    dele = (np.vstack(n.perfil_do_apoio.faces) - n.ponto) @ direita
-    for t in (-1.6 * ALEM_DA_CHAPA, 1.6 * ALEM_DA_CHAPA):
-        if float(dele.min()) < t - 1.0 < t + 1.0 < float(dele.max()):
-            _quebra(f, oc, (t, float(r.min())), (t, float(r.max())))
-    pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
-    f.em(0.0, 0.0)
-    f.texto(N_SUBTITULO, f"VISTA AO LONGO DA {n.funcao.upper()}", (pe[0], pe[1] - 6.0 * f.mm), alinhar="esquerda")
-
-
-def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:
-    """A segunda vista, à direita da primeira: o perfil que recebe em corte, a chapa de canto e a barra encostada nela."""
-    d = sum(_para_fora(n, v) for v in n.vigas)
-    d = d - (d @ a) * a
-    if np.linalg.norm(d) < 0.2:                              # uma barra para cada lado: vale a primeira
-        d = _para_fora(n, n.vigas[0])
-        d = d - (d @ a) * a
-    x = d / np.linalg.norm(d)
-    y = para if abs(para[2]) > 0.7 else np.cross(a if a[2] >= 0 else -a, x)
-    if n.em_tubo:                                            # o tubo que passa inteiro aparece em corte
-        t = np.cross(x, y)
-        fim = max(float(((c.caixa[0] + c.caixa[1]) / 2 - n.ponto) @ t) + ALEM_DA_CHAPA for c in n.chapas)
-        inteiro, corte = vs._fatia(n.perfil_do_apoio, n.ponto + fim * t, -t, False)
-        corpos = [replace(inteiro, arestas=corte), *corpos[1:]]
-    ls = mv.linhas(f, corpos, n.ponto, x, y)
-    q = np.array([p for linha in ls for p in (linha.a, linha.b)])
-    _x0, y0, x1, y1 = f.caixa()
-    f.em(x1 + ENTRE_AS_VISTAS * f.mm - float(q[:, 0].min()) / 1000, (y0 + y1) / 2 - float(q[:, 1].min() + q[:, 1].max()) / 2000)
-    oc = mv.Ocupado()
-    mv.desenhar(f, ls)
-    for r in ls:
-        oc.reta(f.p(r.a), f.p(r.b))
-    _parafusos_da_vista(f, n, n.parafusos, x, y)
-    pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
-    f.em(0.0, 0.0)
-    f.texto(N_SUBTITULO, ("VISTA AO LONGO DA " if n.apoio.elemento == pd.VIGA else "VISTA AO LONGO DO ") + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
-
-
 def _rasgo(n: mc.No, q) -> float:
     """mm do rasgo do tubo que passa inteiro: a largura da chapa, `q` de frente, medida ao longo dele."""
     x, y = eixos_do_no(n)
-    d, a = _para_fora(n, n.vigas[0]), n.eixo_do_apoio
+    d, a = para_fora(n, n.vigas[0]), n.eixo_do_apoio
     g = np.array([-(d @ y), d @ x])
     return round(float(np.ptp(q @ g)) / abs(float(np.array([a @ x, a @ y]) @ g)))
 
@@ -749,7 +668,7 @@ def _nome_do_apoio(n: mc.No) -> str:
     return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO", mc.fb.BARRA: "PERFIL" if n.requadro else "CONTRAVENTAMENTO"}.get(n.apoio.elemento, "PERFIL")
 
 
-def _para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:
+def para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:
     """A direção da barra, do nó para a outra ponta."""
     d = v.R[:, 0]
     return d if float((np.mean([b.meio for b in n.dos(v)], 0) - n.ponto) @ d) > 0 else -d
@@ -766,6 +685,8 @@ def _texto_da_chapa(o, n: mc.No, c) -> list:
     """«CH2», «Ch 129 × 218 × 9,5» e a solda."""
     dados = c.dados
     forma = getattr(dados, "chapa", None)                    # a da tesoura; a do conjunto soldado traz a marca
+    if forma is not None and forma not in o.f.chapas:        # a da peça de fábrica, com a posição dela
+        forma = getattr(forma, "forma", forma)
     marca = o.f.chapas.get(forma, "") if forma is not None else getattr(dados, "marca", "")
     forma = forma or next((k for k, m in o.f.chapas.items() if m == marca), None)
     if forma is None:

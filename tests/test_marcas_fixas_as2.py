@@ -61,7 +61,7 @@ def test_numerar_guarda_as_marcas_que_a_lista_mostra():
     h.executar(np_.numerar(e))
     assert _pecas(e) == antes and {x.situacao for x in np_.linhas(e)} == {nu.FIXA}
     [n] = e.numeracao_metalica
-    assert {m.marca: len(m.pecas) for m in n.marcas if m.classe == mf.PECA} == {"PL1": 6, "VG1": 8}
+    assert {m.marca: len(m.pecas) for m in n.marcas if m.classe == mf.PECA} == {"PM.1": 6, "VM.1": 8}
     with pytest.raises(cm.ComandoRecusado, match="em dia"):
         np_.numerar(e)
     h.desfazer()
@@ -78,21 +78,21 @@ def test_sem_aco_nao_ha_o_que_numerar():
 
 
 def test_mudar_uma_peca_nao_renumera_as_outras(numerado):
-    """A V1 do mezanino, a primeira da lista, ganha outro perfil: sem marcas fixas ela viraria a VG1 e as outras, a VG2."""
+    """A V1 do mezanino, a primeira da lista, ganha outro perfil: sem marcas fixas ela viraria a VM.1 e as outras, a VM.2."""
     _p, e, h = numerado
     v1 = e.pavimentos[1].vigas[0]
     h.executar(cm.alterar(e, v1.id, perfil="W 310 × 52,0"))
     solta = copy.deepcopy(e)
     solta.numeracao_metalica.clear()
-    assert len(_pecas(solta)["VG1"]) == 2                         # como era: a mudada toma o número das outras
+    assert len(_pecas(solta)["VM.1"]) == 2                         # como era: a mudada toma o número das outras
     x = _linhas(e)
-    assert x["VG1"].quantidade == 6 and x["VG1"].situacao == nu.FIXA and x["VG1"].mudanca == "Quantidade: 8 → 6"
-    assert x["VG2"].quantidade == 2 and x["VG2"].situacao == nu.SEM_MARCA
-    assert x["VG2"].mudanca.startswith("Era VG1. Perfil principal: W 310 × 38,7 → W 310 × 52,0")
+    assert x["VM.1"].quantidade == 6 and x["VM.1"].situacao == nu.FIXA and x["VM.1"].mudanca == "Quantidade: 8 → 6"
+    assert x["VM.2"].quantidade == 2 and x["VM.2"].situacao == nu.SEM_MARCA
+    assert x["VM.2"].mudanca.startswith("Era VM.1. Perfil principal: W 310 × 38,7 → W 310 × 52,0")
     avisos = " ".join(fb.fabricacao(e).avisos)
-    assert "VG2 (era VG1)" in avisos and "VG1 (de 8 para 6)" in avisos
+    assert "VM.2 (era VM.1)" in avisos and "VM.1 (de 8 para 6)" in avisos
     h.executar(np_.numerar(e))
-    assert {x.situacao for x in np_.linhas(e)} == {nu.FIXA} and _linhas(e)["VG2"].quantidade == 2
+    assert {x.situacao for x in np_.linhas(e)} == {nu.FIXA} and _linhas(e)["VM.2"].quantidade == 2
 
 
 def test_todas_as_pecas_da_marca_revistas_ficam_com_ela(numerado):
@@ -100,26 +100,26 @@ def test_todas_as_pecas_da_marca_revistas_ficam_com_ela(numerado):
     for pav in e.pavimentos[1:]:
         for v in pav.vigas:
             h.executar(cm.alterar(e, v.id, perfil="W 310 × 52,0"))
-    x = _linhas(e)["VG1"]
+    x = _linhas(e)["VM.1"]
     assert (x.situacao, x.quantidade) == (nu.MUDOU, 8) and "W 310 × 38,7 → W 310 × 52,0" in x.mudanca
-    assert "reveja as pranchas já emitidas: VG1" in " ".join(fb.fabricacao(e).avisos)
+    assert "reveja as pranchas já emitidas: VM.1" in " ".join(fb.fabricacao(e).avisos)
     h.executar(np_.numerar(e))
-    assert _linhas(e)["VG1"].situacao == nu.FIXA and "VG2" not in _linhas(e)
+    assert _linhas(e)["VM.1"].situacao == nu.FIXA and "VM.2" not in _linhas(e)
 
 
 def test_numero_usado_nao_volta_para_outra_peca(numerado):
     _p, e, h = numerado
     ids = [v.id for pav in e.pavimentos[1:] for v in pav.vigas]
     h.executar(cm.alterar(e, ids[0], perfil="W 310 × 52,0"))
-    h.executar(np_.numerar(e))                                    # VG2 existe
+    h.executar(np_.numerar(e))                                    # VM.2 existe
     h.executar(cm.alterar(e, ids[0], perfil="W 310 × 38,7"))      # e deixa de existir
-    assert _linhas(e)["VG1"].quantidade == 8 and _linhas(e)["VG2"].situacao == np_.FORA
+    assert _linhas(e)["VM.1"].quantidade == 8 and _linhas(e)["VM.2"].situacao == np_.FORA
     h.executar(np_.numerar(e))
     h.executar(cm.alterar(e, ids[1], perfil="W 200 × 15,0"))
     x = _linhas(e)
-    assert x["VG3"].quantidade == 2 and x["VG2"].situacao == np_.FORA
+    assert x["VM.3"].quantidade == 2 and x["VM.2"].situacao == np_.FORA
     h.executar(cm.alterar(e, ids[1], perfil="W 310 × 52,0"))      # a mesma forma da aposentada volta a ter a marca dela
-    assert _linhas(e)["VG2"].situacao == nu.FIXA
+    assert _linhas(e)["VM.2"].situacao == nu.FIXA
 
 
 def test_peca_nova_igual_entra_na_marca_e_a_diferente_ganha_numero(numerado):
@@ -128,12 +128,12 @@ def test_peca_nova_igual_entra_na_marca_e_a_diferente_ganha_numero(numerado):
     h.executar(cm.criar(e, nova, e.pavimentos[1].id))
     x = _linhas(e)
     # a V9 chega nas mesas do P1 e do P4: as duas vigas da alma encurtam e ganham chapa simples; as outras seis não mudam de marca
-    assert (x["VG1"].quantidade, x["VG2"].quantidade, x["VG3"].quantidade) == (6, 2, 1) and x["PL1"].quantidade == 4
-    assert x["VG2"].mudanca.startswith("Era VG1") and x["VG3"].mudanca == "Peça nova"
+    assert (x["VM.1"].quantidade, x["VM.2"].quantidade, x["VM.3"].quantidade) == (6, 2, 1) and x["PM.1"].quantidade == 4
+    assert x["VM.2"].mudanca.startswith("Era VM.1") and x["VM.3"].mudanca == "Peça nova"
     h.executar(np_.numerar(e))
     h.desfazer()
     h.desfazer()                                                  # sem a V9, tudo como estava numerado
-    assert {i.situacao for i in np_.linhas(e)} == {nu.FIXA} and _linhas(e)["VG1"].quantidade == 8
+    assert {i.situacao for i in np_.linhas(e)} == {nu.FIXA} and _linhas(e)["VM.1"].quantidade == 8
 
 
 def test_renumerar_do_zero_volta_a_ordem_do_modelo(numerado):
@@ -141,7 +141,7 @@ def test_renumerar_do_zero_volta_a_ordem_do_modelo(numerado):
     h.executar(cm.alterar(e, e.pavimentos[1].vigas[0].id, perfil="W 310 × 52,0"))
     h.executar(np_.numerar(e, do_zero=True))
     x = _linhas(e)
-    assert x["VG1"].quantidade == 2 and x["VG2"].quantidade == 6 and {i.situacao for i in x.values()} == {nu.FIXA}
+    assert x["VM.1"].quantidade == 2 and x["VM.2"].quantidade == 6 and {i.situacao for i in x.values()} == {nu.FIXA}
 
 
 # --- arquivo e cópias ---------------------------------------------------------------------------------------------------
@@ -166,18 +166,18 @@ def test_copia_do_edificio_leva_as_marcas(numerado):
 def test_prefixo_por_funcao(numerado):
     p, e, h = numerado
     p.criterios = [Criterio("metalicas_prefixo_viga", "V-")]
-    assert set(_pecas(e, p.criterios)) == {"PL1", "VG1"}          # numerada: o prefixo novo só vale para número novo
+    assert set(_pecas(e, p.criterios)) == {"PM.1", "VM.1"}          # numerada: o prefixo novo só vale para número novo
     h.executar(cm.alterar(e, e.pavimentos[1].vigas[0].id, perfil="W 310 × 52,0"))
-    assert set(_pecas(e, p.criterios)) == {"PL1", "PL2", "VG1", "V-1"}      # a viga mais pesada muda a furação dos três pilares dela
+    assert set(_pecas(e, p.criterios)) == {"PM.1", "PM.2", "VM.1", "V-1"}      # a viga mais pesada muda a furação dos três pilares dela
     h.executar(np_.numerar(e, p.criterios, do_zero=True))
-    assert set(_pecas(e, p.criterios)) == {"PL1", "PL2", "V-1", "V-2"}
+    assert set(_pecas(e, p.criterios)) == {"PM.1", "PM.2", "V-1", "V-2"}
 
 
 @pytest.mark.parametrize("ruim", ["V 1", "V2", "PILARGRANDE"])
 def test_prefixo_fora_do_padrao_avisa_e_usa_o_do_programa(ruim):
     _p, e = _galpao()
     f = fb.fabricacao(e, [Criterio("metalicas_prefixo_viga", ruim)])
-    assert any("fora do padrão" in a for a in f.avisos) and any(m.marca == "VG1" for m in f.marcas)
+    assert any("fora do padrão" in a for a in f.avisos) and any(m.marca == "VM.1" for m in f.marcas)
 
 
 def test_mesmo_prefixo_em_duas_funcoes_nao_repete_marca():
@@ -193,9 +193,9 @@ def test_soldar_chapa_num_pilar_so_muda_a_marca_dele(obra):  # noqa: F811
     h.executar(np_.numerar(e))
     _chapa(obra, (-0.1, 1.0), (0.1, 1.3), espessura=12.5, onde=lp.FACE_DA_FRENTE)
     x = _linhas(e)
-    assert x["PL1"].quantidade == 5 and x["PL2"].quantidade == 1 and "Chapa a mais na segunda" in x["PL2"].mudanca
-    assert "Ch 200 × 300 × 12,5" in x["PL2"].mudanca or "Ch 300 × 200 × 12,5" in x["PL2"].mudanca
-    assert x["CH1"].situacao == nu.SEM_MARCA
+    assert x["PM.1"].quantidade == 5 and x["PM.2"].quantidade == 1 and "Chapa a mais na segunda" in x["PM.2"].mudanca
+    assert "Ch 200 × 300 × 12,5" in x["PM.2"].mudanca or "Ch 300 × 200 × 12,5" in x["PM.2"].mudanca
+    assert x["ch1"].situacao == nu.SEM_MARCA
 
 
 def test_peca_principal_escolhida_da_a_marca_do_conjunto(obra):  # noqa: F811
@@ -210,7 +210,7 @@ def test_peca_principal_escolhida_da_a_marca_do_conjunto(obra):  # noqa: F811
         np_.trocar_principal(e, e.pilares[1].id)
     h.executar(np_.trocar_principal(e, c.id))
     x = _linhas(e)
-    assert c.id in x["CJ1"].ids and x["CJ1"].situacao == nu.SEM_MARCA and x["PL1"].quantidade == 5
+    assert c.id in x["CJ.1"].ids and x["CJ.1"].situacao == nu.SEM_MARCA and x["PM.1"].quantidade == 5
     h.executar(np_.numerar(e, do_zero=True))
     assert ps.conjunto_da(e, c.id).principal == c.id              # renumerar não desfaz a escolha
     h.executar(np_.trocar_principal(e, pilar.id))
@@ -250,7 +250,7 @@ def test_mudar_uma_tesoura_nao_mexe_nas_iguais():
     da1, da2 = ({i for k, i in t.barras.items() if k.startswith(r)} for r in ("1|", "2|"))
     h.executar(cm.alterar(e, sorted(da2)[0], perfil="W 200 × 15,0"))
     x = _linhas(e)
-    assert [x[f"TS{k}"].quantidade for k in (1, 2, 3)] == [2, 1, 1] and set(x["TS3"].ids) == da2 and da1 < set(x["TS1"].ids)
+    assert [x[f"TS.{k}"].quantidade for k in (1, 2, 3)] == [2, 1, 1] and set(x["TS.3"].ids) == da2 and da1 < set(x["TS.1"].ids)
     assert np_.comparar(e, sorted(da1)[0], sorted(da2)[0])
     chapa = ps.ChapaMetalica("X", origem=next(b for b in e.barras_metalicas if b.id in da1).inicio, espessura=10.0)
     h.executar(cm.criar(e, chapa))
@@ -260,7 +260,7 @@ def test_mudar_uma_tesoura_nao_mexe_nas_iguais():
 
 
 def test_marca_do_arquivo_ifc_nao_se_da_a_outra_peca(tmp_path):
-    """A V1 lida do arquivo é VG1. Mudada, ela volta aos critérios; o VG1 fica reservado para quando ela voltar."""
+    """A V1 lida do arquivo é VM.1. Mudada, ela volta aos critérios; o VM.1 fica reservado para quando ela voltar."""
     import ifc_metalico_sintetico as si
 
     from estructo.bim import leitura_aco_ifc as la
@@ -275,7 +275,7 @@ def test_marca_do_arquivo_ifc_nao_se_da_a_outra_peca(tmp_path):
     h.executar(np_.numerar(e))
     h.executar(cm.alterar(e, v1.id, perfil=perfil))
     marcas = [m.marca for m in fb.fabricacao(e).marcas]
-    assert len(marcas) == len(set(marcas)) and "VG1" in marcas
+    assert len(marcas) == len(set(marcas)) and "VM.1" in marcas
 
 
 def test_medida_em_meio_milimetro_agrupa_igual():
@@ -294,12 +294,12 @@ def test_quadro_prancha_e_cnc_dao_a_mesma_marca(numerado):
     h.executar(cm.alterar(e, e.pavimentos[1].vigas[0].id, perfil="W 310 × 52,0"))
     h.executar(np_.numerar(e))
     q = pc.quadro(e)
-    assert {i.marca: i.quantidade for i in q.grupos[pc.CONJUNTOS]} == {"PL1": 3, "PL2": 3, "VG1": 6, "VG2": 2}
+    assert {i.marca: i.quantidade for i in q.grupos[pc.CONJUNTOS]} == {"PM.1": 3, "PM.2": 3, "VM.1": 6, "VM.2": 2}
     cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
     nomes = " ".join(d.nome for d in e.documentos)
-    assert "VG1" in nomes and "VG2" in nomes
-    # no CNC, o perfil de cada conjunto tem a marca dele (AS.2w); os de PL1 e PL2 têm furos diferentes, das duas vigas
-    assert {tuple(x.conjuntos): x.quantidade for x in xc.linhas(e) if not x.chapa} == {("PL1",): 3, ("PL2",): 3, ("VG1",): 6, ("VG2",): 2}
+    assert "VM.1" in nomes and "VM.2" in nomes
+    # no CNC, o perfil de cada conjunto tem a marca dele (AS.2w); os de PM.1 e PM.2 têm furos diferentes, das duas vigas
+    assert {tuple(x.conjuntos): x.quantidade for x in xc.linhas(e) if not x.chapa} == {("PM.1",): 3, ("PM.2",): 3, ("VM.1",): 6, ("VM.2",): 2}
 
 
 # --- comparar -----------------------------------------------------------------------------------------------------------
@@ -370,7 +370,7 @@ def test_soldar_nao_acusa_as_soldas_que_ja_havia(obra):  # noqa: F811
     h.executar(np_.numerar(e))
     _chapa(obra, (2.0, 3.75), (2.2, 3.95), espessura=12.5, onde=lp.FACE_DA_FRENTE)
     x = next(i for i in np_.linhas(e) if i.funcao == "Viga" and i.situacao == nu.SEM_MARCA)
-    [d] = [d for d in cp.comparar(_linhas(e)["VG1"].ficha, x.ficha) if d.o_que == "Soldas"]
+    [d] = [d for d in cp.comparar(_linhas(e)["VM.1"].ficha, x.ficha) if d.o_que == "Soldas"]
     assert d.a == cp.SO_AQUI and d.b.startswith("1× Ch") and "12,5" in d.b
 
 
@@ -402,7 +402,7 @@ def test_aba_das_marcas(qapp, obra, monkeypatch):  # noqa: F811
     c = _chapa(obra, (-0.1, 1.0), (0.1, 1.3), espessura=12.5, onde=lp.FACE_DA_FRENTE)
     j = JanelaPecasEConjuntos(p, e, lambda d: (h.executar(d), True)[1], None, [c.id], marcas=True)
     m = j.marcas
-    assert j.abas.currentWidget() is m and [x.marca for x in m.escolhidas()] == ["PL2"] and "provisórias" in m.lembrete.text()
+    assert j.abas.currentWidget() is m and [x.marca for x in m.escolhidas()] == ["PM.2"] and "provisórias" in m.lembrete.text()
     assert m.numerar() and "em dia" in m.lembrete.text() and j.abas.tabText(2) == "Marcas"
     assert not m.numerar() and "em dia" in m.lembrete.text()
     m.escolher([c.id])

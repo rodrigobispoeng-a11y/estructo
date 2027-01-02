@@ -281,7 +281,7 @@ def test_avisos():
 def test_prancha_com_os_cortes_da_calha(tipo):
     p, e, telha, _pag = _com_calha(parede=True, calha=tipo, suporte=BARRA)
     docs = _docs(p, e)
-    detalhes = _textos(next(d for n, d in docs.items() if n.startswith("Detalhes do telhamento") and n.endswith(telha.nome)))
+    detalhes = _textos(next(d for n, d in docs.items() if n.startswith("Detalhes das calhas") and n.endswith(telha.nome)))
     assert any("BEIRAL COM CALHA" in t for t in detalhes) and any("CALHA NO CONDUTOR" in t for t in detalhes)
     for medida in ("250", "150", "80"):
         assert medida in detalhes

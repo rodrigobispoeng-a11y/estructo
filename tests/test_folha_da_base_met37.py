@@ -18,9 +18,9 @@ def test_arruela_do_tamanho_da_lista(obra):
     o, docs = obra
     for c, *_ in o.bases[0].arruelas:
         assert max(x for x, _y in c) - min(x for x, _y in c) == pytest.approx(80.0)
-    assert [c.largura for c, m in o.o.f.chapas.items() if m == "AR1"] == [80.0]
+    assert [c.largura for c, m in o.o.f.chapas.items() if m == "ar1"] == [80.0]
     [doc] = [d for d in docs if d.nome == "Base 01"]
-    assert {"AR1", "(TÍP.)"} <= {a.texto for a in _textos(doc)}
+    assert {"ar1", "(TÍP.)"} <= {a.texto for a in _textos(doc)}
 
 
 def _textos(doc):
@@ -31,4 +31,6 @@ def test_numero_curto_por_fora(obra):
     [doc] = [d for d in obra[1] if d.nome == "Base 01"]
     (a, b), (meio,) = ([x.pontos[0] for x in _textos(doc) if x.texto == t] for t in ("55", "370"))
     assert a[1] == pytest.approx(b[1]) == pytest.approx(meio[1])                     # os três na mesma linha, sem outra fila
-    assert min(a[0], b[0]) < -0.240 and max(a[0], b[0]) > 0.240                      # além das bordas da chapa, a 240 mm do meio
+    # AS.2z5: nos quadrantes a origem do desenho é o canto dele; o meio da chapa é o da cota de 370
+    meio_x = 0.5 * sum(x.pontos[0][0] for x in _textos(doc) if x.texto == "185")
+    assert min(a[0], b[0]) < meio_x - 0.240 and max(a[0], b[0]) > meio_x + 0.240                      # além das bordas da chapa, a 240 mm do meio

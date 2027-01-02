@@ -40,7 +40,7 @@ def _vazio(escala=10, **aplicacao) -> dd.DocumentoDesenho:
     """Um desenho em branco com os níveis da metálica."""
     from estructo.aplicacoes.metalica_folha import APLICACAO, NIVEIS, TIPO
     return dd.DocumentoDesenho(tipo=TIPO, nome="X", escala=escala, niveis=[dd.NivelDesenho(n, x) for n, x in NIVEIS],
-                               aplicacao={"tipo": APLICACAO, "marca": "VG9", **aplicacao})
+                               aplicacao={"tipo": APLICACAO, "marca": "VM.9", **aplicacao})
 
 
 def _linha(doc, *pontos, nivel=fm.N_CHAPA) -> str:
@@ -68,7 +68,7 @@ def _textos(doc, objetos) -> list[str]:
 
 def test_corrente_da_folha_lida_de_volta_da_os_mesmos_numeros(folhas):
     vistas = 0
-    for nome in ("PL1", "PL2", "PL3", "VG1"):
+    for nome in ("PM.1", "PM.2", "PM.3", "VM.1"):
         doc = folhas[nome]
         for grupo in {o.conjunto for o in doc.objetos if o.conjunto.startswith(cm.COTA + " ")}:
             objetos = [o for o in doc.objetos if o.conjunto == grupo]
@@ -128,7 +128,7 @@ def test_adicionar_remover_mover_e_combinar_cotas():
 
 
 def test_cota_da_folha_vira_editavel_ao_ganhar_um_ponto(folhas):
-    doc = copy.deepcopy(folhas["VG1"])
+    doc = copy.deepcopy(folhas["VM.1"])
     o = next(o for o in doc.objetos if o.conjunto.startswith(cm.COTA + " "))
     c = cm.corrente_de(doc, o.id)
     meio = tuple((c.pontos[0][k] + c.pontos[1][k]) / 2 for k in (0, 1))
@@ -141,7 +141,7 @@ def test_cota_da_folha_vira_editavel_ao_ganhar_um_ponto(folhas):
 
 
 def test_solda_pela_janela_e_pela_peca_do_modelo(folhas):
-    doc = copy.deepcopy(folhas["PL3"])
+    doc = copy.deepcopy(folhas["PM.3"])
     peca = next(x for x in doc.aplicacao["pecas_no_desenho"] if x.get("solda"))
     x0, y0, x1, y1 = peca["caixa"]
     (o,) = _usar(doc, "Símbolo de solda", ((x0 + x1) / 2, (y0 + y1) / 2), (x1 + 0.3, y1 + 0.2))
@@ -159,8 +159,8 @@ def test_solda_pela_janela_e_pela_peca_do_modelo(folhas):
 
 
 def test_marcas_notas_e_marcar_todas(folhas):
-    doc = copy.deepcopy(folhas["PL3"])
-    assert me.pecas(doc) and all(x["marcada"] for x in me.pecas(doc) if x["marca"].startswith("CH"))      # a folha já marca as chapas soldadas
+    doc = copy.deepcopy(folhas["PM.3"])
+    assert me.pecas(doc) and all(x["marcada"] for x in me.pecas(doc) if x["marca"].startswith("ch"))      # a folha já marca as chapas soldadas
     doc.objetos = [o for o in doc.objetos if not o.conjunto.startswith(cm.MARCA)]
     faltam = [x["marca"] for x in me.pecas(doc) if not x["marcada"]]
     cd.aplicar(doc, me.marcar_todas(doc))
@@ -178,16 +178,16 @@ def test_marcas_notas_e_marcar_todas(folhas):
     x = next(q for q in doc.aplicacao["pecas_no_desenho"] if q["marca"] == faltam[0])["caixa"]
     c = ((x[0] + x[2]) / 2, (x[1] + x[3]) / 2)
     (n,) = _usar(doc, "Nota associativa", c, (c[0] + 0.5, c[1] + 0.5), texto="<marca> no <conjunto>, <quantidade> peças")
-    assert n.anotacao.texto == f"{fm.peca_no_ponto(doc, c)['marca']} no PL3, {doc.aplicacao['quantidade']} peças"
+    assert n.anotacao.texto == f"{fm.peca_no_ponto(doc, c)['marca']} no PM.3, {doc.aplicacao['quantidade']} peças"
 
 
 def test_chamada_da_folha_vira_marca_editavel(folhas):
-    doc = copy.deepcopy(folhas["PL3"])
-    o = next(o for o in doc.objetos if o.conjunto.startswith(cm.MARCA) and o.anotacao is not None and o.anotacao.texto.startswith("CH"))
+    doc = copy.deepcopy(folhas["PM.3"])
+    o = next(o for o in doc.objetos if o.conjunto.startswith(cm.MARCA) and o.anotacao is not None and o.anotacao.texto.startswith("ch"))
     dif = fm.marca_editavel(doc, o.id)
     cd.aplicar(doc, dif)
     (nova,) = [e.objeto for e in dif.criados]
-    assert nova.anotacao.tipo == "Marca" and nova.anotacao.texto.startswith("CH") and not dd.validar(doc)
+    assert nova.anotacao.tipo == "Marca" and nova.anotacao.texto.startswith("ch") and not dd.validar(doc)
 
 
 def test_cortes_detalhe_revisao_nivel_e_letra_seguinte():
@@ -246,7 +246,7 @@ def test_edicao_de_linhas():
 
 def test_o_que_o_editor_desenha_sai_no_dxf(tmp_path, folhas):
     from estructo.desenho import dxf_documento as dx
-    doc = copy.deepcopy(folhas["PL1"])
+    doc = copy.deepcopy(folhas["PM.1"])
     espec = sm.solda(sm.lado("Filete", tamanho="7"), contorno=True, obra=True)
     _usar(doc, "Símbolo de solda", (0.0, 0.0), (0.2, 0.2), espec=espec)
     _usar(doc, "Texto", (0.5, 0.5), texto="VER NOTA 3", moldura="Hexágono")
@@ -259,14 +259,14 @@ def test_o_que_o_editor_desenha_sai_no_dxf(tmp_path, folhas):
 
 def test_peca_simples_do_conjunto(galpao, folhas):
     p, e = galpao
-    inteiro, so = folhas["PL3"], md.peca_simples(e, p.criterios, "PL3")
-    assert so.nome == "Perfil PF2" and so.aplicacao["peca_simples"] and 0 < so.aplicacao["peso"] < inteiro.aplicacao["peso"]
-    assert not any((o.anotacao is not None and o.anotacao.texto.startswith("CH")) for o in so.objetos)
+    inteiro, so = folhas["PM.3"], md.peca_simples(e, p.criterios, "PM.3")
+    assert so.nome == "Perfil pm2" and so.aplicacao["peca_simples"] and 0 < so.aplicacao["peso"] < inteiro.aplicacao["peso"]
+    assert not any((o.anotacao is not None and o.anotacao.texto.startswith("ch")) for o in so.objetos)
     assert md.peca_simples(e, p.criterios, "ZZ") is None
     e2 = copy.deepcopy(e)
-    assert "Perfil PF2" not in folhas
+    assert "Perfil pm2" not in folhas
     e2.documentos.append(so)
-    assert "Perfil PF2" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
+    assert "Perfil pm2" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
 
 
 def test_as_47_ferramentas_da_metalica():

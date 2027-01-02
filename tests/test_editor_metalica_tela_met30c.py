@@ -1,6 +1,6 @@
 """MET.30c na tela: arrastar as tags pelo texto, os botões de tag e de solda e a janela da tag que lê da peça.
 
-Oráculo: a CH1 é 220 × 400 × 12,5 (`capturar_met25.montar`)."""
+Oráculo: a ch1 é 220 × 400 × 12,5 (`capturar_met25.montar`)."""
 from __future__ import annotations
 
 import copy
@@ -25,7 +25,7 @@ M = fm.PREFIXO
 def pilar():
     from tools.bench.capturar_met25 import montar
     p, e, _h, _v = montar()
-    return next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "PL3")
+    return next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "PM.3")
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def w(qtbot, pilar):
     return w
 
 
-def _peca(doc, marca="CH1"):
+def _peca(doc, marca="ch1"):
     return max((x["caixa"] for x in doc.aplicacao["pecas_no_desenho"] if x["marca"] == marca), key=lambda c: (c[2] - c[0]) * (c[3] - c[1]))
 
 
@@ -75,13 +75,13 @@ def _folga(v) -> float:
 
 def test_tag_da_folha_se_arrasta_pelo_texto(w):
     v, doc = w.vista, w.vista.doc
-    texto = next(o for o in doc.objetos if o.conjunto.startswith(cm.MARCA) and o.anotacao is not None and o.anotacao.texto == "CH1" and fm.marca_editavel(doc, o.id))
+    texto = next(o for o in doc.objetos if o.conjunto.startswith(cm.MARCA) and o.anotacao is not None and o.anotacao.texto == "ch1" and fm.marca_editavel(doc, o.id))
     alvo, lugar = fm.pontos_da_chamada(doc, texto.id)[:2]
     centro = _meio_do_texto(doc, fm.chamada_de(doc, texto.id)[0].anotacao)
     _arrastar(v, centro, (centro[0] + 0.4, centro[1] + 0.3))
     assert len(v.selecionados) == 1
     d = next(o for o in v.doc.objetos if o.id == v.selecionados[0]).anotacao
-    assert d.tipo == "Marca" and d.texto == "CH1" and d.pontos[0] == pytest.approx(alvo)
+    assert d.tipo == "Marca" and d.texto == "ch1" and d.pontos[0] == pytest.approx(alvo)
     assert d.pontos[1] == pytest.approx((lugar[0] + 0.4, lugar[1] + 0.3), abs=_folga(v))             # anda o que o cursor andou, sem pulo
     centro = _meio_do_texto(v.doc, d)
     _arrastar(v, centro, (centro[0] - 0.1, centro[1]))                                              # e de novo, em seguida
@@ -134,7 +134,7 @@ def test_janela_da_tag_mostra_os_campos_e_aceita_texto_livre(w):
     w.perguntar_marca = janela
     assert w.abrir_propriedades(o.id) and visto["texto"] == "e = <espessura>" and {"Espessura", "Dimensão", "Aço"} <= set(visto["campos"])
     d = next(x for x in w.vista.doc.objetos if x.id == o.id).anotacao
-    assert d.texto == "CH1 #12,5" and d.conteudo["modelo"] == "<marca> #<espessura>" and d.conteudo["moldura"] == "Retangular"
+    assert d.texto == "ch1 #12,5" and d.conteudo["modelo"] == "<marca> #<espessura>" and d.conteudo["moldura"] == "Retangular"
     w.perguntar_marca = lambda *_a: {"texto": "SÓ TEXTO", "moldura": "Linha", "altura": 2.0}
     assert w.abrir_propriedades(o.id)
     d = next(x for x in w.vista.doc.objetos if x.id == o.id).anotacao

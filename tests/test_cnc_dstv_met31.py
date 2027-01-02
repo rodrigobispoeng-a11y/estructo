@@ -210,17 +210,17 @@ def _arco(cx, cy, r, a0, a1, n=16):
 
 def test_chapa_com_arco_furo_grande_e_oblongo():
     rasgo = [*_arco(72, 150, 9, -90, 90), *_arco(48, 150, 9, 90, 270)]
-    c = px.ChapaExata("CH1", 400, 300, 12.5, "A36", ((0, 0), (400, 0), *_arco(360, 210, 40, 0, 90), (250, 250), (100, 300), (0, 200)),
+    c = px.ChapaExata("ch1", 400, 300, 12.5, "A36", ((0, 0), (400, 0), *_arco(360, 210, 40, 0, 90), (250, 250), (100, 300), (0, 200)),
                       ((60, 50, 18.0), (330, 60, 70.0)), vazios=(tuple(rasgo),))
-    p = cp.da_chapa("CH1", c)[0]
+    p = cp.da_chapa("ch1", c)[0]
     _confere(p, "P")
     assert p.massa == pytest.approx(98.125)
 
 
 def test_chapa_com_canto_recortado_arco_para_dentro_e_janela():
-    c = px.ChapaExata("CH2", 400, 250, 12.5, "A36", ((0, 0), (400, 0), *_arco(400, 250, 40, 270, 180), (50, 250), (50, 200), (0, 200)),
+    c = px.ChapaExata("ch2", 400, 250, 12.5, "A36", ((0, 0), (400, 0), *_arco(400, 250, 40, 270, 180), (50, 250), (50, 200), (0, 200)),
                       ((280, 100, 80.0),), vazios=(((100, 100), (180, 100), (180, 160), (100, 160)),))
-    _confere(cp.da_chapa("CH2", c)[0], "G")
+    _confere(cp.da_chapa("ch2", c)[0], "G")
 
 
 # --- o texto ------------------------------------------------------------------------------------------------------------
@@ -236,7 +236,7 @@ def test_linhas_nas_colunas_do_tekla():
         assert x in linhas, x
     # o cabeçalho tem 24 linhas entre o ST e o primeiro bloco: 20 dados e 4 textos livres
     assert linhas.index("AK") == 2 + 20 + 4 - 0
-    p = nc.PecaCNC("CH1", "A36", "CH", "B", 400, (300, 12.5, 12.5, 12.5, 0), 98.125, 2.0, furos=[nc.FuroNC("v", 48, 150, 18, 24)])
+    p = nc.PecaCNC("ch1", "A36", "CH", "B", 400, (300, 12.5, 12.5, 12.5, 0), 98.125, 2.0, furos=[nc.FuroNC("v", 48, 150, 18, 24)])
     assert "  v      48.00s    150.00      18.00      0.00l     24.00      0.00      0.00" in nc.escrever(p).splitlines()
 
 
@@ -250,14 +250,14 @@ def test_ida_e_volta_do_arquivo():
 
 
 def test_marca_gravada_nao_passa_por_furo():
-    c = px.ChapaExata("CH1", 100, 60, 8.0, "A36", ((0, 0), (100, 0), (100, 60), (0, 60)), ((20, 30, 22.0),))
-    p = cp.da_chapa("CH1", c)[0]
+    c = px.ChapaExata("ch1", 100, 60, 8.0, "A36", ((0, 0), (100, 0), (100, 60), (0, 60)), ((20, 30, 22.0),))
+    p = cp.da_chapa("ch1", c)[0]
     assert cp.gravar_marca(p)
     g = p.gravacoes[0]
     texto = box(g.x, g.y, g.x + 27, g.y + 10)
     assert box(5, 5, 95, 55).buffer(0.1).contains(texto) and texto.distance(affinity.translate(box(0, 0, 0.01, 0.01), 20, 30)) > 11
-    pequena = px.ChapaExata("CH1", 30, 20, 8.0, "A36", ((0, 0), (30, 0), (30, 20), (0, 20)), ((15, 10, 14.0),))
-    assert not cp.gravar_marca(cp.da_chapa("CH1", pequena)[0])
+    pequena = px.ChapaExata("ch1", 30, 20, 8.0, "A36", ((0, 0), (30, 0), (30, 20), (0, 20)), ((15, 10, 14.0),))
+    assert not cp.gravar_marca(cp.da_chapa("ch1", pequena)[0])
 
 
 def test_chanfro_de_solda_dos_dois_lados():
@@ -270,8 +270,8 @@ def test_chanfro_de_solda_dos_dois_lados():
     anel = [*esquerda, *direita[::-1]]
     frente, fundo = [(x, 0.0, z) for x, z in anel], [(x, 200.0, z) for x, z in anel]
     faces = [frente, fundo, *([frente[i], frente[(i + 1) % 6], fundo[(i + 1) % 6], fundo[i]] for i in range(6))]
-    parte = pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", faces, espessura=16.0)
-    p, avisos = cp.da_chapa("CH1", px.chapa(parte), parte)
+    parte = pd.ParteDetalhada(pd.CHAPA, "", "ch1", "A36", faces, espessura=16.0)
+    p, avisos = cp.da_chapa("ch1", px.chapa(parte), parte)
     assert avisos == [] and (p.comprimento, p.medidas[0]) == (300, 200)
     achados = sorted(q.chanfro for q in p.contornos[0].pontos if any(q.chanfro))
     dois = max(achados, key=len)
@@ -302,13 +302,13 @@ def test_dxf_da_chapa(tmp_path):
     import ezdxf
     from ezdxf import path
     rasgo = [*_arco(72, 150, 9, -90, 90), *_arco(48, 150, 9, 90, 270)]
-    c = px.ChapaExata("CH1", 400, 300, 12.5, "ASTM A36", ((0, 0), (400, 0), *_arco(360, 210, 40, 0, 90), (250, 250), (100, 300), (0, 200)),
+    c = px.ChapaExata("ch1", 400, 300, 12.5, "ASTM A36", ((0, 0), (400, 0), *_arco(360, 210, 40, 0, 90), (250, 250), (100, 300), (0, 200)),
                       ((60, 50, 18.0), (330, 60, 70.0)), vazios=(tuple(rasgo),))
     from estructo.aco import cnc_dxf
-    p = cp.da_chapa("CH1", c)[0]
+    p = cp.da_chapa("ch1", c)[0]
     p.quantidade = 4
-    cnc_dxf.exportar(p, tmp_path / "CH1.dxf")
-    doc = ezdxf.readfile(tmp_path / "CH1.dxf")
+    cnc_dxf.exportar(p, tmp_path / "ch1.dxf")
+    doc = ezdxf.readfile(tmp_path / "ch1.dxf")
     ms = doc.modelspace()
     assert doc.header["$INSUNITS"] == 4 and doc.layers.get("CUT").color == 7 and doc.layers.get("CUTOUT").color == 4
 
@@ -321,7 +321,7 @@ def test_dxf_da_chapa(tmp_path):
     assert area("18") == pytest.approx(24 * 18 + math.pi * 18**2 / 4, abs=0.2)
     (furo,) = ms.query("CIRCLE")
     assert furo.dxf.layer == "18" and furo.dxf.radius == 9 and tuple(furo.dxf.center)[:2] == (60, 50)
-    assert {t.dxf.text for t in ms.query("TEXT")} == {"Peça: CH1", "Aço: ASTM A36", "Quantidade: 4", "Chapa: CH12.5X300"}
+    assert {t.dxf.text for t in ms.query("TEXT")} == {"Peça: ch1", "Aço: ASTM A36", "Quantidade: 4", "Chapa: CH12.5X300"}
     assert all(t.dxf.insert.y < 0 for t in ms.query("TEXT"))
 
 
@@ -337,18 +337,18 @@ def test_pecas_da_obra_com_as_medidas_da_fabricacao(obra):
     from estructo.aplicacoes import exportar_cnc as ec
     p, e = obra
     xs = {x.marca: x for x in ec.linhas(e, p.criterios)}
-    # os perfis dos conjuntos têm marca própria (AS.2w): PF1 é o dos 4 pilares PL1 e dos 2 PL2, iguais sem as chapas; PF2, o da viga VG2
-    assert (xs["PF1"].quantidade, xs["PF1"].peca.comprimento) == (6, pytest.approx(6925)) and xs["PF2"].peca.comprimento == pytest.approx(7651)
-    assert xs["PF1"].conjuntos == ["PL1", "PL2"] and xs["PF2"].conjuntos == ["VG2"] and not {"PL1", "PL2", "VG2"} & set(xs)
-    assert xs["PF1"].peca.quantidade == 6 and {f.d for f in xs["PF1"].peca.furos} == {21.0}
+    # os perfis dos conjuntos têm marca própria (AS.2w): pm1 é o dos 4 pilares PM.1 e dos 2 PM.2, iguais sem as chapas; vm1, o da viga VM.2
+    assert (xs["pm1"].quantidade, xs["pm1"].peca.comprimento) == (6, pytest.approx(6925)) and xs["vm1"].peca.comprimento == pytest.approx(7651)
+    assert xs["pm1"].conjuntos == ["PM.1", "PM.2"] and xs["vm1"].conjuntos == ["VM.2"] and not {"PM.1", "PM.2", "VM.2"} & set(xs)
+    assert xs["pm1"].peca.quantidade == 6 and {f.d for f in xs["pm1"].peca.furos} == {21.0}
     # seis furos por viga em cada uma das duas mesas que recebem a V3, a V4 ou a V5, no mezanino e na cobertura
-    assert len([f for f in xs["PF1"].peca.furos if f.face in "ou"]) == 12
+    assert len([f for f in xs["pm1"].peca.furos if f.face in "ou"]) == 12
     # os furos da mesa ficam simétricos em relação à alma: 167 de largura
-    ys = sorted({round(f.y, 1) for f in xs["PF1"].peca.furos})
+    ys = sorted({round(f.y, 1) for f in xs["pm1"].peca.furos})
     assert len(ys) == 2 and sum(ys) == pytest.approx(167)
-    assert xs["B1"].quantidade == 6 and len(xs["B1"].peca.furos) == 4 and xs["B1"].conjuntos == ["PL1", "PL2"]
+    assert xs["b1"].quantidade == 6 and len(xs["b1"].peca.furos) == 4 and xs["b1"].conjuntos == ["PM.1", "PM.2"]
     # de eixo a eixo não sai: o comprimento não é o de corte
-    for marca in ("TR1", "VC1"):
+    for marca in ("TÇ.1", "VC.1"):
         assert xs[marca].peca is None and ec.EIXO_A_EIXO in xs[marca].avisos
 
 
@@ -359,9 +359,9 @@ def test_arquivos_gravados_por_tipo(obra, tmp_path):
     r = ec.gravar(xs, tmp_path, ordem="Galpão")
     perfis, chapas = (sum(x.peca is not None and x.chapa == k for x in xs) for k in (False, True))
     assert len(r.arquivos) == perfis + 2 * chapas
-    assert (tmp_path / "NC perfis" / "PF1.nc1").exists() and (tmp_path / "NC chapas" / "B1.nc1").exists() and (tmp_path / "DXF chapas" / "B1.dxf").exists()
-    dados = (tmp_path / "NC perfis" / "PF1.nc1").read_bytes()
-    assert dados.isascii() and dados.startswith(b"ST\r\n** PF1.nc1\r\n  Galpao\r\n")
+    assert (tmp_path / "NC perfis" / "pm1.nc1").exists() and (tmp_path / "NC chapas" / "b1.nc1").exists() and (tmp_path / "DXF chapas" / "b1.dxf").exists()
+    dados = (tmp_path / "NC perfis" / "pm1.nc1").read_bytes()
+    assert dados.isascii() and dados.startswith(b"ST\r\n** pm1.nc1\r\n  Galpao\r\n")
     assert nc.ler(dados.decode("ascii")).quantidade == 6
     assert ec.gravar(xs, tmp_path / "b", (ec.DXF,)).arquivos == [tmp_path / "b" / "DXF chapas" / f"{x.marca}.dxf" for x in xs if x.chapa and x.peca]
 
@@ -386,15 +386,15 @@ def test_janela_escolhe_e_grava(obra, tmp_path):
     app = QApplication.instance() or QApplication([])
     from estructo_ui.janelas.exportar_cnc import JanelaExportarCNC
     p, e = obra
-    j = JanelaExportarCNC(p, e, "", marcas=["VG2"])
-    assert {x.marca for x in j.escolhidas()} == {"PF2", "TP1"} and not j.botao.isEnabled()
+    j = JanelaExportarCNC(p, e, "", marcas=["VM.2"])
+    assert {x.marca for x in j.escolhidas()} == {"vm1", "tp1"} and not j.botao.isEnabled()
     assert "sem verificação da resistência" in j.aviso.text()
     j.pasta.setText(str(tmp_path))
     j.dxf.setChecked(False)
     j.lista.setChecked(False)
     assert j.botao.isEnabled()
     r = j.exportar()
-    assert {a.name for a in r.arquivos} == {"PF2.nc1", "TP1.nc1"} and "2 arquivos" in j.aviso.text()
+    assert {a.name for a in r.arquivos} == {"vm1.nc1", "tp1.nc1"} and "2 arquivos" in j.aviso.text()
     j.marcar(lambda x: x.chapa)
     assert all(x.chapa for x in j.escolhidas())
     # a que não sai não se marca, e o motivo aparece no lugar do desenho
@@ -457,7 +457,7 @@ def _chapa_chanfrada(R=None):
     frente, fundo = [(x, 0.0, z) for x, z in anel], [(x, 200.0, z) for x, z in anel]
     faces = [frente, fundo, *([frente[i], frente[(i + 1) % 4], fundo[(i + 1) % 4], fundo[i]] for i in range(4))]
     R = np.eye(3) if R is None else R
-    return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", [[tuple(R @ np.array(q)) for q in f] for f in faces],
+    return pd.ParteDetalhada(pd.CHAPA, "", "ch1", "A36", [[tuple(R @ np.array(q)) for q in f] for f in faces],
                              [(*(R @ np.array([40.0, 100.0, 8.0])), *(R @ np.array([0.0, 0, 1.0])), 22.0)], espessura=16.0)
 
 
@@ -465,7 +465,7 @@ def test_chanfro_fica_na_borda_certa_da_chapa_virada():
     """A lista guarda uma forma para as chapas iguais; o contorno do arquivo tem de ser o do corpo de onde sai o chanfro."""
     forma = px.chapa(_chapa_chanfrada())
     for R in (np.eye(3), np.diag([-1.0, -1.0, 1.0]), np.diag([1.0, -1.0, -1.0]), np.diag([-1.0, 1.0, -1.0])):
-        p = cp.da_chapa("CH1", forma, _chapa_chanfrada(R))[0]
+        p = cp.da_chapa("ch1", forma, _chapa_chanfrada(R))[0]
         (c,) = p.contornos
         (k,) = [i for i, q in enumerate(c.pontos) if any(q.chanfro)]
         borda = c.pontos[k].x
@@ -480,13 +480,13 @@ def test_chapa_dobrada_com_recorte_nao_sai():
 
     def parte(*trechos):
         faces, _v = _corpo(*trechos)
-        return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", faces, espessura=8.0)
+        return pd.ParteDetalhada(pd.CHAPA, "", "ch1", "A36", faces, espessura=8.0)
     inteira = parte((s, _reto(0), _reto(400)))
     c = px.chapa(inteira)
-    assert c.dobra and (p := cp.da_chapa("CH1", c, inteira))[0].comprimento == 400 and len(p[0].dobras) == 1 and not p[1]
+    assert c.dobra and (p := cp.da_chapa("ch1", c, inteira))[0].comprimento == 400 and len(p[0].dobras) == 1 and not p[1]
     recortada = parte((s, _reto(0), _reto(200)), (curta, _reto(200), _reto(230)), (s, _reto(230), _reto(400)))
     with pytest.raises(cp.SemNC, match="recorte"):
-        cp.da_chapa("CH1", c, recortada)
+        cp.da_chapa("ch1", c, recortada)
 
 
 def test_furos_e_chanfros_diferentes_nao_sao_a_mesma_peca():
@@ -505,7 +505,7 @@ def test_furos_e_chanfros_diferentes_nao_sao_a_mesma_peca():
 
 def test_poligono_de_doze_lados_nao_vira_circulo():
     lados = tuple((200 + 200 * math.cos(math.radians(15 + 30 * k)), 200 + 200 * math.sin(math.radians(15 + 30 * k))) for k in range(12))
-    p = cp.da_chapa("CH1", px.ChapaExata("CH1", 400, 400, 8.0, "A36", lados))[0]
+    p = cp.da_chapa("ch1", px.ChapaExata("ch1", 400, 400, 8.0, "A36", lados))[0]
     assert len(p.contornos[0].pontos) == 13 and not any(q.raio for q in p.contornos[0].pontos)
 
 

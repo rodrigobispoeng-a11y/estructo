@@ -27,7 +27,7 @@ def _textos(d):
 
 
 def test_folga_de_cada_ponta_ate_o_eixo_do_pilar(obra):
-    marca = next(m for m in obra[2].vigas if m.marca == "VG1")
+    marca = next(m for m in obra[2].vigas if m.marca == "VM.1")
     assert len(marca.pecas) == 6
     for q in marca.pecas:                                         # também junto dos pilares soldados pelo editor
         assert ma.folgas(obra[2], q) == pytest.approx((123.0, 123.0), abs=0.01)
@@ -35,12 +35,12 @@ def test_folga_de_cada_ponta_ate_o_eixo_do_pilar(obra):
 
 def test_sem_apoio_nao_ha_folga(obra):
     f = dataclasses.replace(obra[2], pilares=[], vigas=obra[2].vigas)
-    assert ma.folgas_da_marca(f, next(m for m in f.vigas if m.marca == "VG1")) is None
+    assert ma.folgas_da_marca(f, next(m for m in f.vigas if m.marca == "VM.1")) is None
 
 
 def test_folha_da_viga(obra):
     p, e, _f = obra
-    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VG1")
+    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VM.1")
     t = _textos(d)
     assert t.count("123") == 2 and t.count("5000") == 1 and t.count("DE EIXO A EIXO DOS APOIOS") == 1
     assert t.count("62,5") == 2 and t.count("22,5") == 2
@@ -51,7 +51,7 @@ def test_folha_da_viga(obra):
 def test_corte_na_altura_da_elevacao(obra):
     """Rodrigo, 26/12/2026: «Alinhe a seção com a elevação». O furo da chapa de topo no corte e o traço dele na elevação ficam no mesmo y."""
     p, e, _f = obra
-    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VG1")
+    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VM.1")
     no_corte = {round(o.primitiva.pontos[0][1], 4) for o in d.objetos if o.primitiva is not None and o.nivel == mv.N_FURO and o.primitiva.tipo == "Círculo"}
     na_elevacao = {round(o.primitiva.pontos[0][1], 4) for o in d.objetos if o.primitiva is not None and o.nivel == mv.N_FURO and o.primitiva.tipo == "Linha"
                    and o.primitiva.pontos[0][1] == pytest.approx(o.primitiva.pontos[1][1], abs=1e-6)}
@@ -68,7 +68,7 @@ def test_a_linha_de_chamada_para_antes_do_desenho():
 
 def test_nenhuma_chamada_encosta_na_viga(obra):
     p, e, _f = obra
-    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VG1")
+    d = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == "VM.1")
     retas = {n: [o.primitiva.pontos for o in d.objetos if o.primitiva is not None and o.nivel == n and o.primitiva.tipo == "Linha"] for n in (mv.N_COTA, mv.N_PERFIL, mv.N_CHAPA)}
     peca = MultiLineString([q for n in (mv.N_PERFIL, mv.N_CHAPA) for q in retas[n] if q[0] != q[1]])
     longas = [LineString(q) for q in retas[mv.N_COTA] if abs(q[0][0] - q[1][0]) < 1e-9 and abs(q[0][1] - q[1][1]) > 0.004 * d.escala]

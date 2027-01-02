@@ -25,11 +25,12 @@ def _pontos(peca):
 
 
 def test_telhado_tem_uma_cumeeira_e_quatro_rufos():
-    """Cumeeira de 15,20 m com duas abas de 0,30 m: 15,2 × 0,60 × 3,925 = 35,80 kg. Rufo: L + 0,10 m com duas abas de 0,20 m."""
+    """Cumeeira de 15,20 m com duas abas de 0,30 m: 15,2 × 0,60 × 3,925 = 35,80 kg. Rufo: L + 0,10 m com duas abas de 0,20 m,
+    a pingadeira de 20 mm e duas bainhas de 10 mm do manual (D-4587): 200 + 200 + 20 + 20 = 440 mm."""
     _p, e, _t, telha = _telhado()
     (cumeeira,), rufos = _pecas(e, telha, "Cumeeira"), _pecas(e, telha, "Laterais")
     assert (cumeeira.comprimento, cumeeira.desenvolvimento) == pytest.approx((15.2, 0.60)) and cumeeira.massa == pytest.approx(35.796)
-    assert len(rufos) == 4 and all(r.comprimento == pytest.approx(L + 0.1) and r.massa == pytest.approx((L + 0.1) * 0.4 * ACO) for r in rufos)
+    assert len(rufos) == 4 and all(r.comprimento == pytest.approx(L + 0.1) and r.massa == pytest.approx((L + 0.1) * 0.44 * ACO) for r in rufos)
     assert fc.paginar(e, telha).arremates()["Cumeeira"] == pytest.approx(15.2)
 
 
@@ -90,7 +91,7 @@ def test_solido_lista_e_ifc(tmp_path):
     assert len(solidos) == 5 and all(_fechada(s) == pytest.approx(s.massa / 7850) for s in solidos)
     itens, _arremates, _avisos = fc.lista(e)
     dobradas = [(i.marca, i.produto, i.quantidade, i.largura, i.comprimento) for i in itens if i.corte == fc.ARREMATE]
-    assert dobradas == [("TL1-A1", "Cumeeira, chapa de aço 0,50 mm", 1, 0.60, 15.20), ("TL1-A2", "Rufo lateral, chapa de aço 0,50 mm", 4, 0.40, 6.13)]
+    assert dobradas == [("TL1-A1", "Cumeeira, chapa de aço 0,50 mm", 1, 0.60, 15.20), ("TL1-A2", "Rufo lateral, chapa de aço 0,50 mm", 4, 0.44, 6.13)]
     caminho = tmp_path / "galpao.ifc"
     exportar_edificio(e, str(caminho), projeto=p)
     ifc = ifcopenshell.open(str(caminho))

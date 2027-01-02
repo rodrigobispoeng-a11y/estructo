@@ -66,7 +66,7 @@ def test_mudar_uma_viga_nao_troca_o_nome_dos_outros_nos(numerado):
 
 def test_chapa_de_no_tipica_fica_com_a_marca_quando_muda(numerado):
     """A chapa de nó dos contraventamentos não está no modelo e nasce em cada montagem: o lugar dela é que segura a marca. Mais grossa, ela muda de forma e
-    continua CH1, CH2…"""
+    continua ch1, ch2…"""
     from estructo.aco import fabricacao as fb
     from estructo.modelo import Criterio
     p, e, h = numerado
@@ -84,7 +84,7 @@ def test_chapa_de_no_tipica_fica_com_a_marca_na_copia_do_edificio():
     p, e = galpao()
     lugares = set(fb.nos_da_fabricacao(e, p.criterios).onde.values())
     ids = sorted({i for x in lugares for i in x.split("/") if len(i) == 36})
-    n = mf.NumeracaoMetalica([mf.MarcaFixa("CH1", mf.CHAPA, "", sorted(lugares))])
+    n = mf.NumeracaoMetalica([mf.MarcaFixa("ch1", mf.CHAPA, "", sorted(lugares))])
     mf.trocar_ids(n, {i: f"novo{k}" for k, i in enumerate(ids)})
     assert ids and lugares and not any(i in x for x in n.marcas[0].pecas for i in ids)
 
@@ -192,43 +192,43 @@ def test_grupo_dividido_ao_meio_fica_com_a_parte_que_nao_mudou():
 def test_trocar_marca_leva_o_desenho_junto(numerado):
     p, e, h = numerado
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
-    desenho = next(d for d in e.documentos if d.nome == "VG1")
-    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "V-10A", p.criterios))
+    desenho = next(d for d in e.documentos if d.nome == "VM.1")
+    h.executar(np_.trocar_marca(e, mf.PECA, "VM.1", "V-10A", p.criterios))
     marcas = {x.marca: x for x in np_.linhas(e, p.criterios)}
-    assert marcas["V-10A"].situacao == nu.FIXA and marcas["VG1"].situacao == np_.FORA and marcas["VG2"].situacao == nu.FIXA
+    assert marcas["V-10A"].situacao == nu.FIXA and marcas["VM.1"].situacao == np_.FORA and marcas["VM.2"].situacao == nu.FIXA
     achado = next(d for d in e.documentos if d.id == desenho.id)
     assert achado.nome == "V-10A" and achado.desatualizado
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
     achado = next(d for d in e.documentos if d.id == desenho.id)                 # o mesmo desenho, refeito no lugar
-    assert not achado.desatualizado and "V-10A" in repr(achado.objetos) and "VG1" not in repr(achado.objetos)
-    h.executar(np_.trocar_marca(e, mf.PECA, "V-10A", "VG1", p.criterios))        # arrependimento
-    assert {x.marca: x.situacao for x in np_.linhas(e, p.criterios)}["VG1"] == nu.FIXA
+    assert not achado.desatualizado and "V-10A" in repr(achado.objetos) and "VM.1" not in repr(achado.objetos)
+    h.executar(np_.trocar_marca(e, mf.PECA, "V-10A", "VM.1", p.criterios))        # arrependimento
+    assert {x.marca: x.situacao for x in np_.linhas(e, p.criterios)}["VM.1"] == nu.FIXA
 
 
 def test_a_marca_a_mao_continua_depois_de_mudar_e_numerar(numerado):
     p, e, h = numerado
-    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "V-10A", p.criterios))
+    h.executar(np_.trocar_marca(e, mf.PECA, "VM.1", "V-10A", p.criterios))
     h.executar(_mudar_uma(e))
     h.executar(np_.numerar(e, p.criterios))
     marcas = {x.marca: x.situacao for x in np_.linhas(e, p.criterios)}
-    assert marcas["V-10A"] == nu.FIXA and marcas["VG1"] == np_.FORA
+    assert marcas["V-10A"] == nu.FIXA and marcas["VM.1"] == np_.FORA
 
 
 def test_trocar_marca_leva_a_peca_simples_e_recusa_nome_de_outro_desenho(numerado):
     p, e, h = numerado
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
-    simples = md.peca_simples(e, p.criterios, "VG1")
+    simples = md.peca_simples(e, p.criterios, "VM.1")
     h.executar(cm.criar(e, simples))
-    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "V-10A", p.criterios))
+    h.executar(np_.trocar_marca(e, mf.PECA, "VM.1", "V-10A", p.criterios))
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
     achado = next(d for d in e.documentos if d.id == simples.id)
     # o perfil tem a marca dele (AS.2w): o desenho guarda o nome e passa a dizer o conjunto com a marca nova
-    assert achado.nome == simples.nome != "V-10A" and "V-10A" in repr(achado.objetos) and "VG1" not in repr(achado.objetos)
-    copia = copy.deepcopy(next(d for d in e.documentos if d.nome == "VG2"))
+    assert achado.nome == simples.nome != "V-10A" and "V-10A" in repr(achado.objetos) and "VM.1" not in repr(achado.objetos)
+    copia = copy.deepcopy(next(d for d in e.documentos if d.nome == "VM.2"))
     copia.id, copia.nome = "copia", "V-20"
     e.documentos.append(copia)
     with pytest.raises(cm.ComandoRecusado, match="já existe um desenho"):
-        np_.trocar_marca(e, mf.PECA, "VG2", "V-20", p.criterios)
+        np_.trocar_marca(e, mf.PECA, "VM.2", "V-20", p.criterios)
 
 
 def test_peca_unica_que_muda_e_guarda_a_marca_nao_passa_em_silencio(numerado):
@@ -240,10 +240,10 @@ def test_peca_unica_que_muda_e_guarda_a_marca_nao_passa_em_silencio(numerado):
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
     h.executar(cm.alterar(e, v.id, perfil="W 410 × 46,1"))
     mudou = [a.mensagem.split()[0] for a in np_.avisos_da_central(p, e) if a.codigo == "ACO-05"]
-    assert "VG3" in mudou
+    assert "VM.3" in mudou
     h.executar(np_.numerar(e, p.criterios))
     velhos = {d.nome for d in e.documentos if d.desatualizado}
-    assert "VG3" in velhos and "VG1" not in velhos
+    assert "VM.3" in velhos and "VM.1" not in velhos
     h.executar(etapas.estrutura_metalica(p, e).diferenca)
     assert not any(d.desatualizado for d in e.documentos)
 
@@ -260,14 +260,14 @@ def test_desenho_ja_refeito_perde_o_sinal_na_geracao_seguinte(numerado):
 
 def test_so_a_caixa_das_letras(numerado):
     p, e, h = numerado
-    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "Vg1", p.criterios))
+    h.executar(np_.trocar_marca(e, mf.PECA, "VM.1", "Vm.1", p.criterios))
     marcas = [x.marca for x in np_.linhas(e, p.criterios)]
-    assert "Vg1" in marcas and "VG1" not in marcas
+    assert "Vm.1" in marcas and "VM.1" not in marcas
 
 
 @pytest.mark.parametrize(("classe", "marca", "nova", "motivo"), [
-    (mf.PECA, "VG1", "VG2", "já é a marca"), (mf.PECA, "VG1", "tp1", "já é a marca"), (mf.PECA, "VG1", "10", "começa com letra"),
-    (mf.PECA, "VG1", "V 1", "começa com letra"), (mf.PECA, "VG1", "VG1", "a mesma"), (mf.PECA, "XX9", "V9", "não é uma marca")])
+    (mf.PECA, "VM.1", "VM.2", "já é a marca"), (mf.PECA, "VM.1", "tp1", "já é a marca"), (mf.PECA, "VM.1", "10", "começa com letra"),
+    (mf.PECA, "VM.1", "V 1", "começa com letra"), (mf.PECA, "VM.1", "VM.1", "a mesma"), (mf.PECA, "XX9", "V9", "não é uma marca")])
 def test_marca_a_mao_recusada(numerado, classe, marca, nova, motivo):
     p, e, _h = numerado
     with pytest.raises(cm.ComandoRecusado, match=motivo):
@@ -276,21 +276,21 @@ def test_marca_a_mao_recusada(numerado, classe, marca, nova, motivo):
 
 def test_marca_que_ja_saiu_em_outra_peca_e_recusada(numerado):
     p, e, h = numerado
-    h.executar(np_.trocar_marca(e, mf.PECA, "VG1", "V-10A", p.criterios))
+    h.executar(np_.trocar_marca(e, mf.PECA, "VM.1", "V-10A", p.criterios))
     with pytest.raises(cm.ComandoRecusado, match="já saiu"):
-        np_.trocar_marca(e, mf.PECA, "VG2", "VG1", p.criterios)
+        np_.trocar_marca(e, mf.PECA, "VM.2", "VM.1", p.criterios)
 
 
 def test_antes_de_numerar_nao_se_troca():
     p, e = galpao()
     with pytest.raises(cm.ComandoRecusado, match="numere"):
-        np_.trocar_marca(e, mf.PECA, "VG1", "V-1", p.criterios)
+        np_.trocar_marca(e, mf.PECA, "VM.1", "V-1", p.criterios)
 
 
 def test_trocar_marca_de_chapa_pela_ia(numerado):
     from estructo.aplicacao import catalogo as cat
     _p, e, h = numerado
-    h.executar(cat.CATALOGO["trocar_marca"].funcao(e, "TP1", "CT-1", chapa=True))
+    h.executar(cat.CATALOGO["trocar_marca"].funcao(e, "tp1", "CT-1", chapa=True))
     assert "CT-1" in fb.fabricacao(e).chapas.values()
 
 
@@ -307,7 +307,7 @@ def test_central_so_fala_da_obra_numerada():
     viga = e.pavimentos[-1].vigas[0]
     h.executar(_mudar_uma(e))
     codigos = {a.codigo for a in daqui()}
-    assert "ACO-06" in codigos and any(a.elemento_id == viga.id and "era VG1" in a.mensagem for a in daqui())
+    assert "ACO-06" in codigos and any(a.elemento_id == viga.id and "era VM.1" in a.mensagem for a in daqui())
     assert len({a.chave for a in daqui()}) == len(daqui())
 
 
@@ -335,9 +335,9 @@ def test_trocar_marca_na_tela(qapp, numerado, monkeypatch):
     j = JanelaPecasEConjuntos(p, e, lambda d: (h.executar(d), True)[1], marcas=True)
     m = j.marcas
     assert not m.botao_marca.isEnabled()
-    m.tabela.selectRow(next(k for k, x in enumerate(m.linhas) if x.marca == "VG1"))
+    m.tabela.selectRow(next(k for k, x in enumerate(m.linhas) if x.marca == "VM.1"))
     assert m.botao_marca.isEnabled()
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("VG2", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("VM.2", True))
     assert not m.pedir_marca() and "já é a marca" in m.lembrete.text()
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("V-1", True))
     assert m.pedir_marca() and any(x.marca == "V-1" for x in m.linhas)

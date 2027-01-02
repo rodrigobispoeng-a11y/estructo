@@ -52,6 +52,7 @@ class Produto:
     laje_minima: float = 0.0
     isolante: str = "PIR"                     # o do núcleo da termoacústica, no nome das espessuras
     inclinacao: float = 0.05                  # a menor do catálogo; 5 % com recobrimento é a da Eternit
+    borda_na_crista: bool = False             # AS.2z6: a telha começa e acaba no meio da onda alta, e não da baixa
 
     @property
     def em_placas(self) -> bool:
@@ -76,8 +77,12 @@ class Produto:
                 pontos += [(x + p * i / 4, self.altura * y) for i, y in enumerate((0.0, 0.5, 1.0, 0.5))]
                 continue
             baixo = (p - self.crista - 2 * self.rampa) / 2
+            if self.borda_na_crista:
+                c, r = self.crista / 2, self.rampa
+                pontos += [*([(0.0, self.altura)] if k == 0 else []), (x + c, self.altura), (x + c + r, 0.0), (x + p - c - r, 0.0), (x + p - c, self.altura)]
+                continue
             pontos += [*([(0.0, 0.0)] if k == 0 else []), (x + baixo, 0.0), (x + baixo + self.rampa, self.altura), (x + p - baixo - self.rampa, self.altura), (x + p - baixo, 0.0)]
-        pontos.append((self.util, 0.0))
+        pontos.append((self.util, self.altura if self.borda_na_crista else 0.0))
         return [(x, 0.0 if v.nucleo else y, y + (v.nucleo or v.e)) for x, y in pontos]
 
 
@@ -97,6 +102,7 @@ def _termica(util: float, *nucleos: int) -> tuple[Variante, ...]:
 _TUPER = "Tuper, catálogo Telhas e Perfis 2021"
 _NORTE, _METFORM = "norteferroeaco.com.br/produtos/telhas", "Metform, catálogo Steel Deck (AECweb)"
 _ETERNIT, _KINGSPAN = "Eternit, catálogo Sistemas Construtivos 02/2022", "Kingspan Isoeste, catálogo 2019"
+_ISOTELHA = "Kingspan Isoeste, Manual de Instalação da Isotelha Trapezoidal, v09"
 PRODUTOS: dict[str, Produto] = {p.nome: p for p in (
     Produto("Trapezoidal 40/980", TELHA, 0.980, 12.0, _de_aco(0.980, 0.43, 0.50, 0.65, 0.80), ACO_CLARO, _NORTE, 0.040, 0.196, 0.040, 0.040),
     Produto("Trapezoidal 25/1020", TELHA, 1.020, 12.0, _de_aco(1.020, 0.43, 0.50, 0.65), ACO_CLARO, _NORTE, 0.025, 0.170, 0.030, 0.025),
@@ -108,7 +114,7 @@ PRODUTOS: dict[str, Produto] = {p.nome: p for p in (
     Produto("Trapezoidal 100/952", TELHA, 0.952, 12.0, _de_aco(0.952, 0.50, 0.65, 0.80, 0.95), ACO_CLARO, _TUPER + ", TPR 100; Regional Telhas, RT 100/952", 0.097, 0.476, 0.027, 0.076),
     Produto("Ondulada 17/995", TELHA, 0.995, 12.0, (Variante("0,43 mm", 0.00043, 4.13), Variante("0,50 mm", 0.00050, 4.81), Variante("0,65 mm", 0.00065, 6.25)),
             ACO_CLARO, "Kingspan Isoeste, OND-17 (AECweb)", 0.017, 0.0765),
-    Produto("Isotelha trapezoidal 1000", TERMICA, 1.000, 12.0, _termica(1.000, 20, 30, 50), BRANCO, _KINGSPAN, 0.040, 0.250, 0.040, 0.030),
+    Produto("Isotelha trapezoidal 1000", TERMICA, 1.000, 12.0, _termica(1.000, 20, 30, 50), BRANCO, _ISOTELHA, 0.040, 0.500, 0.030, 0.020, borda_na_crista=True),
     Produto("Trapezoidal 40/980 dupla", TERMICA, 0.980, 12.0, _termica(0.980, 30, 50), BRANCO, "Regional Telhas, termoacústica PIR 40/980 (AECweb)", 0.040, 0.196, 0.040, 0.040),
     Produto("Isotelha EPS 1000", TERMICA, 1.000, 12.0, tuple(Variante(f"EPS {n} mm", 0.00043, kg, nucleo=n / 1000) for n, kg in ((30, 9.5), (50, 10.0), (100, 11.0))),
             BRANCO, _KINGSPAN + ", Isotelha EPS", 0.040, 0.250, 0.040, 0.030, isolante="EPS"),

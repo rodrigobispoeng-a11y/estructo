@@ -118,8 +118,8 @@ def do_galpao():
 
 def test_cnc_do_tubo_redondo(do_galpao):
     """Volta de π·88,9 = 279,29 mm; os dois rasgos ficam a 1/4 e a 3/4 dela, com o arco de 2·44,45·asen(6,25/44,45) = 12,54 mm de largura.
-    A CV1 vai do pé (rasgo de 100) ao cruzamento (90): contas em `test_tubo_na_folha_dos_conjuntos_met22b9`."""
-    x = do_galpao["CV1"]
+    A CV.1 vai do pé (rasgo de 100) ao cruzamento (90): contas em `test_tubo_na_folha_dos_conjuntos_met22b9`."""
+    x = do_galpao["CV.1"]
     assert x.quantidade == 2 and any("zero da volta" in a for a in x.avisos)
     fora, = x.peca.contornos
     volta, arco = math.pi * 88.9, 2 * 44.45 * math.asin(6.25 / 44.45)
@@ -132,7 +132,7 @@ def test_cnc_do_tubo_redondo(do_galpao):
 
 def test_cnc_do_tubo_que_a_chapa_atravessa(do_galpao):
     """Um contorno interno em cada parede, com 140,3 mm e 45,4 mm de um para o outro (contas em `test_tubo_na_folha_dos_conjuntos_met22b9`)."""
-    x, = (x for x in do_galpao.values() if x.conjuntos == ["CV4"] and not x.chapa)
+    x, = (x for x in do_galpao.values() if x.conjuntos == ["CV.4"] and not x.chapa)
     _fora, *dentro = x.peca.contornos
     assert [c.bloco for c in dentro] == ["IK", "IK"]
     caixas = [(min(q.x for q in c.pontos), max(q.x for q in c.pontos)) for c in dentro]

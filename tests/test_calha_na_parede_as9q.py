@@ -252,7 +252,7 @@ def test_longarina_atras_da_calha_dispensa_a_escora():
 def test_prancha_com_a_escora(tipo):
     p, e, telha = _com_parede(telha_na_parede=True, encosto=cj.POR_FORA_DO_PILAR, calha=tipo)
     docs = _docs(p, e)
-    detalhes = _textos(next(d for n, d in docs.items() if n.startswith("Detalhes do telhamento") and n.endswith(telha.nome)))
+    detalhes = _textos(next(d for n, d in docs.items() if n.startswith("Detalhes das calhas") and n.endswith(telha.nome)))
     calha = _calha(e, telha)
     livre = 1000 * (calha.perfil[1][1] - calha.barra[2] + 0.4)
     assert f"{livre:.0f}" in detalhes and "PARAFUSO EM FURO OBLONGO NA VERTICAL" in detalhes

@@ -1,6 +1,6 @@
 """MET.37: o símbolo do filete de cada chapa do conjunto, uma vez, onde ela encosta no perfil.
 
-Oráculo, na mão: o conjunto do galpão de exemplo tem a placa de base B1 e as chapas CH1 (na mesa) e CH2 (na alma), as três com filete de 5 mm em
+Oráculo, na mão: o conjunto do galpão de exemplo tem a placa de base B1 e as chapas ch1 (na mesa) e ch2 (na alma), as três com filete de 5 mm em
 toda a volta: três símbolos, cada um com o círculo, o triângulo e o 5.
 """
 import numpy as np
@@ -14,10 +14,10 @@ from estructo.aplicacoes.metalica_folha import N_SOLDA
 def test_um_simbolo_por_chapa_do_conjunto():
     from tools.bench.capturar_met25 import montar
     p, e, _h, _v = montar()
-    d = next(d for d in md.documentos(e, p.criterios)[0] if {"CH1", "CH2"} <= {getattr(o.anotacao, "texto", "") for o in d.objetos if o.anotacao})
+    d = next(d for d in md.documentos(e, p.criterios)[0] if {"ch1", "ch2"} <= {getattr(o.anotacao, "texto", "") for o in d.objetos if o.anotacao})
     soldas = {o.id: o.anotacao.conteudo for o in d.objetos if o.nivel == N_SOLDA and o.anotacao is not None and o.anotacao.tipo == "Solda"}
     assert [(q["abaixo"]["tipo"], q["abaixo"]["tamanho"], q["contorno"]) for q in soldas.values()] == [("Filete", "5", True)] * 3
-    assert {m: i in soldas for m, i in d.aplicacao["soldas_dos_cortes"].items()} == {"B1": True, "CH1": True, "CH2": True}
+    assert {m: i in soldas for m, i in d.aplicacao["soldas_dos_cortes"].items()} == {"b1": True, "ch1": True, "ch2": True}
 
 
 def test_ponto_onde_a_chapa_encosta():

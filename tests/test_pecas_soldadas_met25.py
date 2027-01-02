@@ -200,9 +200,9 @@ def test_solda_diferente_da_marca_diferente_e_vai_na_nota(obra):
     a, b = _marca(f, "P1"), _marca(f, "P2")
     assert a is not b
     o = type("O", (), {"f": f})()
-    assert "SOLDA DE FILETE NOS DOIS LADOS: CH1 8 mm" in _soldas(o, a.peca)
+    assert "SOLDA DE FILETE NOS DOIS LADOS: ch1 8 mm" in _soldas(o, a.peca)
     # a mínima para a menor espessura (10,7 mm da mesa): 5 mm
-    assert _soldas(o, b.peca) == ["SOLDA DE FILETE EM TODO O CONTORNO: B1 5 mm; CH1 5 mm"]
+    assert _soldas(o, b.peca) == ["SOLDA DE FILETE EM TODO O CONTORNO: b1 5 mm; ch1 5 mm"]
 
 
 def test_quadro_separa_conjuntos_de_pecas_individuais(obra):
@@ -216,7 +216,7 @@ def test_quadro_separa_conjuntos_de_pecas_individuais(obra):
     [i] = [i for i in q.grupos[pc.INDIVIDUAIS] if i.peca == ps.CHAPA]
     assert i.ids == (solta.id,) and i.classe == ps.SIMPLES
     soma = sum(i.total for g in (pc.CONJUNTOS, pc.INDIVIDUAIS) for i in q.grupos[g])
-    arruelas = sum(c.peso * n for c, n in fb.fabricacao(e).quantas.items() if fb.fabricacao(e).chapas[c].startswith("AR"))
+    arruelas = sum(c.peso * n for c, n in fb.fabricacao(e).quantas.items() if fb.fabricacao(e).chapas[c].startswith("ar"))
     assert q.peso == pytest.approx(soma + arruelas, abs=0.05)
 
 

@@ -63,7 +63,8 @@ a = Analysis(
     binaries=binarios,
     datas=dados,
     hiddenimports=collect_submodules("estructo") + collect_submodules("estructo_ui") + collect_submodules("vtkmodules")
-    + _nucleo + ocultos + ["_rl_accel"],     # EM.13: o acelerador do reportlab, importado por nome dentro de um try
+    + _nucleo + ocultos + ["_rl_accel"]     # EM.13: o acelerador do reportlab, importado por nome dentro de um try
+    + ["scipy._external.array_api_compat.numpy." + m for m in ("fft", "linalg")],   # o SciPy os importa por nome montado
     excludes=["tkinter", "pytest", "hypothesis", "pytestqt"],
     noarchive=False,
 )

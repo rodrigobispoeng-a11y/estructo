@@ -6,6 +6,7 @@ from estructo.modelo import etapas_montagem as em
 from estructo.modelo import montagem_pecas as mp
 from estructo.modelo import pecas_pre_moldadas as pc
 from tests.test_etapas_montagem_pre9 import predio
+from tests.test_listas_lotes_aco_as8 import _ler
 
 
 def _com_etapas(regioes=("A",)):
@@ -107,21 +108,19 @@ def test_relatorio_separa_por_etapa():
 
 def test_planilha_soma_o_mesmo_nas_tres_folhas(tmp_path):
     """13 peças: três pilares e as duas vigas nos cinco pisos. Os totais batem com a soma das peças."""
-    import openpyxl
-
     from estructo.aplicacoes import planilha_pecas as pp
     from estructo.unidades import KN_POR_TF
     p, e = _com_etapas()
     destino = pp.gravar(_contexto(p, e), tmp_path / "lista", "Obra")
-    livro = openpyxl.load_workbook(destino, data_only=True)
-    assert livro.sheetnames == ["Resumo", "Peças", "Fôrmas"]
+    livro = _ler(destino)
+    assert list(livro) == ["Resumo", "Peças", "Fôrmas"]
     peso = sum(x.peso * x.quantidade for x in pc.pecas(e)) / KN_POR_TF
     for folha, quantas in (("Resumo", "Peças"), ("Peças", "Quant."), ("Fôrmas", "Peças")):
-        linhas = list(livro[folha].iter_rows(min_row=5, values_only=True))
-        total = dict(zip(linhas[0], linhas[-1]))
+        titulos = next(x for x in livro[folha] if quantas in x)
+        total = dict(zip(titulos, livro[folha][-1], strict=True))
         assert total[quantas] == 13 and abs(total["Peso (tf)"] - peso) < 1e-6, folha
-    das_pecas = {x[0]: x for x in livro["Peças"].iter_rows(min_row=6, values_only=True)}
-    assert das_pecas["FV1-c"][2:5] == ("V1 (Tipo)", "Tipo 3", "Etapa 2")
+    das_pecas = {x[0]: x for x in livro["Peças"] if x}
+    assert das_pecas["FV1-c"][2:5] == ["V1 (Tipo)", "Tipo 3", "Etapa 2"]
 
 
 def test_apagar_a_viga_desatualiza_so_as_plantas_dela():
@@ -180,13 +179,12 @@ def test_viga_moldada_no_local_numa_repeticao_sai_tracejada():
 
 
 def _quantas(ctx, tmp_path) -> dict:
-    import openpyxl
-
     from estructo.aplicacoes import planilha_pecas as pp
-    livro = openpyxl.load_workbook(pp.gravar(ctx, tmp_path / "p.xlsx"), data_only=True)
-    saida: dict = {"alerta": livro["Resumo"]["A4"].value or ""}
-    for x in livro["Resumo"].iter_rows(min_row=6, values_only=True):
-        if x[1]:
+    resumo = _ler(pp.gravar(ctx, tmp_path / "p.xlsx"))["Resumo"]
+    inicio = next(k for k, x in enumerate(resumo) if "Peças" in x)
+    saida: dict = {"alerta": " ".join(x[0] for x in resumo[:inicio] if x and x[0])}
+    for x in resumo[inicio + 1:]:
+        if len(x) > 2 and x[1]:
             saida[x[1]] = saida.get(x[1], 0) + x[2]
     return saida
 

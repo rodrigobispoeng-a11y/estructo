@@ -221,7 +221,7 @@ def titulo_da_etapa(objetos, pavimento, nome: str, p: mp.LajesDaEtapa, etapas: m
     objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (x0, y), ld.ESCALA_MM))
     y += 2.2 * ld.ESCALA_MM * mm
     if complemento:
-        objetos.append(ld._texto(ld.N_TITULO, complemento.removeprefix(", "), (x0, y), ld.TITULO_MM))
+        objetos.append(ld._texto(ld.N_TITULO, complemento.removeprefix(",").strip(), (x0, y), ld.TITULO_MM))
         y += 1.6 * ld.TITULO_MM * mm
     objetos.append(ld._texto(ld.N_TITULO, ld.titulo_da_planta(pavimento, nome), (x0, y), ld.TITULO_MM))
     return nome + complemento

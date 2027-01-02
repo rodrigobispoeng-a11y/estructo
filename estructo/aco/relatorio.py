@@ -372,8 +372,8 @@ def pagina(ctx) -> str:
             v = c.verificacoes[0] if c.verificacoes else None
             linhas.append([f'<a href="estructo:perfil/{c.elemento_id}">{escape(c.nome)}</a>', escape(c.perfil), escape(c.aco), escape(v.nome if v else "Sem esforço"),
                            _aproveitamento(v), _situacao(c)])
-        corpo += ["<h2>Chapas de nó dos contraventamentos</h2>",
-                  rr._tabela(["Chapa", "Medidas (mm)", "Aço", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
+        corpo += ["<h2>Chapas de nó e soldas das treliças e dos contraventamentos</h2>",
+                  rr._tabela(["Chapa ou solda", "Medidas (mm)", "Aço", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
                              ["left", "left", "left", "left", "left", "left"])]
     if r.soldas:
         corpo.append(_quadro_das_soldas(ctx.edificio, r.soldas))

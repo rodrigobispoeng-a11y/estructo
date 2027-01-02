@@ -423,6 +423,9 @@ def caixa_objeto(o: ObjetoDesenho) -> tuple[float, float, float, float] | None:
     return (min(xs), min(ys), max(xs), max(ys)) if xs else None
 
 
+CELULA = "celula"                # em `aplicacao`: [x0, y0, x1, y1] (m) reservado na folha, maior do que o desenho: os detalhes iguais em tamanho se alinham
+
+
 def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float, float, float] | None:
     """Caixa (xmin, ymin, xmax, ymax) em m dos objetos (visíveis, por padrão): a união das caixas de cada um. A tabela
     de ferros entra com a grade desenhada (P.7f: a vista na folha precisa do tamanho todo, não só da inserção)."""
@@ -437,6 +440,8 @@ def caixa(doc: DocumentoDesenho, so_visiveis: bool = True) -> tuple[float, float
     caixas = [c for c in map(de, doc.visiveis() if so_visiveis else doc.objetos) if c is not None]
     if not caixas:
         return None
+    if celula := (doc.aplicacao or {}).get(CELULA):
+        caixas.append(celula)
     return (min(c[0] for c in caixas), min(c[1] for c in caixas), max(c[2] for c in caixas),
             max(c[3] for c in caixas))
 

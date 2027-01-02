@@ -22,6 +22,7 @@ from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.guardados import Guardados
 from estructo.geometria import chapa_dobrada as cd
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import cabos
@@ -53,6 +54,8 @@ class Peca:
     outros: tuple = ()                        # da peça curva do IFC, as barras dos outros trechos dela
     terminais: list = field(default_factory=list)        # MET.39c: do cabo de aço, os corpos da chapa de olhal e das peças compradas, que saem soltas da fábrica
     donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
+    nome: str = ""                            # AS.2y: o que o arquivo diz que a peça é («Terça»); só a lida de um modelo de fabricação o tem
+    soldas: list = field(default_factory=list)           # AS.2y: [(corpo soldado, o que o segura, perna, lados, quantos, comprimento, filete)]
 
     def __post_init__(self) -> None:
         self.caixa = (np.min([c.caixa[0] for c in self.corpos], 0), np.max([c.caixa[1] for c in self.corpos], 0)) if self.corpos else \
@@ -95,6 +98,7 @@ class Parafuso:
     forma: object = None                      # o corpo do arquivo; sem ele, `corpos_do_parafuso` monta um
     do_modelo: bool = False                   # lançado no projeto: o 3D da tela já o tem
     cone: tuple = ()                          # AS.7b: (ø na face da chapa, altura), da cabeça escareada
+    era: str = ""                             # AS.2y: o comprimento do arquivo, no corrigido
 
     @property
     def ø(self) -> float:
@@ -172,6 +176,8 @@ class Cena:
     do_piso: set = field(default_factory=set)            # AS.6: os ids das peças dos pisos metálicos, que não são nó de contraventamento
     requadros: set = field(default_factory=set)          # AS.6c: os das barras do requadro das aberturas do piso
     nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
+    travejamentos: dict = field(default_factory=dict)    # MET.14l2h: {id da chapa solta: (id do travejamento, qual delas ao longo da barra)}
+    lidas: list = field(default_factory=list)            # AS.2y: os nós do modelo de fabricação, `metalica_ligacoes_lidas.Ligacao`
     do_vao: dict = field(default_factory=dict)           # {id: função} das terças e dos barrotes, com vão na cobertura (AS.9u4)
 
     @property
@@ -221,15 +227,19 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
             if id(lugar) in sai:
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
-            if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL:
+            do_no = bool(peca.nome) and peca.partes[0].tipo == pd.CHAPA               # AS.2y: a chapa que o arquivo traz solta ou soldada noutra, parafusada no nó
+            if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL or do_no:
                 cobre.update(lugar.elementos)
-                q = Peca(peca.marca, peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],
+                q = Peca(peca.marca, ps.CHAPA if do_no else peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],
                          float(s.min()), float(s.max()), [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6])) for x in peca.partes for f in x.furos],
-                         lugar.elemento_id, forma=id(peca), outros=lugar.outros)
+                         lugar.elemento_id, forma=id(peca), outros=lugar.outros, nome=peca.nome)
                 for c in q.corpos:
                     c.dono = q
                 q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6], f[7:]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))
                              for f in x.furos]
+                if peca.soldas:
+                    corpo = dict(zip((k for k, x in enumerate(peca.partes) if x.faces), q.corpos))
+                    q.soldas = [(corpo[i], corpo[j], *resto) for i, j, *resto in peca.soldas if i in corpo and j in corpo]
                 cena.pecas.append(q)
                 continue
             for x, b in zip(peca.partes, base):
@@ -246,7 +256,7 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
         forma = vs.corpo(g.faces, PARAFUSO) if g.faces else None
         for x in lugares:
             cena.parafusos.append(Parafuso(np.array(x[:3], float), np.array(x[3:6], float), g.diametro, g.comprimento, g.classe,
-                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma, cone=tuple(g.escareado)))
+                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma, cone=tuple(g.escareado), era=g.era))
     return cobre
 
 
@@ -643,6 +653,7 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
         _blocos_que_faltam(cena, r)
     if any(b.funcao == bm.BARROTE for b in edificio.barras_metalicas):
         cena.do_vao = {b.id: b.funcao for b in edificio.barras_metalicas if b.funcao in (bm.BARROTE, "Terça")}
+    cena.travejamentos = lm.lugares_do_travejamento(edificio)
     _ligar(cena)
     _soldar_tubos(cena, edificio)
     return cena
@@ -775,8 +786,9 @@ def _ligar_cabos(cena: Cena) -> None:
 
 
 FORA_DO_EIXO = 1000.0                     # mm: mais que a meia altura de qualquer perfil com a chapa de topo
-NO_PILAR, NA_VIGA, NO_POSTE, EMENDA, DE_BARRA, CRUZAMENTO, DE_TERCA = "pilar", "viga", "poste", "emenda", "barra", "cruzamento", "terça"
-DAS_BARRAS = (DE_BARRA, CRUZAMENTO, DE_TERCA)          # os nós dos contraventamentos, na chapa de nó e no calço do meio do X, e os suportes de terça e de longarina
+NO_PILAR, NA_VIGA, NO_POSTE, EMENDA, DE_BARRA, CRUZAMENTO, DE_TERCA, TRAVEJAMENTO = "pilar", "viga", "poste", "emenda", "barra", "cruzamento", "terça", "travejamento"
+# os nós dos contraventamentos, na chapa de nó e no calço do meio do X, os suportes de terça e de longarina e o travejamento dos perfis duplos
+DAS_BARRAS = (DE_BARRA, CRUZAMENTO, DE_TERCA, TRAVEJAMENTO)
 TERCAS = ("Terça", "Longarina")
 ENCOSTADA = 2.0                              # mm entre a nervura e a chapa do suporte
 ALEM_DO_TRANSPASSE = 2000.0                  # mm do suporte à ponta do transpasse mais comprido
@@ -795,10 +807,13 @@ class No:
     requadro: bool = False                    # AS.6c: as barras que chegam são do requadro de um piso, e não contraventamentos
     soltas: list = field(default_factory=list)           # AS.9u4: as chapas soltas, que os parafusos prendem nas duas peças
     funcoes: dict = field(default_factory=dict)          # {id: função}, no contorno do vão da cobertura
+    repetido: bool = False                    # MET.14l2h: outro travejamento igual da mesma barra já leva a etiqueta
 
     @property
     def do_apoio(self) -> list[vs.Corpo]:
         """Os corpos do apoio que são deste nó: na tesoura, o banzo e a chapa; no nó das vigas, sem as chapas dos contraventamentos."""
+        if self.tipo == TRAVEJAMENTO:
+            return [c for c in self.apoio.corpos if c.tipo == pd.PERFIL]
         if self.tipo == DE_TERCA:                            # no pilar de canto, sem o suporte da outra parede
             return [self.perfil_do_apoio, *self.chapas, *self.nervuras]
         if self.tipo in DAS_BARRAS:
@@ -833,7 +848,9 @@ class No:
 
     @property
     def chapas(self) -> list[vs.Corpo]:
-        """As chapas do apoio furadas por estes parafusos ou soldadas nos tubos."""
+        """As chapas do apoio furadas por estes parafusos ou soldadas nos tubos; no travejamento, as soltas."""
+        if self.tipo == TRAVEJAMENTO:
+            return [c for p in self.soltas for c in p.corpos]
         if soldadas := {id(b.chapa): b.chapa for b in self.parafusos if isinstance(b, SoldaDaBarra)}:
             return list(soldadas.values())
         return list({id(c): c for c, p, _d, *_r in self.apoio.furados if c.tipo == pd.CHAPA
@@ -1017,7 +1034,32 @@ def nos(cena: Cena) -> list[No]:
                     abs(float(parafusos[0].d @ vigas[0].R[:, 0])) > 0.6 else NA_VIGA
             saida.append(No(tipo, apoio, vigas, parafusos, ponto, _na_alma(cena, vigas, parafusos), frozenset(cena.chapas_de_no)))
     do_vao = _do_vao(cena)
-    return saida + _nos_de_barra(cena, {id(c) for n in do_vao for c in n.soltas}) + do_vao
+    travados = _dos_travejamentos(cena)
+    return saida + _nos_de_barra(cena, {id(c) for n in (*do_vao, *travados) for c in n.soltas}) + do_vao + travados
+
+
+def _dos_travejamentos(cena: Cena) -> list[No]:
+    """MET.14l2h: as chapas ou cantoneiras parafusadas de cada lugar do travejamento. Um nó por lugar, com o perfil duplo ou com os dois perfis."""
+    lugares: dict[tuple, dict] = defaultdict(dict)
+    for b in cena.parafusos if cena.travejamentos else ():
+        for c in b.pecas:
+            if c.elemento_id in cena.travejamentos:
+                lugares[cena.travejamentos[c.elemento_id]][id(b)] = b
+    quantos: dict[str, list] = defaultdict(list)
+    for liga, k in lugares:
+        quantos[liga].append(k)
+    saida = []
+    for (liga, k), bs in sorted(lugares.items()):
+        todas = list({id(p): p for b in bs.values() for p in b.pecas}.values())
+        soltas = [p for p in todas if p.elemento_id in cena.travejamentos]
+        barras = sorted((p for p in todas if not any(p is c for c in soltas)), key=lambda p: (tuple(np.round(p.T, 0)), p.marca))
+        if not barras:
+            continue
+        meio = np.mean([b.meio for b in bs.values()], 0)
+        ponto = np.mean([p.ponto(float(p.local(meio)[0])) for p in barras], 0)
+        do_meio = sorted(quantos[liga])[len(quantos[liga]) // 2]
+        saida.append(No(TRAVEJAMENTO, barras[0], barras[1:] or barras[:1], list(bs.values()), ponto, soltas=soltas, repetido=k != do_meio))
+    return saida
 
 
 def _do_vao(cena: Cena) -> list[No]:

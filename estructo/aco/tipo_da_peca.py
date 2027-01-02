@@ -52,7 +52,12 @@ class _Barra:
 
 
 def nome(peca: pd.PecaDetalhada) -> str:
-    """Pilar, viga, escada, treliça ou avulsa. A de um perfil só é o que a leitura disse."""
+    """Pilar, viga, escada, treliça ou avulsa. A de um perfil só é o que a leitura disse; a avulsa, o que o arquivo diz que ela é (AS.2y)."""
+    o_que = _nome(peca)
+    return peca.nome or o_que if o_que == OUTRA else o_que
+
+
+def _nome(peca: pd.PecaDetalhada) -> str:
     if peca.elemento in (pd.PILAR, pd.VIGA) or not peca.partes or peca.partes[0].tipo != pd.PERFIL or sum(p.tipo == pd.PERFIL for p in peca.partes) < 2:
         return peca.elemento
     R = peca.lugares[0].R if peca.lugares else np.eye(3)

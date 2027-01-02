@@ -9,8 +9,8 @@ DICAS = {
     "bim.compatibilizacao": "Anotações de compatibilização com as outras disciplinas.",
     "bim.importar_ifc": "Abre o 3D da compatibilização e carrega o IFC de outra disciplina (arquitetura, hidráulica, "
                         "sanitário, elétrica…) na mesma origem da estrutura.",
-    "bim.edificio_do_ifc": "Cria no projeto um edifício metálico com o IFC de fabricação: pilares, vigas e, em cada peça, as chapas, os furos e os "
-                           "parafusos, que saem iguais nas pranchas. O arquivo revisado atualiza o edifício que já existe, sem trocar as marcas.",
+    "bim.edificio_do_ifc": "Monta um edifício com os pilares, vigas, lajes e fundações do IFC, de concreto armado, pré-moldado ou aço, e mostra o que será "
+                           "criado antes de criar. No aço, traz as chapas, os furos e os parafusos, e o arquivo revisado atualiza o edifício.",
     "bim.interferencias": "Confere a estrutura contra os IFC das outras disciplinas (tubos, dutos, eletrocalhas, "
                           "paredes) e cria uma anotação de compatibilização para cada interferência nova, com a "
                           "marcação no ponto, na disciplina do IFC.",

@@ -121,6 +121,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.14l2e As emendas da MET.14l e da MET.14l2 no 3D e no nó do projeto
 - [ ] MET.14l2f As emendas comparadas com o CYPE Connect
 - [x] MET.14l2g As travessas de perfis duplos (MET.14l2c) na calculadora: campos, detalhe em DXF e a nota da arruela em cunha no U
+- [x] MET.14l2h Travejamento de perfis duplos no modelador: chapa entre as costas, chapa ou cantoneira dobrada por fora, soldadas ou parafusadas, na biblioteca, na conta da barra e nas pranchas (D-4278)
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
 - [ ] MET.14o Tubos: pilar, diagonal, emenda e base de tubo redondo, quadrado e retangular (22 componentes)
@@ -444,6 +445,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.2x Marca própria também nos perfis secundários soldados e nas barras das treliças (continuação da AS.2w)
 - [ ] AS.2v Barra quase de prumo da peça soldada, mudada no programa num edifício girado, volta a ser a do arquivo se a peça também mudar nele (caso
   raro, com aviso)
+- [x] AS.2y IFC de fabricação do Tekla detalhado por inteiro: parafusos, furos e soldas lidos, um detalhe para cada ligação diferente, fachadas, quatro
+  perspectivas, barras dobradas, o corte de cada perfil dos conjuntos soldados e a lista de material no fim (D-4580 a D-4582)
+- [x] AS.2y2 Apontamentos do Eng. Rodrigo no detalhamento lido do Tekla: códigos pela função, detalhes em quatro quadrantes, linhas de concordância, o
+  escondido em tracejado, perspectivas em 1/100 na mesma folha, localização uma vez por folha de pilares, parafuso comprido e a treliça e o meio banzo na
+  posição da obra; peça parafusada sai solta (D-4583 a D-4585)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -599,6 +605,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.37b Terça, escada e telhas nas folhas pelo exemplo e pelo manual, depois dos ramos do suporte da terça, da escada e do telhamento
 - [ ] MET.37c Folhas metálicas, o que ficou: banzo e cantoneiras em U otimizados juntos; mão das cantoneiras espelhadas; viga de rolamento, calhas,
   arruela cônica e presilhas
+- [x] MET.37d [validação] Montante do apoio da tesoura com o perfil do banzo, em U aberto para dentro, e canto com os banzos em chanfro (pedido do Eng. Rodrigo, 01/01/2027; D-4600)
+- [x] MET.37e [validação] Treliça de banzos em U com chapas de nó (gusset): opção da tesoura para todos os nós e ligação 812 da biblioteca, por cliques no banzo e nas barras do nó (pedidos do Eng. Rodrigo, 01/01/2027; D-4601)
+- [x] MET.37f [validação] Variação da chapa de nó no banzo em U: duas chapas no alinhamento das abas, com as cantoneiras afastadas; ligação 813 da biblioteca e opção da tesoura (pedido do Eng. Rodrigo, 01/01/2027; D-4602)
+- [x] MET.37g [validação] Resistência das chapas de nó e das soldas da treliça de banzos em U, solda do canto do montante do apoio e presilhas entre as cantoneiras de costas (pedido do Eng. Rodrigo,
+  01/01/2027; D-4603 a D-4606)
 - [x] MET.40 Caixa cinza da ligação, como no Advance Steel (pedido do Eng. Rodrigo, 27/12/2026): as 12 arestas em volta das chapas, dos parafusos e dos chumbadores
   aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Pronto com ok visual
 - [x] MET.40b As caixas das ligações ficam guardadas entre um comando e outro: em 990 ligações, a primeira passagem do mouse depois de cada comando cai de

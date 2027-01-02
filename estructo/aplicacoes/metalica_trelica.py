@@ -19,8 +19,9 @@ from estructo.aplicacoes.metalica_folha import N_CHAPA, N_CORTE, N_COTA, N_EIXO,
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 
-ESCALAS_DO_CORTE, CORTE_MM = (5, 10, 15, 20, 25, 30, 40, 50, 75, 100), 125.0        # a maior em que a altura cabe
+ESCALAS_DO_CORTE, CORTE_MM = (10, 15, 20, 25, 30, 40, 50, 75, 100), 125.0        # 1:10 (Eng. Rodrigo, 01/01/2027) ou, na treliça alta, a maior em que cabe
 PERTO_DO_BANZO = 0.6             # m: a terça está sobre o banzo superior
 MESMO_LUGAR = 5.0                # mm: terças no mesmo lugar em duas tesouras iguais
 Z = np.array([0.0, 0.0, 1.0])
@@ -248,8 +249,10 @@ def marcas_dos_cortes(f: _Folha, oc: mv.Ocupado, planos, contornos) -> None:
 
 
 def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
-    """Os cortes lado a lado, com o canto de cima à esquerda dado: os banzos cortados, o montante e as chapas de trás dele, com as medidas."""
+    """Os cortes lado a lado e na mesma escala, a do mais alto, com o canto de cima à esquerda dado: os banzos cortados, o montante e as chapas de
+    trás dele, com as medidas."""
     mm, u_, v_ = f.mm, np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    vistas = []
     for nome, plano, fundo, montante, _barra in planos:
         sentido = 1.0 if fundo > plano else -1.0
         para = np.array([-sentido, 0.0, 0.0])                # do que se vê para o observador
@@ -262,9 +265,11 @@ def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
         if not ls:
             continue
         us, ws = zip(*(q for z in ls for q in (z.a, z.b)))
-        caixa = min(us), min(ws), max(us), max(ws)
-        esc = next((e for e in ESCALAS_DO_CORTE if (caixa[3] - caixa[1]) / e <= CORTE_MM), ESCALAS_DO_CORTE[-1])
-        k = f.escala / esc
+        vistas.append((nome, para, direita, banzos, chapas, corte, ls, (min(us), min(ws), max(us), max(ws))))
+    alto = max((v[-1][3] - v[-1][1] for v in vistas), default=0.0)
+    esc = next((e for e in ESCALAS_DO_CORTE if alto / e <= CORTE_MM), ESCALAS_DO_CORTE[-1])
+    k = f.escala / esc
+    for nome, para, direita, banzos, chapas, corte, ls, caixa in vistas:
         ls = mv.sem_coladas(ls, mv.JUNTO_MM * esc)
         f.texto(N_SUBTITULO, f"CORTE {nome}-{nome}", (x0, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
         f.texto(N_QUADRO, f"ESCALA 1:{esc}", (x0, y - 4.0 * mm), alinhar="esquerda")
@@ -281,9 +286,11 @@ def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
         oc = mv.Ocupado()
         for z in ls:
             oc.reta(f.p(z.a), f.p(z.b))
+        for u in (caixa[0], caixa[2]):                       # as linhas de chamada da largura, que se cota em cima
+            oc.reta(f.p((u, caixa[3])), (f.p((u, 0))[0], f.p((0, caixa[3]))[1] + 6.0 * mm))
         for c in chapas:
-            if vistas := [q for z in ls if z.corpo.dono is c.dono and z.corpo.tipo == pd.CHAPA for q in (z.a, z.b)]:
-                ponta = max(vistas, key=lambda q: q[0])
+            if dela := [q for z in ls if z.corpo.dono is c.dono and z.corpo.tipo == pd.CHAPA for q in (z.a, z.b)]:
+                ponta = max(dela, key=lambda q: q[0])
                 mv.chamada_livre(f, oc, [o.f.chapas[c.dono.chapa]], f.p(ponta), nivel=N_CHAPA)
         X, Y = (lambda u: f.p((u, 0))[0]), (lambda w: f.p((0, w))[1])
         xs = _unicos([caixa[0], *(v for q in cortados[:1] for v in (min(p[0] for p in q), max(p[0] for p in q))), caixa[2]])
@@ -294,3 +301,29 @@ def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
                 mv.corrente(f, [Y(v0), Y(v1)], X(caixa[0]) - 6.5 * k_ * mm, em_pe=True, pes={Y(v): X(caixa[0]) for v in (v0, v1)}, medidas={Y(v0): v0, Y(v1): v1})
         x0 = X(caixa[2]) + 16.0 * mm
         f.em(0.0, 0.0)
+
+
+def presilhas(x, plano) -> dict[int, tuple]:
+    """MET.37g: id() da chapa → (barra, lugar no desenho, mm até a vizinha na mesma barra ou 0) das chapinhas soldadas entre as duas cantoneiras de costas: as que ficam longe dos
+    nós, no eixo da barra, e pouco passam das bordas dela."""
+    saida = {}
+    for _k, b in x.barras:
+        p = pf.perfil(b.perfil)
+        if p.forma != "2L":
+            continue
+        a, z = np.array(plano(b.inicio)), np.array(plano(b.fim))
+        total = float(np.linalg.norm(z - a))
+        if total < 0.05:
+            continue
+        d = (z - a) / total
+        dela = []
+        for c in x.chapas:
+            q = np.array([plano([v / 1000 for v in p_]) for fa in c.faces for p_ in fa]) - a
+            s, w = q @ d, q @ np.array([-d[1], d[0]])
+            if 0 < s.min() and s.max() < total and np.ptp(s) < 0.101 and np.abs(w).max() < p.h / 1000 + 0.02 and np.ptp(w) < p.h / 1000 + 0.05:
+                dela.append((float((s.min() + s.max()) / 2), c))
+        dela.sort(key=lambda i: i[0])
+        vao = round(1000 * (dela[1][0] - dela[0][0])) if len(dela) > 1 else 0
+        for s, c in dela:
+            saida[id(c)] = (b, tuple(map(float, a + s * d)), vao)
+    return saida

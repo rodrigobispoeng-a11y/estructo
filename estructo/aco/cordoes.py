@@ -322,6 +322,23 @@ def _no_raio(prisma, *pontos) -> bool:
     return any(all(float(np.linalg.norm(v - prisma.local(q)[1:])) < NA_BORDA for q in pontos) for v in dentro)
 
 
+def _do_travejamento(r: Regiao, retas, a, b, lados: str) -> list[int]:
+    """MET.14l2h: os lados em que se chega com o eletrodo na chapa que vai de um perfil a outro. Entre as costas, os dois ao longo do perfil, que os outros
+    ficam dentro do vão; por fora, todos menos o que dá para o vão, debaixo da chapa."""
+    perfil, chapa = (a, b) if a.nome else (b, a)
+    if not perfil.nome or chapa.nome:
+        raise SemConta("estes lados são da chapa soldada num perfil")
+    eixo, meio = perfil.R[:, 0], np.mean([q for f in chapa.faces for q in f], axis=0)
+    aqui, saida = np.mean([r.ponto((p + q) / 2) for p, q in retas], axis=0), []
+    for k, (p, q) in enumerate(retas):
+        A, B = r.ponto(p), r.ponto(q)
+        ao_longo = abs(float((B - A) @ eixo)) > 0.9 * float(np.linalg.norm(B - A))
+        no_vao = ao_longo and float(((A + B) / 2 - aqui) @ (meio - aqui - float((meio - aqui) @ eixo) * eixo)) > 0
+        if ao_longo if lados == ps.AO_LONGO else not no_vao:
+            saida.append(k)
+    return saida
+
+
 def grupos(a, b, lados: str, rs: list[Regiao] | None = None) -> list[Grupo]:
     """Os cordões entre os prismas `a` e `b`, em todos os contatos ou só nos `rs`. Mais de um grupo: jeitos diferentes de ler «dois lados», e vale o pior."""
     from shapely.geometry import LineString
@@ -361,6 +378,11 @@ def grupos(a, b, lados: str, rs: list[Regiao] | None = None) -> list[Grupo]:
         if lados == ps.CONTORNO or fechado:
             for op in opcoes:
                 for k in range(len(retas)):
+                    op += cordao(k, finas[k] / 2)
+        elif lados in (ps.AO_LONGO, ps.TRES_LADOS):
+            ficam = _do_travejamento(r, retas, a, b, lados)
+            for op in opcoes:
+                for k in ficam:
                     op += cordao(k, finas[k] / 2)
         elif lados == ps.DOIS_LADOS:
             if estreita:

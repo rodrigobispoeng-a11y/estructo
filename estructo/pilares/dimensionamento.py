@@ -215,10 +215,20 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     por_medida: dict = {}
     for e in es:
         por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
-    localizados, demandas, das_laminas = None, (), False
+    localizados, demandas, das_laminas, do_portico = None, (), False, set()
+    sem_faixas: set = set()                                           # combinações que também vão pela seção inteira
     for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
         localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
-        if localizados is None:
+        por_faixa = _combinacoes_por_faixa(do_grupo, d.opcoes)
+        if geo_pilar.forma == "Retangular" and localizados is not None and not localizados.pilar_parede:
+            por_faixa = {}                                            # D-4535: o retângulo até 5:1 não é pilar-parede (14.4.2.4)
+        if por_faixa:                                                 # U.11d3: o pilar em faixas no pórtico com as lajes
+            do_portico.update(por_faixa)
+            demandas += demandas_das_faixas_do_portico(geo_pilar, geo_lance, por_faixa, localizados, secao.concreto.fcd, ell, d.opcoes,
+                                                       secao.concreto.fck)
+            do_grupo = [e for e in do_grupo if e.combinacao not in por_faixa]
+        sem_faixas.update(e.combinacao for e in do_grupo)
+        if localizados is None or not do_grupo:
             continue
         por_lamina = _combinacoes_por_lamina(geo_pilar, geo_lance, do_grupo, d.opcoes)
         das_laminas = das_laminas or bool(por_lamina)
@@ -231,12 +241,70 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     if demandas:
         filtro = filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro)
         filtro.desconta_torcao = das_laminas                          # D-4531
+        # D-4534 e D-4536: o pórtico já levou o torsor às faixas, como o TQS; a Asl não sai das barras delas nem da seção inteira
+        filtro.torcao_nas_faixas = tuple(sorted(do_portico - sem_faixas))
+        so_do_portico = bool(do_portico) and all(x.faixa.lugar for x in demandas)
         d = replace(d, restricao_secao=filtro)
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
     from estructo.pilares.memoria_lances import guardado
     r = guardado("dimensionar_lance", dimensionar_lance, d, la, ent.esforcos)
-    return replace(r, localizados=localizados, faixas=demandas)
+    r = replace(r, localizados=localizados, faixas=demandas)
+    return replace(r, faixas_sem_torcao=True) if demandas and so_do_portico else r
+
+
+def _laminas_por_combinacao(esforcos) -> dict:
+    """{combinação: {estação: {lâmina: `EsforcoLamina`}}}."""
+    por: dict = {}
+    for e in esforcos:
+        por.setdefault(e.combinacao, {})[e.estacao] = {x.lamina: x for x in e.laminas or ()}
+    return por
+
+
+def _combinacoes_por_faixa(esforcos, opcoes) -> dict:
+    """U.11d3 (D-4532): o mesmo de `_combinacoes_por_lamina` com as faixas do pórtico com as lajes (Modelo VI, D-2930),
+    que trazem a geometria delas (`EsforcoLamina.faixa`)."""
+    if not opcoes.faixas_do_portico:
+        return {}
+    return {c: est for c, est in _laminas_por_combinacao(esforcos).items()
+            if set(est) == {"topo", "base"} and est["topo"] and set(est["topo"]) == set(est["base"])
+            and all(x.faixa for por in est.values() for x in por.values())}
+
+
+def demandas_das_faixas_do_portico(pilar, lance, por_faixa: dict, localizados, fcd: float, comprimento: float, opcoes,
+                                   fck: float = 0.0) -> tuple:
+    """U.11d3 (D-4532): as demandas de cada faixa do Modelo VI em cada combinação (`pilar_parede.demandas_da_faixa_do_portico`),
+    × γn da menor espessura das lâminas (13.2.3), como em `demandas_das_faixas`. A faixa importada de uma aba mais curta que a
+    espessura vem com a direção atravessada na parede: gira 90° (`pilar_parede.faixa_ao_longo_da_parede`). As opções da 2ª
+    ordem são as de `demandas_das_faixas`."""
+    from estructo.pilares.dimensoes import gama_n
+    from estructo.pilares.laminas import laminas_do_pilar
+    from estructo.pilares.pilar_parede import (
+        DemandaFaixa,
+        demandas_da_faixa_do_portico,
+        faixa_ao_longo_da_parede,
+    )
+    espessuras = {lam.espessura for lam in laminas_do_pilar(pilar, lance)}
+    por_faixa = {comb: {est: {k: faixa_ao_longo_da_parede(x, espessuras) for k, x in xs.items()} for est, xs in por.items()}
+                 for comb, por in por_faixa.items()}
+    c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
+    lugares = {}
+    for est in por_faixa.values():
+        for k, x in est["base"].items():
+            if k not in lugares:
+                u, v, du, dv, w, t = x.faixa                      # dos eixos globais para os locais do pilar
+                lugares[k] = tuple(round(a, 6) for a in (c * u + s * v, -s * u + c * v, c * du + s * dv, -s * du + c * dv, w, t))
+    g = gama_n(min(espessuras))
+    out = []
+    for comb, est in por_faixa.items():
+        for k, topo in est["topo"].items():
+            base = est["base"][k]
+            n_qp = max((g * x.n_qp for x in (topo, base) if x.n_qp is not None), default=None)
+            out += [DemandaFaixa(comb, f) for f in demandas_da_faixa_do_portico(
+                k, topo, base, lugares[k], localizados, fcd, comprimento, g, n_qp, m1d_min_coef=opcoes.m1d_min_coef,
+                caso_d=opcoes.caso_d, altera_mb_tqs=opcoes.altera_mb_tqs, nm1r=opcoes.esbelto_nm1r,
+                fluencia_phi=opcoes.fluencia_phi, fck=fck)]
+    return tuple(out)
 
 
 def _combinacoes_por_lamina(pilar, lance, esforcos, opcoes) -> dict:
@@ -247,9 +315,7 @@ def _combinacoes_por_lamina(pilar, lance, esforcos, opcoes) -> dict:
     if not opcoes.faixas_do_portico or not any(e.laminas for e in esforcos):
         return {}
     ids = {lam.id for lam in laminas_do_pilar(pilar, lance)}
-    por: dict = {}
-    for e in esforcos:
-        por.setdefault(e.combinacao, {})[e.estacao] = {x.lamina: x for x in e.laminas or ()}
+    por = _laminas_por_combinacao(esforcos)
     return {c: est for c, est in por.items()
             if len(ids) > 1 and set(est) == {"topo", "base"} and all(set(x) == ids for x in est.values())}
 
@@ -313,7 +379,9 @@ def filtro_das_faixas(pilar, lance, demandas, concreto, giro: float):
     girados de +giro (`geometria_do_lance`), então local = R(+giro)·calculadora (a mesma passagem do contorno no
     `test_l_do_modelo_e_a_l_da_calculadora_girada`). VI.10d7: o filtro tem `previa` (`FiltroFaixas`)."""
     from estructo.pilares.laminas import laminas_do_pilar
-    return FiltroFaixas(laminas_do_pilar(pilar, lance), demandas, concreto, giro)
+    # U.11d3: as faixas do pórtico com as lajes trazem a geometria delas; valem também na seção sem lâminas do Estructo
+    laminas = [] if all(d.faixa.lugar for d in demandas) else laminas_do_pilar(pilar, lance)
+    return FiltroFaixas(laminas, demandas, concreto, giro)
 
 
 def filtro_do_lance(pilar, lance_id: str, demandas, concreto) -> "FiltroFaixas":
@@ -346,6 +414,7 @@ class FiltroFaixas:
         self._c, self._s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
         self.ultima: int | None = None            # índice da demanda que recusou o último arranjo
         self.desconta_torcao = False              # D-4531: quem dimensiona chama `com_torcao` com a Asl de cada combinação
+        self.torcao_nas_faixas: tuple = ()        # D-4536: combinações cujo torsor o pórtico já levou às faixas (sem Asl)
         self._descontos: dict = {}                # {combinação: (seção armada) → seção sem a Asl de torção (17.7.1.2)}
 
     def com_torcao(self, torcao: dict, descontar) -> "FiltroFaixas":

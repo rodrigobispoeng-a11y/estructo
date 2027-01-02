@@ -21,9 +21,10 @@ from estructo.analitico import combinacoes as cbn
 from estructo.analitico import contrato as ct
 from estructo.analitico import portico
 from estructo.analitico.solver import snapshot as ss
+from estructo.aplicacoes import pilares_do_modelo
 from estructo.fundacoes.blocos.cargas import QUASE_PERMANENTE
 from estructo.fundacoes.blocos.contrato import Esforcos
-from estructo.modelo import Pavimento
+from estructo.modelo import NivelAuxiliar, Pavimento
 from estructo.modelo import elementos as el
 from estructo.pilares import dimensionamento as dm
 from estructo.pilares import pilar_parede as pp
@@ -245,3 +246,23 @@ def test_n_quase_permanente_do_no_e_o_maior_dos_dois_lados():
     assert all(x.n_qp == pytest.approx(max(0.0, 0.5 * x.N)) for x in t)
     for x, y in zip(abaixo, acima, strict=True):
         assert x.n_qp == y.n_qp == pytest.approx(0.5 * max(x.N, y.N, 0.0))
+
+
+def test_nivel_auxiliar_do_proprio_portico():
+    """O nó interno que o `portico.gerar` põe no lance pela viga num nível auxiliar: dois trechos, e as faixas dos dois lados do nó somam a
+    resultante do lance (equilíbrio)."""
+    proj, ed = _predio()
+    piso = ed.pavimentos[1]
+    piso.niveis_auxiliares = [NivelAuxiliar(1, -1.3, "aux")]
+    v = el.Viga("V9", b=0.2, h=0.4, pontos=[(0.0, 0.0), (6.0, 0.0)])
+    v.nivel_auxiliar = 1
+    piso.vigas.append(v)
+    es = [e for e in pilares_do_modelo.esforcos_do_dimensionamento(proj, ed)[0] if e.pilar == ed.pilares[0].id]
+    com_no = {(e.lance, e.combinacao): e for e in es if e.estacao == "intermediaria"}
+    topos = [e for e in es if e.estacao == "topo" and (e.lance, e.combinacao) in com_no]
+    assert topos
+    for topo in topos:
+        (_b, abaixo), (_acima, _t) = topo.trechos
+        no = com_no[topo.lance, topo.combinacao]
+        assert abaixo[0].cota == pytest.approx(no.cota) and sum(x.N for x in abaixo) == pytest.approx(no.N, abs=1e-6)
+        assert sum(x.N for x in topo.laminas) == pytest.approx(topo.N, abs=1e-6)

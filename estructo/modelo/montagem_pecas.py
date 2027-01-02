@@ -6,7 +6,7 @@ região passa da base dele. O que não tem região está em todas as etapas, e p
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import etapas_montagem as em
 from estructo.modelo import pecas_pre_moldadas as pc
@@ -88,6 +88,92 @@ def da_peca(etapas: Etapas, marca: str, p, primeira: str, girada: bool = False) 
         piso = etapas.pisos[(p.pavimento_id, k)]
         etapa = etapas.do_pilar(p.elemento_id) if p.elemento == pc.PILAR else etapas.do_piso(p.elemento_id, piso.numero)
         saida.append(PecaMontada(marca, pc.letra(ja + n), p, piso, etapa, etapas.regiao(p.elemento_id), girada))
+    return saida
+
+
+@dataclass(frozen=True)
+class LajesDaEtapa:
+    """O que uma planta de montagem de painéis ou de vigotas mostra (D-4544): as lajes que sobem numa etapa, em algumas repetições do pavimento."""
+    etapa: int | None
+    repeticoes: tuple[int, ...]
+    vezes: int                          # repetições do pavimento no edifício
+    sobem: frozenset[str]
+    de_pe: frozenset[str] = frozenset()     # lajes já montadas em todas as `repeticoes`
+    fora: frozenset[str] = frozenset()      # vigas, pilares e lajes de peças que em alguma delas ainda não subiram
+
+
+def lajes_das_posicoes(posicoes, pavimento_id: str) -> dict[str, set[int]]:
+    """Id da laje do pavimento → as repetições em que ela tem painéis das `posicoes` (`pecas_alveolares.PosicaoPainel`), para `das_lajes`."""
+    saida: dict[str, set[int]] = {}
+    for pav_id, vez, laje, _i in (x for p in posicoes for x in p.ocorrencias):
+        if pav_id == pavimento_id:
+            saida.setdefault(laje, set()).add(vez)
+    return saida
+
+
+def marcas_das_lajes(posicoes, pavimento_id: str, vez: int) -> dict[str, dict[int, str]]:
+    """Id da laje → {índice do painel nela: marca dele} na repetição `vez` do pavimento."""
+    saida: dict[str, dict[int, str]] = {}
+    for p in posicoes:
+        for pav_id, k, laje, i in p.ocorrencias:
+            if (pav_id, k) == (pavimento_id, vez):
+                saida.setdefault(laje, {})[i] = p.nome
+    return saida
+
+
+def das_lajes(edificio, pavimento, lajes, etapas: Etapas) -> list[LajesDaEtapa]:
+    """Uma por etapa em que sobe alguma das `lajes` (ids) do `pavimento`; as repetições em que sobem as mesmas ficam juntas. Sem etapas, uma só.
+    Com `lajes` num dicionário, {id: repetições em que ela é de peças}: a exceção pode trocar o tipo da laje numa delas."""
+    from estructo.modelo import alveolares as al
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    numeros = {k: p.numero for (pav, k), p in etapas.pisos.items() if pav == pavimento.id}
+    vezes = len(numeros)
+    onde = lajes if isinstance(lajes, dict) else {x: set(numeros) for x in lajes}
+    if not etapas.tabela or not e_pre_moldado(edificio):
+        return [LajesDaEtapa(None, tuple(k for k in sorted(numeros) if any(k in ks for ks in onde.values())), vezes, frozenset(onde))]
+    quando = {(x, k): etapas.do_piso(x, numeros[k]) for x, ks in onde.items() for k in ks}
+    iguais: dict[tuple, list[int]] = {}
+    for k in sorted(numeros):
+        for etapa in sorted({quando[x, k] for x in onde if k in onde[x]}):
+            iguais.setdefault((etapa, frozenset(x for x in onde if quando.get((x, k)) == etapa)), []).append(k)
+    for v in pavimento.vigas:
+        for k, n in numeros.items():
+            if pc._pre_moldada(pt.ler(v, pavimento.id, k)):         # o moldado no local sai em todas: a tabela não diz quando ele é feito
+                quando[v.id, k] = etapas.do_piso(v.id, n)
+    for laje in pavimento.lajes:                                     # a de peças de outro tipo, que tem a planta dela
+        if laje.id not in onde and (al.e_de_paineis(laje) or laje.tipo == "Treliçada"):
+            quando.update({(laje.id, k): etapas.do_piso(laje.id, n) for k, n in numeros.items()})
+    for q in edificio.pilares:
+        if pc._pre_moldada(q):
+            quando.update({(q.id, k): etapas.do_pilar(q.id) for k in numeros})
+    saida = []
+    for (etapa, sobem), ks in iguais.items():
+        saida.append(LajesDaEtapa(etapa, tuple(ks), vezes, sobem, frozenset(x for x in onde if all(k in onde[x] and quando[x, k] < etapa for k in ks)),
+                                  frozenset(x for (x, k), quando_sobe in quando.items() if k in ks and quando_sobe > etapa)))
+    return sorted(saida, key=lambda x: (x.etapa, x.repeticoes))
+
+
+def de_desenho_igual(edificio, pavimento, plantas: list[LajesDaEtapa], lajes: dict[str, set[int]]) -> list[LajesDaEtapa]:
+    """As `plantas` de painéis separadas pelas repetições em que eles ficam no mesmo lugar, com os mesmos cortes, faixas no local e capa: a exceção dá a uma
+    repetição a distribuição dela, às vezes com as mesmas marcas em outra ordem (D-4545). `lajes`, como em `das_lajes`."""
+    from estructo.modelo import pavimento_tipo as pt
+    por_id = {x.id: x for x in pavimento.lajes}
+
+    def anel(pontos):
+        return tuple((round(x, 4), round(y, 4)) for x, y in pontos)
+
+    def desenho(laje_id: str, k: int) -> tuple:
+        laje = pt.ler(por_id[laje_id], pavimento.id, k)
+        n = laje.nervura
+        return (laje_id, round(laje.espessura, 4), round(n.capa, 4), n.armacao, tuple(map(anel, n.faixas_moldadas)),
+                tuple((anel(q.contorno), tuple(map(anel, q.furos)), round(q.corte_0, 4), round(q.corte_1, 4)) for q in n.paineis))
+    saida = []
+    for p in plantas:
+        iguais: dict[frozenset, list[int]] = {}
+        for k in p.repeticoes:
+            iguais.setdefault(frozenset(desenho(x, k) for x in p.sobem | p.de_pe if k in lajes[x]), []).append(k)
+        saida += [replace(p, repeticoes=tuple(ks), sobem=frozenset(x for x in p.sobem if ks[0] in lajes[x])) for ks in iguais.values()]
     return saida
 
 

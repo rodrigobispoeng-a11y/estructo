@@ -1,25 +1,27 @@
-"""PRE.8e: planta de montagem e escoramento das vigotas treliçadas do edifício pré-moldado, uma por pavimento. Sem Qt.
+"""PRE.8e: planta de montagem e escoramento das vigotas treliçadas do edifício pré-moldado, uma por pavimento e etapa. Sem Qt.
 
 A fôrma do pavimento com as vigotas pelo tipo, as linhas de escoras cotadas ao longo do vão livre e o quadro com o peso, os pontos de
-içamento e a escora de cada tipo. As plantas de armadura da laje não mudam: esta é uma prancha a mais, na pasta das peças pré-moldadas.
+içamento e a escora de cada tipo. Com etapas de montagem, cada planta traz as lajes que sobem nela, e as já montadas só no contorno (D-4544). As plantas de armadura da laje não mudam: esta é uma prancha a mais, na pasta das peças pré-moldadas.
 """
 from __future__ import annotations
 
 import math
 
 from estructo.aplicacoes import laje_desenho as ld
+from estructo.aplicacoes import montagem_pecas_desenho as mpd
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes import trelicada_desenho as td
 from estructo.desenho import documento as dd
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.lajes import vigota_montagem as vm
+from estructo.modelo import montagem_pecas as mp
 
 APLICACAO = "montagem_vigotas"
 N_ESCORA = sd.N_SECAO
 AFASTA_CADEIA_MM = 1.7              # a linha da cadeia de cotas sai do meio do vão para o número ficar no meio
 NIVEIS = (*(x for x in ld.NIVEIS if x[0] not in (ld.N_FERRO, ld.N_NUMERO, ld.N_NOME)), (ld.N_NOME, "Cotas e nomes das lajes"),
-          (td.N_VIGOTA, "Vigotas treliçadas"), (td.N_TIPO_VIGOTA, "Tipos das vigotas"), (N_ESCORA, "Linhas de escoras"),
+          (td.N_VIGOTA, "Vigotas treliçadas"), (td.N_TIPO_VIGOTA, "Tipos das vigotas"), (N_ESCORA, "Linhas de escoras"), (mpd.N_JA, "Já montado"),
           (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"))
 TRACO_MM, VAZIO_MM, GUIA_MM = 4.0, 1.5, 0.8        # a guia sobre as escoras: duas tracejadas a 0,8 mm
 TEXTO_MM, NOTA_MM = 2.0, 3.6
@@ -29,10 +31,23 @@ COLUNAS = (("Laje", "", 12.0), ("Vigota", "", 14.0), ("Peças", "", 12.0), ("Com
            ("Carga na linha", "kgf/m", 26.0))
 
 
-def documento(edificio, pavimento, processadas: list, escala: int, titulos: bool = True) -> dd.DocumentoDesenho:
+def documentos(edificio, pavimento, processadas: list, escala: int, titulos: bool = True) -> list[dd.DocumentoDesenho]:
+    """Uma por etapa de montagem em que sobe alguma das lajes `processadas` do `pavimento`; sem etapas, uma só."""
+    return mpd.com_lajes(edificio, pavimento, [lp.laje_id for lp in processadas], escala,
+                         lambda p, etapas, n: documento(edificio, pavimento, processadas, n, titulos, p, etapas))
+
+
+def documento(edificio, pavimento, processadas: list, escala: int, titulos: bool = True, da_etapa: mp.LajesDaEtapa | None = None,
+              etapas: mp.Etapas | None = None) -> dd.DocumentoDesenho:
+    """`da_etapa`: o que a planta mostra; sem ela, todas as lajes `processadas`."""
+    etapas = etapas or mp.Etapas(edificio)
+    p = da_etapa or mp.LajesDaEtapa(None, (1,), 1, frozenset(lp.laje_id for lp in processadas))
+    de_pe, processadas = [lp for lp in processadas if lp.laje_id in p.de_pe], [lp for lp in processadas if lp.laje_id in p.sobem]
     f = sd._Folha(escala)
     mm, objetos, rotulos, ocupados = f.mm, f.objetos, [], []
-    ld._forma(objetos, edificio, pavimento.id, mm, titulos, rotulos)
+    ld._forma(objetos, edificio, pavimento.id, mm, titulos, rotulos, p.fora)
+    for lp in de_pe:
+        _so_o_contorno(objetos, pavimento, lp, mm)
     for lp in processadas:
         _vigotas(objetos, pavimento, lp, mm)
         linhas = vm.linhas_na_planta(lp)
@@ -40,13 +55,10 @@ def documento(edificio, pavimento, processadas: list, escala: int, titulos: bool
         _nome(objetos, lp, linhas, mm)
     td._afastar_tipos_dos_rotulos(objetos, mm, base=td._base_vigota(pavimento, processadas[0]), ocupados=ocupados)
     ld._deslocar_titulos_das_vigas(objetos, rotulos, [], escala, mm, (td.N_TIPO_VIGOTA,))
-    x0, y0, _x1, y1 = f.caixa()
+    x0, y0, _x1, y1 = mpd.quadro_da_etapa(f, edificio, pavimento, p, titulos)
     y = _quadro(objetos, processadas, x0, y0 - 8.0 * mm, mm)
-    _notas(objetos, processadas, x0, y, mm)
-    nome = f"{pavimento.nome} - Montagem e escoramento das vigotas"
-    base = y1 + ld.ESPACO_TITULO_MM * mm
-    objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (x0, base), ld.ESCALA_MM))
-    objetos.append(ld._texto(ld.N_TITULO, ld.titulo_da_planta(pavimento, nome), (x0, base + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
+    _notas(objetos, processadas, x0, y, mm, mpd.notas_da_etapa(pavimento, p, etapas))
+    nome = mpd.titulo_da_etapa(objetos, pavimento, f"{pavimento.nome} - Montagem e escoramento das vigotas", p, etapas, x0, y1, escala)
     doc = dd.DocumentoDesenho(tipo=pd.TIPO, nome=nome, escala=escala, niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=list(objetos))
     doc.pasta, doc.pavimento_id = pd.PASTA, pavimento.id
     doc.aplicacao = {"tipo": APLICACAO, "escala": escala, "lajes": [lp.laje_id for lp in processadas], "objetos": [o.id for o in doc.objetos]}
@@ -61,6 +73,16 @@ def _vigotas(objetos, pavimento, lp, mm: float) -> None:
     for tipo in tr.tipos:
         for coord, inicio in zip(tipo.coords, tipo.inicios or [None] * len(tipo.coords)):
             td._vigota_em_planta(objetos, tr, tipo, coord, base, mm, inicio, juntas.get(round(coord, 4)))
+
+
+def _so_o_contorno(objetos, pavimento, lp, mm: float) -> None:
+    """As vigotas da laje já montada, sem o tipo."""
+    dela: list = []
+    _vigotas(dela, pavimento, lp, mm)
+    for o in dela:
+        if o.primitiva is not None:
+            o.nivel = mpd.N_JA
+            objetos.append(o)
 
 
 def _ponto(lp):
@@ -155,7 +177,7 @@ def _quadro(objetos, processadas, x0: float, topo: float, mm: float) -> float:
     return td.quadro_simples(objetos, "Montagem e escoramento das vigotas", COLUNAS, _linhas_do_quadro(processadas), x0, topo, mm)
 
 
-def _notas(objetos, processadas, x0: float, topo: float, mm: float) -> None:
+def _notas(objetos, processadas, x0: float, topo: float, mm: float, da_etapa=()) -> None:
     ms = [lp.trelicada.montagem for lp in processadas]
     capas = " e ".join(dict.fromkeys(vm._br(m.capa * 100, 0) for m in ms))
     m = ms[0]
@@ -163,6 +185,7 @@ def _notas(objetos, processadas, x0: float, topo: float, mm: float) -> None:
     _guia(objetos, (x0, y + 0.9 * mm), (x0 + 15.0 * mm, y + 0.9 * mm), mm)
     td._txt(objetos, td.N_TABELA_TEXTO, "Linha de escoras, com guia contínua embaixo das vigotas.", x0 + 18.0 * mm, y, TEXTO_MM, mm=mm)
     notas = [
+        *da_etapa,
         "Montar e nivelar as linhas de escoras antes das vigotas. A ponta da vigota apoia na viga pronta ou na fôrma dela.",
         f"Sobrecarga de construção: {vm._kgf(m.carga)} kgf/m². Andar e transportar concreto sobre tábuas apoiadas nas vigotas.",
         "Içar a vigota pelos nós do banzo de cima da treliça, nos pontos do quadro.",

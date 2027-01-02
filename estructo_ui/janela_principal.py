@@ -3415,6 +3415,7 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
             nome = sob.objectName() if sob is not None else ""
             inicial = nome if nome in {c.id for c in self.registro.todos()} else (self._ultimo_comando or "")
         janela = JanelaAjudaComandos(self.registro, self, extras=self.dicas_extras(), inicial=inicial)
+        janela.ver_manual.connect(lambda id_: self.abrir_manual(comando=id_))
         self._janela_ajuda = janela
         janela.open()
         return janela
@@ -5107,6 +5108,7 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
                 janela.close()
             else:
                 janela.vista.carregar(janela.edificio, janela.vista.cena.pavimento_ativo, enquadrar=False)
+        self._fechar_ferramentas_de_outro_tipo()             # D-4610
         for janela in list(self.vistas_de_trabalho):
             if self.projeto is None or not any(e is janela.edificio for e in self.projeto.edificios):
                 janela.close()
@@ -6038,12 +6040,12 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
 
     def _aplicar_tipo_de_estrutura(self) -> None:
-        """MET.20a: no edifício metálico (o do pavimento de trabalho) a ribbon fica só com o que serve a ele."""
+        """MET.20a e D-4610: a ribbon fica só com o que serve ao tipo de estrutura do edifício do pavimento de trabalho."""
         edificio = next((e for e in self.projeto.edificios if any(p.id == self.pavimento_atual for p in e.pavimentos)),
                         None) if self.projeto is not None else None
-        from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
+        from estructo_ui.ferramentas_metalicas import fora_do_edificio
         metalico = edificio is not None and e_metalico(edificio)
-        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO
+        ids = fora_do_edificio(edificio, (c.id for c in self.registro.todos()))
         if ids == self.registro.fora_do_tipo:
             return
         self.registro.fora_do_tipo = ids
@@ -6052,6 +6054,20 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
             acao.setVisible(not metalico or self.ribbon.etapa_a_vista(numero))
         if not self.acoes_etapa[self.etapa_atual].isVisible():
             self.trocar_etapa(2)
+
+    def _fechar_ferramentas_de_outro_tipo(self) -> None:
+        """D-4610: o que já estava aberto ou começado quando o edifício deixou de ser metálico ou pré-moldado. As vistas de outro edifício,
+        ainda metálico, continuam."""
+        from estructo_ui.comandos_modelador import COMANDO_DO_PONTO
+        from estructo_ui.ferramentas_metalicas import JANELAS_DA_METALICA, SO_NO_PRE_MOLDADO
+        for janela in (*self.vistas_de_trabalho, *(d for d in self.findChildren(QDialog) if d.objectName() in JANELAS_DA_METALICA)):
+            if shiboken6.isValid(janela) and not e_metalico(janela.edificio):
+                janela.close()
+        self.ligacoes.tipo_mudou()
+        for planta in self._plantas():
+            if planta.edificio is None or e_pre_moldado(planta.edificio) or COMANDO_DO_PONTO.get(planta.comando) not in SO_NO_PRE_MOLDADO:
+                continue
+            planta.ativar_selecionar()
 
     def _avisar_fora_do_tipo(self, id_comando: str) -> None:
         from estructo_ui.ferramentas_metalicas import motivo
@@ -6074,8 +6090,30 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         """Arquivo › Sobre o Estructo: versão e novidades (14/11/2026)."""
         from estructo_ui.janelas.sobre import JanelaSobre
         novidades = versao_programa.novidades(desde=desde) if desde else None
-        self.janela_sobre = JanelaSobre(self, novidades=novidades, desde=desde)
+        self.janela_sobre = JanelaSobre(self, novidades=novidades, desde=desde, abrir_manual=self.abrir_manual)
         self.janela_sobre.open()
+
+    def abrir_manual(self, capitulo: str = "", *, comando: str = "", pdf: bool = False):
+        """MA.1 (02/01/2027): o manual, no capítulo pedido, na linha do comando ou já exportando em PDF. A janela é uma
+        só e fica aberta ao lado do programa."""
+        from estructo_ui.janelas.manual import JanelaManual, estilo_da_tela
+        janela = getattr(self, "janela_manual", None)
+        if janela is not None and (not janela.isVisible() or janela.estilo != estilo_da_tela()):
+            janela.close()                          # refeita: o tema e os atalhos podem ter mudado
+            janela.deleteLater()
+            janela = None
+        if janela is None:
+            janela = self.janela_manual = JanelaManual(self.registro, self, extras=self.dicas_extras())
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+        if comando:
+            janela.abrir_comando(comando)
+        elif capitulo:
+            janela.abrir(capitulo)
+        if pdf:
+            janela.exportar_pdf()
+        return janela
 
     def _clicar_versao(self) -> None:
         """Botão da versão na barra superior: abre o Sobre (com as novidades desde a versão anterior, depois de uma
@@ -7043,7 +7081,8 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         self.menu_arquivo.setObjectName("menuArquivo")
         # 16/11/2026: o grupo Interface saiu da aba Ver; tema e layout ficam também à mão no Arquivo
         for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", "ver.tema",
-                    "janela.restaurar_layout", None, "programa.ajuda", "programa.licenca", "programa.sobre"):
+                    "janela.restaurar_layout", None, "programa.manual", "programa.ajuda", "programa.licenca",
+                    "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:

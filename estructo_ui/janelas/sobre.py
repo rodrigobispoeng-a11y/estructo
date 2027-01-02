@@ -10,8 +10,11 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
+    QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -20,15 +23,18 @@ from PySide6.QtWidgets import (
 
 from estructo import versao
 from estructo.modelo import arquivo as arquivo_projeto
+from estructo_ui.janelas.manual import montar_menu
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import pintar
+from estructo_ui.tema.qt import icone, pintar
 
 COLUNAS = ("Data", "Atualização", "PR")
 
 
 class JanelaSobre(QDialog):
+    """`abrir_manual(capitulo, pdf=…)`: abre o manual (MA.1); sem ele, o menu do manual não aparece."""
+
     def __init__(self, pai: QWidget | None = None, atual: versao.Versao | None = None,
-                 novidades: list[versao.Novidade] | None = None, desde: str = "") -> None:
+                 novidades: list[versao.Novidade] | None = None, desde: str = "", abrir_manual=None) -> None:
         super().__init__(pai)
         self.setObjectName("janelaSobre")
         self.setWindowTitle("Sobre o Estructo")
@@ -39,7 +45,17 @@ class JanelaSobre(QDialog):
         titulo = QLabel(f"ESTRUCTO {atual.numero}")
         titulo.setObjectName("tituloSobre")
         pintar(titulo, lambda: f"font-size:18pt; font-weight:600; color:{CORES.petroleo};")
-        coluna.addWidget(titulo)
+        topo = QHBoxLayout()
+        topo.addWidget(titulo, 1)
+        self.botao_manual = QPushButton(icone("manual"), "Manual do Estructo")
+        self.botao_manual.setObjectName("sobreManual")
+        self.botao_manual.setVisible(abrir_manual is not None)
+        if abrir_manual is not None:
+            self.menu_manual = montar_menu(QMenu(self.botao_manual), lambda chave: self._manual(abrir_manual, chave),
+                                           lambda: self._manual(abrir_manual, "", pdf=True))
+            self.botao_manual.setMenu(self.menu_manual)
+        topo.addWidget(self.botao_manual)
+        coluna.addLayout(topo)
         form = QFormLayout()
         self.rotulo_versao = QLabel(atual.numero)
         self.rotulo_versao.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -84,3 +100,8 @@ class JanelaSobre(QDialog):
         botoes.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")
         botoes.rejected.connect(self.reject)
         coluna.addWidget(botoes)
+
+    def _manual(self, abrir, chave: str, *, pdf: bool = False) -> None:
+        """Fecha o Sobre (que trava a janela principal) e abre o manual."""
+        self.accept()
+        abrir(chave, pdf=pdf)

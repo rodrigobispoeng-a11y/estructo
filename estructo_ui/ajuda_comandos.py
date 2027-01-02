@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -22,11 +22,14 @@ from PySide6.QtWidgets import (
 
 from estructo_ui.comandos import normalizar
 from estructo_ui.dicas_comandos import dica
+from estructo_ui.ferramentas_metalicas import motivo
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 
 
 class JanelaAjudaComandos(QDialog):
+    ver_manual = Signal(str)                     # MA.1: o comando a mostrar no manual
+
     def __init__(self, registro, pai=None, *, extras: dict[str, str] | None = None, inicial: str = "") -> None:
         super().__init__(pai)
         self.setObjectName("janelaAjudaComandos")
@@ -54,6 +57,10 @@ class JanelaAjudaComandos(QDialog):
         divisor.setSizes([300, 520])
         lay.addWidget(divisor, 1)
         rodape = QHBoxLayout()
+        self.botao_manual = QPushButton("Ver no manual")
+        self.botao_manual.setObjectName("ajudaVerManual")
+        self.botao_manual.clicked.connect(self._ver_no_manual)
+        rodape.addWidget(self.botao_manual)
         rodape.addStretch(1)
         self.botao_executar = QPushButton("Executar o comando")
         self.botao_executar.setProperty("papel", "principal")
@@ -123,6 +130,7 @@ class JanelaAjudaComandos(QDialog):
             return
         c = self.registro.obter(item.data(Qt.ItemDataRole.UserRole))
         pronto = self.registro.implementado(c.id)
+        fora = c.id in self.registro.fora_do_tipo                # D-4610: o tipo de estrutura do edifício de trabalho
         atalho = self.registro.atalho(c.id)
         cinza = CORES.texto_secundario
         partes = [f"<h3 style='margin-bottom:2px'>{escape(c.rotulo)}</h3>"]
@@ -130,17 +138,22 @@ class JanelaAjudaComandos(QDialog):
             partes.append(f"<p style='color:{cinza}; margin-top:0'>{escape(c.caminho)}</p>")
         partes.append(f"<p>{escape(dica(c, self.extras))}</p>")
         linhas = [("Atalho", atalho or "—"),
-                  ("Situação", "pronto para uso" if pronto else "em construção")]
+                  ("Situação", "em construção" if not pronto else motivo(c.id) if fora else "pronto para uso")]
         if c.palavras:
             linhas.append(("Também encontrado por", ", ".join(c.palavras)))
         partes.append("<table cellspacing='0' cellpadding='3'>" + "".join(
             f"<tr><td style='color:{cinza}'>{escape(r)}</td><td>{escape(v)}</td></tr>" for r, v in linhas)
             + "</table>")
         self.texto.setHtml("".join(partes))
-        self.botao_executar.setEnabled(pronto)
+        self.botao_executar.setEnabled(pronto and not fora)
+
+    def _ver_no_manual(self) -> None:
+        if id_ := self.comando_atual():
+            self.accept()
+            self.ver_manual.emit(id_)
 
     def _executar(self) -> None:
         id_ = self.comando_atual()
-        if id_ and self.registro.implementado(id_):
+        if id_ and self.registro.implementado(id_) and id_ not in self.registro.fora_do_tipo:
             self.accept()
             self.registro.executar(id_)

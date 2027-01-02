@@ -58,7 +58,8 @@ ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.R
           cj.GUARDA_CORPO: "Escolha um piso metálico, vigas ou longarinas de escada."}
 SEM_SOLTAR = (cj.ESCADA, cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
-DO_DESENHO = frozenset({"contorno", "inclinacao", "flecha", "altura", "inferior", "trelicado", "painel", "apoio", "beiral"})      # MET.44b: no croqui, quem diz é ele
+DO_DESENHO = {cj.TESOURA: frozenset({"contorno", "inclinacao", "flecha", "altura", "inferior", "trelicado", "painel", "apoio", "beiral"}),      # MET.44b: no croqui, quem diz é ele
+              cj.PILAR: frozenset({"largura", "linha", "trelicado", "painel"})}
 
 _COM_MODELO = {m.tipo for m in ct.MODELOS if m.tipo}
 
@@ -197,8 +198,10 @@ class PainelMacro(QFrame):
                           else "Mude os valores e aplique. Apagada, volta o que a macro da telha tiver." if tipo in cj.DE_AGUA
                           else self.AO_MUDAR)
         if self.pelo_croqui:
-            self.como.setText("A geometria é a do croqui. Aqui se mudam os perfis, os apoios e a repetição.")
-        self.botao_croqui.setVisible(conjunto is not None and tipo == cj.TESOURA)
+            self.como.setText("A geometria é a do croqui. Aqui se mudam os perfis, os apoios e a repetição." if tipo == cj.TESOURA else
+                              "A geometria é a do croqui da face da largura. Aqui se mudam os banzos, a profundidade, a base, os perfis e a repetição.")
+        self.botao_croqui.setText("Pilar por croqui…" if tipo == cj.PILAR else "Treliça por croqui…")
+        self.botao_croqui.setVisible(conjunto is not None and tipo in DO_DESENHO)
         self.botao_sem_croqui.setVisible(self.pelo_croqui)
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
@@ -314,7 +317,7 @@ class PainelMacro(QFrame):
         return saida
 
     def valido(self) -> bool:
-        valem = self.fonte.valendo(self.tipo, self.valores()) - (DO_DESENHO if self.pelo_croqui else set())
+        valem = self.fonte.valendo(self.tipo, self.valores()) - (DO_DESENHO[self.tipo] if self.pelo_croqui else set())
         return all(c.valido() for k, c in self.campos.items() if k in valem and isinstance(c, CampoNumerico))
 
     def _escrever(self, valores: dict) -> None:
@@ -353,7 +356,7 @@ class PainelMacro(QFrame):
         if self.tipo == cj.FECHAMENTO and self.forma_parede.currentText() == cj.POLIGONAL:
             valem -= {"oitao"}                               # o alto é o do contorno
         if self.pelo_croqui:
-            valem -= DO_DESENHO
+            valem -= DO_DESENHO[self.tipo]
         for chave, campo in self.campos.items():
             campo.setVisible(chave in valem)
             self._rotulos[chave].setVisible(chave in valem)

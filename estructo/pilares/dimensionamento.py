@@ -24,6 +24,7 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
 
 Pilar com `pilar_parede = "Discretizado"` e mais de uma lâmina (L, U, T): a seção inteira é verificada com os esforços
 somados no centroide e, além dela, cada faixa de cada lâmina com os esforços da lâmina no pórtico (U.11d2, D-4530).
+Pilar-parede de barra única com «Inércia à torção aproximada»: N, Mx, My e T vão às faixas (U.11d4, D-4635).
 
 Saída: {(id do pilar, lance): ResultadoPilar ou a exceção do dimensionamento}, com o lance como no `EsforcoPilar`
 (id da planta, ou "planta#n"); é a entrada do `avisos.avisos_de_pilares`.
@@ -211,11 +212,12 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                            restricao=restricao)
     d, la, geo_pilar, geo_lance, giro, es = ent.dados, ent.lance, ent.geo_pilar, ent.geo_lance, ent.giro, ent.es
     comprimento, secao = d.comprimento, la.secao
+    es = com_as_faixas_da_barra_unica(pilar, lance_id, es, comprimento, d.opcoes)
     # PRE.10: a dispensa da 15.9.2 depende do comprimento, e as combinações de uma etapa de montagem podem ter outro
     por_medida: dict = {}
     for e in es:
         por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
-    localizados, demandas, das_laminas, do_portico = None, (), False, set()
+    localizados, demandas, do_portico = None, (), set()
     sem_faixas: set = set()                                           # combinações que também vão pela seção inteira
     for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
         localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
@@ -231,7 +233,6 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
         if localizados is None or not do_grupo:
             continue
         por_lamina = _combinacoes_por_lamina(geo_pilar, geo_lance, do_grupo, d.opcoes)
-        das_laminas = das_laminas or bool(por_lamina)
         if not localizados.pilar_parede or localizados.dispensa:
             # U.11d2: sem efeito localizado, só as combinações com os esforços por lâmina, que a seção inteira não mostra
             do_grupo = [e for e in do_grupo if e.combinacao in por_lamina]
@@ -240,17 +241,32 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                                             secao.concreto.fck)
     if demandas:
         filtro = filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro)
-        filtro.desconta_torcao = das_laminas                          # D-4531
-        # D-4534 e D-4536: o pórtico já levou o torsor às faixas, como o TQS; a Asl não sai das barras delas nem da seção inteira
+        # D-4534, D-4536 e D-4635: o torsor já está nas faixas, como no TQS; a Asl não sai das barras delas nem da seção inteira
         filtro.torcao_nas_faixas = tuple(sorted(do_portico - sem_faixas))
-        so_do_portico = bool(do_portico) and all(x.faixa.lugar for x in demandas)
         d = replace(d, restricao_secao=filtro)
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
     from estructo.pilares.memoria_lances import guardado
     r = guardado("dimensionar_lance", dimensionar_lance, d, la, ent.esforcos)
-    r = replace(r, localizados=localizados, faixas=demandas)
-    return replace(r, faixas_sem_torcao=True) if demandas and so_do_portico else r
+    return replace(r, localizados=localizados, faixas=demandas)
+
+
+def com_as_faixas_da_barra_unica(pilar, lance_id: str, esforcos, comprimento: float, opcoes) -> list:
+    """U.11d4 (D-4635): os esforços do pilar-parede de barra única («Inércia à torção aproximada» no Modelo IV) com os das faixas
+    (`pilar_parede.esforcos_da_barra_unica`), que seguem o caminho das faixas do pórtico do Modelo VI (D-4532). Ficam como estão
+    os esforços que já trazem lâminas, o critério desligado e a seção de uma faixa só ou sem lâminas."""
+    from estructo.analitico.pilar_em_faixas import OPCAO, faixas_do_lance
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.pilares.pilar_parede import esforcos_da_barra_unica
+    if not opcoes.faixas_do_portico or getattr(pilar, "pilar_parede", "Não") != OPCAO:
+        return esforcos
+    planta, _, n = lance_id.partition("#")
+    pilar = pt.ler(pilar, planta, int(n) if n else 1)
+    faixas = faixas_do_lance(pilar, pilar.lance(planta), opcoes.faixa_comprimento_max, opcoes.faixa_larguras_max)
+    if not faixas or len(faixas) < 2:
+        return esforcos
+    return [e if e.laminas else replace(e, laminas=esforcos_da_barra_unica(e, faixas, e.do_lance[0] if e.do_lance else comprimento))
+            for e in esforcos]
 
 
 def _laminas_por_combinacao(esforcos) -> dict:
@@ -413,12 +429,11 @@ class FiltroFaixas:
         self.laminas, self.demandas, self.concreto = laminas, tuple(demandas), concreto
         self._c, self._s = math.cos(math.radians(giro)), math.sin(math.radians(giro))
         self.ultima: int | None = None            # índice da demanda que recusou o último arranjo
-        self.desconta_torcao = False              # D-4531: quem dimensiona chama `com_torcao` com a Asl de cada combinação
-        self.torcao_nas_faixas: tuple = ()        # D-4536: combinações cujo torsor o pórtico já levou às faixas (sem Asl)
+        self.torcao_nas_faixas: tuple = ()        # D-4536 e D-4635: combinações cujo torsor já está nas faixas (sem Asl)
         self._descontos: dict = {}                # {combinação: (seção armada) → seção sem a Asl de torção (17.7.1.2)}
 
     def com_torcao(self, torcao: dict, descontar) -> "FiltroFaixas":
-        """D-4531: o mesmo filtro com a armadura de torção fora das barras das faixas, combinação a combinação: `torcao`
+        """D-4531 e D-4636: o mesmo filtro com a armadura de torção fora das barras das faixas, combinação a combinação: `torcao`
         {combinação: argumentos} e `descontar`(seção, *argumentos) → seção, os da verificação das seções do lance."""
         import copy
         from functools import partial

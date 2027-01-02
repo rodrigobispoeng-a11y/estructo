@@ -3745,7 +3745,9 @@ class Verificador:
         from estructo.aco.ligacoes_do_requadro import ligacoes as do_contorno
         from estructo.aco.suportes_do_edificio import suportes
         from estructo.aco import verificacao_chapas_de_no as vc
+        from estructo.aco import verificacao_nos_de_trelica as vt
         chapas, faltam = vc.verificar(self, self._projeto, self._edificio)
+        das_trelicas, sem_conta = vt.verificar(self, self._edificio)                        # MET.37g
         from estructo.aco import escadas, requadros                                         # AS.5: fora do pórtico
         do_perfil = lambda nome: sem_alivio(self._aco_do(nome))                             # a curva de 5.2 só nas barras do pórtico (D-4420)
         locais = escadas.verificar(self.edificio, do_perfil, self._gamas_das_escadas(), self.avisos, self)
@@ -3754,10 +3756,13 @@ class Verificador:
         if faltam:
             avisos.append(f"Contraventamentos com ponta sem a verificação da chapa de nó, por ligação lançada ou por não caber a chapa típica: "
                           f"{', '.join(faltam[:12])}{f' e mais {len(faltam) - 12}' if len(faltam) > 12 else ''}.")
-        pecas = [self.peca(k) for k in range(len(self.pecas))]
+        if sem_conta:
+            avisos.append(f"Nós de treliça com chapa sem a verificação da resistência, por a chapa não ficar no U do banzo, ter sido mudada à mão, ser parafusada ou ter perdido uma das peças: "
+                          f"{', '.join(sem_conta[:8])}{f' e mais {len(sem_conta) - 8}' if len(sem_conta) > 8 else ''}.")
+        pecas = vt.com_as_presilhas(self, [self.peca(k) for k in range(len(self.pecas))])
         avisos += torcao_ignorada.geral(pecas) + aa.geral(pecas)
         return ResultadoMetalicas(pecas
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais + ligacoes, avisos, ligacoes=do_contorno(self), suportes=suportes(self), chapas=chapas,
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais + ligacoes, avisos, ligacoes=do_contorno(self), suportes=suportes(self), chapas=[*chapas, *das_trelicas],
                                   vento_nas_telhas=self._vento_nas_telhas, fatores_da_telha=fx.Fatores(self._v("metalicas_gama_permanente"), self._v("metalicas_gama_variavel")))
 
 

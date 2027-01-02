@@ -18,8 +18,10 @@ from estructo.aco import base_do_no as bn
 from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lg
+from estructo.aco import monossimetricas as mono
 from estructo.aco.ligacao_contravento import ponta_do_flexivel
 from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import no_do_banzo_u as nu
 from estructo.geometria import pecas_de_aco as pa
@@ -58,6 +60,8 @@ ENCOSTO_DAS_REDONDAS = 1.0       # mm: menos que isso é encostar, e não atrave
 LONGE_DO_X = 0.40                # m, do meio do esticador ao cruzamento das duas barras
 LONGE_DO_LACO = 0.05             # m, do cruzamento ao laço do cabo
 MENOR_PEDACO = 0.30              # m, da ponta da barra ao meio do esticador: a solda, a rosca e a chave
+PRESILHA, PASSA_DA_ABA = 60.0, 15.0        # mm, ao longo da barra e além de cada borda das cantoneiras, onde a solda se apoia
+VAO_DA_PRESILHA = 0.02           # m livres entre duas delas, no mínimo
 DO_NO = "tipica:no:"              # começo do id das ligações daqui, que não estão no modelo
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
@@ -74,6 +78,10 @@ class Tipicos:
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
     contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
+    das_trelicas: list = field(default_factory=list)         # MET.37g: [`ligacoes_metalicas.Feito`] das chapas de nó nos banzos em U
+    cantos: list = field(default_factory=list)               # MET.37g: [((montante, ponta), (banzo, ponta), normal do corte)] em meia-esquadria no apoio
+    trelicas_sem_conta: list = field(default_factory=list)   # MET.37g: [[banzo, *barras]] dos nós de treliça com a chapa fora do U do banzo, sem a conta da resistência (D-4603)
+    presilhas: dict = field(default_factory=dict)            # MET.37g: barra de duas cantoneiras de costas → quantas presilhas entre elas
     sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
     excentricos: dict = field(default_factory=dict)          # (barra, ponta) → (pilar, vetor em m do cruzamento dos eixos ao ponto de trabalho) (D-3751)
     esticadores: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] do esticador de cada tirante de barra redonda (MET.39b)
@@ -712,6 +720,7 @@ class _Montagem:
         banzos = [q for b in barras if b.funcao.startswith("Banzo") for q in self.de[b.id]]
         montantes = [q for b in barras if b.funcao == "Montante" for q in self.de[b.id]]
         curvos = {b.id: b for b in barras if b.flecha}
+        ja = len(self.pares)
         self._chanfrar(barras)
         barras = self._costas_com_costas(barras)
         nos: dict[tuple, list] = defaultdict(list)
@@ -771,6 +780,57 @@ class _Montagem:
         for pontas, f in soldadas:
             f.desvios += [(x.barra.id, x.k, d) for x in pontas if x.barra.id not in self.saida.cruzadas and (d := de_lado.get((x.barra.id, 1 - x.k))) is not None]
         self._separar_as_cruzadas(soldadas, de_lado)
+        self._prender_as_cantoneiras(barras, self.pares[ja:])
+
+    def _prender_as_cantoneiras(self, barras, daqui) -> None:
+        """MET.37g: as presilhas, chapinhas soldadas entre as duas cantoneiras de costas, com vãos iguais de uma chapa de nó à outra (NBR 8800:2024, 5.3.6.1; D-4606). Duas cantoneiras em U trabalham soltas e não as levam (D-3830). `daqui`: os pares desta treliça."""
+        dela: dict[str, list] = defaultdict(list)
+        for x, f in (*daqui, *((x, x) for x in self.e.ligacoes_metalicas)):
+            for i in x.pecas:
+                dela[i].append(f)
+        for b in barras:
+            p = pf.perfil(b.perfil)
+            if p.forma != "2L" or b.flecha or b.id not in self.de:
+                continue
+            s0, s1, presa = self._entre_as_chapas(b, dela[b.id])
+            quantas = mono.ligacoes_minimas(secao(b.perfil), b.comprimento, b.comprimento, b.comprimento, True)
+            vao = gl._abaixo(1000 * (s1 - s0) / (quantas + 1)) / 1000       # noqa: SLF001
+            if not presa or vao < PRESILHA / 1000 + VAO_DA_PRESILHA:
+                continue
+            q, f = self.de[b.id][0], gl.Feito()
+            z = [1000 * c for _y, c in q.secao]
+            meio, alto = (min(z) + max(z)) / 2, gl._acima(max(z) - min(z) + 2 * PASSA_DA_ABA) / 2           # noqa: SLF001
+            v = lm.conferir(lm.NO, {"prender": lm.SOLDADA, "espessura": p.folga, "aco": self.r.aco_chapas})
+            for n in range(1, quantas + 1):
+                lugar = np.array(b.inicio, float) + ((s0 + s1) / 2 + (n - (quantas + 1) / 2) * vao) * q.R[:, 0]
+                f.chapa(f"PR{n}", lugar, q.R[:, 0], q.R[:, 2], [(x, meio + y) for x, y in ((-PRESILHA / 2, -alto), (PRESILHA / 2, -alto), (PRESILHA / 2, alto), (-PRESILHA / 2, alto))],
+                        p.folga, self.r.aco_chapas)
+                f.soldar(f"SP{n}", f"PR{n}", [b.id], v, v["onde"], ps.DOIS_LADOS)
+            self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[b.id]), f))
+            self.saida.presilhas[b.id] = quantas
+
+    def _entre_as_chapas(self, b, feitos) -> tuple[float, float, bool]:
+        """(m do começo da barra até onde ela se solta da ligação de cada ponta, se há chapa de nó em alguma delas)."""
+        a, d, total = np.array(b.inicio, float), _uni(np.array(b.fim) - np.array(b.inicio)), b.comprimento
+        pontas, presa = [0.0, total], False
+
+        def ao_longo(c, q) -> float:                         # `q`: m, no plano da chapa
+            return float((np.array(c.origem) + q[0] * np.array(c.u) + q[1] * np.array(c.v) - a) @ d)
+        for f in feitos:
+            ss = [float((np.array(c, float) - a) @ d) for i, c, _z, _n in f.cortes if i == b.id]
+            if isinstance(f, gl.Feito):
+                for c, q in ((f.chapas[no.chave], q) for no in f.nos for q in no.barras if q.ident == b.id):
+                    x = ao_longo(c, [v / 1000 for v in q.inicio])
+                    ss.append(x + math.copysign(q.comprimento / 1000, total / 2 - x))
+                presa = presa or any(q.ident == b.id for no in f.nos for q in no.barras)
+            else:                                            # a montada na biblioteca: a chapa soldada na barra, até onde ela vai
+                juntas = {i for w in self.e.soldas_metalicas if w.id in f.criadas.values() and b.id in (w.principal, *w.secundarias) for i in (w.principal, *w.secundarias)}
+                for c in (c for c in self.e.chapas_metalicas if c.id in juntas and c.id in f.criadas.values()):
+                    pontos, presa = [ao_longo(c, q) for q in c.contorno], True
+                    ss.append(max(pontos) if sum(pontos) / len(pontos) < total / 2 else min(pontos))
+            for s in ss:
+                pontas = [max(pontas[0], s), pontas[1]] if s < total / 2 else [pontas[0], min(pontas[1], s)]
+        return pontas[0], pontas[1], presa
 
     def _chanfrar(self, barras) -> None:
         """MET.37d: no apoio da tesoura, o montante em U aberto para dentro dela e o banzo, também em U e da mesma largura, se cortam na bissetriz dos eixos, em
@@ -792,6 +852,7 @@ class _Montagem:
                     f.cortar(z.id, p, p - ALEM * b, n)
                     self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[z.id, m.id]), f))
                     self.chanfradas.add((m.id, k))
+                    self.saida.cantos.append(((m.id, k), (z.id, j), tuple(map(float, n))))
 
     def _ligar_nos(self, nos, de_lado=frozenset()) -> list:
         """Põe as ligações de cada nó, [_Ponta], e devolve as sem chapa: [(pontas, Feito)]."""
@@ -847,6 +908,7 @@ class _Montagem:
             outras = {x.barra.id for x in todas if (x.barra.id, x.k) not in self.chanfradas} - minhas
             f.cortes += [c for c in self._nas_mesas(todas).cortes if c[0] in outras]
             self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[*(q.id for q in recebem), *(x.barra.id for x in barras)]), f))
+            self.saida.das_trelicas.append(f)
             prontos.update(chaves)
         return {c: xs for c, xs in nos.items() if c not in prontos}
 
@@ -896,6 +958,7 @@ class _Montagem:
             if all(float(np.array(d) @ self.lado.get(i, d)) >= 0 for i, _k, d in feito.desvios):
                 self.lado.update({i: np.array(d) for i, _k, d in feito.desvios})
                 self.pares.append((x, feito))
+                self.saida.trelicas_sem_conta.append(list(x.pecas))
                 return True
         return False
 

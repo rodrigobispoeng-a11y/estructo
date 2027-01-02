@@ -237,6 +237,8 @@ class PecaVigota:
     comprimento: float      # m
     volume: float           # m³
     peso: float             # kN
+    pavimento_id: str = ""
+    laje_id: str = ""
 
 
 def pecas(edificio, lajes: dict) -> list[PecaVigota]:
@@ -245,13 +247,14 @@ def pecas(edificio, lajes: dict) -> list[PecaVigota]:
     for pav in edificio.pavimentos:
         res = (lajes or {}).get(pav.id)
         vezes = max(len(edificio.instancias_de(pav.id)), 1)
-        for lp in sorted(res.lajes.values(), key=lambda x: x.nome) if res is not None else ():
+        for laje_id, lp in sorted(res.lajes.items(), key=lambda i: i[1].nome) if res is not None else ():
             m = getattr(getattr(lp, "trelicada", None), "montagem", None)
             if m is None or lp.erro:
                 continue
             for t in lp.trelicada.tipos:
                 x = m.tipos[t.nome]
-                saida.append(PecaVigota(t.nome, pav.nome, lp.nome, t.quantidade * vezes, t.trelica, t.adicional, t.ltot / 100.0, x.volume, x.peso))
+                saida.append(PecaVigota(t.nome, pav.nome, lp.nome, t.quantidade * vezes, t.trelica, t.adicional, t.ltot / 100.0, x.volume, x.peso,
+                                        pav.id, laje_id))
     return saida
 
 

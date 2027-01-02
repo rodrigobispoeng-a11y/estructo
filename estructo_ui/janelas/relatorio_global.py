@@ -647,6 +647,8 @@ class JanelaRelatorioGlobal(QDialog):
                 self.pedir_relatorio_completo()
             elif acao == "gravar_lst":                  # PL.2: a listagem de pilares no layout do TQS em .LST
                 self.gravar_listagem(alvo)
+            elif acao == "planilha_pecas":              # PRE.17
+                self.gravar_planilha_das_pecas()
             elif self.ao_acao is not None:
                 self.ao_acao(acao, alvo)
 
@@ -667,6 +669,26 @@ class JanelaRelatorioGlobal(QDialog):
         """PL.2: o texto da listagem da página atual (`tqs/selec|carpil[/pav]`), como sai no .LST."""
         from estructo import relatorios_pilares_tqs as rpt
         return rpt.texto_da_listagem(self.endereco.split("/")[1:], self.contexto)
+
+    def gravar_planilha_das_pecas(self, caminho: str | None = None) -> str:
+        """PRE.17: grava a planilha das peças pré-moldadas em `caminho` (pergunta onde, sem ele). Devolve o arquivo gravado, ou vazio."""
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+        from estructo.aplicacoes import planilha_pecas as pp
+        if self.contexto is None:
+            return ""
+        nome = "".join("_" if c in '<>:"/\\|?*' else c for c in f"{pp.TITULO} - {self.contexto.edificio.nome}")
+        if caminho is None:
+            caminho, _f = QFileDialog.getSaveFileName(self, "Gravar a lista de peças", nome + ".xlsx", "Planilha do Excel (*.xlsx)")
+        if not caminho:
+            return ""
+        obra = getattr(getattr(self.contexto.projeto, "obra", None), "nome", "")
+        try:
+            return str(pp.gravar(self.contexto, caminho, obra) or "")
+        except OSError as erro:
+            QMessageBox.warning(self, "Gravar planilha", f"Não foi possível gravar «{caminho}»: {erro.strerror or erro}. "
+                                "Se ela está aberta no Excel, feche e tente de novo.")
+            return ""
 
     def gravar_listagem(self, arquivo: str, caminho: str | None = None) -> str:
         """PL.2: grava a listagem da página em `caminho` (pergunta onde, sem ele), em Latin-1 como as do TQS."""

@@ -51,6 +51,8 @@ def documento(viga, capa, nome: str) -> dd.DocumentoDesenho:
 
 
 class _Desenho(vd._Viga):
+    y_simbolo = vd.Y_SIMBOLO - 0.35       # sem a fila dos estribos acima da viga, a seta desce e não encosta na cota da ponta solta
+
     def __init__(self, viga, capa):
         super().__init__(capa.dimensionamento, capa.armacao)
         self.capa = capa

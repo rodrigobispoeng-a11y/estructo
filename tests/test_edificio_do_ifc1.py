@@ -77,7 +77,7 @@ def test_lajes_bordo_e_furo(armado):
 
 def test_o_que_nao_entra_fica_no_relatorio(armado):
     fora = armado.relatorio.fora
-    assert fora[("IfcStair", "escada: lance pelo comando Escada")] == 1 and sum(fora.values()) == 2       # a escada e a alvenaria; a porta é acabamento
+    assert fora[("IfcStair", "escada sem os degraus no desenho, ou com um degrau só: lance pelo comando Escada")] == 1 and sum(fora.values()) == 2       # a escada e a alvenaria; a porta é acabamento
     assert armado.relatorio.criados == {("Pilar", "concreto"): 4, ("Viga", "concreto"): 8, ("Laje", "concreto"): 2, ("Sapata", "concreto"): 4}
 
 
@@ -320,7 +320,7 @@ def test_o_comando_mostra_a_previa_e_cria(qtbot, tmp_path, monkeypatch):
     assert edificio_do_ifc.importar(j, caminho) and [e.nome for e in j.projeto.edificios[n:]] == ["Casa"]
     (d,) = vista
     linhas = lambda t: [[t.item(r, c).text() for c in range(t.columnCount())] for r in range(t.rowCount())]
-    assert ["Pilares", "Concreto", "4"] in linhas(d.criados) and ["1º piso", "3,00", "4", "4", "2", ""] in linhas(d.pavimentos)
+    assert ["Pilares", "Concreto", "4"] in linhas(d.criados) and ["1º piso", "3,00", "4", "4", "2", "", "", ""] in linhas(d.pavimentos)
     assert "escada" in d.notas.toPlainText()
     d.nome.setText(j.projeto.edificios[0].nome)
     assert not d.barra.botao_aplicar.isEnabled() and "já tem" in d.barra.motivo.text()

@@ -94,6 +94,9 @@ class OpcoesPilar:
     esbelto_nm1r: bool = False
     # U.11d2 (D-4530): no pilar «Discretizado» com mais de uma lâmina, as faixas com os esforços de cada lâmina do pórtico
     faixas_do_portico: bool = True
+    # U.11d4 (D-4635): os critérios L103 e L117 do pórtico, que dividem as lâminas da barra única nas faixas do torsor
+    faixa_comprimento_max: float = 1.0
+    faixa_larguras_max: float = 5.0
     # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
     # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
     folga_bitola_maior: float = 0.0
@@ -239,6 +242,8 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
         esbelto_nm1r=bool(v("pilares_esbeltos_nm1r")),                                 # D-3510
         faixas_do_portico=bool(v("pilares_faixas_do_portico")),                        # D-4530
+        faixa_comprimento_max=float(v("portico_faixa_comprimento_max")),
+        faixa_larguras_max=float(v("portico_faixa_larguras_max")),
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
         estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA,
         materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")),                       # D-2431

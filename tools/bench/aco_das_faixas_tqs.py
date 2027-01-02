@@ -6,10 +6,11 @@ o critério `pilares_faixas_do_portico` desligado (antes) e ligado (depois), sem
 lance vai sozinho, sem a uniformização entre lances (`uniformizar_lances`), que leva o aço do lance mais exigido aos outros.
 
     python tools/bench/aco_das_faixas_tqs.py <esforcos.pkl> <pasta PILAR do TQS> [--processos 4] [--csv saida.csv]
-        [--pilares P1,P2] [--lances 1,2]
+        [--pilares P1,P2] [--lances 1,2] [--barra-unica]
 
 `esforcos.pkl`: pickle de (projeto, edificio, esforcos) tirado na entrada de `pilares.dimensionamento.processar_esforcos`. Só leitura
-na pasta do TQS. `--pilares` e `--lances` (de baixo para cima) limitam a medida: o lance de um núcleo em L ou U leva minutos. A saída tem dados da obra: fica no material privado, nunca no repositório.
+na pasta do TQS. Com `--barra-unica` (U.11d4, D-4635), os esforços das faixas saem da entrada e ficam os da seção inteira, como no
+Modelo IV: o «depois» converte N, Mx, My e T nas faixas e pode ser comparado com o do pórtico em faixas. `--pilares` e `--lances` (de baixo para cima) limitam a medida: o lance de um núcleo em L ou U leva minutos. A saída tem dados da obra: fica no material privado, nunca no repositório.
 """
 from __future__ import annotations
 
@@ -52,13 +53,15 @@ def lances_do_tqs(tqs: dict, pilar: str, n: int) -> list[int]:
     return la if len(la) == n else [(la[-1] if la else n) - n + 1 + i for i in range(n)]
 
 
-def medir(projeto, edificio, esforcos, processos: int, pilares=(), lances=()):
+def medir(projeto, edificio, esforcos, processos: int, pilares=(), lances=(), barra_unica=False):
     """{(nome do pilar, lance de baixo para cima): [(As cm², φ mm, erro) antes, o mesmo depois]}, os segundos de cada um e
     {nome do pilar: quantos lances}."""
     from estructo.pilares import dimensionamento as dm
     from estructo.pilares.opcoes import opcoes_dos_criterios
     em_faixas = {e.pilar for e in esforcos if any(x.faixa for x in e.laminas or ())}
     es = [e for e in esforcos if e.pilar in em_faixas]
+    if barra_unica:
+        es = [replace(e, laminas=None) for e in es]
     nomes = {p.id: p.nome for p in edificio.pilares}
     cotas: dict = {}
     for e in es:
@@ -87,13 +90,14 @@ def main(argv=None) -> int:
     ap.add_argument("pasta", type=Path)
     ap.add_argument("--processos", type=int, default=4)
     ap.add_argument("--csv", type=Path)
+    ap.add_argument("--barra-unica", action="store_true")
     ap.add_argument("--pilares", type=lambda t: t.split(","), default=())
     ap.add_argument("--lances", type=lambda t: [int(x) for x in t.split(",")], default=())
     a = ap.parse_args(argv)
     with open(a.esforcos, "rb") as f:
         projeto, edificio, esforcos = pickle.load(f)           # arquivo gerado por quem roda
     tqs = ler_asfocs(a.pasta)
-    medidos, tempos, quantos = medir(projeto, edificio, esforcos, a.processos, a.pilares, a.lances)
+    medidos, tempos, quantos = medir(projeto, edificio, esforcos, a.processos, a.pilares, a.lances, a.barra_unica)
     linhas, numeros = [], {p: lances_do_tqs(tqs, p, n) for p, n in quantos.items()}
     for (p, lc), ((a0, b0, e0), (a1, b1, e1)) in sorted(medidos.items()):
         t = tqs.get((p, numeros[p][lc - 1]), {})

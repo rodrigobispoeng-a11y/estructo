@@ -5,7 +5,10 @@
 De 1 a 4 vãos, com e sem balanço, larguras de 12 a 30 cm e alturas de 40 a 100 cm, 30 % delas com a altura mudando de vão para vão.
 Imprime as vigas com falta e o tempo da conferência. Em 01/01/2027, sementes 1 a 3: 533 vigas, 13 com falta, todas na As′ do apoio,
 quase sempre onde a altura muda; com a V.8f, nenhuma nas sementes 1 e 2. `largos`: pilares de 20 a 80 cm, no lugar de 20 (as vigas da
-semente são as mesmas)."""
+semente são as mesmas).
+
+Conta também os lados de apoio sem a As de cima (`armacao.falta_no_apoio`). V.8g, sementes 1, 2, 3, 11, 12 e, com `largos`, 5, 13 e 14: 1718 vigas, 4 com
+falta antes e nenhuma depois."""
 import pathlib
 import random
 import statistics
@@ -21,6 +24,7 @@ from estructo.aplicacoes import conferencia_viga as cv  # noqa: E402
 from estructo.aplicacoes import vigas_do_modelo as vm  # noqa: E402
 from estructo.modelo import Edificio, Pavimento, Projeto  # noqa: E402
 from estructo.modelo import elementos as el  # noqa: E402
+from estructo.vigas import armacao as am  # noqa: E402
 
 
 LARGURAS = random.Random(7)
@@ -47,7 +51,13 @@ def viga(largos: bool = False):
 def main() -> None:
     random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
     fim = time.time() + (float(sys.argv[2]) if len(sys.argv) > 2 else 50.0)
-    tempos, com_falta = [], 0
+    tempos, com_falta, sem_as, original = [], 0, {}, am.armar_viga
+
+    def guarda(res, *a, **k):
+        arm = original(res, *a, **k)
+        sem_as[descricao] = am.falta_no_apoio(arm.barras, res)
+        return arm
+    am.armar_viga = guarda
     while time.time() < fim:
         proj, ed, ter, descricao = viga("largos" in sys.argv)
         for doc in vm.documentos(proj, ed, pavimentos=[ter.id], servico=False)[0]:
@@ -60,6 +70,11 @@ def main() -> None:
             com_falta += bool(faltas)
             if faltas:
                 print(descricao, faltas)
+    am.armar_viga = original
+    for descricao, lados in sem_as.items():
+        if lados:
+            print(descricao, lados)
+    print(f"{sum(map(bool, sem_as.values()))} de {len(sem_as)} vigas com um lado de apoio sem a As de cima")
     print(f"{len(tempos)} vigas, {com_falta} com falta; conferência: mediana {statistics.median(tempos):.1f} ms, máximo {max(tempos):.1f} ms")
 
 

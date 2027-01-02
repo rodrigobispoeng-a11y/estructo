@@ -1886,23 +1886,29 @@ FOLGA_NO_APOIO = 0.005              # fração da As: o arredondamento das área
 
 def falta_no_apoio(barras: list[BarraViga], res: ResultadoViga) -> tuple[str, ...]:
     """Os textos de `_faltas_no_apoio`, para a Central (VIG-14) e o elemento."""
-    return tuple(_faltas_no_apoio(barras, res).values())
+    return tuple(texto for texto, _falta in _faltas_no_apoio(barras, res).values())
 
 
-def _sem_as(barras: list[BarraViga], res: ResultadoViga) -> set[str]:
-    """D-4453: onde as barras de cima não somam a As pedida: os lados dos apoios e os negativos do vão (D-2707)."""
-    lb_face, saida = _lb_porta(res), set(_faltas_no_apoio(barras, res))
+def _sem_as(barras: list[BarraViga], res: ResultadoViga) -> dict[str, float]:
+    """D-4453: onde as barras de cima não somam a As pedida, e quanto falta (cm²): os lados dos apoios e os negativos do
+    vão (D-2707)."""
+    lb_face, saida = _lb_porta(res), {r: falta for r, (_texto, falta) in _faltas_no_apoio(barras, res).items()}
     for sf in res.flexao:
         if "(negativo" in sf.rotulo:
             tem = sum(b.qtd * pm.area_barra(b.phi) * _fracao_principal(b, sf.s, lb_face) for b in barras
                       if b.face == SUPERIOR and b.papel == PRINCIPAL and b.s0 - 1e-6 <= sf.s <= b.s1 + 1e-6)
             if tem < sf.resultado.as_adotada * (1.0 - FOLGA_NO_APOIO):
-                saida.add(sf.rotulo)
+                saida[sf.rotulo] = sf.resultado.as_adotada - tem
     return saida
 
 
-def _faltas_no_apoio(barras: list[BarraViga], res: ResultadoViga) -> dict[str, str]:
-    """D-4451: os lados de apoio em que as barras de cima não somam a As pedida ali (cálculo ou mínima da 17.3.5.2.1), com a
+def _perdeu_as(antes: dict[str, float], agora: dict[str, float]) -> bool:
+    """D-4555: algum lado de apoio ou negativo do vão ficou sem a As dele, ou com mais falta do que já tinha (`_sem_as`)."""
+    return any(falta > antes.get(rotulo, 0.0) + 1e-6 for rotulo, falta in agora.items())
+
+
+def _faltas_no_apoio(barras: list[BarraViga], res: ResultadoViga) -> dict[str, tuple[str, float]]:
+    """D-4451: {rótulo: (texto, cm² que faltam)} dos lados de apoio em que as barras de cima não somam a As pedida ali (cálculo ou mínima da 17.3.5.2.1), com a
     seção que a viga tem na face (`flexao_faces`). Cada barra conta pela fração já ancorada na face (9.4.2.5); os
     porta-estribos não contam."""
     ent, lb_face, saida = res.entrada, _lb_porta(res), {}
@@ -1919,7 +1925,7 @@ def _faltas_no_apoio(barras: list[BarraViga], res: ResultadoViga) -> dict[str, s
         if tem < pede * (1.0 - FOLGA_NO_APOIO):
             sec = sf.resultado.sec
             saida[sf.rotulo] = (f"{ap.nome}, lado {'esquerdo' if esq else 'direito'} ({_n(sec.bw, 0)}/{_n(sec.h, 0)}): "
-                                f"{_n(tem)} cm² em cima, pede {_n(pede)} cm²")
+                                f"{_n(tem)} cm² em cima, pede {_n(pede)} cm²", pede - tem)
     return saida
 
 
@@ -1938,7 +1944,8 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
     vai até a ponta com o gancho calculado, sem barra fina ali. D-3708: a grossa reta mais curta que o próprio ℓb não sai. No apoio extremo a ponta fina leva o gancho calculado
     para φf (As,calc = As,ef) e só vale se ele ancorar; na ponta livre do balanço, a perna mínima. Escolhe a φf de menor
     massa e só troca quando a massa cai pelo menos `ESCALONAR_KG_MIN`; desfaz se a conferência (`descobertos`) achar trecho de cima sem
-    cobertura fora dos que já havia."""
+    cobertura fora dos que já havia ou se algum lado de apoio ou negativo do vão ficar sem a As dele (`_perdeu_as`, D-4555): uma
+    barra conta com a vizinha, que a troca seguinte pode encurtar."""
     ent, pv = res.entrada, res.parametros
     dec = res.decalada
     caixa, h = secao_minima(ent)                      # D-411: a menor seção (a favor da segurança)
@@ -2082,10 +2089,11 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
         opcoes = sorted((o for o in opcoes if kg(b) - o[0] >= ESCALONAR_KG_MIN), key=lambda o: o[0])
         if opcoes and antes is None:
             antes = faltas()
+        antes_as = _sem_as(barras, res) if opcoes else {}
         k = barras.index(b)
         for _massa, phi_f, pecas, cap, xa, xb, ancs, l0 in opcoes:
             barras[k:k + 1] = pecas
-            if not piorou(antes):
+            if not piorou(antes) and not _perdeu_as(antes_as, _sem_as(barras, res)):       # D-4555
                 break
             barras[k:k + len(pecas)] = [b]
         else:
@@ -2215,8 +2223,8 @@ def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoVi
     def faltas() -> list:
         return [] if res is None else [(a, b_) for f, a, b_, *_ in descobertos(barras, res, par) if f == SUPERIOR]
 
-    def sem_as() -> set:
-        return set() if res is None else _sem_as(barras, res)
+    def sem_as() -> dict:
+        return {} if res is None else _sem_as(barras, res)
     antes, antes_as = faltas(), sem_as()
     recusados: set = set()
     while True:
@@ -2238,7 +2246,7 @@ def _juntar_longos(barras: list[BarraViga], comprimentos: list, res: ResultadoVi
         k = barras.index(esq)
         barras[k] = junta
         barras.remove(dir_)
-        if any(not any(a0 - 1e-6 <= x0 and x1 <= b0 + 1e-6 for a0, b0 in antes) for x0, x1 in faltas()) or sem_as() - antes_as:
+        if any(not any(a0 - 1e-6 <= x0 and x1 <= b0 + 1e-6 for a0, b0 in antes) for x0, x1 in faltas()) or _perdeu_as(antes_as, sem_as()):
             barras.remove(junta)                      # a sobreposição era necessária: desfaz
             barras.insert(k, esq)
             barras.insert(barras.index(esq) + 1, dir_)

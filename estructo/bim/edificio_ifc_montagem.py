@@ -23,12 +23,16 @@ from estructo.bim.edificio_ifc_leitura import (
     CAPA_VIGA,
     CONCRETO,
     CONSOLO,
+    CONTENCAO,
+    ESCADA,
     ESTACA,
     FORA,
     FUNDACAO,
     LAJE,
     PAREDE,
+    PATAMAR,
     PILAR,
+    RAMPA,
     VIGA,
     ArquivoLido,
     Peca,
@@ -137,6 +141,14 @@ class Montagem:
         self.criterios: list = []                                  # os do projeto; vazio = os valores do programa
         self._secoes: dict[str, list] = {}
         self.pontas_livres: list[tuple] = []
+        # IFC.2: escadas, rampas e contenções
+        self.outro_papel: dict[str, str] = {}                      # GUID → o papel que a geometria deu à peça
+        self.lances_lidos, self.rampas_lidas, self.patamares_lidos = [], [], []
+        self.vigas_de_patamar: list[Peca] = []
+        self.vigas_de_rampa: dict[str, float] = {}                 # GUID da viga inclinada ao lado de uma rampa → a cota em que a rampa chega
+        self.faixas_de_chegada: list = []
+        self.rampas_lancadas: list[tuple] = []                     # (pavimento, laje) das que não têm vigas nos lados
+        self.muros_de: dict[str, list[tuple]] = {}                 # id do pavimento → (muro, linha do meio do fuste, espessura em cima)
         self.pecas_da_laje: dict[str, list] = defaultdict(list)        # id do pavimento → (laje, peças do arquivo)
 
     def criterios_de_enchimento(self, tipo: str):
@@ -149,7 +161,31 @@ class Montagem:
         return _zero(round(float(x), 3))
 
     def do_papel(self, *papeis) -> list[Peca]:
-        return [p for p in self.concreto if p.papel in papeis]
+        return [p for p in self.concreto if self.outro_papel.get(p.guid, p.papel) in papeis]
+
+    @staticmethod
+    def nome_curto(nome: str) -> bool:
+        return bool(_NOME_CURTO.match(nome or ""))
+
+    def preparar(self) -> None:
+        """As contenções, as escadas e as rampas são lidas antes dos níveis: o patamar e a viga dele, a meia altura, não fazem pavimento."""
+        from estructo.bim import edificio_ifc_escadas, edificio_ifc_muros
+        edificio_ifc_muros.preparar(self)
+        edificio_ifc_escadas.preparar(self)
+
+    def muros(self) -> None:
+        from estructo.bim import edificio_ifc_muros
+        edificio_ifc_muros.criar(self)
+
+    def escadas(self) -> None:
+        """Os lances, os patamares e as rampas, depois das vigas e das lajes em que apoiam."""
+        from estructo.bim import edificio_ifc_escadas, edificio_ifc_muros
+        edificio_ifc_escadas.criar(self)
+        edificio_ifc_muros.integrar(self)
+
+    def linhas_dos_muros(self, pav: Pavimento, z: float) -> list[tuple[LineString, float]]:
+        """(linha do meio do fuste, espessura) dos muros com o topo na cota z da planta."""
+        return [(linha, t) for muro, linha, t in self.muros_de.get(pav.id, ()) if abs(pav.cota - muro.dfs - z) <= NO_NIVEL]
 
     # --- níveis ---------------------------------------------------------------------------------------------------------------
     def niveis(self) -> None:
@@ -157,7 +193,8 @@ class Montagem:
         from estructo.tqs.edificio_pasta import tipo_da_planta
         topos = [(p.z[1], p) for p in self.do_papel(VIGA, LAJE)]
         cotas: dict[str, float] = {}
-        usadas = {p.planta for p in self.concreto}
+        # o andar que só tem escada, rampa ou patamar não é pavimento
+        usadas = {p.planta for p in self.concreto if self.outro_papel.get(p.guid, p.papel) not in (ESCADA, RAMPA, PATAMAR, "viga de patamar")}
         for nome, z in self.lido.plantas:
             if nome in usadas and nome not in cotas:
                 cotas[nome] = z if self.lido.do_tqs else _mais_comum([t for t, p in topos if p.planta == nome and abs(t - z) <= NO_NIVEL], z)
@@ -167,6 +204,8 @@ class Montagem:
             for z in _grupos(soltos, 0.60):
                 nomes.setdefault(round(z, 3), "")
         pes = _grupos(_pes_das_pilhas(self.do_papel(PILAR, PAREDE)), 0.60)
+        if not pes:                                               # só há contenção embaixo
+            pes = _grupos([p.z[0] for p in self.do_papel(CONTENCAO)], 0.60)
         fundo = [p.z[1] for p in self.do_papel(FUNDACAO)]
         ha_vigas = lambda z: any(abs(t - z) <= NO_NIVEL for t, _p in topos)
         base = _mais_comum(fundo, None) if fundo else (pes[0] if pes else None)
@@ -417,11 +456,13 @@ class Montagem:
 
     # --- vigas ----------------------------------------------------------------------------------------------------------------
     def vigas(self) -> None:
+        from estructo.bim.edificio_ifc_escadas import chegada
         por_planta: dict[str, list[_Reta]] = defaultdict(list)
         for pecas in self._vigas_por_titulo().values():
             for reta in (q for r in self._retas(pecas) for q in _por_inclinacao(r)):
                 topo = max(max(t.topo_a, t.topo_b) for t in reta.trechos)
-                por_planta[self.nivel_de(reta.pecas[0], topo).id].append(reta)
+                da_rampa = self.vigas_de_rampa.get(reta.pecas[0].guid)
+                por_planta[(self.nivel_de(reta.pecas[0], topo) if da_rampa is None else chegada(self, da_rampa)).id].append(reta)
         for pav in self.e.pavimentos:
             retas = []
             for r in por_planta.get(pav.id, []):
@@ -645,23 +686,27 @@ class Montagem:
                     v.secoes_trecho[-1]["dfs"] = dfs
         return v
 
-    def _pontas(self, pav: Pavimento) -> None:
-        """As pontas do eixo vão da face ao centro do pilar ou ao eixo da viga que as recebe; as que dão no mesmo nó ficam no mesmo ponto."""
-        secoes = self.secoes_no_nivel(pav)
-        eixos = {v.id: [tuple(q) for q in v.pontos] for v in pav.vigas}
+    def _pontas(self, pav: Pavimento, vigas: list | None = None) -> None:
+        """As pontas do eixo vão da face ao centro do pilar ou ao eixo da viga que as recebe; as que dão no mesmo nó ficam no mesmo ponto.
+        `vigas`: só estas, as de um nível auxiliar."""
+        secoes, vigas = self.secoes_no_nivel(pav), pav.vigas if vigas is None else vigas
+        muros = [] if any(v.nivel_auxiliar for v in vigas) else self.linhas_dos_muros(pav, pav.cota)
+        eixos = {v.id: [tuple(q) for q in v.pontos] for v in vigas}
         novos: dict[tuple[str, int], tuple[float, float]] = {}
-        for v in pav.vigas:
+        for v in vigas:
             for i, j in ((0, 1), (-1, -2)):
                 p, q = np.array(eixos[v.id][i]), np.array(eixos[v.id][j])
                 u = (p - q) / max(np.hypot(*(p - q)), 1e-9)
                 novo, longe = _no_pilar(p, u, v.b, secoes, [e for k, e in eixos.items() if k != v.id]), ""
                 if novo is None:
-                    novo, longe = self._na_viga(v, p, u, pav.vigas, eixos, *_na_altura(v, len(v.pontos) - 2 if i else 0, 1.0 if i else 0.0))
+                    novo, longe = self._na_viga(v, p, u, vigas, eixos, *_na_altura(v, len(v.pontos) - 2 if i else 0, 1.0 if i else 0.0))
+                if novo is None:
+                    novo = _no_muro(p, u, muros)
                 if novo is not None and (np.array(novo) - q) @ u > PONTA_MINIMA:
                     novos[(v.id, i)] = novo
                 if novo is None:
                     self.pontas_livres.append((pav, v, i, p, longe))
-        for v in pav.vigas:                                       # o toco entre duas vigas que se encontram no mesmo nó fica como no arquivo
+        for v in vigas:                                           # o toco entre duas vigas que se encontram no mesmo nó fica como no arquivo
             a, b = (np.array(novos.get((v.id, i), eixos[v.id][i])) for i in (0, -1))
             if len(v.pontos) == 2 and (b - a) @ np.subtract(eixos[v.id][-1], eixos[v.id][0]) <= 0.01 * math.dist(*eixos[v.id]):
                 novos = {k: q for k, q in novos.items() if k[0] != v.id}
@@ -674,7 +719,7 @@ class Montagem:
                 if (v.id, i) in novos:
                     v.pontos[i] = (round(float(novos[(v.id, i)][0]), 4), round(float(novos[(v.id, i)][1]), 4))
         nos: list[tuple[float, float]] = []
-        for v in pav.vigas:
+        for v in vigas:
             for i in (0, -1):
                 perto = next((n for n in nos if math.dist(n, v.pontos[i]) < 0.015), None)
                 if perto is None:
@@ -766,6 +811,9 @@ class Montagem:
                 if any(w.id != v.id and LineString(w.pontos).distance(Point(p)) < 2e-3 for w in pav.vigas):
                     u = np.subtract(p, q) / math.dist(p, q)
                     faixas.append(LineString([p, tuple(np.array(p) + u * v.b / 2)]).buffer(v.b / 2, cap_style="flat"))
+        for linha, t in self.linhas_dos_muros(pav, pav.cota):              # a laje apoia no meio do topo do muro
+            eixos.append(linha)
+            faixas.append(linha.buffer(t / 2, cap_style="flat", join_style="mitre"))
         cheio = unary_union([*faixas, *secoes]) if faixas or secoes else Polygon()
         rede = _arranjo(eixos)
         prontas = []
@@ -1261,6 +1309,18 @@ def _no_pilar(p, u, largura, secoes, outros=()):
         if not corda.is_empty and corda.length > 0.02:
             m = corda.interpolate(0.5, normalized=True) if corda.geom_type == "LineString" else corda.centroid
             return float(m.x), float(m.y)
+    return None
+
+
+def _no_muro(p, u, muros):
+    """O encontro com a linha do meio do fuste do muro em que a viga chega de frente."""
+    for linha, t in muros:
+        if linha.distance(Point(p)) > t / 2 + ENCONTRO:
+            continue
+        for a, b in itertools.pairwise(linha.coords):
+            x = _cruzamento(p, u, a, b)
+            if x is not None and math.dist(x, p) <= t + ENCONTRO and LineString([a, b]).distance(Point(x)) < t:
+                return float(x[0]), float(x[1])
     return None
 
 

@@ -208,6 +208,13 @@ def grupo(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
     return _ler_grupo(edificio, pavimento_id, ocorrencia)[0]
 
 
+def rampas_no_patamar(pav, patamar, menos=()) -> int:
+    """Quantas rampas da planta, sem as de id em `menos`, têm uma ponta encostada no patamar, na cota dele."""
+    from estructo.analitico.escadas import _dist_poligono
+    d0 = desnivel_do_nivel(pav, _nivel(patamar)) if _nivel(patamar) else 0.0
+    return sum(any(abs(d - d0) <= TOL_COTA and _dist_poligono(_contorno(patamar), [q]) <= TOL_PLANTA for q, d in extremos(r)) for r in pav.lajes if r.id != patamar.id and r.id not in menos)
+
+
 def ligacoes_perdidas(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, str]:
     """{id da rampa: motivo} da rampa que a grelha não representa: o patamar que não se junta ou a viga da planta que cruza a
     rampa noutra cota (na grelha plana a rampa apoia nela), e da que tem uma ponta no ar (VI.10e7)."""

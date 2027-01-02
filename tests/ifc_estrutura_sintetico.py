@@ -1,6 +1,8 @@
 """Estruturas pequenas em IFC4, em metros, para os testes da IFC.1: nada aqui vem de obra."""
 from __future__ import annotations
 
+import itertools
+
 
 class Arquivo:
     """`escala`: unidades do arquivo por metro (1 num arquivo em metros, 1000 num em milímetros)."""
@@ -67,9 +69,33 @@ class Arquivo:
     def placa(self, nome, contorno, topo, espessura, classe="IfcSlab", **mais):
         return self.corpo(classe, nome, contorno, (0, 0, topo - espessura), espessura, **mais)
 
+    def lance(self, nome, pe, u, n, espelho, piso, h, largura, z0, classe="IfcStairFlight", rente=False, perfil=None, **mais):
+        """Um lance de n espelhos que parte do ponto `pe` na direção `u`, com a laje de espessura h na perpendicular. `rente`: o arquivo desenha
+        também o degrau da cota da chegada. `perfil`: outro contorno (s, z), a partir do pé."""
+        q = perfil or perfil_do_lance(n + rente, espelho, piso, h)
+        lado = (u[1], -u[0], 0.0)                                       # a largura sai da esquerda para a direita de quem sobe
+        origem = (pe[0] - lado[0] * largura / 2, pe[1] - lado[1] * largura / 2, z0)
+        return self.corpo(classe, nome, q, origem, largura, lado, (*u, 0.0), **mais)
+
+    def juntar(self, classe, nome, partes):
+        """O conjunto de peças, sem desenho próprio."""
+        dono = self.f.create_entity(classe, GlobalId=self.novo_id(), OwnerHistory=self.dono, Name=nome, ObjectPlacement=self._lugar((0, 0, 0)))
+        self.f.createIfcRelAggregates(self.novo_id(), self.dono, None, None, dono, list(partes))
+        return dono
+
     def gravar(self, caminho) -> str:
         self.f.write(str(caminho))
         return str(caminho)
+
+
+def perfil_do_lance(n, e, p, h):
+    """(s, z) de n − 1 degraus: a laje inclinada acompanha a linha das quinas de dentro, com h na perpendicular a ela."""
+    import math
+    hv = h * math.hypot(1.0, e / p)
+    pts = [(0.0, 0.0 - hv), ((n - 1) * p, (n - 1) * e - hv)]
+    for k in range(n - 1, 0, -1):
+        pts += [(k * p, k * e), ((k - 1) * p, k * e)]
+    return pts
 
 
 def ret(b, h, x=0.0, y=0.0):
@@ -101,6 +127,50 @@ def armado(caminho) -> str:
     a.corpo("IfcStair", "E1", ret(1, 2), (2.5, 2, 0), 3.0, andar="1º piso")
     a.corpo("IfcWall", "Alvenaria", ret(3, 0.14), (2.5, 0, 0), 2.6, andar="1º piso", material="Bloco cerâmico")
     a.corpo("IfcDoor", "Porta", ret(0.8, 0.05), (2.5, 0, 0), 2.1, andar="1º piso", material="")
+    return a.gravar(caminho)
+
+
+def com_escada_rampa_e_contencao(caminho) -> str:
+    """Subsolo (−3,00), térreo (0,00) e piso (3,00), de 12 × 8 m entre eixos, com a terra em volta do lado esquerdo e do fundo. A contenção em L
+    acompanha esses dois lados por fora, com a base numa sapata corrida. A escada em U sobe do subsolo ao piso num vão de 4,00 × 4,00 no canto
+    da direita, e a rampa de 20 % desce do térreo ao subsolo pela frente, com um patamar no meio."""
+    import math
+    a = Arquivo()
+    for nome, z in (("Subsolo", -3.0), ("Térreo", 0.0), ("Piso", 3.0)):
+        a.andar(nome, z)
+    eixos_x, eixos_y = (0.0, 4.0, 8.0, 12.0), (0.0, 4.0, 8.0)
+    for k, (x, y) in enumerate(((x, y) for y in eixos_y for x in eixos_x), 1):
+        a.corpo("IfcFooting", f"S{k}", ret(1.0, 1.0), (x, y, -3.4), 0.4, andar="Subsolo", material="Concreto C25")
+        for piso, z in (("Térreo", 0.0), ("Piso", 3.0)):
+            a.pilar(f"P{k}", x, y, 0.20, 0.20, z - 3.0, z, andar=piso)
+    e, p, h = 3.0 / 18, 0.28, 0.12
+    for piso, z in (("Térreo", 0.0), ("Piso", 3.0)):
+        n = 0
+        for y in eixos_y:
+            for x0, x1 in itertools.pairwise(eixos_x):
+                n += 1
+                a.viga(f"V{n}", (x0 + 0.1, y), (x1 - 0.1, y), 0.20, 0.40, z, andar=piso)
+        for x in eixos_x:
+            for y0, y1 in itertools.pairwise(eixos_y):
+                n += 1
+                a.viga(f"V{n}", (x, y0 + 0.1), (x, y1 - 0.1), 0.20, 0.40, z, andar=piso)
+        n = 0
+        for y0 in eixos_y[:-1]:
+            for x0 in eixos_x[:-1]:
+                if (x0, y0) != (8.0, 4.0):                                                       # o vão da escada
+                    n += 1
+                    a.placa(f"L{n}", caixa(x0 + 0.1, y0 + 0.1, x0 + 3.9, y0 + 3.9), z, 0.12, andar=piso)
+        x0, meio = 8.1, 8.1 + 8 * p
+        a.juntar("IfcStair", f"E{1 if z == 0 else 2}", [
+            a.lance("Lance 1", (x0, 5.2), (1, 0), 9, e, p, h, 1.5, z - 3.0), a.lance("Lance 2", (meio, 6.8), (-1, 0), 9, e, p, h, 1.5, z - 1.5),
+            a.placa("Patamar", caixa(meio, 4.45, 11.9, 7.55), z - 1.5, 0.12)])
+        a.viga(f"VE{1 if z == 0 else 2}", (12.0, 4.1), (12.0, 7.9), 0.20, 0.30, z - 1.5, andar=piso)
+    canto = [(-0.60, -0.10), (-0.35, -0.10), (-0.35, 8.35), (12.10, 8.35), (12.10, 8.60), (-0.60, 8.60)]
+    a.placa("Cortina", canto, 0.0, 3.0, classe="IfcWall", andar="Térreo")
+    a.placa("Sapata da cortina", [(-1.90, -0.10), (-0.12, -0.10), (-0.12, 8.12), (12.10, 8.12), (12.10, 9.90), (-1.90, 9.90)], -3.0, 0.35, classe="IfcFooting", andar="Subsolo")
+    hv = 0.15 * math.hypot(1.0, 0.2)
+    de_cima = [(0.0, -3.0), (7.5, -1.5), (9.5, -1.5), (17.0, 0.0)]
+    a.corpo("IfcRamp", "R1", [*[(s, z - hv) for s, z in de_cima], *de_cima[::-1]], (3.5, -17.1, 0.0), 3.0, (1, 0, 0), (0, 1, 0), andar="Térreo")
     return a.gravar(caminho)
 
 

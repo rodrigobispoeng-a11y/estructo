@@ -377,7 +377,7 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
     """C-03. K.9a (D-112): a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela cota dele (como
     o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes. O fundo da piscina e do reservatório no solo
     se apoia no terreno, e o do reservatório suspenso, na falta de vigas, nos encontros das paredes (RS.4, D-2683). O patamar em que
-    chegam dois lances da planta se apoia neles (D-1428)."""
+    chegam dois lances ou duas rampas da planta se apoia neles (D-1428 e D-4597)."""
     from estructo.modelo.rampas_lancamento import tem_apoio
     fundos = {i for p in getattr(pav, "piscinas", None) or () for i in p.lajes
               if not p.elevada or getattr(p, "uso", "") == "Reservatório"}
@@ -406,6 +406,11 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
     if getattr(pav, "escadas", None) and any(_nivel(lj) for lj in pav.lajes if lj.id in saida):
         from estructo.analitico.escadas import patamares_soltos
         soltos = patamares_soltos(edificio, pav.id, lances=2)  # VI.11k (D-1428): dois lances sustentam o patamar; com um só ele cai
+        saida = [i for i in saida if i not in soltos]
+    if saida and any(lj.rampa for lj in pav.lajes):            # IFC.2 (D-4597): o mesmo com duas rampas, que a grelha leva junto (D-2910)
+        from estructo.analitico import rampas
+        juntos, perdidas = rampas.grupo(edificio, pav.id), rampas.ligacoes_perdidas(edificio, pav.id)       # a de ponta solta não sustenta
+        soltos = {lj.id for lj in pav.lajes if lj.id in saida and lj.id in juntos and rampas.rampas_no_patamar(pav, lj, perdidas) >= 2}
         saida = [i for i in saida if i not in soltos]
     return saida
 

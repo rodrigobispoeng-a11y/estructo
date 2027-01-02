@@ -21,7 +21,8 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
 DIREITA = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Laje de painéis": "Lajes de painéis", "Bloco sobre estacas": "Blocos sobre estacas",
+PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Laje de painéis": "Lajes de painéis", "Escada": "Lances de escada", "Patamar": "Patamares", "Rampa": "Rampas",
+           "Muro": "Muros de contenção", "Bloco sobre estacas": "Blocos sobre estacas",
            "Estaca": "Estacas", "Sapata": "Sapatas", "Cálice": "Cálices", "Consolo": "Consolos", "Capa de viga": "Capas de viga", "Barra": "Barras",
            "Peça detalhada": "Peças detalhadas"}
 CLASSES = {"IfcStair": "escada", "IfcStairFlight": "lance de escada", "IfcRamp": "rampa", "IfcRampFlight": "rampa", "IfcWall": "parede",
@@ -34,7 +35,7 @@ class JanelaMontarIFC(QDialog):
         super().__init__(pai)
         self.setObjectName("janelaMontarIFC")
         self.setWindowTitle("Montar edifício do IFC")
-        self.resize(900, 640)
+        self.resize(1040, 640)
         self.resultado, self.usados = resultado, {u.strip().lower() for u in usados}
         e = resultado.edificio
         coluna = QVBoxLayout(self)
@@ -84,12 +85,12 @@ class JanelaMontarIFC(QDialog):
 
     def _pavimentos(self):
         e = self.resultado.edificio
-        t = self.pavimentos = _tabela(("Pavimento", "Nível (m)", "Pilares", "Vigas", "Lajes", "Fundações"))
+        t = self.pavimentos = _tabela(("Pavimento", "Nível (m)", "Pilares", "Vigas", "Lajes", "Escadas", "Muros", "Fundações"))
         t.setObjectName("montarPavimentos")
         chegam = {p.id: sum(any(x.pavimento_id == p.id for x in q.lances) for q in e.pilares) for p in e.pavimentos}
         numero = lambda n: str(n) if n else ""
         return self._preencher(t, [(p.nome, f"{p.cota:.2f}".replace(".", ",").replace("-", "−"), numero(chegam[p.id]), numero(len(p.vigas)), numero(len(p.lajes)),
-                                    numero(len(p.blocos) + len(p.sapatas))) for p in reversed(e.pavimentos)], {1, 2, 3, 4, 5})
+                                    numero(len(p.escadas)), numero(len(p.muros)), numero(len(p.blocos) + len(p.sapatas))) for p in reversed(e.pavimentos)], {1, 2, 3, 4, 5, 6, 7})
 
     @staticmethod
     def _preencher(t, linhas, numericas):

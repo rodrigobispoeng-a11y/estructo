@@ -246,6 +246,27 @@ def _faixas_sem_a_torcao(d: DadosPilar, torcao, descontar):
     return d.restricao_secao.com_torcao(torcao, descontar) if torcao and d.restricao_secao is not None else d.restricao_secao
 
 
+def _repetir_ate_fechar(volta, feita, phi_t: float, bitolas, *args):
+    """D-4538 (U.11d8): `feita` é a volta com o arranjo e o estribo só de `phi_t`; se o arranjo trocou de bitola e recusa esse
+    φt, refaz-se com o que ele pede entre os maiores de `bitolas`, até o φt não mudar. O φt só sobe: no máximo uma volta por
+    bitola de estribo. Sem par que feche, fica a volta recebida, com o estribo recusado. `bitolas` vazio = φt fixo.
+
+    `volta(phi_t, bitolas_t, *args)` = (escolha, estribo do lance, ..., função que dá o estribo desse arranjo entre as bitolas
+    dadas). Devolve (φt adotado, a volta dele)."""
+    from estructo.pilares.arranjos import SemArranjo
+
+    phi, atual = phi_t, feita
+    while atual[1].phi_t is None:
+        phi = atual[-1](tuple(t for t in bitolas if t > phi + 1e-9)).phi_t
+        if phi is None:
+            return phi_t, feita
+        try:
+            atual = volta(phi, (phi,), *args)
+        except SemArranjo:
+            return phi_t, feita
+    return phi, atual
+
+
 def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     """Seção retangular: arranjo pelo pilar-padrão (`arranjos.menor_arranjo`) com o método de `d`."""
     from dataclasses import replace
@@ -268,6 +289,7 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     g = dim.gama_n
     o = d.opcoes
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
+    bitolas_auto = () if d.estribo_mm is not None else o.bitolas_estribo
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None, anterior=None):
         aceita_secao = _faixas_sem_a_torcao(d, torcao, secao_sem_torcao)
@@ -280,15 +302,17 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo
-        trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
-                                 cobrimento=d.cobrimento, fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas_t})
-        return escolha, trans
 
-    # estribo automático: o arranjo sai com o menor φt e, se o estribo escolhido for outro, refaz-se com ele
-    escolha, trans = arranjo_e_estribo(phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
+        def estribar(bitolas):
+            return estribo_do_lance(sol, b=d.b, h=d.h, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
+                                    cobrimento=d.cobrimento, fck=d.fck, **{**o.kw_estribo(), "bitolas_t": bitolas})
+        return escolha, estribar(bitolas_t), estribar
+
+    # estribo automático: o arranjo sai com o menor φt e, se o estribo escolhido for outro, refaz-se com ele, até fechar
+    escolha, trans, _ = arranjo_e_estribo(phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
-        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,))
+        phi_t, (escolha, trans, _) = _repetir_ate_fechar(arranjo_e_estribo, arranjo_e_estribo(phi_t, (phi_t,)), phi_t, bitolas_auto)
     # U.10b2a: a Asl de torção (17.7.1.2) sai das barras na verificação do arranjo. A Asl depende de Ae, que depende
     # de φℓ; repete-se até a Asl descontada cobrir a do estribo final (no máximo 4 vezes; senão fica a pendência).
     torcao, nas_faixas = {}, getattr(d.restricao_secao, "torcao_nas_faixas", ())        # D-4536
@@ -301,7 +325,9 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
             a_e, (ex, ey) = _exigida(t)
             a_u, (lx, ly) = torcao.get(k, (0.0, (0.0, 0.0)))
             torcao[k] = (max(a_e, a_u), (max(lx, ex), max(ly, ey)))
-        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,), torcao, anterior=escolha)   # PG.20
+        # a Asl descontada também pode trocar a barra por uma mais grossa, que pede φt maior (D-4538)
+        phi_t, (escolha, trans, _) = _repetir_ate_fechar(
+            arranjo_e_estribo, arranjo_e_estribo(phi_t, (phi_t,), torcao, anterior=escolha), phi_t, bitolas_auto, torcao)   # PG.20
     phi_l = escolha.arranjo.bitola_max_mm         # d e φt ≥ φℓ/4 com a maior; s ≤ 12φℓ com a menor (U.10b2b)
     estribo = estribo_18_4_3(phi_l, min(d.b, d.h), phi_t_mm=phi_t, phi_long_min_mm=escolha.arranjo.bitola_min_mm)
     # cortante em x: plano x-z, altura b, largura h, momento My; em y: plano y-z, altura h, largura b, momento Mx.
@@ -364,6 +390,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     o = d.opcoes
     geo = geometria_transversal(d.forma, d.b, d.h, d.esp_x, d.esp_y, d.esp_x2, d.h2)
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
+    bitolas_auto = () if d.estribo_mm is not None else o.bitolas_estribo
 
     def arranjo_e_estribo(phi_t, bitolas_t, torcao=None):
         aceita_secao = _faixas_sem_a_torcao(d, torcao, secao_sem_torcao_poligonal)
@@ -384,16 +411,19 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
         def trans_comb(s, phi):
             return transversal_poligonal(s, geo, phi_t=phi, phi_l=arr.bitola_max_mm, cobrimento=d.cobrimento,
                                          fck=d.fck, **kw_t)
-        trans = estribo_do_lance(sol, b=d.b, h=d.h, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
-                                 cobrimento=d.cobrimento, fck=d.fck, menor_dimensao=bmin, transversal=trans_comb,
-                                 **{**o.kw_estribo(), "bitolas_t": bitolas_t})
-        return escolha, trans, sol, trans_comb
 
-    escolha, trans, sol_t, trans_comb = arranjo_e_estribo(
+        def estribar(bitolas):
+            return estribo_do_lance(sol, b=d.b, h=d.h, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
+                                    cobrimento=d.cobrimento, fck=d.fck, menor_dimensao=bmin, transversal=trans_comb,
+                                    **{**o.kw_estribo(), "bitolas_t": bitolas})
+        return escolha, estribar(bitolas_t), sol, trans_comb, estribar
+
+    escolha, trans, sol_t, trans_comb, _ = arranjo_e_estribo(
         phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
-        escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,))
+        phi_t, (escolha, trans, sol_t, trans_comb, _) = _repetir_ate_fechar(
+            arranjo_e_estribo, arranjo_e_estribo(phi_t, (phi_t,)), phi_t, bitolas_auto)                  # D-4538
     torcao, nas_faixas = {}, getattr(d.restricao_secao, "torcao_nas_faixas", ())        # D-4536
     for _ in range(4):
         com_asl = [c for c in trans.combinacoes if c.torcoes and c.combinacao not in nas_faixas]
@@ -404,7 +434,8 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
             # o maior já exigido em cada parte: a Asl descontada nunca diminui entre as voltas
             u = torcao.get(k, (geo.caixas, (0.0,) * len(e)))[1]
             torcao[k] = (geo.caixas, tuple(max(a, b) for a, b in zip(u, e)))
-        escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,), torcao)
+        phi_t, (escolha, trans, sol_t, trans_comb, _) = _repetir_ate_fechar(
+            arranjo_e_estribo, arranjo_e_estribo(phi_t, (phi_t,), torcao), phi_t, bitolas_auto, torcao)
     arr = escolha.arranjo
     estribo = estribo_18_4_3(arr.bitola_max_mm, bmin, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)
     # cortantes da combinação de maior interação (as do φt adotado; sem estribo possível, as do φt pedido)
@@ -445,6 +476,7 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     o = d.opcoes
     a = diam / math.sqrt(2.0)                                     # D-305: quadrado inscrito
     phi_t = d.estribo_mm if d.estribo_mm is not None else min(o.bitolas_estribo)
+    bitolas_auto = () if d.estribo_mm is not None else o.bitolas_estribo
 
     def arranjo_e_estribo(phi_t, bitolas_t):
         cat = catalogo_circular(diam, bitolas=o.bitolas, cobrimento=d.cobrimento, estribo_mm=phi_t)
@@ -462,15 +494,17 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)
                for s in solicitacoes_transversais(escolha.resultado.verificadas, esf)]
         arr = escolha.arranjo
-        trans = estribo_do_lance(sol, b=a, h=a, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
-                                 cobrimento=d.cobrimento, fck=d.fck, menor_dimensao=diam,
-                                 **{**o.kw_estribo(), "bitolas_t": bitolas_t})
-        return escolha, trans
 
-    escolha, trans = arranjo_e_estribo(phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
+        def estribar(bitolas):
+            return estribo_do_lance(sol, b=a, h=a, phi_l=arr.bitola_max_mm, phi_l_min=arr.bitola_min_mm,
+                                    cobrimento=d.cobrimento, fck=d.fck, menor_dimensao=diam,
+                                    **{**o.kw_estribo(), "bitolas_t": bitolas})
+        return escolha, estribar(bitolas_t), estribar
+
+    escolha, trans, _ = arranjo_e_estribo(phi_t, (phi_t,) if d.estribo_mm is not None else o.bitolas_estribo)
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
-        escolha, trans = arranjo_e_estribo(phi_t, (phi_t,))
+        phi_t, (escolha, trans, _) = _repetir_ate_fechar(arranjo_e_estribo, arranjo_e_estribo(phi_t, (phi_t,)), phi_t, bitolas_auto)
     arr = escolha.arranjo
     phi_l = arr.bitola_max_mm
     estribo = estribo_18_4_3(phi_l, diam, phi_t_mm=phi_t, phi_long_min_mm=arr.bitola_min_mm)

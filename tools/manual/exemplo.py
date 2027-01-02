@@ -22,6 +22,12 @@ DIVISA = {"tipo": "Divisa", "lado": "Esquerda", "modo": "dimensoes", "b": 1.20, 
 ALAVANCA = {"b": 0.45, "h": 0.60}
 RADIER = ((-0.5, -0.5), (10.5, 5.5))
 KV_DO_RADIER = 2000.0 * TF
+VENTO = {"v0": 35.0, "s1": 1.0, "categoria": "III", "classe": "A", "s3": 1.0}
+V4_MAIS_ALTA = 0.50
+PAREDE, ALVENARIA = ((1.0, 3.5), (4.0, 3.5)), {"tipo": "CER14", "altura": "2,80"}
+REGIAO, ARQUIVO = ((6.5, 3.0), (8.5, 3.0), (8.5, 4.5), (6.5, 4.5)), "0,250"
+RESERVATORIO = (2.5, 2.5)
+EMPUXO = {"g_topo": "0,000", "g_base": "2,700", "q_topo": "0,250", "q_base": "0,250"}
 PARTES = ("formas", "grelhas", "portico", "lajes", "vigas", "pilares", "fundacoes")
 
 
@@ -124,21 +130,32 @@ class Sobrado:
         self.olhar("fundacao")
 
     # ------------------------------------------------------- exemplos do capítulo 9, pelas janelas dos comandos
-    def _na_janela(self, comando: str, **campos) -> None:
-        """Abre o comando e aceita a janela dele com os campos preenchidos."""
+    def _na_janela(self, comando: str, *pontos, fim: bool = False, **campos) -> None:
+        """Abre o comando, clica nos `pontos` da planta atual (com Enter no `fim`) e aceita a janela com os campos."""
         from PySide6.QtWidgets import QDialog
 
         def preencher(d, *_a) -> int:
             for nome, valor in campos.items():
                 w = getattr(d, nome)
                 if hasattr(w, "findData"):
-                    w.setCurrentIndex(w.findData(valor))
+                    w.setCurrentIndex(w.findData(valor) if w.findData(valor) >= 0 else w.findText(valor))
+                elif hasattr(w, "setText"):
+                    w.setText(valor)
                 else:
                     w.setValue(valor)
             return int(QDialog.DialogCode.Accepted)
         exec_, QDialog.exec = QDialog.exec, preencher
         try:
             self.j.registro.executar(comando)
+            pl = self.j.abas_centrais.currentWidget().plantas["Planta"]
+            for p in pontos:
+                pl.ponto_escolhido(p)
+            if fim:
+                from PySide6.QtCore import Qt
+                from PySide6.QtTest import QTest
+                QTest.keyClick(pl.canvas, Qt.Key.Key_Return)
+            if pontos:
+                pl.cancelar()
         finally:
             QDialog.exec = exec_
 
@@ -201,6 +218,36 @@ class Sobrado:
         """O Processar (F5) do edifício inteiro; devolve o resultado do global."""
         from estructo import execucao_global as eg
         return eg.executar(self.j.projeto, self.edificio, PARTES, detalhar=True, aviso=lambda _a: None)
+
+    def processar_na_tela(self):
+        """O Processar (F5) como o usuário o vê: a mesma conta, e os avisos vão para a Central, que entra no relatório."""
+        return self.j.processar_global(PARTES, "Processamento global", self.edificio, detalhar=True)
+
+    def com_cargas(self) -> "Sobrado":
+        """As cargas do capítulo 12: parede e arquivo no Superior, caixa-d'água na Cobertura."""
+        self.planta("Superior")
+        self._na_janela("cargas.parede_laje", *PAREDE, fim=True, **ALVENARIA)
+        self._na_janela("cargas.area_regiao", *REGIAO, fim=True, valor=ARQUIVO, natureza="Variável")
+        self.planta("Cobertura")
+        self._na_janela("cargas.reservatorio", RESERVATORIO)
+        return self
+
+    def com_v4_mais_alta(self) -> "Sobrado":
+        """A V4 do Superior com 50 cm, a correção do capítulo 14."""
+        viga = next(v for v in self.pavimento("Superior").vigas if v.nome == "V4")
+        self.j._executar_dominio(cm.alterar(self.edificio, viga.id, h=V4_MAIS_ALTA))
+        return self
+
+    def com_vento(self) -> "Sobrado":
+        """O vento do capítulo 12, com o Ca pelo botão «Calcular Ca» da janela do edifício."""
+        from estructo.modelo.vento import Vento
+        from estructo_ui.janelas.edificio import JanelaEdificio
+        self.edificio.vento = Vento(**VENTO)
+        janela = JanelaEdificio(self.edificio, self.j, self.j.projeto)
+        janela.calcular_ca()
+        self.edificio.vento = janela.edificio().vento
+        janela.deleteLater()
+        return self
 
     def montar(self) -> "Sobrado":
         self.lancar()

@@ -172,18 +172,19 @@ def test_conta_a_mao_do_total_de_cargas():
 
 @pytest.mark.lento
 def test_sobrado_processado_da_o_que_o_texto_diz(janela):
-    """O exemplo inteiro pela interface: tudo atende e a carga na fundação confere com a conta à mão (1 %)."""
+    """O exemplo inteiro pelo Processar da tela: só a V4 do Superior não atende e a carga na fundação confere com a conta à
+    mão (1 %)."""
     s = exemplo.Sobrado(janela).montar()
-    r = s.processar()
+    r = s.processar_na_tela()
     total = s.total_de_cargas(r) / exemplo.TF
     assert total == pytest.approx(sum(_parcelas()), rel=0.01)
     assert f"O programa dá {total:.1f} tf".replace(".", ",") in FONTES["exemplo_sobrado"]
     from estructo import resultados_grupos as rgp
-    contagem = {g.titulo: g.contagem() for g in rgp.grupos(s.edificio, r) if g.elementos}
+    contagem = {g.titulo: g.contagem() for g in rgp.grupos(s.edificio, r, janela.central) if g.elementos}
     assert {t: sum(c.values()) for t, c in contagem.items()} == {"Vigas": 15, "Pilares": 6, "Lajes": 4, "Sapatas": 6}
     for titulo, c in contagem.items():
-        assert c[rgp.NAO_ATENDE] == c[rgp.SEM_DIMENSIONAMENTO] == 0, titulo
-    assert contagem["Vigas"][rgp.COM_AVISOS] == 6
+        assert (c[rgp.NAO_ATENDE], c[rgp.SEM_DIMENSIONAMENTO]) == (int(titulo == "Vigas"), 0), titulo
+    assert contagem["Vigas"][rgp.COM_AVISOS] == 5
 
 
 def _escrito(capitulo: str, *trechos: str) -> None:
@@ -353,6 +354,12 @@ def test_pdf_sai_com_capa_e_sumario(manual, tmp_path):
     for chave, n in r.secoes:
         assert capitulo(chave).titulo.split(":")[0] in folhas[n - 1]
     assert min(len(f.split()) for f in folhas[1:]) > 30               # nenhuma folha em branco
+    # o Qt perdia os parágrafos do fim do capítulo 13: todo título numerado e toda figura têm de chegar ao papel
+    tudo = "".join("".join(folhas).split())
+    for c in SUMARIO:
+        pagina = manual.pagina(c, PAPEL)
+        for falta in [s.titulo for s in pagina.secoes[1:]] + [f"Figura {n}." for n, *_ in pagina.figuras]:
+            assert "".join(falta.split()) in tudo, f"{c.nome}: {falta}"
 
 
 def test_pdf_que_nao_da_para_gravar_avisa(janela, tmp_path, monkeypatch):
@@ -380,3 +387,125 @@ def test_pdf_nao_deixa_titulo_figura_nem_linha_partidos(manual):
             if solto and (bloco.blockFormat().headingLevel() or "\ufffc" in bloco.text()):
                 assert folha(bloco) == folha(bloco, True) == folha(seguinte), f"{c.nome}: {bloco.text()}"
             bloco = seguinte
+
+
+# ---------------------------------------------------------------- capítulos 12 a 14 (MA.3)
+def test_contas_a_mao_do_capitulo_12():
+    """Parede, vento e empuxo refeitos pelos dados do enunciado (NBR 6120 e NBR 6123)."""
+    parede = 2.7 * 2.80
+    _escrito("cargas", f"= {_v(parede, 2)} kN/m", f"**{_v(parede / 9.80665, 3)} tf/m**", f"põe {_v(3 * parede / 9.80665, 2)} tf")
+    s2 = 0.94 * (5 / 10) ** 0.10
+    vk = 35 * s2
+    q = 0.613 * vk ** 2 / 1000
+    andar = 1.17 * q * 10.20 * 3.00
+    _escrito("cargas", f"= {_v(s2, 3)}.", f"= {_v(vk)} m/s", f"= {_v(q, 3)} kN/m²", f"= {_v(andar)} kN = {_v(andar / 9.80665, 2)} tf",
+             f"**{_v(2 * andar / 9.80665, 2)} tf** no total")
+    solo, rua = 0.5 * 1.8 * 3.00, 0.5 * 0.5
+    metro = solo * 3.00 / 2 + rua * 3.00
+    _escrito("cargas", f"**{_v(solo)} tf/m²** na base", f"**{_v(rua, 2)} tf/m²**", f"= {_v(metro)} tf. ", f"recebe {metro * 5:.0f} tf")
+
+
+def test_cargas_do_capitulo_12_entram_no_somatorio(janela):
+    """As cargas lançadas pelas janelas somam o que o texto diz; o resto do sobrado é a tabela da figura."""
+    from estructo.cargas.somatorios import somar
+    s = exemplo.Sobrado(janela).montar()
+
+    def totais():
+        return {p.nome: {k: v / exemplo.TF for k, v in somar(janela.projeto, s.edificio, p.id).por_caso().items()} for p in s.edificio.pavimentos}
+    antes = totais()
+    assert sum(antes["Térreo"].values()) == pytest.approx(23.77, abs=0.01)
+    assert sum(sum(v.values()) for v in antes.values()) == pytest.approx(108.64, abs=0.02)
+    assert any(v == pytest.approx(17.50, abs=0.01) for v in antes["Térreo"].values()) and "**17,50 tf**" in FONTES["cargas"]
+    s.com_cargas()
+    depois = totais()
+    ganho = {n: sum(depois[n].values()) - sum(antes[n].values()) for n in antes}
+    assert ganho["Superior"] == pytest.approx(3.00 * 7.56 / 9.80665 + 2.00 * 1.50 * 0.25, abs=0.01)
+    assert ganho["Cobertura"] == pytest.approx(10 / 9.80665, abs=0.01)
+    regiao = s.pavimento("Superior").lajes[1].cargas[-1]
+    assert regiao.natureza == "Variável" and regiao.regiao
+
+
+def test_vento_e_estabilidade_dos_capitulos_12_e_13(janela):
+    """O vento pela janela do edifício e o γz refeito à mão (NBR 6118, 15.5.3) com as forças do capítulo 12."""
+    from estructo.analitico import estabilidade_guardada as eg
+    s = exemplo.Sobrado(janela).montar().com_vento()
+    assert [round(c.ca, 2) for c in s.edificio.vento.casos] == [1.17, 1.17, 0.89, 0.89]
+    rel = eg.calcular(janela.projeto, s.edificio)
+    caso = next(c for c in rel.casos if c.angulo == 90)
+    andar = 1.17 * 0.613 * (35 * 0.94 * 0.5 ** 0.10) ** 2 / 1000 * 10.20 * 3.00 / 9.80665
+    m1 = andar / 2 * 1 + andar * 4 + andar / 2 * 7
+    assert caso.m1 / exemplo.TF == pytest.approx(m1, rel=0.005)
+    assert caso.gama_z == pytest.approx(1 / (1 - 1.4 / 1.1 * caso.m2 / caso.m1), abs=0.001) == pytest.approx(1.015, abs=0.001)
+    assert _v(1.05 * 1 + 2.11 * 4 + 1.05 * 7) == "16,8"
+    _escrito("analise", "= 16,8 tf·m", f"**M1 = {_v(caso.m1 / exemplo.TF)}**", f"M2 = {_v(caso.m2 / exemplo.TF, 2)} tf·m")
+
+
+def test_tabela_de_vigas_acusa_a_pior_fissura_do_trecho():
+    """A fissura excedida, na face de baixo ou de cima, tira o OK da linha; sem fissura, o OK fica."""
+    from types import SimpleNamespace as N
+
+    from estructo.vigas.processamento import linhas_resultados
+
+    def viga(*fissuras):
+        secao = N(rotulo="Vão 1", s=1.0, md=10.0, resultado=N(ok=True, as_calc=1.0, as_adotada=1.0))
+        return N(nome="V1", calculada=True, flechas=[], dimensionamento=N(flexao=[secao], cortante=[]),
+                 fissuracao=N(excedidas=[N(rotulo=n, wk=w, resultado=N(wk_lim=0.3)) for n, w in fissuras]))
+
+    def situacao(*fissuras):
+        return linhas_resultados(N(vigas={"a": viga(*fissuras)}))[0][-1]
+    assert situacao() == situacao(("Apoio P1", 0.4)) == "OK"
+    assert situacao(("Vão 1 (negativo)", 0.31)) == "Verificar: fissura de 0,310 mm (limite 0,3 mm)"
+    assert situacao(("Vão 1", 0.31), ("Vão 1 (negativo)", 0.35)).startswith("Verificar: fissura de 0,350 mm")
+
+
+def _no_meio(proc, nome: str, s: float) -> float:
+    """O momento de cálculo da viga (tf·m) na abscissa `s`, da envoltória."""
+    env = next(v for v in proc.vigas.values() if v.nome == nome).dimensionamento.envoltoria
+    return max(m for x, m in zip(env.x, env.m_max) if abs(x - s) < 0.01) / exemplo.TF
+
+
+@pytest.mark.lento
+def test_viga_pilar_e_sapata_dos_capitulos_13_e_14(janela):
+    """Pelo Processar da tela: as contas à mão do texto contra o programa, e a V4 antes e depois da correção."""
+    import math
+
+    from estructo import resultados_grupos as rgp
+    from estructo.vigas.processamento import linhas_resultados
+    s = exemplo.Sobrado(janela).montar()
+    r = s.processar_na_tela()
+    sup = s.pavimento("Superior").id
+    linhas = {(x[0], x[1]): x for x in linhas_resultados(r.vigas[sup], "tf·m", "tf")}
+
+    def md(viga, secao):
+        return float(linhas[viga, secao][2].split()[0].replace(",", "."))
+    # V1: q·L²/8 = meio do vão + média dos apoios
+    q = 1.4 * (0.15 * 0.40 * 2.55 + 0.50 + 6.25 * (0.12 * 2.55 + 0.25) / 5.0)
+    total, programa = q * 25 / 8, _no_meio(r.vigas[sup], "V1", 2.5) - (md("V1", "Apoio P1") + md("V1", "Apoio P2")) / 2
+    assert programa == pytest.approx(total, rel=0.04)
+    _escrito("analise", f"{_v(q, 3)} tf/m com o coeficiente", f"**{_v(total, 2)} tf·m**", f"**{_v(programa)} tf·m**")
+    # As da V1 no P2, bloco retangular (NBR 6118, 17.2.2), C30 e CA-50
+    fc = 0.85 * 0.300 / 1.4 * 15
+    y = 34.8 - math.sqrt(34.8 ** 2 - 2 * 490 / fc)
+    as_ = 490 / (5.0 / 1.15 * (34.8 - y / 2))
+    assert linhas["V1", "Apoio P2"][3] == _v(as_, 2) and f"**{_v(as_, 2)} cm²**" in FONTES["dimensionamento"]
+    # S2: tensão média sem o momento
+    concreto = (1.95 * 0.35 + 0.25 / 3 * (1.95 + 0.08 + math.sqrt(1.95 * 0.08)))
+    terra = 1.95 * 1.50 - concreto - 0.08 * 0.90
+    media = (27.70 + concreto * 2.55 + terra * 1.8355) / 1.95
+    _escrito("dimensionamento", f"({_v(concreto * 2.55)} tf)", f"({_v(terra * 1.8355)} tf)", f"**{_v(media)} tf/m²**")
+    # a V4 não atende, na tabela e no relatório, com o motivo
+    grupo = lambda res: next(g for g in rgp.grupos(s.edificio, res, janela.central) if g.chave == rgp.VIGAS)  # noqa: E731
+    g = grupo(r)
+    assert g.contagem()[rgp.NAO_ATENDE] == 1 and g.contagem()[rgp.COM_AVISOS] == 5
+    v4 = next(e for e in g.elementos if e.nome == "V4" and e.local == "Superior")
+    assert v4.situacao == rgp.NAO_ATENDE and "0,301 mm" in v4.motivos[0] and "0,301 mm" in FONTES["exemplo_sobrado"]
+    assert linhas["V4", "Vão 1"][-1] == "Verificar: fissura de 0,301 mm (limite 0,3 mm)" and linhas["V1", "Vão 1"][-1] == "OK"
+    sapatas = next(g for g in rgp.grupos(s.edificio, r, janela.central) if g.chave == rgp.SAPATAS)
+    assert sapatas.contagem()[rgp.COM_AVISOS] == 6 and "sondagem" in sapatas.elementos[0].motivos[0]
+    # com 50 cm as 15 atendem
+    r2 = s.com_v4_mais_alta().processar_na_tela()
+    assert grupo(r2).contagem()[rgp.NAO_ATENDE] == 0
+    meio = next(f for v in r2.vigas[sup].vigas.values() if v.nome == "V4" for f in v.fissuracao.secoes if f.rotulo == "Vão 1")
+    assert f"**{_v(meio.wk, 3)} mm**" in FONTES["dimensionamento"]
+    novas = {(x[0], x[1]): x for x in linhas_resultados(r2.vigas[sup], "tf·m", "tf")}
+    assert f"de {linhas['V4', 'Vão 1'][2].split()[0]} para {novas['V4', 'Vão 1'][2]}" in FONTES["dimensionamento"]

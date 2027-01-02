@@ -80,7 +80,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # dois sem o mínimo), como o TQS V26 no edifício de validação; 0 volta às quatro direções com θ1,mín (D-215)
     # AT.3 (D-2242, decisão do Eng. Rodrigo 13/12/2026, «Como o TQS: sem desaprumo»): o TQS (fábrica e obras do
     # escritório, CARRPOR.DAT caso DESA com 0 casos) não aplica o desaprumo no pórtico; só mostra o Mig no PORALF
-    DefinicaoCriterio("desaprumo_no_portico", "Desaprumo: aplicar no pórtico (1 sim, pela norma; 0 não, como o TQS)",
+    DefinicaoCriterio("desaprumo_no_portico", "Desaprumo: aplicar no pórtico (1 sim, pela norma; 0 não, só informa o momento)",
                       "Análise global", 0.0, 0.0, 1.0, "adimensional", "11.3.3.4.1; D-2242 (padrão 0, como o TQS)",
                       ("escritório", "edifício"), ("estabilidade global (γz)", "efeitos de 2ª ordem")),
     # VI.11c (D-2236, 14/12/2026): o TQS (PORFOR.LST da obra-padrão, critérios de fábrica) não gera combinação com a

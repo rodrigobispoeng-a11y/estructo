@@ -132,6 +132,23 @@ class Estudio:
             raise RuntimeError(f"{nome}: nenhuma janela abriu")
         self.assentar(1)
 
+    def solta(self, nome: str, j, comando: str, tamanho, espera: int = 2500, antes=None) -> None:
+        """Fotografa a janela que o comando deixa aberta (sem `exec`), depois da `espera` do desenho (ms)."""
+        from PySide6.QtTest import QTest
+        if not self.quer(nome):
+            return
+        antigas = list(self.app.topLevelWidgets())
+        j.registro.executar(comando)
+        d = next(w for w in self.app.topLevelWidgets() if w.isVisible() and w.width() > 200 and not any(w is a for a in antigas))
+        d.resize(*tamanho)
+        QTest.qWait(espera)
+        if antes is not None:
+            antes(d)
+            QTest.qWait(300)
+        self.isometrica(d)
+        self.gravar(nome, self.foto(d))
+        d.close()
+
 
 def area(tela: QWidget, *widgets: QWidget, folga: int = 0) -> QRect:
     r = QRect()
@@ -261,7 +278,7 @@ def sapata_do_exemplo(j):
 def processado(f: Estudio, j, s) -> None:
     if not any(n.startswith(f.so) for n in ("exemplo_relatorio",)):
         return
-    r = s.processar()
+    r = s.processar_na_tela()
     jr = j.mostrar_relatorio_global(s.edificio, r)
     jr.resize(1180, 660)
     f.gravar("exemplo_relatorio", f.foto(jr))
@@ -418,6 +435,92 @@ def vistas(f: Estudio, j) -> None:
     f.dialogo("vis_area", lambda: r.executar("ver.area"), tamanho=(560, 300))
 
 
+def cargas(f: Estudio, j) -> None:
+    """Capítulo 12."""
+    if not f.quer("car_"):
+        return
+    from PySide6.QtTest import QTest
+    from estructo_ui.janelas.edificio import JanelaEdificio
+    from tools.manual import exemplo as ex
+    s = ex.Sobrado(j).montar()
+    r = j.registro
+    esperar = lambda _d: QTest.qWait(2500)  # noqa: E731
+    f.dialogo("car_somatorio", lambda: r.executar("cargas.ler"), antes=esperar, tamanho=(900, 660))
+
+    def janela(nome: str, comando: str, pontos, preencher, tamanho=None, enter: bool = False) -> None:
+        pl = j.abas_centrais.currentWidget().plantas["Planta"]
+
+        def abrir() -> None:
+            r.executar(comando)
+            for p in pontos:
+                pl.ponto_escolhido(p)
+            if enter:
+                QTest.keyClick(pl.canvas, Qt.Key.Key_Return)
+        f.dialogo(nome, abrir, antes=preencher, tamanho=tamanho)
+        pl.cancelar()
+
+    def parede(d) -> None:
+        d.tipo.setCurrentIndex(d.tipo.findData(ex.ALVENARIA["tipo"]))
+        d.altura.setText(ex.ALVENARIA["altura"])
+
+    def empuxo(d) -> None:
+        for chave, valor in ex.EMPUXO.items():
+            d.campos[chave].setText(valor)
+    s.planta("Superior")
+    janela("car_parede", "cargas.parede_laje", ex.PAREDE, parede, enter=True)
+    janela("car_pontual", "modelagem.carga_pontual", [(2.5, 0.0)], lambda d: d.campos[2][0].setText("1,500"))
+    janela("car_empuxo", "cargas.empuxo", [(0.0, 5.0), (10.0, 5.0)], empuxo, tamanho=(1000, 640))
+    janela("car_impacto", "cargas.impacto", [(0.0, 0.0)], lambda d: None)
+    s.com_cargas()
+    janela("car_reservatorio", "cargas.reservatorio", [(7.5, 2.5)], lambda d: None)
+    pl = s.planta("Superior")
+    pl.enquadrar()
+    f.assentar()
+    f.gravar("car_planta", f.foto(j), area(j, pl))
+    f.dialogo("car_casos", lambda: r.executar("cargas.casos"), antes=lambda d: d.botao_adicionar.click(), tamanho=(900, 330))
+    s.com_vento()
+
+    def vento():
+        d = JanelaEdificio(s.edificio, j, j.projeto)
+        d.abas.setCurrentIndex(next(k for k in range(d.abas.count()) if d.abas.tabText(k) == "Vento"))
+        d.calcular_ca()
+        return d
+    f.dialogo("car_vento", vento, tamanho=(1100, 860))
+
+
+def analise(f: Estudio, j) -> None:
+    """Capítulo 13. As janelas resolvem a grelha e o pórtico sozinhas; não precisam do Processar."""
+    if not f.quer("ana_"):
+        return
+    from tools.manual.exemplo import Sobrado
+    s = Sobrado(j).montar()
+    s.planta("Superior")
+    f.solta("ana_modelo", j, "analise.modelo_analitico", (1300, 800))
+    f.solta("ana_deformada", j, "analise.deformada", (1300, 740))
+    f.solta("ana_diagramas_viga", j, "analise.diagramas_viga", (1300, 860))
+    f.solta("ana_esforcos", j, "analise.visualizador_esforcos", (1400, 800), 6000)
+    s.com_vento()
+    f.solta("ana_estabilidade", j, "analise.estabilidade", (1300, 720), 6000)
+
+
+def dimensionamento(f: Estudio, j) -> None:
+    """Capítulo 14."""
+    if not f.quer("dim_"):
+        return
+    from tools.manual.exemplo import Sobrado
+    s = Sobrado(j).montar()
+    r = s.processar_na_tela()
+    s.planta("Superior")
+    jr = j.mostrar_relatorio_global(s.edificio, r)
+    jr.resize(1100, 760)
+    jr.ir("elemento/" + next(v.id for v in s.pavimento("Superior").vigas if v.nome == "V4"))
+    f.gravar("dim_v4", f.foto(jr))
+    jr.close()
+    for nome, metodo, tamanho in (("dim_vigas", "vigas", (1250, 560)), ("dim_pilares", "pilares", (1250, 440)),
+                                  ("dim_sapatas", "fundacoes", (1250, 620))):
+        f.solta(nome, j, f"dimensionamento.{metodo}.resultados", tamanho, 300)
+
+
 def quadro(v3, largura: int = 760, altura: int = 520):
     from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
     v3.desenhar()
@@ -464,6 +567,9 @@ def main() -> None:
     vistas(f, j)
     desenho(f, j)
     fundacoes(f, j)
+    cargas(f, j)
+    analise(f, j)
+    dimensionamento(f, j)
     sys.stdout.flush()
     os._exit(0)                          # o VTK fora da tela não fecha bem no Linux
 

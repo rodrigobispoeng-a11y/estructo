@@ -382,7 +382,9 @@ class JanelaEstabilidadeGlobal(QDialog):
         if self.motivo:
             return self.motivo[:1].upper() + self.motivo[1:] + "."
         if r.no_dimensionamento:
-            dim = "vento e desaprumo <b>entram</b> no dimensionamento (critério «Ações horizontais» ligado)"
+            fora = any(a.startswith("DESAPRUMO-FORA") for a in r.avisos)      # D-2242: o desaprumo só informa o momento
+            dim = ("o vento <b>entra</b> no dimensionamento (critério «Ações horizontais» ligado); o desaprumo fica fora do pórtico"
+                   if fora else "vento e desaprumo <b>entram</b> no dimensionamento (critério «Ações horizontais» ligado)")
         else:
             dim = (f"<span style='color:{CORES.ambar}'>vento e desaprumo <b>não entram</b> no dimensionamento "
                    "(critério «Ações horizontais» desligado, D-368); o relatório é só indicador</span>")

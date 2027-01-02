@@ -57,12 +57,12 @@ PARTES: tuple[tuple[str, tuple[Capitulo, ...]], ...] = (
              "/Ver", pronto=True),
     )),
     ("Cálculo", (
-        _cap(12, "cargas", "Cargas", "Cargas verticais, vento, desaprumo, casos e combinações.", "Cargas/Cargas", pronto=False),
+        _cap(12, "cargas", "Cargas", "Cargas verticais, vento, desaprumo, casos e combinações.", "Cargas/Cargas", pronto=True),
         _cap(13, "analise", "Análise", "Processamento, pórtico, grelhas, esforços e deslocamentos.",
-             "Análise/Análise", pronto=False),
+             "Análise/Análise", pronto=True),
         _cap(14, "dimensionamento", "Dimensionamento", "Vigas, pilares, lajes e fundações: resultados e avisos.",
              "Dimensionamento/Vigas", "Dimensionamento/Pilares", "Dimensionamento/Lajes", "Dimensionamento/Fundações",
-             "Dimensionamento/Outros", pronto=False),
+             "Dimensionamento/Outros", pronto=True),
     )),
     ("Entrega", (
         _cap(15, "armaduras", "Armaduras", "Detalhamento automático e os editores de armadura.", "Armaduras/Armaduras",

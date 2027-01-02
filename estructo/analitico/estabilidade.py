@@ -862,7 +862,7 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
               _no("Critérios", f"γf/γf3 = 1,4/1,1 (15.3.1)",
                   f"frações do deslocamento das verticais (D-370): {fr}",
                   f"limite de nós fixos γz ≤ {_g(ln.limite_nos_fixos)} (critério gama_z_nos_fixos, 15.5.3)"),
-              _no("FAVt (indicador, como o TQS): máx(γz do caso; 1/(1 − (γf/γf3)·M2/M1)) (D-370)",
+              _no("FAVt (indicador): máx(γz do caso; 1/(1 − (γf/γf3)·M2/M1)) (D-370)",
                   f"M1 = ψ·Σ F·(z − z0) = {_v(ln.m1, k, u + '·m')}",
                   f"M2 = Σ P·(ψ·u_vento + Σ r·u_vertical) = {_v(ln.m2, k, u + '·m')}",
                   f"γz do {ln.caso_vento} = {_n(ln.gama_z_caso)}",

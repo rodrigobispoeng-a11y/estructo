@@ -135,6 +135,7 @@ class DialogoOpcoesViewer(QDialog):
         rodape.addWidget(self.botao_gerar)
         rodape.addWidget(self.botao_cancelar)
         col.addLayout(rodape)
+        self.resize(self.minimumWidth(), self.sizeHint().height())   # MA.4: em tela baixa o Qt encolhia e cortava os botões
 
     def _itens(self) -> list[QListWidgetItem]:
         return [self.lista.item(k) for k in range(self.lista.count())

@@ -50,14 +50,16 @@ def juntar(doc: QTextDocument, altura: float) -> None:
         """Até onde `bloco` tem de ficar na mesma folha do que vem antes."""
         tabela = QTextCursor(bloco).currentTable()
         if tabela is not None:
-            return fim_da_linha(tabela, min(tabela.rows() - 1, 2))
+            return fim_da_linha(tabela, min(tabela.rows() - 1, 2 if tabela.rows() > 4 else 3))
         if (bloco.blockFormat().headingLevel() or "\ufffc" in bloco.text()) and bloco.next().isValid():
             return fim(bloco.next())
         ret = layout.blockBoundingRect(bloco)
         return min(ret.bottom(), ret.top() + 60)
 
     def fim_da_linha(tabela, i: int) -> float:
-        return max(base(tabela.cellAt(i, j).lastCursorPosition().block()) for j in range(tabela.columns()))
+        """O pé da linha; na última, com a borda: se só ela passa da folha, o Qt repete o cabeçalho sobre o texto seguinte."""
+        pe = max(base(tabela.cellAt(i, j).lastCursorPosition().block()) for j in range(tabela.columns()))
+        return pe if i < tabela.rows() - 1 else max(pe, layout.frameBoundingRect(tabela).bottom())
 
     def partido(de: float, ate: float) -> bool:
         return int((de + FOLGA) // altura) != int((ate + FOLGA) // altura)

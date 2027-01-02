@@ -118,3 +118,18 @@ def test_furo_sugerido_na_viga():
     pav, f = pares[0]
     assert pav == "t" and (f.viga_id, f.formato, f.referencia, f.nome) == ("V1", "Circular", "Eixo", "F1")
     assert (f.posicao, f.largura, f.distancia) == pytest.approx((2.0, 0.15, -0.05))
+    edificio.pavimentos[0].furos_viga.append(f)             # MA.4: rodar de novo não cria outro furo no mesmo lugar
+    assert furos_sugeridos(achados, edificio, [tubo, vertical], [viga])[0] == []
+
+
+def test_mesma_peca_em_dois_pavimentos_e_duas_interferencias():
+    """MA.4: a prumada que atravessa a L1 do Superior e a L1 da Cobertura gera duas anotações; antes a segunda sumia."""
+    from estructo.bim.interferencias import anotacoes
+    q = ((0, 0), (4, 0), (4, 3), (0, 3))
+    lajes = [Prisma("a:s:1", "a", "Laje", "s", 1, q, z0=2.88, z1=3.0), Prisma("b:c:1", "b", "Laje", "c", 1, q, z0=5.88, z1=6.0)]
+    achados = interferencias(lajes, [_caixa("Prumada 100", 1.95, 0.95, 0, 2.05, 1.05, 6.5)])
+    nomes, pavs = {"a": "L1", "b": "L1"}, {"a:s:1": "s", "b:c:1": "c"}
+    a = anotacoes(achados, "EST × HID", nomes, pavimentos=pavs)
+    assert [(x.elemento, x.pavimento_id) for x in a] == [("L1", "s"), ("L1", "c")]
+    assert anotacoes(achados, "EST × HID", nomes, existentes=a, pavimentos=pavs) == []
+    assert [x.pavimento_id for x in anotacoes(achados, "EST × HID", nomes, existentes=a[:1], pavimentos=pavs)] == ["c"]

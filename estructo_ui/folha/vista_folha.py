@@ -1327,7 +1327,7 @@ class AbaFolha(QWidget):
         self.puxar = QPushButton("Puxar detalhes…")
         self.puxar.setObjectName("puxarDetalhes")
         self.puxar.setToolTip("Escolhe os detalhes por pavimento e categoria (por exemplo, as vigas de um pavimento) e "
-                              "os coloca nesta folha, separados por pavimento (DOC-18)")
+                              "os coloca nesta folha, separados por pavimento")
         linha.addWidget(self.puxar)
         self.redistribuir = QPushButton("Redistribuir")
         self.redistribuir.setObjectName("redistribuirFolha")
@@ -1380,7 +1380,7 @@ class AbaFolha(QWidget):
         # existindo (escondido) para quem chama `salvar_folha` sem a janela principal
         self.botao_salvar = QPushButton("Salvar folha")
         self.botao_salvar.setObjectName("salvarFolha")
-        self.botao_salvar.setToolTip("A folha montada fica «aguardando emissão» (DOC-18)")
+        self.botao_salvar.setToolTip("A folha montada fica «aguardando emissão»")
         self.botao_salvar.setVisible(sair_e_salvar is None)
         linha.addWidget(self.botao_salvar)
         linha.addWidget(self.exportar_dxf)

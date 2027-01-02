@@ -89,7 +89,7 @@ class DialogoCriarFolha(QDialog):
         self.titulo = QLineEdit()
         self.titulo.setObjectName("tituloFolha")
         aviso = QLabel("A folha nasce vazia e “Em edição”: abra-a, use “Puxar detalhes…” e “Sair” › “Salvar” para "
-                       "deixá-la aguardando emissão (DOC-18).")
+                       "deixá-la aguardando emissão.")
         aviso.setWordWrap(True)
         pintar(aviso, lambda: f"color:{CORES.texto_secundario};")
         form.addRow("Conteúdo", self.conteudo)

@@ -61,7 +61,7 @@ class Alternativa:
 
 def alternativas(edificio, pilar, lance_id: str, esforcos, *, opcoes=None, metodo=None,
                  maximo: int = MAXIMO) -> list[Alternativa]:
-    """Os arranjos que atendem ao lance, do mais leve ao mais pesado (até `maximo`). Cada um sai de um dimensionamento
+    """Os arranjos que atendem ao lance, na ordem em que o dimensionamento os escolheria (até `maximo`). Cada um sai de um dimensionamento
     completo do lance (`dimensionar_lance_do_modelo`) que só aceita os arranjos ainda não listados nem recusados."""
     from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
     es = [e for e in esforcos if e.pilar == pilar.id and e.lance == lance_id]

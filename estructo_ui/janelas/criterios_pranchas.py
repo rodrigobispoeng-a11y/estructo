@@ -48,7 +48,7 @@ ROTULOS = {
     "altura_corte": "Altura do corte",
     "texto_minimo_corte": "Texto impresso do corte", "escala_corte": "Escala inicial do corte (1:N)", "nomes_no_andar_corte": "Nome do pavimento dentro do andar (corte)",
     "nota_corte": "Nota dos níveis (nível osso) ao lado do corte",
-    "regularizacao_contrapiso": "Regularização de contrapiso (cm)", "regularizacao_lajes": "Regularização de lajes (cm)",
+    "regularizacao_contrapiso": "Regularização de contrapiso", "regularizacao_lajes": "Regularização de lajes",
     "ampliacao_chamada": "Ampliação da chamada de detalhe (1:50 → 1:25 com 2)",
     "linha_regiao_chamada": "Linha do retângulo da região no desenho de origem", "reservar_detalhes_tipicos": "Reservar a faixa de detalhes típicos (no pé)",
     "altura_detalhes_tipicos": "Altura dos detalhes típicos",
@@ -93,9 +93,9 @@ ROTULOS = {
     "cor_corte_rebatido_planta_pdf": "Cor da seção dos cortes rebatidos na planta de fôrmas (PDF)",
     "cor_protendida_planta_pdf": "Cor do fundo da viga protendida na planta de fôrmas (PDF)",
     "cor_listras_protendida_planta_pdf": "Cor das listras da viga protendida na planta de fôrmas (PDF)",
-    "transparencia_protendida_planta_pdf": "Transparência da hachura da viga protendida (%)",
+    "transparencia_protendida_planta_pdf": "Transparência da hachura da viga protendida",
     "cor_desnivel_planta_pdf": "Cor da hachura de desnível na planta de fôrmas (PDF)",
-    "transparencia_desnivel_planta_pdf": "Transparência da hachura de desnível (%)",
+    "transparencia_desnivel_planta_pdf": "Transparência da hachura de desnível",
     "cor_arquitetura_planta_pdf": "Cor da arquitetura ao fundo na planta de fôrmas (PDF)",
     "tarja_nao_liberado": "Tarja «Projeto não liberado» até a fase «Liberado para obra»",
     "camada_nao_liberado": "Camada da tarja «Projeto não liberado»",
@@ -239,6 +239,9 @@ class JanelaCriteriosPranchas(QDialog):
             elif chave == "escala_corte":                # 04/12/2026: escala 1:N
                 campo.setRange(10, 5000)
                 campo.setPrefix("1:")
+            elif chave.startswith("transparencia_"):
+                campo.setRange(0, 100)
+                campo.setSuffix(" %")
             else:
                 campo.setRange(1, 999)
                 campo.setPrefix("N")
@@ -250,7 +253,8 @@ class JanelaCriteriosPranchas(QDialog):
             campo.setRange(minimo, maximo)
             campo.setDecimals(3 if chave.startswith("espessura") else 1)   # penas: 0,381 e 0,212 mm (EO.2)
             campo.setLocale(QLocale(QLocale.Language.Portuguese, QLocale.Country.Brazil))   # vírgula decimal
-            campo.setSuffix(" %" if chave.startswith("acrescimo") else " mm")
+            campo.setSuffix(" %" if chave.startswith("acrescimo") else " cm" if chave.startswith("regularizacao_") else
+                            " ×" if chave == "ampliacao_chamada" else " mm")
             campo.setSingleStep(0.5 if "carimbo" in chave else 0.01 if chave.startswith("espessura") else 1.0)
             campo.setValue(valor)
             campo.valueChanged.connect(lambda *_: self._atualizar())

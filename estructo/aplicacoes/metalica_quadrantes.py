@@ -21,7 +21,7 @@ def _detalhe(o, d: mn.Tipo, verificada: str):
 
 def ligacao(n: mc.No, cena: mc.Cena) -> ll.Ligacao:
     """O nó do modelo como os do arquivo, com a função de cada peça no lugar do nome que o arquivo dá."""
-    pecas = [n.apoio, *n.vigas, *n.soltas]
+    pecas = list({id(p): p for p in (n.apoio, *n.vigas, *n.soltas)}.values())           # no travejamento de uma barra só, ela é o apoio e a viga
     funcoes = {id(p): n.funcoes.get(p.elemento_id) or cena.funcoes.get(p.elemento_id) or p.nome or {ml.pd.PILAR: "Pilar", mc.fb.TRELICA: "Banzo"}.get(p.elemento, "Viga")
                for p in pecas}
     return ll.Ligacao(n.todos, pecas, n.ponto, ml.BARRA_ALEM, n, funcoes)

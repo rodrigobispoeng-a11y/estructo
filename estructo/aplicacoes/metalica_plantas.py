@@ -377,7 +377,7 @@ def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
     juntos: list[tuple] = []
     for n, p in itens:
         nome = cena.nomes.get(n.chave)
-        if nome is None:
+        if nome is None or n.repetido:
             continue
         perto = next((j for j in juntos if math.dist(j[0], p) < JUNTOS_MM * f.mm), None)
         if perto is None:

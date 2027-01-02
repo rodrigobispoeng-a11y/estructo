@@ -111,7 +111,12 @@ CASOS = [*((tipo, pecas, {"lado": lado}) for tipo in (lgm.SIMPLES, lgm.CANTONEIR
          # MET.38f: a tampa numa ponta só, que não pode passar para a outra, e as duas vigas, com o lado da alma e o recorte
          *((lgm.TAMPA, (peca,), {"ponta": ponta}) for ponta in (lgm.NO_INICIO, lgm.NO_FIM) for peca in (_viga(), _viga(U), _montante(0.6), "v3", "p1")),
          *((lgm.DUAS, (_viga(perfil), _apoio(), _barra("B5", (4.0, 20.0, 3.0), (4.0, 16.0, 3.0), perfil)), {"lado": lado, "recorte_cima": 40.0, "recorte_baixo": 0.0})
-           for perfil in (W, U) for lado in LADOS[:2])]
+           for perfil in (W, U) for lado in LADOS[:2]),
+         # MET.14l2h: numa face só, com a aba dobrada virada para um lado e a primeira peça longe de uma das pontas
+         *((lgm.TRAVEJAMENTO, pecas, {"peca": peca, "face": face, "quantidade": 3, "recuo": 700.0})
+           for pecas in ((_barra("B1", (4.0, 20.0, 3.0), (4.0, 25.0, 3.0), '2L 3" × 1/4" (6,3 mm)'),), (_barra("B1", (4.0, 20.0, 3.0), (4.0, 25.0, 3.6), '2L 2.1/2" × 1/4" em U (144 mm)'),),
+                         (_barra("B1", (4.0, 20.0, 3.0), (4.0, 25.0, 3.0), U), _barra("B2", (4.25, 20.0, 3.0), (4.25, 25.0, 3.0), U)))
+           for peca in (lgm.CHAPA_POR_FORA, lgm.CANTONEIRA_DOBRADA) for face in (lgm.AUTOMATICO, lgm.EMBAIXO) if not (len(pecas) == 1 and "em U" not in pecas[0].perfil and face == lgm.EMBAIXO))]
 
 
 @pytest.mark.parametrize("reta, refletir", PLANOS, ids=["x", "y", "diagonal"])

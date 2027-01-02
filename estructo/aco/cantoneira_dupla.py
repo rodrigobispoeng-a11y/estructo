@@ -41,9 +41,10 @@ def por_chapa_espessa(folga: float) -> float:
     return 1.0 if folga <= 6.35 else max(0.85, 1 - 0.4 * (folga / 25.4 - 0.25))
 
 
-def conferir_parafuso(f: Forcas, d: float, classe: str, aba: float, t: float, folga: float, aco: Aco, protendido: bool) -> tuple[lg.Conferencia, ...]:
-    """Um parafuso no meio da aba e da chapa. `d`, `aba`, `t` (da cantoneira) e `folga` (a chapa) em mm."""
-    c, menor = lg.classe(classe), min(aba, CHAPA) / 2
+def conferir_parafuso(f: Forcas, d: float, classe: str, aba: float, t: float, folga: float, aco: Aco, protendido: bool,
+                      chapa: float = CHAPA) -> tuple[lg.Conferencia, ...]:
+    """Um parafuso no meio da aba e da chapa. `d`, `aba`, `t` (da cantoneira), `folga` (a chapa) e `chapa` (ao longo da barra) em mm."""
+    c, menor = lg.classe(classe), min(aba, chapa) / 2
     ft, k = f.tracao(aba), por_chapa_espessa(folga)
     pega = 0.0 if protendido else 2 * t + folga
     corte, juntos = lg.corte(f.corte, d, c, pega=pega), lg.combinados(ft, f.corte / k, d, c, pega=pega)

@@ -53,6 +53,7 @@ class Ligacao:
     alem: float = ALEM
     do_modelo: mc.No | None = None            # AS.2z: o nó da estrutura modelada no programa, no lugar do do arquivo
     funcoes: dict = field(default_factory=dict)              # {id da peça: o que ela é}, no nó do modelo
+    repetido: bool = False                    # como no nó lançado, para `metalica_plantas.etiquetas`: aqui cada um leva a sua
 
     @property
     def chave(self) -> int:
@@ -453,7 +454,8 @@ class _Montado:
 
 def _montar(o, d: mn.Tipo, n: Ligacao | None = None) -> _Montado:
     """De frente para os parafusos, por cima e de lado, cada uma na origem dela, e a perspectiva. `n`: o nó do modelo, em `metalica_quadrantes`."""
-    f = _Folha(o.escala(nome_do_desenho(d), ESCALA if n is None else o.escala_tipica("ligacao")))
+    tipica = ESCALA if n is None else o.escala_tipica("ligacao")
+    f = _Folha(o.escala(nome_do_desenho(d), min(tipica, ml.ESCALA_DO_TRAVEJAMENTO) if n is not None and n.do_modelo.tipo == mc.TRAVEJAMENTO else tipica))
     n = n or d.nos[0]
     frente = _frente_do_modelo(o, n)
     x, y, z = _quadro(n) if frente is None else frente[0]
@@ -470,6 +472,8 @@ def _montar(o, d: mn.Tipo, n: Ligacao | None = None) -> _Montado:
         caixa = (float((q @ direita).min()), float((q @ cima).min()), float((q @ direita).max()), float((q @ cima).max()))
         if frente is not None and k == 0:
             frente[1](f, mv.Ocupado())
+        elif frente is not None and k == 2 and n.do_modelo.tipo == mc.TRAVEJAMENTO:
+            ml.corte_do_travejamento(f, n.do_modelo)
         else:
             _vista(f, n, _vistos(corpos, np.cross(direita, cima)), cortes, direita, cima, caixa, falta[k])
             if frente is not None and k == 2:
@@ -503,6 +507,8 @@ def _frente_do_modelo(o, n: Ligacao) -> tuple | None:
     def desenhar(f: _Folha, oc) -> None:
         if no.tipo == mc.DE_TERCA:
             ml._suporte(o, f, oc, no)
+        elif no.tipo == mc.TRAVEJAMENTO:
+            ml._travejamento(f, oc, no)
         elif no.tipo == mc.DE_BARRA or no.em_tubo:
             ml._contraventamento(o, f, oc, no)
         else:

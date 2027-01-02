@@ -588,6 +588,7 @@ class Fabricacao:
     do_modelo: object = None                          # MET.25: os conjuntos soldados e as chapas lançadas, como peças já detalhadas
     absorvidos: list = field(default_factory=list)    # as peças dos critérios que viraram parte de um conjunto do modelo (a placa de base continua nelas)
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
+    trelicas_sem_conta: list = field(default_factory=list)     # MET.37g: de `nos_tipicos.Tipicos`
     fora_das_mesas: set = field(default_factory=set)  # MET.37: nomes das barras em duas cantoneiras em U que não encostam nas mesas do banzo
     chapas_de_no: set = field(default_factory=set)    # as marcas das típicas dos contraventamentos (MET.22b)
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
@@ -1633,6 +1634,7 @@ class _Montador:
                     parte.marca = f.chapas[c]
             f.do_modelo = self.soldadas.detalhamento(do_modelo, f.chapas)
             tipicas = self.tipicos.ids if self.tipicos is not None else ()
+            f.trelicas_sem_conta = list(self.tipicos.trelicas_sem_conta) if self.tipicos is not None else []
             f.esticadas = dict(self.tipicos.esticadas) if self.tipicos is not None else {}
             f.chapas_de_no = {f.chapas[c] for i, c in self.soldadas.formas.items() if i in tipicas and c in f.chapas}
 

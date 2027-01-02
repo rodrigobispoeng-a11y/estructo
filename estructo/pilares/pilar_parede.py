@@ -299,6 +299,36 @@ def faixa_ao_longo_da_parede(e, espessuras):
     return replace(e, faixa=(x, y, -dy, dx, t, w), M_plano=-e.M_fora, M_fora=e.M_plano, V_plano=e.V_fora, V_fora=-e.V_plano)
 
 
+def esforcos_da_barra_unica(e, faixas, altura: float) -> tuple:
+    """U.11d4 (D-4635): os `contrato.EsforcoLamina` do `contrato.EsforcoPilar` `e` nas `faixas` do lance (`torcao_laminar.Faixa`
+    nos eixos globais, origem no centroide delas): N, Mx e My pela seção plana das faixas (Navier) e T pelo modelo isolado de
+    que sai o J do lance (`torcao_laminar.esforcos_por_torsor`), como o TQS Pilar. O momento do torsor é o da ponta ou o maior
+    da metade do lance, o que somar mais."""
+    from estructo.pilares.contrato import EsforcoLamina
+    from estructo.pilares.torcao_laminar import esforcos_por_torsor
+    area = ixx = iyy = ixy = 0.0                                       # ∫x², ∫y² e ∫xy da área das faixas
+    for f in faixas:
+        a, i1, i2 = f.w * f.t, f.t * f.w ** 3 / 12.0, f.w * f.t ** 3 / 12.0
+        area += a
+        ixx += a * f.x ** 2 + i1 * f.dx ** 2 + i2 * f.dy ** 2
+        iyy += a * f.y ** 2 + i1 * f.dy ** 2 + i2 * f.dx ** 2
+        ixy += a * f.x * f.y + (i1 - i2) * f.dx * f.dy
+    det = ixx * iyy - ixy ** 2                                         # σ = N/A + gx·x + gy·y, com ∫σx = My e ∫σy = −Mx
+    gx, gy = (e.My * iyy + e.Mx * ixy) / det, (-e.Mx * ixx - e.My * ixy) / det
+    t = -e.T if e.estacao == "topo" else e.T
+    saida = []
+    for k, (f, (n_t, mp, mf, mp_maior, mf_maior)) in enumerate(zip(faixas, esforcos_por_torsor(tuple(faixas), altura), strict=True)):
+        a = f.w * f.t
+        plano = (gx * f.dx + gy * f.dy) * f.t * f.w ** 3 / 12.0
+        fora = (gx * f.dy - gy * f.dx) * f.w * f.t ** 3 / 12.0         # M_fora > 0 comprime a face −2
+        saida.append(EsforcoLamina(
+            e.pilar, e.lance, f"F{k + 1}", e.estacao, e.cota, e.combinacao, e.estado_limite, e.origem,
+            N=a * (e.N / area + gx * f.x + gy * f.y) + t * n_t, M_plano=max(plano + t * mp, plano + t * mp_maior, key=abs),
+            M_fora=max(fora + t * mf, fora + t * mf_maior, key=abs), n_qp=None if e.n_qp is None else e.n_qp * a / area,
+            faixa=(f.x, f.y, f.dx, f.dy, f.w, f.t)))
+    return tuple(saida)
+
+
 def demandas_da_faixa_do_portico(lamina: str, topo, base, lugar, verificacao, fcd: float, comprimento: float, fator: float,
                                  n_qp: float | None = None, **kw) -> list[SegundaOrdemFaixa]:
     """U.11d3 (D-4532): o que uma faixa do pórtico com as lajes (Modelo VI, D-2930) tem de resistir numa combinação, com os

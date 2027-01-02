@@ -194,7 +194,7 @@ def _gerar(p, e, nomes=None):
 
 def test_chapas_uma_por_folha_em_a4_e_o_resto_como_sempre(obra):
     p, e, o = obra
-    n = sum(x.grupo in (md.GRUPO_CHAPAS, md.GRUPO_CHUMBADORES) for x in md.inventario(o))
+    n = sum(x.grupo == md.GRUPO_CHAPAS for x in md.inventario(o))
     p.criterios_pranchas.arranjo_metalicas = {mf.CHAPAS: ["individual", "A4"]}
     cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)
     r = _gerar(p, e)
@@ -205,6 +205,14 @@ def test_chapas_uma_por_folha_em_a4_e_o_resto_como_sempre(obra):
         vistas = [v for v in e.vistas_folha if v.folha_id == f.id]
         assert len(vistas) == 1 and docs[vistas[0].documento_id].nome in f.titulo
         assert not fl.conflitos_da_folha(e, f, p.criterios_pranchas)
+    _na_folha_da_locacao(e, "Chumbador")
+
+
+def _na_folha_da_locacao(e, comeco: str) -> None:
+    """«O detalhe do chumbador fica junto com o detalhe da base na mesma folha da locação» (Eng. Rodrigo, 01/01/2027, AS.2z4)."""
+    folha = {d.nome: v.folha_id for v in e.vistas_folha for d in e.documentos if d.id == v.documento_id}
+    dela = [f for nome, f in folha.items() if nome.startswith(comeco)]
+    assert dela and set(dela) == {folha["Locação dos pilares"]}
 
 
 def test_ligacoes_varias_por_folha_a2(obra):
@@ -213,8 +221,9 @@ def test_ligacoes_varias_por_folha_a2(obra):
     cm.aplicar(e, ed.estrutura_metalica(p, e).diferenca)
     r = _gerar(p, e)
     de = {v.documento_id: next(f for f in e.folhas if f.id == v.folha_id) for v in e.vistas_folha}
-    ligacoes = [d for d in e.documentos if d.nome.startswith(("Detalhe", "Base"))]
+    ligacoes = [d for d in e.documentos if d.nome.startswith("Detalhe")]
     assert ligacoes and {de[d.id].formato for d in ligacoes} == {"A2"} and not r.nao_couberam
+    _na_folha_da_locacao(e, "Base")
 
 
 def test_refazer_so_mexe_nas_folhas_nao_emitidas(obra):

@@ -160,14 +160,16 @@ def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
 
 
 def _calhas_sem_desenho(edificio) -> dict[tuple, str]:
-    """AS.2z5: {chave do desenho das calhas que falta: nome do desenho do telhamento, de antes, que ainda leva os cortes delas}."""
+    """AS.2z5: {chave do desenho das calhas que falta: nome do desenho do telhamento, de antes, que ainda leva os cortes delas}. O editado ou
+    verificado à mão não é refeito e fica com eles."""
     from estructo.aplicacoes import detalhar as dt
     from estructo.aplicacoes import metalica_folha as mf
     from estructo.aplicacoes import metalica_telhamento as mtl
+    from estructo.desenho import verificacao as vf
     docs, falta = {dt.chave(d): d for d in edificio.documentos if d.tipo == mf.TIPO}, {}
     for (*resto, nome), d in docs.items():
         nova = (*resto, nome.replace(mtl.CORTES, mtl.DAS_CALHAS, 1))
-        if nome.startswith(mtl.CORTES) and nova not in docs and any(
+        if nome.startswith(mtl.CORTES) and d.verificacao == vf.GERADA and nova not in docs and any(
                 o.anotacao is not None and (o.anotacao.texto or "").startswith("CORTE ") and "CALHA" in o.anotacao.texto for o in d.objetos):
             falta[nova] = nome
     return falta

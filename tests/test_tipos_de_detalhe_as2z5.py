@@ -139,6 +139,7 @@ def test_atualizar_folhas_nao_perde_os_cortes_das_calhas(monkeypatch):
     """A obra parcial detalhada antes do AS.2z5 tem os cortes das calhas no desenho do telhamento. Ao atualizar as folhas, eles vão para o desenho delas,
     com aviso."""
     from estructo.desenho import etapas_detalhamento as etapas
+    from estructo.desenho import verificacao as vf
     from estructo.modelo import comandos as cm
     p, e, telha, _pag = _com_calha()
     nome, das_calhas = f"Detalhes do telhamento - {telha.nome}", f"Detalhes das calhas - {telha.nome}"
@@ -146,6 +147,10 @@ def test_atualizar_folhas_nao_perde_os_cortes_das_calhas(monkeypatch):
         antes.setattr(mt.Corte, "da_calha", False)
         cm.aplicar(e, etapas.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset({nome}))).diferenca)
     assert [d.nome for d in e.documentos] == [nome] and any("CALHA" in t for t in _textos(e.documentos[0]) if t.startswith("CORTE "))
+    e.documentos[0].verificacao = vf.VERIFICADA              # o verificado à mão não é refeito e continua com os cortes: nada a criar
+    r = etapas.estrutura_metalica_nas_folhas(p, e)
+    assert not any(a.startswith(das_calhas) for a in r.avisos) and not r.diferenca.criados
+    e.documentos[0].verificacao = vf.GERADA
     r = etapas.estrutura_metalica_nas_folhas(p, e)
     cm.aplicar(e, r.diferenca)
     docs = {d.nome: d for d in e.documentos}

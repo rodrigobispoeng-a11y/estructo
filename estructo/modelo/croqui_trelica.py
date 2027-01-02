@@ -115,8 +115,20 @@ def no_vao(c: Croqui, vao: float, desnivel: float) -> Croqui:
 
     def levar(p: Ponto) -> Ponto:
         return p[0] * k, p[1] + sobe * p[0]
-    return Croqui(vao, desnivel, {i: replace(b, a=levar(b.a), b=levar(b.b)) for i, b in c.barras.items()},
-                  [Cota(x.tipo, tuple(map(levar, x.pontos)), levar(x.lugar)) for x in c.cotas])
+    barras = {i: replace(b, a=levar(b.a), b=levar(b.b)) for i, b in c.barras.items()}
+    for i, b in c.barras.items():                             # o banzo calandrado guarda a flecha: o arco é outro, e a alma vai até ele
+        for ponta, p in zip("ab", b.pontas) if not do_banzo(i) else ():
+            arco = next((j for j, x in c.barras.items() if x.flecha and encosta(x, p)), None)
+            if arco is not None and (z := altura_em(barras[arco], p[0] * k)) is not None:
+                barras[i] = replace(barras[i], **{ponta: (p[0] * k, z)})
+    return Croqui(vao, desnivel, barras, [Cota(x.tipo, _cota_levada(c, barras, x.pontos, levar), levar(x.lugar)) for x in c.cotas])
+
+
+def _cota_levada(c: Croqui, novas: dict[str, Barra], pontos, senao=lambda p: p) -> tuple[Ponto, ...]:
+    """Os pontos medidos, com as pontas de barra que eles eram."""
+    def levar(p: Ponto) -> Ponto:
+        return next((novas[k].pontas[i] for k, b in c.barras.items() if k in novas for i, q in enumerate(b.pontas) if mesmo(p, q)), None) or senao(p)
+    return tuple(map(levar, pontos))
 
 
 def medidas_dos_apoios(conjunto) -> tuple[float, float]:
@@ -170,10 +182,19 @@ def _centro(b: Barra) -> tuple[Ponto, float]:
     return ((xa + xb) / 2 - d * nx, (za + zb) / 2 - d * nz), raio
 
 
+def _giros(b: Barra) -> tuple[Ponto, float, float, float]:
+    """Do banzo calandrado: o centro, o raio, o ângulo da ponta `a` e o giro, com sinal, até a `b`, passando por cima."""
+    centro, raio = _centro(b)
+    abre = 2 * math.asin(min(1.0, b.comprimento / 2 / raio))
+    return centro, raio, math.atan2(b.a[1] - centro[1], b.a[0] - centro[0]), -abre if b.a <= b.b else abre
+
+
 def ponto_em(b: Barra, t: float) -> Ponto:
-    """A fração `t` da barra: na corda e, na calandrada, subida até o arco."""
-    x, z = b.a[0] + t * (b.b[0] - b.a[0]), b.a[1] + t * (b.b[1] - b.a[1])
-    return (x, altura_em(b, x)) if b.flecha else (x, z)
+    """A fração `t` da barra, medida ao longo dela, também na calandrada."""
+    if b.flecha:
+        (cx, cz), raio, de, gira = _giros(b)
+        return cx + raio * math.cos(de + t * gira), cz + raio * math.sin(de + t * gira)
+    return b.a[0] + t * (b.b[0] - b.a[0]), b.a[1] + t * (b.b[1] - b.a[1])
 
 
 def altura_em(b: Barra, x: float) -> float | None:
@@ -190,6 +211,10 @@ def altura_em(b: Barra, x: float) -> float | None:
 
 def fracao(b: Barra, p) -> float:
     """Onde cai em `b` a perpendicular de `p`, de 0 a 1."""
+    if b.flecha:
+        (cx, cz), _raio, de, gira = _giros(b)
+        meio = de + gira / 2                                  # o desvio do meio do arco fica entre −180° e 180°, sem salto dentro dele
+        return min(1.0, max(0.0, 0.5 + math.remainder(math.atan2(p[1] - cz, p[0] - cx) - meio, 2 * math.pi) / gira))
     dx, dz = b.b[0] - b.a[0], b.b[1] - b.a[1]
     return min(1.0, max(0.0, ((p[0] - b.a[0]) * dx + (p[1] - b.a[1]) * dz) / max(dx * dx + dz * dz, 1e-12)))
 
@@ -263,11 +288,17 @@ def _conferida(barras: dict[str, Barra]) -> dict[str, Barra]:
 
 def _levar_alma(c: Croqui, banzos: dict[str, Barra], x_novo) -> Croqui:
     """O croqui com os `banzos` novos: cada ponta de montante ou diagonal que estava num banzo vai para `x_novo(x, travada)` nele, e a que estava no meio de
-    outra barra da alma guarda a fração. As cotas seguem os pontos que mediam."""
+    outra barra da alma guarda a fração. O nó numa quebra ou ponta de banzo que não se moveu fica nela, a não ser o do montante cujo outro nó andou, que segue
+    no prumo. As cotas seguem os pontos que mediam."""
+    parados = [p for k, b in banzos.items() for p, antes in zip(b.pontas, c.barras[k].pontas) if mesmo(p, antes)]
+    andaram = [antes for k, b in banzos.items() for p, antes in zip(b.pontas, c.barras[k].pontas) if abs(p[0] - antes[0]) > TOL]
+    parados = [p for p in parados if not any(mesmo(p, q) for q in andaram)]
     novas = {k: banzos[k] if do_banzo(k) else b for k, b in c.barras.items()}
     travados = [p for k, b in c.barras.items() if b.travada and not do_banzo(k) for p in b.pontas]
 
-    def levar(p: Ponto) -> Ponto | None:
+    def levar(p: Ponto, segue: bool) -> Ponto | None:
+        if not segue and any(mesmo(p, q) for q in parados):
+            return p
         for k, b in c.barras.items():
             if do_banzo(k) and encosta(b, p):
                 inc = inclinacao(b)
@@ -286,7 +317,8 @@ def _levar_alma(c: Croqui, banzos: dict[str, Barra], x_novo) -> Croqui:
     faltam = []
     for k in alma:
         b = c.barras[k]
-        pontas = [levar(p) for p in b.pontas]
+        segue = k[:1] == "M" and abs(b.a[0] - b.b[0]) <= TOL and any(mesmo(p, q) for p in b.pontas for q in andaram)
+        pontas = [levar(p, segue) for p in b.pontas]
         novas[k] = replace(b, a=pontas[0] or b.a, b=pontas[1] or b.b)
         faltam += [(k, i) for i, p in enumerate(pontas) if p is None]
     for _ in range(3):                                        # a ponta no meio de outra barra da alma, que pode depender de uma terceira
@@ -296,13 +328,7 @@ def _levar_alma(c: Croqui, banzos: dict[str, Barra], x_novo) -> Croqui:
             if dona is not None:
                 novas[k] = replace(novas[k], **{"ab"[i]: ponto_em(novas[dona], fracao(c.barras[dona], p))})
 
-    def da_cota(p: Ponto) -> Ponto:
-        for k, b in c.barras.items():
-            for i, q in enumerate(b.pontas):
-                if mesmo(p, q):
-                    return novas[k].pontas[i]
-        return p
-    cotas = [replace(x, pontos=tuple(map(da_cota, x.pontos))) for x in c.cotas]
+    cotas = [replace(x, pontos=_cota_levada(c, novas, x.pontos)) for x in c.cotas]
     return c.com(_conferida(novas), cotas)
 
 
@@ -311,13 +337,19 @@ def _travadas(c: Croqui, p, exceto=()) -> list[str]:
 
 
 def mover(c: Croqui, de, para) -> Croqui:
-    """O ponto de controle `de` de um banzo vai para `para`, e os montantes e as diagonais se ajustam: os livres se repartem na proporção em que estavam, os
+    """O ponto de controle `de` de um banzo vai para `para` (com a quebra do outro banzo, se estão no mesmo prumo), e os montantes e as diagonais se ajustam: os livres se repartem na proporção em que estavam, os
     montantes sem sair do prumo, e os travados guardam a abscissa."""
     return _mover_vertices(c, [(de, para)])
 
 
 def _mover_vertices(c: Croqui, mudancas: list[tuple[Ponto, Ponto]]) -> Croqui:
     banzos = {k: b for k, b in c.barras.items() if do_banzo(k)}
+    mudancas = list(mudancas)
+    for de, para in tuple(mudancas):                          # a quebra do outro banzo no mesmo prumo anda junto, e o montante entre elas não se inclina
+        if abs(de[0] - para[0]) > TOL and any(na_ponta(b, de) for b in banzos.values()):
+            for letra in ("BS", "BI"):
+                do_outro = not any(k.startswith(letra) and na_ponta(b, de) for k, b in banzos.items())
+                mudancas += [(q, (para[0], q[1])) for q in _quinas(c, letra)[1:-1] if do_outro and abs(q[0] - de[0]) <= TOL]
 
     def vai(p: Ponto) -> Ponto:
         return next((para for de, para in mudancas if mesmo(de, p)), p)
@@ -354,7 +386,10 @@ def mover_no(c: Croqui, de, para) -> Croqui:
     if presas := _travadas(c, de):
         raise CroquiInvalido(f"a barra {presas[0]} está travada; solte o cadeado dela antes")
     dono = next((k for k, b in c.barras.items() if do_banzo(k) and encosta(b, de)), None)
-    if dono is not None:
+    if dono is None:                                          # o do meio do montante, na K, corre nele
+        dona = next((k for k, b in c.barras.items() if encosta(b, de) and not na_ponta(b, de)), None)
+        para = para if dona is None else mais_perto(c.barras[dona], para)
+    else:
         b = c.barras[dono]
         if inclinacao(b) is None:
             para = mais_perto(b, para)
@@ -388,6 +423,10 @@ def mover_montante(c: Croqui, chave: str, dx: float) -> Croqui:
     b = c.barras[chave]
     if b.travada:
         raise CroquiInvalido(f"a barra {chave} está travada; solte o cadeado dela antes")
+    x = sum(p[0] for p in b.pontas) / 2
+    for k, outro in c.barras.items():
+        if k != chave and k[:1] == "M" and abs(outro.a[0] - outro.b[0]) <= TOL and (outro.a[0] - x) * (outro.a[0] - x - dx) <= 0.0:
+            raise CroquiInvalido(f"o montante não passa do vizinho, {k}")
     levados = []
     for p in b.pontas:
         if presas := _travadas(c, p, (chave,)):
@@ -457,7 +496,8 @@ def tirar_ponto(c: Croqui, p) -> Croqui:
             pontas = [next(q for q in c.barras[x].pontas if not mesmo(q, p)) for x in juntas]
             inteira = Barra(*sorted(pontas))
             feito = _alma_no_banzo(c, {k: inteira, j: inteira})
-            return c.com(_conferida({x: b for x, b in feito.barras.items() if x != j}))
+            return c.com(_conferida({x: b for x, b in feito.barras.items() if x != j}),
+                         [replace(x, pontos=_cota_levada(c, {y: b for y, b in feito.barras.items() if not do_banzo(y)}, x.pontos)) for x in c.cotas])
     raise CroquiInvalido("este ponto não liga dois trechos do mesmo banzo")
 
 
@@ -498,13 +538,17 @@ def cumeeira(c: Croqui) -> Ponto | None:
 
 
 def mudar_altura_no_apoio(c: Croqui, h: float) -> Croqui:
-    """O banzo superior inteiro sobe ou desce, com as inclinações que tem."""
+    """O banzo que não está nos apoios sobe ou desce inteiro, com as inclinações que tem: o superior ou, na treliça apoiada por ele, o inferior."""
     agora = altura_no_apoio(c)
     if agora is None:
         raise CroquiInvalido("sobre o primeiro apoio faltam os dois banzos")
     if h < 0.0:
         raise CroquiInvalido("a altura não pode ser negativa")
-    return _subir(c, _quinas(c, "BS"), h - agora)
+
+    def apoiado(letra: str) -> bool:
+        return any(encosta(b, a) for k, b in c.barras.items() if k.startswith(letra) for a in c.apoios)
+    desce = apoiado("BS") and not apoiado("BI")
+    return _subir(c, "BI" if desce else "BS", _quinas(c, "BI" if desce else "BS"), (agora - h) if desce else h - agora)
 
 
 def mudar_altura_na_cumeeira(c: Croqui, h: float) -> Croqui:
@@ -515,13 +559,13 @@ def mudar_altura_na_cumeeira(c: Croqui, h: float) -> Croqui:
         raise CroquiInvalido("o banzo superior não tem cumeeira; crie um ponto de controle nele")
     if h <= 0.0:
         raise CroquiInvalido("a altura deve ser positiva")
-    return _subir(c, [p], h - agora)
+    return _subir(c, "BS", [p], h - agora)
 
 
-def _subir(c: Croqui, quinas, dz: float) -> Croqui:
-    """Com os banzos juntos no apoio, o vértice é dos dois: só o do superior sobe."""
+def _subir(c: Croqui, letra: str, quinas, dz: float) -> Croqui:
+    """Só o banzo `letra` anda, mesmo onde o vértice é dos dois."""
     banzos = {k: replace(b, a=(b.a[0], b.a[1] + dz * any(mesmo(b.a, q) for q in quinas)), b=(b.b[0], b.b[1] + dz * any(mesmo(b.b, q) for q in quinas)))
-              if k.startswith("BS") else b for k, b in c.barras.items() if do_banzo(k)}
+              if k.startswith(letra) else b for k, b in c.barras.items() if do_banzo(k)}
     if presas := [k for k, b in banzos.items() if b != c.barras[k] and b.travada and abs(dz) > 1e-9]:
         raise CroquiInvalido(f"a barra {presas[0]} está travada; solte o cadeado dela antes")
     return _levar_alma(c, banzos, lambda x, _travada: x)
@@ -627,6 +671,8 @@ def atencoes(c: Croqui) -> list[Atencao]:
                 fora.append((p, "solta"))
             elif not any(na_ponta(c.barras[j], p) for j in outras) and len(outras) == 1:
                 fora.append((p, outras[0]))
+            elif len(outras) == 1 and not do_banzo(outras[0]):
+                saida.append(Atencao(k, p, f"{k}: encontra só a {outras[0]}, e nenhuma outra barra segura o nó."))
         for p, onde in fora:
             if onde == "solta":
                 saida.append(Atencao(k, p, f"{k}: a ponta não chega a nenhuma barra."))

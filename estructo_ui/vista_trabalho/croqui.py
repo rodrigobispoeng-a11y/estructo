@@ -39,7 +39,7 @@ def referencias(edificio, conjunto) -> list[tuple]:
     """(nome, a, b) das peças do edifício que estão no plano da treliça, menos as dela, nas coordenadas do croqui."""
     a, b = conjunto.pontos
     vista = vt.por_dois_pontos(a, b)
-    if conjunto.eixos or math.dist(a[:2], b[:2]) < 0.5:
+    if math.dist(a[:2], b[:2]) < 0.5:
         return []
     minhas, saida = set(conjunto.barras.values()), []
     vao = math.dist(a[:2], b[:2])
@@ -164,7 +164,7 @@ class JanelaCroqui(QDialog):
         self.altura_apoio = CampoNumerico("comprimento", 0.0, unidade="m", minimo=0.0, maximo=50.0, casas=3)
         self.altura_cumeeira = CampoNumerico("comprimento", 0.0, unidade="m", minimo=0.0, maximo=50.0, casas=3)
         for i, (texto, campo, fazer, dica) in enumerate((
-                ("No apoio", self.altura_apoio, cq.mudar_altura_no_apoio, "O banzo superior inteiro sobe ou desce. Os montantes e as diagonais acompanham."),
+                ("No apoio", self.altura_apoio, cq.mudar_altura_no_apoio, "O banzo que não está nos apoios sobe ou desce inteiro. Os montantes e as diagonais acompanham."),
                 ("Na cumeeira", self.altura_cumeeira, cq.mudar_altura_na_cumeeira, "Só a cumeeira sobe ou desce, e a inclinação das águas muda."))):
             campo.setToolTip(dica)
             campo.valorAlterado.connect(lambda v, f=fazer: self._do_campo(lambda c: f(c, v)))

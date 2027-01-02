@@ -1015,7 +1015,7 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             saida[chave].angulo = math.pi
 
     def por_montante(chave: str, p, q, ponto) -> None:
-        no_apoio = p[0] <= tr.TOL or p[0] >= vao - tr.TOL
+        no_apoio = min(abs(p[0]), abs(p[0] - vao)) <= tr.TOL and abs(p[0] - q[0]) <= tr.TOL
         do_banzo = no_apoio and not curvo and v["perfil_apoio"] == IGUAL_AO_BANZO
         perfil = v["banzo_superior"] if do_banzo else v["montante_do_apoio"] if no_apoio else alma["montante"]
         para_dentro = 1.0 if p[0] < vao / 2 else -1.0

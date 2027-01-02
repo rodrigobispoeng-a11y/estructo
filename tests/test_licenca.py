@@ -1,8 +1,8 @@
-"""G15.2 (D-920): licença online. Oráculos:
+"""G15.2 e G15.4 (D-920, D-923): licença online. Oráculos:
 - Ed25519: vetores TEST 1, 2 e 3 da RFC 8032 (seção 7.1), chave pública e assinatura;
 - interoperabilidade: comprovante emitido pelo código do site EstructoCalc (`app/licenca_estructo.py`, 29/11/2026) com
   a semente do TEST 1, copiado literalmente abaixo;
-- regras de validade escritas à mão a partir da D-920 (30 dias sem internet, leitura e emissão depois).
+- regras de validade escritas à mão a partir da D-923 (24 horas sem internet, teste de 15 dias, um computador por vez).
 """
 from __future__ import annotations
 
@@ -13,7 +13,15 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from estructo.licenca import armazenamento, cliente, comprovante, ed25519, maquina, modo
+from estructo.licenca import (
+    armazenamento,
+    cliente,
+    comprovante,
+    ed25519,
+    maquina,
+    modo,
+    servico,
+)
 from estructo.licenca.comprovante import Estado, Modo
 from estructo.licenca.servico import Licenca
 
@@ -41,6 +49,14 @@ DO_SITE = json.loads('{"dados": {"v": 1, "produto": "estructo", "usuario_id": "u
                      'Puuwgu3bSjSxx5TuBigREFQeNRwh6ljdM644x0z2BBw=="}')
 
 
+# comprovante v2 (D-923), emitido pelo site com a mesma semente em 02/01/2027
+DO_SITE_V2 = {
+    "dados": {"v": 2, "produto": "estructo", "serie": "EST-7KQM-4XTB-9RWP", "email": "eng@exemplo.com", "maquina": MAQ,
+              "nome_maquina": "PREDATOR Ç", "emitido_em": "2027-01-02T12:00:00Z", "valido_ate": "2027-01-03T12:00:00Z",
+              "licenca_ate": "2027-12-31"},
+    "assinatura": "HAXUKEdaOpgddJaSTBW9EXmVEL0kdgF/7XGHTsGXfB9pWdqIYlGsSrBIaR5SWOVLtB/phR/qNrxX/ZaPT48UAw=="}
+
+
 def _assinar(semente: bytes, mensagem: bytes) -> bytes:
     """Assinatura Ed25519 da RFC 8032, 5.1.6, só para os testes (o Estructo não assina). Conferida pelo TEST 1."""
     h = hashlib.sha512(semente).digest()
@@ -53,9 +69,10 @@ def _assinar(semente: bytes, mensagem: bytes) -> bytes:
 
 
 def _envelope(**dados) -> dict:
-    base = {"v": 1, "produto": "estructo", "usuario_id": "u1", "email": "eng@exemplo.com", "maquina": MAQ,
-            "nome_maquina": "PREDATOR", "plano": "mensal", "emitido_em": "2026-11-29T02:00:00Z",
-            "valido_ate": "2026-12-29T02:00:00Z", "assinatura_ate": None}
+    """Comprovante v2, com os campos do site (D-923)."""
+    base = {"v": 2, "produto": "estructo", "serie": "EST-7KQM-4XTB-9RWP", "email": "eng@exemplo.com", "maquina": MAQ,
+            "nome_maquina": "PREDATOR", "emitido_em": "2026-11-29T02:00:00Z", "valido_ate": "2026-11-30T02:00:00Z",
+            "licenca_ate": None}
     base.update(dados)
     return {"dados": base, "assinatura": base64.b64encode(_assinar(SEMENTE, comprovante.canonico(base))).decode()}
 
@@ -86,32 +103,44 @@ def test_ed25519_recusa_s_fora_da_ordem_e_tamanhos_errados():
 def test_comprovante_emitido_pelo_site_confere_no_estructo():
     dados = comprovante.conferir(DO_SITE, PUBLICA_B64)
     assert dados["nome_maquina"] == "PREDATOR Ç"
+    s = comprovante.situacao(DO_SITE_V2, chave_publica_b64=PUBLICA_B64, maquina=MAQ, agora=_t("2027-01-03T00:00:00Z"))
+    assert s.estado == Estado.ATIVA and s.restante == timedelta(hours=12)
     adulterado = json.loads(json.dumps(DO_SITE))
     adulterado["dados"]["valido_ate"] = "2027-12-29T02:00:00Z"
     with pytest.raises(comprovante.ComprovanteInvalido):
         comprovante.conferir(adulterado, PUBLICA_B64)
 
 
-def test_situacao_trinta_dias_sem_internet_e_depois_leitura():
-    s = comprovante.situacao(_envelope(), chave_publica_b64=PUBLICA_B64, maquina=MAQ,
-                             agora=_t("2026-12-20T12:00:00Z"))
-    assert s.estado == Estado.ATIVA and s.modo == Modo.COMPLETO and s.dias_restantes == 8
-    s = comprovante.situacao(_envelope(), chave_publica_b64=PUBLICA_B64, maquina=MAQ,
-                             agora=_t("2026-12-29T02:00:01Z"))
-    assert s.estado == Estado.VENCIDA and s.modo == Modo.LEITURA
+def test_situacao_24_horas_sem_internet_e_depois_para():
+    kw = {"chave_publica_b64": PUBLICA_B64, "maquina": MAQ}
+    s = comprovante.situacao(_envelope(), agora=_t("2026-11-29T21:00:00Z"), **kw)
+    assert s.estado == Estado.ATIVA and s.modo == Modo.COMPLETO and s.restante == timedelta(hours=5)
+    s = comprovante.situacao(_envelope(), agora=_t("2026-11-30T02:00:01Z"), **kw)
+    assert s.estado == Estado.VENCIDA and s.modo == Modo.LEITURA and "24 horas" in s.motivo
+
+
+def test_teste_de_15_dias():
+    kw = {"chave_publica_b64": PUBLICA_B64, "maquina": MAQ}
+    teste = _envelope(serie=None, teste=True, valido_ate="2026-12-14T02:00:00Z")          # 29/11 + 15 dias
+    s = comprovante.situacao(teste, agora=_t("2026-12-13T02:00:00Z"), **kw)
+    assert s.teste and s.modo == Modo.COMPLETO and s.restante == timedelta(days=1)
+    s = comprovante.situacao(teste, agora=_t("2026-12-14T02:00:01Z"), **kw)
+    assert s.estado == Estado.VENCIDA and "teste terminou" in s.motivo
 
 
 def test_relogio_atrasado_nao_estende_a_licenca():
-    s = comprovante.situacao(_envelope(), chave_publica_b64=PUBLICA_B64, maquina=MAQ,
-                             agora=_t("2026-12-01T00:00:00Z"), ultima_vista=_t("2027-01-05T00:00:00Z"))
+    kw = {"chave_publica_b64": PUBLICA_B64, "maquina": MAQ}
+    s = comprovante.situacao(_envelope(), agora=_t("2026-11-29T03:00:00Z"), ultima_vista=_t("2026-11-30T05:00:00Z"), **kw)
     assert s.estado == Estado.VENCIDA
+    s = comprovante.situacao(_envelope(), agora=_t("2026-11-01T00:00:00Z"), **kw)            # conta da emissão
+    assert s.restante == timedelta(hours=24)
 
 
 def test_outro_computador_assinatura_falsa_sem_ativacao():
-    kw = {"chave_publica_b64": PUBLICA_B64, "agora": _t("2026-12-01T00:00:00Z")}
+    kw = {"chave_publica_b64": PUBLICA_B64, "agora": _t("2026-11-29T12:00:00Z")}
     assert comprovante.situacao(_envelope(), maquina="b" * 64, **kw).estado == Estado.INVALIDA
     falso = _envelope()
-    falso["dados"]["plano"] = "escritorio"
+    falso["dados"]["valido_ate"] = "2030-01-01T00:00:00Z"
     assert comprovante.situacao(falso, maquina=MAQ, **kw).estado == Estado.INVALIDA
     outro_produto = _envelope(produto="fundacalc")
     assert comprovante.situacao(outro_produto, maquina=MAQ, **kw).estado == Estado.INVALIDA
@@ -130,79 +159,173 @@ def test_id_da_maquina_e_hash_estavel():
     assert len(maquina.id_maquina()) == 64 and "GUID" not in maquina.id_maquina("GUID-1")
 
 
+def _smbios(uuid16: bytes) -> bytes:
+    """Tabela escrita à mão pela DSP0134: BIOS (tipo 0, com textos), sistema (tipo 1, 27 bytes) e fim (tipo 127)."""
+    bios = bytes([0, 24, 0, 0]) + bytes(20) + b"Fabricante\0V1\0\0"
+    sistema = bytes([1, 27, 1, 0, 1, 2, 0, 0]) + uuid16 + bytes(3) + b"Acer\0Predator\0\0"
+    return bios + sistema + bytes([127, 4, 2, 0, 0, 0])
+
+
+def test_uuid_da_placa_sobrevive_a_formatar_o_computador():
+    # exemplo da DSP0134, 7.2.1: 00112233-4455-6677-8899-AABBCCDDEEFF fica gravado como 33 22 11 00 55 44 77 66 88 99 ...
+    gravado = bytes.fromhex("33221100554477668899aabbccddeeff")
+    assert maquina.uuid_smbios(_smbios(gravado)) == "00112233-4455-6677-8899-aabbccddeeff"
+    for sem_uuid in (bytes(16), b"\xff" * 16, bytes.fromhex("00020003000400050006000700080009")):
+        assert maquina.uuid_smbios(_smbios(sem_uuid)) is None
+    assert maquina.uuid_smbios(b"") is None and maquina.uuid_smbios(_smbios(gravado)[:50]) is None
+
+
+SERIE = "EST-7KQM-4XTB-9RWP"
+
+
 class SiteFalso:
-    """O site respondendo como `estructocalc-site/app/licenca_estructo.py` (assinado com a semente do TEST 1)."""
+    """O site respondendo como `estructocalc-site/app/licenca_estructo.py` (assinado com a semente do TEST 1), com uma
+    licença. `aberta_em`: o outro computador com o programa aberto."""
 
-    def __init__(self, agora):
-        self.agora, self.liberadas, self.fora_do_ar, self.recusar = agora, [], False, None
+    def __init__(self, agora, com_licenca=True):
+        self.agora, self.fora_do_ar, self.recusar, self.aberta_em, self.fechados = agora, False, None, "", []
+        self.instaladas, self.com_licenca, self.teste = {}, com_licenca, "nao" if com_licenca else "disponivel"
 
-    def _comprovante(self, m):
+    def _comprovante(self, m, horas=24, **mais):
         e = self.agora()
         return _envelope(maquina=m, emitido_em=e.strftime(comprovante.FORMATO_INSTANTE),
-                         valido_ate=(e + timedelta(days=30)).strftime(comprovante.FORMATO_INSTANTE))
+                         valido_ate=(e + timedelta(hours=horas)).strftime(comprovante.FORMATO_INSTANTE), **mais)
 
-    def ativar(self, email, senha, m, nome, versao):
+    def _resumo(self):
+        if self.fora_do_ar:
+            raise cliente.SemConexao("sem internet")
+        pcs = [{"maquina": m, "nome": n, "em_uso": n == self.aberta_em} for m, n in self.instaladas.items()]
+        linha = {"serie": SERIE, "status": "instalada" if pcs else "disponivel", "valido_ate": "2027-12-31", "computadores": pcs}
+        return {"licencas": [linha] if self.com_licenca else [], "teste": self.teste}
+
+    def _vez(self, assumir):
+        if self.aberta_em and not assumir:
+            raise cliente.Recusado(409, f"Em uso no computador {self.aberta_em}.",
+                                   {"codigo": "em_uso", "computador": self.aberta_em})
+        self.aberta_em = ""
+
+    def entrar(self, email, senha, m):
         if senha != "certa":
-            raise cliente.Recusado(401, "E-mail ou senha incorretos.")
-        return {"comprovante": self._comprovante(m), "token": "T" * 43}
+            raise cliente.Recusado(401, "E-mail ou senha incorretos.", {"codigo": "senha"})
+        return {"sessao": "S", "email": email, **self._resumo()}
 
-    def renovar(self, m, token, versao):
+    def listar(self, sessao, m):
+        return self._resumo()
+
+    def instalar(self, sessao, serie, m, nome, versao, assumir):
+        self._vez(assumir)
+        self.instaladas[m] = nome
+        return {"comprovante": self._comprovante(m), "token": "T" * 43, "licencas": self._resumo()["licencas"]}
+
+    def testar(self, sessao, m, nome):
+        if self.teste not in ("disponivel", "em_curso"):
+            raise cliente.Recusado(403, "O teste já foi usado.", {"codigo": "teste"})
+        return {"comprovante": self._comprovante(m, 15 * 24, serie=None, teste=True)}
+
+    def desinstalar(self, sessao, serie, m):
+        self.instaladas = {k: v for k, v in self.instaladas.items() if m and k != m}
+        return {"licencas": self._resumo()["licencas"]}
+
+    def renovar(self, m, token, versao, assumir, tempo):
         if self.fora_do_ar:
             raise cliente.SemConexao("sem internet")
         if self.recusar:
-            raise cliente.Recusado(403, self.recusar)
+            raise cliente.Recusado(403, *self.recusar)
+        self._vez(assumir)
         return {"comprovante": self._comprovante(m)}
 
-    def liberar(self, m, token):
-        self.liberadas.append(m)
-        return {"ok": True}
+    def fechar(self, m, token, tempo):
+        self.fechados.append(m)
+        return {}
 
 
-def _licenca(tmp_path, relogio, site=None):
-    site = site or SiteFalso(lambda: relogio[0])
+def _licenca(tmp_path, relogio, site=None, **kw):
+    site = site or SiteFalso(lambda: relogio[0], **kw)
     return Licenca(pasta=tmp_path, chave_publica=PUBLICA_B64, exigir=True, id_maquina=MAQ, nome_maquina="PC",
                    versao="0.1.900", agora=lambda: relogio[0], cliente_site=site), site
 
 
-def test_ativar_renovar_offline_e_liberar(tmp_path):
+def _instalada(tmp_path, relogio):
+    lic, site = _licenca(tmp_path, relogio)
+    lic.entrar(" eng@exemplo.com ", "certa")
+    assert lic.instalar(SERIE).estado == Estado.ATIVA
+    return lic, site
+
+
+def test_entrar_instalar_renovar_sem_internet_e_desinstalar(tmp_path):
     relogio = [_t("2026-11-29T03:00:00Z")]
     lic, site = _licenca(tmp_path, relogio)
     assert lic.situacao().estado == Estado.SEM_ATIVACAO
     with pytest.raises(cliente.Recusado):
-        lic.ativar("eng@exemplo.com", "errada")
-    assert lic.ativar(" eng@exemplo.com ", "certa").estado == Estado.ATIVA
+        lic.entrar("eng@exemplo.com", "errada")
+    lic, site = _instalada(tmp_path, relogio)
+    assert lic.email == "eng@exemplo.com" and lic.licencas[0]["status"] == "instalada"
     assert "certa" not in (tmp_path / armazenamento.NOME).read_text(encoding="utf-8")   # senha nunca é guardada
-    # nova abertura 20 dias depois, sem internet: vale o comprovante guardado
-    relogio[0] += timedelta(days=20)
+    relogio[0] += timedelta(hours=23)                     # nova abertura, sem internet: vale o comprovante guardado
     site.fora_do_ar = True
     lic2, _ = _licenca(tmp_path, relogio, site)
     assert lic2.renovar() is None and lic2.registrar_abertura().estado == Estado.ATIVA
-    # 31 dias sem internet: leitura e emissão
-    relogio[0] += timedelta(days=11)
+    relogio[0] += timedelta(hours=2)
     assert _licenca(tmp_path, relogio, site)[0].situacao().modo == Modo.LEITURA
-    # internet de volta: renovação silenciosa devolve o modo completo
-    site.fora_do_ar = False
+    site.fora_do_ar = False                               # internet de volta: renova sem pedir a senha
     lic3, _ = _licenca(tmp_path, relogio, site)
-    assert lic3.renovar().estado == Estado.ATIVA and lic3.situacao().dias_restantes == 30
-    lic3.liberar()
-    assert site.liberadas == [MAQ] and lic3.situacao().estado == Estado.SEM_ATIVACAO
+    assert lic3.renovar().restante == timedelta(hours=24)
+    lic3.entrar("eng@exemplo.com", "certa")
+    assert lic3.desinstalar(SERIE, MAQ).estado == Estado.SEM_ATIVACAO and lic3.licencas[0]["status"] == "disponivel"
     assert not (tmp_path / armazenamento.NOME).exists()
 
 
-def test_assinatura_encerrada_no_site_mantem_o_comprovante_ate_vencer(tmp_path):
+def test_bloqueio_vale_na_hora_mas_recusa_de_proxy_nao(tmp_path):
     relogio = [_t("2026-11-29T03:00:00Z")]
-    lic, site = _licenca(tmp_path, relogio)
-    lic.ativar("eng@exemplo.com", "certa")
-    site.recusar = "Assinatura vencida."
+    lic, site = _instalada(tmp_path, relogio)
+    site.recusar = ("Acesso negado pelo proxy", {})        # 403 sem o código do site: a rede, não a licença
+    assert lic.renovar() is None and lic.situacao().estado == Estado.ATIVA
+    site.recusar = ("Licença bloqueada.", {"codigo": "bloqueada"})
     with pytest.raises(cliente.Recusado):
         lic.renovar()
-    assert lic.situacao().estado == Estado.ATIVA            # nunca trava antes do fim da tolerância
+    assert lic.situacao().modo == Modo.LEITURA and not (tmp_path / armazenamento.NOME).exists()
+
+
+def test_licenca_aberta_em_outro_computador(tmp_path):
+    relogio = [_t("2026-11-29T03:00:00Z")]
+    lic, site = _instalada(tmp_path, relogio)
+    site.aberta_em = "NOTE"
+    with pytest.raises(cliente.Recusado):
+        lic.renovar()
+    assert lic.em_uso == "NOTE" and lic.situacao().modo == Modo.LEITURA
+    lic.fechar()
+    assert site.fechados == []                            # a vez é do outro: fechar aqui não solta a dele
+    site.fora_do_ar = True                                # desligar a internet não traz a licença de volta
+    lic2, _ = _licenca(tmp_path, relogio, site)
+    assert lic2.renovar() is None and lic2.situacao().modo == Modo.LEITURA
+    site.fora_do_ar = False
+    assert lic.renovar(assumir=True).estado == Estado.ATIVA and lic.em_uso == ""
+    lic.fechar()
+    assert site.fechados == [MAQ]
+
+
+def test_testar_sem_licenca_no_cadastro(tmp_path):
+    relogio = [_t("2026-11-29T03:00:00Z")]
+    lic, site = _licenca(tmp_path, relogio, com_licenca=False)
+    lic.entrar("eng@exemplo.com", "certa")
+    assert lic.licencas == [] and lic.teste == "disponivel"
+    s = lic.testar()
+    assert s.teste and s.restante == timedelta(days=15) and lic.renovar() is None
+    site.fora_do_ar = True                                # o teste também funciona sem internet
+    relogio[0] += timedelta(days=14)
+    assert _licenca(tmp_path, relogio, site)[0].situacao().modo == Modo.COMPLETO
+
+
+def test_na_copia_instalada_nenhuma_variavel_desliga_a_licenca(monkeypatch):
+    monkeypatch.setenv("ESTRUCTO_LICENCA", "dispensar")
+    assert not servico.exigida()
+    monkeypatch.setattr(servico.sys, "frozen", True, raising=False)
+    assert servico.exigida()
 
 
 def test_resposta_adulterada_do_site_nao_e_gravada(tmp_path):
     relogio = [_t("2026-11-29T03:00:00Z")]
-    lic, site = _licenca(tmp_path, relogio)
-    lic.ativar("eng@exemplo.com", "certa")
+    lic, site = _instalada(tmp_path, relogio)
     antes = (tmp_path / armazenamento.NOME).read_text(encoding="utf-8")
     site._comprovante = lambda m: {**_envelope(maquina=m), "assinatura": base64.b64encode(b"\0" * 64).decode()}
     with pytest.raises(comprovante.ComprovanteInvalido):
@@ -222,20 +345,20 @@ def test_cliente_traduz_erros_http(monkeypatch):
 
     def abrir_com(codigo, corpo):
         def abrir(pedido, timeout):
-            assert pedido.full_url.endswith("/api/estructo/licenca/ativar") and timeout == cliente.TEMPO_LIMITE
+            assert pedido.full_url.endswith("/api/estructo/licenca/entrar") and timeout == cliente.TEMPO_LIMITE
             raise urllib.error.HTTPError(pedido.full_url, codigo, "x", {}, io.BytesIO(corpo))
         return abrir
 
     with pytest.raises(cliente.Recusado) as erro:
-        cliente.ativar("e", "s", MAQ, "PC", "v", abrir=abrir_com(409, b'{"erro": "limite", "maquinas": []}'))
-    assert erro.value.status == 409 and str(erro.value) == "limite"
+        cliente.entrar("e", "s", MAQ, abrir=abrir_com(409, b'{"erro": "limite", "codigo": "em_uso"}'))
+    assert erro.value.status == 409 and str(erro.value) == "limite" and erro.value.codigo == "em_uso"
     with pytest.raises(cliente.SemConexao):
-        cliente.ativar("e", "s", MAQ, "PC", "v", abrir=abrir_com(503, b"{}"))
+        cliente.entrar("e", "s", MAQ, abrir=abrir_com(503, b"{}"))
 
     def sem_rede(pedido, timeout):
         raise urllib.error.URLError("sem rede")
     with pytest.raises(cliente.SemConexao):
-        cliente.renovar(MAQ, "t", "v", abrir=sem_rede)
+        cliente.renovar(MAQ, "t", "v", False, abrir=sem_rede)
     monkeypatch.setenv("ESTRUCTO_LICENCA_URL", "http://localhost:8000/")
     assert cliente.url_base() == "http://localhost:8000"
 

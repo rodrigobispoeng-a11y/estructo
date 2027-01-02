@@ -1,5 +1,5 @@
-"""O que o modo de LEITURA E EMISSÃO deixa fazer (D-920: sem licença válida o programa nunca perde nem bloqueia
-arquivo; abre, mostra, emite o que já foi calculado e salva). Tudo o que muda o modelo, processa ou dimensiona fica
+"""O que o modo de LEITURA deixa fazer. Ele só aparece quando a licença termina com o programa aberto (D-923), até a
+pessoa entrar de novo ou fechar: nada do projeto se perde; dá para ver, emitir o que já foi calculado e salvar. Tudo o que muda o modelo, processa ou dimensiona fica
 bloqueado com o aviso «Arquivo › Licença».
 
 Lista por id de comando (estructo_ui/comandos.py); um teste confere que todos os ids existem.
@@ -29,5 +29,5 @@ def livre_em_leitura(id_comando: str) -> bool:
     return id_comando in COMANDOS_LIVRES or id_comando.startswith(PREFIXOS_LIVRES)
 
 
-AVISO_LEITURA = ("Modo de leitura e emissão: a licença deste computador não está ativa. Abrir, ver, emitir e salvar "
-                 "continuam liberados; para editar, processar ou dimensionar, ative em Arquivo › Licença.")
+AVISO_LEITURA = ("A licença deste computador terminou: dá para ver, emitir e salvar, mas não para editar. Para continuar, "
+                 "abra Arquivo › Licença.")

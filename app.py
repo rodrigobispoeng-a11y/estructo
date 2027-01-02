@@ -64,20 +64,28 @@ def main() -> int:
     tema = str(configuracoes.value("interface/tema", "claro"))
     # VIS-02: tema escolhido pelo usuário; IU.3: tamanho do texto das Configurações
     aplicar_tema(app, tema if tema in ("claro", "escuro") else "claro", preferencias.ler(configuracoes).tamanho_texto)
+    # D-923 (02/01/2027): na cópia instalada, sem licença nem teste valendo, o programa pede para entrar ou fecha aqui
+    from estructo_ui.principal.licenca import abrir_com_licenca
+    licenca = abrir_com_licenca(splash)
+    if licenca is None:
+        registro.fechar_sessao()
+        return 0
     splash.avancar(60, "Montando a janela principal…")
     janela = JanelaPrincipal()
     janela.ligar_registro_de_falhas(registro, interrompida)
     splash.avancar(100, "Pronto")
     janela.show()
     splash.finish(janela)
-    janela.iniciar_licenca()      # G15.2 (D-920): na cópia instalada sem ativação abre a janela de licença
+    janela.iniciar_licenca(licenca)      # confere e renova a licença com o programa aberto
     janela.preparar_biblioteca_em_segundo_plano()   # JA.22: Blocos de detalhes sem esperar a leitura na 1ª abertura
     # JA.24: a 1ª procura de fonte de reserva (símbolos dos cartões) numa linha à parte, não na 1ª calculadora
     from PySide6.QtCore import QTimer
 
     from estructo_ui import aquecer_fontes
     QTimer.singleShot(1500, aquecer_fontes.iniciar)
-    return app.exec()
+    codigo = app.exec()
+    licenca.fechar()          # a licença fica livre para outro computador
+    return codigo
 
 
 if __name__ == "__main__":

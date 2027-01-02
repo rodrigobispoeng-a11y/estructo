@@ -66,7 +66,9 @@ class ResultadoPilar:
     dimensoes: object = None        # dimensoes.DimensoesPilar (U.10d: 13.2.3 e γn)
     localizados: object = None      # pilar_parede.DispensaLocalizados do pilar-parede do modelo (U.11a2)
     faixas: tuple = ()              # pilar_parede.DemandaFaixa verificadas no arranjo (U.11b2b2)
-    faixas_sem_torcao: bool = False     # D-4531: as faixas já foram verificadas sem a Asl de torção (17.7.1.2)
+    # a Asl de torção (17.7.1.2) já saiu das barras das faixas (D-4531) ou o torsor já está nos esforços delas (D-4532)
+    faixas_sem_torcao: bool = False
+    torcao_nas_faixas: tuple = ()   # combinações cujo torsor já está nos esforços das faixas do pórtico (D-4536): sem Asl
     # R.1 (28/11/2026, relatório de pilares): λx = ℓe,x/ix e λy = ℓe,y/iy do lance (15.8.2, os mesmos ℓe e a mesma seção
     # bruta da análise de 2ª ordem, `secoes_lance.analisar_lance_pilar_padrao`) e o método de 2ª ordem local usado
     esbeltez: tuple = ()            # (λx, λy)
@@ -77,6 +79,12 @@ class ResultadoPilar:
         """As faixas têm o efeito localizado da 15.9.3; falso com faixas só pelos esforços das lâminas (D-4530)."""
         loc = self.localizados
         return bool(self.faixas) and (loc is None or (loc.pilar_parede and not loc.dispensa))
+
+    def destino_da_asl(self, combinacao: str) -> str:
+        """Onde a Asl de torção da combinação entrou na armadura longitudinal, para a tela."""
+        if combinacao in self.torcao_nas_faixas:
+            return "não descontada das barras: o torsor já está nos esforços das faixas do pórtico, D-4536"
+        return "descontada das barras na verificação do arranjo, 17.7.1.2"
 
     @property
     def pendencias(self) -> list[str]:
@@ -91,13 +99,15 @@ class ResultadoPilar:
         if self.transversal is not None and any(c.torcoes for c in self.transversal.combinacoes):
             # L, U e vazada (U.10b2g): {combinação: (caixas, Asl de cada parte)} descontado das barras
             falta = [c.combinacao for c in self.transversal.combinacoes
-                     if c.torcoes and not _cobre_partes(self.torcao_no_arranjo.get(c.combinacao), c)]
+                     if c.torcoes and c.combinacao not in self.torcao_nas_faixas
+                     and not _cobre_partes(self.torcao_no_arranjo.get(c.combinacao), c)]
             if falta:
                 out.append("armadura longitudinal de torção do estribo adotado maior que a descontada no arranjo "
                            f"em {', '.join(falta)} (17.7.1.2; D-303)")
         elif self.transversal is not None and self.transversal.asl_torcao > 0.0:
             falta = [c.combinacao for c in self.transversal.combinacoes
-                     if c.torcao is not None and not _cobre(self.torcao_no_arranjo.get(c.combinacao), c.torcao)]
+                     if c.torcao is not None and c.combinacao not in self.torcao_nas_faixas
+                     and not _cobre(self.torcao_no_arranjo.get(c.combinacao), c.torcao)]
             if falta:
                 out.append("armadura longitudinal de torção do estribo adotado maior que a descontada no arranjo "
                            f"em {', '.join(falta)} (17.7.1.2; D-239)")
@@ -276,9 +286,9 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
         escolha, trans = arranjo_e_estribo(phi_t, (phi_t,))
     # U.10b2a: a Asl de torção (17.7.1.2) sai das barras na verificação do arranjo. A Asl depende de Ae, que depende
     # de φℓ; repete-se até a Asl descontada cobrir a do estribo final (no máximo 4 vezes; senão fica a pendência).
-    torcao = {}
+    torcao, nas_faixas = {}, getattr(d.restricao_secao, "torcao_nas_faixas", ())        # D-4536
     for _ in range(4):
-        exigida = {c.combinacao: c.torcao for c in trans.combinacoes if c.torcao is not None}
+        exigida = {c.combinacao: c.torcao for c in trans.combinacoes if c.torcao is not None and c.combinacao not in nas_faixas}
         if all(_cobre(torcao.get(k), t) for k, t in exigida.items()):
             break
         for k, t in exigida.items():
@@ -307,7 +317,8 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
     # extremos as duas coincidem)
     sol = tuple((f"{v.secao.estacao} ({v.secao.combinacao})", v.secao.n, v.secao.mx, v.secao.my, v.secao.mx,
                  v.secao.my) for v in verificadas)
-    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim)
+    return ResultadoPilar(escolha, estribo, cx, cy, sol, escolha.arranjo.area / (d.b * d.h), trans, torcao, dim,
+                          torcao_nas_faixas=nas_faixas)
 
 
 def _kw_travamentos(d: DadosPilar) -> dict:
@@ -381,10 +392,11 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
     if d.estribo_mm is None and trans.phi_t is not None and trans.phi_t != phi_t:
         phi_t = trans.phi_t
         escolha, trans, sol_t, trans_comb = arranjo_e_estribo(phi_t, (phi_t,))
-    torcao = {}
+    torcao, nas_faixas = {}, getattr(d.restricao_secao, "torcao_nas_faixas", ())        # D-4536
     for _ in range(4):
-        exigida = {c.combinacao: tuple(t.asl_total for t in c.torcoes) for c in trans.combinacoes if c.torcoes}
-        if all(_cobre_partes(torcao.get(c.combinacao), c) for c in trans.combinacoes if c.torcoes):
+        com_asl = [c for c in trans.combinacoes if c.torcoes and c.combinacao not in nas_faixas]
+        exigida = {c.combinacao: tuple(t.asl_total for t in c.torcoes) for c in com_asl}
+        if all(_cobre_partes(torcao.get(c.combinacao), c) for c in com_asl):
             break
         for k, e in exigida.items():
             # o maior já exigido em cada parte: a Asl descontada nunca diminui entre as voltas
@@ -400,7 +412,7 @@ def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
                  v.secao.my) for v in escolha.resultado.verificadas)
     return ResultadoPilar(escolha, estribo, pior.cortante_x, pior.cortante_y, sol, arr.area / sec.area, trans, torcao,
                           dim,
-                          faixas_sem_torcao=faixas_sem_torcao)
+                          faixas_sem_torcao=faixas_sem_torcao, torcao_nas_faixas=nas_faixas)
 
 
 def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:

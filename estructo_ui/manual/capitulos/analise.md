@@ -2,7 +2,7 @@ O programa resolve dois modelos. A **grelha** de cada pavimento dá os esforços
 
 ## Processar
 
-{onde:analise.processar} (`F5`) faz tudo: monta os modelos, resolve, dimensiona e detalha. O passo a passo está no {cap:exemplo_sobrado}.
+{onde:analise.processar} faz tudo: monta os modelos, resolve, dimensiona e detalha. O passo a passo está no {cap:exemplo_sobrado}.
 
 - Se o modelo tem erro de consistência, o programa mostra a lista e não processa.
 - Depois de mudar o modelo, processe de novo. Até lá, os resultados na tela são do modelo antigo.

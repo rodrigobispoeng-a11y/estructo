@@ -112,7 +112,7 @@ DICAS = {
     "ver.verificacao": "Estado verificação do esquema de plotagem: mostra os nós e os eixos das vigas e os ícones de "
                        "apoio. Ctrl+Shift+V de novo volta ao modelador.",
     "ver.lado_a_lado": "Escolha as janelas do modelador lado a lado (planta, 3D, elevação). Dois cliques no vazio da "
-                       "planta também trocam: planta e 3D, mais a elevação, só a planta.",
+                       "planta também trocam: só a planta, ou a planta com o 3D.",
 }
 # formas, textos e símbolos da aba Desenho: as frases de FORMAS_DESENHO e ANOTACOES_DESENHO da janela principal
 # (as mesmas da barra de estado), passadas como `extras`

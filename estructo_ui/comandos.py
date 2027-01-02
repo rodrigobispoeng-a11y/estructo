@@ -99,7 +99,9 @@ COMANDOS_EXTRAS = (
     Comando("programa.configuracoes", "Preferências", "menu", "Arquivo",
             palavras=("configurações", "opções", "atalhos", "unidades", "recuperação")),
     Comando("programa.ajuda", "Ajuda dos comandos", "por_que", "Arquivo",          # D-640, lote 3 (27/11/2026)
-            palavras=("ajuda", "help", "explicação", "como usar", "manual")),
+            palavras=("ajuda", "help", "explicação", "como usar")),
+    Comando("programa.manual", "Manual do Estructo", "manual", "Arquivo",         # MA.1 (02/01/2027)
+            palavras=("manual", "tutorial", "exemplo", "como fazer", "documentação do programa")),
     Comando("programa.licenca", "Licença", "licenca", "Arquivo",                  # G15.2, D-920 (29/11/2026)
             palavras=("ativar", "ativação", "login", "computador", "máquina", "leitura e emissão")),
     Comando("programa.sobre", "Sobre o Estructo", "info", "Arquivo",

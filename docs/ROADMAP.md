@@ -74,3 +74,4 @@ Referência: `docs/PLANEJAMENTO.md` seções 3 (Conceito A), 4.2 (cadastro), 7.2
 | 56 | [56-bp.md](roadmap/56-bp.md) | BP. Biblioteca de perfis e materiais (pedido do Eng. Rodrigo, 26/12/2026: «crie uma central para editar biblioteca de perfis padrão e perfis de usuário, separando em categorias de perfis») |
 | 57 | [57-vn.md](roadmap/57-vn.md) | VN. Vento em edificações, como o Notus (pedido do Eng. Rodrigo, 26/12/2026: «Vamos incorporar uma ferramenta igual no estructo», só no edifício metálico) |
 | 58 | [58-ifc.md](roadmap/58-ifc.md) | IFC. Edifício a partir do IFC (pedido do Eng. Rodrigo, 01/01/2027: «Crie uma opção de montar um edifício inteiro no estructo a partir de uma importação de um IFC») |
+| 59 | [59-ma.md](roadmap/59-ma.md) | MA. Manual do Estructo (pedido do Eng. Rodrigo, 02/01/2027: «redigir um manual completo com todas as funcionalidades do estructo, com figuras e exemplos de aplicação», num menu da «Sobre») |

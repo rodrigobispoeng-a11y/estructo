@@ -7,6 +7,7 @@ Copiados sem mudança do topo de `planta/vista.py`, que os reexporta; os mixins 
 from __future__ import annotations
 
 import math
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtCore import QEvent
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import QRectF
@@ -636,10 +637,29 @@ class _Canvas(ImagemGuardada, CanvasDesenho2D):
             return True
         return super().event(evento)
 
+    def _tecla_da_entrada_escondida(self, evento) -> bool:
+        """MA.1: numa janela estreita a entrada de distância vai para o «»» da barra e não recebe o foco. O valor já
+        começado na planta continua nela: o «;», o «<», o Backspace e o Enter chegavam à planta, e o Enter encerrava
+        o comando em vez de confirmar o ponto."""
+        entrada = self.dona.entrada
+        if entrada.isVisible() or not entrada.text():
+            return False
+        if evento.key() == Qt.Key.Key_Escape:
+            entrada.clear()                             # e segue: o Esc também cancela o comando
+            return False
+        texto = evento.text()
+        if evento.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Backspace) \
+                and not (texto and (texto[0].isdigit() or texto[0] in "@#-+.,;<")):
+            return False
+        QCoreApplication.sendEvent(entrada, evento)
+        return True
+
     def keyPressEvent(self, evento) -> None:  # noqa: N802
         transparente = _tecla_transparente(evento)
         if transparente is not None:
             self.dona.comando_transparente(transparente)
+        elif self._tecla_da_entrada_escondida(evento):
+            pass
         elif evento.key() == Qt.Key.Key_F10:
             self.dona.alternar_ortogonal()              # F10 (e Shift+F10 na janela): o ortogonal
         elif evento.key() == Qt.Key.Key_Escape:

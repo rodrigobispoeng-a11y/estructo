@@ -8,6 +8,10 @@ from PySide6.QtWidgets import QApplication
 
 
 def main() -> int:
+    # G15.3 (02/01/2027): na cópia instalada (PyInstaller) o processo de trabalho do cálculo é o próprio Estructo.exe aberto
+    # de novo; sem esta chamada, antes de tudo, cada processo do cálculo global abriria outra janela do programa
+    import multiprocessing
+    multiprocessing.freeze_support()
     # o atalho abre pelo pythonw.exe, sem console (stdout/stderr None): sem destino, o Dr.Jit derruba o processo ao
     # escrever um aviso no import (queda do «Renderizar», 01/12/2026). Antes de tudo, inclusive da sonda do OptiX
     from estructo_ui.registro_falhas import garantir_saidas
@@ -17,6 +21,10 @@ def main() -> int:
         # processo filho da sonda do OptiX (render na placa NVIDIA): roda sem abrir a janela
         from estructo.render.raytracing import _sonda_optix
         return _sonda_optix(sys.argv[2])
+    from estructo_ui import autoteste
+    if len(sys.argv) > 2 and sys.argv[1] == autoteste.ARGUMENTO:
+        # conferência da cópia instalada (G15.3), feita pelo instalador em teste: não abre a sessão normal do usuário
+        return autoteste.rodar(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
     app = QApplication(sys.argv)
     app.setApplicationName("Estructo")
     app.setOrganizationName("EstructoCalc")
@@ -66,6 +74,7 @@ def main() -> int:
     janela.preparar_biblioteca_em_segundo_plano()   # JA.22: Blocos de detalhes sem esperar a leitura na 1ª abertura
     # JA.24: a 1ª procura de fonte de reserva (símbolos dos cartões) numa linha à parte, não na 1ª calculadora
     from PySide6.QtCore import QTimer
+
     from estructo_ui import aquecer_fontes
     QTimer.singleShot(1500, aquecer_fontes.iniciar)
     return app.exec()

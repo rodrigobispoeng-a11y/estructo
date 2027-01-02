@@ -150,14 +150,16 @@ def furos_sugeridos(achados: Iterable[Interferencia], edificio, malhas, prismas,
     altura da viga ao centro do furo, positiva para cima). Diâmetro = a dimensão do tubo na seção (a 2ª maior da caixa
     do elemento do IFC) + `folga`. A verificação normativa do furo (NBR 6118, 13.2.5.1) é a das vigas (VIG-09/VIG-10)
     no processamento; aqui só a sugestão. Tubo vertical (a maior dimensão é a altura) não vira furo de viga: aviso.
-    Um furo por planta, viga e posição (± 5 cm), mesmo que a planta se repita. Devolve (pares (pavimento_id, furo),
+    Um furo por planta, viga e posição (± 5 cm), mesmo que a planta se repita ou a verificação
+    rode de novo. Devolve (pares (pavimento_id, furo),
     avisos)."""
     from estructo.modelo import FuroViga
     from estructo.modelo.elementos import posicao_na_viga
     por_guid = {m.guid: m for m in malhas}
     meios = {p.id: (float(p.z0) + float(p.z1)) / 2 for p in prismas}
     plantas = {p.id: p for p in getattr(edificio, "pavimentos", ())}
-    pares, avisos, feitos = [], [], []
+    pares, avisos = [], []
+    feitos = [(pid, f.viga_id, f.posicao) for pid, p in plantas.items() for f in getattr(p, "furos_viga", ())]      # MA.4: os já criados
     for i in achados:
         if i.tipo != "Viga":
             continue

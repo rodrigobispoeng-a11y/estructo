@@ -1336,6 +1336,17 @@ def _apoio_pelos_lados(flexao: list, faces: list) -> list:
     return saida
 
 
+def apoio_do_rotulo(entrada: VigaEntrada, sf: SecaoFlexao):
+    """O apoio de «Apoio X» ou «Apoio X (esq.)», o mais perto da seção se dois têm o mesmo nome; None: a seção é do vão."""
+    nome = sf.rotulo.removesuffix(" (esq.)").removesuffix(" (dir.)")
+    return min((a for a in entrada.apoios if f"Apoio {a.nome}" == nome), key=lambda a: abs(0.5 * (a.s0 + a.s1) - sf.s), default=None)
+
+
+def apoio_pelas_faces(entrada: VigaEntrada, flexao: list, faces: list) -> list:
+    """D-4557: `_apoio_pelos_lados` das seções já prontas, para quem troca a mínima delas (a protendida)."""
+    return _apoio_pelos_lados([(x, apoio_do_rotulo(entrada, x)) for x in flexao], [(apoio_do_rotulo(entrada, y), y) for y in faces])
+
+
 def _secoes_da_compatibilizacao(entrada: VigaEntrada, secoes: list, por_lado: bool) -> list:
     """D-3152: as seções (rótulo, s, Md, apoio, do lado) que faltam na viga de compatibilização: o vão sem positivo e o apoio sem
     negativo de cálculo entram com um momento simbólico, que só pede a mínima. Balanço não tem barra de baixo."""

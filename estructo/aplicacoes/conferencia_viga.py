@@ -264,6 +264,8 @@ def exigencias(doc, res, arm, par=None, calculo=None) -> dict | None:
     degraus = [float(g[0]) for g in ent.degraus] + [float(g[0]) for g in am.degraus_do_fundo(ent, ini, fim)]
     if degraus:
         ex["degraus"] = degraus
+    if ent.degraus:
+        ex["topo"] = _trechos_do_topo(ent, pv)
     if par is not None:
         _com_a_armacao_do_calculo(ex, res, calculo or arm, par, desenho.topo, pele, grampos)
     return ex
@@ -350,6 +352,34 @@ def _ancorada(dist: float, lb: float, bitola: float, minimo: bool) -> float:
     return min(1.0, max(0.0, dist / lb))
 
 
+def _trechos_do_topo(ent, pv) -> dict:
+    """`exigido["topo"]`, só na viga com degrau do topo: [s0, s1, topo, fundo] (cm, para baixo do topo mais alto) de cada trecho e o recuo da barra."""
+    xs = [ent.s_inicio, *sorted({s for s, *_r in ent.secoes[1:]} | {s for s, _d in ent.desniveis[1:]}), ent.s_fim]
+    trechos = []
+    for a, b in zip(xs, xs[1:]):
+        m = 0.5 * (a + b)
+        trechos.append([float(a), float(b), ent.desnivel(m) * 100.0, (ent.desnivel(m) + ent.secao(m)[1]) * 100.0])
+    return {"trechos": trechos, "recuo": pv.cobrimento * 100.0 + pv.phi_estribo / 10.0}
+
+
+def _lb_entre(ex: dict, f, a: float, b: float, lb: float) -> float:
+    """ℓb médio da barra de cima entre a e b. A que atravessa o degrau do topo fica sob o topo baixo: no trecho alto pode estar em boa
+    aderência (9.3.1), e cada trecho ancora a parte dele, como `armacao._lb_porta` (D-4556). As outras, o `lb` de sempre (má aderência)."""
+    topo = ex.get("topo")
+    if topo is None or b - a <= 1e-6 or _face(f, 0.0) != "superior":
+        return lb
+    from estructo.vigas.armacao import DEGRAU_MINIMO, boa_aderencia
+    x0, x1 = _intervalo(f)
+    niveis = [t[2] for t in topo["trechos"] if min(x1, t[1]) - max(x0, t[0]) > FOLGA_PONTA]
+    if not niveis or max(niveis) - min(niveis) < DEGRAU_MINIMO * 100.0 - 1e-6:
+        return lb
+    eixo, soma = max(niveis) + topo["recuo"] + f.bitola / 20.0, 0.0
+    for s0, s1, cima, fundo in topo["trechos"]:
+        if (parte := min(b, s1) - max(a, s0)) > 0.0:
+            soma += parte / (lb * (0.7 if boa_aderencia(fundo - eixo, fundo - cima) else 1.0))           # η2 da 9.3.2.1
+    return (b - a) / soma if soma > 0.0 else lb
+
+
 def _presa(ex: dict, f, lado: str) -> bool:
     """A barra que chega à ponta da viga está ancorada ali: sobre o apoio ou, na ponta livre do balanço, com gancho."""
     return lado not in ex.get("livres", ()) or any(vf.gancho(f, lado, face, ex["fyk"]) for face in NOME_FACE)
@@ -371,8 +401,8 @@ def _parcelas_em_barras(ex: dict, barras: list, s: float, lado: str | None = Non
     for _i, f, x0, x1, lb in barras:
         if not x0 - FOLGA_PONTA <= s <= x1 + FOLGA_PONTA:
             continue
-        esq = 1.0 if x0 <= ini + FOLGA_PONTA and _presa(ex, f, "esq") else _ancorada(s - x0, lb, f.bitola, minimo)
-        dir_ = 1.0 if x1 >= fim - FOLGA_PONTA and _presa(ex, f, "dir") else _ancorada(x1 - s, lb, f.bitola, minimo)
+        esq = 1.0 if x0 <= ini + FOLGA_PONTA and _presa(ex, f, "esq") else _ancorada(s - x0, _lb_entre(ex, f, x0, s, lb), f.bitola, minimo)
+        dir_ = 1.0 if x1 >= fim - FOLGA_PONTA and _presa(ex, f, "dir") else _ancorada(x1 - s, _lb_entre(ex, f, s, x1, lb), f.bitola, minimo)
         dois = _area([f]) * min(esq, dir_)
         pecas.append((f, x0, x1, lb, _area([f]) * {"esq": esq, "dir": dir_}[lado] if lado else dois, dois))
     pares, ao_lado = [], set()

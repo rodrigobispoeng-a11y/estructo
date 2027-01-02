@@ -34,6 +34,10 @@ class Estudio:
         self.app, self.so = app, so
         self.feitas: list[str] = []
 
+    def quer(self, *prefixos: str) -> bool:
+        """Alguma figura desses grupos foi pedida?"""
+        return any(p.startswith(self.so) or self.so.startswith(p) for p in prefixos)
+
     def isometrica(self, tela: QWidget) -> None:
         """O 3D da tela em perspectiva, com o edifício inteiro à vista."""
         from estructo_ui.vista3d.widget import Vista3D
@@ -245,6 +249,7 @@ def principais(f: Estudio, j, s) -> None:
         else:
             f.dialogo("laje_cargas" if lista == "lajes" else "viga_cargas", lambda: r.executar("lajes.carregamentos"))
     s.planta("Superior").caixaSelecionou.emit([], False)
+    processado(f, j, s)
 
 
 def sapata_do_exemplo(j):
@@ -264,12 +269,188 @@ def processado(f: Estudio, j, s) -> None:
     print(f"total na fundação: {s.total_de_cargas(r) / 9.80665:.2f} tf")
 
 
+def afastar(f: Estudio, pl, fator: float) -> None:
+    """A planta inteira com uma margem em volta, para as cotas e o título aparecerem."""
+    pl.enquadrar()
+    f.assentar()
+    pl.canvas.scale(fator, fator)
+    f.assentar()
+
+
+def vistas_lado_a_lado(f: Estudio, j, nome: str, pl) -> None:
+    pl.enquadrar()
+    f.isometrica(j)
+    f.gravar(nome, f.foto(j), area(j, j.findChild(QWidget, "vistas")))
+
+
+def fundacoes(f: Estudio, j) -> None:
+    """Capítulo 9: cada exemplo parte do sobrado do capítulo 3."""
+    if not f.quer("fund_"):
+        return
+    from estructo_ui.blocos.lancamento import DialogoBloco
+    from estructo_ui.janelas.estacas_radier import JanelaEstacasRadier
+    from estructo_ui.sapatas.lancamento import DialogoCorrida, DialogoSapata
+    from estructo_ui.tubuloes.lancamento import DialogoTubulao
+    from tools.manual import exemplo as ex
+    s = ex.Sobrado(j).montar().com_bloco()
+    f.dialogo("fund_bloco", lambda: DialogoBloco(None, {k: v for k, v in ex.BLOCO.items()}, j))
+    vistas_lado_a_lado(f, j, "fund_bloco_planta", s.planta("Fundação"))
+    s = ex.Sobrado(j).montar().com_divisa()
+    d = ex.DIVISA
+    f.dialogo("fund_divisa", lambda: DialogoSapata({"tipo": "Divisa", "lado_divisa": d["lado"], "modo": d["modo"], "b": d["b"],
+                                                    "l": d["l"], "altura": d["h1"], "altura_borda": d["h0"]}, j))
+    vistas_lado_a_lado(f, j, "fund_alavanca", s.planta("Fundação"))
+    f.dialogo("fund_corrida", lambda: DialogoCorrida(None, j))
+    f.dialogo("fund_tubulao", lambda: DialogoTubulao(None, j))
+    s = ex.Sobrado(j).montar().com_radier()
+    vistas_lado_a_lado(f, j, "fund_radier", s.planta("Fundação"))
+
+    def malha(janela):
+        janela.nx.setValue(3)
+        janela.ny.setValue(2)
+        janela.distribuir()
+    radier = s.pavimento("Fundação").lajes[0]
+    f.dialogo("fund_estacas_radier", lambda: JanelaEstacasRadier(s.edificio, radier, 12.0, j), malha, (1040, 430))
+
+
+def anotar(j, s, pl) -> None:
+    """As anotações da figura do capítulo 10, pelos comandos."""
+    from estructo_ui.desenho2d import texto_na_tela
+    original = texto_na_tela.digitar
+    j.perguntar_inclinacao = lambda *_a: ("", 1.0)
+    j.perguntar_revisao = lambda *_a: "1"
+    j.perguntar_titulo = lambda *_a: ("PLANTA DE FÔRMAS DO PAVIMENTO {PAVIMENTO}", False)
+    try:
+        for comando, texto, pontos in (
+                ("desenho.tag_inteligente", "", ((5.0, 0.0), (5.9, 1.1))), ("desenho.tag_inteligente", "", ((7.5, 0.0), (8.4, 1.1))),
+                ("desenho.nivel", "", ((1.2, 3.6),)), ("desenho.inclinacao", "", ((1.2, 1.2), (2.4, 1.2))),
+                ("desenho.nota", "Concreto C30\nCobrimento 3 cm", ((6.6, 3.2),)), ("desenho.nuvem", "", ((3.1, 3.3), (4.5, 4.4))),
+                ("desenho.titulo_planta", "", ((0.0, 7.6),))):
+            texto_na_tela.digitar = lambda *_a, t=texto, **_k: t
+            j.registro.executar(comando)
+            for p in pontos:
+                pl.ponto_escolhido(p)
+            pl.cancelar()
+    finally:
+        texto_na_tela.digitar = original
+        for nome in ("perguntar_inclinacao", "perguntar_revisao", "perguntar_titulo"):
+            delattr(j, nome)
+
+
+def desenho(f: Estudio, j) -> None:
+    """Capítulo 10."""
+    if not f.quer("des_"):
+        return
+    from estructo_ui.janelas.eixos_pilares import JanelaEixosPelosPilares
+    from tools.manual.exemplo import Sobrado
+    s = Sobrado(j).montar()
+    r = j.registro
+    pl = s.planta("Superior")
+    f.dialogo("des_hachura", lambda: j.perguntar_hachura())
+    f.dialogo("des_estilos", lambda: r.executar("desenho.estilos_anotacao"))
+    f.dialogo("des_estilo_cota", lambda: r.executar("desenho.estilo_cota"))
+    f.dialogo("des_eixos_pilares", lambda: r.executar("desenho.eixos_pilares"))
+    exec_ = JanelaEixosPelosPilares.exec
+    JanelaEixosPelosPilares.exec = lambda _d: 1
+    r.executar("desenho.eixos_pilares")
+    JanelaEixosPelosPilares.exec = exec_
+    afastar(f, pl, 0.82)
+    f.gravar("des_eixos", f.foto(j), area(j, pl))
+    anotar(j, s, pl)
+    afastar(f, pl, 0.72)
+    f.gravar("des_anotacoes", f.foto(j), area(j, pl))
+    v = s.pavimento("Superior").vigas[0]
+    from estructo.modelo.elementos import FuroViga
+    from estructo_ui.janelas.furo_viga import JanelaFuroViga
+    f.dialogo("des_furo_viga", lambda: JanelaFuroViga(FuroViga("F1", largura=0.20, altura=0.10, distancia=0.15, posicao=2.5), v, j))
+
+
+def vistas(f: Estudio, j) -> None:
+    """Capítulo 11."""
+    if not f.quer("vis_"):
+        return
+    from tools.manual.exemplo import Sobrado
+    s = Sobrado(j).montar()
+    r = j.registro
+    pl = s.planta("Superior")
+    pl.enquadrar()
+    from PySide6.QtTest import QTest
+    QTest.qWait(700)                     # a vista recém-aberta ainda monta a barra e a cena
+    j.resize(1400, 800)
+    f.assentar()
+    f.isometrica(j)
+    v3 = next(w for w in j.findChildren(QWidget, "vista3d") if w.isVisibleTo(j))
+    v3._posicionar_barra_flutuante()
+    botoes = sorted((b for b in v3.barra_flutuante.findChildren(QWidget) if b.objectName().startswith("flutuante_") and b.isVisibleTo(v3)),
+                    key=lambda b: b.mapTo(v3, QPoint(0, 0)).x())
+    marcas = [(n, ponto(j, b, 0.5, -0.75)) for n, b in enumerate(botoes, 1)]
+    f.gravar("vis_barra", f.foto(j), area(j, v3), marcas)
+    v3.definir_modo("edificio")
+    v3.vista_padrao("iso")
+    v3.enquadrar()
+    v3.renderer.ren.GetActiveCamera().Zoom(1.6)
+    quadros = []
+    vigas = frozenset(v.id for v in s.pavimento("Superior").vigas)
+    for chave, rotulo in (("opaco", "Faces opacas"), ("transparente", "Transparente"), ("raio_x", "Raio X"), ("wireframe", "Wireframe")):
+        v3.cena.selecionar(vigas if chave == "raio_x" else frozenset())
+        v3.definir_exibicao(chave)
+        quadros.append((rotulo, quadro(v3)))
+    v3.cena.selecionar(frozenset())
+    v3.definir_exibicao("opaco")
+    f.gravar("vis_estilos", mosaico(quadros))
+    quadros = []
+    v3.definir_plano_corte(True, "Y")
+    quadros.append(("Plano de corte em Y", quadro(v3)))
+    v3.definir_plano_corte(False, "Y")
+    v3.cena.selecionar(frozenset({*vigas, *(p.id for p in s.edificio.pilares)}))
+    v3.isolar_selecao()
+    v3.cena.selecionar(frozenset())
+    quadros.append(("Pilares e vigas do Superior isolados", quadro(v3)))
+    f.gravar("vis_corte", mosaico(quadros))
+    f.dialogo("vis_visibilidade", lambda: r.executar("ver.visibilidade"))
+    f.dialogo("vis_modelos", lambda: r.executar("ver.parametros"))
+    r.executar("ver.plotagem")
+    pl.enquadrar()
+    f.assentar()
+    f.gravar("vis_formas", f.foto(j), area(j, pl))
+    r.executar("ver.plotagem")
+    pl.caixaSelecionou.emit([s.pavimento("Superior").lajes[0].id, s.edificio.pilares[0].id], False)
+    f.dialogo("vis_area", lambda: r.executar("ver.area"), tamanho=(560, 300))
+
+
+def quadro(v3, largura: int = 760, altura: int = 520):
+    from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
+    v3.desenhar()
+    return Vista3DBloco.imagem(type("J", (), {"janela": v3.janela})(), largura, altura)
+
+
+def mosaico(quadros, colunas: int = 2, faixa: int = 34):
+    """Os quadros lado a lado, cada um com o nome embaixo."""
+    from PySide6.QtGui import QImage
+    w, h = quadros[0][1].width(), quadros[0][1].height()
+    linhas = -(-len(quadros) // colunas)
+    saida = QImage(colunas * w + 8 * (colunas - 1), linhas * (h + faixa), QImage.Format.Format_RGB32)
+    saida.fill(QColor("#FFFFFF"))
+    p = QPainter(saida)
+    fonte = QFont(p.font())
+    fonte.setPixelSize(20)
+    p.setFont(fonte)
+    for k, (nome, q) in enumerate(quadros):
+        x, y = (k % colunas) * (w + 8), (k // colunas) * (h + faixa)
+        p.drawImage(x, y, q)
+        p.drawText(QRect(x, y + h, w, faixa), Qt.AlignmentFlag.AlignCenter, nome)
+    p.end()
+    return saida
+
+
 def main() -> None:
     limpo = tempfile.mkdtemp()
     for formato in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):
         QSettings.setPath(formato, QSettings.Scope.UserScope, limpo)
     app = QApplication([])
     from estructo_ui.tema.qt import aplicar_tema
+    from estructo_ui.traducao_qt import instalar
+    instalar(app)
     aplicar_tema(app, None)
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.janelas.insercao import JanelaInsercao
@@ -278,9 +459,11 @@ def main() -> None:
     j = JanelaPrincipal()
     j.resize(1380, 800)
     j.show()
-    s = figuras_do_exemplo(f, j)
-    principais(f, j, s)
-    processado(f, j, s)
+    if f.quer("exemplo_", "laje_", "pilar_", "planta_", "projeto_", "tela_", "viga_"):
+        principais(f, j, figuras_do_exemplo(f, j))
+    vistas(f, j)
+    desenho(f, j)
+    fundacoes(f, j)
     sys.stdout.flush()
     os._exit(0)                          # o VTK fora da tela não fecha bem no Linux
 

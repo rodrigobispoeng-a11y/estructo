@@ -2439,8 +2439,7 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         planta.apagarPedido.connect(self.apagar_selecao)
         planta.menuPedido.connect(lambda gpos, ident, canto, p=planta: self.menu_da_planta(p, ident, canto).popup(gpos))
         planta.filtro_tipos = self.tipos_do_filtro() if hasattr(self, "filtro_selecao") else None
-        planta.caixaSelecionou.connect(lambda ids, aditivo, p=planta: self._selecionar_do_3d(
-            self._com_o_trelicado(p, ids) | (self._selecao_3d if aditivo else frozenset())))
+        planta.caixaSelecionou.connect(lambda ids, aditivo, p=planta: self._ao_selecionar_por_caixa(p, ids, aditivo))
         planta.corteDesenhado.connect(lambda a, b, tipo, h, p=planta: self._criar_corte(p, a, b, tipo, h))
         planta.corteEditado.connect(self._editar_corte)
         planta.espelharPedido.connect(lambda a, b, p=planta: self._espelhar(p, a, b))
@@ -2826,6 +2825,12 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
             return frozenset(ids)
         from estructo.modelo.conjuntos_metalicos import com_o_trelicado_inteiro
         return frozenset(com_o_trelicado_inteiro(planta.edificio, list(ids)))
+
+    def _ao_selecionar_por_caixa(self, planta, ids, aditivo: bool) -> None:
+        """A caixa da planta escolhe elementos inteiros. MA.2: as peças do clique anterior saem da conta; sem isso, o
+        Shift ou o Ctrl seguinte partia delas e a seleção da caixa se perdia."""
+        antes, self._chaves_3d = self._selecao_3d if aditivo else frozenset(), None
+        self._selecionar_do_3d(self._com_o_trelicado(planta, ids) | antes)
 
     def _ao_clicar_no_3d(self, ident: str, aditivo: bool) -> None:
         """Clique no 3D: escolhe o elemento (Ctrl soma ou tira); clique no vazio sem Ctrl limpa a seleção. O clique pode

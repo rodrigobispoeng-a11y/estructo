@@ -17,7 +17,7 @@ DICAS = {
     "ver.estilos_plotagem": "Cor e espessura de impressão de cada elemento na vista.",
     **{f"ver.exibicao_{k}": f"3D: {dica[0].lower()}{dica[1:]}." for k, (_rotulo, dica) in EXIBICOES.items()},
     "ver.distancia": "Clique dois pontos: mostra a distância, os deltas e o ângulo.",
-    "ver.area": "Clique o contorno: mostra a área e o centro de gravidade.",
+    "ver.area": "Selecione antes os elementos (pilares, vigas, lajes, fundações): mostra a área em planta e o centro de gravidade de cada um.",
     "ver.inercia": 'Clique os vértices do contorno e Enter (dois cantos e Enter: retângulo); área, CG e inércias aparecem numa janela.',
     # --- Abas contextuais -----------------------------------------------------------------------------------------
     "edificio.editar": "Abre os dados do edifício escolhido.",

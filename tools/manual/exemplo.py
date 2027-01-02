@@ -17,6 +17,11 @@ SAPATA = {"aba": 0.55, "altura": 0.60, "altura_borda": 0.35}
 TF = KN_POR_TF                       # as cargas do texto estão em tf, a unidade da tela
 TENSAO_ADMISSIVEL = 20.0 * TF
 PROFUNDIDADE = 1.50
+BLOCO = {"n": 3, "diametro": 0.30, "folga": 0.35}
+DIVISA = {"tipo": "Divisa", "lado": "Esquerda", "modo": "dimensoes", "b": 1.20, "l": 1.60, "h1": 0.60, "h0": 0.60}
+ALAVANCA = {"b": 0.45, "h": 0.60}
+RADIER = ((-0.5, -0.5), (10.5, 5.5))
+KV_DO_RADIER = 2000.0 * TF
 PARTES = ("formas", "grelhas", "portico", "lajes", "vigas", "pilares", "fundacoes")
 
 
@@ -117,6 +122,72 @@ class Sobrado:
         for s in self.pavimento("Fundação").sapatas:
             s.tensao_admissivel, s.profundidade = TENSAO_ADMISSIVEL, PROFUNDIDADE
         self.olhar("fundacao")
+
+    # ------------------------------------------------------- exemplos do capítulo 9, pelas janelas dos comandos
+    def _na_janela(self, comando: str, **campos) -> None:
+        """Abre o comando e aceita a janela dele com os campos preenchidos."""
+        from PySide6.QtWidgets import QDialog
+
+        def preencher(d, *_a) -> int:
+            for nome, valor in campos.items():
+                w = getattr(d, nome)
+                if hasattr(w, "findData"):
+                    w.setCurrentIndex(w.findData(valor))
+                else:
+                    w.setValue(valor)
+            return int(QDialog.DialogCode.Accepted)
+        exec_, QDialog.exec = QDialog.exec, preencher
+        try:
+            self.j.registro.executar(comando)
+        finally:
+            QDialog.exec = exec_
+
+    def _escolher(self, *ids: str) -> None:
+        self.planta("Fundação").caixaSelecionou.emit(list(ids), False)
+
+    def _sem_sapatas(self, *nomes: str) -> None:
+        ids = [s.id for s in self.pavimento("Fundação").sapatas if s.nome in nomes]
+        self.j._executar_dominio(cm.apagar(self.edificio, ids))
+
+    def _pilar(self, nome: str):
+        return next(p for p in self.edificio.pilares if p.nome == nome)
+
+    def com_bloco(self) -> "Sobrado":
+        """O bloco de três estacas sob o P5, no lugar da S5."""
+        self._sem_sapatas("S5")
+        self._na_janela("modelagem.fundacao", **BLOCO)
+        self._escolher(self._pilar("P5").id)
+        assert self.j.concluir_bloco()
+        return self
+
+    def com_divisa(self) -> "Sobrado":
+        """A sapata de divisa do P4, com a viga alavanca até a S5."""
+        fun = self.pavimento("Fundação")
+        self._sem_sapatas("S4")
+        self._na_janela("fundacoes.sapata", **DIVISA)
+        self._escolher(self._pilar("P4").id)
+        assert self.j.concluir_sapata()
+        divisa = fun.sapatas[-1]
+        divisa.tensao_admissivel, divisa.profundidade = TENSAO_ADMISSIVEL, PROFUNDIDADE
+        self._na_janela("fundacoes.viga_alavanca", **ALAVANCA)
+        self._escolher(divisa.id, next(s.id for s in fun.sapatas if s.nome == "S5"))
+        assert self.j.concluir_viga_alavanca()
+        return self
+
+    def com_radier(self) -> "Sobrado":
+        """O radier sob os seis pilares, no lugar das sapatas."""
+        fun = self.pavimento("Fundação")
+        self._sem_sapatas(*(s.nome for s in fun.sapatas))
+        pl = self.planta("Fundação")
+        self.j.registro.executar("lajes.radier")
+        for p in RADIER:
+            pl.ponto_escolhido(p)
+        pl.cancelar()
+        radier = fun.lajes[0]
+        radier.base_elastica_kv, radier.base_elastica_tensao_admissivel = KV_DO_RADIER, TENSAO_ADMISSIVEL
+        for p in self.edificio.pilares:
+            p.nasce_em = "Laje"
+        return self
 
     def total_de_cargas(self, r) -> float:
         """A soma das forças verticais características na fundação (kN), da combinação ELU1 (todas × 1,4, sem vento)."""

@@ -186,6 +186,128 @@ def test_sobrado_processado_da_o_que_o_texto_diz(janela):
     assert contagem["Vigas"][rgp.COM_AVISOS] == 6
 
 
+def _escrito(capitulo: str, *trechos: str) -> None:
+    for t in trechos:
+        assert t in FONTES[capitulo], t
+
+
+def _v(x: float, casas: int = 1) -> str:
+    return f"{x:.{casas}f}".replace(".", ",")
+
+
+def test_contas_a_mao_do_capitulo_9():
+    """As três contas do capítulo 9 refeitas pelos dados do enunciado (P4 = 13,27 tf, P5 = 28,35 tf, do programa)."""
+    # bloco: triângulo de estacas com 2,57 m² de planta × 0,65 m de altura
+    n5, peso = 28.35, 2.57 * 0.65 * 2.55
+    _escrito("fundacoes", f"{_v(n5)} / 12 = {_v(n5 / 12)}", f"pesa {_v(peso)} tf",
+             f"({_v(n5)} + {_v(peso)}) / 3 = **{_v((n5 + peso) / 3)} tf**")
+    # divisa: momentos em torno do P5; e = B/2 − bp/2
+    n4, e, vao = 13.27, 1.20 / 2 - 0.20 / 2, 5.0
+    r1 = n4 * vao / (vao - e)
+    area = 1.20 * 1.60
+    terra = (area - 0.2 * 0.4) * (1.50 - 0.60) * 18 / 9.80665
+    proprio = (area * 0.60 * 2.55 + terra) / area
+    _escrito("fundacoes", f"{_v(n4, 2)} × 5,00 / (5,00 − {_v(e, 2)}) = **{_v(r1, 2)} tf**", f"= {_v(r1 - n4, 2)} tf", f"= {_v(r1 / area)} tf/m²",
+             f"mais {_v(proprio)} tf/m²", f"{_v(r1 / area + proprio)} tf/m², abaixo de 20")
+    # radier: carga do capítulo 3 mais o peso próprio, sobre 66 m²
+    cargas, radier = sum(_parcelas()), 66 * 0.40 * 2.55
+    _escrito("fundacoes", f"pesa {_v(cargas)} tf", f"= {_v(radier)} tf",
+             f"{_v(cargas + radier)} / 66 = **{_v((cargas + radier) / 66)} tf/m²**")
+
+
+@pytest.mark.lento
+def test_bloco_do_capitulo_9_processado(janela):
+    from estructo import resultados_grupos as rgp
+    s = exemplo.Sobrado(janela).montar().com_bloco()
+    r = s.processar()
+    b = next(iter(r.blocos.blocos.values()))
+    g = next(g for g in rgp.grupos(s.edificio, r) if g.chave == rgp.BLOCOS)
+    assert b.ok and g.elementos[0].situacao == rgp.COM_AVISOS and "não verificada" in g.elementos[0].motivos[0]
+    assert g.elementos[0].valores[2:4] == ("3 ø30", "205 × 178 × 65")
+    assert g.elementos[0].valores[4] / exemplo.TF == pytest.approx(28.35, abs=0.05)
+    r_max = max(e.r_max for e in b.resultado.envoltoria.estacas) / 1.4 / exemplo.TF
+    assert r_max == pytest.approx(11.37, abs=0.05) and "R máx = 11,3 tf" in FONTES["fundacoes"]
+
+
+@pytest.mark.lento
+def test_divisa_do_capitulo_9_processada(janela):
+    s = exemplo.Sobrado(janela).montar().com_divisa()
+    r = s.processar()
+    a = next(iter(r.sapatas.alavancas.values()))
+    n4 = next(c["N"] for c in a.calculo["projeto"]["actions"] if c["case"] == "CAR1") / exemplo.TF
+    assert a.ok and n4 == pytest.approx(13.27, abs=0.02) and a.dados.z == pytest.approx(5.0)
+
+
+@pytest.mark.lento
+def test_radier_do_capitulo_9_processado(janela):
+    from estructo import resultados_grupos as rgp
+    s = exemplo.Sobrado(janela).montar().com_radier()
+    r = s.processar()
+    rad = next(iter(r.radiers.radiers.values()))
+    total = sum(n.tensao["CAR1"] * n.area for n in rad.solo.nos) / exemplo.TF
+    assert rad.ok and total == pytest.approx(sum(_parcelas()) + 66 * 0.40 * 2.55, rel=0.01)
+    assert f"**{_v(rad.solo.maxima / exemplo.TF)} tf/m²**" in FONTES["fundacoes"]
+    # o radier se confere no grupo dele: entre as lajes, sem o reforço, saía como «armadura insuficiente»
+    grupos = {g.chave: g for g in rgp.grupos(s.edificio, r)}
+    assert [e.situacao for e in grupos[rgp.RADIER].elementos] == [rgp.ATENDE]
+    assert {e.situacao for e in grupos[rgp.PILARES].elementos} == {rgp.SEM_DIMENSIONAMENTO}
+    _escrito("fundacoes", "o relatório põe todos eles em «Sem dimensionamento»")
+    assert len(grupos[rgp.LAJES].elementos) == 4 and not grupos[rgp.LAJES].contagem()[rgp.NAO_ATENDE]
+
+
+def test_circulos_do_capitulo_10_levam_o_pilar_ao_cruzamento(qtbot, janela, monkeypatch):
+    """Centro clicado, raio digitado com o mouse afastado; o pilar cai no cruzamento (triângulo 3-4-5)."""
+    s, pl, digitar, clicar = _tela(qtbot, janela, monkeypatch)
+    s.lancar()
+    pl.enquadrar()
+    raios = re.findall(r"`(\d+)`", FONTES["desenho"].split("> Exemplo: um pilar fica")[1].split("\n")[0])
+    for x, raio in zip((0, 5), raios, strict=True):
+        janela.registro.executar("desenho.circulo")
+        clicar(x, 0)
+        QTest.mouseMove(pl.canvas.viewport(), pl.canvas.mapFromScene(QPointF(2.5, 1)))
+        digitar(raio)
+    antes = {p.id for p in s.edificio.pilares}
+    janela.iniciar_comando("modelagem.pilar")
+    clicar(1.82, 2.39)
+    novo = next(p for p in s.edificio.pilares if p.id not in antes)
+    assert (novo.x, novo.y) == pytest.approx((1.8, 2.4), abs=1e-6)
+    _escrito("desenho", "(1,80; 2,40)")
+
+
+def test_isolar_do_capitulo_11_depois_de_outro_clique(qtbot, janela, monkeypatch):
+    """Caixa na planta e Shift no título das lajes: sobram vigas e pilares, também com um clique dado antes."""
+    s, pl, _digitar, clicar = _tela(qtbot, janela, monkeypatch)
+    s.lancar()
+    pl.enquadrar()
+    pav = s.pavimento("Superior")
+    v, tela = pl.canvas.viewport(), lambda x, y: pl.canvas.mapFromScene(QPointF(x, y))
+    for antes in ((2.5, 1.0), (2.5, 0.0)):                  # no vazio e na V1
+        clicar(*antes)
+        a, b = tela(-1, 6), tela(11, -1)
+        QTest.mousePress(v, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, a)
+        QTest.mouseMove(v, (a + b) / 2)
+        QTest.mouseMove(v, b)
+        QTest.mouseRelease(v, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b)
+        assert {x.id for x in pav.lajes} <= janela._selecao_3d
+        for laje in pav.lajes:
+            janela._ao_clicar_no_3d(laje.id, True)          # o que a planta manda no Shift + clique do título
+        assert janela._selecao_3d == {x.id for x in (*s.edificio.pilares, *pav.vigas)}
+
+
+def test_inercia_do_capitulo_11_com_as_teclas_do_texto(qtbot, janela, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QTableWidget
+    s, pl, digitar, _clicar = _tela(qtbot, janela, monkeypatch)
+    valores = []
+    monkeypatch.setattr(QDialog, "exec", lambda d: valores.extend(
+        t.item(i, 1).text() for t in d.findChildren(QTableWidget) for i in range(t.rowCount())) or 0)
+    janela.registro.executar("ver.inercia")
+    for texto in re.findall(r"`(\d+;\d+)`", FONTES["vistas"]):
+        digitar(texto)
+    QTest.keyClick(pl.canvas, Qt.Key.Key_Return)
+    esperado = f"{0.15 * 0.40 ** 3 / 12:.6f} m⁴".replace(".", ",")
+    assert esperado in valores and f"Ix = {esperado}" in FONTES["vistas"]
+
+
 # ---------------------------------------------------------------------- telas
 def test_menu_na_sobre_abre_o_capitulo(janela):
     janela.abrir_sobre()

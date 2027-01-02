@@ -21,6 +21,7 @@ from estructo.aplicacoes.metalica_folha import (
     _largura,
     _mm,
 )
+from estructo.desenho import documento as dd
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import fixacoes_fechamento as fx
 from estructo.modelo import perfis_metalicos as pf
@@ -31,7 +32,10 @@ EM_Y = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]])            
 ZERO = np.zeros(3)
 NIVEIS = {"apoio": N_PERFIL, "telha": N_CHAPA, "painel": N_CHAPA, "rufo": N_CHAPA, "parafuso": N_FURO, "fita": N_OCULTA, "massa": N_OCULTA, "clipe": N_PERFIL}
 AMPLIADO = 2.5               # os parafusos das perspectivas, para se verem
-ENTRE_VISTAS_MM, LINHA = 13.0, 1.65 * sd.TEXTO_MM
+ENTRE_VISTAS_MM, LINHA = 10.0, 1.65 * sd.TEXTO_MM
+TEXTO_LARGO_MM = 38.0        # das chamadas: o que passa quebra em mais linhas
+SETA_MM, FORA_DO_DESENHO_MM, ALINHAR_MM = 3.5, 0.5, 6.0      # a seta mais curta; o cotovelo fora do desenho; os cotovelos que se alinham
+UNIDADES, PRESAS = {"mm", "m", "%", "×"}, {"×", "Ue", "US", "W", "A", "E", "DE", "DA", "DO", "EM", "NA", "NO", "COM", "SEM", "POR", "ATÉ", "01x", "MÁX.", "MÍN."}
 
 
 # --- peças no espaço --------------------------------------------------------------------------------------------------
@@ -149,24 +153,114 @@ def nota(f: _Folha, textos, alvo, onde, lado: float) -> None:
     mv.chamada(f, textos, f.p(alvo), (f.x0 + onde[0] * f.mm, f.y0 + onde[1] * f.mm), lado)
 
 
-def em_coluna(f: _Folha, caixa, notas, afasta: float = 6.0) -> None:
-    """As chamadas em coluna, à esquerda e à direita da caixa (mm da vista), na ordem das alturas dos alvos. `notas`: [(textos, alvo, lado)]."""
-    u = f.k / ESCALA
+def quebrar(textos, largura: float = TEXTO_LARGO_MM) -> list[str]:
+    """As linhas da chamada, cada uma partida em outras de até `largura` (mm de papel), sem separar o número da unidade nem começar linha por ela."""
+    saida: list[str] = []
+    for texto in textos:
+        partes: list[str] = []
+        for w in texto.split():
+            if partes and (w.rstrip(",") in UNIDADES or partes[-1].split()[-1] in PRESAS):
+                partes[-1] += f" {w}"
+            else:
+                partes.append(w)
+        n = len(partes)
+        melhor: list = [(0, 0.0, [])] + [None] * n           # (linhas, o desequilíbrio delas, as linhas) até cada parte
+        for b in range(1, n + 1):
+            for a in range(b):
+                linha = " ".join(partes[a:b])
+                w = _largura(linha, sd.TEXTO_MM)
+                if w <= largura or a == b - 1:
+                    de, soma, linhas = melhor[a]
+                    c = (de + 1, soma + w * w, [*linhas, linha])
+                    if melhor[b] is None or c[:2] < melhor[b][:2]:
+                        melhor[b] = c
+        saida += melhor[n][2]
+    return saida
+
+
+def em_coluna(f: _Folha, caixa, notas) -> None:
+    """As chamadas dos dois lados da vista, na ordem das alturas dos alvos, com o texto quebrado e encostado no desenho. `caixa`: a da peça (mm da vista), usada
+    quando a vista ainda não tem desenho; `notas`: [(textos, alvo, lado)]. Dentro de `montar`, saem no fim da vista, para desviarem também das cotas."""
+    adiadas = getattr(f, "chamadas_adiadas", None)
+    if adiadas is not None:
+        adiadas.append((f.x0, f.y0, f.k, caixa, notas))
+        return
+    _escrever(f, caixa, notas, f._desde)  # noqa: SLF001
+
+
+def _escrever(f: _Folha, caixa, notas, desde: int) -> None:
+    ocupado = _ocupado(f, f.objetos[desde:]) or [(*f.p(caixa[:2]), *f.p(caixa[2:]))]
+    limpo = getattr(f, "sem_a_obra", str)                    # a folha da biblioteca tira o que é da obra antes de o texto quebrar
     for lado in (-1.0, 1.0):
-        dele = sorted(((t, a) for t, a, s in notas if s == lado), key=lambda x: -x[1][1])
-        if not dele:
+        dele = sorted(((quebrar([v for x in t if (v := limpo(x))]), f.p(a)) for t, a, s in notas if s == lado), key=lambda x: -x[1][1])
+        if dele:
+            _de_um_lado(f, ocupado, dele, lado)
+
+
+def _ocupado(f: _Folha, objetos) -> list[tuple]:
+    """As caixas do que a vista já tem; a linha comprida vai em pedaços, para a inclinada não tomar a caixa inteira."""
+    saida = []
+    for o in objetos:
+        if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha"):
+            pontos = [*o.primitiva.pontos, *(o.primitiva.pontos[:1] if o.primitiva.fechada else ())]
+            retas = list(zip(pontos, pontos[1:]))
+        elif o.anotacao is not None and o.anotacao.tipo == "Cota alinhada":
+            retas = _da_cota(*(np.array(q[:2], float) for q in o.anotacao.pontos[:3]), 3.0 * f.mm)
+        else:
+            if dd.caixa_objeto(o) is not None:
+                saida.append(f.caixa([o]))
             continue
-        x = (caixa[2] if lado > 0 else caixa[0]) * u + lado * afasta
-        meias = [LINHA * len(t) / 2 + 0.9 for t, _a in dele]
-        ys = [a[1] * u for _t, a in dele]
-        for _ in range(40):                                  # afasta as que se encostam, por igual
-            for i in range(len(ys) - 1):
-                falta = meias[i] + meias[i + 1] - (ys[i] - ys[i + 1])
-                if falta > 1e-3:
-                    ys[i] += falta / 2
-                    ys[i + 1] -= falta / 2
-        for (t, a), y in zip(dele, ys):
-            nota(f, t, a, (x, y), lado)
+        for a, b in retas:
+            n = 1 if min(abs(a[0] - b[0]), abs(a[1] - b[1])) < 1e-9 else 12
+            for k in range(n):
+                u, v = (tuple(a[i] + (b[i] - a[i]) * t / n for i in (0, 1)) for t in (k, k + 1))
+                saida.append((min(u[0], v[0]), min(u[1], v[1]), max(u[0], v[0]), max(u[1], v[1])))
+    return saida
+
+
+def _da_cota(p, q, meio, alto: float) -> list[tuple]:
+    """As linhas da cota e a de cima do número, que fica `alto` acima da linha dela."""
+    d = (q - p) / max(math.dist(p, q), 1e-9)
+    if d[0] < -1e-9 or abs(d[0]) < 1e-9 and d[1] < 0:
+        d = -d
+    n = np.array([-d[1], d[0]])
+    a, b = (v + n * ((meio - v) @ n) for v in (p, q))
+    lados = (1, -1) if min(abs(d)) > 1e-6 else (1,)          # na inclinada o número pode ficar de qualquer lado
+    return [(p, a), (q, b), (a, b), *((a + k * alto * n, b + k * alto * n) for k in lados)]
+
+
+def _corta(a, b, caixa) -> bool:
+    oc = mv.Ocupado()
+    oc.reta(a, b)
+    return oc.linhas(caixa) > 0
+
+
+def _de_um_lado(f: _Folha, ocupado, dele, lado: float) -> None:
+    mm = f.mm
+    meias = [(LINHA * len(t) / 2 + 0.9) * mm for t, _a in dele]
+    ys = [a[1] for _t, a in dele]
+    for _ in range(40):                                      # afasta as que se encostam, por igual
+        for i in range(len(ys) - 1):
+            falta = meias[i] + meias[i + 1] - (ys[i] - ys[i + 1])
+            if falta > 1e-3 * mm:
+                ys[i] += falta / 2
+                ys[i + 1] -= falta / 2
+    xs = []                                                  # de cada cotovelo, medido para fora: fora do desenho na altura do texto e a seta não muito em pé
+    for (_t, a), y, m in zip(dele, ys, meias):
+        fora = [lado * c[2 if lado > 0 else 0] for c in ocupado if c[3] > y - m - 0.3 * mm and c[1] < y + m + 0.3 * mm]
+        xs.append(max([lado * a[0] + max(SETA_MM * mm, 0.4 * abs(y - a[1])), *(v + FORA_DO_DESENHO_MM * mm for v in fora)]))
+    for i in range(1, len(xs)):                              # os quase alinhados, alinhados
+        for k in (i, i - 1):
+            if 0 < xs[i - 1 if k == i else i] - xs[k] < ALINHAR_MM * mm:
+                xs[k] = xs[i - 1 if k == i else i]
+    larguras = [(3.2 + max(_largura(x, sd.TEXTO_MM) for x in t)) * mm for t, _a in dele]
+    for _ in range(len(xs)):                                 # a seta de uma não passa pelo texto da outra
+        for i, (_t, a) in enumerate(dele):
+            for k, (y, m) in enumerate(zip(ys, meias)):
+                if k != i and _corta((lado * a[0], a[1]), (xs[i], ys[i]), (xs[k], y - m, xs[k] + larguras[k], y + m)):
+                    xs[i] = xs[k] = max(xs[i], xs[k])
+    for (t, a), x, y in zip(dele, xs, ys):
+        mv.chamada(f, t, a, (lado * x, y), lado)
 
 
 def cota_ao_lado(f: _Folha, a, b, leva, texto: str) -> None:
@@ -308,6 +402,18 @@ def da_obra(e: float, valores) -> int:
 
 
 # --- a montagem das vistas ----------------------------------------------------------------------------------------------
+def _vista(f: _Folha, fazer, x: float, y: float) -> float:
+    """A vista e, no fim, as chamadas dela. Devolve a ampliação."""
+    n, f.chamadas_adiadas = len(f.objetos), []
+    fazer(f, x, y)
+    adiadas, f.chamadas_adiadas, volta = f.chamadas_adiadas, None, (f.x0, f.y0, f.k)
+    for x0, y0, k, caixa, notas in adiadas:
+        f.x0, f.y0, f.k = x0, y0, k
+        _escrever(f, caixa, notas, n)
+    f.x0, f.y0, f.k = volta
+    return f.k
+
+
 def montar(f: _Folha, x0: float, y0: float, filas) -> None:
     """As vistas de um detalhe em filas, com o canto de cima à esquerda em (x0, y0) e o nome de cada uma embaixo. `filas`: [[(nome, desenhar)]], e
     `desenhar(f, x, y)` faz a vista com a origem em (x, y) e a ampliação dela."""
@@ -316,7 +422,7 @@ def montar(f: _Folha, x0: float, y0: float, filas) -> None:
         medidas = []
         for _nome, fazer in fila:
             n, v = len(f.objetos), len(f.vistas)
-            fazer(f, 0.0, 0.0)
+            _vista(f, fazer, 0.0, 0.0)
             f.em(0.0, 0.0)
             medidas.append(f.caixa(f.objetos[n:]))
             del f.objetos[n:], f.vistas[v:]
@@ -324,8 +430,7 @@ def montar(f: _Folha, x0: float, y0: float, filas) -> None:
         x, fundo = x0, y - max(c[3] - c[1] for c in medidas)
         for (nome, fazer), c in zip(fila, medidas):
             n = len(f.objetos)
-            fazer(f, x - c[0], fundo - c[1])
-            k = f.k
+            k = _vista(f, fazer, x - c[0], fundo - c[1])
             f.em(0.0, 0.0)
             d = f.caixa(f.objetos[n:])
             if nome:

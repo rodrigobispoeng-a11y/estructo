@@ -26,10 +26,11 @@ RUFO, DO_ALTO, UM_NO_OUTRO = "RUFO LATERAL", "RUFO DO ALTO DENTADO", "TRANSPASSE
 ENCAIXE, TRAPEZOIDAL, POR_DENTRO = "ENCAIXE LONGITUDINAL DAS TELHAS", "CUMEEIRA TRAPEZOIDAL", "ACABAMENTO INTERNO DA CUMEEIRA"
 TIPO_A, TIPO_B, DA_FRENTE = "ACABAMENTO LATERAL TIPO A", "ACABAMENTO LATERAL TIPO B", "ACABAMENTO TRAPEZOIDAL NO BEIRAL"
 PAINEL, U_DO_PISO, SUSPENSO, TOPO, CANTO, EMENDA = "FIXAÇÃO DOS PAINÉIS", "PÉ DO PAINEL NO PISO", "PONTA DO PAINEL SUSPENSA", "TOPO DO PAINEL", "CANTO EM 90°", "EMENDA COM PERFIL DE ALUMÍNIO"
+DA_ABERTURA = "PERFIS DA ABERTURA"
 DA_TELHA = {NO_APOIO: mf.no_apoio, COSTURA: mf.costura, TRANSPASSE: mf.transpasse, CUMEEIRA: mf.cumeeira, RUFO: mf.rufo_lateral, DO_ALTO: mf.rufo_do_alto, UM_NO_OUTRO: mf.um_no_outro}
 DA_ISOTELHA = {ENCAIXE: mi.encaixe, NO_APOIO: mi.no_apoio, TRANSPASSE: mi.transpasse, TRAPEZOIDAL: mi.cumeeira, POR_DENTRO: mi.por_dentro, TIPO_A: mi.tipo_a, TIPO_B: mi.tipo_b,
                DO_ALTO: mf.rufo_do_alto, DA_FRENTE: mi.da_frente, UM_NO_OUTRO: mi.um_no_outro}
-DO_PAINEL = {PAINEL: mp.fixacao, U_DO_PISO: mp.no_chao, SUSPENSO: mp.suspenso, TOPO: mp.topo, CANTO: mp.canto, EMENDA: mp.emenda}
+DO_PAINEL = {PAINEL: mp.fixacao, U_DO_PISO: mp.no_chao, SUSPENSO: mp.suspenso, TOPO: mp.topo, CANTO: mp.canto, EMENDA: mp.emenda, DA_ABERTURA: mp.da_abertura}
 COLUNAS = (("ITEM", 14), ("DESCRIÇÃO", 76), ("ONDE", 62), ("CONSUMO", 52))
 
 
@@ -78,7 +79,7 @@ def titulos(o, xs) -> list[str]:
     d = xs[0]
     emenda, rufos = _emendada(xs), _tem(xs, ar.LATERAIS, ar.ALTO)
     if fx.do_isofachada(d.p.produto):
-        tem = {U_DO_PISO: (piso := no_piso(o, xs)), SUSPENSO: not piso, CANTO: _tem(xs, ar.CANTOS), EMENDA: emenda}
+        tem = {U_DO_PISO: (piso := no_piso(o, xs)), SUSPENSO: not piso, CANTO: _tem(xs, ar.CANTOS), EMENDA: emenda, DA_ABERTURA: _tem(xs, ar.CONTORNO)}
         return [t for t in DO_PAINEL if tem.get(t, True)]
     tem = {TRANSPASSE: emenda, CUMEEIRA: _tem(xs, ar.CUMEEIRA), RUFO: (lateral := _tem(xs, ar.LATERAIS)), DO_ALTO: _tem(xs, ar.ALTO), UM_NO_OUTRO: rufos, TIPO_A: lateral, TIPO_B: lateral,
            DA_FRENTE: d.macro.tipo == cj.COBRIR}
@@ -150,6 +151,8 @@ def notas(o, xs) -> list[str]:
                   f"Sem apoio na ponta, o painel passa no máximo {fx.ALEM_DO_PAINEL:.0f} mm da última longarina.",
                   "O desenho do encaixe é esquemático; a forma das bordas do painel é a do fabricante.", "O clipe fica escondido no encaixe: prender antes de montar o painel seguinte."
                   if not fx.rb(p) else "Aplicar três cordões de massa no encaixe antes de montar o painel seguinte."]
+        if t := sorted(mp.tampas(mp.Painel(xs, do_apoio(o, *xs)))):
+            saida.append(f"VERIFICAR na obra a tampa do perfil da abertura ({' e '.join(_mm(x) for x in t)} mm), com a esquadria, antes de dobrar a chapa.")
         pede = fx.MESA_NA_EMENDA if _emendada(xs) else fx.MESA_DO_PAINEL
         if mesa < pede - 0.1:
             saida.append(f"VERIFICAR: a mesa da longarina tem {_mm(mesa)} mm{' onde os painéis se emendam' if _emendada(xs) else ''}; o manual pede {pede:.0f} mm.")

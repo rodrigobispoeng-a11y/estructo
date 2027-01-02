@@ -107,11 +107,11 @@ class _Corte:
     def nota(self, textos, p, lado: float = 1.0) -> None:
         self.notas.append((textos, self.q(p), lado))
 
-    def escrever(self, afasta: float = 6.0) -> None:
+    def escrever(self) -> None:
         f = self.f
         x0, y0, x1, y1 = f.caixa(f.objetos[self._desde:])
         leva = 1000.0 / f.k
-        em_coluna(f, ((x0 - f.x0) * leva, (y0 - f.y0) * leva, (x1 - f.x0) * leva, (y1 - f.y0) * leva), self.notas, afasta)
+        em_coluna(f, ((x0 - f.x0) * leva, (y0 - f.y0) * leva, (x1 - f.x0) * leva, (y1 - f.y0) * leva), self.notas)
 
     # --- as peças -----------------------------------------------------------------------------------------------------------
     def painel(self, e: float, a: float, b: float, de: str = RETO, ate: str = RETO, dentro: float = 0.0) -> None:
@@ -247,7 +247,7 @@ def _suporte_no_espaco(p: Painel, larga: float, alto: float):
         cota_ao_lado(f, em((larga, 0.0, 0.0)), em((larga, 0.0, alto)), (22.0, 6.0), _mm(alto))
         cota_ao_lado(f, em((0.0, -e, 0.0)), em((0.0, -e, 10.0)), (-16.0, -2.0), "10")
         cota_ao_lado(f, em((larga, -e, 0.0)), em((larga, 0.0, 0.0)), (12.0, -22.0), "PAINEL")
-        em_coluna(f, caixa, [([f"SUPORTE, CHAPA {SUPORTE:.2f} mm".replace(".", ",")], em((0.0, 0.0, 0.7 * alto)), -1.0)], 14.0)
+        em_coluna(f, caixa, [([f"SUPORTE, CHAPA {SUPORTE:.2f} mm".replace(".", ",")], em((0.0, 0.0, 0.7 * alto)), -1.0)])
     return desenhar
 
 
@@ -525,7 +525,7 @@ def _canto(f: _Folha, p: Painel, x0: float, y0: float, interno: bool) -> None:
             c.nota(_parafusos(p), (e - 17.0, alto - 18.0), -1.0)
             c.nota(_clipe(p), (4.0, alto + 25.0), -1.0)
             c.nota(["MONTANTE"], (onde + m, e + 0.55 * h))
-        c.escrever(11.0)
+        c.escrever()
     montar(f, x0, y0, [[("VISTA DE CIMA", de_cima), *([] if interno else [("PERSPECTIVA", _canto_no_espaco(p))])]])
 
 
@@ -937,7 +937,7 @@ def _prumo_emenda(f: _Folha, p: Painel, x0: float, y0: float, deitado: bool) -> 
         c.nota(["PERFIL US 90x250 mm", f"CORRE NO Ue, ACERTA ATÉ {FOLGA_DO_PRUMO:.0f} mm DE PRUMO"], (-12.0, -larga / 2), -1.0)
         c.nota(["PERFIL Ue 90x250 mm", "PRESO NO CONCRETO"], (fundo + 8.0, -larga / 2 + 2.0), -1.0)
         c.nota(["CONCRETO"], (fundo - 74.0, 90.0), 1.0 if deitado else -1.0)
-        c.escrever(10.0)
+        c.escrever()
 
     def de_frente(f, x, y):
         """Os painéis em pé com a junta deitada."""

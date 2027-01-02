@@ -133,13 +133,11 @@ def _em_pe(f: _Folha, o, d, c, tudo, p: mp.Painel, no_piso: bool) -> None:
         caixa[2] = e + 20.0
     if seguram:
         caixa[0] = min(q[0] for _c, qs in seguram.values() for q in qs)
-    fora = 0.0
     for a, b, _lado in c.medidas:                            # da ponta à longarina, do lado de dentro
         ya, yb = (float(c.mapa((0.0, (np.asarray(q, float) - c.centro) @ c.cima))[1]) for q in (a, b))
         f.medida((-60.0, ya), (-60.0, yb), (-1.0, 0.0), COTA_1, f"{np.linalg.norm(np.subtract(a, b)):.0f}")
-        fora = 1.0
     f.medida(*(((0.0, y), (e, y)) if (y := caixa[3] if sobe else caixa[1]) is not None else ()), (0.0, 1.0 if sobe else -1.0), COTA_2, f"{e:.0f}")
-    em_coluna(f, caixa, notas, 14.0 if c.titulo in (VERGA, PEITORIL) else 6.0 + 2.0 * fora)
+    em_coluna(f, caixa, notas)
 
 
 def _meio_do_painel(c, sobe: bool) -> float:
@@ -174,8 +172,6 @@ def _na_abertura(f: _Folha, d, c, e: float, leva, na_longarina: bool) -> list:
     rebite(f, leva(u0, e + 1.6), eh)
     massa(f, leva(fora + encosta + 2.0, e + 2.0), 2.2)
     notas = [([f"{_marca(d, c.face, ar.CONTORNO)}  PERFIL DA ABERTURA"], leva(0.55 * fora, e + aba), lado), (REBITE, leva(u0, e + 3.0), lado), ([fx.MASSA, "AO LONGO DO PERFIL"], leva(fora + encosta + 4.0, e + 3.0), lado)]
-    for (a, b), texto in (((dobras[2], dobras[3]), f"{fora:.0f}"),):
-        f.medida(leva(0.0, a[1]), leva(fora, b[1]), eh, COTA_1, texto)
     if c.titulo == VERGA and (m := _marca(d, c.face, ar.DA_VERGA)):
         g = [(u - 2.6 if u <= 0 else u, h if h else -0.5) for u, h in fx.pingadeira_da_verga(e, tampa)]
         grossa(f, N_PERFIL, [leva(*q) for q in (*g[:2], g[5], g[6])], 1.2)
@@ -234,7 +230,7 @@ def _deitado(f: _Folha, o, d, c, tudo, p: mp.Painel, _no_piso: bool) -> None:
         alvo = (lado * longe, (min(ys) + min(max(ys), c.meia[1][1])) / 2) if da_longarina else ((min(xs) + max(xs)) / 2, max(ys))
         notas.append(([_nome(o, corpo)], alvo, lado if da_longarina else -lado))
     notas += [(t, q, -lado if "PERFIL DA" in t[0] else lado) for t, q, _l in _na_abertura(f, d, c, e, leva, encosta)]
-    em_coluna(f, caixa, notas, 8.0)
+    em_coluna(f, caixa, notas)
 
 
 def _canto(f: _Folha, o, d, c, tudo, p: mp.Painel, _no_piso: bool) -> None:
@@ -278,7 +274,7 @@ def _canto(f: _Folha, o, d, c, tudo, p: mp.Painel, _no_piso: bool) -> None:
         xs, ys = zip(*qs)
         notas.append(([nome], (min(xs) if lado > 0 else max(xs), (min(ys) + max(ys)) / 2), -lado))
     f.medida(leva(0.0, -1.8), leva(aba, -1.8), -ev, COTA_1, f"{aba:.0f}")
-    em_coluna(f, (min(x0, de_fora), -e, max(x1, de_fora), y1), notas, 8.0)
+    em_coluna(f, (min(x0, de_fora), -e, max(x1, de_fora), y1), notas)
 
 
 def _passa(c, x) -> bool:

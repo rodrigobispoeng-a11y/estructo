@@ -182,7 +182,7 @@ def _de_cima(p: Painel) -> tuple:
         notas = [(_consumo(p), alvo, 1.0), ([fx.MASSA, f"{len(cordoes):02d} {'CORDÕES' if len(cordoes) > 1 else 'CORDÃO'} NO ENCAIXE"], cordoes[0], -1.0), ([f"LONGARINA {p.perfil.nome}"], (-0.6 * m, 20.0), -1.0)]
         if not sem_clipe:
             notas.append(([p.clipe, "01x POR PAINEL", "EM CADA LONGARINA"], (12.5, 5.0 - e), 1.0))
-        em_coluna(f, (-m, -e, m, 30.0), notas, 14.0)
+        em_coluna(f, (-m, -e, m, 30.0), notas)
         f.medida((-m, 0.0), (-m, -e), (-1.0, 0.0), COTA_1, _mm(e))
         for y, s in ((34.0, 1.0), (-e - 8.0, -1.0)):             # por onde passa o corte A-A
             u = ESCALA / k
@@ -343,6 +343,44 @@ def topo(f: _Folha, p: Painel, x0: float, y0: float) -> list:
         tabela(f, 0.0, 0.0, ("ESPESSURA", "A", "DESENV."), [(str(v), str(v + 20), _mm(fx.desenvolvimento(fx.perfil_do_alto(v), 1))) for v in ESPESSURAS], da_obra(e, ESPESSURAS))
     montar(f, x0, y0, [[("CORTE NO TOPO", corte)], [("PERFIL DO TOPO", perfil), ("TABELA DO PERFIL", desenv)]])
     return [(f"Perfil do topo, desenv. {fx.desenvolvimento(do_topo, 1):.0f} mm", "Topo", "01 peça a cada 3 m"), (fx.REBITE, "Topo, por dentro", f"01x a cada {fx.CADA_REBITE:.0f} mm"), (fx.MASSA, "Topo", "Ao longo das duas abas")]
+
+
+def da_abertura(f: _Folha, p: Painel, x0: float, y0: float) -> list:
+    """O perfil da abertura e a pingadeira da verga da obra, com a medida de cada dobra: um par por profundidade da tampa."""
+    filas, itens = [], []
+    for tampa, marcas in tampas(p).items():
+        daqui, abertura, pinga = [], fx.perfil_da_abertura(p.e, tampa), fx.pingadeira_da_verga(p.e, tampa)
+
+        def perfil(f, x, y, pontos=abertura, t=tampa):
+            f.em(x, y, GRANDE)
+            dobras(f, [(h, u) for u, h in pontos], 1.0, {}, (), {1: f"TAMPA {_mm(t)}"}, troca=(1, 2, 4))
+
+        def pingadeira(f, x, y, pontos=pinga, t=tampa):
+            f.em(x, y, GRANDE)
+            q = [(h, u) for u, h in pontos]
+            dobras(f, [q[0], q[1], q[5], q[6]], 1.0, {}, (), {1: f"TAMPA {_mm(t)}"}, troca=(1,))
+            grossa(f, N_CHAPA, [q[2], q[3]], 2.4 / f.k)      # a dobra de 70, com a chapa indo e voltando
+            f.medida(q[2], q[3], (-1.0, 0.0), COTA_1)
+        for tipo, nome, desenhar, pontos, onde in ((ar.CONTORNO, "PERFIL DA ABERTURA", perfil, abertura, "Em volta das aberturas"), (ar.DA_VERGA, "PINGADEIRA DA VERGA", pingadeira, pinga, "Debaixo das vergas")):
+            if marcas.get(tipo):
+                desenv = _mm(fx.desenvolvimento(pontos))
+                daqui.append((f"{' E '.join(sorted(marcas[tipo]))}, {nome}, DESENV. {desenv} mm", desenhar))
+                itens.append((f"{nome.capitalize()}, desenv. {desenv} mm", onde, "01 peça a cada 3 m"))
+        filas.append(daqui)
+    montar(f, x0, y0, filas)
+    return itens
+
+
+def tampas(p: Painel) -> dict:
+    """{profundidade da tampa (mm): {tipo do arremate: [as marcas]}} das aberturas da obra."""
+    saida: dict = {}
+    for d in p.xs:
+        for x, marca in d.arremates:
+            if x.tipo in (ar.CONTORNO, ar.DA_VERGA):
+                do_tipo = saida.setdefault(fx.tampa_da_abertura(p.e, 1000 * d.valores["rufo"]), {}).setdefault(x.tipo, [])
+                if marca not in do_tipo:
+                    do_tipo.append(marca)
+    return saida
 
 
 def canto(f: _Folha, p: Painel, x0: float, y0: float) -> list:

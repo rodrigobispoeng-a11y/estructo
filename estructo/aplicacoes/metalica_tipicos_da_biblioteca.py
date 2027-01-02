@@ -58,12 +58,15 @@ class _Generica(_Folha):
         super().__init__(ft.ESCALA)
         self.espessura = espessura
 
+    def sem_a_obra(self, texto: str) -> str:
+        return _generico(texto, self.espessura)
+
     def texto(self, nivel, texto, *args, **k) -> None:
-        if texto := _generico(texto, self.espessura):
+        if texto := self.sem_a_obra(texto):
             super().texto(nivel, texto, *args, **k)
 
     def sublinhado(self, texto: str, *args, **k) -> None:
-        super().sublinhado(_generico(texto, self.espessura), *args, **k)
+        super().sublinhado(self.sem_a_obra(texto), *args, **k)
 
 
 def das_telhas() -> list[dt.DetalheTipico]:
@@ -77,8 +80,8 @@ def das_telhas() -> list[dt.DetalheTipico]:
         d = SimpleNamespace(p=SimpleNamespace(produto=p, variante=v, faces=[]), arremates=[], macro=SimpleNamespace(tipo=cj.REVESTIR if comeco.startswith("ISOFACHADA") else cj.COBRIR, parametros={}))
         do_painel = comeco.startswith("ISOFACHADA")
         fazer, medidas = ft.figuras(p, [d], pf.perfil(APOIO_DO_PAINEL if do_painel else APOIO_DA_TELHA))
-        nomes = {**{t: DO_PRODUTO[t] for t in fazer}, **{t: n for t, (n, _f) in MAIS.get(comeco, {}).items()}}
-        for titulo, figura in [*fazer.items(), *((t, g) for t, (_n, g) in MAIS.get(comeco, {}).items())]:
+        nomes = {**{t: DO_PRODUTO[t] for t in fazer if t in DO_PRODUTO}, **{t: n for t, (n, _f) in MAIS.get(comeco, {}).items()}}
+        for titulo, figura in [*((t, g) for t, g in fazer.items() if t in nomes), *((t, g) for t, (_n, g) in MAIS.get(comeco, {}).items())]:
             f = _Generica(variante if comeco == "TELHA-TP40" else "")
             figura(f, medidas, 0.0, 0.0)
             f.em(0.0, 0.0)

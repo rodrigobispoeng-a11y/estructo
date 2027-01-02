@@ -49,7 +49,7 @@ FUROU = 12.7                 # mm: a maior mesa que o parafuso autoperfurante at
 LINHA_DO_TEXTO = 3.3         # mm de papel
 NA_VIGA = ('PFS 12-24x1.1/2"', "CAB. LENTILHA")
 NA_CHAPA = 'PFS 1/4"-14x1"'
-CADA_ONDA = "01x CADA ONDA, MÁX. 300 mm"
+CADA_ONDA = ("01x CADA ONDA,", "MÁX. 300 mm")
 NOTA = "Fixações típicas de montagem (PFS: parafuso autoperfurante); conferir com o fornecedor da fôrma."
 
 
@@ -152,8 +152,8 @@ def _viga(f: _Folha, peca, marca: str, x: float, nome: float = 18.0) -> float:
 def _na_mesa(peca) -> tuple[str, ...]:
     """Como a fôrma prende na mesa: a mesa grossa não se fura, pede solda bujão."""
     if not peca.perfil:
-        return "FIXADOR A PÓLVORA", CADA_ONDA
-    return ("SOLDA BUJÃO", CADA_ONDA) if pf.perfil(peca.perfil).tf > FUROU else (*NA_VIGA, CADA_ONDA)
+        return "FIXADOR A PÓLVORA", *CADA_ONDA
+    return ("SOLDA BUJÃO", *CADA_ONDA) if pf.perfil(peca.perfil).tf > FUROU else (*NA_VIGA, *CADA_ONDA)
 
 
 def _prender(f: _Folha, peca, xs, y: float = 3.0) -> None:
@@ -279,19 +279,23 @@ class _Corte:
         _pfs(f, x - meio - 2.0, ht - meio + 2.0, 25.0, 6.3, 45.0)
         _pfs(f, x - pe - PE_DA_CINTA / 2, hf + 2.5, 25.0, 6.3)
         u = 0.55
-        _nota(f, [f"CINTA METÁLICA {_mm(CINTA)} mm", "01x A CADA 550 mm"], (x - 3.0 - u * (pe - 3.0), ht - 0.5 - u * (ht - hf - 3.0)), (col, self.alto + 14.0), 1.0)
-        _nota(f, [NA_CHAPA, "01x CADA PONTA DE CINTA"], (x - meio, ht - meio + 6.0), (col, self.alto + 5.0), 1.0)
-        _nota(f, ["CONTENÇÃO DE CONCRETO", f"H={_mm(ht)}, ABA {_mm(ABA)}, LÁBIO {_mm(LABIO)} A 45°"], (x + 1, 0.70 * ht), (col, self.alto - 4.5), 1.0)
+        notas = [([f"CINTA METÁLICA {_mm(CINTA)} mm", "01x A CADA 550 mm"], (x - 3.0 - u * (pe - 3.0), ht - 0.5 - u * (ht - hf - 3.0)), self.alto + 14.0),
+                 ([NA_CHAPA, "01x CADA PONTA DE CINTA"], (x - meio, ht - meio + 6.0), self.alto + 5.0),
+                 (["CONTENÇÃO DE CONCRETO", f"H={_mm(ht)}, ABA {_mm(ABA)},", f"LÁBIO {_mm(LABIO)} A 45°"], (x + 1, 0.70 * ht), self.alto - 4.5)]
         if tampa:
             _grossa(f, [(x - 4, 3.0), (x - 4, hf + 1.0), (x - 4 - TAMPA, hf + 1.0)], 0.8)
             _pfs(f, x - 17, hf + 2.0, 25.0, 6.3)
-            _nota(f, [f"TAMPA DA ONDA {_mm(TAMPA)}x{_mm(hf)}", f"{NA_CHAPA}, 01x CADA ONDA"], (x - 3, 0.6 * hf), (col, self.alto - 14.5), 1.0)
+            notas.append(([f"TAMPA DA ONDA {_mm(TAMPA)}x{_mm(hf)}", NA_CHAPA, "01x CADA ONDA"], (x - 3, 0.6 * hf), self.alto - 14.5))
         if na_viga:
             _prender(f, peca, (x - ABA / 2,))
         else:
             _pfs(f, x - ABA / 2, 3.0, 25.0, 6.3)
-        textos = _na_mesa(peca) if na_viga else (NA_CHAPA, "01x CADA ONDA BAIXA")
-        _nota(f, textos, (x - ABA / 2 + 2, -16.0), (col, -5.5), 1.0)
+        notas.append((_na_mesa(peca) if na_viga else (NA_CHAPA, "01x CADA ONDA BAIXA"), (x - ABA / 2 + 2, -16.0), -5.5))
+        livre = math.inf                                                      # de cima para baixo, sem uma encostar na outra
+        for textos, alvo, y in notas:
+            y = min(y, livre)
+            _nota(f, textos, alvo, (col, y), 1.0)
+            livre = y - len(textos) * LINHA_DO_TEXTO - 1.2
 
 
 def cortes(o, todas):
@@ -400,7 +404,7 @@ def _ponta(xs):
         if barra is not None:
             c.barra(barra, max(-MEIO + 15, -(barra.antes if fim else barra.depois) * 1000), min(borda - 25, (barra.depois if fim else barra.antes) * 1000) if not meio else borda - 25,
                     y, 8.0, meio)
-        c.contencao(borda, max(8.0, (meia - borda) / ESCALA + 5.0), True, borda - ABA < meia, peca)
+        c.contencao(borda, max(6.0, (meia - borda) / ESCALA + 5.0), True, borda - ABA < meia, peca)
         if abs(alem) > 1:
             f.medida((0.0, 0.0), (borda, 0.0), (0.0, -1.0), 21.0, _mm(abs(alem)))
         c.altura(-MEIO)

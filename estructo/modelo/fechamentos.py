@@ -58,6 +58,7 @@ class Face:
     calha: object = None                      # AS.9m: a do beiral
     rincao: object = None                     # AS.9o: a de entre esta água e a vizinha; fica na primeira das duas
     obliquas: list[str] = field(default_factory=list)        # peças que cruzam a área sem ser paralelas a nenhum lado: não recebem carga
+    no_vao: dict = field(default_factory=dict)               # AS.2z7: {vão da parede: as cotas das longarinas que passam nele, as da abertura também}
     donos: list = field(default_factory=list)                # AS.9f: os `Apoio` da área, para a carga e a verificação da laje
     paralelas: list = field(default_factory=list)            # AS.9k: as peças ao longo das chapas; nelas, `s` é a posição em t e `t0` e `t1` são em s
     travessas: list = field(default_factory=list)            # AS.9s: as do requadro dos vãos, em que as chapas também se apoiam
@@ -720,10 +721,22 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
             base = (pe[0], pe[1], 0.0)
             faces.append(_face(f"{m.nome}{'.' + r.rstrip('|') if r else ''}", [base, (*base[:2], 1.0)], [n], afastamento, u, regiao,
                                _sem_repetir(b.inicio[2] for b in minhas), arremates=arremates, pavimento_id=bm.pavimento_da_cota(edificio, topo), cantos=cantos,
-                               vaos=vaos_na_telha, contornos=contornos))
+                               vaos=vaos_na_telha, contornos=contornos, no_vao={k: _no_vao(edificio, pe, u, n, x) for k, x in enumerate(vaos_na_telha)}))
     if not faces:
         raise ConjuntoInvalido("escolha as longarinas de um fechamento")
     return faces
+
+
+def _no_vao(edificio, pe, u, n, vao) -> list[float]:
+    """As cotas das longarinas da parede que passam por mais da metade da largura do vão (x0, x1, …), embaixo, em cima ou na borda dele."""
+    saida = []
+    for b in edificio.barras_metalicas:
+        if b.funcao == bm.LONGARINA and abs(b.inicio[2] - b.fim[2]) <= NA_LINHA:
+            p, q = ([i - j for i, j in zip(w, pe)] for w in (b.inicio, b.fim))
+            x0, x1 = sorted((_escalar(p, u), _escalar(q, u)))
+            if max(abs(_escalar(w, n)) for w in (p, q)) <= NA_LINHA and min(x1, vao[1]) - max(x0, vao[0]) > (vao[1] - vao[0]) / 2:
+                saida.append(b.inicio[2])
+    return sorted(saida)
 
 
 def _ate_a_face(edificio, pe, u, n, afastamento: float, x: tuple, vao) -> tuple:

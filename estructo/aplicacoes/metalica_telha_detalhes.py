@@ -41,6 +41,7 @@ TOTAL = {"Isotelha trapezoidal 1000": 1085.0, "Trapezoidal 40/980": 1040.0, "Tra
 COSTURA = (fx.COSTURA.texto, fx.COSTURA.compr)
 VEDACAO, DA_COSTURA = "COM ARRUELA E NEOPRENE", "01x A CADA 500 mm"
 FIM_DO_PARAFUSO = 60.0       # mm, do parafuso de costura à ponta do arremate
+JUNTO_DA_PONTA = 0.10                                         # m: a longarina da própria borda do vão
 FITA = 0.08                  # a inclinação abaixo da qual o transpasse leva fita, nas telhas sem manual (Ananda)
 DA_BORDA = 8.0               # mm, o menos que a costura fica da ponta da aba
 ENCOSTA = 4.0                # mm: a mesa a menos disto da telha é apoio dela
@@ -604,6 +605,12 @@ def tem_onda(d) -> bool:
     return na_terca(d.p.produto, d.p.variante) is not None and d.p.produto.passo > 0
 
 
+def _sem_apoio(face, vao: int, lado: int) -> float:
+    """m da ponta do painel, embaixo (-1) ou em cima (1) do vão, à longarina mais próxima do lado dele; sem nenhuma, à outra ponta da parede."""
+    s, fim = face.vaos[vao][3 if lado > 0 else 2], face.regiao.bounds[3 if lado > 0 else 1]
+    return min((abs(a - s) for a in face.no_vao[vao] if (a - s) * lado > -JUNTO_DA_PONTA), default=abs(fim - s))
+
+
 def notas(d) -> list[str]:
     """As do desenho dos detalhes, com o que passa do usual para verificar."""
     saida = []
@@ -632,7 +639,9 @@ def notas(d) -> list[str]:
             saida.append(f"VERIFICAR: o recobrimento na emenda é de {1000 * d.valores['recobrimento']:.0f} mm; o manual pede {fx.DO_TRANSPASSE:.0f} mm.")
     if fx.com_detalhe(d.p.produto, d.p.variante) and not cobre:
         for onde, v in (("no pé", max((x.apoios[0] - x.regiao.bounds[1] for x in d.p.faces if x.apoios), default=0.0)),
-                        ("no topo", max((x.regiao.bounds[3] - x.apoios[-1] for x in d.p.faces if x.apoios), default=0.0))):
+                        ("no topo", max((x.regiao.bounds[3] - x.apoios[-1] for x in d.p.faces if x.apoios), default=0.0)),
+                        ("no peitoril", max((_sem_apoio(x, k, -1) for x in d.p.faces for k, v in enumerate(x.vaos) if k in x.no_vao and not v[4]), default=0.0)),
+                        ("na verga", max((_sem_apoio(x, k, 1) for x in d.p.faces for k in x.no_vao), default=0.0))):
             if 1000 * v > fx.ALEM_DO_PAINEL + 1.0:
                 saida.append(f"VERIFICAR: {onde} o painel passa {1000 * v:.0f} mm da longarina mais próxima; sem apoio na ponta, o manual aceita até {fx.ALEM_DO_PAINEL:.0f} mm.")
     curtas: dict[str, float] = {}

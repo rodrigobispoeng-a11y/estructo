@@ -162,7 +162,7 @@ def test_folha_da_trapezoidal():
 def test_isotelha_prende_pela_crista_na_secao_e_nos_cortes():
     p, e, *_ = _telhado(**ISOTELHA, espessura="PIR 30 mm", comprimento=4.0, recobrimento=0.15)
     t = _tipicas(p, e)
-    assert "NO ALTO DO TRAPÉZIO" in t and "02x POR TELHA EM CADA TERÇA" in t
+    assert "NO ALTO DO TRAPÉZIO 02x POR TELHA EM CADA TERÇA" in " ".join(t)
     (_n, d), = _docs(p, e, "Detalhes do telhamento").items()
     assert any(x.startswith('PFS 12-14x4"') for x in d)
     assert "04x POR TELHA EM CADA ABA" in d and "04x POR TELHA NA ONDA ALTA" in d

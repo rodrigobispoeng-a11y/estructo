@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from estructo.aplicacoes import metalica_figuras as mf
 from estructo.aplicacoes import metalica_fixacoes_tipicas as ft
 from estructo.aplicacoes import metalica_tipicos_da_biblioteca as tb
+from estructo.aplicacoes.metalica_folha import _Folha
 from estructo.desenho import detalhes_tipicos as dt
 from estructo.desenho import documento as dd
 from estructo.desenho import padrao_tipicos as pt
@@ -149,6 +151,38 @@ def test_cortes_da_obra_no_padrao_do_manual(oitao):
     assert not [t for t in textos if t.startswith(("TS", "CV", "CC"))]
 
 
+def _parede_com_janela(rufo, sem=()):
+    from tests.test_fechamentos_as9a import DA_LATERAL, JANELA, _com_tercas
+    p, e, *_ = _com_tercas()
+    f = _por(e, cj.FECHAMENTO, **DA_LATERAL)
+    _por(e, cj.ABERTURA, **JANELA)
+    _por(e, cj.REVESTIR, base=list(f.barras.values())[:1], linha="Painel isotérmico", produto="Isofachada 1100", espessura="70 mm", beiral=False, rufo=rufo)
+    e.barras_metalicas[:] = [b for b in e.barras_metalicas if not (b.funcao == "Longarina" and any(abs(b.inicio[2] - z) < 0.02 for z in sem))]
+    return p, e
+
+
+def _textos(p, e, pedaco) -> list[str]:
+    from estructo.aplicacoes import metalica_desenho as md
+    nomes = frozenset(i.nome for i in md.inventario(md.montar(e, p.criterios)) if pedaco in i.nome)
+    return [x.anotacao.texto for d in md.documentos(e, p.criterios, md.Escolha(desenhos=nomes))[0] for x in d.objetos if x.anotacao is not None and x.anotacao.texto]
+
+
+def test_perfis_da_abertura_com_todas_as_dobras():
+    """Painel de 70 e rufo pedido de 50: a tampa passa a 70 + 20 + 30 = 120. Abertura: 20 + 120 + 50 + 20 + 15 + 10 = 235; pingadeira: 20 + 120 + 2 · 70 + 10 = 290."""
+    textos = _textos(*_parede_com_janela(0.05), ft.NOME)
+    assert textos.count("TAMPA 120") == 2
+    for t in ("PERFIL DA ABERTURA, DESENV. 235 mm", "PINGADEIRA DA VERGA, DESENV. 290 mm"):
+        assert any(t in x for x in textos), t
+    assert "VERIFICAR na obra a tampa do perfil da abertura (120 mm)" in " ".join(textos)
+
+
+def test_peitoril_longe_da_longarina_avisa():
+    """Janela de 1,60 a 2,60 m sem as longarinas dela: o painel de baixo passa 400 mm da longarina de 1,20 m, e o manual aceita 300."""
+    from estructo.aplicacoes import metalica_telhamento as tl
+    assert not any("no peitoril" in t for t in _textos(*_parede_com_janela(0.15), tl.CORTES))
+    assert "no peitoril o painel passa 400 mm" in " ".join(_textos(*_parede_com_janela(0.15, sem=(1.60, 2.60)), tl.CORTES))
+
+
 @pytest.mark.parametrize("topo", [True, False])
 def test_linha_de_dobra_do_rufo_na_parede(monkeypatch, topo):
     """«Falta a linha de dobra no rufo», do Eng. Rodrigo: a dobra de 90° aparece na perspectiva, da ponta à ponta do rufo."""
@@ -227,3 +261,30 @@ def test_viga_de_concreto_nao_puxa_a_borda():
     (f,) = [fc.paginar(e, x).faces[0] for x in e.conjuntos_metalicos if x.tipo == cj.AREA]
     assert f.regiao.bounds[2:] == pytest.approx((5.076, 12.102))
     assert f.no_espaco(0.0, 0.0, 0.0)[1] == pytest.approx(0.0)
+
+
+# --- as chamadas ---------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("texto,linhas", [
+    ("REBITE POP 4,0x15 mm", ["REBITE POP 4,0x15 mm"]),
+    ("01x A CADA 200 mm EM CADA ABA", ["01x A CADA 200 mm", "EM CADA ABA"]),
+    ("TERÇA Ue 150 × 60 × 20 × 2,00", ["TERÇA", "Ue 150 × 60 × 20 × 2,00"]),
+    ("01x A CADA 500 mm, NA ONDA ALTA", ["01x A CADA 500 mm,", "NA ONDA ALTA"]),
+])
+def test_texto_da_chamada_quebra_sem_separar_a_unidade(texto, linhas):
+    """Pedido do Eng. Rodrigo de 02/01/2027, 10h14: chamadas curtas e texto quebrado, para o detalhe ficar compacto."""
+    assert mf.quebrar([texto]) == linhas
+
+
+def test_chamadas_curtas_fora_do_desenho_e_sem_se_cruzar():
+    """Um quadrado de 100 mm com três chamadas à direita, uma com o alvo fundo nele, e uma cota do mesmo lado."""
+    f = _Folha(5)
+    f.em(0.0, 0.0)
+    f.anel(1, [(0, 0), (100, 0), (100, 100), (0, 100)])
+    f.medida((100, 0), (100, 30), (1.0, 0.0), 8.0)
+    mf.em_coluna(f, (0, 0, 100, 100), [(["A CADA 200 mm"], (100, 90), 1.0), (["MASSA"], (95, 85), 1.0), (["PERFIL"], (100, 15), 1.0)])
+    textos = {o.anotacao.texto: o.anotacao.pontos[0] for o in f.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"}
+    borda, mm = f.p((100, 0))[0], f.mm
+    for t in ("A CADA 200 mm", "MASSA"):
+        assert 3.0 * mm < textos[t][0] - borda < 12.0 * mm, t
+    assert textos["PERFIL"][0] - borda > 11.0 * mm                                                       # além da cota, que fica a 8 mm
+    assert textos["A CADA 200 mm"][1] - textos["MASSA"][1] > 2.5 * mm

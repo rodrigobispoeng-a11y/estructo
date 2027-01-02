@@ -410,7 +410,8 @@ def test_isofachada_com_o_clipe_e_os_parafusos_do_manual():
     p, e, _f, _telha = _parede(produto={"linha": pr.ISOTERMICO, "produto": "Isofachada 1100", "espessura": "50 mm"})
     t = _textos(_docs(p, e)["Detalhes do telhamento - TP1"])
     assert "DISPOSIÇÃO DOS PAINÉIS" in t and not any(x.startswith("SEÇÃO") or "pelo fabricante" in x for x in t)
-    assert {"CLIPE PAINEL 50 mm", "01x POR PAINEL EM CADA LONGARINA", 'PFS 12-14x1.1/2"', "02x POR CLIPE"} <= set(t)
+    junto = " ".join(t)
+    assert "CLIPE PAINEL 50 mm 01x POR PAINEL EM CADA LONGARINA" in junto and 'PFS 12-14x1.1/2" 02x POR CLIPE' in junto
 
 
 def test_painel_isotermico_nao_ganha_parafuso_de_telha(monkeypatch):

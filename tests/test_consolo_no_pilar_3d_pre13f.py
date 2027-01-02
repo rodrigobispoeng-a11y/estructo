@@ -160,3 +160,14 @@ def test_ifc_e_tekla_com_a_posicao_do_consolo(modelo, tmp_path):
     next(c for c in e.pavimentos[1].consolos if c.nome == "C1").rebaixo += 0.05
     assert pd.mudou(docs["P1"].posicao_modelo, pd.posicao_analitica(e, docs["P1"]))
     assert not pd.mudou(docs["P3"].posicao_modelo, pd.posicao_analitica(e, docs["P3"]))
+
+
+def test_o_grampo_do_meio_abraca_pelo_outro_lado_da_alca(modelo):
+    """D-4539: no P2 o grampo da barra do meio corria dentro do gancho das duas alças; passa para o outro lado da barra, à mesma distância dela."""
+    _p, _e, docs = modelo
+    d = docs["P2"].aplicacao["modelo_3d"]
+    com, sem = ({b.id: b for b in pp3.colocar(x)[0] if b.elemento == "P2" and len(b.pontos) == 2 and b.uso == "estribo"}
+                for x in (d, {k: v for k, v in d.items() if k != "alca"}))
+    mudaram = [i for i in com if com[i].pontos != sem[i].pontos]
+    assert com.keys() == sem.keys() and mudaram
+    assert any(com[i].pontos[0][1] == pytest.approx(-sem[i].pontos[0][1]) and com[i].pontos[0][2] == sem[i].pontos[0][2] for i in mudaram)

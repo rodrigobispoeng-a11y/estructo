@@ -693,10 +693,12 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
     from estructo.aplicacoes import painel_alveolar_desenho as pad
+    from estructo.aplicacoes import painel_alveolar_montagem_desenho as pam
     from estructo.aplicacoes import painel_pi_desenho as pip
     from estructo.aplicacoes import painel_pi_montagem_desenho as ppm
     from estructo.lajes import ponta_pi
     from estructo.modelo import bainhas_da_capa as bc
+    from estructo.modelo import pecas_alveolares as pal
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
     lista = pc.pecas(edificio, criterios)
@@ -710,7 +712,9 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     esperas_do_pi = ponta_pi.do_edificio(projeto, edificio, diafragmas)
     avisos += [f"{x.peca}: painel π sem as barras da ponta que passam a força do vento para a cinta: {x.motivo}" for x in esperas_do_pi.values() if x.motivo]
     do_pi = pip.documentos(edificio, criterios, esperas_do_pi) + ppm.documentos(edificio, criterios)
-    return pd.documentos(edificio, criterios, da_forma) + pad.documentos(edificio, criterios) + do_pi, avisos
+    posicoes = pal.posicoes(edificio)
+    alveolares = pad.documentos(edificio, criterios, posicoes) + pam.documentos(edificio, criterios, posicoes)
+    return pd.documentos(edificio, criterios, da_forma) + alveolares + do_pi, avisos
 
 
 def _do_diafragma(ctx, avisos: list) -> list:
@@ -737,8 +741,19 @@ def _pilares_com_diafragma(ctx):
 
 def _pecas_com_diafragma(ctx):
     avisos: list = []
-    docs, mais = _pecas(ctx.projeto, ctx.edificio, ctx.grelhas, _do_diafragma(ctx, avisos))
-    return docs, avisos + mais
+    diafragmas = _do_diafragma(ctx, avisos)
+    docs, mais = _pecas(ctx.projeto, ctx.edificio, ctx.grelhas, diafragmas)
+    return docs + _montagem_das_pecas(ctx.projeto, ctx.edificio, ctx.grelhas, diafragmas), avisos + mais
+
+
+def _montagem_das_pecas(projeto, edificio, grelhas=None, diafragmas=None) -> list:
+    """PRE.17: a planta de montagem das vigas e dos pilares, por pavimento e etapa, com as marcas das pranchas de fôrma."""
+    from estructo.aplicacoes import ligacoes_do_pilar as lp
+    from estructo.aplicacoes import montagem_pecas_desenho as mpd
+    from estructo.modelo import pecas_pre_moldadas as pc
+    criterios = getattr(projeto, "criterios", ()) or ()
+    lista = pc.pecas(edificio, criterios)
+    return mpd.documentos(edificio, criterios, lp.das_formas(projeto, edificio, lista, grelhas, diafragmas)[0]) if lista else []
 
 
 def _diafragma(ctx):
@@ -944,7 +959,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar"),
                                                 ("forma_pre_moldado", "painel_pi"), ("armadura_laje", "painel_pi"),
-                                                ("forma_pre_moldado", "montagem_paineis_pi")},
+                                                ("forma_pre_moldado", "montagem_paineis_pi"), ("forma_pre_moldado", "montagem_alveolares"),
+                                                ("forma_pre_moldado", "montagem_pecas")},
          _pecas_com_diafragma),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
@@ -1219,6 +1235,17 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                         depois = _copia(d)
                         depois.desatualizado = True
                         alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
+            elif _montagem_em_outras_etapas(d, docs, edificio):
+                if d.verificacao == vf.GERADA:
+                    res.divididos.append(d.nome)
+                    apagados += _entradas_apagar(edificio, d)
+                else:
+                    res.desatualizados.append(d.nome)
+                    res.avisos.append(f"{d.nome}: editada ou verificada; as etapas mudaram e as peças dela agora estão em outras plantas, apague-a")
+                    if not d.desatualizado:
+                        depois = _copia(d)
+                        depois.desatualizado = True
+                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
                 res.avisos.append(f"{d.nome}: {'nenhuma barra complementar é mais necessária' if d.aplicacao['face'] == 'complementar' else 'nenhum estribo é mais necessário'}; "
                                   "a planta saiu do projeto")
@@ -1275,6 +1302,19 @@ def _lances_em_outro(doc, docs) -> bool:
     novos = [d for d in docs if _lances_do_detalhe(d) & lances]
     return bool(lances) and any((d.aplicacao or {}).get("conjunto") for d in (doc, *novos)) and \
         lances <= set().union(*map(_lances_do_detalhe, novos))
+
+
+def _montagem_em_outras_etapas(doc, docs, edificio) -> bool:
+    """D-4544: a planta de montagem de um pavimento cujas peças, as que ainda existem, saíram agora em plantas de outras etapas ou repetições."""
+    def pecas(d) -> set:
+        a = d.aplicacao or {}
+        return set(a.get("lajes") or a.get("elementos") or ())
+    tipo = (doc.aplicacao or {}).get("tipo")
+    novas = [d for d in docs if d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == tipo]
+    if tipo not in ("montagem_vigotas", "montagem_paineis_pi", "montagem_alveolares", "montagem_pecas") or not novas:
+        return False
+    existem = {x.id for x in (*edificio.pilares, *(x for p in edificio.pavimentos for x in (*p.vigas, *p.lajes)))}
+    return pecas(doc) & existem <= set().union(*map(pecas, novas))
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

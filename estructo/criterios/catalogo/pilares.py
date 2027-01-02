@@ -45,6 +45,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: As,máx em porcentagem de Ac (na emenda, com 2·As, se o critério acima estiver ligado)",
                       "Pilares: armadura longitudinal", 8.0, 4.0, 10.0, "adimensional", "17.3.5.3.2 (D-2065)",
                       _TODOS, ("dimensionamento de pilares",)),
+    # D-4539 (Eng. Rodrigo, 02/01/2027): 30 cm de fábrica, como o TQS; o limite da norma (mín(2b; 40 cm)) vale sempre
+    DefinicaoCriterio("pilares_espacamento_maximo",
+                      "Pilares: espaçamento máximo entre eixos das barras longitudinais (além do limite da norma, 2b e 40 cm)",
+                      "Pilares: armadura longitudinal", 0.30, 0.05, 0.40, "comprimento", "18.4.2.2 (D-4539)",
+                      _TODOS, ("dimensionamento de pilares",)),
     DefinicaoCriterio("pilares_tolerancia_vertice",
                       "Pilares: barra no vértice até k·√2·(c + φt + φℓ/2) do vértice: fator k",
                       "Pilares: armadura longitudinal", 1.25, 1.0, 3.0, "adimensional", "18.4.2.2 (D-237)",
@@ -327,9 +332,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pilares: λ entre 90 e 140 pelo pilar-padrão N-M-1/r com rigidez secante (como o TQS)",
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.8.3.3.4, 15.3.1 e 15.8.4 (D-3510)",
                       _TODOS, ("dimensionamento de pilares",), tipo="sim/não"),
-    # U.11d2 (D-4530): só no pilar «Discretizado» em L, U ou T; não = a repartição da seção inteira pelas tensões (D-307)
+    # U.11d2 (D-4530): no pilar «Discretizado» em L, U ou T e, no Modelo VI, nas faixas da «Inércia à torção aproximada»
+    # (U.11d3, D-4532); no Modelo IV, leva N, Mx, My e T da barra única às faixas dela
+    # (U.11d4, D-4635); não = a repartição da seção inteira pelas tensões (D-307)
     DefinicaoCriterio("pilares_faixas_do_portico",
-                      "Pilares: faixas do pilar-parede discretizado com os esforços de cada lâmina no pórtico",
+                      "Pilares: faixas do pilar-parede com os esforços das lâminas ou faixas do pórtico",
                       "Pilares: 2ª ordem local", True, 0.0, 0.0, "adimensional", "15.9.3 (D-4530)", _TODOS,
                       ("dimensionamento de pilares",), tipo="sim/não"),
     DefinicaoCriterio("pilares_unir_lances_sem_travamento",
@@ -464,6 +471,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "pilares_dispensa_minimo_cortante_tqs": ("Pilares",),
     "pilares_emenda_traspasse": ("Pilares",),
     "pilares_taxa_maxima": ("Pilares",),
+    "pilares_espacamento_maximo": ("Pilares",),
     "pilares_tolerancia_vertice": ("Pilares",),
     "pilares_bitolas_longitudinais": ("Pilares",),
     "pilares_bitolas_mistas_saltos": ("Pilares",),

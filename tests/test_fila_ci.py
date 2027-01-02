@@ -1429,3 +1429,24 @@ def test_parte_pulada_nao_instala_nem_testa():
     passos = depois.split("\n      - ")
     assert all("env.PULAR != '1'" in p for p in passos[1:]), [p.splitlines()[0] for p in passos if "PULAR" not in p]
     assert 'export CI_PARTE="$PRE_PARTE"' in pre
+
+
+# --- lote empilhado sobre um lote de baixo que acabou sem passar (01/01/2027) ---------------------------------------
+def test_empilhado_sobre_lote_de_baixo_cortado_nao_segura_a_fila():
+    """01/01/2027: o lote das 22h02 (#2987, #2992) foi cortado nos 55 min às 23h03; o empilhado das 22h55 em cima dele
+    nunca mescla, e a fila esperava ele acabar para montar o lote seguinte."""
+    baixo = _rodada(10, "cancelled", criada="2027-01-01T22:02:00Z", titulo="fila lote #1@a,#2@b")
+    cima = _rodada(11, None, status="in_progress", criada="2027-01-01T22:55:00Z", titulo="fila lote #3@c sobre #1@a,#2@b")
+    api = ApiFalsa([], em_curso=[baixo, cima])
+    assert fila.lote_de_baixo_morto(api, fila.ler_lote("#1@a,#2@b"))
+    assert fila.lotes_em_curso(api, None) == []
+
+
+def test_empilhado_sobre_lote_de_baixo_rodando_ou_verde_continua_em_curso():
+    for conclusao, status in ((None, "in_progress"), ("success", "completed")):
+        baixo = _rodada(10, conclusao, status=status, criada="2027-01-01T22:02:00Z", titulo="fila lote #1@a,#2@b")
+        cima = _rodada(11, None, status="in_progress", criada="2027-01-01T22:55:00Z",
+                       titulo="fila lote #3@c sobre #1@a,#2@b")
+        api = ApiFalsa([], em_curso=[baixo, cima])
+        assert not fila.lote_de_baixo_morto(api, fila.ler_lote("#1@a,#2@b"))
+        assert cima in fila.lotes_em_curso(api, None)

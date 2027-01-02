@@ -14,9 +14,11 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLab
 from estructo.aplicacoes import cores_aco as ca
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import face_no_3d as fc
+from estructo.aplicacoes import tesoura_por_pontos as tp
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import nos_metalicos as nm
@@ -34,6 +36,7 @@ from estructo_ui.vista_trabalho.quadro3d import DE_CARGA, MOVER, NO, Quadro3D
 
 EM_3D = "3d"                                    # o que o item «Estrutura 3D» da árvore guarda
 SO_3D = (NO, MOVER, qd.PLANO_FACE)
+MACROS = (cj.TESOURA,)                          # MET.44: as que também se marcam no 3D, com o painel depois dos pontos
 INSTRUCAO = {qd.SELECIONAR: "Clique num nó ou numa barra, ou arraste uma janela. Ctrl soma, Delete apaga. O botão direito gira.",
              qd.BARRA: "Marque os nós em sequência. O traço prende em X, Y e Z; Shift só anda neles. Esc ou o botão direito larga.",
              NO: "Marque o lugar do nó, ou digite x;y;z.",
@@ -41,6 +44,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num nó ou numa barra, ou arraste uma janela
              qd.PLANO_2: "Plano vertical: marque dois pontos. Ele abre em 2D.",
              qd.PLANO_3: "Plano por três pontos, em qualquer inclinação. Ele abre em 2D.",
              qd.PLANO_FACE: "Clique na face da chapa ou do perfil. O plano dela abre em 2D.",
+             cj.TESOURA: "Marque os dois apoios da tesoura em qualquer lugar do espaço, ou digite x;y;z. Depois do segundo abrem os valores dela.",
              MOVER: "Clique no nó e depois no lugar novo. As barras ligadas vão junto."}
 DICA_COORDENADA = "Em metros: x;y;z, ou x;y no nível escolhido; @dx;dy;dz a partir do último ponto; ou só o comprimento, na direção do cursor."
 NA_FACE = "x;y ou @dx;dy na face", "Em metros: x;y a partir do canto da face apontada, onde estão os eixos, ou @dx;dy a partir do último ponto."      # AS.7e
@@ -328,6 +332,9 @@ class Modo3D:
         self.quadro_3d.janelaEscolheu.connect(self._janela_escolheu)
         self.quadro_3d.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_3d.rotulo_do_traco = self._rotulo_do_traco
+        self.apoios: tuple = ()                             # MET.44: os dois da tesoura que o painel mostra, ainda não criada
+        self._antes_dos_apoios: tuple = ()                  # (valores do usuário, os que os apoios deram, o que ele mudou à mão)
+        self.quadro_3d.previa_do_traco = lambda a, b: tp.previa(self.edificio, a, b, self._valores_do_usuario()[0])
         for nome, texto, desenho in ((NO, "Nó", "no_metalico"), (MOVER, "Mover nó", "mover")):
             self.acoes[nome] = acao_da_fita(self, texto, desenho, INSTRUCAO[nome], lambda n=nome: self.usar(n), grupo)
             self.acoes[nome].setVisible(False)
@@ -428,7 +435,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, qd.PARAFUSOS, qd.PLANO_2, qd.PLANO_3, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, qd.PARAFUSOS, qd.PLANO_2, qd.PLANO_3, *SO_3D, *MACROS, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in (*SO_3D, *DE_CARGA):
             ferramenta = qd.SELECIONAR
@@ -487,6 +494,7 @@ class Modo3D:
             atuais.remove(ja) if ja is not None else atuais.append(p)
         self.quadro_3d.nos_escolhidos = atuais
         self._largar_solda()                                # MET.36b
+        self._fechar_a_tesoura()
         self.definir_selecao(())
         self.elementoClicado.emit("", False)
 
@@ -507,6 +515,7 @@ class Modo3D:
             return
         self.quadro_3d.nos_escolhidos = []
         self._largar_solda()
+        self._fechar_a_tesoura()
         self.definir_selecao(self.selecao | set(ids) if somando else ids)
         self.elementoClicado.emit("", False)
 
@@ -529,6 +538,8 @@ class Modo3D:
                 self.quadro_3d.update()
         elif self.ajuste:
             self._pontos_do_ajuste(pontos)
+        elif ferramenta == qd.MACRO:
+            self._apoios_marcados(*pontos)
         elif ferramenta in qd.DE_PLANO:
             self._criar_plano(ferramenta, pontos)
         elif ferramenta == qd.PARAFUSOS:
@@ -538,6 +549,47 @@ class Modo3D:
             self._fazer(lambda: nm.criar_no(self.edificio, pontos[0]), "Nó criado.")
         elif ferramenta == MOVER:
             self.mover_no(*pontos)
+
+    # --- tesoura por dois pontos (MET.44) -----------------------------------------------------------------------------
+    def _valores_do_usuario(self) -> tuple[dict, frozenset]:
+        """Os do painel sem o que o programa pôs por causa dos apoios de antes, e os que foram mudados à mão depois disso."""
+        agora = self.painel.valores()
+        if not self._antes_dos_apoios:
+            return agora, frozenset()
+        dele, dados, escolhidos = self._antes_dos_apoios
+        mudou = {k for k, x in agora.items() if x != dados.get(k)}
+        return {k: x if k in mudou else dele.get(k, x) for k, x in agora.items()}, escolhidos | mudou
+
+    def _apoios_marcados(self, a, b) -> None:
+        """Os dois apoios estão dados: abre o painel com a prévia. Outros dois trocam os apoios e deixam os valores."""
+        if tp.vao(a, b) < tp.VAO_MINIMO:
+            self.avisar(f"Os apoios da tesoura ficam a pelo menos {formatar_numero(100 * tp.VAO_MINIMO, 0)} cm em planta. Marque outro segundo apoio.")
+            self.quadro_3d.marcados = [a]
+            return
+        self.apoios = (a, b)
+        dele, escolhidos = self._valores_do_usuario()
+        self.painel.levar(tp.pelos_apoios(self.edificio, a, b, dele, escolhidos))
+        self._antes_dos_apoios = dele, self.painel.valores(), escolhidos
+        self.painel.como.setText(tp.texto(a, b) + " Mude os valores e crie. Para trocar os apoios, marque outros dois pontos.")
+        self.painel.show()
+        self._mostrar_ou_nao_propriedades()
+        self._atualizar_previa()
+
+    def _largar_apoios(self) -> bool:
+        """Fecha o painel da tesoura ainda não criada; a ferramenta continua na mão."""
+        havia, self.apoios = bool(self.apoios), ()
+        if havia:
+            self.painel.hide()
+            self._mostrar_ou_nao_propriedades()
+            self.quadro_3d.previa = []
+            self.quadro_3d.update()
+        return havia
+
+    def _fechar_a_tesoura(self) -> None:
+        """A escolhida no 3D deixa o painel quando a escolha passa a ser outra."""
+        if self.macro is not None:
+            self._mostrar_macro(None)
+            self._previa_da_copia()
 
     def _fazer(self, comando, pronto: str) -> bool:
         try:
@@ -583,7 +635,7 @@ class Modo3D:
                                              self.campos["modo"].valor()), "1 cópia feita." if vezes == 1 else f"{vezes} cópias feitas.")
 
     def _previa_da_copia(self) -> None:
-        if self.ajuste or self.tipo_da_ligacao or self.ligacao is not None:            # a prévia é da ferramenta em uso
+        if self.ajuste or self.tipo_da_ligacao or self.ligacao is not None or not self.painel.isHidden():            # a prévia é da ferramenta em uso
             return
         copia = self.painel_nos.copia() if self.em_3d and self.painel_cargas.isHidden() and \
             self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None

@@ -192,7 +192,7 @@ def test_t_que_nao_e_pilar_parede_fica_sem_segunda_ordem_localizada():
 def test_torcao_descontada_nas_faixas_das_laminas():
     """D-4531: com T = 40 kN·m, a Asl de torção sai das barras também nas faixas e o lance atende sem a pendência."""
     r = _dimensionar("Em L", [(0.8, 0.2), (0.8, 0.2)], n=1500.0, t=40.0)
-    assert r.torcao_no_arranjo and r.faixas and r.faixas_sem_torcao and r.ok, r.pendencias
+    assert r.torcao_no_arranjo and r.faixas and r.ok, r.pendencias
     # sem as faixas do pórtico, o lance também atende: a mudança não cria pendência
     assert _dimensionar("Em L", [(0.8, 0.2), (0.8, 0.2)], n=1500.0, t=40.0, faixas_do_portico=False).ok
 
@@ -212,7 +212,7 @@ def test_torcao_com_a_faixa_governando_o_arranjo():
         for c, t in (("C1", 40.0), ("C2", 0.0)) for est, z, s in (("base", 0.0, 1), ("topo", 3.0, -1))]
     (r,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar()).values()
     (inteira,) = dm.dimensionar_pilares(ed, es, opcoes=OpcoesPilar(faixas_do_portico=False)).values()
-    assert r.ok and r.faixas_sem_torcao and set(r.torcao_no_arranjo) == {"C1"}
+    assert r.ok and set(r.torcao_no_arranjo) == {"C1"}
     assert r.escolha.arranjo.area > 1.2 * inteira.escolha.arranjo.area
     sec = r.escolha.secao
     filtro = dm.filtro_do_lance(p, pav.id, r.faixas, sec.concreto)

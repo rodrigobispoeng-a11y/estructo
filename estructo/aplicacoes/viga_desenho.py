@@ -141,6 +141,8 @@ def _com_pontas(b, ini: list, reto: list, fim: list) -> list:
 
 
 class _Viga:
+    y_simbolo = Y_SIMBOLO
+
     def __init__(self, res, arm: am.ArmacaoViga):
         self.res, self.arm = res, arm
         self.ent, self.par = res.entrada, res.parametros
@@ -1150,7 +1152,7 @@ class _Viga:
         x = self.X(corte.s) + 0.3
         self.x_simbolos = getattr(self, "x_simbolos", []) + [x]
         y_baixo = self._y_simbolo_baixo(x, letra)
-        for y, cima in ((self.H + Y_SIMBOLO, True), (y_baixo, False)):
+        for y, cima in ((self.H + self.y_simbolo, True), (y_baixo, False)):
             self._simbolo(x, y, letra, cima)
         if y_baixo < -Y_SIMBOLO_BAIXO:             # a seta que desceu entra na altura das linhas das faces, que param nela
             self._textos_na_face.append((x - 0.3 - SETA, x, y_baixo - ALTURA_SIMBOLO, y_baixo))

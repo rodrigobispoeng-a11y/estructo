@@ -269,9 +269,12 @@ def trechos_da_viga(vertices, triangulos, direcao=None) -> list[Trecho]:
 def eixo_curvo(vertices, triangulos) -> tuple[list[tuple[float, float]], float] | None:
     """A viga curva ou quebrada num corpo só: a polilinha do meio, pelos dois lados compridos com o mesmo número de vértices."""
     partes = _poligonos(projecao(vertices, triangulos))
-    if len(partes) != 1:
-        return None
-    pts = list(partes[0].exterior.coords)[:-1]
+    return eixo_do_contorno(partes[0]) if len(partes) == 1 else None
+
+
+def eixo_do_contorno(area: Polygon) -> tuple[list[tuple[float, float]], float] | None:
+    """(polilinha do meio, largura) da faixa curva ou quebrada, pelo contorno dela."""
+    pts = list(area.exterior.coords)[:-1]
     n = len(pts)
     if n < 6 or n % 2:
         return None
@@ -286,7 +289,7 @@ def eixo_curvo(vertices, triangulos) -> tuple[list[tuple[float, float]], float] 
         return None
     _soma, eixo, largura = melhor
     comprimento = sum(math.dist(a, b) for a, b in itertools.pairwise(eixo))
-    return (eixo, _mm(largura)) if abs(comprimento * largura - partes[0].area) < 0.05 * partes[0].area else None
+    return (eixo, _mm(largura)) if abs(comprimento * largura - area.area) < 0.05 * area.area else None
 
 
 def volume(vertices, triangulos) -> float:

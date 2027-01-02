@@ -60,13 +60,15 @@ def test_consolo_do_modelo_avisa_e_o_criterio_exige(com_consolos):
     calculados = {x.consolo.nome: x.resultado.as_tir for x in cdm.calcular(p, e)}
     assert {t.consolo: round(t.area * 1e4, 6) for x in ligacoes.values() for t in x.tirantes} == {k: round(v, 6) for k, v in calculados.items()}
     pilar = next(q for q in e.pilares if q.nome == "P2")
-    [so_avisa] = pa.pecas_da_memoria(e, proc.esforcos, (), None, {pilar.id}, ligacoes)[pilar.id]
+    # com os 40 cm da 18.4.2.2, a face tem só as barras de canto; com os 30 de fábrica (D-4539) a do meio já bastaria ao tirante
+    vao = _criterio(e, "pilares_espacamento_maximo", 0.40)
+    [so_avisa] = pa.pecas_da_memoria(e, proc.esforcos, vao, None, {pilar.id}, ligacoes)[pilar.id]
     assert any("consolo C2: a face do pilar tem" in a for a in so_avisa.avisos)
-    [exige] = pa.pecas_da_memoria(e, proc.esforcos, _criterio(e, "pre_moldados_face_do_consolo", True), None, {pilar.id}, ligacoes)[pilar.id]
+    [exige] = pa.pecas_da_memoria(e, proc.esforcos, [*vao, *_criterio(e, "pre_moldados_face_do_consolo", True)], None, {pilar.id}, ligacoes)[pilar.id]
     assert plg.area_da_face(exige.arranjo, "x") * 1e4 >= calculados["C2"] > plg.area_da_face(so_avisa.arranjo, "x") * 1e4
     assert not exige.avisos
     impossivel = {pilar.id: plg.LigacoesDoPilar((plg.TiranteNaFace("C2", "x", 1.0),))}
-    [volta] = pa.pecas_da_memoria(e, proc.esforcos, _criterio(e, "pre_moldados_face_do_consolo", True), None, {pilar.id}, impossivel)[pilar.id]
+    [volta] = pa.pecas_da_memoria(e, proc.esforcos, [*vao, *_criterio(e, "pre_moldados_face_do_consolo", True)], None, {pilar.id}, impossivel)[pilar.id]
     assert volta.arranjo == so_avisa.arranjo and any("consolo C2" in a for a in volta.avisos)
 
 

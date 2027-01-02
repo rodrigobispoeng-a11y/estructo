@@ -18,7 +18,7 @@ from estructo.modelo import croqui_trelica as cq
 from estructo.modelo import vistas_trabalho as vt
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema import CORES
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista_trabalho import quadro_croqui as qc
 
 INSTRUCAO = {
@@ -120,7 +120,7 @@ class JanelaCroqui(QDialog):
         self.acoes: dict[str, QAction] = {}
         self.instrucao, self.cursor = QLabel(wordWrap=True), QLabel()
         self.aviso = QLabel(wordWrap=True)
-        self.aviso.setStyleSheet(f"color: {CORES.vermelho}")
+        pintar(self.aviso, lambda: f"color: {CORES.vermelho}")
         self.quadro.cursorMudou.connect(self.cursor.setText)
         self.coordenada = QLineEdit(placeholderText="x;z ou @dx;dz ou L ou L<ângulo", maximumWidth=230,
                                     toolTip=f"Em metros, a partir {'da linha marcada, na base' if self.pilar else 'do apoio 1'}: x;z. A partir do último ponto: @dx;dz, L<graus ou só o comprimento, na direção do cursor.")
@@ -240,7 +240,7 @@ class JanelaCroqui(QDialog):
                                        checked=not self.pilar or sum(k[:1] == "M" for k in self.croqui.barras) > 1)
         self.botao_dividir = QPushButton("Dividir entre dois pontos", checkable=True, toolTip=self._instrucao(qc.DIVIDIR))
         self.botao_dividir.clicked.connect(lambda ligado: self.usar(qc.DIVIDIR if ligado else qc.SELECIONAR))
-        self.botao_dividir.setStyleSheet(f"QPushButton:checked {{ background: {CORES.petroleo}; color: white; }}")
+        pintar(self.botao_dividir, lambda: f"QPushButton:checked {{ background: {CORES.petroleo}; color: white; }}")
         self.acoes[qc.DIVIDIR].toggled.connect(self.botao_dividir.setChecked)
         for i, (texto, campo) in enumerate((("Espaços", self.espacos), ("Diagonais", self.sentido))):
             grade.addWidget(QLabel(texto), i, 0)

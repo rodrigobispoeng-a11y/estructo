@@ -98,6 +98,10 @@ class Conjunto:
             raise ba.NaoPrevisto("alma sem diagonal nem travessa")
         if self.p.so_travessas:
             return rigidez_com_travessas(ich, min(no_plano(b, self.p.t, self.secao_de(b))[0] for b in da_alma), self.p.painel, h0, self.lados)
+        if self.p.niveis:                                     # MET.44c: painéis desiguais; vale a diagonal menos rígida
+            travessas = [self.secao_de(b).area for b, e, q in self.p.alma if e == eixo and q == "Montante"]
+            av = min(travessas) if self.p.travessas_levam else 0.0
+            return min(rigidez_com_diagonais(self.secao_de(b).area, abs(float(np.dot(np.subtract(b.fim, b.inicio), self.p.t))), h0, self.lados, av) for b in da_alma)
         return rigidez_com_diagonais(min(self.secao_de(b).area for b in da_alma), self.p.painel, h0, self.lados)
 
     def forcas(self, normais: np.ndarray, da_alma=0.0) -> tuple[np.ndarray, list[np.ndarray]]:

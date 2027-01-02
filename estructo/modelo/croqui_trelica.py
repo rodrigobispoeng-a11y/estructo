@@ -6,10 +6,14 @@ layer, e a barra mudada no croqui continua sendo a mesma no edifício, com as li
 
 Nó é o ponto em que as barras se encontram. O banzo é contínuo: montantes e diagonais chegam nele em qualquer ponto, e quando a forma dele muda as pontas deles
 vão junto (`mover`). A barra travada guarda a abscissa, e só a altura das pontas dela se ajusta.
+
+No pilar treliçado (MET.44c) o plano é o da face da largura, e a treliça vem deitada: x sobe da base ao topo, z é a largura, da linha marcada para o lado do
+banzo 2. Assim toda a edição é a mesma; quem põe o pilar de pé é a tela. «BI» é o banzo 1, «BS» o banzo 2 e «M» a travessa.
 """
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, replace
 
 from estructo.modelo import conjuntos_metalicos as cj
@@ -23,6 +27,8 @@ FUNCOES = tuple(LETRAS)
 # o sentido das diagonais na divisão em espaços iguais
 PARA_O_MEIO, DO_MEIO, ALTERNADAS, EM_X, NENHUMA = "Descem para o meio", "Sobem para o meio", "Alternadas", "Em X", "Nenhuma"
 SENTIDOS = (PARA_O_MEIO, DO_MEIO, ALTERNADAS, EM_X, NENHUMA)
+A_DIREITA, A_ESQUERDA = "Sobem para a direita", "Sobem para a esquerda"
+SENTIDOS_DO_PILAR = (ALTERNADAS, A_DIREITA, A_ESQUERDA, EM_X, NENHUMA)
 LINEAR, ANGULAR = "linear", "angular"
 
 
@@ -60,13 +66,17 @@ class Croqui:
     desnivel: float = 0.0
     barras: dict[str, Barra] = field(default_factory=dict)
     cotas: list[Cota] = field(default_factory=list)
+    pilar: bool = False          # MET.44c: o do pilar treliçado, com o vão da base ao topo
 
     @property
-    def apoios(self) -> tuple[Ponto, Ponto]:
+    def apoios(self) -> tuple[Ponto, ...]:
+        """Os dois da treliça; no pilar, os pés dos banzos na base."""
+        if self.pilar:
+            return tuple(dict.fromkeys(p for letra in ("BI", "BS") for p in _quinas(self, letra)[:1] if abs(p[0]) <= TOL))
         return (0.0, 0.0), (self.vao, self.desnivel)
 
     def com(self, barras=None, cotas=None) -> "Croqui":
-        return Croqui(self.vao, self.desnivel, dict(self.barras if barras is None else barras), list(self.cotas if cotas is None else cotas))
+        return Croqui(self.vao, self.desnivel, dict(self.barras if barras is None else barras), list(self.cotas if cotas is None else cotas), self.pilar)
 
 
 def funcao(chave: str) -> str:
@@ -89,7 +99,7 @@ def chave_nova(barras, f: str) -> str:
 # --- guardar e ler --------------------------------------------------------------------------------------------------
 def para_dados(c: Croqui) -> dict:
     return {"vao": c.vao, "desnivel": c.desnivel, "barras": {k: [*b.a, *b.b, b.travada, b.flecha] for k, b in c.barras.items()},
-            "cotas": [[x.tipo, *(list(p) for p in x.pontos), list(x.lugar)] for x in c.cotas]}
+            "cotas": [[x.tipo, *(list(p) for p in x.pontos), list(x.lugar)] for x in c.cotas], **({"pilar": True} if c.pilar else {})}
 
 
 def de_dados(dados: dict) -> Croqui:
@@ -98,7 +108,7 @@ def de_dados(dados: dict) -> Croqui:
         for k in barras:
             funcao(k), int(k[len(familia(k)):])
         cotas = [Cota(x[0], tuple((float(p[0]), float(p[1])) for p in x[1:-1]), (float(x[-1][0]), float(x[-1][1]))) for x in dados.get("cotas", ())]
-        c = Croqui(float(dados["vao"]), float(dados["desnivel"]), barras, cotas)
+        c = Croqui(float(dados["vao"]), float(dados["desnivel"]), barras, cotas, bool(dados.get("pilar", False)))
     except (KeyError, IndexError, TypeError, ValueError, StopIteration, AttributeError):
         raise CroquiInvalido("o croqui da treliça está incompleto") from None
     numeros = [c.vao, c.desnivel, *(x for b in barras.values() for x in (*b.a, *b.b, b.flecha)), *(x for q in cotas for p in (*q.pontos, q.lugar) for x in p)]
@@ -121,7 +131,7 @@ def no_vao(c: Croqui, vao: float, desnivel: float) -> Croqui:
             arco = next((j for j, x in c.barras.items() if x.flecha and encosta(x, p)), None)
             if arco is not None and (z := altura_em(barras[arco], p[0] * k)) is not None:
                 barras[i] = replace(barras[i], **{ponta: (p[0] * k, z)})
-    return Croqui(vao, desnivel, barras, [Cota(x.tipo, _cota_levada(c, barras, x.pontos, levar), levar(x.lugar)) for x in c.cotas])
+    return Croqui(vao, desnivel, barras, [Cota(x.tipo, _cota_levada(c, barras, x.pontos, levar), levar(x.lugar)) for x in c.cotas], c.pilar)
 
 
 def _cota_levada(c: Croqui, novas: dict[str, Barra], pontos, senao=lambda p: p) -> tuple[Ponto, ...]:
@@ -132,15 +142,18 @@ def _cota_levada(c: Croqui, novas: dict[str, Barra], pontos, senao=lambda p: p) 
 
 
 def medidas_dos_apoios(conjunto) -> tuple[float, float]:
+    """(vão, desnível); no pilar treliçado, o comprimento e zero."""
     a, b = conjunto.pontos
-    return math.dist(a[:2], b[:2]), b[2] - a[2]
+    return (math.dist(a, b), 0.0) if conjunto.tipo == cj.PILAR else (math.dist(a[:2], b[:2]), b[2] - a[2])
 
 
 def da_macro(conjunto) -> Croqui:
-    """O croqui guardado ou, na tesoura que ainda segue os valores do painel, o desenho dela, com os montantes dos apoios travados."""
+    """O croqui guardado ou, na macro que ainda segue os valores do painel, o desenho dela, com os montantes dos apoios, ou a travessa do topo do pilar, travados."""
     vao, desnivel = medidas_dos_apoios(conjunto)
     if conjunto.croqui:
         return no_vao(de_dados(conjunto.croqui), vao, desnivel)
+    if conjunto.tipo == cj.PILAR:
+        return _do_pilar(conjunto, vao)
     uma = replace(conjunto, parametros={**conjunto.parametros, "quantidade": 1}, barras={}, eixos=(), pontos=[(0.0, 0.0, 0.0), (vao, 0.0, desnivel)],
                   u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0))
     saida = {}
@@ -151,8 +164,23 @@ def da_macro(conjunto) -> Croqui:
     return Croqui(vao, desnivel, saida)
 
 
+def _do_pilar(conjunto, H: float) -> Croqui:
+    """A face da largura, com o primeiro e o segundo banzo."""
+    um = replace(conjunto, parametros={**conjunto.parametros, "quantidade": 1}, barras={}, eixos=(), pontos=[(0.0, 0.0, 0.0), (0.0, 0.0, H)],
+                 u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0))
+    saida = {}
+    for k, b in cj.gerar(um).items():
+        if k in ("BZ1", "BZ2") or k[0] in "TD" and k[1] not in "BCD":
+            chave = {"BZ1": "BI1", "BZ2": "BS1"}.get(k) or {"T": "M", "D": "D"}[k[0]] + k.lstrip("TDA")
+            p, q = (b.inicio[2], b.inicio[0]), (b.fim[2], b.fim[0])
+            saida[chave] = Barra(p, q, k[0] == "T" and abs(p[0] - H) <= TOL)
+    return Croqui(H, 0.0, saida, pilar=True)
+
+
 def modelos(conjunto) -> list[tuple[str, dict]]:
     """(nome, valores) das treliças prontas que servem entre estes apoios, para começar o croqui por uma delas."""
+    if conjunto.tipo == cj.PILAR:
+        return [(alma, {"trelicado": alma}) for alma in cj.opcoes(cj.PILAR, "trelicado", {**cj.padroes(cj.PILAR), **conjunto.parametros})]
     _vao, desnivel = medidas_dos_apoios(conjunto)
     saida = []
     for contorno in cj.CONTORNOS:
@@ -571,6 +599,37 @@ def _subir(c: Croqui, letra: str, quinas, dz: float) -> Croqui:
     return _levar_alma(c, banzos, lambda x, _travada: x)
 
 
+def largura_no_topo(c: Croqui) -> float | None:
+    return altura_no(c, c.vao)
+
+
+def mudar_largura_na_base(c: Croqui, h: float) -> Croqui:
+    """No pilar: os banzos se afastam ou se aproximam por igual em toda a altura, com as inclinações que têm."""
+    return _alargar(c, 0.0, h, lambda _x: True)
+
+
+def mudar_largura_no_topo(c: Croqui, h: float) -> Croqui:
+    """No pilar: só as pontas de cima dos banzos andam, e eles se inclinam."""
+    return _alargar(c, c.vao, h, lambda x: abs(x - c.vao) <= TOL)
+
+
+def _alargar(c: Croqui, onde: float, h: float, anda) -> Croqui:
+    """A largura em `onde` passa a `h`: a linha marcada não sai do lugar, e cada banzo anda na proporção em que está afastado dela."""
+    zs = [_altura_da(c.barras, letra, onde, 0.0) for letra in ("BI", "BS")]
+    if None in zs:
+        raise CroquiInvalido(f"{'na base' if onde == 0.0 else 'no topo'} faltam os dois banzos")
+    if h < MINIMO:
+        raise CroquiInvalido(f"a largura é de ao menos {100 * MINIMO:.0f} cm")
+    um, dois = zs
+    parte = -um / (dois - um) if um < -TOL and dois > TOL else 0.0 if abs(um) <= TOL else 1.0 if abs(dois) <= TOL else 0.5
+    dz = {"BI": -(h - dois + um) * parte, "BS": (h - dois + um) * (1 - parte)}
+    banzos = {k: replace(b, a=(b.a[0], b.a[1] + dz[familia(k)] * anda(b.a[0])), b=(b.b[0], b.b[1] + dz[familia(k)] * anda(b.b[0])))
+              for k, b in c.barras.items() if do_banzo(k)}
+    if presas := [k for k, b in banzos.items() if c.barras[k].travada and math.dist((*b.a, *b.b), (*c.barras[k].a, *c.barras[k].b)) > 1e-9]:
+        raise CroquiInvalido(f"a barra {presas[0]} está travada; solte o cadeado dela antes")
+    return _levar_alma(c, banzos, lambda x, _travada: x)
+
+
 def inclinar(c: Croqui, chave: str, tangente: float) -> Croqui:
     """A barra do banzo com outra inclinação (subida por metro, da esquerda para a direita): gira na ponta que é só dela e leva a outra a prumo; a água vizinha
     acompanha a ponta levada. Livre nas duas, ou presa nas duas, gira na da esquerda."""
@@ -637,14 +696,15 @@ def dividir(c: Croqui, paineis: int, sentido: str = PARA_O_MEIO, montantes: bool
             return
         k = livres[LETRAS[f]].pop(0) if livres[LETRAS[f]] else chave_nova(usadas, f)
         barras[k] = usadas[k] = Barra(p, q)
-    if montantes:
-        for p, q in zip(pes, topos):
-            por(MONTANTE, p, q)
+    for p, q in zip(pes, topos):
+        if c.pilar and p[0] <= TOL or not montantes and not (c.pilar and p[0] >= c.vao - TOL):          # o pilar não leva travessa na base, e sempre no topo
+            continue
+        por(MONTANTE, p, q)
     for i in range(len(xs) - 1):
         desce, sobe = (topos[i], pes[i + 1]), (pes[i], topos[i + 1])          # da esquerda para a direita
         antes = (xs[i] + xs[i + 1]) / 2 < c.vao / 2 - 1e-9
         for d in {PARA_O_MEIO: (desce if antes else sobe,), DO_MEIO: (sobe if antes else desce,), ALTERNADAS: (desce if i % 2 else sobe,),
-                  EM_X: (desce, sobe), NENHUMA: ()}[sentido]:
+                  EM_X: (desce, sobe), NENHUMA: (), A_DIREITA: (sobe,), A_ESQUERDA: (desce,)}[sentido]:
             por(DIAGONAL, *sorted(d))
     return c.com(_conferida(barras))
 
@@ -661,6 +721,7 @@ def atencoes(c: Croqui) -> list[Atencao]:
     """O que se aceita mas foge do usual (D-4621): a barra que empurra outra no meio, fora de um nó, a ponta solta, a quebra do banzo sem barra da alma e o
     apoio em que nada chega."""
     saida = []
+    so_travessas = c.pilar and not any(k[:1] == "D" for k in c.barras)          # engastadas nos banzos, e não num nó de treliça
     for k, b in c.barras.items():
         if do_banzo(k):
             continue
@@ -676,7 +737,7 @@ def atencoes(c: Croqui) -> list[Atencao]:
         for p, onde in fora:
             if onde == "solta":
                 saida.append(Atencao(k, p, f"{k}: a ponta não chega a nenhuma barra."))
-            elif k[:1] == "D" or len(fora) == 2 or not do_banzo(onde):          # o montante sozinho de um lado só é o do nó com a terça
+            elif k[:1] == "D" or len(fora) == 2 and not so_travessas or not do_banzo(onde):          # o montante sozinho de um lado só é o do nó com a terça
                 saida.append(Atencao(k, p, f"{k}: chega na {onde} fora de um nó e a flete. Não é recomendável."))
     for letra in ("BS", "BI"):
         meus = {k: b for k, b in c.barras.items() if k.startswith(letra)}
@@ -684,10 +745,120 @@ def atencoes(c: Croqui) -> list[Atencao]:
             juntas = [k for k, b in meus.items() if na_ponta(b, p)]
             if len(juntas) == 2 and not any(encosta(b, p) for k, b in c.barras.items() if k not in meus) and not any(mesmo(p, a) for a in c.apoios):
                 saida.append(Atencao(juntas[0], p, f"{juntas[0]} e {juntas[1]}: o banzo quebra num ponto sem montante nem diagonal."))
+    if c.pilar:
+        for letra, nome in (("BI", "banzo 1"), ("BS", "banzo 2")):
+            if not any(abs(p[0]) <= TOL for p in _quinas(c, letra)):
+                saida.append(Atencao("", (0.0, 0.0), f"O {nome} não chega à base."))
+        if motivo := composicao(c)[2]:
+            saida.append(Atencao("", next((ponto_em(b, 0.5) for k, b in c.barras.items() if k.startswith("BS")), (c.vao / 2, 0.0)), f"A flambagem do pilar inteiro não será verificada: {motivo}."))
+        return saida
     for nome, p in zip(("primeiro", "segundo"), c.apoios):
         if not any(encosta(b, p) for b in c.barras.values()):
             saida.append(Atencao("", p, f"Nenhuma barra chega ao {nome} apoio."))
     return saida
+
+
+# --- o pilar como barra composta e as barras dele ---------------------------------------------------------------------
+def composicao(c: Croqui) -> tuple[tuple[float, ...], bool, str]:
+    """(níveis em que a alma chega aos banzos, da base ao topo; se as travessas levam o cortante de uma diagonal à outra; por que o pilar inteiro fica fora do
+    cálculo de barra composta, ou ""). A conta (D-3144) é de dois lados iguais, com uma diagonal inteira, ou só travessas, em cada painel (D-4623)."""
+    banzos = [[b for k, b in c.barras.items() if k.startswith(letra)] for letra in ("BI", "BS")]
+    alma = {k: b for k, b in c.barras.items() if not do_banzo(k)}
+    if any(len(x) != 1 or x[0].flecha for x in banzos):
+        return (), False, "os banzos não são de uma peça reta só"
+    (um,), (dois,) = banzos
+    pontas = [sorted(b.pontas) for b in (um, dois)]
+    if any(abs(p[0]) > TOL or abs(q[0] - c.vao) > TOL for p, q in pontas):
+        return (), False, "os banzos não vão da base ao topo"
+    if abs((pontas[1][0][1] - pontas[0][0][1]) - (pontas[1][1][1] - pontas[0][1][1])) > TOL:
+        return (), False, "os banzos não são paralelos"
+    lado = {k: [0 if encosta(um, p) else 1 if encosta(dois, p) else None for p in b.pontas] for k, b in alma.items()}
+    if solta := next((k for k, x in lado.items() if set(x) != {0, 1}), None):
+        return (), False, f"a {solta} não vai de um banzo ao outro"
+    if torta := next((k for k, b in alma.items() if k[:1] == "M" and abs(b.a[0] - b.b[0]) > TOL), None):
+        return (), False, f"a {torta} está inclinada"
+    niveis = [0.0]
+    for x in sorted([p[0] for b in alma.values() for p in b.pontas] + [c.vao]):
+        if x - niveis[-1] > TOL:
+            niveis.append(x)
+
+    def nivel(x: float) -> int:
+        return min(range(len(niveis)), key=lambda i: abs(niveis[i] - x))
+    com_travessa = {nivel(b.a[0]) for k, b in alma.items() if k[:1] == "M"}
+    diagonais = [(k, sorted((nivel(p[0]), x) for p, x in zip(b.pontas, lado[k]))) for k, b in alma.items() if k[:1] == "D"]
+    if not diagonais:
+        faltam = set(range(1, len(niveis))) - com_travessa
+        return tuple(niveis), False, "falta a travessa do topo" if faltam else ""
+    if longa := next((k for k, (p, q) in diagonais if q[0] - p[0] != 1), None):
+        return (), False, f"a {longa} passa por um nível em que chega outra barra"
+    if {p[0] for _k, (p, _q) in diagonais} != set(range(len(niveis) - 1)):
+        return (), False, "há trecho sem diagonal"
+    levam = False
+    for i in range(1, len(niveis) - 1):                       # onde a diagonal de baixo acaba num banzo e a de cima sai do outro, quem liga as duas é a travessa
+        chegam, saem = {q[1] for _k, (_p, q) in diagonais if q[0] == i}, {p[1] for _k, (p, _q) in diagonais if p[0] == i}
+        if not chegam & saem:
+            if i not in com_travessa:
+                return (), False, "falta travessa entre duas diagonais que não se encontram"
+            levam = True
+    return tuple(niveis), levam, ""
+
+
+def no_pilar(chave: str) -> str:
+    """O nome da barra no pilar: «BZ1», «T4», «D2»; o segundo trecho de um banzo é «BZ1.2»."""
+    letra, n = familia(chave), int(chave[len(familia(chave)):])
+    return {"M": f"T{n}", "D": f"D{n}"}.get(letra) or ("BZ1" if letra == "BI" else "BZ2") + (f".{n}" if n > 1 else "")
+
+
+_DITOS = (("do montante vizinho", "da travessa vizinha"), ("o montante não passa do vizinho", "a travessa não passa da vizinha"), ("a este montante", "a esta travessa"),
+          ("O montante", "A travessa"), ("o montante", "a travessa"), ("sem montante nem", "sem travessa nem"), ("montante", "travessa"),
+          ("da treliça", "do pilar"), ("a treliça", "o pilar"),
+          ("nos banzos que não estão a prumo", "nos banzos que não estão na horizontal"), ("um em cima do outro", "lado a lado"), ("No prumo", "No nível"))
+
+
+def dito(c: Croqui, texto: str) -> str:
+    """O texto feito para a treliça, com os nomes do pilar quando o croqui é de um."""
+    if not c.pilar:
+        return texto
+    for de, para in _DITOS:
+        texto = texto.replace(de, para)
+    return re.sub(r"\b(?:BS|BI|M|D)\d+\b", lambda m: no_pilar(m[0]), texto)
+
+
+def pilar(c, quatro: bool, por_barra) -> bool:
+    """Chama `por_barra(chave na macro, p, q, canto)` para cada barra do pilar do croqui guardado em `c`; `p` e `q` são (subida, largura, fração da profundidade,
+    de 0 na frente a 1 atrás). Com 4 banzos, o croqui vale nas duas faces da largura, a de trás espelhada, e as da profundidade levam a mesma alma, nos mesmos
+    níveis (D-4623). True quando não há diagonal: as travessas são engastadas."""
+    d = no_vao(de_dados(c.croqui), *medidas_dos_apoios(c))
+    _conferida(d.barras)
+    if not all(any(k.startswith(letra) for k in d.barras) for letra in ("BI", "BS")):
+        raise CroquiInvalido("o pilar treliçado precisa dos dois banzos")
+    for k, b in sorted(d.barras.items(), key=lambda x: (FUNCOES.index(funcao(x[0])), x[0])):
+        if do_banzo(k):
+            p, q = sorted(b.pontas)
+            nome = no_pilar(k)
+            for canto, fundo in ((nome[2], 0.0), *((({"1": "4", "2": "3"}[nome[2]], 1.0),) if quatro else ())):
+                por_barra(f"BZ{canto}{nome[3:]}", (*p, fundo), (*q, fundo))
+
+    def banzo(letra: str, p: Ponto) -> float:
+        z = _altura_da(d.barras, letra, p[0], p[1])
+        if z is None:
+            raise CroquiInvalido("com 4 banzos, as travessas e as diagonais ficam entre os dois banzos do croqui")
+        return z
+    alma = [(k, sorted(b.pontas, key=lambda x: (x[1], x[0])) if k[:1] == "M" else b.pontas) for k, b in d.barras.items() if not do_banzo(k)]
+    alma.sort(key=lambda x: (x[0][:1] == "D", int(x[0][1:])))
+    for face in "ABCD" if quatro else ("",):
+        for k, pontas in alma:
+            saida = []
+            for p in pontas:
+                x, z = p
+                if face in ("", "A"):
+                    saida.append((x, z, 0.0))
+                    continue
+                um, dois = banzo("BI", p), banzo("BS", p)
+                fr = (z - um) / (dois - um) if abs(dois - um) > TOL else 0.5
+                saida.append({"B": (x, dois, fr), "C": (x, um + dois - z, 1.0), "D": (x, um, 1.0 - fr)}[face])
+            por_barra({"M": "T", "D": "D"}[k[:1]] + face + k[1:], *saida)
+    return not any(k[:1] == "D" for k in d.barras)
 
 
 # --- as barras da tesoura ---------------------------------------------------------------------------------------------

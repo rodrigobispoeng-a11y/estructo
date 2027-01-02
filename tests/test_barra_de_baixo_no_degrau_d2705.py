@@ -120,9 +120,12 @@ def test_cortado_e_reforco_so_mudam_se_passam_da_face_oposta():
     assert (barras[1].s1, barras[1].gancho_d) == (pytest.approx(5.075), 15.0)
 
 
-def test_barra_comprimida_que_nao_cabe_avisa():
-    [aviso] = _interromper([_barra(2, -0.075, 5.30)], _com_degrau(False), comp=0.40)
-    assert "40,0" in aviso and "17,5" in aviso
+def test_barra_comprimida_que_nao_cabe_para_no_apoio():
+    """A barra que pediria 40 cm além da face para na face oposta. Quem avisa da falta de As′ é a conferência do apoio inteiro, depois
+    de esticar a barra da viga mais rasa (V.8f, `test_comprimida_no_degrau_v8f`)."""
+    barras = [_barra(2, -0.075, 5.30)]
+    assert _interromper(barras, _com_degrau(False), comp=0.40) == []
+    assert barras[0].s1 == pytest.approx(5.075)
 
 
 def test_degrau_no_meio_do_vao_parte_a_barra():

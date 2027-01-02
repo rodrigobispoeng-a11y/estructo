@@ -19,6 +19,7 @@ from estructo.aplicacoes.metalica_folha import N_CHAPA, N_CORTE, N_COTA, N_EIXO,
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 
 ESCALAS_DO_CORTE, CORTE_MM = (10, 15, 20, 25, 30, 40, 50, 75, 100), 125.0        # 1:10 (Eng. Rodrigo, 01/01/2027) ou, na treliça alta, a maior em que cabe
 PERTO_DO_BANZO = 0.6             # m: a terça está sobre o banzo superior
@@ -300,3 +301,29 @@ def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
                 mv.corrente(f, [Y(v0), Y(v1)], X(caixa[0]) - 6.5 * k_ * mm, em_pe=True, pes={Y(v): X(caixa[0]) for v in (v0, v1)}, medidas={Y(v0): v0, Y(v1): v1})
         x0 = X(caixa[2]) + 16.0 * mm
         f.em(0.0, 0.0)
+
+
+def presilhas(x, plano) -> dict[int, tuple]:
+    """MET.37g: id() da chapa → (barra, lugar no desenho, mm até a vizinha na mesma barra ou 0) das chapinhas soldadas entre as duas cantoneiras de costas: as que ficam longe dos
+    nós, no eixo da barra, e pouco passam das bordas dela."""
+    saida = {}
+    for _k, b in x.barras:
+        p = pf.perfil(b.perfil)
+        if p.forma != "2L":
+            continue
+        a, z = np.array(plano(b.inicio)), np.array(plano(b.fim))
+        total = float(np.linalg.norm(z - a))
+        if total < 0.05:
+            continue
+        d = (z - a) / total
+        dela = []
+        for c in x.chapas:
+            q = np.array([plano([v / 1000 for v in p_]) for fa in c.faces for p_ in fa]) - a
+            s, w = q @ d, q @ np.array([-d[1], d[0]])
+            if 0 < s.min() and s.max() < total and np.ptp(s) < 0.101 and np.abs(w).max() < p.h / 1000 + 0.02 and np.ptp(w) < p.h / 1000 + 0.05:
+                dela.append((float((s.min() + s.max()) / 2), c))
+        dela.sort(key=lambda i: i[0])
+        vao = round(1000 * (dela[1][0] - dela[0][0])) if len(dela) > 1 else 0
+        for s, c in dela:
+            saida[id(c)] = (b, tuple(map(float, a + s * d)), vao)
+    return saida

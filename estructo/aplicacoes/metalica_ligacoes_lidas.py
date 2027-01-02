@@ -50,6 +50,7 @@ class Ligacao:
     parafusos: list
     pecas: list                               # a primeira é a que apoia
     ponto: np.ndarray                         # o meio dos parafusos
+    repetido: bool = False                    # como no nó lançado, para `metalica_plantas.etiquetas`: aqui cada um leva a sua
 
     @property
     def chave(self) -> int:

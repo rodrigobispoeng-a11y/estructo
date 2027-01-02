@@ -207,7 +207,7 @@ def _contar_forma(n: mc.No) -> _Forma:
     dirs = [direcao(v, meio) for v in chegam]
     for v, d in zip(chegam, dirs):
         # a terça que passa pelo suporte sem emenda vai para os dois lados
-        lados = (1, -1) if n.tipo == mc.DE_TERCA and mc.da_ponta(v, meio) > mc.PERTO_DA_PONTA else (1,)
+        lados = (1, -1) if n.tipo == mc.TRAVEJAMENTO or n.tipo == mc.DE_TERCA and mc.da_ponta(v, meio) > mc.PERTO_DA_PONTA else (1,)
         pontos["chega", *_da_peca(v)] += [meio + BRACO * k * d for k in lados]
     ao_longo = n.eixo_do_apoio if n.tipo in mc.DAS_BARRAS else _eixo_junto(n.apoio, meio)[0]
     if n.tipo in (mc.NA_VIGA, *mc.DAS_BARRAS):
@@ -224,6 +224,8 @@ def _contar_forma(n: mc.No) -> _Forma:
                 continue
             if c.tipo == pd.CHAPA:
                 em_volta["chapa", _aco(c)].append(_com(_cantos(c), _espessura(c)))
+            elif n.tipo == mc.TRAVEJAMENTO:                  # a ponta da barra perto do primeiro não o faz outro
+                continue
             elif p is n.apoio if n.tipo == mc.NO_POSTE else any(p is v for v in chegam):       # a ponta da peça, com os recortes
                 if n.tipo != mc.NO_POSTE or _forma_do(p) != "TC":                 # o pilar redondo não tem lado
                     em_volta["ponta", *_da_peca(p)].append(_com(_cantos(c)))
@@ -234,10 +236,13 @@ def _contar_forma(n: mc.No) -> _Forma:
             pontos[k], perto[k] = q[d < alcance], d[d < alcance] < EM_VOLTA
     pontos = {k: v - np.append(meio, 0.0) for k, v in pontos.items()}
     quantos = tuple(sorted((k, len(v)) for k, v in pontos.items() if k[0] in ("parafuso", "chega")))
-    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo in (mc.DE_BARRA, mc.DE_TERCA) or n.em_tubo else "" if n.tipo == mc.CRUZAMENTO else _da_peca(n.apoio)
+    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo in (mc.DE_BARRA, mc.DE_TERCA, mc.TRAVEJAMENTO) or n.em_tubo else "" if n.tipo == mc.CRUZAMENTO else _da_peca(n.apoio)
     if n.funcoes:                                            # AS.9u4: nos eixos do apoio, para a inclinação da água não separar ligações iguais
         pontos = {k: v @ _eixos(*n.no_apoio.T) for k, v in pontos.items()}
         return _Forma(n, (n.tipo, (*apoio, *(n.funcoes[p.elemento_id] for p in (n.apoio, *n.vigas))), quantos), [(np.eye(3)[0], np.eye(3)[1])], pontos, perto)
+    if n.tipo == mc.TRAVEJAMENTO:                            # nos eixos da barra: a inclinação dela não muda o detalhe
+        pontos = {k: v @ _eixos(*n.no_apoio.T) for k, v in pontos.items()}
+        return _Forma(n, (n.tipo, apoio, quantos), [(np.eye(3)[0], np.eye(3)[1])], pontos, perto)
     return _Forma(n, (n.tipo, apoio, quantos), _quadros(n, dirs, ao_longo), pontos, perto)
 
 
@@ -253,7 +258,7 @@ def perfil_do_apoio(n: mc.No) -> str:
 def chapas(n: mc.No) -> tuple[list[list], list[list]]:
     """[[aço, espessura em mm]] das chapas em volta dos parafusos e das que ficam na beira de `EM_VOLTA`: estas, milímetros põem ou tiram."""
     dentro, beira = [], []
-    for c in (c for corpos in (n.do_apoio, *(v.corpos for v in n.vigas)) for c in corpos if c.tipo == pd.CHAPA):
+    for c in (c for corpos in (n.do_apoio, *(v.corpos for v in (n.soltas if n.tipo == mc.TRAVEJAMENTO else n.vigas))) for c in corpos if c.tipo == pd.CHAPA):
         d = _dos_parafusos(n, _cantos(c)).min(initial=np.inf)
         if d < EM_VOLTA + 2 * IGUAL:
             (dentro if d < EM_VOLTA - 2 * IGUAL else beira).append([_aco(c), round(_espessura(c), 1)])
@@ -337,7 +342,7 @@ def _comparar(a: _Forma, b: _Forma) -> int:
     return 0
 
 
-ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4, mc.CRUZAMENTO: 5, mc.DE_TERCA: 6}
+ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4, mc.CRUZAMENTO: 5, mc.DE_TERCA: 6, mc.TRAVEJAMENTO: 7}
 
 
 def _lugar(n: mc.No) -> tuple:
@@ -384,7 +389,7 @@ def titulo(t: Tipo) -> tuple[str, str]:
 
 
 LIGACAO = {mc.NO_PILAR: "Viga em pilar", mc.NO_POSTE: "Pilar sob a viga", mc.NA_VIGA: "Viga em viga", mc.EMENDA: "Emenda de viga", mc.DE_BARRA: "Contraventamento",
-           mc.CRUZAMENTO: "Cruzamento do X"}
+           mc.CRUZAMENTO: "Cruzamento do X", mc.TRAVEJAMENTO: "Travejamento"}
 LIGACAO_DO_VAO = "Contorno de vão"
 
 
@@ -397,6 +402,6 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
         n = t.nos[0]
         bs = Counter((b.nome, b.comprimento) for b in n.todos if not isinstance(b, mc.SoldaDaBarra))
         presos = " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))
-        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO_DO_VAO if n.funcoes else "Requadro do piso" if n.requadro else f"Suporte de {n.funcao.lower()}" if n.tipo == mc.DE_TERCA else LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
+        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO_DO_VAO if n.funcoes else "Requadro do piso" if n.requadro else f"Suporte de {n.funcao.lower()}" if n.tipo == mc.DE_TERCA else LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas if v is not n.apoio) or "-",
                       presos or ("Solda de obra" if any(b.de_obra for b in n.parafusos) else "Solda de fábrica")])
     return saida

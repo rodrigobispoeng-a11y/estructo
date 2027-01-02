@@ -266,9 +266,10 @@ def soldas(envio) -> list[dict]:
             if not a or not b:
                 continue
             perna = (s.perna or perna_minima(e, s.principal, [outra])) if s.tipo == ps.FILETE else float(s.perna)
-            d = {"id": f"{s.id}::1:{k}", "nome": s.nome, "principal": a, "secundaria": b, "tipo": s.tipo, "perna": round(float(perna), 2), "lados": s.lados,
+            lados = {ps.AO_LONGO: ps.DOIS_LADOS, ps.TRES_LADOS: ps.CONTORNO}.get(s.lados, s.lados)            # o Tekla não tem os do travejamento (D-4278)
+            d = {"id": f"{s.id}::1:{k}", "nome": s.nome, "principal": a, "secundaria": b, "tipo": s.tipo, "perna": round(float(perna), 2), "lados": lados,
                  "obra": s.uniao == ps.OBRA, "composta": s.uniao == ps.COMPOSTA, "eletrodo": s.eletrodo}
-            saida.append({**d, "marca": _marca(d), "resumo": _resumo_da_solda(d["perna"], s.lados, d["obra"], s.tipo, s.eletrodo)})
+            saida.append({**d, "marca": _marca(d), "resumo": _resumo_da_solda(d["perna"], lados, d["obra"], s.tipo, s.eletrodo)})
     return saida
 
 

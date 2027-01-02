@@ -505,12 +505,30 @@ def lote_em_curso(api: Api, ignorar_id: int | None) -> bool:
 
 
 def lotes_em_curso(api: Api, ignorar_id: int | None) -> list[dict]:
+    """Lotes rodando, menos o empilhado cujo lote de baixo já acabou sem passar (`lote_de_baixo_morto`): esse nunca
+    mescla, e contar com ele segurava a fila até ele acabar (01/01/2027: o empilhado das 22h55 sobre o lote das 22h02,
+    cortado nos 55 min às 23h03, rodou 45 min à toa com #2987, #2991, #2992, #2994, #2995 e #2996 parados)."""
     vistos: dict[int, dict] = {}
     for status in STATUS_EM_CURSO:
         for r in api.rodadas(status=status):
             if r["id"] != ignorar_id and _titulo(r).startswith(PREFIXO_LOTE):
                 vistos[r["id"]] = r
-    return sorted(vistos.values(), key=lambda r: r["created_at"])
+    return sorted((r for r in vistos.values() if not lote_de_baixo_morto(api, ler_titulo_lote(_titulo(r))[1])),
+                  key=lambda r: r["created_at"])
+
+
+def lote_de_baixo_morto(api: Api, base: list[tuple[int, str]]) -> bool:
+    """O lote de baixo (membros = `base`) acabou sem passar (vermelho, cancelado, cortado pelo tempo) e nenhuma
+    rodada com os mesmos membros roda agora: o lote empilhado em cima dele não tem como mesclar
+    (`_mesclar_empilhados_verdes` exige o de baixo verde e inteiro na main)."""
+    if not base:
+        return False
+    alvo = set(base)
+    mesmos = [r for status in ("completed", *STATUS_EM_CURSO) for r in api.rodadas(status=status)
+              if _titulo(r).startswith(PREFIXO_LOTE) and set(ler_titulo_lote(_titulo(r))[0]) == alvo]
+    if not mesmos or any(r.get("status") in STATUS_EM_CURSO for r in mesmos):
+        return False
+    return all(r.get("conclusion") != "success" for r in mesmos)
 
 
 def ler_titulo_lote(titulo: str) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:

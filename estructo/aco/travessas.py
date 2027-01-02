@@ -337,8 +337,14 @@ def na_espacadora(s: SecaoAco, aco: Aco, comprimento: float, passo: float, n: fl
         raise LigacaoInvalida("a chapa espaçadora é de duas cantoneiras em T ou de dois U pelas costas")
     if passo > comprimento / 3 + 1e-9:
         raise LigacaoInvalida("faltam chapas: a barra composta pede pelo menos duas no vão, além das pontas (NBR 8800, 5.3.6.1)")
+    f = forca_na_espacadora(s, comprimento, passo, n, v, bool(parafuso) and not protendido)
+    return f, contas_da_espacadora(s, aco, f, parafuso, classe, perna, eletrodo, protendido)
+
+
+def forca_na_espacadora(s: SecaoAco, comprimento: float, passo: float, n: float, v: float, aperto_normal: bool) -> float:
+    """kN em cada chapa, ao longo da barra. `comprimento`: o de flambagem em torno de y, m."""
     esbeltez, entre = comprimento / s.ry, passo / s.rmin_componente
-    reduz = 1.0 if protendido or not parafuso else esbeltez ** 2 / (esbeltez ** 2 + entre ** 2)
+    reduz = 1.0 if not aperto_normal else esbeltez ** 2 / (esbeltez ** 2 + entre ** 2)
     if reduz == 1.0 and entre > 40:
         reduz = esbeltez ** 2 / (esbeltez ** 2 + (mono.KI[s.forma] * entre) ** 2)
     ne = reduz * math.pi ** 2 * E * pt.KN * s.iy / comprimento ** 2
@@ -346,10 +352,15 @@ def na_espacadora(s: SecaoAco, aco: Aco, comprimento: float, passo: float, n: fl
         raise LigacaoInvalida(f"a barra flamba antes: Ne = {ne:.0f} kN".replace(".", ","))
     q = s.area / 2 * math.sqrt(max(s.iy / s.area - _raio_de_um(s) ** 2, 0.0))
     corta = abs(v) + math.pi / comprimento * max(n, 0.0) * comprimento * pt.CURVATURA / (1 - max(n, 0.0) / ne)
-    f = corta * q / s.iy * passo
+    return corta * q / s.iy * passo
+
+
+def contas_da_espacadora(s: SecaoAco, aco: Aco, f: float, parafuso: float = 0.0, classe: str = "ASTM A325", perna: float = 5.0, eletrodo: str = "E70", protendido: bool = True,
+                         chapa: float = cd.CHAPA) -> tuple[lig.Conferencia, ...]:
+    """Com a força `f` (kN) em cada uma. `chapa`: mm ao longo da barra, só para o parafuso."""
     alto, t, folga = 1000 * s.h, 1000 * s.tw, 1000 * s.folga
     x = cd.Forcas(f, 0.0, 0.0, mz=f * (s.folga + s.tw) / 2)
-    return f, (cd.conferir_parafuso(x, parafuso, classe, alto, t, folga, aco, protendido) if parafuso else cd.conferir_solda(x, perna, eletrodo, alto, t, folga, aco))
+    return cd.conferir_parafuso(x, parafuso, classe, alto, t, folga, aco, protendido, chapa) if parafuso else cd.conferir_solda(x, perna, eletrodo, alto, t, folga, aco)
 
 
 @dataclass

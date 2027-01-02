@@ -133,12 +133,12 @@ def prontas(edificio) -> list[VistaTrabalho]:
     dos_eixos = []
     for eixo in edificio.eixos:
         if len(eixo.pontos) == 2 and math.dist(*eixo.pontos) > 1e-6:
-            a, b = _da_esquerda(*eixo.pontos)
+            a, b = da_esquerda(*eixo.pontos)
             dos_eixos.append(replace(por_dois_pontos((*a, 0.0), (*b, 0.0), f"Eixo {eixo.nome}", EIXO), id=f"eixo:{eixo.id}"))
     return [*saida, *dos_eixos, *_alinhamentos(edificio, dos_eixos), *edificio.vistas_trabalho]
 
 
-def _da_esquerda(a, b):
+def da_esquerda(a, b):
     """A vista fica com quem olha de fora para dentro do desenho usual: X para a direita; no eixo vertical, Y."""
     return (a, b) if (b[0] - a[0], b[1] - a[1]) > (1e-6, 0.0) or abs(b[0] - a[0]) <= 1e-6 and b[1] > a[1] else (b, a)
 

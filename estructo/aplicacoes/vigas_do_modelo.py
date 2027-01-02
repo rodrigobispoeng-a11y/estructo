@@ -210,7 +210,7 @@ def _desenho_armada(vp, gabarito, par=None):
         doc = vd.documento(vp.dimensionamento, vp.armacao, nome, estribos_no_gabarito=gabarito, sem_calculo=sem_calculo)
         if not sem_calculo and vp.armacao.origem != "TQS":       # P.15d3a: a armadura importada não é a do cálculo
             from estructo.aplicacoes import conferencia_viga as cv
-            exigido = cv.exigencias(doc, vp.dimensionamento, vp.armacao, par)
+            exigido = cv.exigencias(doc, vp.dimensionamento, vp.armacao, par, getattr(vp, "armacao_calculo", None))
             if exigido:
                 doc.aplicacao["exigido"] = exigido
         return doc

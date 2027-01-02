@@ -20,7 +20,7 @@ ESPALHA = math.tan(math.radians(30.0))
 QUASE_NA_RETA = 0.5          # seno do ângulo entre duas bordas presas, 30°: abaixo dele não fazem canto
 K_CANTO, K_UMA_BORDA = 1.0, 1.2          # a favor da segurança: a chapa presa em duas bordas e a presa numa só, que pode sair do plano
 ALEM_DO_FURO = 2.0                       # mm, 5.2.4.1
-SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Seção rasgada do tubo", "Rasgamento da aba",
+SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Rasgamento da chapa junto das cantoneiras", "Cantoneiras, na seção da solda", "Seção rasgada do tubo", "Rasgamento da aba",
               "Seção líquida da barra", "Chapa de ponta, no furo e no rasgo", "Rasgamento da chapa de ponta", "Solda da barra na chapa de ponta, um dos quatro cordões",
               "Chapa de ponta junto da solda da barra")
 ELETRODO = lg.ELETRODOS["E70"]
@@ -35,6 +35,17 @@ class Tubo:
     parede: float
     ec: float                            # 5.2.5 e): do plano da chapa ao centro geométrico da meia seção
     perna: float
+    aco: Aco
+
+
+@dataclass(frozen=True)
+class Cantoneiras:
+    """MET.37g: a ponta das cantoneiras de treliça soldadas na chapa com dois cordões longitudinais cada uma: as duas, de costas com a chapa no meio, ou uma só."""
+    area: float                          # mm², das que estão nesta chapa
+    t: float                             # da aba
+    ec: float                            # 5.2.5 c): da face presa ao centro geométrico de cada uma
+    perna: float
+    cordoes: int                         # 4 nas duas de costas, 2 numa só
     aco: Aco
 
 
@@ -98,6 +109,7 @@ class Ponta:
     tubo: Tubo | None = None
     parafusada: Parafusada | None = None
     redonda: Redonda | Olhal | None = None
+    cantoneiras: Cantoneiras | None = None
 
 
 def _corte(c: Chapa, p: Ponta) -> tuple[float, float]:
@@ -197,6 +209,8 @@ def da_barra(c: Chapa, p: Ponta, traciona: float, comprime: float) -> list[lg.Co
                   lg.Conferencia("Seção rasgada do tubo", "5.2.5", traciona, ct * liquida * q.aco.fu / GAMA_A2 / 1e3, passos=(
                       Passo("An", liquida, "mm²"), Passo("ec", q.ec, "mm"), Passo("ℓc", p.comprimento, "mm"), Passo("Ct", ct, "", "5.2.5"),
                       Passo("fu", q.aco.fu, "MPa")))]
+    if p.cantoneiras:
+        saida += _das_cantoneiras(c, p, traciona, maior)
     if p.parafusada:
         q = p.parafusada
         fura, cada = q.furo + ALEM_DO_FURO, maior / p.furos
@@ -212,6 +226,29 @@ def da_barra(c: Chapa, p: Ponta, traciona: float, comprime: float) -> list[lg.Co
                                                    q.aco.fy, q.aco.fu), "Rasgamento da aba"),
                   _secao_furada(q, p.comprimento, traciona)]
     return saida
+
+
+def filete_longo(comprimento: float, perna: float) -> float:
+    """6.2.2.2 d): a parte do filete longitudinal que conta, pelo comprimento sobre a perna."""
+    return 1.0 if (k := comprimento / perna) <= 100 else 1.2 - 0.002 * k if k <= 300 else 180.0 / k
+
+
+def _das_cantoneiras(c: Chapa, p: Ponta, traciona: float, maior: float) -> list[lg.Conferencia]:
+    """MET.37g: com a força estática, a distância do eixo da cantoneira ao centro dos cordões dela não conta (6.1.8.2), e os cordões são iguais."""
+    q, beta = p.cantoneiras, filete_longo(p.comprimento, p.cantoneiras.perna)
+    cordoes, perna = q.cordoes * p.comprimento, 0.7071 * q.perna
+    solda = lg.filete(maior, beta * cordoes, perna, 0.0, ELETRODO)
+    ct = max(1 - q.ec / p.comprimento, p.largura * q.t / (q.area / (q.cordoes / 2)))       # não precisa ser menor que a parte da área que está presa
+    saida = [_com_nome(replace(solda, passos=(Passo("Perna", q.perna, "mm"), *((Passo("β", beta, "", "6.2.2.2"),) if beta < 1 else ()), *solda.passos)), "Solda das cantoneiras na chapa"),
+             cisalhamento("Aba das cantoneiras junto da solda", maior, cordoes * q.t, cordoes * q.t, q.aco),
+             _com_nome(lg.rasgamento_em_bloco(traciona, 2 * p.comprimento * c.t, 2 * p.comprimento * c.t, p.largura * c.t, c.aco.fy, c.aco.fu),
+                       "Rasgamento da chapa junto das cantoneiras"),
+             lg.Conferencia("Cantoneiras, na seção da solda", "5.2.5", traciona, ct * q.area * q.aco.fu / GAMA_A2 / 1e3, passos=(
+                 Passo("An", q.area, "mm²"), Passo("ec", q.ec, "mm"), Passo("ℓc", p.comprimento, "mm"), Passo("Ct", ct, "", "5.2.5"), Passo("fu", q.aco.fu, "MPa")))]
+    # as medidas dos filetes só aparecem quando não servem: não medem a folga da ligação
+    medidas = (lg.Conferencia("Comprimento mínimo do filete", "6.2.6.2.3", p.comprimento, max(4 * q.perna, 40.0), "mm", False), lg.conferir_perna(q.perna, min(c.t, q.t)),
+               lg.perna_maxima(q.perna, q.t))
+    return [*saida, *(x for x in medidas if x.aproveitamento > 1.0 + 1e-9)]
 
 
 def _da_redonda(q: Redonda, furo: float, n: float) -> list[lg.Conferencia]:

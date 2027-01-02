@@ -4,7 +4,7 @@ Comparar o aço adotado (`aco_das_faixas_tqs.py`) mistura três coisas: resistê
 critérios de cada escritório no TQS. Este roteiro toma o alojamento da LISPIL (barras nas faces curtas fixas) e procura o menor número de
 barras por face longa que resiste, sem os mínimos de detalhamento, separando a seção inteira das faixas. Ao lado, o «piso» do TQS: o menor
 número que a mesma seção tem na listagem com a bitola, que não depende dos esforços. A coluna da seção inteira não desconta a Asl de torção, que
-o dimensionamento desconta até 5:1 e no lance com nó interno (D-4536).
+o dimensionamento desconta até 5:1 (D-4536).
 
     python tools/bench/barras_pelo_arranjo_tqs.py <esforcos.pkl> <pasta PILAR do TQS> [--pilares P1,P2] [--processos 4] [--csv saida.csv]
 

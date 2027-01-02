@@ -330,7 +330,8 @@ def nos_pilares(edificio, snap: ct.AnalysisSnapshot, combs, esforcos: list, gama
         for caso in pedem.get((juntos or {}).get((e.pilar, e.lance), (e.pilar, e.lance)), ()):
             q = por_caso[caso][e.pilar, e.lance, e.estacao, round(e.cota, 4)]
             saida.append(replace(e, combinacao=f"{e.combinacao} com {nomes[caso]}", N=e.N + f * q.N, Vx=e.Vx + f * q.Vx, Vy=e.Vy + f * q.Vy,
-                                 Mx=e.Mx + f * q.Mx, My=e.My + f * q.My, T=e.T + f * q.T, laminas=None))      # U.11d2: a força não vem por lâmina
+                                 Mx=e.Mx + f * q.Mx, My=e.My + f * q.My, T=e.T + f * q.T, laminas=None,
+                                 trechos=None))                          # U.11d2 e U.11d5: a força não vem por lâmina
     return saida
 
 

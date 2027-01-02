@@ -248,6 +248,7 @@ def esforcos_das_faixas_por_lamina(laminas, esforcos: dict, fator: float = 1.0) 
 
 
 # --- U.11b2a: 2ª ordem localizada de cada faixa (15.9.3) -----------------------------------------------------------
+FOLGA_DA_RETA = 0.01            # U.11d5: desvio do momento no nó interno até o qual ele está na reta base-topo, sobre o maior da faixa
 ALFA_B_MAXIMO_FAIXA = 0.6       # 15.9.3: αb não precisa passar de 0,6 quando Myid < M1d,mín
 
 
@@ -330,31 +331,37 @@ def esforcos_da_barra_unica(e, faixas, altura: float) -> tuple:
 
 
 def demandas_da_faixa_do_portico(lamina: str, topo, base, lugar, verificacao, fcd: float, comprimento: float, fator: float,
-                                 n_qp: float | None = None, **kw) -> list[SegundaOrdemFaixa]:
+                                 n_qp: float | None = None, nos=(), **kw) -> list[SegundaOrdemFaixa]:
     """U.11d3 (D-4532): o que uma faixa do pórtico com as lajes (Modelo VI, D-2930) tem de resistir numa combinação, com os
     `contrato.EsforcoLamina` dela no `topo` e na `base` × `fator` (γn); `lugar` como no `SegundaOrdemFaixa`:
     - nas duas pontas, N com os dois momentos simultâneos (flexão oblíqua na seção w × t), na compressão e na tração;
     - no meio do lance, com compressão, o Md,tot da 15.9.3 na espessura (`segunda_ordem_das_faixas`, com o M1d,mín) nos dois
       sentidos, junto com o momento no plano αb·MA (15.8.2; HIPÓTESE: o diagrama de topo a base é linear). Sem 2ª ordem, só o
-      M1d,A, sem o momento no plano (as pontas já têm os dois)."""
+      M1d,A, sem o momento no plano (as pontas já têm os dois).
+    `nos` (U.11d5, D-4640): os esforços dela logo abaixo e logo acima de cada nó interno, [(fração da altura do lance, `EsforcoLamina`)].
+    São seções verificadas como as pontas e entram na 2ª ordem do lance (`segunda_ordem_das_faixas`); o momento no plano que a
+    acompanha é o maior entre o αb·MA das pontas do lance e os dos nós, que já estão no vão, um de cada sinal."""
     w, t = lugar[4:6]
     out, faixas = [], []
-    for e in (topo, base):
+    for e in (topo, base, *(x for _s, x in nos)):
         n, m = fator * e.N, -fator * e.M_fora
         faixas.append([FaixaPilarParede(lamina, 1, 0.0, w, t, lugar[:2], n, m)])
         out.append(SegundaOrdemFaixa(lamina, 1, w, t, 0.0, 0.0, n, m, 0.0, 1.0, True, m, m_plano=fator * e.M_plano,
                                      lugar=lugar, com_sinal=True))
     maior, menor = sorted((fator * topo.M_plano, fator * base.M_plano), key=abs, reverse=True)
     no_meio = maior * max(0.6 + 0.4 * menor / maior, 0.4) if maior else 0.0
-    for f in segunda_ordem_das_faixas(*faixas, verificacao, fcd, comprimento, n_qp=n_qp, **kw):
-        out.append(replace(f, lugar=lugar, m_plano=0.0 if f.dispensada else no_meio))
+    no_plano = [no_meio, *(fator * x.M_plano for _s, x in nos)]
+    no_plano = [max(no_plano), min(no_plano)] if min(no_plano) < 0.0 < max(no_plano) else [max(no_plano, key=abs)]
+    internas = [(s, fs) for (s, _x), fs in zip(nos, faixas[2:], strict=True)]
+    for f in segunda_ordem_das_faixas(*faixas[:2], verificacao, fcd, comprimento, n_qp=n_qp, internas=internas, **kw):
+        out += [replace(f, lugar=lugar, m_plano=m) for m in ([0.0] if f.dispensada else no_plano)]
     return out
 
 
 def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
                              m1d_min_coef=None, cargas_transversais: bool = False, caso_d: str | None = None,
                              altera_mb_tqs: bool = False, nm1r: bool = False, fluencia_phi: float = 0.0,
-                             fck: float = 0.0, n_qp: float | dict | None = None) -> list[SegundaOrdemFaixa]:
+                             fck: float = 0.0, n_qp: float | dict | None = None, internas=()) -> list[SegundaOrdemFaixa]:
     """Md,tot de cada faixa como pilar isolado (15.9.3), pelo κ aproximado na forma direta (15.8.3.3.3), o mesmo do
     exemplo 25 do Kimura. `topo` e `base`: as faixas de `esforcos_das_faixas` nas duas seções do lance (mesma divisão);
     o Myid entra no αb com o sinal do diagrama (mesmo sinal = mesma face tracionada, como os momentos de seção do
@@ -369,7 +376,10 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
       `pilares_esbeltos_nm1r`) e λ ≤ 140, a faixa leva o αb·M1d,A com a fluência da 15.8.4 (`fluencia_phi`, `fck` em
       MPa; N quase permanente do pilar `n_qp`, na proporção da área da faixa, ou {lâmina: N dela}, na da área da lâmina) e cada arranjo o amplifica pelo N-M-1/r (`md_tot_da_faixa`), como o TQS.
     - Faixa tracionada nos dois extremos: fica fora (o efeito de 2ª ordem é de compressão).
-    - `cargas_transversais`, `caso_d` e `altera_mb_tqs` vão para o αb como no lance (`esbeltez.analisar_direcao`)."""
+    - `cargas_transversais`, `caso_d` e `altera_mb_tqs` vão para o αb como no lance (`esbeltez.analisar_direcao`).
+    - `internas` (U.11d5, D-4640): [(fração da altura do lance, as mesmas faixas)] das seções logo abaixo e logo acima dos nós internos.
+      O lance é um só (ℓe = `comprimento`) e Ni é o maior de todas. Na faixa em que alguma sai da reta entre base e topo
+      (`FOLGA_DA_RETA`), o nó age como carga no vão: αb = 1 (15.8.2 b) e M1d,A é o maior |Myid| de todas; senão, vale o αb das pontas."""
     from estructo.pilares.esbeltez import (
         CASO_D_MAIOR_EXTREMO,
         M1D_MIN_COEF,
@@ -387,19 +397,24 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         area = sum(x.largura * x.espessura for x in topo if not isinstance(n_qp, dict) or x.lamina == f.lamina)
         return do_trecho * f.largura * f.espessura / area
     out = []
-    for ft, fb in zip(topo, base):
-        if (ft.lamina, ft.indice) != (fb.lamina, fb.indice):
+    for ft, fb, *nos in zip(topo, base, *(fs for _s, fs in internas), strict=True):
+        if any((x.lamina, x.indice) != (ft.lamina, ft.indice) for x in (fb, *nos)):
             raise ValueError("topo e base com divisões em faixas diferentes")
-        ni = max(ft.n, fb.n)
+        ni = max(x.n for x in (ft, fb, *nos))
         if ni <= 0.0:
             continue
+        m_topo, m_base, no_vao = ft.m, fb.m, cargas_transversais
+        if nos and any(abs(x.m - (fb.m + (ft.m - fb.m) * s)) > FOLGA_DA_RETA * max(abs(y.m) for y in (ft, fb, *nos))
+                       for (s, _fs), x in zip(internas, nos, strict=True)):
+            no_vao, m_topo = True, max((x.m for x in (ft, fb, *nos)), key=abs)
+            m_base = m_topo
         a, h = ft.largura, ft.espessura
         le = por_lamina[ft.lamina].le if le_da_lamina else comprimento    # D-308; sem o 0,85 da 15.9.2 (só da dispensa)
-        d = analisar_direcao(nd=ni, m_topo=ft.m, m_base=fb.m, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
-                             fcd=fcd, m1d_min_coef=coef, cargas_transversais=cargas_transversais,
+        d = analisar_direcao(nd=ni, m_topo=m_topo, m_base=m_base, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
+                             fcd=fcd, m1d_min_coef=coef, cargas_transversais=no_vao,
                              caso_d=caso_d or CASO_D_MAIOR_EXTREMO, altera_mb_tqs=altera_mb_tqs)
         ab = d.alfa_b
-        if max(abs(ft.m), abs(fb.m)) < d.m1d_min:
+        if max(abs(m_topo), abs(m_base)) < d.m1d_min:
             ab = min(ab, ALFA_B_MAXIMO_FAIXA)
         # λ1 com o αb sem o teto de 0,6 (λ1 menor, mais faixas com 2ª ordem: CONSERVADOR)
         # 15.9.2: a dispensa vale para o pilar inteiro (a condição em todas as lâminas), nunca lâmina a lâmina: com o

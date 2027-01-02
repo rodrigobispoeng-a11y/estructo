@@ -47,10 +47,12 @@ def eixos_do_no(n: mc.No) -> tuple[np.ndarray, np.ndarray]:
         return x, y if float((np.mean([b.meio for b in n.parafusos], 0) - n.ponto) @ y) > 0 else -y
     if n.tipo in mc.DAS_BARRAS:                              # de frente para a chapa
         para = n.parafusos[0].d.copy()
-        if abs(para[2]) > 0.7:                               # a da cobertura, vista por cima, com o banzo na horizontal
+        if abs(para[2]) > 0.7 or n.tipo == mc.TRAVEJAMENTO:  # a da cobertura, vista por cima, com o banzo na horizontal; no travejamento, sempre com a barra deitada
             para *= math.copysign(1.0, para[2])
             x = n.eixo_do_apoio - (n.eixo_do_apoio @ para) * para
             x *= 1.0 if (round(float(x[0]), 3), float(x[1])) > (0.0, 0.0) else -1.0
+            if abs(para[2]) <= 0.7 and np.cross(para, x)[2] < 0:             # o que é de cima na barra fica em cima, como no corte
+                para = -para
         else:
             x = np.cross(mv.Z, para)
             x *= 1.0 if (round(float(x[0]), 3), float(x[1])) > (0.0, 0.0) else -1.0
@@ -533,13 +535,14 @@ def _travejamento(f: _Folha, oc, n: mc.No) -> None:
     perfis = [c for v in {id(v): v for v in (n.apoio, *n.vigas)}.values() for c in v.corpos if c.tipo == pd.PERFIL]
     (x0, x1), (y0, y1) = faixa(chapas, x), faixa(chapas, y)
     lo, hi = x0 - ALEM_DO_TRAVEJAMENTO, x1 + ALEM_DO_TRAVEJAMENTO
-    aparados = cortado(perfis, [(n.ponto + lo * x, x), (n.ponto + hi * x, -x)])
+    planos = [(n.ponto + lo * x, x), (n.ponto + hi * x, -x)]
+    aparados = cortado(perfis, planos)
     _linhas(f, oc, [*aparados, *chapas], n, x, y, ocultas=lambda c: c.tipo == pd.CHAPA)
     _parafusos_da_vista(f, n, meus, x, y)
     dele = faixa(perfis, x)
     comeca = max(lo, dele[0])
     for v in {id(v): v for v in (n.apoio, *n.vigas)}.values():
-        w = faixa([c for c in v.corpos if c.tipo == pd.PERFIL], y)
+        w = faixa(cortado([c for c in v.corpos if c.tipo == pd.PERFIL], planos), y)
         for t in (lo, hi):
             if dele[0] < t - 1.0 < t + 1.0 < dele[1]:
                 _quebra(f, oc, (t, w[0]), (t, w[1]))

@@ -41,7 +41,7 @@ GRANDEZAS: dict[str, tuple[str, int, int, str]] = {
     "Mz": ("Momento fletor (Mz)", 5, 1, "momento"),
     "D": ("Deslocamentos", -1, 0, "comprimento"),
 }
-AVISO = "Resultados do solver do Estructo: ainda não comparados com o TQS (K.7, CT-D4)."
+AVISO = "Resultados do solver do Estructo: ainda em validação (K.7, CT-D4)."
 
 
 @dataclass(frozen=True)

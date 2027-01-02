@@ -366,7 +366,7 @@ def desaprumo_do_edificio(projeto, edificio, snap: ct.AnalysisSnapshot, casos: l
         medido, _ = dp.com_desaprumo(snap, sem_minimo, _hash=False)
         mig = {d: dp.momento_de_tombamento(medido, dp.nome_do_caso(d), d, z0) for d in dp.DIRECOES}
         texto = ", ".join(f"{d:g}° {m:.1f}" for d, m in mig.items())
-        avisos.append(f"DESAPRUMO-FORA: desaprumo fora do pórtico, como o TQS (critério «desaprumo_no_portico», "
+        avisos.append(f"DESAPRUMO-FORA: desaprumo fora do pórtico (critério «desaprumo_no_portico», "
                       f"D-2242); momento de desaprumo (θ1 sem o mínimo, kN·m): {texto}")
         return snap, avisos
     if float(_valor(projeto, edificio, "desaprumo_regra_30")) < 0.5:

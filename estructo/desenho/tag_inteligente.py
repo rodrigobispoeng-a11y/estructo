@@ -80,8 +80,9 @@ def _figuras(edificio, pavimento_id: str) -> list:
 
 
 def _dentro(f, p) -> bool:
+    """A viga contínua tem um contorno por vão (o pilar a corta): vale qualquer um deles."""
     from estructo import planta as pl
-    if not (pl._dentro(p, f.contornos[0]) or (f.contorno_abaixo and pl._dentro(p, f.contorno_abaixo))):
+    if not (any(pl._dentro(p, c) for c in f.contornos) or (f.contorno_abaixo and pl._dentro(p, f.contorno_abaixo))):
         return False
     return not any(pl._dentro(p, furo) for furo in (f.furos or ()))
 

@@ -143,6 +143,7 @@ def linha(pilar: PilarProcessado, la: LanceProcessado) -> tuple:
     secao = f"{_cm(la.b)} × {_cm(la.h)}"
     if la.erro is not None:
         return (pilar.nome, la.nivel, secao, None, None, None, "", "", "", "", "", f"Erro: {la.erro}")
+    from estructo import unidades as un
     r = la.resultado
     vs = r.escolha.resultado.verificadas
     nd = max(v.secao.n for v in vs)
@@ -156,7 +157,7 @@ def linha(pilar: PilarProcessado, la: LanceProcessado) -> tuple:
     aprov = max(v.aproveitamento for v in vs)
     situacao = "OK" if r.ok else "Não atende: " + "; ".join(r.pendencias or ["verificação"])
     return (pilar.nome, la.nivel, secao, float(nd), float(mx), float(my), armadura,
-            f"{arr.area * 1e4:.2f}", f"{r.taxa * 100:.2f}", estribo, f"{aprov:.2f}", situacao)
+            un.formatar_numero(arr.area * 1e4, 2), un.formatar_numero(r.taxa * 100, 2), estribo, un.formatar_numero(aprov, 2), situacao)
 
 
 def linhas(proc: ProcessamentoPilares) -> list[tuple]:

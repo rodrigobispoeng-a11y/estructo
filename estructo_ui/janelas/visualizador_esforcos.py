@@ -275,18 +275,18 @@ def ator_indeformada(cena: ve.Cena3D):
 
 
 def ator_somatorio(linhas: list[str], texto: int = 11):
-    """O painel no canto superior direito da vista (a legenda de cores fica no esquerdo), em Courier, como o TQS."""
+    """O painel no canto inferior direito da vista, em Courier: no superior ficava sobre o cubo de vistas (02/01/2027)."""
     from vtkmodules.vtkRenderingCore import vtkTextActor
     a = vtkTextActor()
     a.SetInput("\n".join(linhas))
     a.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-    a.GetPositionCoordinate().SetValue(0.985, 0.97)
+    a.GetPositionCoordinate().SetValue(0.985, 0.03)
     tp = a.GetTextProperty()
     tp.SetColor(*COR_TEXTO_LEGENDA)
     tp.SetFontFamilyToCourier()
     tp.SetFontSize(int(texto) + 4)
     tp.SetJustificationToRight()
-    tp.SetVerticalJustificationToTop()
+    tp.SetVerticalJustificationToBottom()
     tp.SetBackgroundColor(0.0, 0.0, 0.0)
     tp.SetBackgroundOpacity(0.55)
     return a
@@ -1919,6 +1919,13 @@ class VisualizadorEsforcos(QWidget):
         self.combinacao.setCurrentIndex(i)
         self.setWindowTitle(f"Estructo • Grelha {finalidade} • {self.modelo.currentText()} • {self.edificio.nome}")
         return True
+
+    def mostrar_reacoes(self) -> None:
+        """O somatório e a tabela de reações na primeira combinação (na envoltória não há soma)."""
+        i = next((i for i in range(self.combinacao.count()) if (self.combinacao.itemData(i) or ("",))[0] == "comb"), -1)
+        if i >= 0:
+            self.combinacao.setCurrentIndex(i)
+        self.acao_somatorio.setChecked(True)
 
     # --- botões da barra de seleção ---------------------------------------------------------------------------------
     def _acao(self, texto: str, icone_nome: str | None, dica: str, marcavel: bool = True, marcada: bool = False,

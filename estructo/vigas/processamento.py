@@ -1629,8 +1629,13 @@ def linhas_resultados(proc: ProcessamentoGrelha, um: str = "kN·m", uf: str = "k
                 f = fl[tr.vao]
                 flecha = f"{un.formatar_numero(f.a_verif * 100, 2)} / {un.formatar_numero(f.lim * 100, 2)}"
             ok = rf.ok and (tr is None or tr.cortante.ok) and (not flecha or fl[tr.vao].ok)
+            # a fissura excedida (VIG-07) também aparece aqui: a tabela dizia OK e o relatório, não
+            aberta = max((f for f in (viga.fissuracao.excedidas if viga.fissuracao is not None else ())
+                          if f.rotulo.split(" (")[0] == sf.rotulo), key=lambda f: f.wk, default=None)
             saida.append((viga.nome, sf.rotulo, f"{un.formatar_numero(un.de_interna(sf.md, 'momento', um), 2)} {um}",
                           un.formatar_numero(rf.as_calc, 2), un.formatar_numero(rf.as_adotada, 2), vsd, est, flecha,
-                          "OK" if ok else "Verificar"))
+                          "Verificar" if not ok else "OK" if aberta is None else
+                          f"Verificar: fissura de {un.formatar_numero(aberta.wk, 3)} mm "
+                          f"(limite {un.formatar_numero(aberta.resultado.wk_lim, 1)} mm)"))
     return saida
 

@@ -17,6 +17,17 @@ SAPATA = {"aba": 0.55, "altura": 0.60, "altura_borda": 0.35}
 TF = KN_POR_TF                       # as cargas do texto estão em tf, a unidade da tela
 TENSAO_ADMISSIVEL = 20.0 * TF
 PROFUNDIDADE = 1.50
+BLOCO = {"n": 3, "diametro": 0.30, "folga": 0.35}
+DIVISA = {"tipo": "Divisa", "lado": "Esquerda", "modo": "dimensoes", "b": 1.20, "l": 1.60, "h1": 0.60, "h0": 0.60}
+ALAVANCA = {"b": 0.45, "h": 0.60}
+RADIER = ((-0.5, -0.5), (10.5, 5.5))
+KV_DO_RADIER = 2000.0 * TF
+VENTO = {"v0": 35.0, "s1": 1.0, "categoria": "III", "classe": "A", "s3": 1.0}
+V4_MAIS_ALTA = 0.50
+PAREDE, ALVENARIA = ((1.0, 3.5), (4.0, 3.5)), {"tipo": "CER14", "altura": "2,80"}
+REGIAO, ARQUIVO = ((6.5, 3.0), (8.5, 3.0), (8.5, 4.5), (6.5, 4.5)), "0,250"
+RESERVATORIO = (2.5, 2.5)
+EMPUXO = {"g_topo": "0,000", "g_base": "2,700", "q_topo": "0,250", "q_base": "0,250"}
 PARTES = ("formas", "grelhas", "portico", "lajes", "vigas", "pilares", "fundacoes")
 
 
@@ -118,6 +129,83 @@ class Sobrado:
             s.tensao_admissivel, s.profundidade = TENSAO_ADMISSIVEL, PROFUNDIDADE
         self.olhar("fundacao")
 
+    # ------------------------------------------------------- exemplos do capítulo 9, pelas janelas dos comandos
+    def _na_janela(self, comando: str, *pontos, fim: bool = False, **campos) -> None:
+        """Abre o comando, clica nos `pontos` da planta atual (com Enter no `fim`) e aceita a janela com os campos."""
+        from PySide6.QtWidgets import QDialog
+
+        def preencher(d, *_a) -> int:
+            for nome, valor in campos.items():
+                w = getattr(d, nome)
+                if hasattr(w, "findData"):
+                    w.setCurrentIndex(w.findData(valor) if w.findData(valor) >= 0 else w.findText(valor))
+                elif hasattr(w, "setText"):
+                    w.setText(valor)
+                else:
+                    w.setValue(valor)
+            return int(QDialog.DialogCode.Accepted)
+        exec_, QDialog.exec = QDialog.exec, preencher
+        try:
+            self.j.registro.executar(comando)
+            pl = self.j.abas_centrais.currentWidget().plantas["Planta"]
+            for p in pontos:
+                pl.ponto_escolhido(p)
+            if fim:
+                from PySide6.QtCore import Qt
+                from PySide6.QtTest import QTest
+                QTest.keyClick(pl.canvas, Qt.Key.Key_Return)
+            if pontos:
+                pl.cancelar()
+        finally:
+            QDialog.exec = exec_
+
+    def _escolher(self, *ids: str) -> None:
+        self.planta("Fundação").caixaSelecionou.emit(list(ids), False)
+
+    def _sem_sapatas(self, *nomes: str) -> None:
+        ids = [s.id for s in self.pavimento("Fundação").sapatas if s.nome in nomes]
+        self.j._executar_dominio(cm.apagar(self.edificio, ids))
+
+    def _pilar(self, nome: str):
+        return next(p for p in self.edificio.pilares if p.nome == nome)
+
+    def com_bloco(self) -> "Sobrado":
+        """O bloco de três estacas sob o P5, no lugar da S5."""
+        self._sem_sapatas("S5")
+        self._na_janela("modelagem.fundacao", **BLOCO)
+        self._escolher(self._pilar("P5").id)
+        assert self.j.concluir_bloco()
+        return self
+
+    def com_divisa(self) -> "Sobrado":
+        """A sapata de divisa do P4, com a viga alavanca até a S5."""
+        fun = self.pavimento("Fundação")
+        self._sem_sapatas("S4")
+        self._na_janela("fundacoes.sapata", **DIVISA)
+        self._escolher(self._pilar("P4").id)
+        assert self.j.concluir_sapata()
+        divisa = fun.sapatas[-1]
+        divisa.tensao_admissivel, divisa.profundidade = TENSAO_ADMISSIVEL, PROFUNDIDADE
+        self._na_janela("fundacoes.viga_alavanca", **ALAVANCA)
+        self._escolher(divisa.id, next(s.id for s in fun.sapatas if s.nome == "S5"))
+        assert self.j.concluir_viga_alavanca()
+        return self
+
+    def com_radier(self) -> "Sobrado":
+        """O radier sob os seis pilares, no lugar das sapatas."""
+        fun = self.pavimento("Fundação")
+        self._sem_sapatas(*(s.nome for s in fun.sapatas))
+        pl = self.planta("Fundação")
+        self.j.registro.executar("lajes.radier")
+        for p in RADIER:
+            pl.ponto_escolhido(p)
+        pl.cancelar()
+        radier = fun.lajes[0]
+        radier.base_elastica_kv, radier.base_elastica_tensao_admissivel = KV_DO_RADIER, TENSAO_ADMISSIVEL
+        for p in self.edificio.pilares:
+            p.nasce_em = "Laje"
+        return self
+
     def total_de_cargas(self, r) -> float:
         """A soma das forças verticais características na fundação (kN), da combinação ELU1 (todas × 1,4, sem vento)."""
         soma = 0.0
@@ -130,6 +218,36 @@ class Sobrado:
         """O Processar (F5) do edifício inteiro; devolve o resultado do global."""
         from estructo import execucao_global as eg
         return eg.executar(self.j.projeto, self.edificio, PARTES, detalhar=True, aviso=lambda _a: None)
+
+    def processar_na_tela(self):
+        """O Processar (F5) como o usuário o vê: a mesma conta, e os avisos vão para a Central, que entra no relatório."""
+        return self.j.processar_global(PARTES, "Processamento global", self.edificio, detalhar=True)
+
+    def com_cargas(self) -> "Sobrado":
+        """As cargas do capítulo 12: parede e arquivo no Superior, caixa-d'água na Cobertura."""
+        self.planta("Superior")
+        self._na_janela("cargas.parede_laje", *PAREDE, fim=True, **ALVENARIA)
+        self._na_janela("cargas.area_regiao", *REGIAO, fim=True, valor=ARQUIVO, natureza="Variável")
+        self.planta("Cobertura")
+        self._na_janela("cargas.reservatorio", RESERVATORIO)
+        return self
+
+    def com_v4_mais_alta(self) -> "Sobrado":
+        """A V4 do Superior com 50 cm, a correção do capítulo 14."""
+        viga = next(v for v in self.pavimento("Superior").vigas if v.nome == "V4")
+        self.j._executar_dominio(cm.alterar(self.edificio, viga.id, h=V4_MAIS_ALTA))
+        return self
+
+    def com_vento(self) -> "Sobrado":
+        """O vento do capítulo 12, com o Ca pelo botão «Calcular Ca» da janela do edifício."""
+        from estructo.modelo.vento import Vento
+        from estructo_ui.janelas.edificio import JanelaEdificio
+        self.edificio.vento = Vento(**VENTO)
+        janela = JanelaEdificio(self.edificio, self.j, self.j.projeto)
+        janela.calcular_ca()
+        self.edificio.vento = janela.edificio().vento
+        janela.deleteLater()
+        return self
 
     def montar(self) -> "Sobrado":
         self.lancar()

@@ -21,7 +21,7 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
 
 ROTULO_CASO = {"PP": "Peso próprio", "Permanente": "Permanente adicional", "Variável": "Variável"}
-AVISO_TQS = "Ainda não validado contra o TQS: use para conferência."
+AVISO_TQS = "Ainda em validação: use para conferência."
 EDIFICIO = "__edificio__"
 
 

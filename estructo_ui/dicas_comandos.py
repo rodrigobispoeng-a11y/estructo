@@ -6,6 +6,15 @@ from __future__ import annotations
 
 ESC = "Esc cancela."
 DICAS = {
+    "modelagem.carga_pontual": "Força e momentos num ponto: clique no lugar e digite os valores. Vai ao pilar, à viga ou à laje sob o ponto.",
+    "cargas.parede_laje": "Parede apoiada na laje: clique nos vértices, Enter, e escolha a alvenaria e a altura (ou digite a carga por metro).",
+    "cargas.linear_viga": "Parede ou carga por metro só num trecho da viga: clique no início e no fim, sobre a viga.",
+    "cargas.adicional_laje": "Carga por área na laje inteira: clique na laje e digite o valor.",
+    "cargas.area_regiao": "Carga por área só numa parte da laje: clique nos vértices da região e Enter.",
+    "cargas.reservatorio": "Peso da água de um reservatório apoiado na laje: clique no centro e escolha o modelo ou digite as medidas.",
+    "cargas.impacto": "Impacto de veículo em pilar perto de via ou garagem (NBR 6120, Tabela 14). Entra só nas combinações excepcionais.",
+    "cargas.empuxo": "Empuxo do aterro sobre os pilares do contorno: clique no início e no fim da linha, com o aterro à esquerda.",
+    "cargas.plano_cobertura": "Telhado apoiado na estrutura: dois cantos da projeção e o tipo de telha (NBR 6120, Tabela 6).",
     "comando.modificar": "Encerra o comando em andamento e volta ao Selecionar.",
     "colocar.viga.entre_pilares": "Selecione os dois pilares (Shift soma) e tecle Enter: a viga liga os eixos deles. "
                                   "Esc cancela.",

@@ -57,7 +57,7 @@ CAMADAS = (("bielas", "Bielas"), ("tirantes", "Tirantes, arranque e suspensão")
            ("aproveitamento", "Aproveitamento das estacas (planta)"), ("tipo_nos", "Tipo dos nós (CCC, CCT, CTT)"),
            ("triedro", "Eixos x, y, z (3D)"), ("cotas", "Cotas (planta e cortes)"))
 AVISO_TQS = "Resultado ainda não validado."
-DETALHE_TQS = "Resultado ainda não validado contra o TQS: use para conferência."
+DETALHE_TQS = "Resultado ainda em validação: use para conferência."
 # P.12d1: cabeçalhos curtos, com a explicação na dica. Item 11 da revisão de otimização (27/11/2026): força na
 # unidade da tela (tf no perfil TQS), não mais «kN» fixo.
 def colunas_reacoes() -> tuple[tuple[str, str], ...]:

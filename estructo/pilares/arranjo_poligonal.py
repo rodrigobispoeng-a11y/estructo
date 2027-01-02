@@ -329,7 +329,7 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 
 
 def _catalogo_poligonal(secao, *, bitolas, cobrimento: float, estribo_mm: float,
-                        dmax_agregado_mm: float, espacamento_maximo_mm: float) -> list[ArranjoPoligonal]:
+                        dmax_agregado_mm: float, espacamento_maximo_mm: float = 400.0) -> list[ArranjoPoligonal]:
     """Arranjos que cabem, em ordem de peso: para cada bitola, distância-alvo de mín(2·bmín; 400 mm) para baixo em
     passos de 25 mm até o espaçamento livre mínimo da 18.4.2.2 (máx(20 mm; φ; 1,2·dmáx)) entre barras da mesma
     aresta. Empate de área: menos barras, depois bitola maior. `espacamento_maximo_mm`: o critério, no lugar dos 400 mm (D-4539)."""

@@ -14,6 +14,8 @@ DICAS_GERAIS = {
                               "projetos novos, salvamento automático, pastas, IA e atalhos.",
     "programa.ajuda": "Esta ajuda: todos os comandos, com o que cada um faz, onde fica, o atalho e se já está "
                       "pronto. F1 com o mouse sobre um botão abre direto nele.",
+    "programa.manual": "Manual do programa: capítulos com figuras e exemplos, a lista de todos os comandos, busca e "
+                       "exportação em PDF.",
     "programa.licenca": "Licença deste computador: ativa com o login do site EstructoCalc, mostra até quando vale sem "
                         "internet (30 dias) e libera o computador para ativar outro.",
     "programa.sobre": "Versão do programa e as novidades de cada versão.",

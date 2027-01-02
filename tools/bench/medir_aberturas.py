@@ -252,7 +252,7 @@ if __name__ == "__main__":
                       "cargas.ler", "documentacao.lista_emissao",
                       "documentacao.criterios_pranchas", "documentacao.nomenclatura_folhas",
                       "documentacao.estilo_perspectivas", "documentacao.anotacoes", "modelagem.consistencia",
-                      "programa.sobre", "programa.licenca", "programa.ajuda",
+                      "programa.sobre", "programa.licenca", "programa.ajuda", "programa.manual",
                       "ferramentas.versoes", "pilares.dados", "vigas.dados", "lajes.dados"):
             abertura("janelas", ident, cmd(ident))
         # ⚙ dos grupos (critérios do assunto)

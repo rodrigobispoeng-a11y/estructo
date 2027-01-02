@@ -18,6 +18,7 @@ ACOES = (
     ("ver.estilos_plotagem", "editar_estilos_plotagem"),
     ("programa.configuracoes", "abrir_configuracoes"),
     ("programa.sobre", "abrir_sobre"),
+    ("programa.manual", "abrir_manual"),  # MA.1
     ("programa.licenca", "abrir_licenca"),  # G15.2 (D-920)
     ("programa.ajuda", "abrir_ajuda_comandos"),  # D-640: F1
     ("editar.desfazer", "desfazer_modelo"),

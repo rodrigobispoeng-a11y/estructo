@@ -3415,6 +3415,7 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
             nome = sob.objectName() if sob is not None else ""
             inicial = nome if nome in {c.id for c in self.registro.todos()} else (self._ultimo_comando or "")
         janela = JanelaAjudaComandos(self.registro, self, extras=self.dicas_extras(), inicial=inicial)
+        janela.ver_manual.connect(lambda id_: self.abrir_manual(comando=id_))
         self._janela_ajuda = janela
         janela.open()
         return janela
@@ -6074,8 +6075,30 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         """Arquivo › Sobre o Estructo: versão e novidades (14/11/2026)."""
         from estructo_ui.janelas.sobre import JanelaSobre
         novidades = versao_programa.novidades(desde=desde) if desde else None
-        self.janela_sobre = JanelaSobre(self, novidades=novidades, desde=desde)
+        self.janela_sobre = JanelaSobre(self, novidades=novidades, desde=desde, abrir_manual=self.abrir_manual)
         self.janela_sobre.open()
+
+    def abrir_manual(self, capitulo: str = "", *, comando: str = "", pdf: bool = False):
+        """MA.1 (02/01/2027): o manual, no capítulo pedido, na linha do comando ou já exportando em PDF. A janela é uma
+        só e fica aberta ao lado do programa."""
+        from estructo_ui.janelas.manual import JanelaManual, estilo_da_tela
+        janela = getattr(self, "janela_manual", None)
+        if janela is not None and (not janela.isVisible() or janela.estilo != estilo_da_tela()):
+            janela.close()                          # refeita: o tema e os atalhos podem ter mudado
+            janela.deleteLater()
+            janela = None
+        if janela is None:
+            janela = self.janela_manual = JanelaManual(self.registro, self, extras=self.dicas_extras())
+        janela.show()
+        janela.raise_()
+        janela.activateWindow()
+        if comando:
+            janela.abrir_comando(comando)
+        elif capitulo:
+            janela.abrir(capitulo)
+        if pdf:
+            janela.exportar_pdf()
+        return janela
 
     def _clicar_versao(self) -> None:
         """Botão da versão na barra superior: abre o Sobre (com as novidades desde a versão anterior, depois de uma
@@ -7043,7 +7066,8 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         self.menu_arquivo.setObjectName("menuArquivo")
         # 16/11/2026: o grupo Interface saiu da aba Ver; tema e layout ficam também à mão no Arquivo
         for id_ in ("projeto.novo", "projeto.abrir", "projeto.salvar", None, "programa.configuracoes", "ver.tema",
-                    "janela.restaurar_layout", None, "programa.ajuda", "programa.licenca", "programa.sobre"):
+                    "janela.restaurar_layout", None, "programa.manual", "programa.ajuda", "programa.licenca",
+                    "programa.sobre"):
             if id_ is None:
                 self.menu_arquivo.addSeparator()
             else:

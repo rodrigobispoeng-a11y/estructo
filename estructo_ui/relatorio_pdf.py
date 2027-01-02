@@ -262,12 +262,13 @@ class Resultado:
 def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: str, edificio: str, rodape: str,
              recurso=None, capa_html: str | None = None,
              sumario: Callable[[dict[str, int] | None], str] | None = None,
-             como_na_tela: bool = False, seguidas=()) -> Resultado:
+             como_na_tela: bool = False, seguidas=(), arrumar=None) -> Resultado:
     """Grava o PDF. `paginas`: [(chave da seção, HTML da tela)]; cada uma começa em folha nova. Com `capa_html`, a
     capa sai na 1ª folha sem cabeçalho; com `sumario(folhas)`, o sumário sai depois da capa com a folha de cada seção
     (chamado uma vez com None para medir, outra com as folhas). `como_na_tela` (PL.4): as cores e o estilo da página
     ficam (os relatórios no layout do TQS), só os atalhos e a navegação saem. `seguidas` (RE.1): as seções que continuam
-    na folha da anterior quando sobra espaço nela, sem deixar título separado da tabela."""
+    na folha da anterior quando sobra espaço nela, sem deixar título separado da tabela. `arrumar(doc, altura)` (MA.1)
+    acerta as quebras de folha de cada seção antes de contar as folhas."""
     escritor = _escritor(caminho, f"{titulo} — {edificio}")
     folha = folha_de(escritor)
     estilo = estilo_de_impressao(folha)
@@ -277,6 +278,9 @@ def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: 
             return rc._NAVEGACAO.sub(lambda m: m.group(2), rc._ACAO.sub("", html))
         return rc.para_impressao(html, estilo=estilo)
     docs = [(chave, documento(papel(html), folha, contexto, recurso)) for chave, html in paginas]
+    if arrumar is not None:
+        for _chave, d in docs:
+            arrumar(d, folha.altura_pagina)
     inicio = 1 if capa_html else 0
     doc_sumario = None
     if sumario is not None:
@@ -307,6 +311,8 @@ def exportar(caminho: str, contexto, paginas: list[tuple[str, str]], *, titulo: 
         doc_sumario = documento(rc.para_impressao(sumario(folhas), estilo=estilo), folha, contexto, recurso)
     esquerda = f"ESTRUTURAS | {titulo} | {edificio}".upper()
     p = QPainter(escritor)
+    if not p.isActive():                    # pasta que não existe ou PDF aberto em outro programa: o Qt não avisa
+        raise OSError("O arquivo está aberto em outro programa ou a pasta não aceita gravação.")
     contador = [0]
     try:
         primeira = True

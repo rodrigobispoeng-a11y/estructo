@@ -7,8 +7,8 @@ DICAS = {
     "analise.processar": "Processa o edifício (F5). Só roda sem erros de consistência; abre antes o plano do que "
                          "será feito.",
     "analise.modelo_analitico": "Mostra o modelo analítico (pórtico e grelhas) numa janela própria, sem o sólido.",
-    "analise.visualizador_esforcos": "Esforços e deslocamentos do pórtico espacial e das grelhas em 3D, como o "
-                                     "visualizador do TQS: diagramas em cores com legenda, pavimento inicial e final, "
+    "analise.visualizador_esforcos": "Esforços e deslocamentos do pórtico espacial e das grelhas em 3D: "
+                                     "diagramas em cores com legenda, pavimento inicial e final, "
                                      "árvore do edifício e os dados do elemento escolhido.",
     "analise.estabilidade": "Estabilidade global com o vento: γz e α de cada caso, FAVt e γz de cada combinação, "
                             "gráfico polar por ângulo e a explicação de cada número (15.5.2 e 15.5.3).",
@@ -25,7 +25,7 @@ DICAS = {
                           "fundações, muros), com aproveitamento e taxas; clique para descer ao elemento e ao lance.",
     "metalica.otimizar_perfis": "Procura o perfil mais leve que atende em cada grupo de pilares, vigas e barras de aço, refazendo o pórtico a "
                                 "cada troca. Mostra o antes e o depois; o Aplicar troca no modelo e processa de novo.",
-    "protensao.lajes": "Editor de lajes protendidas do pavimento atual, como o do TQS: lança as RPUs (regiões de "
+    "protensao.lajes": "Editor de lajes protendidas do pavimento atual: lança as RPUs (regiões de "
                        "protensão uniforme) e as RTEs (regiões de transferência de esforços) e verifica a consistência.",
     "analise.diagramas_viga": "M, V, T e flecha da viga escolhida, por combinação, com os apoios alinhados. Processa "
                               "a grelha se ainda não houver.",

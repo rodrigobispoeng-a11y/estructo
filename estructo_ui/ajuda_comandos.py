@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -27,6 +27,8 @@ from estructo_ui.tema.qt import icone
 
 
 class JanelaAjudaComandos(QDialog):
+    ver_manual = Signal(str)                     # MA.1: o comando a mostrar no manual
+
     def __init__(self, registro, pai=None, *, extras: dict[str, str] | None = None, inicial: str = "") -> None:
         super().__init__(pai)
         self.setObjectName("janelaAjudaComandos")
@@ -54,6 +56,10 @@ class JanelaAjudaComandos(QDialog):
         divisor.setSizes([300, 520])
         lay.addWidget(divisor, 1)
         rodape = QHBoxLayout()
+        self.botao_manual = QPushButton("Ver no manual")
+        self.botao_manual.setObjectName("ajudaVerManual")
+        self.botao_manual.clicked.connect(self._ver_no_manual)
+        rodape.addWidget(self.botao_manual)
         rodape.addStretch(1)
         self.botao_executar = QPushButton("Executar o comando")
         self.botao_executar.setProperty("papel", "principal")
@@ -138,6 +144,11 @@ class JanelaAjudaComandos(QDialog):
             + "</table>")
         self.texto.setHtml("".join(partes))
         self.botao_executar.setEnabled(pronto)
+
+    def _ver_no_manual(self) -> None:
+        if id_ := self.comando_atual():
+            self.accept()
+            self.ver_manual.emit(id_)
 
     def _executar(self) -> None:
         id_ = self.comando_atual()

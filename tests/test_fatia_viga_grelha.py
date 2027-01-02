@@ -146,7 +146,7 @@ def test_janela_principal_dimensiona_e_mostra_grelha_e_resultados(qtbot):
     linhas = rv.linhas(proc)
     assert linhas and all(ln[0] == "V1" for ln in linhas)
     assert j.janela_resultados_vigas.tabela.rowCount() == len(linhas)
-    vis = j.abrir_visualizador_grelha("M")
+    vis = j.abrir_visualizador_grelha("My")
     assert vis is not None
     j.processamentos_vigas.clear()
     j.registro.executar("dimensionamento.vigas.processar")         # pelo comando da faixa de opções

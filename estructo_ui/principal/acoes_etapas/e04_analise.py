@@ -11,9 +11,9 @@ ACOES = (
     ("analise.estabilidade", "abrir_estabilidade_global"),  # S.11c2
     ("analise.interacao_solo", "abrir_interacao_solo"),  # SE.7
     ("analise.nlfg", "abrir_portico_nao_linear"),  # NLFG.2 (VI.12)
-    # fatia 1 (17/11/2026): visualizador de grelha do pavimento e dimensionamento das vigas pela grelha
-    ("analise.diagramas", lambda j: j.abrir_visualizador_grelha("M")),
-    ("analise.deformada", lambda j: j.abrir_visualizador_grelha("w")),
+    # a grelha do pavimento atual no visualizador de esforços (02/01/2027) e dimensionamento das vigas pela grelha
+    ("analise.diagramas", lambda j: j.abrir_visualizador_grelha("My")),
+    ("analise.deformada", lambda j: j.abrir_visualizador_grelha("D")),
     ("analise.reacoes", lambda j: j.abrir_visualizador_grelha("R")),
     ("analise.diagramas_viga", "abrir_diagramas_viga"),
     ("analise.relatorios", lambda j: j.mostrar_relatorios()),  # R.1 (28/11/2026)

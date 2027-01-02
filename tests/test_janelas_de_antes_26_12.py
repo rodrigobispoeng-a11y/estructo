@@ -66,7 +66,7 @@ def test_diagramas_e_grelha_fecham_com_o_projeto_deles(jp, qtbot):
     jp.definir_projeto(proj)
     jp._edificio_de_trabalho = lambda: ed
     jp.pavimento_atual = ter.id
-    grelha = jp.abrir_visualizador_grelha("M")
+    grelha = jp.abrir_visualizador_grelha("My")
     jp.abrir_diagramas_viga(v.id)
     viga = next(w for w in jp.janelas_grelha if isinstance(w, dvu.JanelaDiagramasViga))
     jp._recarregar_3d()

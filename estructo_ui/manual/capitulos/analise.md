@@ -37,13 +37,22 @@ No sobrado, os momentos maiores ficam nas vigas que chegam ao P2 e ao P5, os pil
 
 ## Esforços num pavimento
 
-{cmd:analise.diagramas}, {cmd:analise.deformada} e {cmd:analise.reacoes} abrem a mesma janela, cada um já no seu resultado, com a grelha do pavimento atual.
+{cmd:analise.diagramas}, {cmd:analise.deformada} e {cmd:analise.reacoes} abrem o mesmo visualizador na grelha do pavimento atual. Para ver outro andar, troque em **Modelo**.
 
-![Deformada da grelha do Superior](ana_deformada.png)
+![Momentos fletores da grelha do Superior, envoltória do estado limite último](ana_grelha.png)
 
 Comece pela **deformada**. Ela mostra num olhar se o pavimento trabalha como você pensou: as lajes descem no meio, as vigas bem menos e os apoios ficam parados. Uma laje que desce até a borda perdeu um apoio.
 
-> Atenção: a deformada desta janela é a da análise elástica, na combinação escolhida. A flecha que se compara com o limite da norma leva em conta a fissuração e o tempo, e está no relatório da viga e da laje.
+![Deformada da grelha do Superior, em serviço](ana_deformada.png)
+
+A deformada é a da análise elástica. Para comparar com o limite da norma, ligue **Flechas**: a conta passa a incluir a fissuração e a fluência, e a tabela diz se cada laje e cada viga atende.
+
+![Flechas do Superior, com a fluência](ana_flechas.png)
+
+> Exemplo: a maior flecha do Superior é a da L2, **0,95 cm**. O vão é de 5,00 m, e o limite de aceitabilidade visual é 500 / 250 = **2,00 cm** (NBR 6118, Tabela 13.3). Passa com folga.
+
+- **Isocurvas** liga os pontos de mesmo valor na laje. É bom para achar onde o momento se concentra.
+- **Reações** abre já com **Somatório** ligado: o total aparece no canto do desenho e a reação de cada apoio, na tabela.
 
 ## Diagramas de uma viga
 

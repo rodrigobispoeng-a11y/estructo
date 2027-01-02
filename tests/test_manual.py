@@ -458,6 +458,33 @@ def test_tabela_de_vigas_acusa_a_pior_fissura_do_trecho():
     assert situacao(("Vão 1", 0.31), ("Vão 1 (negativo)", 0.35)).startswith("Verificar: fissura de 0,350 mm")
 
 
+def test_grelha_do_pavimento_do_capitulo_13(janela, lajes_padrao_tqs_d2463):
+    """Os três botões abrem o visualizador atual na grelha do andar (Eng. Rodrigo, 02/01/2027); flecha da L2 contra ℓ/250."""
+    from estructo_ui.janelas.visualizador_esforcos import VisualizadorEsforcos
+    s = exemplo.Sobrado(janela).montar()
+    s.planta("Superior")
+    sup = next(p for p in s.edificio.pavimentos if p.nome == "Superior")
+    for comando, resultado, caso in (("analise.diagramas", "My", "Envoltória ELU"), ("analise.deformada", "D", "quase permanente"),
+                                     ("analise.reacoes", "My", "ELU1")):
+        antes = list(janela.janelas_3d)
+        janela.registro.executar(comando)
+        v = next(w for w in janela.janelas_3d if w not in antes)
+        assert isinstance(v, VisualizadorEsforcos)
+        assert (v.modelo.currentData(), v.resultado.currentData()) == (sup.id, resultado)
+        assert caso in v.combinacao.currentText()
+        assert v.acao_somatorio.isChecked() == (comando == "analise.reacoes")
+        if v.acao_somatorio.isChecked():
+            assert v.tabela.rowCount() > 0 and v.somatorio() is not None
+        if comando == "analise.deformada":
+            v.acao_flechas.setChecked(True)
+            flechas = v.flechas
+        v.close()
+    l2 = max(flechas.lajes, key=lambda x: x.at)
+    w = l2.at * 100
+    assert l2.nome == "L2" and l2.lim_den == 250 and l2.ok
+    _escrito("analise", f"**{_v(w, 2)} cm**", f"500 / 250 = **{_v(500 / 250, 2)} cm**")
+
+
 def _no_meio(proc, nome: str, s: float) -> float:
     """O momento de cálculo da viga (tf·m) na abscissa `s`, da envoltória."""
     env = next(v for v in proc.vigas.values() if v.nome == nome).dimensionamento.envoltoria

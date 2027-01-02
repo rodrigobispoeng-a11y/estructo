@@ -6877,28 +6877,24 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         self.janela_nlfg = janela
         return janela
 
-    def abrir_visualizador_grelha(self, resultado: str = "M"):
-        """Fatia 1 (17/11/2026): visualizador de grelha do pavimento atual (modo Piso, como o do TQS): diagramas,
-        deslocamentos, reações, cargas e a consulta do elemento. A grelha é vista e analisada por pavimento."""
-        from estructo_ui.janelas.visualizador_grelha import VisualizadorGrelha
+    def abrir_visualizador_grelha(self, resultado: str = "My"):
+        """Diagramas, Deformada e Reações da aba Análise: o visualizador de esforços na grelha do pavimento atual, a mesma
+        janela da «Grelha ELU/ELS» (Eng. Rodrigo, 02/01/2027: a janela em planta de 17/11 estava desatualizada).
+        `resultado`: «My» na envoltória ELU, «D» na de serviço, «R» com o somatório das reações na primeira combinação."""
         e = self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None
-        if not any(p.vigas or p.lajes for p in e.pavimentos):
+        com_grelha = [p.id for p in e.pavimentos if p.vigas or p.lajes]
+        if not com_grelha:
             self.statusBar().showMessage("Nenhum pavimento com vigas ou lajes: não há grelha para mostrar", 5000)
             return None
-        pav = self.pavimento_atual if any(p.id == self.pavimento_atual for p in e.pavimentos) else None
-        try:
-            janela = VisualizadorGrelha(self.projeto, e, pav, resultado)
-        except Exception as erro:          # grelha que não monta (mecanismo): a mensagem do solver vai para a barra
-            self.lista_processamento.addItem(f"Grelha do pavimento não resolvida: {erro}")
-            self.statusBar().showMessage(f"Grelha do pavimento não resolvida: {str(erro)[:140]}", 8000)
-            return None
-        self.janelas_grelha.append(janela)
-        janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
-                                 else None)
-        janela.show()
+        pav = self.pavimento_atual if self.pavimento_atual in com_grelha else com_grelha[0]
+        if resultado != "R":
+            return self.abrir_visualizador_esforcos(pav, resultado, "ELS" if resultado == "D" else "ELU")
+        janela = self.abrir_visualizador_esforcos(pav, "My")
+        if janela is not None:
+            janela.mostrar_reacoes()
         return janela
 
     def abrir_diagramas_viga(self, viga_id: str | None = None):

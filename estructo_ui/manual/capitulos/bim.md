@@ -58,7 +58,7 @@ Tubo na vertical não vira furo de viga. Se ele só atravessa a laje, lance uma 
 
 ## Cobrar e responder
 
-Cada item tem status: pendente, em análise, resolvida ou cancelada. {cmd:bim.compatibilizacao} abre a lista. {cmd:bim.relatorio_compatibilizacao} mostra um cartão por disciplina, com a contagem, e gera o PDF da reunião.
+Cada item tem status: «Pendente», «Em análise», «Resolvida» ou «Cancelada». {cmd:bim.compatibilizacao} abre a lista. {cmd:bim.relatorio_compatibilizacao} mostra um cartão por disciplina, com a contagem, e gera o PDF da reunião.
 
 Se a outra equipe usa programa BIM, troque os itens por {cmd:bim.bcf}. O BCF leva o título, os comentários e o ponto de vista. Quando ele volta, os itens que você já tinha ganham as respostas e o status novo, sem repetir.
 

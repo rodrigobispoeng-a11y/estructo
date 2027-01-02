@@ -84,7 +84,7 @@ A primeira emissão é a R00. Quando algo muda depois:
 2. Selecione-a e clique no botão **Atualizar detalhamento**, embaixo. O programa cria a R01 e escreve o que mudou, por exemplo «Alterado detalhamento da viga V4».
 3. Emita de novo. A descrição entra na tabela do carimbo, e uma nuvem marca os detalhes alterados.
 
-O botão ao lado, **Atualizar folhas**, faz outra coisa: refaz os desenhos que ficaram para trás, sem criar revisão. Use-o quando a coluna **Desenho** trouxer o sinal ⚠.
+Outro botão, **Atualizar folhas**, faz outra coisa: refaz os desenhos que ficaram para trás, sem criar revisão. Use-o quando a coluna **Desenho** trouxer o sinal ⚠.
 
 **Emitir sem gerar revisão** serve só para reimprimir uma folha que não mudou.
 

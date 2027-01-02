@@ -140,9 +140,9 @@ def do_pilar(pp, um: str = "tf·m", uf: str = "tf") -> Verificacao:
         v = pr.linha(pp, la)
         esforcos = [_n(un.de_interna(x, g, u)) if x is not None else ""
                     for x, g, u in zip(v[3:6], ("forca", "momento", "momento"), (uf, um, um))]
-        linhas.append(Linha((v[1], v[2], *esforcos, v[6], v[7].replace(".", ","), v[8].replace(".", ","),
-                             v[9], v[10].replace(".", ","), "Atende" if v[11] == "OK" else v[11]), la.ok, la))
-        aprov.append((la.ok, -float(v[10] or 0.0)))
+        linhas.append(Linha((v[1], v[2], *esforcos, *v[6:11], "Atende" if v[11] == "OK" else v[11]), la.ok, la))
+        maior = max((x.aproveitamento for x in la.resultado.escolha.resultado.verificadas), default=0.0) if la.erro is None else 0.0
+        aprov.append((la.ok, -round(maior, 2)))
     governa = min(range(len(linhas)), key=aprov.__getitem__) if linhas else 0
     return Verificacao(pp.pilar_id, f"Pilar {pp.nome}", colunas, tuple(linhas), pp.ok, tuple(pp.avisos), governa)
 

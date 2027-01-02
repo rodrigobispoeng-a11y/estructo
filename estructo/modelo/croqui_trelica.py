@@ -337,8 +337,8 @@ def _travadas(c: Croqui, p, exceto=()) -> list[str]:
 
 
 def mover(c: Croqui, de, para) -> Croqui:
-    """O ponto de controle `de` de um banzo vai para `para` (com a quebra do outro banzo, se estão no mesmo prumo), e os montantes e as diagonais se ajustam: os livres se repartem na proporção em que estavam, os
-    montantes sem sair do prumo, e os travados guardam a abscissa."""
+    """O ponto de controle `de` de um banzo vai para `para` (com a quebra do outro banzo, se estão no mesmo prumo), e a alma se ajusta: as barras livres se
+    repartem na proporção em que estavam, os montantes sem sair do prumo, e as travadas guardam a abscissa."""
     return _mover_vertices(c, [(de, para)])
 
 
@@ -425,7 +425,7 @@ def mover_montante(c: Croqui, chave: str, dx: float) -> Croqui:
         raise CroquiInvalido(f"a barra {chave} está travada; solte o cadeado dela antes")
     x = sum(p[0] for p in b.pontas) / 2
     for k, outro in c.barras.items():
-        if k != chave and k[:1] == "M" and abs(outro.a[0] - outro.b[0]) <= TOL and (outro.a[0] - x) * (outro.a[0] - x - dx) <= 0.0:
+        if k != chave and k[:1] == "M" and abs(outro.a[0] - outro.b[0]) <= TOL < abs(outro.a[0] - x) and (outro.a[0] - x) * (outro.a[0] - x - dx) <= 0.0:
             raise CroquiInvalido(f"o montante não passa do vizinho, {k}")
     levados = []
     for p in b.pontas:

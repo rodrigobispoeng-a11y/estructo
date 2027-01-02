@@ -359,6 +359,8 @@ def test_no_do_meio_da_k_corre_no_montante_e_o_montante_nao_passa_do_vizinho(c):
     assert sum(cq.mesmo(p, (2.0, 1.3)) for j, b in n.barras.items() if j[0] == "D" for p in b.pontas) == 2 and _tudo_em_no(n) == []
     with pytest.raises(cq.CroquiInvalido, match="vizinho"):
         cq.mover_montante(c, _no_x(c, 4.0), -3.0)
+    sobre, novo = cq.desenhar(c, cq.MONTANTE, (4.0, 1.0), (4.0, 2.0))          # um montante em cima do outro não segura nenhum dos dois
+    assert cq.mover_montante(sobre, _no_x(c, 4.0), 0.3).barras[novo].a == pytest.approx((4.3, 1.03))
     so_duas = cq.desenhar(cq.desenhar(c, cq.DIAGONAL, (6.0, 1.20), (7.0, 2.0))[0], cq.DIAGONAL, (8.0, 1.0), (7.0, 2.0))[0]
     assert any("encontra só a" in t for t in _tudo_em_no(so_duas))
 

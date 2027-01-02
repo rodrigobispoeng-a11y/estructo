@@ -282,6 +282,46 @@ def mais_proximo_no_circulo(p: Ponto, c: Circulo) -> Ponto:
     return min(pontas, key=lambda q: math.dist(p, q))
 
 
+def _intersecao_exata(c: Ponto, trechos: Sequence[tuple[Segmento, bool]], circulos: Sequence[Circulo]) -> Ponto:
+    """O cruzamento `c`, achado nos trechos retos que desenham as curvas, levado à circunferência de verdade: num raio
+    de 4 m a corda de 5° passa a 4 mm do arco. `trechos` são os dois segmentos e se cada um é de curva. Interseção de
+    reta com circunferência e de duas circunferências (geometria analítica elementar); devolve a mais perto de `c`,
+    ou `c` quando a curva não é circunferência (elipse) ou as duas só se tangenciam."""
+    formas = []
+    for (a, b), de_curva in trechos:
+        circ = next((q for q in circulos if abs(math.dist(a, q[0]) - q[1]) <= 1e-7
+                     and abs(math.dist(b, q[0]) - q[1]) <= 1e-7), None) if de_curva else None
+        if de_curva and circ is None:
+            return c
+        formas.append(((a, b), circ))
+    formas.sort(key=lambda f: f[1] is None)                 # a circunferência primeiro
+    (corda, (o, r, _a0, _v)), (reta, outra) = formas
+    if outra is None:
+        (x0, y0), (x1, y1) = reta
+    else:                                                   # duas circunferências: a reta é o eixo radical
+        (ox, oy), r2 = outra[0], outra[1]
+        dx, dy = ox - o[0], oy - o[1]
+        d2 = dx * dx + dy * dy
+        if d2 <= EPS:
+            return c
+        t = (d2 + r * r - r2 * r2) / (2 * d2)
+        x0, y0 = o[0] + t * dx, o[1] + t * dy
+        x1, y1 = x0 - dy, y0 + dx
+    ux, uy = x1 - x0, y1 - y0
+    n = math.hypot(ux, uy)
+    if n <= EPS:
+        return c
+    ux, uy = ux / n, uy / n
+    s = (o[0] - x0) * ux + (o[1] - y0) * uy                 # pé da perpendicular do centro à reta
+    pe = (x0 + s * ux, y0 + s * uy)
+    h2 = r * r - math.dist(o, pe) ** 2
+    if h2 <= 0:
+        return c
+    h = math.sqrt(h2)
+    exato = min(((pe[0] + k * h * ux, pe[1] + k * h * uy) for k in (1, -1)), key=lambda q: math.dist(q, c))
+    return exato if math.dist(exato, c) <= math.dist(*corda) else c
+
+
 def tangentes(base: Ponto, c: Circulo) -> list[Ponto]:
     """Pontos de tangência das retas por `base` à circunferência (base fora dela): o ângulo α = acos(r/d) a partir da
     direção centro→base (geometria elementar: o raio é perpendicular à tangente). Só os que estão no arco."""
@@ -509,6 +549,8 @@ def _candidatos_de_ponto(cursor: Ponto, refs: Referencias, raio: float, ativos: 
                 a, b = (i, j) if i < j else (j, i)
                 if _mesma_curva(a, b) or (c := intersecao(*perto[a], *perto[b])) is None:
                     continue
+                if b >= n_retos and refs.circulos:          # a < b: curva em algum dos dois
+                    c = _intersecao_exata(c, ((perto[a], a >= n_retos), (perto[b], True)), refs.circulos)
                 d = math.hypot(c[0] - cursor[0], c[1] - cursor[1])
                 if d <= raio:
                     achados.append(((a, b), c))

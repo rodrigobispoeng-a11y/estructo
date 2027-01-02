@@ -42,7 +42,7 @@ def test_tabelas_unidades_e_explicacao(qtbot, relatorio):
     assert any(t.strip() == f"CTot = {caso.ctot / KN_POR_TF:.4g} tf (verticais × 1)".replace(".", ",")
                for t in j.texto_explicacao())
     assert j.combinacoes.currentItem() is None
-    assert "entram" in j.resumo.text()
+    assert "o vento <b>entra</b> no dimensionamento" in j.resumo.text() and "desaprumo fica fora do pórtico" in j.resumo.text()   # D-2242
 
 
 def test_botao_da_aba_analise(qtbot, tmp_path, monkeypatch, relatorio):

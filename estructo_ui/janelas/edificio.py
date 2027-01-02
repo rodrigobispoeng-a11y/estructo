@@ -1406,7 +1406,7 @@ class JanelaEdificio(QDialog):
         caixa.addWidget(self.casos_nas_plantas)
         self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado ou por «Calcular Ca» "
                               "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento começa "
-                              "no Térreo, como no TQS (sem Térreo, no pavimento mais baixo).")
+                              "no Térreo (sem Térreo, no pavimento mais baixo).")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
         pintar(self.nota_ca, lambda: f"color:{CORES.texto_secundario};")

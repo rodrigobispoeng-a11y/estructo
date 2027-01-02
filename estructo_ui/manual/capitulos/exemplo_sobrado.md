@@ -103,11 +103,13 @@ O peso próprio sai da geometria e não entra nessa janela.
 
 ## Passo 9: ler o relatório
 
-No fim, o programa abre os relatórios. A primeira tabela conta quantos elementos atendem em cada grupo. Neste exemplo atendem as 15 vigas, os 6 pilares, as 4 lajes e as 6 sapatas.
+No fim, o programa abre os relatórios. A primeira tabela conta quantos elementos atendem em cada grupo. Neste exemplo atendem 14 das 15 vigas, os 6 pilares, as 4 lajes e as 6 sapatas.
 
 ![Relatório do processamento do sobrado](exemplo_relatorio.png)
 
-- **O que conferir primeiro** lista o que não atende e, depois, o que atende com aviso. Aqui são seis vigas em que a ligação da mesa com a alma pede mais armadura transversal do que a mínima. Não é erro: a armadura da laje que cruza a viga conta para isso, se estiver ancorada.
+- **O que conferir primeiro** lista o que não atende e, depois, o que atende com aviso. A V4 do Superior não atende: a fissura no meio do vão daria 0,301 mm, e o limite é 0,3 mm. O {cap:dimensionamento} mostra como resolver.
+- Cinco vigas têm aviso porque a ligação da mesa com a alma pede mais armadura transversal do que a mínima. Não é erro: a armadura da laje que cruza a viga conta para isso, se estiver ancorada.
+- As sapatas têm aviso porque o projeto não tem sondagem, e sem ela o programa não calcula recalques.
 - **Mais solicitados** mostra onde há menos folga. Aqui é a tensão no solo sob a S5, a sapata do pilar central.
 - Clique no nome de um grupo ou de um elemento para ver a verificação inteira.
 

@@ -358,10 +358,14 @@ def _lajes(edificio, r) -> list:
     from estructo import resumos_lajes_contencoes as rlc
     nomes = {p.id: p.nome for p in edificio.pavimentos}
     calculadas = getattr(r, "lajes", None) or {}
+    rad = getattr(r, "radiers", None)
+    no_radier = {*rad.radiers, *rad.erros} if rad is not None else set()
     if calculadas:
         saida = []
         for pav_id, proc in calculadas.items():
             for lp in proc.lajes.values():
+                if lp.laje_id in no_radier:         # MA.2: quem confere o radier é o grupo dele, com o reforço; aqui, sem
+                    continue                        # o reforço, a malha de laje comum acusava «armadura insuficiente»
                 a = _Acumulador(LAJES, lp.laje_id, lp.nome, nomes.get(pav_id, pav_id), pavimento_id=pav_id)
                 rl = rlc.resumo_da_laje(lp, pav_id)
                 # reprova: Md acima do limite da armadura simples, painel alveolar acima da tabela (PRE.8b) ou painel π que não atende (PRE.23)

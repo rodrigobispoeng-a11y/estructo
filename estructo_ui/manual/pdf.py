@@ -36,6 +36,7 @@ def juntar(doc: QTextDocument, altura: float) -> None:
     primeiras linhas da tabela, linha de tabela e quadro. Desce com margem, porque a quebra de folha do Qt deixa folha em
     branco quando o bloco já está no fim dela."""
     layout = doc.documentLayout()
+    doc.pageCount()                                     # diagrama o documento inteiro: mexido pela metade, o Qt perde os parágrafos do fim
 
     def topo(bloco) -> float:
         return layout.blockBoundingRect(bloco).top()

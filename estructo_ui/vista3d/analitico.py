@@ -466,7 +466,7 @@ class JanelaModeloAnalitico(QWidget):
         divisao = QSplitter(Qt.Orientation.Horizontal, self)
         lado = QWidget()
         col = QVBoxLayout(lado)
-        aviso = QLabel("Modelo analítico ainda não validado contra o TQS: use para conferência.")
+        aviso = QLabel("Modelo analítico ainda em validação: use para conferência.")
         aviso.setWordWrap(True)
         aviso.setObjectName("avisoAnalitico")
         pintar(aviso, lambda: f"background: {CORES.ambar}; color: #1A1A1A; padding: 6px; border-radius: 3px;")

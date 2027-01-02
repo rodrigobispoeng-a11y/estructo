@@ -79,6 +79,13 @@ def test_le_por_e_escolhe_o_caso_vtn():
     assert pr.ler_tipos(BAR) == {1: "P", 2: "P", 3: "G"}
 
 
+def test_por_da_v26_com_a_linha_a_mais_da_barra():
+    """U.11d3: na V26, a barra de faixa do pilar-parede («…SE.POR») vem seguida de uma linha só com um número."""
+    linhas = POR.split("\n")
+    k = next(i for i, ln in enumerate(linhas) if ln.startswith("BARRAS"))
+    assert pr.ler_por("\n".join([*linhas[:k + 2], "   25", *linhas[k + 2:]])) == pr.ler_por(POR)
+
+
 def test_trechos_pe_e_topo_pela_cota_do_no():
     por = pr.ler_por(POR)
     por = pr.PorticoTQS(por.nos, por.barras, por.titulos, pr.ler_tipos(BAR))

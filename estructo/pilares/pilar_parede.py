@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 LIVRE, APOIADA, ENGASTADA = "livre", "apoiada", "engastada"
 VINCULOS = (LIVRE, APOIADA, ENGASTADA)
@@ -30,7 +30,7 @@ LIMITE_PROCESSO = 90.0      # 15.9.3: processo aproximado só com λi < 90
 
 def eh_pilar_parede(laminas) -> bool:
     """14.4.2.4: alguma lâmina com a maior dimensão maior que 5 vezes a menor."""
-    return any(max(lam.comprimento, lam.espessura) > 5.0 * min(lam.comprimento, lam.espessura) for lam in laminas)
+    return any(max(lam.comprimento, lam.espessura) > 5.0 * min(lam.comprimento, lam.espessura) + 1e-9 for lam in laminas)
 
 
 def comprimento_equivalente(ell: float, b: float, vinculos: tuple[str, str]) -> tuple[float, str]:
@@ -267,6 +267,12 @@ class SegundaOrdemFaixa:
     dispensada: bool         # lâmina dispensada pela 15.9.2 ou faixa com λ < λ1 (15.8.2)
     md_tot: float            # kN·m; com `nm1r`, o momento de 1ª ordem que cada arranjo amplifica
     nm1r: bool = False       # D-3512: λ entre 90 e 140, amplificado com a rigidez secante da seção armada da faixa
+    # U.11d3 (D-4532), faixa do pórtico com as lajes: o momento no plano da faixa que age junto (kN·m, > 0 comprime a ponta
+    # +1), (u, v, du, dv, w, t) dela nos eixos locais do pilar com a origem no centroide, e se `md_tot` já tem o sinal (> 0
+    # comprime a face +2), como nas seções do topo e da base
+    m_plano: float = 0.0
+    lugar: tuple | None = None
+    com_sinal: bool = False
 
 
 def faixas_tracionadas(*estacoes) -> list[SegundaOrdemFaixa]:
@@ -274,6 +280,45 @@ def faixas_tracionadas(*estacoes) -> list[SegundaOrdemFaixa]:
     esforços de cada lâmina a tração pode não aparecer na verificação da seção inteira."""
     return [SegundaOrdemFaixa(f.lamina, f.indice, f.largura, f.espessura, 0.0, 0.0, f.n, abs(f.m), 0.0, 1.0, True, abs(f.m))
             for faixas in estacoes for f in faixas if f.n < 0.0]
+
+
+FOLGA_DA_ESPESSURA = 0.002    # m: duas vezes a folga com que o polígono importado é reconhecido como retângulo, L, U ou T (D-2061)
+
+
+def faixa_ao_longo_da_parede(e, espessuras):
+    """O `contrato.EsforcoLamina` `e` com a faixa ao longo da parede. No trecho de aba mais curto que a espessura da parede, a
+    direção 1 (o lado maior, `torcao_laminar.faixa_do_retangulo`) é a da espessura: gira +90° (1' = 2 e 2' = −1), e com ela
+    M_plano' = −M_fora e M_fora' = M_plano. Sem isso, λ, M1d,mín e γn sairiam do comprimento do trecho. Só gira quando o lado
+    menor não é a espessura de nenhuma parede (`espessuras`) e o maior é."""
+    x, y, dx, dy, w, t = e.faixa
+
+    def e_parede(lado):
+        return any(abs(lado - h) <= FOLGA_DA_ESPESSURA for h in espessuras)
+    if e_parede(t) or not e_parede(w):
+        return e
+    return replace(e, faixa=(x, y, -dy, dx, t, w), M_plano=-e.M_fora, M_fora=e.M_plano, V_plano=e.V_fora, V_fora=-e.V_plano)
+
+
+def demandas_da_faixa_do_portico(lamina: str, topo, base, lugar, verificacao, fcd: float, comprimento: float, fator: float,
+                                 n_qp: float | None = None, **kw) -> list[SegundaOrdemFaixa]:
+    """U.11d3 (D-4532): o que uma faixa do pórtico com as lajes (Modelo VI, D-2930) tem de resistir numa combinação, com os
+    `contrato.EsforcoLamina` dela no `topo` e na `base` × `fator` (γn); `lugar` como no `SegundaOrdemFaixa`:
+    - nas duas pontas, N com os dois momentos simultâneos (flexão oblíqua na seção w × t), na compressão e na tração;
+    - no meio do lance, com compressão, o Md,tot da 15.9.3 na espessura (`segunda_ordem_das_faixas`, com o M1d,mín) nos dois
+      sentidos, junto com o momento no plano αb·MA (15.8.2; HIPÓTESE: o diagrama de topo a base é linear). Sem 2ª ordem, só o
+      M1d,A, sem o momento no plano (as pontas já têm os dois)."""
+    w, t = lugar[4:6]
+    out, faixas = [], []
+    for e in (topo, base):
+        n, m = fator * e.N, -fator * e.M_fora
+        faixas.append([FaixaPilarParede(lamina, 1, 0.0, w, t, lugar[:2], n, m)])
+        out.append(SegundaOrdemFaixa(lamina, 1, w, t, 0.0, 0.0, n, m, 0.0, 1.0, True, m, m_plano=fator * e.M_plano,
+                                     lugar=lugar, com_sinal=True))
+    maior, menor = sorted((fator * topo.M_plano, fator * base.M_plano), key=abs, reverse=True)
+    no_meio = maior * max(0.6 + 0.4 * menor / maior, 0.4) if maior else 0.0
+    for f in segunda_ordem_das_faixas(*faixas, verificacao, fcd, comprimento, n_qp=n_qp, **kw):
+        out.append(replace(f, lugar=lugar, m_plano=0.0 if f.dispensada else no_meio))
+    return out
 
 
 def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: float, *, le_da_lamina: bool = False,
@@ -304,7 +349,7 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
     from estructo.pilares.pilar_padrao import LAMBDA_MAX_ACOPLADO, ForaDoDominio, kappa_aproximado_direto
 
     coef = M1D_MIN_COEF if m1d_min_coef is None else m1d_min_coef
-    por_lamina = {lam.id: lam for lam in verificacao.laminas}
+    por_lamina = {lam.id: lam for lam in verificacao.laminas} if verificacao is not None else {}
     def quase_permanente(f):
         do_trecho = n_qp.get(f.lamina) if isinstance(n_qp, dict) else n_qp
         if do_trecho is None:
@@ -318,9 +363,8 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         ni = max(ft.n, fb.n)
         if ni <= 0.0:
             continue
-        lv = por_lamina[ft.lamina]
         a, h = ft.largura, ft.espessura
-        le = lv.le if le_da_lamina else comprimento    # D-308; sem o 0,85 da 15.9.2 (só da dispensa)
+        le = por_lamina[ft.lamina].le if le_da_lamina else comprimento    # D-308; sem o 0,85 da 15.9.2 (só da dispensa)
         d = analisar_direcao(nd=ni, m_topo=ft.m, m_base=fb.m, h=h, inercia=a * h ** 3 / 12.0, area=a * h, le=le,
                              fcd=fcd, m1d_min_coef=coef, cargas_transversais=cargas_transversais,
                              caso_d=caso_d or CASO_D_MAIOR_EXTREMO, altera_mb_tqs=altera_mb_tqs)
@@ -331,7 +375,8 @@ def segunda_ordem_das_faixas(topo, base, verificacao, fcd: float, comprimento: f
         # 15.9.2: a dispensa vale para o pilar inteiro (a condição em todas as lâminas), nunca lâmina a lâmina: com o
         # ℓe = ℓ da faixa, uma lâmina curta dispensada não tira da 2ª ordem as faixas dela (CONSERVADOR)
         # U.11d2: a seção sem lâmina acima de 5:1 não é pilar-parede (14.4.2.4) e não tem o efeito localizado da 15.9
-        sem_2a = verificacao.dispensa or not verificacao.pilar_parede or d.lam < d.lambda_1
+        # U.11d3: sem `verificacao` (seção sem lâminas do Estructo), a 2ª ordem fica (CONSERVADOR)
+        sem_2a = (verificacao is not None and (verificacao.dispensa or not verificacao.pilar_parede)) or d.lam < d.lambda_1
         pelo_nm1r = nm1r and not sem_2a and LIMITE_PROCESSO <= d.lam <= LAMBDA_MAX_ACOPLADO + 1e-9
         if not sem_2a and d.lam >= LIMITE_PROCESSO and not pelo_nm1r:
             raise ForaDoDominio(f"faixa {ft.lamina}-{ft.indice}: λ = {d.lam:.1f} ≥ 90, fora do processo aproximado "
@@ -375,6 +420,24 @@ def barras_da_faixa(lamina, t0: float, t1: float, barras, tol: float = 1e-6):
     return out
 
 
+def barras_das_faixas_do_portico(lugares, barras, tol: float = 1e-4) -> dict:
+    """U.11d3: {lugar: barras da faixa, nos eixos dela (x na largura, y na espessura, origem no centro)}. A barra na divisa de
+    duas faixas não entra em nenhuma (D-4533), como o TQS."""
+    from estructo.concreto.secao.geometria import Barra
+    out: dict = {k: [] for k in lugares}
+    for b in barras:
+        dentro = []
+        for k in out:
+            u, v, du, dv, w, t = k
+            s, n = (b.x - u) * du + (b.y - v) * dv, -(b.x - u) * dv + (b.y - v) * du
+            if abs(s) <= w / 2.0 + tol and abs(n) <= t / 2.0 + tol:
+                dentro.append((k, s, n))
+        if len(dentro) == 1:
+            k, s, n = dentro[0]
+            out[k].append(Barra(s, n, b.bitola_mm, b.aco))
+    return out
+
+
 def _barras_divididas_entre_laminas(laminas, barras, tol: float = 1e-6):
     """Barra que cai em mais de uma lâmina (na face de encontro delas) entra em cada uma com a área dividida pelo
     número delas (bitola φ/√k), para não ser contada duas vezes (HIPÓTESE, D-307)."""
@@ -399,16 +462,19 @@ def verificar_faixas(laminas, barras, demandas, concreto) -> str | None:
     return primeira_falha_das_faixas(laminas, barras, demandas, concreto)[0]
 
 
-def _secoes_das_faixas(laminas, barras, concreto):
+def _secoes_das_faixas(laminas, barras, concreto, lugares=()):
     """{(lâmina, índice da faixa): seção da faixa}, montada sob demanda, com as barras divididas entre as lâminas."""
     from estructo.concreto.secao.geometria import SecaoConcreto
     por_id = {lam.id: lam for lam in laminas}
+    do_portico = barras_das_faixas_do_portico(lugares, barras) if lugares else {}
     barras = _barras_divididas_entre_laminas(laminas, barras)
     cache = {}
 
     def secao(f):
-        chave = (f.lamina, f.indice)
-        if chave not in cache:
+        chave = f.lugar or (f.lamina, f.indice)
+        if chave not in cache and f.lugar:
+            cache[chave] = SecaoConcreto.retangular(concreto, f.lugar[4], f.lugar[5], do_portico[f.lugar])
+        elif chave not in cache:
             lam = por_id[f.lamina]
             t0, t1 = divisao_em_faixas(lam)[f.indice - 1]
             cache[chave] = SecaoConcreto.retangular(concreto, t1 - t0, lam.espessura, barras_da_faixa(lam, t0, t1, barras))
@@ -431,10 +497,15 @@ def md_tot_da_faixa(sec, f) -> float | None:
         return None
 
 
+def _lugares(demandas) -> tuple:
+    """As faixas do pórtico com as lajes (U.11d3) das `demandas`, sem repetir."""
+    return tuple(dict.fromkeys(d.faixa.lugar for d in demandas if d.faixa.lugar))
+
+
 def _resiste(sec, f) -> bool:
     from estructo.concreto.secao.elu import dentro_da_superficie
     md = md_tot_da_faixa(sec, f)
-    return md is not None and all(dentro_da_superficie(sec, f.ni, m, 0.0) for m in (md, -md))
+    return md is not None and all(dentro_da_superficie(sec, f.ni, m, f.m_plano) for m in ((md,) if f.com_sinal else (md, -md)))
 
 
 def _motivo(f, sec, combinacao) -> str:
@@ -444,8 +515,8 @@ def _motivo(f, sec, combinacao) -> str:
                 f"{len(sec.barras)} barras, λ = {f.lam:.0f}) sem equilíbrio no N-M-1/r com Ni = {f.ni:.1f} kN "
                 f"({combinacao}; 15.9.3)")
     return (f"pilar-parede: faixa {f.lamina}-{f.indice} ({f.largura * 100:.0f} × {f.espessura * 100:.0f} cm, "
-            f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {md:.2f} kN·m "
-            f"({combinacao}; 15.9.3)")
+            f"{len(sec.barras)} barras) não resiste a Ni = {f.ni:.1f} kN com Md,tot = {abs(md):.2f} kN·m "
+            + (f"e {abs(f.m_plano):.2f} kN·m no plano " if f.lugar else "") + f"({combinacao}; 15.9.3)")
 
 
 _FALHAS: dict = {}             # VI.10d7: {impressão dos argumentos: (motivo, índice)} das últimas verificações
@@ -472,7 +543,7 @@ def primeira_falha_das_faixas(laminas, barras, demandas, concreto) -> tuple[str 
 
 
 def _primeira_falha_das_faixas(laminas, barras, demandas, concreto) -> tuple[str | None, int | None]:
-    secao = _secoes_das_faixas(laminas, barras, concreto)
+    secao = _secoes_das_faixas(laminas, barras, concreto, _lugares(demandas))
     for i, d in enumerate(demandas):
         sec = secao(d.faixa)
         if not _resiste(sec, d.faixa):
@@ -485,5 +556,5 @@ def motivo_da_demanda(laminas, barras, demandas, concreto, indice: int) -> str |
     faixa dela não a resiste; senão None. É a mesma conta que `verificar_faixas` faz nessa demanda, então um motivo
     aqui garante que `verificar_faixas` também recusa o arranjo (talvez por uma demanda anterior na lista)."""
     d = demandas[indice]
-    sec = _secoes_das_faixas(laminas, barras, concreto)(d.faixa)
+    sec = _secoes_das_faixas(laminas, barras, concreto, _lugares(demandas))(d.faixa)
     return None if _resiste(sec, d.faixa) else _motivo(d.faixa, sec, d.combinacao)

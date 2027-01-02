@@ -64,8 +64,8 @@ class EsforcoPilar:
     # D-3510: N da combinação quase permanente na mesma estação (Nsg da 15.8.4, fluência dos lances com λ > 90);
     # None = não informado (vale a hipótese da D-229, Nd/1,4)
     n_qp: float | None = None
-    # U.11d2: os `EsforcoLamina` simultâneos das lâminas do pilar «Discretizado», cuja resultante no centroide são os
-    # esforços acima; None = barra única. Quem muda os esforços sem refazer as lâminas põe None
+    # U.11d2: os `EsforcoLamina` simultâneos das lâminas do pilar «Discretizado» ou das faixas do Modelo VI (U.11d3), cuja
+    # resultante no centroide são os esforços acima; None = barra única. Quem muda os esforços sem refazer as lâminas põe None
     laminas: tuple | None = None
 
     def __post_init__(self):
@@ -125,6 +125,9 @@ class EsforcoLamina:
     M_fora: float = 0.0
     T: float = 0.0
     n_qp: float | None = None      # N quase permanente da lâmina na estação, como no `EsforcoPilar` (D-3511)
+    # U.11d3 (D-4532): (x, y, dx, dy, w, t) em m da faixa do pórtico com as lajes (D-2930): o centro dela a partir do centroide
+    # das faixas (o da seção) e a direção 1, nos eixos globais, a largura e a espessura; None = lâmina do «Discretizado» (U.11d)
+    faixa: tuple | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:

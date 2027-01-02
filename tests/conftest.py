@@ -299,6 +299,10 @@ TESTES_SERIAIS = {
     "tests/test_ligacao_emendas_met14l.py::test_o_contato_entra_na_verificacao",
     "tests/test_ligacao_emendas_met14l.py::test_o_momento_no_eixo_fraco_aperta_so_um_canto_das_mesas",
     "tests/test_ligacao_emendas_met14l.py::test_com_talas_dos_dois_lados_o_parafuso_corta_em_dois_planos",
+    # 01/01/2027: o mesmo MEF na emenda por chapa do MET.14l2b leva o processo a 3,4 GB sozinho (46 s) e, no meio da
+    # parte 1 do CI em lote (-n 4, 16 GB), subiu um processo de 3,1 a 5,4 GB; a parte 1 passou de 25 para 48 min, foi
+    # cortada nos 55 min e derrubou o runner («shutdown signal») em três lotes seguidos. Serial, roda no processo próprio
+    "tests/test_ligacao_emenda_chapa_met14l2b.py::test_na_tracao_a_chapa_se_solta_e_a_forca_vai_as_talas_e_cantoneiras",
     "tests/test_mcp_m2b.py",
     # 20/11/2026 (PR #545): com -n 3 no Windows, o selectRow da tabela de pilares não chegou à seleção da janela em
     # duas rodadas seguidas (passa num processo só e no Linux); o PR não mexe na tela

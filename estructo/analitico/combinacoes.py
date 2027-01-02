@@ -1386,6 +1386,7 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
     ordem (False). Combinação marcada sem 2ª ordem válida (combinação None: γz > 1,3 ou instável) é recusada com
     S6-SEGUNDA-ORDEM-RECUSADA, para não sair de 1ª ordem sem aviso."""
     segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
+    medidas = {s.id: dict(s.dimensoes) for s in snap.secoes}
     saida = []
     for pilar, lance, estacao, cota, c, gz, partes in _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
         # U.11d: lâminas somadas no nó do centroide, M = Σ(Mᵢ + rᵢ × Fᵢ), rᵢ = centro da lâmina − centroide (offset):
@@ -1395,22 +1396,31 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
             fz = -ni                                    # força do trecho de cima no de baixo, z para cima
             n, vx, vy, t = n + ni, vx + vxi, vy + vyi, t + ti + r[0] * vyi - r[1] * vxi
             mx, my = mx + mxi + r[1] * fz, my + myi - r[0] * fz
-        # U.11d2: as lâminas do «Discretizado» vão junto para as faixas da 15.9.3; as faixas do Modelo VI (D-2930), não
-        laminas = tuple(_esforco_da_lamina(pilar, lance, lam, estacao, cota, c, f, b) for lam, _r, f, b in partes
-                        if lam is not None and _intervalo_da_lamina(b) is None) or None
+        # U.11d2: as lâminas do «Discretizado» e, com mais de uma, as faixas do Modelo VI (D-4532) vão junto para a 15.9.3
+        laminas = tuple(_esforco_da_lamina(pilar, lance, lam, estacao, cota, c, f, b, _lugar_da_faixa(b, r, medidas))
+                        for lam, r, f, b in partes
+                        if lam is not None and (_intervalo_da_lamina(b) is None or len(partes) > 1)) or None
         saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
                                   "Estructo", n, vx, vy, mx, my, t, gz is not None, gz, laminas=laminas))
     return saida
 
 
-def _esforco_da_lamina(pilar, lance, lam, estacao, cota, c, forcas, b) -> EsforcoLamina:
+def _lugar_da_faixa(b, braco, medidas) -> tuple | None:
+    """D-4532: o `EsforcoLamina.faixa` da barra `b` de uma faixa do Modelo VI; None na lâmina do «Discretizado»."""
+    if _intervalo_da_lamina(b) is None:
+        return None
+    m = medidas[b.secao_id]
+    return braco[0], braco[1], b.v_ref[1], -b.v_ref[0], m["b"], m["h"]
+
+
+def _esforco_da_lamina(pilar, lance, lam, estacao, cota, c, forcas, b, faixa=None) -> EsforcoLamina:
     """U.11d: as forças da barra `b` (ação global no centro da lâmina) nos eixos da lâmina (`pilares.contrato`)."""
     n, vx, vy, mx, my, t = forcas
     e2 = b.v_ref[:2]                                    # z local da barra = e2 da lâmina (portico.pilares)
     e1 = (e2[1], -e2[0])
     return EsforcoLamina(pilar, lance, lam, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade], "Estructo", n,
                          vx * e1[0] + vy * e1[1], vx * e2[0] + vy * e2[1], mx * e2[0] + my * e2[1],
-                         mx * e1[0] + my * e1[1], t)
+                         mx * e1[0] + my * e1[1], t, faixa=faixa)
 
 
 def _segunda_ordem_valida(segunda_ordem, combs) -> dict:

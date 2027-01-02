@@ -106,11 +106,13 @@ def desenhos(o, ds: list[mn.Tipo], verificada=None) -> list:
 def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     n = d.nos[0]
     nome = nome_do_desenho(d)
-    f = _Folha(o.escala(nome, o.escala_tipica("ligacao")))
+    f = _Folha(o.escala(nome, min(o.escala_tipica("ligacao"), ESCALA_DO_TRAVEJAMENTO) if n.tipo == mc.TRAVEJAMENTO else o.escala_tipica("ligacao")))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     if n.tipo == mc.DE_TERCA:
         _suporte(o, f, oc, n)
+    elif n.tipo == mc.TRAVEJAMENTO:
+        _travejamento(o, f, oc, n)
     elif n.tipo == mc.DE_BARRA or n.em_tubo:
         _contraventamento(o, f, oc, n)
     elif n.tipo == mc.CRUZAMENTO:
@@ -539,6 +541,88 @@ def _suporte(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
 TOMBADA = 0.05                    # seno do ângulo entre a chapa do suporte e a perpendicular da viga
 COTA_AO_LADO = 12.0               # mm de papel
 CABE_O_TEXTO_MM = 3.5
+
+
+ALEM_DO_TRAVEJAMENTO = 90.0       # mm de perfil mostrados de cada lado da chapa
+ESCALA_DO_TRAVEJAMENTO = 5        # a peça tem de 60 a 300 mm: na de 1/10 as cotas não cabem
+
+
+def _travejamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
+    """MET.14l2h: a chapa ou a cantoneira dobrada de frente, com os furos cotados, e o corte pelos parafusos, com os dois perfis e a distância deles."""
+    a = n.eixo_do_apoio
+    x, y = eixos_do_no(n)
+    para = np.cross(x, y)
+
+    def faixa(corpos, e) -> tuple[float, float]:
+        q = (np.vstack([fa for c in corpos for fa in c.faces]) - n.ponto) @ e
+        return float(q.min()), float(q.max())
+    # de frente só as do lado de quem olha: as da outra face são iguais
+    da_frente = max((faixa(p.corpos, para)[1] for p in n.soltas), default=0.0)
+    vistas = [p for p in n.soltas if faixa(p.corpos, para)[1] > da_frente - 1.0]
+    meus = [b for b in n.parafusos if any(p is q for p in b.pecas for q in vistas)]
+    chapas = [c for p in vistas for c in p.corpos]
+    perfis = [c for v in {id(v): v for v in (n.apoio, *n.vigas)}.values() for c in v.corpos if c.tipo == pd.PERFIL]
+    (x0, x1), (y0, y1) = faixa(chapas, x), faixa(chapas, y)
+    lo, hi = x0 - ALEM_DO_TRAVEJAMENTO, x1 + ALEM_DO_TRAVEJAMENTO
+    aparados = cortado(perfis, [(n.ponto + lo * x, x), (n.ponto + hi * x, -x)])
+    _linhas(f, oc, [*aparados, *chapas], n, x, y, ocultas=lambda c: c.tipo == pd.CHAPA)
+    _parafusos_da_vista(f, n, meus, x, y)
+    dele = faixa(perfis, x)
+    comeca = max(lo, dele[0])
+    for v in {id(v): v for v in (n.apoio, *n.vigas)}.values():
+        w = faixa([c for c in v.corpos if c.tipo == pd.PERFIL], y)
+        for t in (lo, hi):
+            if dele[0] < t - 1.0 < t + 1.0 < dele[1]:
+                _quebra(f, oc, (t, w[0]), (t, w[1]))
+    (_p, _q), (w0, w1) = faixa(aparados, x), faixa(aparados, y)
+    furos = [((b.meio - n.ponto) @ x, (b.meio - n.ponto) @ y) for b in meus]
+    us, vs_ = (sorted({round(float(p[k]), 1) for p in furos}) for k in (0, 1))
+    _cadeia(f, oc, [(u, max(w1, y1)) for u in (x0, *us, x1)], (0.0, 1.0), 8.0)
+    _cadeia(f, oc, [(max(hi, x1), v) for v in (y0, *vs_, y1)], (1.0, 0.0), 8.0)
+    c = vistas[0]
+    b = max(meus, key=lambda b: float((b.meio - n.ponto) @ (y - x)))
+    chamadas = [(_textos(n.parafusos), np.array([(b.meio - n.ponto) @ x - 0.7 * b.ø, (b.meio - n.ponto) @ y]), (-1.0, 1.0)),
+                ([c.marca, ("" if c.perfil.startswith("L ") else "Ch ") + c.perfil], np.array([x0 + 0.3 * (x1 - x0), y0]), (-0.4, -1.0)),
+                (list(dict.fromkeys(v.perfil for v in (n.apoio, *n.vigas))), np.array([comeca + 0.2 * ((x0 if x0 - comeca > 20.0 else x1) - comeca), w0]), (-1.0, -1.0))]
+    _chamar(f, oc, chamadas)
+    if com_corte:
+        _corte_do_travejamento(f, n, perfis, a, para, max((b.meio - n.ponto) @ a for b in meus))
+
+
+def _corte_do_travejamento(f: _Folha, n: mc.No, perfis, a, para, s: float) -> None:
+    """À direita da vista: a seção dos dois perfis na linha de parafusos, e as chapas das duas faces."""
+    from estructo.aplicacoes.metalica_conjuntos import hachurar
+    from estructo.modelo import perfis_metalicos as pf
+    if s < np.mean([c.caixa for p in n.soltas for c in p.corpos], (0, 1)) @ a - n.ponto @ a:          # de onde a aba dobrada se vê atrás do corte
+        a, s = -a, max(float((b.meio - n.ponto) @ -a) for b in n.parafusos)
+    y = np.array(mv.Z, float) - float(a[2]) * a              # a seção em pé; na barra vertical, com a face das chapas para cima
+    y = para if np.linalg.norm(y) < 0.3 else y / np.linalg.norm(y)
+    x = np.cross(y, a)
+    plano = n.ponto + s * a
+    corpos = []
+    for c in (*perfis, *(c for p in n.soltas for c in p.corpos)):
+        inteiro, linhas = vs._fatia(c, plano, -a, False)
+        if inteiro is not None and len(linhas):
+            corpos.append(replace(inteiro, arestas=linhas) if c.tipo == pd.PERFIL else inteiro)
+    ls = mv.linhas(f, corpos, n.ponto, x, y)
+    q = np.array([p for linha in ls for p in (linha.a, linha.b)])
+    _x0, y0, x1, y1 = f.caixa()
+    f.em(x1 + ENTRE_AS_VISTAS * f.mm - float(q[:, 0].min()) / 1000, (y0 + y1) / 2 - float(q[:, 1].min() + q[:, 1].max()) / 2000)
+    for v in {id(v): v for v in (n.apoio, *n.vigas)}.values():
+        p = pf.catalogo().get(v.perfil)
+        forma = [(k.contorno, k.vazio) for k in pf.contornos(p)] if p is not None else []
+        for anel, furo in forma:
+            no_papel = [[(float(r @ x), float(r @ y)) for r in (v.T + 1000 * (u * v.R[:, 1] + w * v.R[:, 2]) - n.ponto for u, w in k)] for k in (anel, furo) if len(k)]
+            hachurar(f, next(c for c in v.corpos if c.tipo == pd.PERFIL), no_papel[0], no_papel[1:])
+    mv.desenhar(f, ls)
+    _parafusos_da_vista(f, n, n.parafusos, x, y)
+    oc = mv.Ocupado()
+    meio = sorted({round(float((b.meio - n.ponto) @ x), 1) for b in n.parafusos})
+    if len(meio) > 1:
+        _cadeia(f, oc, [(u, float(q[:, 1].max())) for u in meio], (0.0, 1.0), 8.0)
+    pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
+    f.em(0.0, 0.0)
+    f.texto(N_SUBTITULO, "CORTE NOS PARAFUSOS", (pe[0], pe[1] - 6.0 * f.mm), alinhar="esquerda")
 
 
 def _alturas(f: _Folha, oc, n: mc.No, chapa, perfis, x, direita, y) -> None:

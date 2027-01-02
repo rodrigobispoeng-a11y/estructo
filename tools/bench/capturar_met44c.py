@@ -23,6 +23,7 @@ def main(saida: Path) -> None:
     from estructo.modelo import croqui_trelica as cq
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.tema.qt import aplicar_tema
+    from estructo_ui.vista_trabalho import quadro_croqui as qc
     from estructo_ui.vista_trabalho.croqui import JanelaCroqui
     aplicar_tema(app)
     projeto, e = _galpao()
@@ -63,6 +64,18 @@ def main(saida: Path) -> None:
     d._fazer(lambda c: cq.mudar_largura_no_topo(c, 0.50))  # noqa: SLF001
     QTest.mouseClick(q, Qt.MouseButton.LeftButton, pos=mover((3.5, cq.altura_em(d.croqui.barras["BS1"], 3.5))))
     foto("3-afinando-no-topo")
+    guardado = d.croqui
+    d._fazer(lambda c: cq.mudar_largura_no_topo(cq.apagar(c, [k for k in c.barras if k[0] in "MD"]), 0.90))  # noqa: SLF001
+    d.espacos.setValue(3)
+    d.botao_dividir.click()
+    for h in (0.0, 3.0):
+        q.marcar((h, cq.altura_em(d.croqui.barras["BS1"], h)))
+    q.selecao = frozenset(k for k in d.croqui.barras if k[0] in "MD")
+    d.usar(qc.ESPELHAR)
+    mover((3.0, cq.altura_em(d.croqui.barras["BS1"], 3.0)))
+    foto("5-espelhar")
+    d.croqui = guardado
+    d.usar(qc.SELECIONAR)
     d.accept()
     w._lancar_macro(d.resultado())  # noqa: SLF001
     w.abrir_3d()

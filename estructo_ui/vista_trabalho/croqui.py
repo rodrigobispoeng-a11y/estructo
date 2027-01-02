@@ -22,8 +22,13 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import quadro_croqui as qc
 
 INSTRUCAO = {
-    qc.SELECIONAR: "Arraste os quadrados para mudar a forma, um montante para os lados ou um nó ao longo do banzo. Clique escolhe, Ctrl soma, Delete apaga.",
+    qc.SELECIONAR: "Arraste os quadrados para mudar a forma, um montante para os lados ou um nó ao longo do banzo. Clique ou janela escolhe, Delete apaga.",
     qc.BARRA: "Pergunta o tipo da barra. O montante sai de um clique no banzo; o banzo e a diagonal, de dois pontos.",
+    qc.DIVIDIR: "Marque dois pontos do banzo: o trecho entre eles se divide em espaços iguais. Onde já houver montante ou diagonal, não divide.",
+    qc.APAGAR: "Clique numa barra para apagá-la. Num nó, saem os montantes e as diagonais dele; se for ponto de controle, os dois trechos do banzo viram um.",
+    qc.INVERTER: "Clique nas diagonais, ou abra uma janela sobre elas, e tecle Enter: elas viram para o outro lado no mesmo painel. Esc sai.",
+    qc.A_ESPELHAR: "Clique nas barras a espelhar, ou abra uma janela sobre elas, e tecle Enter. Depois, marque o ponto do espelho.",
+    qc.ESPELHAR: "Marque o ponto do espelho: as barras escolhidas se copiam do outro lado dele. Esc sai.",
     qc.PONTO: "Clique num banzo para criar um ponto de controle, ou num ponto já criado para tirá-lo.",
     qc.DISTANCIA: "Marque dois pontos para medir a distância e a inclinação entre eles.",
     qc.ANGULO: "Marque o vértice e depois um ponto de cada lado do ângulo.",
@@ -31,10 +36,12 @@ INSTRUCAO = {
     qc.COTA_ANGULAR: "Marque o vértice, um ponto de cada lado e depois o lugar do arco.",
 }
 NO_PILAR = {
-    qc.SELECIONAR: "Arraste os quadrados para mudar a forma, uma travessa ou um nó ao longo do banzo. Clique escolhe, Ctrl soma, Delete apaga.",
+    qc.SELECIONAR: "Arraste os quadrados para mudar a forma, uma travessa ou um nó ao longo do banzo. Clique ou janela escolhe, Delete apaga.",
     qc.BARRA: "Pergunta o tipo da barra. A travessa sai de um clique no banzo; o banzo e a diagonal, de dois pontos.",
 }
-FERRAMENTAS = ((qc.SELECIONAR, "Selecionar", "selecionar"), (qc.BARRA, "Barra", "barra_metalica"), (qc.PONTO, "Ponto de controle", "recorte_ponta"), None,
+FERRAMENTAS = ((qc.SELECIONAR, "Selecionar", "selecionar"), (qc.BARRA, "Barra", "barra_metalica"), (qc.PONTO, "Ponto de controle", "recorte_ponta"),
+               (qc.INVERTER, "Inverter diagonal", "inverter"), (qc.ESPELHAR, "Espelhar", "espelhar"),
+               (qc.APAGAR, "Apagar", "apagar"), None,
                (qc.DISTANCIA, "Distância", "distancia"), (qc.ANGULO, "Ângulo", "angulo_insercao"), (qc.COTA, "Cota", "cota_linear"),
                (qc.COTA_ANGULAR, "Cota de ângulo", "cota_angular"))
 
@@ -103,6 +110,9 @@ class JanelaCroqui(QDialog):
         self.quadro.referencias, self.quadro.cotas_do_apoio = referencias(edificio, conjunto), (a[2], b[2])
         self.quadro.croqui, self.quadro.pe_engastado = self.croqui, self.valores.get("pe") != "Articulada"
         self.quadro.escolheu.connect(self._escolheu)
+        self.quadro.escolheuVarias.connect(self._escolheu_varias)
+        self.quadro.apagou.connect(lambda k, no: self._fazer((lambda c: cq.apagar(c, [k])) if k else (lambda c: cq.apagar_no(c, no))))
+        self.quadro.dividido, self.quadro.espelhado = self._dividido, self._espelhadas
         self.quadro.pontosMarcados.connect(self._pontos)
         self.quadro.arrastou.connect(self._arrastou)
         self.quadro.cadeado.connect(lambda k: self._fazer(lambda c: cq.travar(c, [k], not c.barras[k].travada)))
@@ -135,7 +145,7 @@ class JanelaCroqui(QDialog):
 
     # --- montagem -------------------------------------------------------------------------------------------------
     def _instrucao(self, ferramenta: str) -> str:
-        return NO_PILAR.get(ferramenta, INSTRUCAO[ferramenta]) if self.pilar else INSTRUCAO[ferramenta]
+        return NO_PILAR.get(ferramenta) or cq.dito(self.croqui, INSTRUCAO[ferramenta]) if self.pilar else INSTRUCAO[ferramenta]
 
     def _barra_de_ferramentas(self) -> QToolBar:
         fita = self.fita = QToolBar()
@@ -147,7 +157,7 @@ class JanelaCroqui(QDialog):
             self.tipos.addAction(QIcon(amostra), cq.dito(self.croqui, tipo), lambda t=tipo: self.desenhar_barra(t))
         # fechada sem escolher, a ferramenta continua a que era
         self.tipos.aboutToHide.connect(lambda: self.acoes[self.quadro.ferramenta].setChecked(True))
-        fita.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        fita.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         grupo = QActionGroup(self)
         for x in FERRAMENTAS:
             if x is None:
@@ -155,10 +165,13 @@ class JanelaCroqui(QDialog):
                 continue
             nome, texto, desenho = x
             acao = QAction(icone(desenho), texto, self, checkable=True, toolTip=self._instrucao(nome))
-            acao.triggered.connect(lambda _=False, n=nome: self.perguntar_o_tipo() if n == qc.BARRA else self.usar(n))
+            acao.triggered.connect(lambda _=False, n=nome: self.perguntar_o_tipo() if n == qc.BARRA else self.usar(n, com_a_escolha=True))
             grupo.addAction(acao)
             fita.addAction(acao)
             self.acoes[nome] = acao
+        self.acoes[qc.A_ESPELHAR] = self.acoes[qc.ESPELHAR]
+        self.acoes[qc.DIVIDIR] = QAction("Dividir", self, checkable=True)          # o botão fica ao lado, com a quantidade de espaços
+        grupo.addAction(self.acoes[qc.DIVIDIR])
         fita.addSeparator()
         for nome, texto, desenho, dica, fazer in (("desfazer", "Desfazer", "desfazer", "Ctrl+Z", self.desfazer), ("refazer", "Refazer", "refazer", "Ctrl+Y", self.refazer),
                                                   ("enquadrar", "Enquadrar", "enquadrar", "Mostra o desenho inteiro", self.quadro.enquadrar)):
@@ -225,15 +238,15 @@ class JanelaCroqui(QDialog):
         self.sentido = CampoEscolha([(s, s) for s in sentidos], cq.NENHUMA if self.pilar and not any(k[:1] == "D" for k in self.croqui.barras) else sentidos[0])
         self.com_montantes = QCheckBox("Travessas em cada divisão" if self.pilar else "Montantes em cada divisão",
                                        checked=not self.pilar or sum(k[:1] == "M" for k in self.croqui.barras) > 1)
-        self.botao_dividir = QPushButton("Dividir")
-        self.botao_dividir.clicked.connect(self.dividir)
-        self.onde_divide = QLabel(wordWrap=True)
+        self.botao_dividir = QPushButton("Dividir entre dois pontos", checkable=True, toolTip=self._instrucao(qc.DIVIDIR))
+        self.botao_dividir.clicked.connect(lambda ligado: self.usar(qc.DIVIDIR if ligado else qc.SELECIONAR))
+        self.botao_dividir.setStyleSheet(f"QPushButton:checked {{ background: {CORES.petroleo}; color: white; }}")
+        self.acoes[qc.DIVIDIR].toggled.connect(self.botao_dividir.setChecked)
         for i, (texto, campo) in enumerate((("Espaços", self.espacos), ("Diagonais", self.sentido))):
             grade.addWidget(QLabel(texto), i, 0)
             grade.addWidget(campo, i, 1)
         grade.addWidget(self.com_montantes, 2, 0, 1, 2)
-        grade.addWidget(self.onde_divide, 3, 0, 1, 2)
-        grade.addWidget(self.botao_dividir, 4, 0, 1, 2)
+        grade.addWidget(self.botao_dividir, 3, 0, 1, 2)
         coluna.addWidget(caixa)
         # a barra escolhida
         self.caixa_barra, grade = self._grupo("Barra escolhida")
@@ -364,14 +377,28 @@ class JanelaCroqui(QDialog):
         self.instrucao.setText(f"{cq.dito(self.croqui, tipo)}: clique num ponto do banzo para criar até o outro. Esc termina." if tipo == cq.MONTANTE else
                                f"{tipo}: marque as duas pontas. Encaixa nos nós e nas barras. Shift trava na horizontal ou na vertical. Esc termina.")
 
-    def _entre(self) -> tuple[str, ...]:
-        """Os dois montantes escolhidos, se for só isso o que está escolhido."""
-        s = sorted(self.quadro.selecao)
-        return tuple(s) if len(s) == 2 and all(k[:1] == "M" for k in s) else ()
+    def _como_dividir(self) -> tuple:
+        return self.espacos.value(), self.sentido.valor(), self.com_montantes.isChecked()
 
-    def dividir(self) -> None:
-        self._fazer(lambda c: cq.dividir(c, self.espacos.value(), self.sentido.valor(), self.com_montantes.isChecked(), self._entre()),
-                    self._entre())
+    def _dividido(self, p, q) -> cq.Croqui | None:
+        try:
+            return cq.dividir_entre(self.croqui, p, q, *self._como_dividir())
+        except cj.ConjuntoInvalido:
+            return None
+
+    def _espelhadas(self, p) -> dict:
+        try:
+            novo, copias = cq.espelhar(self.croqui, self.quadro.selecao, p)
+        except cj.ConjuntoInvalido:
+            return {}
+        return {k: novo.barras[k] for k in copias}
+
+    def _invertidas(self, c: cq.Croqui) -> dict:
+        """As diagonais escolhidas já viradas, para a prévia."""
+        try:
+            return {k: b for k, b in cq.inverter(c, self.quadro.selecao).barras.items() if k in self.quadro.selecao}
+        except cj.ConjuntoInvalido:
+            return {}
 
     def _inclinar(self, tangente: float) -> None:
         if not self._calado and len(self.quadro.selecao) == 1:
@@ -400,15 +427,28 @@ class JanelaCroqui(QDialog):
             self._fazer(lambda c: cq.apagar(c, sai), ())
 
     # --- do desenho -----------------------------------------------------------------------------------------------
-    def usar(self, ferramenta: str) -> None:
+    def usar(self, ferramenta: str, com_a_escolha: bool = False) -> None:
+        if ferramenta == qc.APAGAR and com_a_escolha and (self.quadro.selecao or self.quadro.cota_escolhida >= 0):          # apaga o que já está escolhido
+            self.apagar()
+            ferramenta = qc.SELECIONAR
+        if ferramenta == qc.ESPELHAR and not self.quadro.selecao:
+            ferramenta = qc.A_ESPELHAR
+        if ferramenta == qc.INVERTER:                         # as diagonais já escolhidas entram; o resto sai da escolha
+            self.quadro.selecao = frozenset(k for k in self.quadro.selecao if k[:1] == "D")
         self.acoes[ferramenta].setChecked(True)
         self.quadro.definir_ferramenta(ferramenta)
+        self._mostrar()
         self.instrucao.setText(self._instrucao(ferramenta))
         self._dizer("")
 
     def _escolheu(self, chave: str, somando: bool) -> None:
         s = self.quadro.selecao
         self.quadro.selecao = (s ^ {chave} if chave else s) if somando else frozenset({chave} if chave else ())
+        self.quadro.cota_escolhida = -1
+        self._mostrar()
+
+    def _escolheu_varias(self, chaves, somando: bool) -> None:
+        self.quadro.selecao = frozenset(chaves) | (self.quadro.selecao if somando else frozenset())
         self.quadro.cota_escolhida = -1
         self._mostrar()
 
@@ -423,6 +463,18 @@ class JanelaCroqui(QDialog):
                 self._fazer(lambda c: cq.criar_montante(c, *pontos)[0])
             else:
                 self._fazer(lambda c: cq.desenhar(c, cq.qual_banzo(c, *pontos) if tipo == qc.BANZO else tipo, *pontos)[0])
+        elif ferramenta == qc.ESPELHAR:
+            copias = []
+
+            def espelhar(c):
+                novo, copias[:] = cq.espelhar(c, self.quadro.selecao, pontos[0])
+                return novo
+            if self._fazer(espelhar):
+                self.quadro.selecao = frozenset(copias)
+                self.usar(qc.SELECIONAR)
+                self._mostrar()
+        elif ferramenta == qc.DIVIDIR:
+            self._fazer(lambda c: cq.dividir_entre(c, *pontos, *self._como_dividir()))
         elif ferramenta == qc.PONTO:
             [p] = pontos
             quinas = cq.pontos_de_controle(self.croqui)
@@ -455,7 +507,7 @@ class JanelaCroqui(QDialog):
         self._dizer(motivo)
 
     def _digitado(self) -> None:
-        if self.quadro.ferramenta == qc.SELECIONAR:
+        if self.quadro.ferramenta in qc.SEM_PONTO:
             self._dizer("escolha antes a ferramenta que marca pontos")
             return
         anterior = self.quadro.marcados[-1] if self.quadro.marcados else None
@@ -483,12 +535,21 @@ class JanelaCroqui(QDialog):
             self._do_arrasto = None
             self._mostrar()
             return
+        if ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.quadro.ferramenta in (qc.INVERTER, qc.A_ESPELHAR):
+            if self.quadro.ferramenta == qc.INVERTER:
+                self._fazer(lambda c: cq.inverter(c, self.quadro.selecao), ())
+            elif self.quadro.selecao:
+                self.usar(qc.ESPELHAR)
+            else:
+                self._dizer("escolha antes as barras a espelhar")
+            return
         super().keyPressEvent(ev)
 
     # --- mostrar --------------------------------------------------------------------------------------------------
     def _mostrar(self, no_arrasto: cq.Croqui | None = None) -> None:
         c, q = no_arrasto or self.croqui, self.quadro
         q.croqui, q.atencoes, q.selecao = c, cq.atencoes(c), q.selecao & set(c.barras)
+        q.invertido = self._invertidas(c) if q.ferramenta == qc.INVERTER else {}
         q.cota_escolhida = q.cota_escolhida if q.cota_escolhida < len(c.cotas) else -1
         self._calado = True
         no_apoio, topo = cq.altura_no_apoio(c), (c.vao, 0.0) if self.pilar else cq.cumeeira(c)
@@ -496,10 +557,6 @@ class JanelaCroqui(QDialog):
         for campo, v in ((self.altura_apoio, no_apoio), (self.altura_cumeeira, na_cumeeira)):
             campo.setEnabled(v is not None)
             campo.definir_valor(0.0 if v is None else v)
-        entre = self._entre()
-        self.onde_divide.setText(f"Entre {self._nome_da(entre[0])} e {self._nome_da(entre[1])}." if entre else
-                                 "Da base ao topo. Com duas travessas escolhidas, só entre elas. As barras travadas ficam." if self.pilar else
-                                 "De apoio a apoio. Com dois montantes escolhidos, só entre eles. As barras travadas ficam.")
         self.caixa_barra.setVisible(bool(q.selecao))
         if q.selecao:
             escolhidas = sorted(q.selecao)
@@ -507,6 +564,8 @@ class JanelaCroqui(QDialog):
             uma = len(escolhidas) == 1
             self.caixa_barra.setTitle(f"Barra {self._nome_da(escolhidas[0])}" if uma else f"{len(escolhidas)} barras escolhidas")
             self.funcao.definir_valor(cq.funcao(escolhidas[0]))
+            if len({cq.funcao(k) for k in escolhidas}) > 1:               # de tipos diferentes: o campo fica vazio
+                self.funcao.setCurrentIndex(-1)
             self.comprimento.setText(f"{qc.metros(sum(c.barras[k].comprimento for k in escolhidas))} m{'' if uma else ' no total'}")
             inclinada = uma and cq.inclinacao(b) is not None and not b.flecha
             for campo in (self.porcento, self.graus, *self._rotulos_da_inclinacao):

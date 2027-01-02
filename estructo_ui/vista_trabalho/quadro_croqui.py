@@ -20,7 +20,10 @@ from estructo_ui.vista_trabalho.pontas import ANDOU_PX
 from estructo_ui.vista_trabalho.quadro import _caneta, desenhar_apoio, pintor
 
 SELECIONAR, BARRA, PONTO, DISTANCIA, ANGULO, COTA, COTA_ANGULAR = "selecionar", "barra", "ponto", "distancia", "angulo", "cota", "cota_angular"
-PONTOS = {BARRA: 2, PONTO: 1, DISTANCIA: 2, ANGULO: 3, COTA: 3, COTA_ANGULAR: 4}
+DIVIDIR, APAGAR, INVERTER = "dividir", "apagar", "inverter"
+ESPELHAR, A_ESPELHAR = "espelhar", "a_espelhar"       # o ponto do espelho, e antes dele as barras
+SEM_PONTO = SELECIONAR, APAGAR, INVERTER, A_ESPELHAR            # as ferramentas que pegam barras, e não pontos
+PONTOS = {BARRA: 2, DIVIDIR: 2, ESPELHAR: 1, PONTO: 1, DISTANCIA: 2, ANGULO: 3, COTA: 3, COTA_ANGULAR: 4}
 RAIO_PX, ESCOLHA_PX, MARGEM_PX, ORTO_PX = 12.0, 7.0, 70, 10.0
 BANZO = "Banzo"                              # na escolha do tipo da barra; superior ou inferior, o lugar dela diz (`cq.qual_banzo`)
 COR = {BANZO: "#1565C0", cq.SUPERIOR: "#1565C0", cq.INFERIOR: "#1E9BE0", cq.MONTANTE: "#2E7D32", cq.DIAGONAL: "#D8431F"}
@@ -39,6 +42,8 @@ class QuadroCroqui(QWidget):
     pontosMarcados = Signal(str, object)         # ferramenta e pontos do plano
     arrastou = Signal(str, object, object, bool)          # chave do montante ou "" no nó; de onde e para onde; acabou
     cadeado = Signal(str)
+    escolheuVarias = Signal(object, bool)        # as chaves dentro da janela, somando à seleção
+    apagou = Signal(str, object)                 # a barra, ou "" e o nó
     cotaEscolhida = Signal(int)
     cursorMudou = Signal(str)
 
@@ -63,6 +68,10 @@ class QuadroCroqui(QWidget):
         self._eixo = ""
         self._pegou: tuple | None = None             # (chave do montante ou "", ponto, onde na tela)
         self._arrastando = False
+        self._janela: tuple | None = None            # os dois cantos, na tela, da seleção por janela
+        self.invertido: dict = {}                    # as diagonais escolhidas, como ficam depois do Enter
+        self.espelhado = None                        # ponto → as cópias, para a prévia
+        self.dividido = None                         # (ponto, ponto) → o croqui dividido entre eles, para a prévia; None onde não dá
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._mao = None
 
@@ -151,9 +160,24 @@ class QuadroCroqui(QWidget):
         elif ev.button() == Qt.MouseButton.LeftButton:
             if self.ferramenta == SELECIONAR:
                 self._apertar(q, bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
+            elif self.ferramenta == APAGAR:
+                chave, no = self._alvo(q)
+                if chave or no is not None:
+                    self.apagou.emit(chave, no)
+            elif self.ferramenta in (INVERTER, A_ESPELHAR):
+                chave = self.barra_em(q)
+                if chave and (chave.startswith("D") or self.ferramenta == A_ESPELHAR):
+                    self.escolheu.emit(chave, True)
+                else:
+                    self._janela = q, q
             else:
                 self.apontar(q, ev.modifiers())
                 self.marcar(self._cursor)
+
+    def _alvo(self, q) -> tuple:
+        """(barra, nó) que «Apagar» tira aqui: o nó tem preferência."""
+        no = self._no_em(q)
+        return ("", no) if no is not None else (self.barra_em(q), None)
 
     def _apertar(self, q, somando: bool) -> None:
         trava = next((k for k in self._cadeados() if self.lugar_do_cadeado(k).contains(q)), None)
@@ -172,6 +196,8 @@ class QuadroCroqui(QWidget):
                 self.cotaEscolhida.emit(i)
             else:
                 self.escolheu.emit(chave, somando)
+                if not chave:
+                    self._janela = q, q
 
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         q = ev.position()
@@ -179,6 +205,10 @@ class QuadroCroqui(QWidget):
             d, self._mao = q - self._mao, q
             dx, dz = self.de_pe((d.x() / self._escala, -d.y() / self._escala))
             self._centro = self._centro[0] - dx, self._centro[1] - dz
+            self.update()
+            return
+        if self._janela is not None:
+            self._janela = self._janela[0], q
             self.update()
             return
         if self._pegou is not None:
@@ -192,6 +222,13 @@ class QuadroCroqui(QWidget):
     def mouseReleaseEvent(self, ev) -> None:  # noqa: N802
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._mao = None
+        elif ev.button() == Qt.MouseButton.LeftButton and self._janela is not None:
+            r, self._janela = QRectF(*self._janela).normalized(), None
+            dentro = [k for k, b in self.croqui.barras.items() if all(r.contains(self.na_tela(x)) for x in b.pontas)]
+            invertendo = self.ferramenta == INVERTER
+            if dentro := [k for k in dentro if not invertendo or k.startswith("D")]:
+                self.escolheuVarias.emit(dentro, self.ferramenta != SELECIONAR or bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
+            self.update()
         elif ev.button() == Qt.MouseButton.LeftButton and self._pegou is not None:
             if self._arrastando:
                 self._arrastar(ev.position(), ev.modifiers(), True)
@@ -234,7 +271,7 @@ class QuadroCroqui(QWidget):
         self._ajuste()
         p = self.no_plano(q)
         origem = self.marcados[-1] if self.marcados else None
-        if self.ferramenta == SELECIONAR or self._pondo_a_linha():
+        if self.ferramenta in SEM_PONTO or self._pondo_a_linha():
             self.captura, self._eixo = None, ""
         else:
             self.captura, self._eixo = cq.capturar(self.croqui, p, RAIO_PX / self._escala, origem), ""
@@ -269,12 +306,12 @@ class QuadroCroqui(QWidget):
 
     def definir_ferramenta(self, nome: str) -> None:
         self.ferramenta, self.marcados, self.captura, self.medida = nome, [], None, None
-        self._pegou, self._arrastando, self._eixo = None, False, ""
+        self._pegou, self._arrastando, self._eixo, self._janela = None, False, "", None
         self.setCursor(Qt.CursorShape.ArrowCursor if nome == SELECIONAR else Qt.CursorShape.CrossCursor)
         self.update()
 
     def marcar(self, ponto) -> None:
-        if self.ferramenta == SELECIONAR or ponto is None or self.marcados and cq.mesmo(ponto, self.marcados[-1]) and not self._pondo_a_linha():
+        if self.ferramenta in SEM_PONTO or ponto is None or self.marcados and cq.mesmo(ponto, self.marcados[-1]) and not self._pondo_a_linha():
             return
         self.medida = None
         self.marcados.append(tuple(ponto))
@@ -363,7 +400,7 @@ class QuadroCroqui(QWidget):
         ang = math.degrees(math.atan2(c.y() - a.y(), c.x() - a.x()))
         p.save()
         p.translate(meio)
-        p.rotate(ang if ang < 89.5 else ang - 180)
+        p.rotate(ang - 180 if ang >= 89.5 else ang + 180 if ang < -90.5 else ang)
         p.setPen(cor_da(cq.funcao(chave)) if CORES.fundo_vista.upper() > "#888888" else QColor(CORES.texto))
         embaixo = chave.startswith("BS" if self.croqui.pilar else "BI")          # por fora: no pilar, a letra de pé tem o «embaixo» à direita
         p.drawText(QRectF(-30, 5 if embaixo else -20, 60, 15), Qt.AlignmentFlag.AlignCenter, cq.no_pilar(chave) if self.croqui.pilar else chave)
@@ -492,18 +529,61 @@ class QuadroCroqui(QWidget):
                 texto = "   ".join(f"{n} {metros(v)}" for n, v in (("dX", x), ("dZ", z)) if abs(v) > 5e-4) or "0,000"
                 self._texto(p, q + QPointF(58, -24), texto, QColor(CORES.texto), True)
             return
+        if self.ferramenta == INVERTER:
+            for k, b in self.invertido.items():
+                p.setPen(_caneta(cor_da(cq.funcao(k)), 2.0, Qt.PenStyle.DashLine))
+                p.drawLine(*map(self.na_tela, b.pontas))
+        if self._janela is not None:
+            p.setPen(_caneta(CORES.petroleo, 1.2, Qt.PenStyle.DashLine))
+            p.drawRect(QRectF(*self._janela).normalized())
+            return
         if self.medida is not None:
             self._medida(p, *self.medida)
         if self._cursor is None or self.ferramenta == SELECIONAR:
             return
         alvo = self.na_tela(self._cursor)
+        if self.ferramenta == APAGAR:
+            chave, no = self._alvo(alvo)
+            p.setPen(_caneta(CORES.vermelho, 5.0))
+            if no is not None:
+                p.drawEllipse(self.na_tela(no), 9, 9)
+            elif chave:
+                b = self.croqui.barras[chave]
+                p.drawPolyline(QPolygonF([self.na_tela(cq.ponto_em(b, i / 32)) for i in range(33)]))
+            return
+        if self.ferramenta in (INVERTER, A_ESPELHAR):
+            return
         pontos = [*self.marcados, self._cursor]
         p.setPen(_caneta(CORES.ambar, 2.0))
         if self._de_um_clique:
             if (pontas := cq.montante_em(self.croqui, self._cursor)) is not None:          # a prévia
                 p.setPen(_caneta(cor_da(self.funcao), 2.4, Qt.PenStyle.DashLine))
                 p.drawLine(*map(self.na_tela, pontas))
+                try:
+                    novo = cq.criar_montante(self.croqui, self._cursor)[0]
+                except cq.CroquiInvalido:
+                    novo = self.croqui
+                p.setPen(_caneta(cor_da(cq.DIAGONAL), 2.0, Qt.PenStyle.DashLine))          # a diagonal do painel, partida em duas
+                for k, b in novo.barras.items():
+                    if k[:1] == "D" and b != self.croqui.barras.get(k):
+                        p.drawLine(*map(self.na_tela, b.pontas))
                 self._texto(p, alvo + QPointF(70, 26), f"{metros(math.dist(*pontas))} m", QColor(CORES.texto), True)
+        elif self.ferramenta == ESPELHAR:
+            p.setPen(_caneta(CORES.petroleo, 1.4, Qt.PenStyle.DashDotLine))
+            if self.croqui.pilar:
+                p.drawLine(QPointF(0.0, alvo.y()), QPointF(float(self.width()), alvo.y()))
+            else:
+                p.drawLine(QPointF(alvo.x(), 0.0), QPointF(alvo.x(), float(self.height())))
+            for k, b in self.espelhado(self._cursor).items() if self.espelhado else ():
+                p.setPen(_caneta(cor_da(cq.funcao(k)), 2.0, Qt.PenStyle.DashLine))
+                p.drawPolyline(QPolygonF([self.na_tela(cq.ponto_em(b, i / 32)) for i in range(33)]))
+        elif self.ferramenta == DIVIDIR and self.marcados:
+            p.drawLine(self.na_tela(self.marcados[0]), alvo)
+            novo = self.dividido(*pontos) if self.dividido else None
+            for k, b in novo.barras.items() if novo is not None else ():
+                if k not in self.croqui.barras:
+                    p.setPen(_caneta(cor_da(cq.funcao(k)), 2.0, Qt.PenStyle.DashLine))
+                    p.drawLine(*map(self.na_tela, b.pontas))
         elif self.ferramenta == BARRA and self.marcados:
             p.setPen(_caneta(cor_da(self.funcao), 2.4, Qt.PenStyle.DashLine))
             p.drawLine(self.na_tela(self.marcados[0]), alvo)

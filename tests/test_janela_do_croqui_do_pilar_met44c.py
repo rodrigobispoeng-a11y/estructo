@@ -100,10 +100,53 @@ def test_barra_escolhida_com_os_nomes_do_pilar(d):
     assert d.caixa_barra.title() == "Barra T2" and d.funcao.currentText() == "Travessa"
 
 
+def _dividir_de_novo(d, topo):
+    """Apaga a alma e divide o banzo 2 da base ao topo."""
+    d.quadro.selecao = frozenset(k for k in d.croqui.barras if k[0] in "MD")
+    d.apagar()
+    d.usar(qc.DIVIDIR)
+    for h in (0.0, topo):
+        d.quadro.marcar((h, 0.3))
+
+
+def test_dividir_apagar_inverter_e_espelhar_no_pilar(d):
+    """Pilar de 6 m e 0,60 m: até 3 m, 3 espaços com diagonais; espelhadas no nível 3 m, vão ao topo com a queda contrária."""
+    antes = d.croqui
+    d.botao_dividir.click()
+    for h in (0.0, 6.0):
+        d.quadro.marcar((h, 0.3))
+    assert d.croqui == antes and d.aviso.text().startswith("Já há divisão entre os dois pontos (")
+    d.espacos.setValue(3)
+    d.sentido.definir_valor(cq.A_DIREITA)
+    _dividir_de_novo(d, 3.0)
+    assert sorted(b.a[0] for k, b in d.croqui.barras.items() if k[0] == "M") == pytest.approx([1.0, 2.0, 3.0])          # sem travessa na base
+    d.quadro.selecao = frozenset(k for k in d.croqui.barras if k[0] in "MD")
+    d.acoes[qc.ESPELHAR].trigger()
+    d.quadro.grab()
+    d.quadro.marcar((3.0, 0.0))
+    assert sorted(b.a[0] for k, b in d.croqui.barras.items() if k[0] == "M") == pytest.approx([1.0, 2.0, 3.0, 4.0, 5.0])
+    diagonais = {round(min(b.a[0], b.b[0])): k for k, b in d.croqui.barras.items() if k[0] == "D"}
+    sobe = {h: (lambda p, q: q[1] > p[1])(*sorted(d.croqui.barras[k].pontas)) for h, k in diagonais.items()}
+    assert sobe == {0: True, 1: True, 2: True, 3: False, 4: False, 5: False}
+    d._fazer(lambda c: cq.inverter(c, [diagonais[5]]))
+    assert sorted(d.croqui.barras[diagonais[5]].pontas)[1] == pytest.approx((6.0, 0.3))
+    quantas = len(d.croqui.barras)
+    d.quadro.apagou.emit("", (4.0, 0.3))
+    assert quantas - len(d.croqui.barras) in (2, 3) and {"BS1", "BI1"} <= set(d.croqui.barras)
+
+
+def test_travessa_nova_parte_a_diagonal_do_painel(d):
+    antes = d.croqui
+    d.desenhar_barra(cq.MONTANTE)
+    d.quadro.marcar((2.5, 0.3))
+    assert sum(k[0] == "D" for k in d.croqui.barras) == sum(k[0] == "D" for k in antes.barras) + 1
+    assert not d.quadro.atencoes or "fora de um nó" not in d.atencao.text()
+
+
 def test_aplicar_so_com_travessas_troca_o_perfil_delas(w, d):
     d.sentido.definir_valor(cq.NENHUMA)
     d.espacos.setValue(5)
-    d.dividir()
+    _dividir_de_novo(d, 6.0)
     d.accept()
     feito = d.resultado()
     assert feito.parametros["trelicado"] == cj.TRAVESSAS

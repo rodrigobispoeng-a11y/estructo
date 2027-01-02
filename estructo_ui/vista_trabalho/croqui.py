@@ -386,7 +386,7 @@ class JanelaCroqui(QDialog):
                 self.croqui = novo
             self._mostrar()
         else:
-            self.quadro.croqui, self.quadro.atencoes = novo, cq.atencoes(novo)
+            self._mostrar(novo)
         self._dizer(motivo)
 
     def _digitado(self) -> None:
@@ -420,8 +420,8 @@ class JanelaCroqui(QDialog):
         super().keyPressEvent(ev)
 
     # --- mostrar --------------------------------------------------------------------------------------------------
-    def _mostrar(self) -> None:
-        c, q = self.croqui, self.quadro
+    def _mostrar(self, no_arrasto: cq.Croqui | None = None) -> None:
+        c, q = no_arrasto or self.croqui, self.quadro
         q.croqui, q.atencoes, q.selecao = c, cq.atencoes(c), q.selecao & set(c.barras)
         q.cota_escolhida = q.cota_escolhida if q.cota_escolhida < len(c.cotas) else -1
         self._calado = True

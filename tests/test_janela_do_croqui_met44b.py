@@ -3,6 +3,7 @@ apoio, 10 % e montantes a cada 2 m."""
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_macros_metalicas_met20d import H, VAO, _galpao
 
@@ -68,6 +69,16 @@ def test_cumeeira_arrastada_prende_na_vertical_e_se_desfaz(d):
     assert d.croqui == antes
     d.refazer()
     assert cq.cumeeira(d.croqui)[1] > 1.8
+
+
+def test_valores_do_lado_acompanham_o_arrasto_e_o_escape_os_devolve(d):
+    _mouse(d, QEvent.Type.MouseButtonPress, (6.0, 1.20))
+    _mouse(d, QEvent.Type.MouseMove, (6.0, 1.50))
+    _mouse(d, QEvent.Type.MouseMove, (6.0, 1.90))
+    assert d.altura_cumeeira.valor() == pytest.approx(cq.cumeeira(d.quadro.croqui)[1]) and d.altura_cumeeira.valor() > 1.8
+    assert cq.cumeeira(d.croqui)[1] == pytest.approx(1.20)
+    QTest.keyClick(d, Qt.Key.Key_Escape)
+    assert d.altura_cumeeira.valor() == pytest.approx(1.20) and cq.cumeeira(d.quadro.croqui)[1] == pytest.approx(1.20)
 
 
 def test_montante_arrastado_e_cadeado(d):

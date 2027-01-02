@@ -149,7 +149,7 @@ def _detalha(doc, entrada, nome: str) -> bool:
     ap = campo_do_item(doc, "aplicacao") or {}
     if isinstance(ap, dict):
         ids |= {ap.get(k) for k in _CHAVES_DO_ELEMENTO if ap.get(k)}
-        if ap.get("tipo") in ("painel_pi", "montagem_paineis_pi"):      # PRE.23: a peça sai em várias lajes
+        if ap.get("tipo") in ("painel_pi", "montagem_paineis_pi", "montagem_vigotas"):      # PRE.23: a peça sai em várias lajes; D-4544
             ids |= set(ap.get("lajes") or ())
         if ap.get("tipo") == "montagem_pecas":                          # PRE.17: a planta com as vigas e os pilares que sobem nela
             ids |= set(ap.get("elementos") or ())

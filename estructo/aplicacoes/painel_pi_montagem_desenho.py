@@ -1,8 +1,9 @@
-"""PRE.23a3: planta de montagem dos painéis π, uma por pavimento. Sem Qt.
+"""PRE.23a3: planta de montagem dos painéis π, uma por pavimento e etapa. Sem Qt.
 
 A fôrma do pavimento com os painéis, a marca e o peso de cada um, as alças, as faixas concretadas no local e o quadro com o que a
 montagem precisa: comprimento, largura, peso, alças, apoio e contraflecha. O painel é calculado para vencer o vão sozinho, sem escora,
-com a capa fresca e a sobrecarga de construção.
+com a capa fresca e a sobrecarga de construção. Com etapas de montagem, cada planta traz os painéis que sobem nela, e os já montados só no contorno
+(D-4544).
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from collections import Counter
 from shapely.geometry import LineString, Polygon
 
 from estructo.aplicacoes import laje_desenho as ld
+from estructo.aplicacoes import montagem_pecas_desenho as mpd
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes import trelicada_desenho as td
@@ -22,13 +24,14 @@ from estructo.lajes import junta_pi as jp
 from estructo.lajes import paineis_alveolares as lpa
 from estructo.lajes import paineis_pi as lpi
 from estructo.modelo import alveolares as al
+from estructo.modelo import montagem_pecas as mp
 from estructo.modelo import pavimento_tipo as pt
 from estructo.unidades import KN_POR_TF
 
 APLICACAO = "montagem_paineis_pi"
 N_PAINEL, N_MARCA = td.N_VIGOTA, td.N_TIPO_VIGOTA
 NIVEIS = (*(x for x in ld.NIVEIS if x[0] not in (ld.N_FERRO, ld.N_NUMERO, ld.N_NOME)), (ld.N_NOME, "Nomes das lajes"),
-          (N_PAINEL, "Painéis"), (N_MARCA, "Marcas e pesos"), (pd.N_AUXILIAR, "Nervuras e faixas no local"), (pd.N_ALCA, "Alças"), (pd.N_PINO, "Conectores das mesas"),
+          (N_PAINEL, "Painéis"), (N_MARCA, "Marcas e pesos"), (pd.N_AUXILIAR, "Nervuras, faixas no local e já montado"), (pd.N_ALCA, "Alças"), (pd.N_PINO, "Conectores das mesas"),
           (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"))
 MARCA_MM, PESO_MM, ALCA_MM = 3.0, 2.0, 0.8
 TEXTO_MM, NOTA_MM = 2.0, 3.6
@@ -48,46 +51,50 @@ def documentos(edificio, criterios=()) -> list[dd.DocumentoDesenho]:
     construcao = _criterio("pre_moldados_vigota_carga_construcao", edificio, criterios)
     saida = []
     for pav in edificio.pavimentos:
-        if not any(pav_id == pav.id for p in pecas.values() for pav_id, *_r in p.posicao.ocorrencias):
+        lajes = list(dict.fromkeys(laje for p in pecas.values() for pav_id, _vez, laje, _i in p.posicao.ocorrencias if pav_id == pav.id))
+        if not lajes:
             continue
 
         def valor(chave, pav=pav):
             return cr.valor_efetivo(chave, criterios, edificio.norma, edificio=edificio.id, pavimento=pav.id).valor
         escala, titulos = int(str(valor("lajes_escala_planta")).split(":")[1]), bool(valor("lajes_titulos_forma"))
-        for n in sorted({escala, *(x for x in ld.ESCALAS_PLANTA_LAJES if x > escala)}):
-            doc = documento(edificio, pav, pecas, construcao, n, titulos)
-            if ld._cabe_na_folha(doc):
-                break
-        saida.append(doc)
+        saida += mpd.com_lajes(edificio, pav, lajes, escala, lambda p, etapas, n, pav=pav, titulos=titulos: documento(
+            edificio, pav, pecas, construcao, n, titulos, p, etapas))
     return saida
 
 
-def documento(edificio, pavimento, pecas: dict, construcao: float, escala: int, titulos: bool = True) -> dd.DocumentoDesenho:
-    from estructo.modelo import pecas_alveolares as pal
+def documento(edificio, pavimento, pecas: dict, construcao: float, escala: int, titulos: bool, da_etapa: mp.LajesDaEtapa,
+              etapas: mp.Etapas) -> dd.DocumentoDesenho:
     f = sd._Folha(escala)
     mm, objetos, rotulos = f.mm, f.objetos, []
-    ld._forma(objetos, edificio, pavimento.id, mm, titulos, rotulos)
-    marcas = pal.nomes(edificio, pavimento.id)
-    lajes = [pt.ler(x, pavimento.id, 1) for x in pavimento.lajes if al.e_laje_pi(x)]
+    ld._forma(objetos, edificio, pavimento.id, mm, titulos, rotulos, da_etapa.fora)
+    vez = da_etapa.repeticoes[0]
+    marcas: dict[str, dict[int, str]] = {}           # laje → a marca de cada painel dela nesta repetição
+    for peca in pecas.values():
+        for pav_id, k, laje_id, i in peca.posicao.ocorrencias:
+            if (pav_id, k) == (pavimento.id, vez):
+                marcas.setdefault(laje_id, {})[i] = peca.nome
+    lidas = [pt.ler(x, pavimento.id, vez) for x in pavimento.lajes if x.id in marcas]
+    for laje in lidas:
+        if laje.id in da_etapa.de_pe:
+            for anel in (a for q in laje.nervura.paineis for a in (q.contorno, *q.furos)):
+                f.prim(mpd.N_JA, "Polilinha", list(anel), fechada=True)
+    lajes = [x for x in lidas if x.id in da_etapa.sobem]
     for laje in lajes:
-        for q, nome in zip(laje.nervura.paineis, marcas[laje.id]):
-            _painel(f, laje, q, pecas[nome])
+        for i, q in enumerate(laje.nervura.paineis):
+            _painel(f, laje, q, pecas[marcas[laje.id][i]])
         for contorno in laje.nervura.faixas_moldadas:
             _faixa(f, contorno)
         _nome(objetos, laje, mm)
     ld._deslocar_titulos_das_vigas(objetos, rotulos, [], escala, mm, (N_MARCA,))
     _limpar_textos(objetos, mm)
-    daqui = [pecas[n] for n in sorted({n for x in lajes for n in marcas[x.id]}, key=lambda n: int(n[2:]))]
-    x0, y0, _x1, y1 = f.caixa()
-    quantos = Counter(n for x in lajes for n in marcas[x.id])
+    quantos = Counter(n for x in lajes for n in marcas[x.id].values())
+    daqui = [pecas[n] for n in sorted(quantos, key=lambda n: int(n[2:]))]
+    x0, y0, _x1, y1 = mpd.quadro_da_etapa(f, edificio, pavimento, da_etapa, titulos)
     linhas = _linhas_do_quadro(daqui, quantos)
     y = td.quadro_simples(objetos, "Montagem dos painéis duplo T", COLUNAS, linhas, x0, y0 - 8.0 * mm, mm)
-    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(edificio, pavimento.id, pecas, quantos))
-    nome = f"{pavimento.nome} - Montagem dos painéis duplo T"
-    base = y1 + ld.ESPACO_TITULO_MM * mm
-    objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (x0, base), ld.ESCALA_MM))
-    objetos.append(ld._texto(ld.N_TITULO, ld.titulo_da_planta(pavimento, nome),
-                             (x0, base + 2.2 * ld.ESCALA_MM * mm), ld.TITULO_MM))
+    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(pavimento.id, pecas, quantos, da_etapa), mpd.notas_da_etapa(pavimento, da_etapa, etapas))
+    nome = mpd.titulo_da_etapa(objetos, pavimento, f"{pavimento.nome} - Montagem dos painéis duplo T", da_etapa, etapas, x0, y1, escala)
     doc = dd.DocumentoDesenho(tipo=pd.TIPO, nome=nome, escala=escala, niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=list(objetos))
     doc.pasta, doc.pavimento_id = pd.PASTA, pavimento.id
     doc.aplicacao = {"tipo": APLICACAO, "escala": escala, "lajes": [x.id for x in lajes], "paineis": [p.nome for p in daqui],
@@ -133,10 +140,10 @@ def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
 
 
 def _limpar_textos(objetos, mm: float) -> None:
-    """O traço de nervura ou de hachura que cruza um texto da planta sai."""
+    """O traço de nervura ou de hachura que cruza um texto da planta sai; o contorno do painel já montado fica."""
     from shapely.geometry import box
     caixas = [box(*td._caixa(o.anotacao, mm)).buffer(0.4 * mm) for o in objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
-    objetos[:] = [o for o in objetos if o.nivel != pd.N_AUXILIAR or not any(LineString(o.primitiva.pontos).intersects(c) for c in caixas)]
+    objetos[:] = [o for o in objetos if o.nivel != pd.N_AUXILIAR or o.primitiva.tipo == "Polilinha" or not any(LineString(o.primitiva.pontos).intersects(c) for c in caixas)]
 
 
 def _faixa(f, contorno) -> None:
@@ -176,25 +183,26 @@ def _linhas_do_quadro(pecas: list, quantos: Counter) -> list[tuple]:
     return saida
 
 
-def _repeticoes(edificio, pavimento_id: str, pecas: dict, quantos: Counter) -> list[str]:
-    """A planta é a da primeira repetição do pavimento; a que leva outras peças sai escrita."""
-    vezes = len(edificio.instancias_de(pavimento_id))
-    if vezes < 2:
+def _repeticoes(pavimento_id: str, pecas: dict, quantos: Counter, da_etapa: mp.LajesDaEtapa) -> list[str]:
+    """A planta é a da primeira das repetições dela; a que leva outras peças sai escrita."""
+    _primeira, *outras = da_etapa.repeticoes
+    if not outras:
         return []
-    notas = [f"O quadro é de um pavimento; a planta se repete em {vezes}."]
-    for k in range(2, vezes + 1):
-        desta = Counter({p.nome: sum((pav, vez) == (pavimento_id, k) for pav, vez, *_r in p.posicao.ocorrencias) for p in pecas.values()})
+    notas = [] if da_etapa.etapa is not None else [f"O quadro é de um pavimento; a planta se repete em {len(outras) + 1}."]
+    for k in outras:
+        desta = Counter({p.nome: sum((pav, vez) == (pavimento_id, k) and laje in da_etapa.sobem for pav, vez, laje, _i in p.posicao.ocorrencias)
+                         for p in pecas.values()})
         if +desta != quantos:
             notas.append(f"ATENÇÃO: a {k}ª repetição leva outros painéis: " + ", ".join(f"{n} {nome}" for nome, n in desta.items() if n) + ".")
     return notas
 
 
-def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm: float, repeticoes=()) -> None:
+def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm: float, repeticoes=(), da_etapa=()) -> None:
     from estructo.modelo.pecas_alveolares import kgf
     armados = [p.armado for p in pecas if p.armado is not None]
     capas = " e ".join(dict.fromkeys(lpi._n(x.nervura.capa * 100, 1) for x in lajes if x.nervura.capa > 0.0))
     telas = " e ".join(dict.fromkeys(a.mesa.tela_capa for a in armados if a.mesa.tela_capa))
-    notas = [f"O peso é o de cada peça{', sem a capa' if capas else ''}. Içar pelas quatro alças ao mesmo tempo."]
+    notas = [*da_etapa, f"O peso é o de cada peça{', sem a capa' if capas else ''}. Içar pelas quatro alças ao mesmo tempo."]
     alcas = [a.alca for a in armados if a.alca is not None]
     if alcas:
         notas.append(f"Cabos a {lpi._n(max(x.angulo for x in alcas), 0)}° ou mais do painel, com a mesma força nos quatro (balancim ou polia).")

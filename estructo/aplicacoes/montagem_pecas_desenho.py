@@ -180,12 +180,64 @@ def _ponto_da_esquerda(f, direita, esquerda, girada: bool) -> None:
         (cx + raio * math.cos(math.tau * k / 16), cy + raio * math.sin(math.tau * k / 16)) for k in range(16)])))
 
 
-def _complemento(p: Planta, etapas: mp.Etapas) -> str:
+def _complemento(p: Planta | mp.LajesDaEtapa, etapas: mp.Etapas) -> str:
     """«, Etapa 1 (repetições 1 e 2)»."""
     partes = f", {etapas.nome(p.etapa)}" if p.etapa is not None else ""
     if len(p.repeticoes) == p.vezes:
         return partes
     return partes + f" ({'repetição' if len(p.repeticoes) == 1 else 'repetições'} {_e(p.repeticoes)})"
+
+
+def com_lajes(edificio, pavimento, lajes, escala: int, fazer) -> list[dd.DocumentoDesenho]:
+    """D-4544: as plantas de painéis ou de vigotas do `pavimento`, uma por etapa em que sobe alguma das `lajes` (ids), todas na mesma escala: a
+    primeira, a partir de `escala`, em que cabem na folha. `fazer(planta, etapas, escala)` desenha uma (`montagem_pecas.LajesDaEtapa`)."""
+    etapas = mp.Etapas(edificio)
+    das_etapas, docs = mp.das_lajes(edificio, pavimento, lajes, etapas), []
+    for n in sorted({escala, *(x for x in ld.ESCALAS_PLANTA_LAJES if x > escala)}):
+        docs = [fazer(p, etapas, n) for p in das_etapas]
+        if all(map(ld._cabe_na_folha, docs)):
+            break
+    for p, doc in zip(das_etapas, docs):
+        if p.etapa is not None:
+            doc.aplicacao |= {"etapa": etapas.nome(p.etapa), "repeticoes": list(p.repeticoes)}
+    return docs
+
+
+def quadro_da_etapa(f, edificio, pavimento, p: mp.LajesDaEtapa, titulos: bool) -> tuple[float, float, float, float]:
+    """A caixa do desenho; com etapas, a do pavimento inteiro, para o título e a tabela ficarem no mesmo lugar em todas."""
+    caixa = f.caixa()
+    if p.etapa is None:
+        return caixa
+    inteiro: list = []
+    ld._forma(inteiro, edificio, pavimento.id, f.mm, titulos, [])
+    outra = f.caixa(inteiro)
+    return tuple(g(a, b) for g, a, b in zip((min, min, max, max), caixa, outra))
+
+
+def titulo_da_etapa(objetos, pavimento, nome: str, p: mp.LajesDaEtapa, etapas: mp.Etapas, x0: float, topo: float, escala: int) -> str:
+    """O título em cima do desenho, com a etapa numa linha só dela: a planta de uma etapa é mais estreita que o título inteiro. Devolve o nome do documento."""
+    mm, complemento = escala / 1000.0, _complemento(p, etapas)
+    y = topo + ld.ESPACO_TITULO_MM * mm
+    objetos.append(ld._texto(ld.N_ESCALA, f"(ESCALA 1:{escala})", (x0, y), ld.ESCALA_MM))
+    y += 2.2 * ld.ESCALA_MM * mm
+    if complemento:
+        objetos.append(ld._texto(ld.N_TITULO, complemento.removeprefix(", "), (x0, y), ld.TITULO_MM))
+        y += 1.6 * ld.TITULO_MM * mm
+    objetos.append(ld._texto(ld.N_TITULO, ld.titulo_da_planta(pavimento, nome), (x0, y), ld.TITULO_MM))
+    return nome + complemento
+
+
+def notas_da_etapa(pavimento, p: mp.LajesDaEtapa, etapas: mp.Etapas) -> list[str]:
+    if p.etapa is None:
+        return []
+    notas = []
+    if len(p.repeticoes) > 1:
+        notas.append(f"O quadro é de um piso; a planta vale para {len(p.repeticoes)} ({_e(etapas.pisos[pavimento.id, k].nome for k in p.repeticoes)}).")
+    if p.de_pe:
+        notas.append("Com o nome da laje, o que se monta nesta etapa; só o contorno, o que já está montado.")
+    if p.fora:
+        notas.append("As peças que sobem depois desta etapa não aparecem.")
+    return notas
 
 
 def _e(valores) -> str:

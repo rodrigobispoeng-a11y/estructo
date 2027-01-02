@@ -180,7 +180,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 26/12/2026: D-3623
 - [x] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
   _Em parte (29/12/2026): plantas de montagem das vigotas (PRE.8e) e dos painéis π (PRE.23a3), por pavimento._
-  Feito em 01/01/2027: vigas e pilares por pavimento e etapa, relatório e planilha (D-4542). As plantas dos painéis seguem por pavimento
+  Feito em 01/01/2027: vigas e pilares por pavimento e etapa, relatório e planilha (D-4542)
+- [x] PRE.17b Plantas de montagem dos painéis π e das vigotas separadas por etapa (D-4544)
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas
 

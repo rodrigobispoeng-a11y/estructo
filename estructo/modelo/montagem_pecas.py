@@ -91,6 +91,44 @@ def da_peca(etapas: Etapas, marca: str, p, primeira: str, girada: bool = False) 
     return saida
 
 
+@dataclass(frozen=True)
+class LajesDaEtapa:
+    """O que uma planta de montagem de painéis ou de vigotas mostra (D-4544): as lajes que sobem numa etapa, em algumas repetições do pavimento."""
+    etapa: int | None
+    repeticoes: tuple[int, ...]
+    vezes: int                          # repetições do pavimento no edifício
+    sobem: frozenset[str]
+    de_pe: frozenset[str] = frozenset()     # lajes já montadas em todas as `repeticoes`
+    fora: frozenset[str] = frozenset()      # vigas, pilares e lajes de peças que em alguma delas ainda não subiram
+
+
+def das_lajes(edificio, pavimento, lajes, etapas: Etapas) -> list[LajesDaEtapa]:
+    """Uma por etapa em que sobe alguma das `lajes` (ids) do `pavimento`; as repetições em que sobem as mesmas ficam juntas. Sem etapas, uma só."""
+    from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.pre_moldado import e_pre_moldado
+    numeros = {k: p.numero for (pav, k), p in etapas.pisos.items() if pav == pavimento.id}
+    vezes = len(numeros)
+    if not etapas.tabela or not e_pre_moldado(edificio):
+        return [LajesDaEtapa(None, tuple(sorted(numeros)), vezes, frozenset(lajes))]
+    quando = {(x, k): etapas.do_piso(x, n) for x in lajes for k, n in numeros.items()}
+    iguais: dict[tuple, list[int]] = {}
+    for k in sorted(numeros):
+        for etapa in sorted({quando[x, k] for x in lajes}):
+            iguais.setdefault((etapa, frozenset(x for x in lajes if quando[x, k] == etapa)), []).append(k)
+    for v in pavimento.vigas:
+        for k, n in numeros.items():
+            if pc._pre_moldada(pt.ler(v, pavimento.id, k)):         # o moldado no local sai em todas: a tabela não diz quando ele é feito
+                quando[v.id, k] = etapas.do_piso(v.id, n)
+    for q in edificio.pilares:
+        if pc._pre_moldada(q):
+            quando.update({(q.id, k): etapas.do_pilar(q.id) for k in numeros})
+    saida = []
+    for (etapa, sobem), ks in iguais.items():
+        saida.append(LajesDaEtapa(etapa, tuple(ks), vezes, sobem, frozenset(x for x in lajes if all(quando[x, k] < etapa for k in ks)),
+                                  frozenset(x for (x, k), quando_sobe in quando.items() if k in ks and quando_sobe > etapa)))
+    return sorted(saida, key=lambda x: (x.etapa, x.repeticoes))
+
+
 def nome_das_letras(marca: str, letras) -> str:
     """O nome com as letras de várias peças iguais: «FV1-a», «FV1-a/b/c» e, de quatro seguidas em diante, «FV1-a..f»."""
     return f"{marca}-{resumo_das_letras(letras, '/')}"

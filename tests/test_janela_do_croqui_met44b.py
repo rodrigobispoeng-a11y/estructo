@@ -251,11 +251,11 @@ def test_montante_de_um_clique_no_banzo(d):
     """A 5 m do apoio, com 0,60 m e 10 %: o montante tem 1,10 m, clicando no banzo de cima ou no de baixo."""
     d.desenhar_barra(cq.MONTANTE)
     _clicar(d, (5.0, 1.10))
-    k = list(d.croqui.barras)[-1]
+    k = next(k for k in reversed(d.croqui.barras) if k[0] == "M")
     x = d.croqui.barras[k].a[0]
     assert k[0] == "M" and x == pytest.approx(5.0, abs=0.03) and d.croqui.barras[k].pontas == (pytest.approx((x, 0.0)), pytest.approx((x, 0.60 + 0.10 * x)))
     _clicar(d, (7.0, 0.0))
-    assert len(d.croqui.barras) == len(cq.da_macro(d.conjunto).barras) + 2 and d.quadro.ferramenta == qc.BARRA          # segue para o próximo
+    assert len(d.croqui.barras) == len(cq.da_macro(d.conjunto).barras) + 4 and d.quadro.ferramenta == qc.BARRA          # dois montantes e as diagonais partidas; segue
     antes = d.croqui
     _clicar(d, (4.0, 0.0))
     assert d.croqui == antes and "em cima da" in d.aviso.text()

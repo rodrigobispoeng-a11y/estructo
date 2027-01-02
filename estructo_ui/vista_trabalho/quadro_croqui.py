@@ -517,6 +517,14 @@ class QuadroCroqui(QWidget):
             if (pontas := cq.montante_em(self.croqui, self._cursor)) is not None:          # a prévia
                 p.setPen(_caneta(cor_da(self.funcao), 2.4, Qt.PenStyle.DashLine))
                 p.drawLine(*map(self.na_tela, pontas))
+                try:
+                    novo = cq.criar_montante(self.croqui, self._cursor)[0]
+                except cq.CroquiInvalido:
+                    novo = self.croqui
+                p.setPen(_caneta(cor_da(cq.DIAGONAL), 2.0, Qt.PenStyle.DashLine))          # a diagonal do painel, partida em duas
+                for k, b in novo.barras.items():
+                    if k[:1] == "D" and b != self.croqui.barras.get(k):
+                        p.drawLine(*map(self.na_tela, b.pontas))
                 self._texto(p, alvo + QPointF(70, 26), f"{metros(math.dist(*pontas))} m", QColor(CORES.texto), True)
         elif self.ferramenta == ESPELHAR:
             p.setPen(_caneta(CORES.petroleo, 1.4, Qt.PenStyle.DashDotLine))

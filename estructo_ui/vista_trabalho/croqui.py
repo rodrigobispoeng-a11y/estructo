@@ -377,9 +377,10 @@ class JanelaCroqui(QDialog):
         if ferramenta == qc.ESPELHAR and not self.quadro.selecao:
             ferramenta = qc.A_ESPELHAR
         if ferramenta == qc.INVERTER:                         # as diagonais já escolhidas entram; o resto sai da escolha
-            self._escolheu_varias([k for k in self.quadro.selecao if k[:1] == "D"], False)
+            self.quadro.selecao = frozenset(k for k in self.quadro.selecao if k[:1] == "D")
         self.acoes[ferramenta].setChecked(True)
         self.quadro.definir_ferramenta(ferramenta)
+        self._mostrar()
         self.instrucao.setText(INSTRUCAO[ferramenta])
         self._dizer("")
 
@@ -505,6 +506,8 @@ class JanelaCroqui(QDialog):
             uma = len(escolhidas) == 1
             self.caixa_barra.setTitle(f"Barra {escolhidas[0]}" if uma else f"{len(escolhidas)} barras escolhidas")
             self.funcao.definir_valor(cq.funcao(escolhidas[0]))
+            if len({cq.funcao(k) for k in escolhidas}) > 1:               # de tipos diferentes: o campo fica vazio
+                self.funcao.setCurrentIndex(-1)
             self.comprimento.setText(f"{qc.metros(sum(c.barras[k].comprimento for k in escolhidas))} m{'' if uma else ' no total'}")
             inclinada = uma and cq.inclinacao(b) is not None and not b.flecha
             for campo in (self.porcento, self.graus, *self._rotulos_da_inclinacao):

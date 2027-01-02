@@ -477,3 +477,33 @@ def test_espelhar_com_desnivel_entre_os_apoios():
     c = cq.no_vao(_metade(), 12.0, 0.6)
     d, _n = cq.espelhar(c, set(c.barras), (6.0, 0.3))
     assert d.barras["BS2"].b == pytest.approx((12.0, 1.6)) and d.barras["BI1"].b == pytest.approx((12.0, 0.6))
+
+
+@pytest.mark.parametrize("desnivel", [0.0, 0.7, -0.7])
+def test_banzos_que_se_encontram_no_apoio(desnivel):
+    """Tesoura triangular, em qualquer ordem de desenho: a barra de apoio a apoio é o banzo inferior, e as duas águas o superior."""
+    baixo, aguas = ((0.0, 0.0), (12.0, desnivel)), [((0.0, 0.0), (6.0, 1.5)), ((6.0, 1.5), (12.0, desnivel))]
+    for ordem in ([baixo, *aguas], [*aguas, baixo], [aguas[0], baixo, aguas[1]]):
+        c = cq.Croqui(12.0, desnivel)
+        for p, q in ordem:
+            c, k = cq.desenhar(c, cq.qual_banzo(c, p, q), p, q)
+            assert k[:2] == ("BI" if (p, q) == baixo else "BS")
+
+
+def test_montante_novo_parte_a_diagonal_do_painel():
+    """Painel de 0 a 6 m, com 1 m: a diagonal de (0; 1) a (6; 0) termina em (2; 0), e outra vai de (2; 1) a (6; 0)."""
+    c = cq.Croqui(6.0)
+    for f, z in ((cq.INFERIOR, 0.0), (cq.SUPERIOR, 1.0)):
+        c, _k = cq.desenhar(c, f, (0.0, z), (6.0, z))
+    c, _k = cq.desenhar(c, cq.DIAGONAL, (6.0, 0.0), (0.0, 1.0))
+    d, m = cq.criar_montante(c, (2.0, 1.0))
+    assert m == "M1" and d.barras["D1"].pontas == (pytest.approx((0.0, 1.0)), pytest.approx((2.0, 0.0))) and d.barras["D2"].pontas == (pytest.approx((2.0, 1.0)), pytest.approx((6.0, 0.0)))
+    x, _k = cq.desenhar(c, cq.DIAGONAL, (0.0, 0.0), (6.0, 1.0))                        # em X: as duas se partem
+    assert sum(k[0] == "D" for k in cq.criar_montante(x, (3.0, 0.0))[0].barras) == 4
+    presa = cq.travar(c, ["D1"], True)
+    assert cq.criar_montante(presa, (2.0, 1.0))[0].barras["D1"] == presa.barras["D1"]
+    canto = cq.Croqui(6.0)                                                             # banzos que se encontram no apoio: a parte do canto correria dentro do banzo
+    for f, q in ((cq.INFERIOR, (6.0, 0.0)), (cq.SUPERIOR, (6.0, 1.2)), (cq.DIAGONAL, (6.0, 1.2))):
+        canto = canto.com({**canto.barras, cq.chave_nova(canto.barras, f): cq.Barra((0.0, 0.0) if f != cq.DIAGONAL else (3.0, 0.0), q)})
+    sem = cq.criar_montante(canto, (4.0, 0.0))[0]
+    assert sem.barras["D1"].pontas == (pytest.approx((3.0, 0.0)), pytest.approx((4.0, 0.8))) and sem.barras["D2"].pontas == (pytest.approx((4.0, 0.0)), pytest.approx((6.0, 1.2)))

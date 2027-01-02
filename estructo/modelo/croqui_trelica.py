@@ -452,7 +452,15 @@ def desenhar(c: Croqui, f: str, a, b) -> tuple[Croqui, str]:
 
 
 def qual_banzo(c: Croqui, a, b) -> str:
-    """O banzo de que a barra de `a` a `b` faz parte: o que ela continua, numa ponta dele; senão o mais perto, ou o que falta, acima ou abaixo do outro."""
+    """O banzo de que a barra de `a` a `b` faz parte: o de cima ou o de baixo, comparada com os que passam no mesmo trecho; sem nenhum ali, o que ela continua."""
+    nova, lados = Barra(tuple(a), tuple(b)), set()
+    for k, y in c.barras.items():
+        x0, x1 = (g(h(p[0] for p in q.pontas) for q in (y, nova)) for g, h in ((max, min), (min, max)))
+        if do_banzo(k) and x1 - x0 > TOL:
+            dz = altura_em(nova, (x0 + x1) / 2) - altura_em(y, (x0 + x1) / 2)
+            lados.add(funcao(k) if abs(dz) <= TOL else SUPERIOR if dz > 0 else INFERIOR)
+    if len(lados) == 1:
+        return lados.pop()
     continua = {funcao(k) for k, x in c.barras.items() if do_banzo(k) for p in (a, b) if na_ponta(x, p)}
     if len(continua) == 1:
         return continua.pop()
@@ -478,11 +486,32 @@ def montante_em(c: Croqui, p) -> tuple[Ponto, Ponto] | None:
 
 
 def criar_montante(c: Croqui, p) -> tuple[Croqui, str]:
-    """Um clique no banzo: o montante vai dali, a prumo, até o outro."""
+    """Um clique no banzo: o montante vai dali, a prumo, até o outro. A diagonal do painel vira duas, uma de cada lado dele, com a mesma queda: a que existia termina
+    no nó novo do banzo para onde ia, e outra segue do nó oposto (Eng. Rodrigo, 02/01/2027). A diagonal travada fica como está."""
     pontas = montante_em(c, p)
     if pontas is None and tem_os_banzos(c):
         raise CroquiInvalido("clique num ponto do banzo em que haja o outro acima ou abaixo")
-    return desenhar(c, MONTANTE, *(pontas or (p, p)))
+    novo, chave = desenhar(c, MONTANTE, *(pontas or (p, p)))
+    barras, no = dict(novo.barras), dict(zip(("BI", "BS"), pontas))
+
+    def banzo_de(q: Ponto) -> set[str]:
+        return {k[:2] for k, b in c.barras.items() if do_banzo(k) and encosta(b, q)}
+
+    def cabe(i: str, b: Barra) -> bool:
+        return b.comprimento >= MINIMO and not any(na_ponta(x, b.a) and na_ponta(x, b.b) for j, x in barras.items() if j != i) and not any(
+            do_banzo(j) and encosta(x, b.a) and encosta(x, b.b) for j, x in barras.items())
+    for k, b in c.barras.items():
+        de, ate = sorted(b.pontas)
+        if k[:1] != "D" or b.travada or not de[0] + TOL < p[0] < ate[0] - TOL:
+            continue
+        for x, y in (("BI", "BS"), ("BS", "BI")):
+            if x in banzo_de(de) and y in banzo_de(ate):
+                partes = [q for q in (replace(b, a=de, b=no[y]), replace(b, a=no[x], b=ate)) if cabe(k, q)]
+                del barras[k]                                             # no canto, onde os banzos se encontram, só uma das duas cabe
+                for i, q in enumerate(partes):
+                    barras[k if i == 0 else chave_nova({**c.barras, **barras}, DIAGONAL)] = q
+                break
+    return novo.com(_conferida(barras)), chave
 
 
 def apagar(c: Croqui, chaves) -> Croqui:

@@ -87,7 +87,7 @@ jobs:
       - name: guardar o relatório no rascunho
         if: always()
         shell: pwsh
-        run: gh release upload $env:RASCUNHO (Get-ChildItem autoteste.* | ForEach-Object FullName) --clobber
+        run: gh release upload $env:RASCUNHO (Get-ChildItem autoteste.* | Where-Object Length | ForEach-Object FullName) --clobber
       - name: desinstalar
         shell: pwsh
         run: |

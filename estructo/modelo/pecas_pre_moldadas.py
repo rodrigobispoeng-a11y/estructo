@@ -108,10 +108,10 @@ class Peca:
     def forma(self) -> tuple:
         """Identidade da fôrma: peças com a mesma saem do mesmo desenho (medidas em mm)."""
         def mm(v):
-            return round(v * 1000)
+            return round(round(v * 1000, 4))         # sem o erro da conta, que mudaria o lado do meio milímetro
         return (self.elemento, tuple((mm(t.s0), mm(t.s1), mm(t.u0), mm(t.u1), mm(t.v0), mm(t.v1),
                                       tuple((mm(x), mm(y)) for x, y in t.contorno)) for t in self.trechos),
-                tuple((mm(s), mm(b), mm(h), mm(z), c) for s, b, h, z, c in self.furos), mm(self.embutimento),
+                tuple(sorted((mm(s), mm(b), mm(h), mm(z), c) for s, b, h, z, c in self.furos)), mm(self.embutimento),
                 tuple((mm(s), round(giro, 1)) for s, giro in self.dobras),
                 tuple((mm(s), round(direcao, 3), *map(mm, resto)) for s, direcao, *resto in self.consolos),
                 tuple(p and tuple(map(mm, p)) for p in self.pinos),
@@ -141,7 +141,54 @@ class GrupoPecas:
 
     @property
     def folgas(self) -> set[tuple[float, float]]:
-        return {tuple(round(f, 4) for f in p.folgas) for p in self.pecas}
+        """Da ponta esquerda do desenho para a direita."""
+        return {tuple(round(f, 4) for f in (p.folgas[::-1] if girada_em_relacao(p, self.peca) else p.folgas)) for p in self.pecas}
+
+    @property
+    def giradas(self) -> list[Peca]:
+        """PRE.15d: as vigas que vão à obra com a ponta esquerda do desenho na ponta final delas."""
+        return [p for p in self.pecas if girada_em_relacao(p, self.peca)]
+
+
+def forma_girada(forma: tuple) -> tuple:
+    """PRE.15d (D-4543): a `Peca.forma` da viga girada 180° em planta: a ponta final passa a ser a inicial, e o lado esquerdo, o direito. Em
+    milímetros inteiros, para duas peças de mesma forma terem também a mesma forma girada."""
+    elemento, trechos, furos, embutimento, dobras, consolos, pinos, *dos_pinos, alca = forma
+    comp, larga = (trechos[-1][1], max(t[3] for t in trechos)) if trechos else (0, 0)
+    return (elemento, tuple((comp - s1, comp - s0, larga - u1, larga - u0, v0, v1, tuple((larga - x, y) for x, y in reversed(contorno)))
+                            for s0, s1, u0, u1, v0, v1, contorno in reversed(trechos)),
+            tuple(sorted((comp - s, *resto) for s, *resto in furos)), embutimento,
+            tuple((comp - s, 0.0 - giro) for s, giro in reversed(dobras)),
+            tuple((comp - s, 0.0 - lado, *resto) for s, lado, *resto in reversed(consolos)), pinos,
+            *(tuple((comp - s, larga - u, *resto) for s, u, *resto in reversed(furo)) for furo in dos_pinos), alca)
+
+
+def de_fabrica(p: Peca) -> tuple[tuple, bool]:
+    """PRE.15d: (identidade da fôrma, igual na peça e nela girada 180°; se a peça está no sentido contrário ao dessa identidade). A peça
+    simétrica está sempre no sentido dela. O pilar não gira: a base é embaixo."""
+    forma = p.forma
+    if p.elemento != VIGA:
+        return forma, False
+    direta, contraria = _pelo_mesmo_vertice(forma), _pelo_mesmo_vertice(forma_girada(forma))
+    return (contraria, True) if repr(contraria) < repr(direta) else (direta, False)
+
+
+def simetrica(p: Peca) -> bool:
+    """PRE.15d: girada 180°, a viga é ela mesma."""
+    return _pelo_mesmo_vertice(p.forma) == _pelo_mesmo_vertice(forma_girada(p.forma))
+
+
+def _pelo_mesmo_vertice(forma: tuple) -> tuple:
+    """A forma com o contorno de cada trecho começando no menor vértice: o da peça girada começa noutro."""
+    def desde_o_menor(contorno):
+        k = contorno.index(min(contorno)) if contorno else 0
+        return contorno[k:] + contorno[:k]
+    return (forma[0], tuple((*medidas, desde_o_menor(contorno)) for *medidas, contorno in forma[1]), *forma[2:])
+
+
+def girada_em_relacao(p: Peca, outra: Peca) -> bool:
+    """Das peças de mesma fôrma: se `p` está girada 180° em relação a `outra`."""
+    return p is not outra and de_fabrica(p)[1] != de_fabrica(outra)[1]
 
 
 def _criterio(chave: str, edificio, criterios) -> float:
@@ -905,10 +952,10 @@ def alca_da_viga(edificio, peca: Peca, criterios=()) -> tuple[float, str]:
 
 # --- grupos e avisos --------------------------------------------------------------------------------
 def grupos(lista) -> list[GrupoPecas]:
-    """As peças de fôrma igual juntas, na ordem da primeira."""
+    """As peças de fôrma igual juntas, na ordem da primeira; a viga girada 180° é a mesma peça (PRE.15d)."""
     por_forma: dict[tuple, GrupoPecas] = {}
     for p in lista:
-        por_forma.setdefault(p.forma, GrupoPecas(p)).pecas.append(p)
+        por_forma.setdefault(de_fabrica(p)[0], GrupoPecas(p)).pecas.append(p)
     return list(por_forma.values())
 
 

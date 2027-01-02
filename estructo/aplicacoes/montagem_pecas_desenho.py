@@ -22,6 +22,7 @@ from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.modelo import etapas_montagem as em
 from estructo.modelo import montagem_pecas as mp
 from estructo.modelo import pecas_pre_moldadas as pc
+from estructo.modelo.elementos import DesenhoPlanta
 from estructo.unidades import KN_POR_TF
 
 APLICACAO = "montagem_pecas"
@@ -30,6 +31,7 @@ NIVEIS = ((ld.N_PILAR, "Pilares"), (N_PECA, "Peças desta planta"), (N_CHEIO, "H
           (sd.N_COTA, "Cotas"), (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"), (ld.N_TITULO, "Título"),
           (ld.N_ESCALA, "Escala do título"))
 NOME_MM, DADO_MM, TEXTO_MM, NOTA_MM = 3.0, 2.0, 2.0, 3.6
+PONTO_MM = 0.9                      # raio do ponto da ponta esquerda
 ENTRE_LINHAS_MM = 1.6               # a perna do «g» não encosta na linha de baixo
 AFASTA_MM = 1.0                     # do texto à face da peça
 COTA_MM, EIXO_MM, BOLHA_MM, EIXO_TEXTO_MM = 9.0, 16.0, 8.0, 4.0        # da planta à linha de cota, ao fim do eixo; raio do círculo do eixo
@@ -102,6 +104,7 @@ def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, es
     f = sd._Folha(escala)
     mm = f.mm
     desta = {(x.peca.elemento_id, x.peca.ordem) for x in p.pecas}
+    giradas = {(x.peca.elemento_id, x.peca.ordem) for x in p.pecas if x.girada}
     nomes = _nomes(p.pecas)
     antes = _antes(p, montadas)
     bordas = sp.na_planta(p.vista, p.pavimento, p.terminam, folga)
@@ -111,6 +114,8 @@ def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, es
             if chave in desta:
                 _cheio(f, contorno)
             f.prim(N_PECA if chave in desta else N_JA, "Polilinha", contorno, fechada=True)
+            if chave in desta:
+                _ponto_da_esquerda(f, direita, esquerda, chave in giradas)
     # pré-moldada nesta leitura do pavimento: numa repetição, a viga pode ser moldada no local
     pre_moldados = {viga_id for viga_id, _n in bordas} | {x.peca.elemento_id for x in montadas if x.peca.elemento == pc.PILAR}
     todas = pl.figuras_da_planta(p.vista, p.pavimento.id, vizinhos="Nenhum")
@@ -160,9 +165,19 @@ def documento(edificio, p: Planta, montadas, etapas: mp.Etapas, folga: float, es
 
 
 def _cheio(f, contorno) -> None:
-    from estructo.modelo.elementos import DesenhoPlanta
     f.objetos.append(dd.ObjetoDesenho(nivel=N_CHEIO, anotacao=DesenhoPlanta(tipo="Hachura", pontos=list(contorno), padrao_hachura="Sólida",
                                                                          cor=sd.COR_PILAR, opacidade=1.0)))
+
+
+def _ponto_da_esquerda(f, direita, esquerda, girada: bool) -> None:
+    """PRE.15d: o ponto na ponta da viga que é a esquerda no desenho dela, para montar a peça no sentido certo."""
+    mm, fim = f.mm, -1 if girada else 0
+    ponta, dentro = [((d[0] + e[0]) / 2, (d[1] + e[1]) / 2) for d, e in ((direita[fim], esquerda[fim]), (direita[-2 if girada else 1], esquerda[-2 if girada else 1]))]
+    comp = math.dist(ponta, dentro) or 1.0
+    raio = min(PONTO_MM * mm, math.dist(direita[fim], esquerda[fim]) / 4)
+    cx, cy = (ponta[k] + (dentro[k] - ponta[k]) / comp * (1.5 * mm + raio) for k in (0, 1))
+    f.objetos.append(dd.ObjetoDesenho(nivel=N_PECA, anotacao=DesenhoPlanta(tipo="Hachura", padrao_hachura="Sólida", opacidade=1.0, cor="#000000", pontos=[
+        (cx + raio * math.cos(math.tau * k / 16), cy + raio * math.sin(math.tau * k / 16)) for k in range(16)])))
 
 
 def _complemento(p: Planta, etapas: mp.Etapas) -> str:
@@ -363,6 +378,8 @@ def _notas(edificio, p: Planta, etapas: mp.Etapas, no_local: bool) -> list[str]:
             notas.append(f"Ligações já solidarizadas nesta etapa: {'; '.join(niveis)}.")
     if p.etapa or any(x.peca.elemento == pc.VIGA for x in p.pecas):
         notas.append("Cheio, o que se monta nesta planta; só o contorno, o que já está montado.")
+    if any(x.peca.elemento == pc.VIGA for x in p.pecas):
+        notas.append("O ponto na viga marca a ponta que é a esquerda na prancha de fôrma dela.")
     if no_local:
         notas.append("Tracejado: moldado no local.")
     if _com_planta_propria(p.pavimento):

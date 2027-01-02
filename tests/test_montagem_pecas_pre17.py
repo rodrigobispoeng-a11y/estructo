@@ -82,7 +82,7 @@ def test_planta_separa_o_que_sobe_do_que_ja_esta_de_pe():
     doc = next(d for d in _documentos(e) if d.nome == "Tipo - Montagem das peças, Etapa 2 (repetições 1 e 2)")
     v2 = next(v for v in e.pavimentos[1].vigas if v.nome == "V2")
     assert doc.aplicacao["elementos"] == [v2.id]
-    cheios = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Hachura"]
+    cheios = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Hachura" and o.nivel == 247]
     ja = [o for o in doc.objetos if o.nivel == 240 and o.primitiva is not None and o.primitiva.tipo == "Polilinha"]
     assert (len(cheios), len(ja)) == (1, 4)                                                   # a V1 e os três pilares, já montados
 

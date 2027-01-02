@@ -20,6 +20,7 @@ class PecaMontada:
     piso: em.Piso                   # o da viga; do pilar, o em que ele nasce
     etapa: int | None               # a ordem na tabela de etapas, a partir de 0; a última é «depois da tabela»; None = sem etapas
     regiao: str = ""                # o nome
+    girada: bool = False            # PRE.15d: a ponta esquerda do desenho da peça fica na ponta final da viga
 
     @property
     def nome(self) -> str:
@@ -77,16 +78,16 @@ def pecas_montadas(edificio, lista) -> list[PecaMontada]:
     repete sai uma vez por repetição, com a letra e a etapa dela."""
     etapas, grupos = Etapas(edificio), pc.grupos(lista)
     return [x for g, marca in zip(grupos, pc.marcas(grupos)) for p, primeiro, _ultimo in pc.nomes_na_montagem(g, marca)
-            for x in da_peca(etapas, marca, p, primeiro.rsplit("-", 1)[1])]
+            for x in da_peca(etapas, marca, p, primeiro.rsplit("-", 1)[1], pc.girada_em_relacao(p, g.peca))]
 
 
-def da_peca(etapas: Etapas, marca: str, p, primeira: str) -> list[PecaMontada]:
+def da_peca(etapas: Etapas, marca: str, p, primeira: str, girada: bool = False) -> list[PecaMontada]:
     """As da peça `p` do modelo, uma por repetição. `primeira`: a letra da primeira."""
     saida, ja = [], _ordem(primeira) - 1
     for n, k in enumerate((p.repeticoes or (1,)) if p.elemento == pc.VIGA else (1,)):
         piso = etapas.pisos[(p.pavimento_id, k)]
         etapa = etapas.do_pilar(p.elemento_id) if p.elemento == pc.PILAR else etapas.do_piso(p.elemento_id, piso.numero)
-        saida.append(PecaMontada(marca, pc.letra(ja + n), p, piso, etapa, etapas.regiao(p.elemento_id)))
+        saida.append(PecaMontada(marca, pc.letra(ja + n), p, piso, etapa, etapas.regiao(p.elemento_id), girada))
     return saida
 
 

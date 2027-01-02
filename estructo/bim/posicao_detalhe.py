@@ -181,13 +181,14 @@ def _posicao_das_vigas(edificio, ap: dict) -> dict:
     fica de fora: ela tem o desenho dela."""
     from estructo.geometria import solidos_pecas as sp
     pedidas = {tuple(e) for e in ap.get("elementos") or ()}
+    giradas = {tuple(e) for e in ap.get("giradas") or ()}          # PRE.15d: a origem do desenho é o canto oposto da peça
     solidos, elementos = sp.das_vigas(edificio, {ident for ident, _pav, _n in pedidas}), []
     volume = ap["modelo_3d"]["volume"]
     for ident, pavimento, n in sorted(pedidas):
         for q in solidos.get(ident, ()):
             if q.tipo != "Viga" or q.pavimento_id != pavimento or q.id.rpartition(":")[2] != str(n):
                 continue
-            (x0, y0), (x1, y1) = q.contorno[:2]
+            (x0, y0), (x1, y1) = q.contorno[2:4] if (ident, pavimento, n) in giradas else q.contorno[:2]
             comprimento = math.dist((x0, y0), (x1, y1))
             if abs(comprimento - ap["comprimento"]) > 0.001 or abs(q.volume_exato - volume) > 0.001 * volume:
                 continue

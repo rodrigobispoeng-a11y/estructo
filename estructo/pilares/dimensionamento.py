@@ -147,9 +147,11 @@ def entrada_do_lance(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar
     from estructo.modelo import pavimento_tipo as pt
     from estructo.pilares.calculadora import DadosPilar
     from estructo.pilares.calculadora import lance_e_esforcos as _secao
-    from estructo.pilares.alojamento import aceita_do_pilar
+    from estructo.pilares.alojamento import aceita_do_pilar, tem_escolha
     restricao = aceita_do_pilar(pilar, lance_id, restricao)       # «Escolher alojamento» do editor (23/11/2026)
     opcoes = opcoes or OpcoesPilar()
+    if tem_escolha(pilar, lance_id):                              # D-4539: o arranjo que o usuário escolheu só segue a norma
+        opcoes = replace(opcoes, espacamento_maximo_mm=OpcoesPilar.espacamento_maximo_mm)
     # D-1080: sem `metodo` explícito, o do critério `pilares_segunda_ordem_metodo` (rigidez κ por padrão, como o TQS)
     metodo = metodo or opcoes.metodo_segunda_ordem
     planta, _, n = lance_id.partition("#")

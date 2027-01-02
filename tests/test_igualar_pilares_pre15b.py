@@ -2,7 +2,8 @@
 
 Oráculo: o pórtico da PRE.16b (três pilares 40 × 40 iguais), com N = 300 kN e 185 kN·m num eixo só: o P2 no x e o P3 no y. O momento
 resistente de cada eixo é refeito aqui, sem o motor: bloco retangular de 0,8·x com 0,85·fcd, aço elastoplástico e εcu = 3,5 ‰ (NBR 6118,
-17.2.2, fck 40), com a linha neutra que equilibra N por bisseção. A armadura do P2 sozinho não resiste ao momento do P3.
+17.2.2, fck 40), com a linha neutra que equilibra N por bisseção. A armadura do P2 sozinho não resiste ao momento do P3. Os 40 cm da
+18.4.2.2 entram como critério: com os 30 cm de fábrica (D-4539) os pilares ganham barras no meio das faces e o P2 já serviria ao P3.
 """
 import copy
 
@@ -45,7 +46,7 @@ def cruzados():
 
 
 def _pedir(e, a_mais):
-    return [Criterio(pa.CRITERIO_IGUALAR, a_mais, "edifício", e.id)]
+    return [Criterio(pa.CRITERIO_IGUALAR, a_mais, "edifício", e.id), Criterio("pilares_espacamento_maximo", 0.40, "edifício", e.id)]
 
 
 def _armados(e, esf, a_mais=0.0, **outros):
@@ -113,7 +114,7 @@ def test_consolo_que_nenhum_arranjo_atende_nao_tira_a_face_dos_outros(cruzados, 
     _p, e, _esf = cruzados
     _res, esf, _av = pm.dimensionar(_p, e)
     pedir = [*_pedir(e, 10.0), Criterio("pre_moldados_face_do_consolo", na_face, "edifício", e.id)]
-    sozinhos, juntos = ({p.nome: x for p, x in pa.armar_pilares(e, esf, c, None, _tirantes(e, 9.0, 60.0))} for c in ([*_pedir(e, 0.0), pedir[1]], pedir))
+    sozinhos, juntos = ({p.nome: x for p, x in pa.armar_pilares(e, esf, c, None, _tirantes(e, 9.0, 60.0))} for c in ([*_pedir(e, 0.0), pedir[-1]], pedir))
 
     def fracos(armados):
         return {n for n, x in armados.items() if any("a face do pilar tem" in a for a in x.armada.avisos)}

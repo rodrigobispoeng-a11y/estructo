@@ -171,10 +171,19 @@ def _menor_livre(barras) -> tuple[float, tuple | None]:
     return livre_min, None if par is None else (barras[par[0]], barras[par[1]])
 
 
+ESPACAMENTO_MAXIMO_MM = 400.0      # 18.4.2.2, entre eixos (com 2·bmín)
+
+
+def limite_dos_eixos(bmin_m: float, maximo_mm: float = ESPACAMENTO_MAXIMO_MM) -> float:
+    """Maior distância entre eixos de barras vizinhas (mm): mín(2·bmín; 400) da 18.4.2.2 e o critério, que só pode apertar (D-4539)."""
+    return min(2.0 * bmin_m * 1000.0, ESPACAMENTO_MAXIMO_MM, maximo_mm)
+
+
 def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = False,
                       circular: bool = False, cobrimento: float = 0.03, estribo_mm: float = 5.0,
                       tol_vertice: float | None = None, aproveitamento: bool = True,
-                      fator_vertice: float = 1.25, taxa_maxima: float = 0.08) -> list[Verificacao]:
+                      fator_vertice: float = 1.25, taxa_maxima: float = 0.08,
+                      espacamento_maximo_mm: float = ESPACAMENTO_MAXIMO_MM) -> list[Verificacao]:
     """Verificações do arranjo da `secao` para `esforcos` = [(nome, N, Mx, My), ...] no sistema do núcleo, com Md,tot.
 
     `tol_vertice` (m): distância máxima do eixo da barra ao vértice para contar como "barra no vértice"; padrão
@@ -225,11 +234,12 @@ def verificar_arranjo(secao, esforcos, *, dmax_agregado_mm: float = 19.0, emenda
         pares = _vizinhas_no_perimetro(barras) if convexa else _vizinhas_nos_aneis(secao, barras, alcance)
         smax = math.inf if not pares else max(
             math.hypot(barras[i].x - barras[j].x, barras[i].y - barras[j].y) for i, j in pares) * 1000.0
-        lim = min(2.0 * bmin * 1000.0, 400.0)
-        txt = (f"maior distância entre eixos de barras vizinhas {smax:.0f} mm ≤ mín(2·bmín; 400) = {lim:.0f} mm"
+        lim = limite_dos_eixos(bmin, espacamento_maximo_mm)
+        teto = min(ESPACAMENTO_MAXIMO_MM, espacamento_maximo_mm)
+        txt = (f"maior distância entre eixos de barras vizinhas {smax:.0f} mm ≤ mín(2·bmín; {teto:g}) = {lim:.0f} mm"
                if math.isfinite(smax) else
                f"face (contorno ou furo) sem duas barras junto dela: espaçamento entre eixos sem medida, limite "
-               f"mín(2·bmín; 400) = {lim:.0f} mm")
+               f"mín(2·bmín; {teto:g}) = {lim:.0f} mm")
         out.append(Verificacao("18.4.2.2 (eixos máx)", smax <= lim + 1e-9, smax, lim, txt))
     if circular:
         out.append(Verificacao("18.4.2.2 (circular)", len(barras) >= 6, len(barras), 6,

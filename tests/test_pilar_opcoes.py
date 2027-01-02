@@ -33,7 +33,9 @@ def test_padroes_iguais_aos_dos_motores():
     assert o.n_da_base is True
     # D-3131: o As do pilar tracionado × 2, idem (só nos critérios)
     assert o.fator_as_tracao == 2.0
-    assert replace(o, folga_bitola_maior=0.0, estribo_tabela=False, regra_atravessa_recusado=False,
+    # D-4539: 30 cm entre barras, idem (só nos critérios; a classe fica com os 40 cm da 18.4.2.2)
+    assert o.espacamento_maximo_mm == pytest.approx(300.0)
+    assert replace(o, espacamento_maximo_mm=400.0, folga_bitola_maior=0.0, estribo_tabela=False, regra_atravessa_recusado=False,
                    le_direcao_esbelta=False, segunda_ordem_1_10_fcd=False, n_da_base=False,
                    esbelto_nm1r=False,                                                                   # D-3510, idem
                    envoltoria_com_2a_ordem=False,                                                        # D-3019, idem

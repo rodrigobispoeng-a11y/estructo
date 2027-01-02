@@ -908,7 +908,10 @@ def atencoes(c: Croqui) -> list[Atencao]:
         for letra, nome in (("BI", "banzo 1"), ("BS", "banzo 2")):
             if not any(abs(p[0]) <= TOL for p in _quinas(c, letra)):
                 saida.append(Atencao("", (0.0, 0.0), f"O {nome} não chega à base."))
-        if motivo := composicao(c)[2]:
+        motivo = composicao(c)[2]
+        if "travessa do topo" not in motivo and not any(k[:1] == "M" and min(p[0] for p in b.pontas) >= c.vao - TOL for k, b in c.barras.items()):
+            saida.append(Atencao("", (c.vao, 0.0), "Falta a travessa do topo, que liga os banzos entre si. É recomendável."))
+        if motivo:
             saida.append(Atencao("", next((ponto_em(b, 0.5) for k, b in c.barras.items() if k.startswith("BS")), (c.vao / 2, 0.0)), f"A flambagem do pilar inteiro não será verificada: {motivo}."))
         return saida
     for nome, p in zip(("primeiro", "segundo"), c.apoios):

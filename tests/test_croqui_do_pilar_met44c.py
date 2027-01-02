@@ -180,3 +180,11 @@ def test_banzo_do_croqui_mudado_a_mao_vira_aviso():
     next(b for b in e.barras_metalicas if b.nome == "PT1-BZ2").inicio = (0.9, 0.0, 0.0)
     v, r = _resultado(p, e)
     assert not v.conjuntos and any("PT1" in a and "à mão" in a for a in r.avisos)
+
+
+def test_topo_sem_travessa_ganha_o_aviso():
+    """Com diagonais a conta do pilar inteiro segue, mas a janela lembra a travessa do topo."""
+    c = cq.da_macro(_macro())
+    topo = next(k for k, b in c.barras.items() if k[0] == "M" and b.a[0] == pytest.approx(8.0))
+    assert not any("travessa do topo" in a.texto for a in cq.atencoes(c))
+    assert sum("travessa do topo" in a.texto for a in cq.atencoes(cq.apagar(c, [topo]))) == 1

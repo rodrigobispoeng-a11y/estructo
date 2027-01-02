@@ -54,10 +54,11 @@ def _maior_passo(barras, face):
     return max(b - a for a, b in zip(ys, ys[1:]))
 
 
-@pytest.mark.parametrize("limite, passo", [(400.0, 0.36), (300.0, 0.18)])
+@pytest.mark.parametrize("limite, passo", [(400.0, 0.36), (300.0, 0.18), (50.0, 0.048)])
 def test_busca_do_retangulo(limite, passo):
     """Carga baixa: manda o mínimo, 0,4 % · 1600 = 6,4 cm². Com 40 cm, 6 φ 12,5 = 7,36. Com 30
-    cm são 8 barras ou mais: 8 φ 10 = 6,28 não chega, 10 φ 10 = 7,85 (5 por face, passo de 18) é mais leve que 8 φ 12,5 = 9,82."""
+    cm são 8 barras ou mais: 8 φ 10 = 6,28 não chega, 10 φ 10 = 7,85 (5 por face, passo de 18) é mais leve que 8 φ 12,5 = 9,82.
+    Com 5 cm, o menor do critério: 72/5 pede 15 vãos de 4,8 com φ 10, e sobram 3,8 cm livres (mínimo 1,2 · 19 mm = 2,3)."""
     r = calcular(DadosPilar(b=0.20, h=0.80, comprimento=2.8, le_x=2.8, le_y=2.8, fck=30.0, cobrimento=0.03, estribo_mm=5.0, n=500.0,
                             opcoes=OpcoesPilar(espacamento_maximo_mm=limite, folga_bitola_maior=0.0)))
     barras = r.escolha.secao.barras
@@ -89,3 +90,10 @@ def test_memorial_escreve_o_limite_do_criterio(limite, texto):
     sec = secao(a.barras(0.20, 0.80, **KW), 0.20, 0.80)
     v = por_item(verificar_arranjo(sec, [("Nd", 500.0, 0.0, 0.0)], espacamento_maximo_mm=limite, **KW))["18.4.2.2 (eixos máx)"]
     assert texto in _verificacao_arranjo(v).expressao
+
+
+def test_faixa_do_criterio_de_5_a_40_cm():
+    """Pedida pelo Eng. Rodrigo em 02/01/2027."""
+    from estructo.criterios.catalogo.pilares import CRITERIOS
+    d = next(x for x in CRITERIOS if x.chave == "pilares_espacamento_maximo")
+    assert (d.minimo, d.padrao, d.maximo) == (0.05, 0.30, 0.40)

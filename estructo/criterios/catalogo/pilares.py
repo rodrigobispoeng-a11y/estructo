@@ -48,7 +48,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # D-4539 (Eng. Rodrigo, 02/01/2027): 30 cm de fábrica, como o TQS; o limite da norma (mín(2b; 40 cm)) vale sempre
     DefinicaoCriterio("pilares_espacamento_maximo",
                       "Pilares: espaçamento máximo entre eixos das barras longitudinais (além do limite da norma, 2b e 40 cm)",
-                      "Pilares: armadura longitudinal", 0.30, 0.10, 0.40, "comprimento", "18.4.2.2 (D-4539)",
+                      "Pilares: armadura longitudinal", 0.30, 0.05, 0.40, "comprimento", "18.4.2.2 (D-4539)",
                       _TODOS, ("dimensionamento de pilares",)),
     DefinicaoCriterio("pilares_tolerancia_vertice",
                       "Pilares: barra no vértice até k·√2·(c + φt + φℓ/2) do vértice: fator k",

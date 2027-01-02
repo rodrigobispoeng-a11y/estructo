@@ -67,6 +67,10 @@ class EsforcoPilar:
     # U.11d2: os `EsforcoLamina` simultâneos das lâminas do pilar «Discretizado» ou das faixas do Modelo VI (U.11d3), cuja
     # resultante no centroide são os esforços acima; None = barra única. Quem muda os esforços sem refazer as lâminas põe None
     laminas: tuple | None = None
+    # U.11d5 (D-4640): só na estação "topo" do lance com nó interno ou de lances unidos (D-1360): os trechos entre nós, de baixo para
+    # cima, cada um (`laminas` na base dele, `laminas` no topo dele). No nó as lâminas se ligam, e o diagrama delas salta: o topo de
+    # um trecho não é a base do seguinte. Só vale com `laminas`; None = um trecho só, ou lance sem os esforços por lâmina inteiros
+    trechos: tuple | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:

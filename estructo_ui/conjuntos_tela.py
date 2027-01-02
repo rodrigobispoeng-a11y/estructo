@@ -79,6 +79,8 @@ class ControleConjuntos:
         return menu
 
     def tem_aco(self) -> bool:
+        """Há peça de aço escolhida, num edifício metálico (D-4610)."""
         from estructo.modelo import pecas_soldadas as ps
+        from estructo.modelo.pre_moldado import e_metalico
         e, ids = self.j._edificio_de_trabalho(), self.j._selecao_3d  # noqa: SLF001
-        return e is not None and bool(ids) and (any(i in ids for i in ps.pecas(e)) or any(g.id in ids for g in e.parafusos_metalicos))
+        return e is not None and e_metalico(e) and bool(ids) and (any(i in ids for i in ps.pecas(e)) or any(g.id in ids for g in e.parafusos_metalicos))

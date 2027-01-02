@@ -104,9 +104,25 @@ def _de_viga_ou_pilar(pr):
     return pr
 
 
-def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_viga: list | None = None) -> None:
+def _sem_as_de_fora(edificio, pavimento_id: str, fora):
+    """O edifício como lido sem as vigas e os pilares de `fora`: a face em que uma delas encostaria sai inteira."""
+    if not fora:
+        return edificio
+    vista = copy.copy(edificio)
+    vista.pilares = [x for x in edificio.pilares if x.id not in fora]
+    vista.pavimentos = list(edificio.pavimentos)
+    k = next(k for k, p in enumerate(edificio.pavimentos) if p.id == pavimento_id)
+    vista.pavimentos[k] = copy.copy(edificio.pavimentos[k])
+    vista.pavimentos[k].vigas = [x for x in edificio.pavimentos[k].vigas if x.id not in fora]
+    return vista
+
+
+def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_viga: list | None = None, fora=frozenset()) -> None:
     """Vigas e pilares do pavimento (contornos da planta de fôrmas, sem os vizinhos), com os títulos deles na posição
-    da planta de fôrmas («V1 20/60», «P1 20/20»; critério `lajes_titulos_forma`, pedido de 21/11/2026)."""
+    da planta de fôrmas («V1 20/60», «P1 20/20»; critério `lajes_titulos_forma`, pedido de 21/11/2026). `fora` (ids): vigas, pilares e
+    lajes que não aparecem, as peças que ainda não subiram na etapa da planta de montagem (D-4544)."""
+    from shapely.geometry import Point, Polygon
+
     from estructo import planta as pl
     from estructo.desenho.fonte_romans import largura_do_texto
     # aberturas (shafts e furos em laje) e furos das lajes: contorno com as duas diagonais, a convenção de vazio da
@@ -114,7 +130,10 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
     pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     vazios = [list(a.contorno) for a in getattr(pav, "aberturas", ()) if len(a.contorno) >= 3]
     vazios += [list(f) for laje in getattr(pav, "lajes", ()) for f in laje.furos if len(f) >= 3]
+    lajes_fora = [Polygon(x.contorno).buffer(0) for x in getattr(pav, "lajes", ()) if x.id in fora]
     for v in vazios:
+        if any(x.contains(Point(Polygon(v).centroid)) for x in lajes_fora):
+            continue
         objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=Primitiva("Polilinha", [tuple(p) for p in v],
                                                                            fechada=True)))
         if len(v) == 4:
@@ -124,12 +143,14 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
     # vigas e sem laje leva o X de canto a canto, como na tela da planta (`planta.vazios`) e no TQS
     # (de face a face: as diagonais do vão livre, o painel menos as vigas e os pilares, como a 027)
     if pav is not None:
-        from shapely.geometry import Polygon
         from shapely.ops import unary_union
         figs = pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum")
+        ausentes = [Polygon(c).buffer(0) for f in figs if f.elemento_id in fora and f.tipo in ("Viga", "Pilar") for c in f.contornos if len(c) >= 3]
         cheios = unary_union([Polygon(c).buffer(0) for f in figs if f.tipo in ("Viga", "Pilar", "Bordo")
                               for c in f.contornos if len(c) >= 3])
         for contorno in pl.vazios_com_x(figs, pav.pisos_sobre_solo):
+            if any(x.intersects(Polygon(contorno).buffer(0)) for x in ausentes):
+                continue                             # o vão ainda não está fechado
             livre = Polygon(contorno).buffer(0).difference(cheios)
             partes = [g for g in getattr(livre, "geoms", [livre]) if g.geom_type == "Polygon" and g.area > 0]
             if not partes:
@@ -142,6 +163,8 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
     from estructo.lajes.painel import _sobre
     livres = []
     for laje in getattr(pav, "lajes", ()):
+        if laje.id in fora:
+            continue
         c = [tuple(map(float, q)) for q in laje.contorno]
         for a, b in zip(c, c[1:] + c[:1]):
             if sum(_sobre(a, b, p, q) for v in pav.vigas for p, q in zip(v.pontos, v.pontos[1:])) <= 1e-3:
@@ -163,7 +186,7 @@ def _forma(objetos, edificio, pavimento_id, mm, titulos: bool = True, rotulos_vi
                     return True
         return False
     rot_pilares: list = []                      # caixas dos títulos de pilares já postos
-    for fig in pl.figuras_da_planta(edificio, pavimento_id, vizinhos="Nenhum"):
+    for fig in pl.figuras_da_planta(_sem_as_de_fora(edificio, pavimento_id, fora), pavimento_id, vizinhos="Nenhum"):
         if fig.tipo == "Viga":
             for a, b in (fig.arestas or ()):
                 objetos.append(dd.ObjetoDesenho(nivel=N_FORMA, primitiva=_de_viga_ou_pilar(
@@ -5375,8 +5398,4 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     pre_moldadas = [lp for lp in trel or () if lp.trelicada.montagem is not None]
     if pre_moldadas:                                 # PRE.8e: prancha própria, na pasta das peças pré-moldadas
         from estructo.aplicacoes import vigota_montagem_desenho as vmd
-        for n in sorted({escala, *(x for x in ESCALAS_PLANTA_LAJES if x > escala)}):
-            doc = vmd.documento(edificio, pav, pre_moldadas, n, titulos)
-            if _cabe_na_folha(doc):
-                break
-        docs.append(doc)
+        docs += vmd.documentos(edificio, pav, pre_moldadas, escala, titulos)

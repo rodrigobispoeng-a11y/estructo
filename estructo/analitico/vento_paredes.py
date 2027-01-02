@@ -315,7 +315,7 @@ class Paredes:
         inst = edificio.instancias()
         geo, recebe = _Geometria(snap), vt.recebem_vento(edificio)
         # os banzos de um pilar treliçado são um pilar só na divisão da fachada; a parede encosta nos de fora (D-3145)
-        self._conjunto = {b.id: q.id for q in pilares_trelicados(edificio)[0] for b in q.banzos}
+        self._conjunto = {b.id: q.id for q in pilares_trelicados(edificio)[0] for b in (*q.banzos, *q.acima)}
         linha = bm.linhas_de_pilar(edificio)                # as barras emendadas na mesma reta são um pilar só (D-3180)
         prumo = []                                          # (pilar, barra, i, j) com o i embaixo ou em cima
         for b in snap.barras:

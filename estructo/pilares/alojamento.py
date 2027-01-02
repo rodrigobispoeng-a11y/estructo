@@ -27,6 +27,10 @@ def de_dict(d: dict) -> ArranjoRetangular:
                              None if d.get("bitola_canto") is None else float(d["bitola_canto"]))
 
 
+def tem_escolha(pilar, lance_id: str) -> bool:
+    return lance_id in (getattr(pilar, "alojamentos", None) or {})
+
+
 def aceita_do_pilar(pilar, lance_id: str, restricao=None):
     """O filtro do dimensionamento do lance com o alojamento escolhido (composto com `restricao`, da uniformização);
     None sem escolha nem restrição."""

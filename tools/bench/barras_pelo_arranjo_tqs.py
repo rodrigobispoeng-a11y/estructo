@@ -90,13 +90,13 @@ def _barras_do_lance(tarefa):
     fixos = [k.pop(x, padrao) for x, padrao in (("metodo", None), ("cobrimento", 0.03), ("emenda_traspasse", True), ("fator_vertice", 1.25),
                                                 ("torcao", None), ("gama_n", 1.0), ("taxa_maxima", 0.08), ("aco", None))]
     metodo, cobrimento, emenda, vertice, torcao, gn, _taxa, aco = fixos
-    for x in ("aceita", "anterior", "saltos_canto", "bitolas", "estribo_mm", "dmax_agregado_mm"):
+    for x in ("aceita", "anterior", "saltos_canto", "bitolas", "estribo_mm", "dmax_agregado_mm", "espacamento_maximo_mm"):
         k.pop(x, None)
     ext = lance.secao.extremos()
     b, h = (float(ext[:, i].max() - ext[:, i].min()) for i in (0, 1))
     out = []
     for phi, phit, _total, _nh, nb in arranjos:
-        avaliar = A._preparar(lance, esf, rot, metodo, (phi,), cobrimento, phit, 19.0, emenda, vertice, torcao, gn, 0, k, 0.99, aco)[2]
+        avaliar = A._preparar(lance, esf, rot, metodo, (phi,), cobrimento, phit, 19.0, emenda, vertice, torcao, gn, 0, k, 0.99, aco, 400.0)[2]
         achou: dict = {"faixas": 0} if faixas is None else {}
         for n in range(2, int((max(b, h) - 0.07) / 0.045) + 2):
             arr = A.ArranjoRetangular(n, nb + 2, phi) if b > h else A.ArranjoRetangular(nb + 2, n, phi)

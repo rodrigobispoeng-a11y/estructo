@@ -63,7 +63,7 @@ from estructo.vigas import detalhamento as dt
 from estructo.vigas import flexao as fx
 from estructo.vigas import parametros as pm
 from estructo.vigas import furos as fur
-from estructo.vigas.dimensionamento import ResultadoViga, SecaoFlexao, extremo, mesa_flexao
+from estructo.vigas.dimensionamento import ResultadoViga, SecaoFlexao, apoio_do_rotulo, extremo, mesa_flexao
 from estructo.vigas.entrada import PILAR, ApoioViga, VaoViga
 
 CM = 100.0
@@ -584,6 +584,22 @@ DEGRAU_MINIMO = 0.01            # m: degrau do topo a partir do qual a barra de 
 DEGRAU_DO_TOPO = "(degrau do topo)"           # na descrição das peças cortadas no degrau
 
 
+def _reta_no_degrau(ent, pv, phi: float, s_d: float, nivel: float, sentido: int) -> int:
+    """D-4556: cm de barra reta além do degrau do topo em s_d, para o lado alto (`sentido` ±1), até somar um ℓb inteiro. Cada trecho de seção
+    conta com a aderência que a barra tem nele (9.3.1): a seção pode mudar na outra face do pilar, depois do degrau. `nivel`: cm, o topo baixo."""
+    quebras = {s for s, *_r in ent.secoes} | {s for s, _d in ent.desniveis}
+    limites = sorted((q for q in quebras if (q - s_d) * sentido > 1e-3), key=lambda q: abs(q - s_d))
+    falta, total, x = 1.0, 0.0, s_d
+    for q in [*limites, s_d + sentido * 1e3]:
+        m = 0.5 * (x + q) if abs(q - x) < 2e-3 else x + sentido * 1e-3
+        y = nivel - pv.cobrimento * CM - pv.phi_estribo / 10.0 - phi / 20.0 - _fundo_da_viga(ent, m)
+        l_b = lb_cm(fck_das_barras(ent, pv, True), phi, pv.fyk, boa_aderencia(y, ent.secao(m)[1] * CM), pv.crit)
+        if falta * l_b <= abs(q - x) * CM:
+            return math.ceil(max(total + falta * l_b, phi, 10.0) - 1e-6)          # 9.4.2.5: no mínimo 10φ e 10 cm
+        falta, total, x = falta - abs(q - x) * CM / l_b, total + abs(q - x) * CM, q
+    raise AssertionError("trecho sem fim")
+
+
 def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, fim: float, avisos: list,
                     comprimentos: list, ancoragens: list, as_calc=None) -> list[BarraViga]:
     """D-798 (fatia T.4f2): barra de cima que atravessa um degrau do topo (desnível por trecho) é interrompida nele,
@@ -594,8 +610,8 @@ def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, f
       o degrau; As,ef = a das barras de cima (principais e de canto) que passam o degrau. Sem apoio ou sem cálculo, 1 (Eng. Rodrigo,
       29/11/2026: detalhe enxuto, sem aço além do necessário).
     - Lado baixo (o topo rebaixado): a barra segue reta para dentro do trecho alto, ℓb,nec além da face do degrau
-      (9.4.2.5, α = 1, mínimo máx(0,3ℓb; 10φ; 10 cm)), com a aderência da posição dela no trecho alto (9.3.1: a barra
-      fica Δ abaixo do topo dele); se a barra já passava disso, para ali (o trecho alto tem a barra dele). SEM a
+      (9.4.2.5, α = 1, mínimo máx(0,3ℓb; 10φ; 10 cm)), com a aderência da posição dela em cada trecho (9.3.1: a barra
+      fica Δ abaixo do topo do trecho alto; `_reta_no_degrau`, D-4556); se a barra já passava disso, para ali (o trecho alto tem a barra dele). SEM a
       redução As,calc/As,ef (HIPÓTESE CONSERVADORA, D-798, 29/11/2026): no degrau a barra baixa trabalha com a tensão
       toda, com o braço do trecho baixo, e a barra do trecho alto só fica efetiva depois da ancoragem dela; sem aℓ,
       como no traspasse (a barra não para pelo diagrama, passa a força à do trecho alto). EST-ENC-DEGRAU no TQS V26:
@@ -625,9 +641,7 @@ def degraus_do_topo(barras: list[BarraViga], ent, pv, phit: float, ini: float, f
             if b.face != SUPERIOR or not (b.s0 < s_d - 1e-6 and b.s1 > s_d + 1e-6):
                 novas.append(b)
                 continue
-            y_baixo = h_alto - delta - c - phit / 10.0 - b.phi / 20.0      # barra baixa no trecho alto, da face inferior
-            l_b = math.ceil(anc.lb_nec(fck_das_barras(ent, pv, True), b.phi, 1.0, 1.0, ACO_ANCORAGEM[pv.fyk], boa_aderencia(y_baixo, h_alto),
-                                       crit.gama_c, crit.gama_s) / 10.0 - 1e-6)
+            l_b = _reta_no_degrau(ent, pv, b.phi, s_d, -max(d_esq, d_dir) * CM, 1 if baixo_esq else -1)
             if b.papel == PORTA:
                 perna = perna_minima(b.phi, pv.fyk)
             else:
@@ -1763,7 +1777,8 @@ def _cap_equivalente(cap_fn, face: str, n: float, outros, x: float | None = None
 def _lb_porta(res: ResultadoViga):
     """D-1732 e D-2745: ℓb (m, 9.4.2.4) da barra (porta-estribo ou principal de cima) pela face: embaixo em boa
     aderência; em cima, pela posição (9.3.1). Onde a viga muda de altura, `lb_m.das_pontas(barra, x)` dá o ℓb de cada
-    ponta da barra de cima pela altura dela nas seções entre a ponta e x, a pior delas (D-4453)."""
+    ponta da barra de cima pela altura dela nas seções entre a ponta e x (D-4453): com trechos de aderência boa e má, o ℓb
+    equivalente, em que cada um ancora a parte dele (9.3.1 classifica os trechos da barra; D-4556)."""
     ent, pv = res.entrada, res.parametros
     h, c = ent.h * CM, pv.cobrimento * CM
 
@@ -1777,14 +1792,18 @@ def _lb_porta(res: ResultadoViga):
 
     def do_trecho(b: BarraViga, a0: float, a1: float) -> float:
         xs = [a0] + [s for s in quebras if a0 < s < a1] + [a1]
-        boa = True
-        for m in (0.5 * (p + q) for p, q in zip(xs, xs[1:]) if q - p > 1e-3):
+        soma, pior = 0.0, 0.0
+        for p, q in zip(xs, xs[1:]):
+            if q - p <= 1e-3 and len(xs) > 2:
+                continue
+            m = 0.5 * (p + q)
             h_ = ent.secao(m)[1] * CM
             y = h_ - c - b.phi / 20.0
             if DEGRAU_DO_TOPO in b.descricao:         # a peça já cortada no degrau: reta, sob o topo mais baixo por onde passa
                 y = min(y, _topo_da_barra(b, ent) - c - pv.phi_estribo / 10.0 - b.phi / 20.0 - _fundo_da_viga(ent, m))
-            boa = boa and boa_aderencia(y, h_)
-        return lb_cm(fck_das_barras(ent, pv, True), b.phi, pv.fyk, boa, pv.crit) / CM
+            l_b = lb_cm(fck_das_barras(ent, pv, True), b.phi, pv.fyk, boa_aderencia(y, h_), pv.crit) / CM
+            soma, pior = soma + (q - p) / l_b, max(pior, l_b)
+        return (a1 - a0) / soma if soma > 0.0 else pior
 
     def das_pontas(b: BarraViga, x: float):
         return (do_trecho(b, b.s0, x), do_trecho(b, x, b.s1)) if b.face == SUPERIOR else lb_m(b.phi, b.face)
@@ -1913,11 +1932,9 @@ def _faltas_no_apoio(barras: list[BarraViga], res: ResultadoViga) -> dict[str, t
     porta-estribos não contam."""
     ent, lb_face, saida = res.entrada, _lb_porta(res), {}
     for sf in res.flexao_faces:
-        nome, esq = sf.rotulo.rpartition(" (")[0], sf.rotulo.endswith("(esq.)")
-        apoios = [a for a in ent.apoios if f"Apoio {a.nome}" == nome]
-        if not apoios or not math.isfinite(sf.resultado.as_adotada):
+        ap, esq = apoio_do_rotulo(ent, sf), sf.rotulo.endswith("(esq.)")
+        if ap is None or not math.isfinite(sf.resultado.as_adotada):
             continue
-        ap = min(apoios, key=lambda a: abs(0.5 * (a.s0 + a.s1) - sf.s))
         x = ap.s0 if esq else ap.s1
         tem = sum(b.qtd * pm.area_barra(b.phi) * _fracao_principal(b, x, lb_face) for b in barras
                   if b.face == SUPERIOR and b.papel == PRINCIPAL and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)

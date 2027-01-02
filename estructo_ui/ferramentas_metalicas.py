@@ -1,10 +1,19 @@
-"""O que sai da ribbon no edifício metálico (MET.20a, pedido do Eng. Rodrigo de 25/12/2026: «apenas ferramentas de
-estruturas metálicas ficam habilitadas»). Sem Qt.
+"""Os comandos que dependem do tipo de estrutura do edifício de trabalho. Sem Qt.
+
+Regra geral do Eng. Rodrigo (01/01/2027, D-4610): ferramenta de estrutura metálica só no edifício metálico (`SO_NO_METALICO`) e
+de pré-moldado só no pré-moldado (`SO_NO_PRE_MOLDADO`). Comando novo de uma das duas áreas entra na lista dela.
+As calculadoras avulsas das duas áreas ficam livres em qualquer edifício e sem projeto (decisão dele, na mesma data), menos a de vento,
+que já era só do metálico (VN.1).
+
+O que sai da ribbon no edifício metálico (MET.20a, pedido de 25/12/2026: «apenas ferramentas de estruturas metálicas ficam
+habilitadas»):
 
 Ficam o lançamento de barras, as lajes (que recebem e distribuem a carga), as cargas, a cobertura, as fundações de
 concreto e a documentação (D-3070). Comando novo aparece no edifício metálico até ser posto aqui.
 """
 from __future__ import annotations
+
+from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
 
 FORA_IDS = frozenset({
     # Modelo: consolos, ligações do concreto, escada, enchimentos e capitéis
@@ -16,7 +25,7 @@ FORA_IDS = frozenset({
     "analise.nlfg", "armaduras.escada",
     # Calculadoras de elementos de concreto (as de fundação e contenção ficam)
     "calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.laje", "calculadora.furo_viga",
-    "calculadora.consolo", "calculadora.dente", "calculadora.ligacao", "calculadora.puncao", "calculadora.escada",
+    "calculadora.consolo", "calculadora.puncao", "calculadora.escada",
     "calculadora.escada_especial", "calculadora.reservatorio", "calculadora.viga_protendida",
     "calculadora.laje_protendida",
     # TQS: a ponte só conhece barra de concreto (MET.21); importar uma obra cria outro edifício e fica
@@ -39,7 +48,15 @@ SO_NO_METALICO = frozenset({"metalica.biblioteca_ligacoes",
                              "metalica.editar_carga", "metalica.tabela_cargas",
                             "metalica.abertura", "metalica.telhas", "metalica.calha", "metalica.rufo", "metalica.telhas_parede", "metalica.steel_deck",
                             "metalica.lista_chapas", "metalica.laje_mista",      # MET.20h, AS.9a e AS.9s
-                            "metalica.agrupar", "metalica.desagrupar", "calculadora.vento"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, 35, AS.1, AS.4c e VN.1
+                            "metalica.agrupar", "metalica.desagrupar", "calculadora.vento",
+                            "projeto.perfis_e_materiais"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, 35, AS.1, AS.4c e VN.1
+
+SO_NO_PRE_MOLDADO = frozenset({"premoldado.etapas", "vigas.ligacao_9062",
+                               "lajes.alveolar", "lajes.pi", "lajes.painel_no_elemento", "lajes.recortar_painel", "lajes.ajustar_ponta",
+                               "lajes.retirar_ajustes"})
+
+# janelas não modais da metálica, pelo `objectName`: fecham se o edifício delas muda de tipo
+JANELAS_DA_METALICA = frozenset({"janelaPecasEConjuntos", "janelaListasDoAco", "janelaExportarCNC"})
 
 
 def fora(ids) -> frozenset[str]:
@@ -47,6 +64,19 @@ def fora(ids) -> frozenset[str]:
     return frozenset(i for i in ids if i in FORA_IDS or i.startswith(FORA_PREFIXOS))
 
 
+
+def fora_do_edificio(edificio, ids) -> frozenset[str]:
+    """Dos comandos `ids`, os que o tipo de estrutura de `edificio` deixa indisponíveis. None: nenhum edifício, e as duas áreas ficam
+    indisponíveis."""
+    if edificio is not None and e_metalico(edificio):
+        return fora(ids) | SO_NO_PRE_MOLDADO
+    if edificio is not None and e_pre_moldado(edificio):
+        return SO_NO_METALICO
+    return SO_NO_METALICO | SO_NO_PRE_MOLDADO
+
+
 def motivo(id_comando: str) -> str:
     """Por que o comando não está à vista."""
+    if id_comando in SO_NO_PRE_MOLDADO:
+        return "só no edifício pré-moldado"
     return "só no edifício metálico" if id_comando in SO_NO_METALICO else "fora do edifício metálico"

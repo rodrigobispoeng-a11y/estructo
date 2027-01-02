@@ -161,6 +161,10 @@ def test_trocar_as_etapas_troca_as_plantas_das_vigotas(vigotas):
             velha[0].verificacao = estado
             r = dt.detalhar(p, e, ("lajes",), docs=_das_vigotas(vigotas), avisos=[])
             assert len(r.diferenca.criados) == 4 and [x.id for x in r.diferenca.apagados] == ([velha[0].id] if sai else [])
+            assert [x.depois.desatualizado for x in r.diferenca.alterados] == ([] if sai else [True]) and bool(r.avisos) is not sai
+        velha[0].verificacao = vf.GERADA                 # o cálculo da L2 falhou: a planta com ela não sai
+        so_l1 = [d for d in _das_vigotas(vigotas) if d.aplicacao["lajes"] == [_piso.lajes[0].id]]
+        assert not dt.detalhar(p, e, ("lajes",), docs=so_l1, avisos=[]).diferenca.apagados
     finally:
         e.documentos[:] = []
 
@@ -168,8 +172,10 @@ def test_trocar_as_etapas_troca_as_plantas_das_vigotas(vigotas):
 def test_laje_mudada_desatualiza_so_as_plantas_dela(vigotas):
     from estructo.modelo import invalidacao as iv
     _p, _e, piso, _lajes = vigotas
-    muda = SimpleNamespace(id=piso.lajes[0].id, tipo="Laje", pavimento_id=piso.id)
-    assert [iv._detalha(d, muda, "L1") for d in _das_vigotas(vigotas)] == [True, False, True, False]
+    # a L1 sobe em duas plantas e aparece já montada nas outras duas; a L2 não aparece nas da L1
+    for laje, quais in zip(piso.lajes, ([True] * 4, [False, True, False, True]), strict=True):
+        muda = SimpleNamespace(id=laje.id, tipo="Laje", pavimento_id=piso.id)
+        assert [iv._detalha(d, muda, laje.nome) for d in _das_vigotas(vigotas)] == quais
 
 
 def test_viga_sai_inteira_onde_a_outra_ainda_nao_chegou(vigotas):
@@ -190,3 +196,34 @@ def test_viga_sai_inteira_onde_a_outra_ainda_nao_chegou(vigotas):
     finally:
         for v in as_duas:
             v.b = 0.20
+
+
+@pytest.mark.parametrize("vez, esperadas", [(3, {"Etapa 1": [[1, 2]], "Etapa 2": [[1, 2], [3, 4]], "Depois da Etapa 2": [[4]]}),
+                                            (1, {"Etapa 1": [[1, 2]], "Etapa 2": [[2], [3, 4]], "Depois da Etapa 2": [[3, 4]]})])
+def test_laje_sem_paineis_numa_repeticao(vez, esperadas):
+    """A L2 maciça numa repetição só: a planta dela vale só para as outras."""
+    from estructo.modelo import pavimento_tipo as pt
+    _p, e, pav = paineis()
+    pav.lajes[1].excecoes = {pt.chave(pav.id, vez): {"tipo": "Maciça", "nervura": None}}
+    achadas: dict[str, list] = {}
+    for d in _dos_paineis(e):
+        achadas.setdefault(d.aplicacao["etapa"], []).append(d.aplicacao["repeticoes"])
+    assert {k: sorted(v) for k, v in achadas.items()} == esperadas
+
+
+def test_trocar_as_etapas_troca_as_plantas_dos_paineis():
+    from estructo.aplicacoes import detalhar as dt
+    p, e, _pav = paineis()
+    guardadas, e.pre_moldado.etapas = e.pre_moldado.etapas, []
+    velha = _dos_paineis(e)
+    e.pre_moldado.etapas = guardadas
+    e.documentos[:] = velha
+    r = dt.detalhar(p, e, ("pecas",), docs=_dos_paineis(e), avisos=[])
+    assert len(r.diferenca.criados) == 4 and [x.id for x in r.diferenca.apagados] == [velha[0].id]
+
+
+def test_laje_de_outro_tipo_que_ainda_nao_subiu(vigotas):
+    """Piso misto: a planta só da L1 não mostra a L2, que também é de peças e sobe depois."""
+    _p, e, piso, _lajes = vigotas
+    l1, l2 = (x.id for x in piso.lajes)
+    assert [(x.etapa, l2 in x.fora) for x in mp.das_lajes(e, piso, [l1], mp.Etapas(e))] == [(0, True), (1, True)]

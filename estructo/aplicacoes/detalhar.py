@@ -1230,9 +1230,17 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                         depois = _copia(d)
                         depois.desatualizado = True
                         alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
-            elif _vigotas_em_outras_etapas(d, docs):
-                res.divididos.append(d.nome)
-                apagados += _entradas_apagar(edificio, d)
+            elif _montagem_em_outras_etapas(d, docs, edificio):
+                if d.verificacao == vf.GERADA:
+                    res.divididos.append(d.nome)
+                    apagados += _entradas_apagar(edificio, d)
+                else:
+                    res.desatualizados.append(d.nome)
+                    res.avisos.append(f"{d.nome}: editada ou verificada; as etapas mudaram e as peças dela agora estão em outras plantas, apague-a")
+                    if not d.desatualizado:
+                        depois = _copia(d)
+                        depois.desatualizado = True
+                        alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=_copia(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
                 res.avisos.append(f"{d.nome}: {'nenhuma barra complementar é mais necessária' if d.aplicacao['face'] == 'complementar' else 'nenhum estribo é mais necessário'}; "
                                   "a planta saiu do projeto")
@@ -1291,10 +1299,17 @@ def _lances_em_outro(doc, docs) -> bool:
         lances <= set().union(*map(_lances_do_detalhe, novos))
 
 
-def _vigotas_em_outras_etapas(doc, docs) -> bool:
-    """D-4544: a planta de montagem das vigotas de um pavimento cujas plantas saíram agora por outras etapas ou repetições."""
-    return (doc.aplicacao or {}).get("tipo") == "montagem_vigotas" and doc.verificacao == vf.GERADA and any(
-        d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == "montagem_vigotas" for d in docs)
+def _montagem_em_outras_etapas(doc, docs, edificio) -> bool:
+    """D-4544: a planta de montagem de um pavimento cujas peças, as que ainda existem, saíram agora em plantas de outras etapas ou repetições."""
+    def pecas(d) -> set:
+        a = d.aplicacao or {}
+        return set(a.get("lajes") or a.get("elementos") or ())
+    tipo = (doc.aplicacao or {}).get("tipo")
+    novas = [d for d in docs if d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == tipo]
+    if tipo not in ("montagem_vigotas", "montagem_paineis_pi", "montagem_pecas") or not novas:
+        return False
+    existem = {x.id for x in (*edificio.pilares, *(x for p in edificio.pavimentos for x in (*p.vigas, *p.lajes)))}
+    return pecas(doc) & existem <= set().union(*map(pecas, novas))
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:

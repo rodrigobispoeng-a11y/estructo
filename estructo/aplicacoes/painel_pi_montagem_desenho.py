@@ -51,7 +51,10 @@ def documentos(edificio, criterios=()) -> list[dd.DocumentoDesenho]:
     construcao = _criterio("pre_moldados_vigota_carga_construcao", edificio, criterios)
     saida = []
     for pav in edificio.pavimentos:
-        lajes = list(dict.fromkeys(laje for p in pecas.values() for pav_id, _vez, laje, _i in p.posicao.ocorrencias if pav_id == pav.id))
+        lajes: dict[str, set[int]] = {}
+        for pav_id, vez, laje, _i in (x for p in pecas.values() for x in p.posicao.ocorrencias):
+            if pav_id == pav.id:
+                lajes.setdefault(laje, set()).add(vez)
         if not lajes:
             continue
 

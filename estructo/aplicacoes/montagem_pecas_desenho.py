@@ -189,7 +189,7 @@ def _complemento(p: Planta | mp.LajesDaEtapa, etapas: mp.Etapas) -> str:
 
 
 def com_lajes(edificio, pavimento, lajes, escala: int, fazer) -> list[dd.DocumentoDesenho]:
-    """D-4544: as plantas de painéis ou de vigotas do `pavimento`, uma por etapa em que sobe alguma das `lajes` (ids), todas na mesma escala: a
+    """D-4544: as plantas de painéis ou de vigotas do `pavimento`, uma por etapa em que sobe alguma das `lajes` (como em `das_lajes`), todas na mesma escala: a
     primeira, a partir de `escala`, em que cabem na folha. `fazer(planta, etapas, escala)` desenha uma (`montagem_pecas.LajesDaEtapa`)."""
     etapas = mp.Etapas(edificio)
     das_etapas, docs = mp.das_lajes(edificio, pavimento, lajes, etapas), []
@@ -199,7 +199,7 @@ def com_lajes(edificio, pavimento, lajes, escala: int, fazer) -> list[dd.Documen
             break
     for p, doc in zip(das_etapas, docs):
         if p.etapa is not None:
-            doc.aplicacao |= {"etapa": etapas.nome(p.etapa), "repeticoes": list(p.repeticoes)}
+            doc.aplicacao |= {"etapa": etapas.nome(p.etapa), "repeticoes": list(p.repeticoes), "de_pe": sorted(p.de_pe)}
     return docs
 
 

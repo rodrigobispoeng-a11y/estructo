@@ -152,11 +152,6 @@ class JanelaAjudaComandos(QDialog):
             self.accept()
             self.ver_manual.emit(id_)
 
-    def _ver_no_manual(self) -> None:
-        if id_ := self.comando_atual():
-            self.accept()
-            self.ver_manual.emit(id_)
-
     def _executar(self) -> None:
         id_ = self.comando_atual()
         if id_ and self.registro.implementado(id_) and id_ not in self.registro.fora_do_tipo:

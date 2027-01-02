@@ -67,7 +67,7 @@ def test_travessa_arrastada_sobe_e_a_ponta_do_banzo_leva_a_largura(d):
 
 
 def test_coordenada_digitada_e_em_x_e_z_da_tela(d):
-    d.usar(qc.BARRA)
+    d.desenhar_barra(cq.DIAGONAL)
     for texto in ("-0,3;2,5", "0,3;2,5"):
         d.coordenada.setText(texto)
         d._digitado()
@@ -77,6 +77,20 @@ def test_coordenada_digitada_e_em_x_e_z_da_tela(d):
     d.quadro.marcar((0.0, 0.0))
     d.quadro.marcar((3.0, 0.0))
     assert "3,000 m   90,0°" in d.cursor.text() and "dZ 3,000" in d.cursor.text()
+
+
+def test_barra_pergunta_o_tipo_e_a_travessa_sai_de_um_clique(d):
+    d.acoes[qc.BARRA].trigger()
+    assert [a.text() for a in d.tipos.actions()] == ["Banzo", "Diagonal", "Travessa"]
+    d.tipos.close()
+    d.desenhar_barra(cq.MONTANTE)
+    d.coordenada.setText("0,3;2,5")
+    d._digitado()
+    assert d.croqui.barras["M7"].pontas == (pytest.approx((2.5, -0.3)), pytest.approx((2.5, 0.3)))
+    d._fazer(lambda c: cq.apagar(c, ["BS1"]))
+    d.coordenada.setText("-0,3;3,5")
+    d._digitado()
+    assert d.aviso.text() == "Desenhe antes os dois banzos: as travessas e as diagonais ficam entre eles."
 
 
 def test_barra_escolhida_com_os_nomes_do_pilar(d):

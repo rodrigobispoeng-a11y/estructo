@@ -22,12 +22,12 @@ from estructo_ui.vista_trabalho.quadro import _caneta, desenhar_apoio, pintor
 SELECIONAR, BARRA, PONTO, DISTANCIA, ANGULO, COTA, COTA_ANGULAR = "selecionar", "barra", "ponto", "distancia", "angulo", "cota", "cota_angular"
 PONTOS = {BARRA: 2, PONTO: 1, DISTANCIA: 2, ANGULO: 3, COTA: 3, COTA_ANGULAR: 4}
 RAIO_PX, ESCOLHA_PX, MARGEM_PX, ORTO_PX = 12.0, 7.0, 70, 10.0
-LAYER = {cq.SUPERIOR: "banzos", cq.INFERIOR: "banzos_inferiores", cq.MONTANTE: "montantes", cq.DIAGONAL: "diagonais"}
-LAYER_DO_PILAR = {cq.SUPERIOR: "trelicado_banzos", cq.INFERIOR: "trelicado_banzos", cq.MONTANTE: "trelicado_travejamento", cq.DIAGONAL: "trelicado_travejamento"}
+BANZO = "Banzo"                              # na escolha do tipo da barra; superior ou inferior, o lugar dela diz (`cq.qual_banzo`)
+COR = {BANZO: "#1565C0", cq.SUPERIOR: "#1565C0", cq.INFERIOR: "#1E9BE0", cq.MONTANTE: "#2E7D32", cq.DIAGONAL: "#D8431F"}
 
 
-def cor_da(funcao: str, pilar: bool = False) -> QColor:
-    return QColor(lm.POR_CHAVE[(LAYER_DO_PILAR if pilar else LAYER)[funcao]].cor)
+def cor_da(funcao: str) -> QColor:
+    return QColor(COR[funcao])
 
 
 def metros(v: float) -> str:
@@ -250,6 +250,15 @@ class QuadroCroqui(QWidget):
         self.cursorMudou.emit(f"X {metros(x)}   Z {metros(z)} m" + (f"   {cq.dito(self.croqui, self.captura.tipo)}" if self.captura else ""))
         self.update()
 
+    @property
+    def quantos(self) -> int:
+        """Os pontos que a ferramenta pede: o montante sai de um clique só no banzo."""
+        return 1 if self._de_um_clique else PONTOS[self.ferramenta]
+
+    @property
+    def _de_um_clique(self) -> bool:
+        return self.ferramenta == BARRA and self.funcao == cq.MONTANTE
+
     def _pondo_a_linha(self) -> bool:
         """O último ponto da cota é onde passa a linha dela: não se prende em nada."""
         return self.ferramenta in (COTA, COTA_ANGULAR) and len(self.marcados) == PONTOS[self.ferramenta] - 1
@@ -269,7 +278,7 @@ class QuadroCroqui(QWidget):
             return
         self.medida = None
         self.marcados.append(tuple(ponto))
-        if len(self.marcados) >= PONTOS[self.ferramenta]:
+        if len(self.marcados) >= self.quantos:
             prontos, self.marcados = self.marcados, []
             if self.ferramenta in (DISTANCIA, ANGULO):
                 self.medida = self.ferramenta, prontos
@@ -340,7 +349,7 @@ class QuadroCroqui(QWidget):
         if escolhida:
             p.setPen(_caneta(CORES.selecao_vista, 7.0))
             p.drawPolyline(linha)
-        p.setPen(_caneta(cor_da(cq.funcao(chave), self.croqui.pilar), 3.0 if cq.do_banzo(chave) else 2.0))
+        p.setPen(_caneta(cor_da(cq.funcao(chave)), 3.0 if cq.do_banzo(chave) else 2.0))
         p.drawPolyline(linha)
         if self.nomes:
             self._nome(p, chave, b)
@@ -355,7 +364,7 @@ class QuadroCroqui(QWidget):
         p.save()
         p.translate(meio)
         p.rotate(ang if ang < 89.5 else ang - 180)
-        p.setPen(cor_da(cq.funcao(chave), self.croqui.pilar) if CORES.fundo_vista.upper() > "#888888" else QColor(CORES.texto))
+        p.setPen(cor_da(cq.funcao(chave)) if CORES.fundo_vista.upper() > "#888888" else QColor(CORES.texto))
         embaixo = chave.startswith("BS" if self.croqui.pilar else "BI")          # por fora: no pilar, a letra de pé tem o «embaixo» à direita
         p.drawText(QRectF(-30, 5 if embaixo else -20, 60, 15), Qt.AlignmentFlag.AlignCenter, cq.no_pilar(chave) if self.croqui.pilar else chave)
         p.restore()
@@ -490,8 +499,13 @@ class QuadroCroqui(QWidget):
         alvo = self.na_tela(self._cursor)
         pontos = [*self.marcados, self._cursor]
         p.setPen(_caneta(CORES.ambar, 2.0))
-        if self.ferramenta == BARRA and self.marcados:
-            p.setPen(_caneta(cor_da(self.funcao, self.croqui.pilar), 2.4, Qt.PenStyle.DashLine))
+        if self._de_um_clique:
+            if (pontas := cq.montante_em(self.croqui, self._cursor)) is not None:          # a prévia
+                p.setPen(_caneta(cor_da(self.funcao), 2.4, Qt.PenStyle.DashLine))
+                p.drawLine(*map(self.na_tela, pontas))
+                self._texto(p, alvo + QPointF(70, 26), f"{metros(math.dist(*pontas))} m", QColor(CORES.texto), True)
+        elif self.ferramenta == BARRA and self.marcados:
+            p.setPen(_caneta(cor_da(self.funcao), 2.4, Qt.PenStyle.DashLine))
             p.drawLine(self.na_tela(self.marcados[0]), alvo)
             self._texto(p, alvo + QPointF(70, 26), self.texto_da_distancia(*pontos), QColor(CORES.texto), True)
         elif self.ferramenta == DISTANCIA and self.marcados:

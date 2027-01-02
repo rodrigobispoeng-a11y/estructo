@@ -9,7 +9,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox,
                                QToolBar, QVBoxLayout, QWidget)
 
 from estructo.aplicacoes import vista_de_trabalho as av
@@ -23,7 +23,7 @@ from estructo_ui.vista_trabalho import quadro_croqui as qc
 
 INSTRUCAO = {
     qc.SELECIONAR: "Arraste os quadrados para mudar a forma, um montante para os lados ou um nó ao longo do banzo. Clique escolhe, Ctrl soma, Delete apaga.",
-    qc.BARRA: "Marque as duas pontas da barra, no layer escolhido ao lado. Ela encaixa nos nós e nas barras. Shift trava na horizontal ou na vertical.",
+    qc.BARRA: "Pergunta o tipo da barra. O montante sai de um clique no banzo; o banzo e a diagonal, de dois pontos.",
     qc.PONTO: "Clique num banzo para criar um ponto de controle, ou num ponto já criado para tirá-lo.",
     qc.DISTANCIA: "Marque dois pontos para medir a distância e a inclinação entre eles.",
     qc.ANGULO: "Marque o vértice e depois um ponto de cada lado do ângulo.",
@@ -32,6 +32,7 @@ INSTRUCAO = {
 }
 NO_PILAR = {
     qc.SELECIONAR: "Arraste os quadrados para mudar a forma, uma travessa ou um nó ao longo do banzo. Clique escolhe, Ctrl soma, Delete apaga.",
+    qc.BARRA: "Pergunta o tipo da barra. A travessa sai de um clique no banzo; o banzo e a diagonal, de dois pontos.",
 }
 FERRAMENTAS = ((qc.SELECIONAR, "Selecionar", "selecionar"), (qc.BARRA, "Barra", "barra_metalica"), (qc.PONTO, "Ponto de controle", "recorte_ponta"), None,
                (qc.DISTANCIA, "Distância", "distancia"), (qc.ANGULO, "Ângulo", "angulo_insercao"), (qc.COTA, "Cota", "cota_linear"),
@@ -137,7 +138,15 @@ class JanelaCroqui(QDialog):
         return NO_PILAR.get(ferramenta, INSTRUCAO[ferramenta]) if self.pilar else INSTRUCAO[ferramenta]
 
     def _barra_de_ferramentas(self) -> QToolBar:
-        fita = QToolBar()
+        fita = self.fita = QToolBar()
+        self.tipos = QMenu(self)
+        self.tipos.setToolTipsVisible(True)
+        for tipo in (qc.BANZO, cq.DIAGONAL, cq.MONTANTE):
+            amostra = QPixmap(22, 12)
+            amostra.fill(qc.cor_da(tipo))
+            self.tipos.addAction(QIcon(amostra), cq.dito(self.croqui, tipo), lambda t=tipo: self.desenhar_barra(t))
+        # fechada sem escolher, a ferramenta continua a que era
+        self.tipos.aboutToHide.connect(lambda: self.acoes[self.quadro.ferramenta].setChecked(True))
         fita.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         grupo = QActionGroup(self)
         for x in FERRAMENTAS:
@@ -146,7 +155,7 @@ class JanelaCroqui(QDialog):
                 continue
             nome, texto, desenho = x
             acao = QAction(icone(desenho), texto, self, checkable=True, toolTip=self._instrucao(nome))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
+            acao.triggered.connect(lambda _=False, n=nome: self.perguntar_o_tipo() if n == qc.BARRA else self.usar(n))
             grupo.addAction(acao)
             fita.addAction(acao)
             self.acoes[nome] = acao
@@ -194,20 +203,6 @@ class JanelaCroqui(QDialog):
         usar.clicked.connect(self.usar_modelo)
         grade.addWidget(self.modelo, 0, 0, 1, 2)
         grade.addWidget(usar, 0, 2)
-        coluna.addWidget(caixa)
-        # os layers
-        caixa, grade = self._grupo("Layer das próximas barras")
-        self.layers, self.contagem = QButtonGroup(self), {}
-        for i, (f, nome) in enumerate(self._funcoes()):
-            amostra = QPixmap(22, 12)
-            amostra.fill(qc.cor_da(f, self.pilar))
-            botao = QPushButton(QIcon(amostra), nome, checkable=True, checked=f == self.quadro.funcao, toolTip="As barras desenhadas a partir de agora são desta função.")
-            botao.setStyleSheet("text-align: left")
-            botao.clicked.connect(lambda _=False, f=f: self.usar_layer(f))
-            self.layers.addButton(botao, i)
-            self.contagem[f] = QLabel()
-            grade.addWidget(botao, i, 0, 1, 2)
-            grade.addWidget(self.contagem[f], i, 2)
         coluna.addWidget(caixa)
         # a forma
         caixa, grade = self._grupo(f"{'Larguras' if self.pilar else 'Alturas'}, entre os eixos dos banzos")
@@ -259,7 +254,7 @@ class JanelaCroqui(QDialog):
         self.botao_apagar = QPushButton(icone("apagar"), "Apagar", toolTip="Delete")
         self.botao_apagar.clicked.connect(self.apagar)
         self._rotulos_da_inclinacao = [QLabel("Inclinação"), QLabel("Em graus")]
-        for i, (texto, campo) in enumerate(((QLabel("Layer"), self.funcao), (QLabel("Comprimento"), self.comprimento),
+        for i, (texto, campo) in enumerate(((QLabel("Tipo"), self.funcao), (QLabel("Comprimento"), self.comprimento),
                                             (self._rotulos_da_inclinacao[0], self.porcento), (self._rotulos_da_inclinacao[1], self.graus))):
             grade.addWidget(texto, i, 0)
             grade.addWidget(campo, i, 1)
@@ -354,10 +349,20 @@ class JanelaCroqui(QDialog):
         self.quadro.enquadrar()
         self._mostrar()
 
-    def usar_layer(self, f: str) -> None:
-        self.quadro.funcao = f
-        self.layers.button(cq.FUNCOES.index(f)).setChecked(True)
+    def perguntar_o_tipo(self) -> None:
+        """A cada clique em «Barra»: banzo, diagonal ou montante."""
+        prontos = cq.tem_os_banzos(self.croqui)
+        for acao in self.tipos.actions():
+            acao.setEnabled(prontos or acao.text() == qc.BANZO)
+            acao.setToolTip("" if acao.isEnabled() else "Desenhe antes os dois banzos.")
+        botao = self.fita.widgetForAction(self.acoes[qc.BARRA])
+        self.tipos.popup(botao.mapToGlobal(botao.rect().bottomLeft()))
+
+    def desenhar_barra(self, tipo: str) -> None:
+        self.quadro.funcao = tipo
         self.usar(qc.BARRA)
+        self.instrucao.setText(f"{cq.dito(self.croqui, tipo)}: clique num ponto do banzo para criar até o outro. Esc termina." if tipo == cq.MONTANTE else
+                               f"{tipo}: marque as duas pontas. Encaixa nos nós e nas barras. Shift trava na horizontal ou na vertical. Esc termina.")
 
     def _entre(self) -> tuple[str, ...]:
         """Os dois montantes escolhidos, se for só isso o que está escolhido."""
@@ -413,7 +418,11 @@ class JanelaCroqui(QDialog):
 
     def _pontos(self, ferramenta: str, pontos) -> None:
         if ferramenta == qc.BARRA:
-            self._fazer(lambda c: cq.desenhar(c, self.quadro.funcao, *pontos)[0])
+            tipo = self.quadro.funcao
+            if tipo == cq.MONTANTE:
+                self._fazer(lambda c: cq.criar_montante(c, *pontos)[0])
+            else:
+                self._fazer(lambda c: cq.desenhar(c, cq.qual_banzo(c, *pontos) if tipo == qc.BANZO else tipo, *pontos)[0])
         elif ferramenta == qc.PONTO:
             [p] = pontos
             quinas = cq.pontos_de_controle(self.croqui)
@@ -482,8 +491,6 @@ class JanelaCroqui(QDialog):
         q.croqui, q.atencoes, q.selecao = c, cq.atencoes(c), q.selecao & set(c.barras)
         q.cota_escolhida = q.cota_escolhida if q.cota_escolhida < len(c.cotas) else -1
         self._calado = True
-        for f, rotulo in self.contagem.items():
-            rotulo.setText(str(sum(cq.funcao(k) == f for k in c.barras)))
         no_apoio, topo = cq.altura_no_apoio(c), (c.vao, 0.0) if self.pilar else cq.cumeeira(c)
         na_cumeeira = None if topo is None else cq.altura_no(c, topo[0])
         for campo, v in ((self.altura_apoio, no_apoio), (self.altura_cumeeira, na_cumeeira)):

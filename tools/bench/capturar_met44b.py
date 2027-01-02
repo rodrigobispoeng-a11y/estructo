@@ -45,7 +45,7 @@ def main(saida: Path) -> None:
 
     def foto(nome, janela=d):
         QTest.qWait(300)
-        app.primaryScreen().grabWindow(janela.winId()).save(str(saida / f"met44b-{nome}.png"))
+        app.primaryScreen().grabWindow(0, *(janela.mapToGlobal(janela.rect().topLeft()).toTuple()), janela.width(), janela.height()).save(str(saida / f"met44b-{nome}.png"))
 
     def mover(ponto, botao=Qt.MouseButton.NoButton):
         p = q.na_tela(ponto)
@@ -80,7 +80,13 @@ def main(saida: Path) -> None:
     q.marcar((9.0, 0.0))
     q.marcar((10.5, 0.9375))
     foto("3-medidas-e-cotas")
-    d.usar_layer(cq.DIAGONAL)
+    d.acoes[qc.BARRA].trigger()
+    foto("7-tipo-da-barra")
+    d.tipos.close()
+    d.desenhar_barra(cq.MONTANTE)
+    mover((6.9, cq.altura_em(d.croqui.barras["BS2"], 6.9)))
+    foto("8-montante-de-um-clique")
+    d.desenhar_barra(cq.DIAGONAL)
     q.marcar((6.0, 0.0))
     mover((8.2, 1.45))
     foto("4-desenhando-fora-do-no")

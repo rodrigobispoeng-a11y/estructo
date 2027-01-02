@@ -467,10 +467,50 @@ def mover_montante(c: Croqui, chave: str, dx: float) -> Croqui:
     return _ligadas_vao(c, levados)
 
 
+def tem_os_banzos(c: Croqui) -> bool:
+    return {SUPERIOR, INFERIOR} <= {funcao(k) for k in c.barras}
+
+
 def desenhar(c: Croqui, f: str, a, b) -> tuple[Croqui, str]:
-    """Mais uma barra, na função dada; a chave dela vai junto."""
+    """Mais uma barra, na função dada; a chave dela vai junto. Montante e diagonal, só depois dos dois banzos (pedido do Eng. Rodrigo, 02/01/2027)."""
+    if f in (MONTANTE, DIAGONAL) and not tem_os_banzos(c):
+        raise CroquiInvalido("desenhe antes os dois banzos: os montantes e as diagonais ficam entre eles")
     k = chave_nova(c.barras, f)
     return c.com(_conferida({**c.barras, k: Barra(tuple(a), tuple(b))})), k
+
+
+def qual_banzo(c: Croqui, a, b) -> str:
+    """O banzo de que a barra de `a` a `b` faz parte: o que ela continua, numa ponta dele; senão o mais perto, ou o que falta, acima ou abaixo do outro."""
+    continua = {funcao(k) for k, x in c.barras.items() if do_banzo(k) for p in (a, b) if na_ponta(x, p)}
+    if len(continua) == 1:
+        return continua.pop()
+    x, z = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    cotas = {}
+    for f in (SUPERIOR, INFERIOR):
+        pontos = [(abs(p[0] - x), p[1]) for k, y in c.barras.items() if funcao(k) == f for p in y.pontas]
+        if pontos:
+            no_lugar = _altura_da(c.barras, LETRAS[f], x, z)
+            cotas[f] = min(pontos)[1] if no_lugar is None else no_lugar
+    if len(cotas) == 2:
+        return min(cotas, key=lambda f: abs(cotas[f] - z))
+    if cotas:
+        [(f, cota)] = cotas.items()
+        return f if abs(z - cota) <= TOL else SUPERIOR if z > cota else INFERIOR
+    return SUPERIOR if z > c.desnivel * x / c.vao + TOL else INFERIOR
+
+
+def montante_em(c: Croqui, p) -> tuple[Ponto, Ponto] | None:
+    """As pontas do montante que passa por `p`, de um banzo ao outro; None onde faltam os dois ou eles se encontram."""
+    baixo, alto = (_altura_da(c.barras, letra, p[0], p[1]) for letra in ("BI", "BS"))
+    return None if baixo is None or alto is None or abs(alto - baixo) < MINIMO else ((p[0], baixo), (p[0], alto))
+
+
+def criar_montante(c: Croqui, p) -> tuple[Croqui, str]:
+    """Um clique no banzo: o montante vai dali, a prumo, até o outro."""
+    pontas = montante_em(c, p)
+    if pontas is None and tem_os_banzos(c):
+        raise CroquiInvalido("clique num ponto do banzo em que haja o outro acima ou abaixo")
+    return desenhar(c, MONTANTE, *(pontas or (p, p)))
 
 
 def apagar(c: Croqui, chaves) -> Croqui:
@@ -811,7 +851,7 @@ def no_pilar(chave: str) -> str:
     return {"M": f"T{n}", "D": f"D{n}"}.get(letra) or ("BZ1" if letra == "BI" else "BZ2") + (f".{n}" if n > 1 else "")
 
 
-_DITOS = (("do montante vizinho", "da travessa vizinha"), ("o montante não passa do vizinho", "a travessa não passa da vizinha"), ("a este montante", "a esta travessa"),
+_DITOS = (("os montantes", "as travessas"), ("o outro acima ou abaixo", "o outro ao lado"), ("Montante", "Travessa"), ("do montante vizinho", "da travessa vizinha"), ("o montante não passa do vizinho", "a travessa não passa da vizinha"), ("a este montante", "a esta travessa"),
           ("O montante", "A travessa"), ("o montante", "a travessa"), ("sem montante nem", "sem travessa nem"), ("montante", "travessa"),
           ("da treliça", "do pilar"), ("a treliça", "o pilar"),
           ("nos banzos que não estão a prumo", "nos banzos que não estão na horizontal"), ("um em cima do outro", "lado a lado"), ("No prumo", "No nível"))

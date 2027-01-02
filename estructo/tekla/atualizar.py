@@ -984,6 +984,8 @@ def planejar(edificio, lido: dict, catalogo: dict | None = None, criterios=None)
     p.linhas += armaduras.linhas
     p.conflitos += armaduras.conflitos
     alterados = (*alterados, *armaduras.documentos)
+    from estructo.modelo.pre_moldado import nascer_no_local
+    nascer_no_local(edificio, (c.objeto for c in p.criados))
     dif = cmd.Diferenca("Atualizar pelo Tekla", edificio.id, criados=tuple(p.criados), alterados=alterados)
     dif = atualizar_componentes.aplicar(p, dif)
     detalhes = len(armaduras.documentos)

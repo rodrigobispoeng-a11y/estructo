@@ -1444,6 +1444,8 @@ def planejar(original, base: dict, tqs: dict, montado, com_criterios: bool = Fal
         p.linhas.append(("Aviso", "sem o volta.json do TQS: fck, CAA, cobrimentos, vento e casos não foram lidos "
                                   "(rode tools/tqs_ponte/ler_do_tqs.py)"))
     alterados = tuple(e for e in p.alterados.values() if e.antes != e.depois)
+    from estructo.modelo.pre_moldado import nascer_no_local
+    nascer_no_local(original, (c.objeto for c in p.criados))
     dif = cmd.Diferenca("Atualizar pelo TQS", original.id, criados=tuple(p.criados), alterados=alterados,
                         apagados=tuple(p.apagados))
     if dif.vazia and not criterios:

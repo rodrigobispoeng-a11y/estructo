@@ -244,6 +244,7 @@ class SubstituirEdificio(QUndoCommand):
         super().__init__(f"Alterar {edificio.nome}")
         self.projeto, self.alvo = projeto, edificio
         self.antes, self.depois = copy.deepcopy(edificio), copy.deepcopy(novo)
+        pm.preparar_misto(self.depois, self.antes.tipo_estrutura)                       # D-4611
         self.ligou_pre_moldados = False
 
     def _aplicar(self, origem: Edificio) -> None:
@@ -674,7 +675,8 @@ class JanelaEdificio(QDialog):
         self.tipo_estrutura.setCurrentText(edificio.tipo_estrutura)
         self.tipo_estrutura.setToolTip("O concreto pré-moldado abre a aba Pré-moldados e liga a funcionalidade "
                                        "Pré-moldados no projeto. Na estrutura metálica ficam só as ferramentas de "
-                                       "aço, lajes, cargas e fundações.")
+                                       "aço, lajes, cargas e fundações. A mista junta os três e deixa todas as ferramentas à vista: "
+                                       "as vigas e os pilares que já existem continuam como são.")
         formulario.addRow("Nome", self.nome)
         formulario.addRow("Uso", self.uso)
         formulario.addRow("Tipo de estrutura", self.tipo_estrutura)
@@ -1011,7 +1013,7 @@ class JanelaEdificio(QDialog):
     # --- pré-moldados (PRE.3) --------------------------------------------------------------
     def _mostrar_aba_pre_moldados(self) -> None:
         """A aba existe só no edifício pré-moldado; montada na primeira vez que o tipo é escolhido."""
-        ligada = self.tipo_estrutura.currentText() == pm.PRE_MOLDADA
+        ligada = self.tipo_estrutura.currentText() in pm.COM_PRE_MOLDADO
         if ligada and self.aba_pre_moldados is None:
             from estructo_ui.janelas.edificio_pre_moldado import TITULO, AbaPreMoldados
             self.aba_pre_moldados = AbaPreMoldados(self._pre_moldado)
@@ -1025,7 +1027,7 @@ class JanelaEdificio(QDialog):
 
     def _ao_mudar_tipo_estrutura(self) -> None:
         self._mostrar_aba_pre_moldados()
-        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() == pm.METALICA)
+        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() in pm.COM_ACO)
         self._atualizar()
 
     def dados_pre_moldado(self) -> pm.PreMoldado:
@@ -1229,7 +1231,7 @@ class JanelaEdificio(QDialog):
         self.vento_cobertura = GrupoVentoCobertura(vento)          # MET.21c2: só no edifício metálico
         self.vento_cobertura.alterado.connect(self._atualizar)
         lado.addWidget(self.vento_cobertura)
-        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() == pm.METALICA)
+        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() in pm.COM_ACO)
         lado.addStretch(1)
         rolagem.setMinimumWidth(coluna_lado.sizeHint().width() + rolagem.verticalScrollBar().sizeHint().width())
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
@@ -1884,10 +1886,10 @@ class JanelaEdificio(QDialog):
                    and self.tabela_vento.valido() and self.tabela_temperatura.valido()
                    and all(c.valido() for c in self.campos_cobrimento.values())
                    and all(c.valido() for c in self.campos_empuxo.values())
-                   and (self.tipo_estrutura.currentText() != pm.PRE_MOLDADA or self.aba_pre_moldados is None
+                   and (self.tipo_estrutura.currentText() not in pm.COM_PRE_MOLDADO or self.aba_pre_moldados is None
                         or self.aba_pre_moldados.valido()))
         e = self._edificio_da_tela()          # JA.1: uma montagem por atualização, sem cópia funda
-        if e.tipo_estrutura == pm.METALICA:
+        if e.tipo_estrutura in pm.COM_ACO:
             self.vento_cobertura.mostrar(self.original, e.vento)
             validas = validas and e.vento.cpi_min <= e.vento.cpi_max
         alterado = self.alterado(e)

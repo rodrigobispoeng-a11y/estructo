@@ -802,8 +802,9 @@ def _vigas_nos_cantos(edificio, viga, pavimento, pilares) -> list:
     laje, com viga não paralela nas duas pontas e sem pilar no corpo; as outras continuam recusadas («A viga não tem
     apoio.»): com uma ponta só, o detalhe sairia como balanço, sem o negativo do vão."""
     from estructo import planta as pl
-    from estructo.modelo.pre_moldado import e_pre_moldado
-    if el.viga_protendida(viga) or e_pre_moldado(edificio) or not _toca_laje(viga, pavimento):
+    from estructo.modelo.pre_moldado import e_misto, e_pre_moldado
+    peca = not viga.moldada_no_local if e_misto(edificio) else e_pre_moldado(edificio)            # D-4611
+    if el.viga_protendida(viga) or peca or not _toca_laje(viga, pavimento):
         return []
     eixo = [tuple(p) for p in viga.pontos]
     if len(eixo) < 2 or _pilares_no_corpo(viga, pilares):

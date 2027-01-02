@@ -6,9 +6,11 @@
 import os as _os
 import sys as _sys
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 _sys.path.insert(0, _os.path.abspath(".."))     # collect_submodules("estructo") precisa achar o pacote a partir daqui
+_sys.path.insert(0, _os.path.abspath("."))
+from pacotes import pacote_inteiro
 
 dados = []
 for pacote in ("estructo", "estructo_ui", "ezdxf", "reportlab", "ifcopenshell", "vtkmodules"):
@@ -18,10 +20,10 @@ dados += [("../estructo/versao_empacotada.json", "estructo")]
 # G15.3: licenças das bibliotecas (as LGPL pedem o aviso junto do programa), exemplo e os módulos da ida ao TQS
 dados += [("../LICENSE", "."), ("../docs/inventario/LICENCAS.md", "."),
           ("../exemplos/Edificio-exemplo-completo.estr", "exemplos"), ("../tools/tqs_ponte/*.py", "tools/tqs_ponte")]
-# G15.3: o Mitsuba e o Dr.Jit carregam os módulos e as DLLs por nome, e o empacotador não os acha sozinho
+# G15.3: o Mitsuba e o Dr.Jit carregam os módulos e as DLLs por nome, e o empacotador não os acha sozinho (instalador/pacotes.py)
 binarios, ocultos = [], []
 for pacote in ("mitsuba", "drjit"):
-    _d, _b, _h = collect_all(pacote)
+    _d, _b, _h = pacote_inteiro(pacote)
     dados, binarios, ocultos = dados + _d, binarios + _b, ocultos + _h
 
 # G15.3 (02/01/2027): o que é particular do escritório (biblioteca-padrao/: carimbo, fontes licenciadas, detalhes e

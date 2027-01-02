@@ -45,3 +45,23 @@ def test_autoteste_relata_cada_etapa_mesmo_com_erro(tmp_path, monkeypatch):
     etapas = json.loads(saida.read_text(encoding="utf-8"))["etapas"]
     assert "faltou no pacote" in etapas["nucleo"]["erro"]
     assert etapas["janela"]["ok"] and "calculo" not in etapas
+
+
+def test_pacote_inteiro_lista_sem_importar(tmp_path, monkeypatch):
+    """O Mitsuba põe o empacotador em laço quando importado (rodada de 02/01/2027): a lista sai só dos arquivos."""
+    import importlib.util as iu
+    spec = iu.spec_from_file_location("pacotes_instalador", Path(__file__).parent.parent / "instalador" / "pacotes.py")
+    pacotes = iu.module_from_spec(spec)
+    spec.loader.exec_module(pacotes)
+    raiz = tmp_path / "pacote_de_prova"
+    (raiz / "sub").mkdir(parents=True)
+    for nome in ("__init__.py", "a.py", "sub/__init__.py", "sub/b.py"):
+        (raiz / nome).write_text("raise RuntimeError('não pode ser importado')", encoding="utf-8")
+    for nome in ("nucleo.dll", "cena.spd", "cabecalho.h"):
+        (raiz / nome).write_bytes(b"")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    dados, binarios, modulos = pacotes.pacote_inteiro("pacote_de_prova")
+    assert modulos == ["pacote_de_prova", "pacote_de_prova.a", "pacote_de_prova.sub", "pacote_de_prova.sub.b"]
+    assert [(Path(a).name, d) for a, d in binarios] == [("nucleo.dll", "pacote_de_prova")]
+    nomes = {Path(a).name for a, _ in dados}
+    assert "cena.spd" in nomes and "cabecalho.h" not in nomes

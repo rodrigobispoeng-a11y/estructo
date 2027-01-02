@@ -633,13 +633,3 @@ def test_unidades_dos_criterios_de_distribuicao(qtbot):
     textos = {k: c.text() for k, c in w.campos.items() if hasattr(c, "suffix")}
     assert [textos[k] for k in ("regularizacao_contrapiso", "ampliacao_chamada", "transparencia_desnivel_planta_pdf", "acrescimo_peso", "margem_esquerda")] == [
         "10,0 cm", "2,0 ×", "50 %", "7,5 %", "25,0 mm"]
-
-
-def test_botoes_do_tqs_so_no_detalhe_importado():
-    from estructo_ui.folha.edicao_documento import ribbon_do_editor
-
-    def textos(**k):
-        from PySide6.QtWidgets import QToolButton
-        return " ".join(b.text().replace("\n", " ") for b in ribbon_do_editor(**k).findChildren(QToolButton))
-    for tipo in ("armadura_viga", "armadura_pilar", "armadura_laje", "armadura_fundacao"):
-        assert "Tornar editável" not in textos(tipo_documento=tipo) and "Tornar editável" in textos(tipo_documento=tipo, tqs=True)

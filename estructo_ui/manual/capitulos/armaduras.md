@@ -73,7 +73,7 @@ O detalhe do pilar traz todos os lances: a seção à esquerda e a elevação à
 
 ![Detalhe do P2](arm_pilar.png)
 
-Para trocar as barras de um lance, use **Pilar › Escolher alojamento**. A lista só tem arranjos que atendem, do mais leve ao mais pesado, com o aproveitamento de cada um.
+Para trocar as barras de um lance, use **Pilar › Escolher alojamento**. A lista só tem arranjos que atendem, na ordem de preferência do programa, com a área e o aproveitamento de cada um.
 
 ![Arranjos possíveis para o P2](arm_alojamento.png){w=65}
 
@@ -117,7 +117,7 @@ Sapatas e blocos abrem do mesmo jeito, com planta, cortes e a malha comparada co
 ## Terminar
 
 - **OK** grava e fecha.
-- **Salvar e verificar** grava e marca o detalhe com um cadeado. É o seu «conferi este». Dá para editar depois, e o programa avisa antes.
+- **Salvar e verificar** grava e marca o detalhe com um cadeado. É o seu «conferi este». Dá para editar depois: o programa avisa quando você for salvar.
 - **Igualar elementos similares** junta num detalhe só até cinco elementos com a mesma geometria e a mesma armadura. Nada é igualado sem você pedir.
 
 Com os detalhes conferidos, monte as folhas: {cap:documentacao}.

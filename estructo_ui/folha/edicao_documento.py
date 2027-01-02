@@ -66,6 +66,7 @@ FERRAMENTA_DO_ID = {**{k: "Protensão: " + v for k, v in PROTENSAO_DO_ID.items()
                     "hachura_contorno": "Hachura por contorno", "hachura_retangulo": "Hachura retangular",
                     "eixo_horizontal": "Eixo horizontal", "eixo_vertical": "Eixo vertical",
                     "eixo_inclinado": "Eixo inclinado", "elipse": "Elipse", "poligono": "Polígono"}
+BOTOES_DO_TQS = frozenset({"editor.tornar_editavel_tqs", "editor.liberar_tqs"})
 # as que perguntam o texto antes do primeiro clique
 PEDEM_TEXTO = ("Nota", "Título")
 # desenho à mão: no editor de armaduras vai ao nível «Desenho do usuário»
@@ -75,7 +76,7 @@ DESENHO_A_MAO = (*BOTOES_DESENHO, "Hachura", "Texto com chamada", "Tag", "Tag in
                  "Hachura retangular", "Eixo horizontal", "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono")
 
 
-def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = False, tqs: bool = False):
+def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = False):
     """O ribbon do editor de armaduras (pedido do Eng. Rodrigo, 22/11/2026): abas Armaduras, Desenhar e Modificar,
     e Exibir, com os ícones do app. `extra`: botões a mais da janela ((texto, nome, ação)), no grupo Histórico."""
     from estructo_ui.ribbon import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon, Ribbon
@@ -141,7 +142,7 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         # T.7b (30/12/2026): «Tornar editável» solta os ferros do TQS neste detalhe, sem apagar a armadura importada
         *((GrupoRibbon("TQS", (g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),
                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"),)),)
-          if tqs and tipo_documento in ("armadura_pilar", "armadura_fundacao", "armadura_laje") else ()),
+          if tipo_documento in ("armadura_pilar", "armadura_fundacao", "armadura_laje") else ()),
         # grupo do elemento: a laje liga e desliga armaduras (vigotas na treliçada), faixas e diagramas da grelha, na
         # direção escolhida, e edita as faixas de esforços (pedidos do Eng. Rodrigo, 22/11/2026, editor de lajes do TQS)
         *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
@@ -232,8 +233,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                              # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
                              g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
                              # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
-                             *((g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),      # T.7b
-                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro")) if tqs else ()))),
+                             g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),      # T.7b
+                             g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),
         # atalhos às calculadoras com a seção da viga, de fácil acesso como no editor de vigas do TQS (grupo
         # «Calculadoras» da aba Geral do EAG; pedido do Eng. Rodrigo, 13/12/2026); as calculadoras são as nossas
         GrupoRibbon("Calculadoras", (g("calc_viga", "Flexão, cortante e torção", "viga"),
@@ -295,8 +296,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def criar_ribbon(self, extra):
         doc = getattr(self.vista, "doc", None)
-        return ribbon_do_editor(extra, getattr(doc, "tipo", ""), protendida=isinstance(getattr(doc, "aplicacao", None), dict) and "protensao" in doc.aplicacao,
-                                tqs=bool(doc is not None and self.armadura_tqs()))      # MA.4: só no detalhe importado
+        return ribbon_do_editor(extra, getattr(doc, "tipo", ""), protendida=isinstance(getattr(doc, "aplicacao", None), dict) and "protensao" in doc.aplicacao)
 
     def acoes_proprias(self) -> dict:
         return {}
@@ -358,6 +358,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.ribbon.setObjectName("ribbonEditorArmaduras")
         if "Protensão" in self.ribbon.nomes_das_abas():      # a viga protendida abre na aba dos cabos (23/11/2026)
             self.ribbon.setCurrentIndex(self.ribbon.nomes_das_abas().index("Protensão"))
+        self.mostrar_botoes_do_tqs()
         coluna.addWidget(self.ribbon)
         self.botoes: dict[str, QToolButton] = {}
         self.grupo = QButtonGroup(self)
@@ -536,6 +537,11 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         from estructo.tqs.trava import armadura_do_detalhe
         achada = armadura_do_detalhe(getattr(self, "edificio", None), self.vista.doc)
         return achada.dados if achada is not None else {}
+
+    def mostrar_botoes_do_tqs(self) -> None:
+        """MA.4: «Tornar editável» e «Liberar armadura do TQS» só à vista no detalhe importado; muda com o detalhe da janela."""
+        if getattr(self.vista, "doc", None) is not None:
+            self.ribbon.definir_fora_do_tipo(frozenset() if self.armadura_tqs() else BOTOES_DO_TQS)
 
     def levado_ao_editor(self) -> bool:
         """T.7: o detalhe do TQS foi levado ao editor (as posições conferidas são ferros livres)."""
@@ -1834,7 +1840,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
             combo.addItem(rotulo, lid)
         lista = QListWidget()
         info = QLabel("Arranjos que atendem aos esforços solicitantes do lance (flexo-compressão com 2ª ordem, "
-                      "espaçamentos, armadura mínima e máxima, estribo), do mais leve ao mais pesado.")
+                      "espaçamentos, armadura mínima e máxima, estribo), na ordem de preferência do dimensionamento.")
         info.setWordWrap(True)
         col.addWidget(QLabel("Lance"))
         col.addWidget(combo)

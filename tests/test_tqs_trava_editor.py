@@ -54,3 +54,27 @@ def test_sem_armadura_do_tqs_nada_travado(janela, qtbot):  # noqa: F811
     assert "TQS" not in ed_j.mensagem.text()
     assert ed_j.liberar_tqs() is False
     assert ed_j.usar("Faixa de estribos") is True
+
+
+def test_botoes_do_tqs_acompanham_o_detalhe_da_janela(janela, qtbot):  # noqa: F811
+    """MA.4: «Tornar editável» e «Liberar armadura do TQS» só no detalhe importado, também ao trocar de detalhe na mesma
+    janela (setas «Detalhe»), do calculado para o importado e de volta."""
+    from test_faixa_estribos_viga import _editor
+    from estructo_ui.folha.edicao_documento import BOTOES_DO_TQS
+    _ed, v, doc, ed_j = _editor(janela, qtbot)
+
+    def a_vista():
+        return {id_ for id_ in BOTOES_DO_TQS if not ed_j.ribbon.botoes[id_].isHidden()}
+    assert a_vista() == set()
+    v.armadura_tqs = DADOS
+    ed_j.trocar_documento(doc)
+    assert a_vista() == set(BOTOES_DO_TQS)
+    v.armadura_tqs = {}
+    ed_j.trocar_documento(doc)
+    assert a_vista() == set()
+
+
+def test_botoes_do_tqs_a_vista_ao_abrir_o_importado(janela, qtbot):  # noqa: F811
+    _ed, _v, _doc, ed_j = _editor_tqs(janela, qtbot)
+    assert not ed_j.ribbon.botoes["editor.tornar_editavel_tqs"].isHidden()
+    assert not ed_j.ribbon.botoes["editor.liberar_tqs"].isHidden()

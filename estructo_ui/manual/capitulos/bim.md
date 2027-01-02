@@ -8,7 +8,7 @@ Este capítulo é sobre trocar o modelo com as outras pessoas do projeto: mandar
 | Quem só tem CAD | DXF 3D, em metros, uma camada por tipo de peça | {cmd:bim.exportar_dxf_3d} |
 | Cliente e obra, sem programa nenhum | Viewer | {cmd:documentacao.gerar_viewer} |
 
-O IFC pergunta duas coisas: o que exportar (o edifício, a planta atual ou a seleção) e se leva as armaduras. Para compatibilizar, responda **Não** à segunda. As barras deixam o arquivo muito maior e não ajudam a achar interferência.
+Ao exportar o IFC, escolha o edifício inteiro, a planta atual ou só o que está selecionado. Depois o programa pergunta se leva as armaduras. Para compatibilizar, responda **Não**. As barras deixam o arquivo muito maior e não ajudam a achar interferência.
 
 > Exemplo: o IFC do sobrado tem 18 trechos de pilar (6 pilares × 3 lances), 21 trechos de viga (7 vãos × 3 pavimentos), 4 lajes e 6 sapatas: **49 peças**. Conte no programa de quem recebeu. Se o número não bater, falta alguma coisa.
 
@@ -21,6 +21,8 @@ O IFC usa a origem compartilhada do projeto. Combine-a com a arquitetura antes d
 ![Opções do viewer](bim_viewer.png){w=60}
 
 Os relatórios só ficam disponíveis depois do Processar. Os modelos das outras disciplinas que você importou podem ir junto.
+
+> Nota: se o seu escritório publica no site, a opção da senha deixa as pranchas lá, e não dentro do arquivo. Mande o link e a senha.
 
 ## Receber o modelo de outra disciplina
 
@@ -50,13 +52,13 @@ Criar o furo não quer dizer que a viga aguenta. Processe de novo e veja o relat
 
 > Exemplo: o furo da V4 sai com 10 + 5 = **15 cm**, e o centro fica 5 cm abaixo do meio da viga. Sobram embaixo 40 / 2 − 5 − 15 / 2 = **7,5 cm** de concreto, onde não cabem as barras. A V4 passa a não atender, e o detalhe dela sai com a tarja «Impossível dimensionar».
 >
-> Na planta do Superior, clique no furo F1. No painel Propriedades, mude **Largura** para **12,5 cm**, clique em **Aplicar** e processe de novo. O furo agora cabe no que o programa dispensa de verificação (até 12,5 cm e até um terço da altura, 40 / 3 = 13,3 cm), e o aviso some. Sobram 1,25 cm em volta do tubo: combine com quem vai instalar.
+> Na planta do Superior, clique no furo F1. No painel Propriedades, mude **Largura (ou diâmetro)** para **12,5 cm**, clique em **Aplicar** e processe de novo. O furo agora cabe no que o programa dispensa de verificação (até 12,5 cm e até um terço da altura, 40 / 3 = 13,3 cm), e o aviso some. Sobram 1,25 cm em volta do tubo: combine com quem vai instalar.
 
 Tubo na vertical não vira furo de viga. Se ele só atravessa a laje, lance uma abertura ({cap:lajes}). Se ele bate numa viga, peça para desviar.
 
 ## Cobrar e responder
 
-Cada item tem status: pendente, em análise, resolvido ou cancelado. {cmd:bim.compatibilizacao} abre a lista. {cmd:bim.relatorio_compatibilizacao} mostra um cartão por disciplina, com a contagem, e gera o PDF da reunião.
+Cada item tem status: pendente, em análise, resolvida ou cancelada. {cmd:bim.compatibilizacao} abre a lista. {cmd:bim.relatorio_compatibilizacao} mostra um cartão por disciplina, com a contagem, e gera o PDF da reunião.
 
 Se a outra equipe usa programa BIM, troque os itens por {cmd:bim.bcf}. O BCF leva o título, os comentários e o ponto de vista. Quando ele volta, os itens que você já tinha ganham as respostas e o status novo, sem repetir.
 
@@ -81,7 +83,7 @@ São sólidos sem função estrutural: a base de um equipamento, um guarda-corpo
 
 ![Base de equipamento na Cobertura](bim_volumetria.png)
 
-> Exemplo: uma base de 2,00 × 1,50 × 0,15 m com um furo de 30 cm no meio. Lance a caixa e mude a altura para 15 cm. Lance o cilindro no centro, com 15 cm de raio. Selecione os dois e use {cmd:volumetria.diferenca}; fica a caixa. O volume é 2,00 × 1,50 × 0,15 − π × 0,15² × 0,15 = **0,439 m³**, o mesmo do painel.
+> Exemplo: uma base de 2,00 × 1,50 × 0,15 m com um furo de 30 cm no meio. Lance a caixa e mude a altura para 15 cm. Lance o cilindro no centro, com 15 cm de raio. Selecione os dois e use {cmd:volumetria.diferenca}. Na pergunta, escolha a caixa como o sólido que fica. O volume é 2,00 × 1,50 × 0,15 − π × 0,15² × 0,15 = **0,439 m³**, o mesmo do painel.
 >
 > De concreto, ela pesa 0,439 × 2,55 = 1,12 tf. Como a volumetria não pesa na laje, lance esse peso: 1,12 / (2,00 × 1,50) = **0,37 tf/m²**, com {cmd:cargas.area_regiao}.
 
@@ -103,7 +105,7 @@ Com o Tekla aberto no mesmo computador:
 
 ## Outro programa de cálculo
 
-O grupo de comandos da última aba faz dois trabalhos. Siga a ordem de cada um.
+A segunda aba do BIM troca a obra com outro programa de cálculo. Ela faz dois trabalhos, cada um com a sua ordem.
 
 **A obra já foi feita lá:**
 
@@ -117,4 +119,4 @@ O grupo de comandos da última aba faz dois trabalhos. Siga a ordem de cada um.
 2. Processe lá e use {cmd:bim.trazer_tqs}. Ele confere a montagem e abre a comparação dos resultados.
 3. Se você mudou algo lá, {cmd:bim.atualizar_original_tqs} traz a mudança para cá.
 
-Nenhum desses comandos escreve na obra original.
+Nenhum desses comandos muda a obra feita lá.

@@ -49,14 +49,14 @@ As cores, as sombras e a posição do sol das perspectivas ficam em {cmd:documen
 
 ![Lista de emissão do sobrado](doc_lista.png)
 
-O código sai sozinho. Em `008-SCO-PE-ARM-VIG-SUP-R00`, 008 é o número da folha, PE é a fase (projeto executivo), ARM-VIG-SUP é armadura das vigas do Superior, e R00 é a revisão.
+O código sai sozinho. Em `008-SCO-PE-ARM-VIG-SUP-R00`, 008 é o número da folha, SCO é estrutura de concreto, PE é a fase (projeto executivo), ARM-VIG-SUP é armadura das vigas do Superior, e R00 é a revisão.
 
 | Status | O que quer dizer |
 |---|---|
 | Em edição | Gerada e ainda não conferida |
 | Aguardando emissão | Salva, pronta para sair |
 | Emitida | Já saiu, e nada mudou depois |
-| Atualizar | Já saiu, e o projeto mudou depois |
+| Atualizar detalhamento, em vermelho | Já saiu, e o projeto mudou depois |
 
 A **Fase** muda a prancha. Antes de «Liberado para obra», a folha sai com uma tarja dizendo que o projeto não está liberado para execução. Escolha as folhas com `Ctrl` ou `Shift`, selecione a fase embaixo e clique em **Trocar fase**.
 
@@ -80,9 +80,11 @@ O aviso amarelo no alto lembra que há grupos ainda não conferidos nos relatór
 
 A primeira emissão é a R00. Quando algo muda depois:
 
-1. A folha aparece como **Atualizar** na lista.
-2. Selecione-a e clique em **Atualizar detalhamento**. O programa cria a R01 e escreve o que mudou, por exemplo «Alterado detalhamento da viga V4».
+1. A folha fica em vermelho na lista, com o status «Atualizar detalhamento».
+2. Selecione-a e clique no botão **Atualizar detalhamento**, embaixo. O programa cria a R01 e escreve o que mudou, por exemplo «Alterado detalhamento da viga V4».
 3. Emita de novo. A descrição entra na tabela do carimbo, e uma nuvem marca os detalhes alterados.
+
+O botão ao lado, **Atualizar folhas**, faz outra coisa: refaz os desenhos que ficaram para trás, sem criar revisão. Use-o quando a coluna **Desenho** trouxer o sinal ⚠.
 
 **Emitir sem gerar revisão** serve só para reimprimir uma folha que não mudou.
 

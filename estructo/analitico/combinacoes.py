@@ -1388,7 +1388,8 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
     segunda_ordem = _segunda_ordem_valida(segunda_ordem, combs)
     medidas = {s.id: dict(s.dimensoes) for s in snap.secoes}
     saida = []
-    for pilar, lance, estacao, cota, c, gz, partes in _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
+    trechos: dict = {}                                  # U.11d5: {(pilar, lance, combinação): [lâminas na base e no topo de cada trecho]}
+    for pilar, lance, estacao, cota, c, gz, partes in _estacoes_de_pilar(snap, resultados, combs, segunda_ordem, acima_dos_nos=True):
         # U.11d: lâminas somadas no nó do centroide, M = Σ(Mᵢ + rᵢ × Fᵢ), rᵢ = centro da lâmina − centroide (offset):
         # transporte de um sistema de forças a outro ponto (Beer e Johnston, *Vector Mechanics for Engineers*, 3.17)
         n = vx = vy = mx = my = t = 0.0
@@ -1400,9 +1401,19 @@ def esforcos_de_pilares(snap, resultados, combs: list[CombinacaoAnalise],
         laminas = tuple(_esforco_da_lamina(pilar, lance, lam, estacao, cota, c, f, b, _lugar_da_faixa(b, r, medidas))
                         for lam, r, f, b in partes
                         if lam is not None and (_intervalo_da_lamina(b) is None or len(partes) > 1)) or None
+        if laminas:
+            trechos.setdefault((pilar, lance, c.nome), []).append(laminas)
+        if estacao == ACIMA_DO_NO:                      # só para os trechos das lâminas: a resultante é a da «intermediaria»
+            continue
         saida.append(EsforcoPilar(pilar, lance, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade],
-                                  "Estructo", n, vx, vy, mx, my, t, gz is not None, gz, laminas=laminas))
+                                  "Estructo", n, vx, vy, mx, my, t, gz is not None, gz, laminas=laminas,
+                                  trechos=_dois_a_dois(trechos.pop((pilar, lance, c.nome), ())) if estacao == "topo" else None))
     return saida
+
+
+def _dois_a_dois(pontas) -> tuple | None:
+    """U.11d5: o `EsforcoPilar.trechos` das lâminas das pontas dos trechos, de baixo para cima; None com um trecho só."""
+    return tuple(zip(pontas[::2], pontas[1::2], strict=True)) if len(pontas) > 2 else None
 
 
 def _lugar_da_faixa(b, braco, medidas) -> tuple | None:
@@ -1418,6 +1429,7 @@ def _esforco_da_lamina(pilar, lance, lam, estacao, cota, c, forcas, b, faixa=Non
     n, vx, vy, mx, my, t = forcas
     e2 = b.v_ref[:2]                                    # z local da barra = e2 da lâmina (portico.pilares)
     e1 = (e2[1], -e2[0])
+    estacao = "intermediaria" if estacao == ACIMA_DO_NO else estacao
     return EsforcoLamina(pilar, lance, lam, estacao, cota, c.nome, ESTADO_PILAR[c.finalidade], "Estructo", n,
                          vx * e1[0] + vy * e1[1], vx * e2[0] + vy * e2[1], mx * e2[0] + my * e2[1],
                          mx * e1[0] + my * e1[1], t, faixa=faixa)
@@ -1455,9 +1467,13 @@ def _bracos_das_laminas(snap, areas_secao, grupo, lado) -> dict[str, tuple[float
     return {k: (p[0] - cx, p[1] - cy, 0.0) for k, p in pontos.items()}
 
 
-def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
+ACIMA_DO_NO = "acima do nó"             # U.11d5: a estação de `_estacoes_de_pilar` logo acima de um nó interno
+
+
+def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem, acima_dos_nos: bool = False):
     """(pilar, lance, estação, cota, combinação, γz, [(lâmina, r, (N, Vx, Vy, Mx, My, T) no eixo da barra, barra)]) na base e
-    no topo de cada lance e nos nós internos; sem lâminas, uma parte só com lâmina None e r = 0."""
+    no topo de cada lance e nos nós internos; sem lâminas, uma parte só com lâmina None e r = 0.
+    `acima_dos_nos` (U.11d5): no pilar com lâminas, também a seção logo acima de cada nó interno (`ACIMA_DO_NO`)."""
     areas_secao = {s.id: s.area for s in snap.secoes}
     for (pilar, lance), bs in sorted(_barras_de_pilar(snap).items()):
         trechos: dict = {}
@@ -1465,10 +1481,13 @@ def _estacoes_de_pilar(snap, resultados, combs, segunda_ordem):
             trechos.setdefault(b.origem[0].intervalo, []).append(b)
         grupos = [sorted(g, key=lambda b: _lamina_da_barra(b) or "") for _iv, g in sorted(trechos.items())]
         # D-2930: os nós que só dividem as faixas do lance (barras horizontais) não são estação
-        pontos = [("base", grupos[0], "i")] + \
-                 [("intermediaria", g, "j") for g, acima in zip(grupos, grupos[1:])
-                  if _intervalo_da_lamina(g[0]) is None or _intervalo_da_lamina(g[0]) != _intervalo_da_lamina(acima[0])] + \
-                 [("topo", grupos[-1], "j")]
+        pontos = [("base", grupos[0], "i")]
+        for g, acima in zip(grupos, grupos[1:]):
+            if _intervalo_da_lamina(g[0]) is None or _intervalo_da_lamina(g[0]) != _intervalo_da_lamina(acima[0]):
+                pontos.append(("intermediaria", g, "j"))
+                if acima_dos_nos and _lamina_da_barra(g[0]):
+                    pontos.append((ACIMA_DO_NO, acima, "i"))
+        pontos.append(("topo", grupos[-1], "j"))
         for estacao, grupo, lado in pontos:
             bracos = _bracos_das_laminas(snap, areas_secao, grupo, lado)
             memo: dict = {}                        # IU.F17: o caso na estação, uma vez para todas as combinações

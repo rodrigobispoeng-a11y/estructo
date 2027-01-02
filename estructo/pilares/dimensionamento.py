@@ -23,7 +23,8 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   pelos motores do lance (do lado seguro; pendência do U.10b2).
 
 Pilar com `pilar_parede = "Discretizado"` e mais de uma lâmina (L, U, T): a seção inteira é verificada com os esforços
-somados no centroide e, além dela, cada faixa de cada lâmina com os esforços da lâmina no pórtico (U.11d2, D-4530).
+somados no centroide e, além dela, cada faixa de cada lâmina com os esforços da lâmina no pórtico (U.11d2, D-4530). No lance
+com nó interno ou nos lances unidos, com os dos dois lados de cada nó (U.11d5, D-4640).
 Pilar-parede de barra única com «Inércia à torção aproximada»: N, Mx, My e T vão às faixas (U.11d4, D-4635).
 
 Saída: {(id do pilar, lance): ResultadoPilar ou a exceção do dimensionamento}, com o lance como no `EsforcoPilar`
@@ -267,16 +268,37 @@ def com_as_faixas_da_barra_unica(pilar, lance_id: str, esforcos, comprimento: fl
     faixas = faixas_do_lance(pilar, pilar.lance(planta), opcoes.faixa_comprimento_max, opcoes.faixa_larguras_max)
     if not faixas or len(faixas) < 2:
         return esforcos
-    return [e if e.laminas else replace(e, laminas=esforcos_da_barra_unica(e, faixas, e.do_lance[0] if e.do_lance else comprimento))
+    return [e if e.laminas else replace(e, trechos=None, laminas=esforcos_da_barra_unica(e, faixas, e.do_lance[0] if e.do_lance else comprimento))
             for e in esforcos]
 
 
 def _laminas_por_combinacao(esforcos) -> dict:
-    """{combinação: {estação: {lâmina: `EsforcoLamina`}}}."""
+    """{combinação: {"topo", "base": {lâmina: `EsforcoLamina`}, "nos": [(fração da altura, {lâmina: `EsforcoLamina`})]}} das
+    combinações com todas as lâminas em todos os trechos do lance; "nos" traz as seções logo abaixo e logo acima de cada nó interno
+    (U.11d5, `EsforcoPilar.trechos`). Combinação com nó interno sem os trechos (barra única, D-4635) fica de fora."""
     por: dict = {}
     for e in esforcos:
-        por.setdefault(e.combinacao, {})[e.estacao] = {x.lamina: x for x in e.laminas or ()}
-    return por
+        por.setdefault(e.combinacao, {})[e.estacao] = e
+    out = {}
+    for comb, est in por.items():
+        trechos = trechos_das_laminas(est.get("base"), est.get("topo"), "intermediaria" in est)
+        if not trechos:
+            continue
+        pontas = [{x.lamina: x for x in xs} for trecho in trechos for xs in trecho]
+        if any(set(p) != set(pontas[0]) for p in pontas):
+            continue
+        z0, z1 = (next(iter(p.values())).cota for p in (pontas[0], pontas[-1]))     # as das lâminas: na etapa de montagem (PRE.10) o lance é outro
+        out[comb] = {"topo": pontas[-1], "base": pontas[0],
+                     "nos": [((next(iter(p.values())).cota - z0) / (z1 - z0), p) for p in pontas[1:-1]]}
+    return out
+
+
+def trechos_das_laminas(base, topo, no_interno: bool = False) -> tuple | None:
+    """U.11d5: os trechos entre nós de um lance (`EsforcoPilar.trechos`) pelos `EsforcoPilar` da base e do topo dele; None se as
+    lâminas não vieram inteiras."""
+    if base is None or topo is None or not base.laminas or not topo.laminas:
+        return None
+    return topo.trechos or (None if no_interno else ((base.laminas, topo.laminas),))
 
 
 def _combinacoes_por_faixa(esforcos, opcoes) -> dict:
@@ -285,8 +307,12 @@ def _combinacoes_por_faixa(esforcos, opcoes) -> dict:
     if not opcoes.faixas_do_portico:
         return {}
     return {c: est for c, est in _laminas_por_combinacao(esforcos).items()
-            if set(est) == {"topo", "base"} and est["topo"] and set(est["topo"]) == set(est["base"])
-            and all(x.faixa for por in est.values() for x in por.values())}
+            if all(x.faixa for por in _pontas(est) for x in por.values())}
+
+
+def _pontas(est: dict) -> list:
+    """As {lâmina: `EsforcoLamina`} do topo, da base e dos nós de uma combinação de `_laminas_por_combinacao`."""
+    return [est["topo"], est["base"], *(p for _s, p in est["nos"])]
 
 
 def demandas_das_faixas_do_portico(pilar, lance, por_faixa: dict, localizados, fcd: float, comprimento: float, opcoes,
@@ -303,8 +329,11 @@ def demandas_das_faixas_do_portico(pilar, lance, por_faixa: dict, localizados, f
         faixa_ao_longo_da_parede,
     )
     espessuras = {lam.espessura for lam in laminas_do_pilar(pilar, lance)}
-    por_faixa = {comb: {est: {k: faixa_ao_longo_da_parede(x, espessuras) for k, x in xs.items()} for est, xs in por.items()}
-                 for comb, por in por_faixa.items()}
+
+    def girar(xs):
+        return {k: faixa_ao_longo_da_parede(x, espessuras) for k, x in xs.items()}
+    por_faixa = {comb: {"topo": girar(est["topo"]), "base": girar(est["base"]), "nos": [(s, girar(p)) for s, p in est.get("nos", ())]}
+                 for comb, est in por_faixa.items()}
     c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
     lugares = {}
     for est in por_faixa.values():
@@ -317,25 +346,25 @@ def demandas_das_faixas_do_portico(pilar, lance, por_faixa: dict, localizados, f
     for comb, est in por_faixa.items():
         for k, topo in est["topo"].items():
             base = est["base"][k]
-            n_qp = max((g * x.n_qp for x in (topo, base) if x.n_qp is not None), default=None)
+            nos = [(s, p[k]) for s, p in est.get("nos", ())]
+            n_qp = max((g * x.n_qp for x in (topo, base, *(x for _s, x in nos)) if x.n_qp is not None), default=None)
             out += [DemandaFaixa(comb, f) for f in demandas_da_faixa_do_portico(
-                k, topo, base, lugares[k], localizados, fcd, comprimento, g, n_qp, m1d_min_coef=opcoes.m1d_min_coef,
+                k, topo, base, lugares[k], localizados, fcd, comprimento, g, n_qp, nos, m1d_min_coef=opcoes.m1d_min_coef,
                 caso_d=opcoes.caso_d, altera_mb_tqs=opcoes.altera_mb_tqs, nm1r=opcoes.esbelto_nm1r,
                 fluencia_phi=opcoes.fluencia_phi, fck=fck)]
     return tuple(out)
 
 
 def _combinacoes_por_lamina(pilar, lance, esforcos, opcoes) -> dict:
-    """U.11d2 (D-4530): {combinação: {estação: {lâmina: `EsforcoLamina`}}} das combinações cujas faixas saem dos esforços de
-    cada lâmina no pórtico: pilar com mais de uma lâmina e a combinação só com topo e base (num nó interno as lâminas
-    se ligam de novo e o diagrama delas salta: fica a repartição da seção inteira, D-307)."""
+    """U.11d2 (D-4530): o `_laminas_por_combinacao` das combinações cujas faixas saem dos esforços de cada lâmina no pórtico: pilar
+    com mais de uma lâmina. Num nó interno as lâminas se ligam de novo e o diagrama delas salta: vão os dois lados dele (U.11d5)."""
     from estructo.pilares.laminas import laminas_do_pilar
     if not opcoes.faixas_do_portico or not any(e.laminas for e in esforcos):
         return {}
     ids = {lam.id for lam in laminas_do_pilar(pilar, lance)}
     por = _laminas_por_combinacao(esforcos)
     return {c: est for c, est in por.items()
-            if len(ids) > 1 and set(est) == {"topo", "base"} and all(set(x) == ids for x in est.values())}
+            if len(ids) > 1 and set(est["topo"]) == ids}
 
 
 def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprimento: float, opcoes,
@@ -368,7 +397,7 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
     for comb, est in por_comb.items():
         if "topo" not in est or "base" not in est:
             raise ValueError(f"{pilar.nome}: combinação {comb} sem topo ou sem base")
-        faixas, da_comb = [], por_lamina.get(comb)
+        faixas, internas, da_comb = [], [], por_lamina.get(comb)
         for nome in ("topo", "base"):
             if da_comb:
                 faixas.append(esforcos_das_faixas_por_lamina(lams, da_comb[nome], g))
@@ -376,17 +405,18 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
             n, mx, my = est[nome].no_nucleo(rot)
             faixas.append(esforcos_das_faixas(lams, g * n, g * mx, g * my))
         if da_comb:
-            n_qp = {lam.id: max((g * x.n_qp for x in (da_comb[nome][lam.id] for nome in da_comb) if x.n_qp is not None),
+            internas = [(s, esforcos_das_faixas_por_lamina(lams, p, g)) for s, p in da_comb["nos"]]
+            n_qp = {lam.id: max((g * x.n_qp for x in (p[lam.id] for p in _pontas(da_comb)) if x.n_qp is not None),
                                 default=None) for lam in lams}
-            out += [DemandaFaixa(comb, f) for f in faixas_tracionadas(*faixas)]
+            out += [DemandaFaixa(comb, f) for f in faixas_tracionadas(*faixas, *(fs for _s, fs in internas))]
         else:
             n_qp = max((g * est[nome].n_qp for nome in ("topo", "base") if est[nome].n_qp is not None), default=None)
         for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, comprimento,
                                           m1d_min_coef=opcoes.m1d_min_coef, caso_d=opcoes.caso_d,
                                           altera_mb_tqs=opcoes.altera_mb_tqs,
-                                          cargas_transversais="intermediaria" in est,
+                                          cargas_transversais="intermediaria" in est and not da_comb,
                                           nm1r=opcoes.esbelto_nm1r, fluencia_phi=opcoes.fluencia_phi, fck=fck,
-                                          n_qp=n_qp):
+                                          n_qp=n_qp, internas=internas):
             out.append(DemandaFaixa(comb, f))
     return tuple(out)
 
@@ -724,12 +754,33 @@ def unir_lances_sem_travamento(projeto, edificio, esforcos: list[EsforcoPilar]) 
         base = min((e for e in es if e.estacao == "base"), key=lambda e: e.cota)
         topo = max((e for e in es if e.estacao == "topo"), key=lambda e: e.cota)
         meio = [e for e in es if e.estacao == "intermediaria"]
-        # U.11d2: no nível que não trava, as lâminas se ligam de novo; sem o diagrama delas inteiro, só a resultante
-        saida += [replace(base, lance=alvo, laminas=None), replace(topo, lance=alvo, laminas=None)]
+        # U.11d5: no nível que não trava, as lâminas se ligam de novo: vão as pontas de cada trecho; sem todas, só a resultante
+        trechos = _trechos_unidos(es)
+        saida += [replace(base, lance=alvo, laminas=trechos and trechos[0][0]),
+                  replace(topo, lance=alvo, laminas=trechos and trechos[-1][1], trechos=trechos)]
         if meio:
             m = max(meio, key=lambda e: (math.hypot(e.Mx, e.My), e.N))
             saida.append(replace(m, lance=alvo, estacao="intermediaria", laminas=None))
     return saida
+
+
+def _trechos_unidos(esforcos) -> tuple | None:
+    """U.11d5 (D-4640): o `EsforcoPilar.trechos` do lance contínuo, com os dos lances dele de baixo para cima. None quando algum deles
+    não tem os esforços por lâmina inteiros ou tem outras lâminas (as faixas importadas podem mudar de um lance para o outro)."""
+    def assinatura(laminas):
+        return {x.lamina: x.faixa and tuple(round(v, 3) for v in x.faixa) for x in laminas}
+    por: dict = {}
+    for e in esforcos:
+        por.setdefault(e.lance, {})[e.estacao] = e
+    trechos = []
+    for est in sorted(por.values(), key=lambda est: est["base"].cota):
+        do_lance = trechos_das_laminas(est["base"], est.get("topo"), "intermediaria" in est)
+        if not do_lance:
+            return None
+        # o lance contínuo na etapa de montagem (PRE.10) vem repetido em cada lance do modelo: os trechos dele entram uma vez
+        trechos += [t for t in do_lance if t not in trechos]
+    iguais = assinatura(trechos[0][0])
+    return tuple(trechos) if all(assinatura(p) == iguais for trecho in trechos for p in trecho) else None
 
 
 def cota_base(por: dict) -> dict:
@@ -761,16 +812,23 @@ def com_o_quase_permanente(snap, resultados, combs, esforcos: list) -> list:
     if not qp:
         return esforcos
     maior: dict = {}
+
+    def da_lamina(x):
+        return x.pilar, x.lance, x.estacao, round(x.cota, 6)
+
+    def com_n_qp(laminas):
+        return tuple(replace(x, n_qp=maior.get((*da_lamina(x), x.lamina))) for x in laminas)
     for e in cm.esforcos_de_pilares(snap, resultados, qp):
         k = (e.pilar, e.lance, e.estacao, round(e.cota, 6))
         maior[k] = max(maior.get(k, 0.0), e.N)
-        for x in e.laminas or ():                          # U.11d2
-            maior[k, x.lamina] = max(maior.get((k, x.lamina), 0.0), x.N)
+        for x in (*(e.laminas or ()), *(x for trecho in e.trechos or () for p in trecho for x in p)):      # U.11d2, U.11d5
+            kx = (*da_lamina(x), x.lamina)                 # no nó interno, o maior dos dois lados dele
+            maior[kx] = max(maior.get(kx, 0.0), x.N)
     saida = []
     for e in esforcos:
         k = (e.pilar, e.lance, e.estacao, round(e.cota, 6))
-        laminas = tuple(replace(x, n_qp=maior.get((k, x.lamina))) for x in e.laminas) if e.laminas else None
-        saida.append(replace(e, n_qp=maior.get(k), laminas=laminas))
+        saida.append(replace(e, n_qp=maior.get(k), laminas=com_n_qp(e.laminas) if e.laminas else None,
+                             trechos=e.trechos and tuple((com_n_qp(a), com_n_qp(b)) for a, b in e.trechos)))
     return saida
 
 

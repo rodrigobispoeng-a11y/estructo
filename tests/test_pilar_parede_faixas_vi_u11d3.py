@@ -41,8 +41,9 @@ def _no_portico(**k):
     return snap, pid, topo
 
 
-def _plano(e, px, pz):
-    """{(coluna, lance, ponta): (N, M)} do pórtico plano com as forças no topo da coluna da direita; N de compressão > 0 e
+def _plano(e, px, pz, no_nivel=(0.0, 0.0)):
+    """{(coluna, lance, ponta): (N, M)} do pórtico plano com as forças no topo da coluna da direita e `no_nivel` no nó dela entre os
+    dois lances; N de compressão > 0 e
     M > 0 comprimindo o lado +x."""
     n = 11
     nos = [(s * A, k * H / 5) for s in (-1, 1) for k in range(n)]
@@ -54,6 +55,7 @@ def _plano(e, px, pz):
     livres = [g for g in range(66) if g // 3 not in (0, n)]
     f = np.zeros(66)
     f[3 * (2 * n - 1)], f[3 * (2 * n - 1) + 1] = px, pz
+    f[3 * (n + 5)], f[3 * (n + 5) + 1] = no_nivel
     u = np.zeros(66)
     u[livres] = np.linalg.solve(k[np.ix_(livres, livres)], f[livres])
     out = {}

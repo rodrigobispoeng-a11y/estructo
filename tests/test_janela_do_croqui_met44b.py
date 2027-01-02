@@ -2,7 +2,7 @@
 apoio, 10 % e montantes a cada 2 m."""
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_macros_metalicas_met20d import H, VAO, _galpao
@@ -121,11 +121,86 @@ def test_campos_de_altura_inclinacao_e_divisao(d):
     assert cq.cumeeira(d.croqui)[1] == pytest.approx(2.20)
     d.graus.valorAlterado.emit(0.7853981633974483)                       # 45°: 1 + 6
     assert cq.cumeeira(d.croqui)[1] == pytest.approx(7.0) and d.porcento.valor() == pytest.approx(1.0)
-    d.espacos.setValue(10)
-    d.dividir()
-    assert sum(k[0] == "M" for k in d.croqui.barras) == 11
     d.altura_apoio.valorAlterado.emit(0.0)                               # os montantes dos apoios sumiriam
     assert "menos de 5 cm" in d.aviso.text() and d.altura_apoio.valor() == pytest.approx(1.0)
+
+
+def test_janela_apagar_e_dividir_entre_dois_pontos(d):
+    """Pedidos do Eng. Rodrigo de 02/01/2027. A treliça tem montantes a cada 2 m."""
+    d.espacos.setValue(3)
+    d.botao_dividir.click()
+    assert d.quadro.ferramenta == qc.DIVIDIR and d.botao_dividir.isChecked()
+    antes = d.croqui
+    _clicar(d, (2.0, 0.0))
+    _clicar(d, (6.0, 0.0))
+    assert d.croqui == antes and "Já há divisão entre os dois pontos (D2, D3, M3)" in d.aviso.text()
+    d.acoes[qc.APAGAR].trigger()
+    assert d.quadro.ferramenta == qc.APAGAR and not d.botao_dividir.isChecked()
+    _clicar(d, (4.0, 0.0))                                               # o nó de baixo: saem o montante e as diagonais dele
+    _clicar(d, (5.0, 0.55))                                              # a D3, no meio dela, se ela não chegava naquele nó
+    assert not any(k[0] in "MD" and 2.0 < (b.a[0] + b.b[0]) / 2 < 6.0 for k, b in d.croqui.barras.items())
+    d.botao_dividir.click()
+    _clicar(d, (2.0, 0.0))
+    _mouse(d, QEvent.Type.MouseMove, (6.0, 0.0), Qt.MouseButton.NoButton)
+    d.quadro.grab()                                                      # a prévia
+    _clicar(d, (6.0, 0.0))
+    xs = sorted(b.a[0] for k, b in d.croqui.barras.items() if k[0] == "M")
+    assert xs == pytest.approx([0.0, 2.0, 2.0 + 4 / 3, 2.0 + 8 / 3, 6.0, 8.0, 10.0, 12.0])
+    d.usar(qc.SELECIONAR)
+    _arrastar(d, (1.8, -0.4), (6.3, 2.0))                                # a janela pega o que está inteiro dentro dela
+    assert {k[0] for k in d.quadro.selecao} == {"M", "D"} and len(d.quadro.selecao) == 4 + 3
+    d.acoes[qc.APAGAR].trigger()                                         # com barras escolhidas, apaga-as
+    assert d.quadro.ferramenta == qc.SELECIONAR and sorted(b.a[0] for k, b in d.croqui.barras.items() if k[0] == "M") == pytest.approx([0.0, 8.0, 10.0, 12.0])
+
+
+def _enter(d):
+    QApplication.sendEvent(d.quadro, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+
+
+def test_inverter_diagonais_com_enter(d):
+    antes = d.croqui
+    meio = {k: tuple((x + y) / 2 for x, y in zip(*b.pontas)) for k, b in antes.barras.items()}
+    d.acoes[qc.INVERTER].trigger()
+    _enter(d)
+    assert d.croqui == antes and "Escolha ao menos uma diagonal" in d.aviso.text()
+    _clicar(d, (0.0, 0.35))                                              # o montante não entra
+    for k in ("D1", "D2", "D3"):
+        _clicar(d, meio[k])
+    _clicar(d, meio["D3"])                                               # o segundo clique tira
+    assert d.quadro.selecao == {"D1", "D2"} and set(d.quadro.invertido) == {"D1", "D2"} and d.croqui == antes
+    d.quadro.grab()
+    _enter(d)
+    assert d.croqui == cq.inverter(antes, ["D1", "D2"]) != antes and not d.quadro.selecao and not d.quadro.invertido and d.isVisible()
+    d.desfazer()
+    assert d.croqui == antes
+    _arrastar(d, (-0.5, -0.5), (12.5, 3.0))                              # pela janela, só as diagonais
+    assert d.quadro.selecao == {k for k in antes.barras if k[0] == "D"}
+
+
+def test_espelhar_as_barras_selecionadas(d):
+    antes = d.croqui
+    d.acoes[qc.ESPELHAR].trigger()                                       # sem nada escolhido, pede as barras, e o Enter passa ao ponto
+    assert d.quadro.ferramenta == qc.A_ESPELHAR and d.acoes[qc.ESPELHAR].isChecked()
+    _enter(d)
+    assert "Escolha antes as barras" in d.aviso.text() and d.quadro.ferramenta == qc.A_ESPELHAR
+    _clicar(d, (1.0, 0.0))
+    _arrastar(d, (7.5, -0.5), (12.3, 2.0))
+    assert "BI1" in d.quadro.selecao and len(d.quadro.selecao) > 3
+    _enter(d)
+    assert d.quadro.ferramenta == qc.ESPELHAR and d.croqui == antes
+    d.usar(qc.SELECIONAR)
+    d.quadro.selecao = frozenset(k for k, b in antes.barras.items() if k[0] in "MD" and min(x[0] for x in b.pontas) > 6.01)
+    d.apagar()                                                           # sobra a alma da metade esquerda, com os banzos inteiros
+    _arrastar(d, (-0.5, -0.5), (6.3, 2.0))
+    d.acoes[qc.ESPELHAR].trigger()
+    assert d.quadro.ferramenta == qc.ESPELHAR
+    _mouse(d, QEvent.Type.MouseMove, (6.0, 0.0), Qt.MouseButton.NoButton)
+    d.quadro.grab()                                                      # a prévia
+    _clicar(d, (6.0, 0.0))
+    assert len(d.croqui.barras) == len(antes.barras) and d.quadro.ferramenta == qc.SELECIONAR and d.quadro.selecao
+    assert cq.atencoes(d.croqui) == cq.atencoes(antes)
+    d.desfazer()
+    assert len(d.croqui.barras) < len(antes.barras)
 
 
 def test_medir_cotar_e_pontos_de_controle(d):

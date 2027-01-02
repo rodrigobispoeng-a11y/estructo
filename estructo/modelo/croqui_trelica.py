@@ -643,16 +643,17 @@ def trecho_comum(c: Croqui, entre=None) -> tuple[float, float]:
     return x0, x1
 
 
-def dividir(c: Croqui, paineis: int, sentido: str = PARA_O_MEIO, montantes: bool = True, entre=None) -> Croqui:
+def dividir(c: Croqui, paineis: int, sentido: str = PARA_O_MEIO, montantes: bool = True, entre=None, trecho=None) -> Croqui:
     """A alma refeita em espaços iguais, com montantes em cada divisão e as diagonais no `sentido` dado. As barras travadas ficam, e os espaços se repartem
-    entre os montantes travados. `entre`: as chaves de dois montantes, para dividir só entre eles."""
+    entre os montantes travados. `entre`: as chaves de dois montantes, para dividir só entre eles. `trecho`: as
+    duas abscissas em que se divide, sem tirar o que já existe."""
     if paineis < 1:
         raise CroquiInvalido("dê ao menos um espaço")
-    x0, x1 = trecho_comum(c, entre)
+    x0, x1 = trecho or trecho_comum(c, entre)
     limites = set(entre or ())
 
     def sai(k: str, b: Barra) -> bool:
-        return not do_banzo(k) and not b.travada and k not in limites and all(x0 - TOL <= p[0] <= x1 + TOL for p in b.pontas)
+        return not trecho and not do_banzo(k) and not b.travada and k not in limites and all(x0 - TOL <= p[0] <= x1 + TOL for p in b.pontas)
     sairam = {k: b for k, b in c.barras.items() if sai(k, b)}
     barras = {k: b for k, b in c.barras.items() if k not in sairam}
     fixos = {round(b.a[0], 6) for k, b in barras.items() if k[:1] == "M" and abs(b.a[0] - b.b[0]) <= TOL and x0 - TOL <= b.a[0] <= x1 + TOL}
@@ -687,6 +688,95 @@ def dividir(c: Croqui, paineis: int, sentido: str = PARA_O_MEIO, montantes: bool
                   EM_X: (desce, sobe), NENHUMA: ()}[sentido]:
             por(DIAGONAL, *sorted(d))
     return c.com(_conferida(barras))
+
+
+def dividir_entre(c: Croqui, p, q, paineis: int, sentido: str = PARA_O_MEIO, montantes: bool = True) -> Croqui:
+    """O trecho do banzo entre dois pontos dele, em espaços iguais (pedido do Eng. Rodrigo, 02/01/2027). Não divide onde já há montante ou diagonal."""
+    if not tem_os_banzos(c):
+        raise CroquiInvalido("desenhe antes os dois banzos")
+    if not any(all(any(k.startswith(letra) and encosta(b, x) for k, b in c.barras.items()) for x in (p, q)) for letra in ("BS", "BI")):
+        raise CroquiInvalido("marque os dois pontos no mesmo banzo")
+    x0, x1 = sorted((p[0], q[0]))
+    if x1 - x0 < 2 * MINIMO:
+        raise CroquiInvalido("marque dois pontos mais afastados")
+    ja = [k for k, b in c.barras.items() if not do_banzo(k) and (max(b.a[0], b.b[0]) > x0 + TOL and min(b.a[0], b.b[0]) < x1 - TOL)]
+    if ja:
+        raise CroquiInvalido(f"já há divisão entre os dois pontos ({', '.join(sorted(ja, key=lambda k: (k[:1], int(k[1:])))[:6])}{' e mais' if len(ja) > 6 else ''}): apague-a antes")
+    return dividir(c, paineis, sentido, montantes, trecho=(x0, x1))
+
+
+def apagar_no(c: Croqui, p) -> Croqui:
+    """O nó sai com os montantes e as diagonais que chegam nele (Eng. Rodrigo, 02/01/2027). O banzo fica: no ponto de controle, os dois trechos dele viram um."""
+    alma = [k for k, b in c.barras.items() if not do_banzo(k) and na_ponta(b, p)]
+    controle = any(len([k for k, b in c.barras.items() if k.startswith(letra) and na_ponta(b, p)]) == 2 for letra in ("BS", "BI"))
+    if not alma and not controle:
+        raise CroquiInvalido("este nó é a ponta do banzo: ele sai com a barra")
+    c = apagar(c, alma) if alma else c
+    return tirar_ponto(c, p) if controle else c
+
+
+def inverter(c: Croqui, chaves) -> Croqui:
+    """As diagonais viradas no mesmo painel (Eng. Rodrigo, 02/01/2027): cada ponta passa ao outro banzo, pelo montante que chega nela ou, sem montante, no mesmo prumo."""
+    diagonais = [k for k in chaves if k[:1] == "D"]
+    if not diagonais:
+        raise CroquiInvalido("escolha ao menos uma diagonal")
+    if presas := [k for k in diagonais if c.barras[k].travada]:
+        raise CroquiInvalido(f"a barra {presas[0]} está travada; solte o cadeado dela antes")
+
+    def outro_lado(k: str, p: Ponto) -> Ponto:
+        for j, b in c.barras.items():
+            if j[:1] == "M" and na_ponta(b, p):
+                return b.b if mesmo(b.a, p) else b.a
+        letra = next((x for x in ("BS", "BI") if any(j.startswith(x) and encosta(b, p) for j, b in c.barras.items())), None)
+        z = None if letra is None else _altura_da(c.barras, "BI" if letra == "BS" else "BS", p[0], 0.0 if letra == "BS" else math.inf)
+        if z is None:
+            raise CroquiInvalido(f"a {k} não vai de um banzo ao outro: não há como inverter")
+        return p[0], z
+    return c.com(_conferida({**c.barras, **{k: replace(c.barras[k], a=x, b=y) for k in diagonais
+                                            for x, y in [sorted(outro_lado(k, p) for p in c.barras[k].pontas)]}}))
+
+
+def espelhar(c: Croqui, chaves, p) -> tuple[Croqui, list[str]]:
+    """As barras escolhidas, copiadas do outro lado do ponto `p` (Eng. Rodrigo, 02/01/2027), e os nomes das cópias. As alturas se medem da linha dos apoios, que
+    pode ter desnível. Montante e diagonal só se copiam para onde há banzo espelhado, que já existia ou que foi escolhido junto."""
+    if not (escolhidas := [k for k in c.barras if k in set(chaves)]):
+        raise CroquiInvalido("escolha antes as barras a espelhar")
+    plano = no_vao(c, c.vao, 0.0)
+    barras, eixo, novas = dict(plano.barras), p[0], []
+
+    def virada(b: Barra) -> Barra:
+        return replace(b, a=(2 * eixo - b.b[0], b.b[1]), b=(2 * eixo - b.a[0], b.a[1]))
+
+    def por(k: str, b: Barra) -> None:
+        novas.append(chave_nova({**c.barras, **barras}, funcao(k)))
+        barras[novas[-1]] = b
+    for k in filter(do_banzo, escolhidas):
+        b, v = plano.barras[k], virada(plano.barras[k])
+        x0, x1 = sorted(x[0] for x in v.pontas)
+        ja = [j for j, x in plano.barras.items() if do_banzo(j) and j[:2] == k[:2] and min(max(q[0] for q in x.pontas), x1) - max(min(q[0] for q in x.pontas), x0) > TOL]
+        if ja and all(any(encosta(plano.barras[j], ponto_em(v, i / 8)) for j in ja) for i in range(9)):
+            continue                                                      # o banzo espelhado já existe
+        if ja:
+            raise CroquiInvalido(f"a {k} espelhada cairia sobre a {ja[0]}: " + ("termine-a no ponto do espelho" if k in ja else "apague-a antes"))
+        junto = next((i for i, q in enumerate(b.pontas) if abs(q[0] - eixo) <= TOL), None)
+        if junto is not None and not b.flecha and abs(b.a[1] - b.b[1]) <= TOL:          # deitado e encostado no ponto, segue como uma barra só
+            barras[k] = replace(b, **{"ab"[junto]: virada(b).pontas[junto]})
+            novas.append(k)
+        else:
+            por(k, v)
+    for k in escolhidas:
+        b = plano.barras[k]
+        v = virada(b)
+        if do_banzo(k) or any(na_ponta(x, v.a) and na_ponta(x, v.b) for x in barras.values()):
+            continue
+        for q, antes in zip(v.pontas, (b.b, b.a)):
+            no_banzo = [j for j, x in plano.barras.items() if do_banzo(j) and encosta(x, antes)]
+            if no_banzo and not any(do_banzo(j) and j[:2] == no_banzo[0][:2] and encosta(x, q) for j, x in barras.items()):
+                raise CroquiInvalido(f"a {k} não tem banzo espelhado do outro lado: selecione também a {no_banzo[0]}")
+        por(k, v)
+    if not novas:
+        raise CroquiInvalido("do outro lado do ponto já há barras iguais")
+    return no_vao(plano.com(_conferida(barras)), c.vao, c.desnivel), novas
 
 
 # --- o que foge do usual ----------------------------------------------------------------------------------------------

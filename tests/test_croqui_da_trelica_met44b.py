@@ -387,3 +387,93 @@ def test_sem_os_dois_banzos_nao_ha_montante_nem_diagonal():
     assert cq.criar_montante(c, (3.0, 0.6))[0].barras["M1"].pontas == ((3.0, -0.6), pytest.approx((3.0, 0.6)))
     with pytest.raises(cq.CroquiInvalido, match="clique num ponto do banzo"):      # a 9 m ainda não há banzo superior
         cq.criar_montante(c, (9.0, -0.6))
+
+
+def test_dividir_entre_dois_pontos_do_banzo():
+    """Banzos paralelos de 12 m com 1 m: 4 espaços entre 3 m e 9 m dão montantes a 3; 4,5; 6; 7,5 e 9 m."""
+    c = cq.Croqui(12.0)
+    for f, z in ((cq.INFERIOR, 0.0), (cq.SUPERIOR, 1.0)):
+        c, _k = cq.desenhar(c, f, (0.0, z), (12.0, z))
+    d = cq.dividir_entre(c, (9.0, 1.0), (3.0, 1.0), 4)
+    assert sorted(b.a[0] for k, b in d.barras.items() if k[0] == "M") == pytest.approx([3.0, 4.5, 6.0, 7.5, 9.0]) and sum(k[0] == "D" for k in d.barras) == 4
+    for p, q, texto in (((4.0, 0.0), (5.0, 0.0), "já há divisão"), ((1.0, 0.0), (4.0, 0.0), "já há divisão"), ((1.0, 0.0), (2.0, 1.0), "mesmo banzo"),
+                        ((1.0, 0.0), (1.05, 0.0), "mais afastados")):
+        with pytest.raises(cq.CroquiInvalido, match=texto):
+            cq.dividir_entre(d, p, q, 2)
+    e = cq.dividir_entre(d, (0.0, 0.0), (3.0, 0.0), 2)                              # encostado no montante que já existe, que fica um só
+    assert sorted(b.a[0] for k, b in e.barras.items() if k[0] == "M") == pytest.approx([0.0, 1.5, 3.0, 4.5, 6.0, 7.5, 9.0])
+
+
+def test_apagar_no():
+    c = cq.Croqui(12.0)
+    for f, z in ((cq.INFERIOR, 0.0), (cq.SUPERIOR, 1.0)):
+        c, _k = cq.desenhar(c, f, (0.0, z), (12.0, z))
+    c = cq.criar_ponto(cq.dividir_entre(c, (0.0, 0.0), (12.0, 0.0), 4), (4.0, 1.0))
+    sem = cq.apagar_no(c, (6.0, 0.0))                                              # as diagonais descem para o meio: duas chegam nele, com o montante
+    assert len(c.barras) - len(sem.barras) == 3 and {k for k in c.barras if k[0] == "B"} <= set(sem.barras)
+    inteiro = cq.apagar_no(c, (4.0, 1.0))                                          # o ponto de controle junta os dois trechos
+    assert sorted(k for k in inteiro.barras if k[0] == "B") == ["BI1", "BS1"] and inteiro.barras["BS1"].comprimento == pytest.approx(12.0)
+    cume = cq.apagar_no(cq.criar_ponto(c, (6.0, 1.0)), (6.0, 1.0))                  # o montante do meio chega na cumeeira e sai com ela
+    assert not any(k[0] in "MD" and cq.na_ponta(b, (6.0, 1.0)) for k, b in cume.barras.items()) and len([k for k in cume.barras if k[0] == "M"]) == 4
+    with pytest.raises(cq.CroquiInvalido, match="ponta do banzo"):
+        cq.apagar_no(cq.apagar(c, [k for k in c.barras if k[0] != "B"]), (12.0, 1.0))
+
+
+def test_inverter_diagonais():
+    """Banzos paralelos de 12 m com 1 m e 4 painéis de 3 m: a do primeiro painel desce de (0; 1) a (3; 0), e invertida sobe de (0; 0) a (3; 1)."""
+    c = cq.Croqui(12.0)
+    for f, z in ((cq.INFERIOR, 0.0), (cq.SUPERIOR, 1.0)):
+        c, _k = cq.desenhar(c, f, (0.0, z), (12.0, z))
+    c = cq.dividir_entre(c, (0.0, 0.0), (12.0, 0.0), 4)
+    d = cq.inverter(c, ["D1", "D2"])
+    assert d.barras["D1"].pontas == (pytest.approx((0.0, 0.0)), pytest.approx((3.0, 1.0))) and d.barras["D2"].pontas == (pytest.approx((3.0, 0.0)), pytest.approx((6.0, 1.0)))
+    assert d.barras["D3"] == c.barras["D3"] and cq.inverter(d, ["D1", "D2"]) == c
+    sem = cq.inverter(cq.apagar(c, [k for k in c.barras if k[0] == "M"]), ["D1"])      # sem montante, no mesmo prumo
+    assert sem.barras["D1"].pontas == d.barras["D1"].pontas
+    x = cq.dividir(c, 4, cq.EM_X)
+    with pytest.raises(cq.CroquiInvalido, match="em cima da"):
+        cq.inverter(x, ["D1"])
+    for feito, chaves, texto in ((c, ["M1"], "ao menos uma diagonal"), (cq.travar(c, ["D1"], True), ["D1"], "travada")):
+        with pytest.raises(cq.CroquiInvalido, match=texto):
+            cq.inverter(feito, chaves)
+
+
+def _metade(vao=12.0) -> cq.Croqui:
+    """Só a metade esquerda do vão: banzo de baixo deitado, o de cima subindo de 1 m a 1,6 m, e a alma em 2 espaços de 3 m."""
+    c = cq.Croqui(vao)
+    c, _k = cq.desenhar(c, cq.INFERIOR, (0.0, 0.0), (6.0, 0.0))
+    c, _k = cq.desenhar(c, cq.SUPERIOR, (0.0, 1.0), (6.0, 1.6))
+    return cq.dividir_entre(c, (0.0, 0.0), (6.0, 0.0), 2)
+
+
+def test_espelhar_a_metade_com_os_banzos():
+    """O de baixo, deitado, segue inteiro; o de cima faz a segunda água; o montante do ponto do espelho não se repete."""
+    c = _metade()
+    d, novas = cq.espelhar(c, set(c.barras), (6.0, 0.0))
+    assert sorted(k for k in d.barras if k[0] == "B") == ["BI1", "BS1", "BS2"] and cq.cumeeira(d) == pytest.approx((6.0, 1.6))
+    assert d.barras["BI1"].pontas == (pytest.approx((0.0, 0.0)), pytest.approx((12.0, 0.0))) and d.barras["BS2"].pontas == (pytest.approx((6.0, 1.6)), pytest.approx((12.0, 1.0)))
+    assert sorted(b.a[0] for k, b in d.barras.items() if k[0] == "M") == pytest.approx([0.0, 3.0, 6.0, 9.0, 12.0]) and sum(k[0] == "D" for k in d.barras) == 4
+    assert set(novas) == set(d.barras) - set(c.barras) | {"BI1"} and all(d.barras[k] == b for k, b in c.barras.items() if k != "BI1")
+    with pytest.raises(cq.CroquiInvalido, match="já há barras iguais"):
+        cq.espelhar(d, set(c.barras), (6.0, 0.0))
+
+
+def test_espelhar_a_alma_pede_o_banzo_espelhado():
+    c = _metade()
+    alma = [k for k in c.barras if k[0] in "MD"]
+    with pytest.raises(cq.CroquiInvalido, match="selecione também a B"):
+        cq.espelhar(c, alma, (6.0, 0.0))
+    banzos, _n = cq.espelhar(c, ["BS1", "BI1"], (6.0, 0.0))                        # com os banzos do outro lado, só a alma já vai
+    d, novas = cq.espelhar(banzos, alma, (6.0, 0.0))
+    assert len(novas) == 4 and all(k[0] in "MD" for k in novas)
+    inteiro = cq.Croqui(12.0)
+    inteiro, _k = cq.desenhar(inteiro, cq.SUPERIOR, (0.0, 1.0), (12.0, 2.2))
+    with pytest.raises(cq.CroquiInvalido, match="termine-a no ponto"):
+        cq.espelhar(inteiro, ["BS1"], (6.0, 0.0))
+
+
+def test_espelhar_com_desnivel_entre_os_apoios():
+    """Apoio direito 0,6 m acima: as alturas se medem da linha dos apoios, e no apoio direito o banzo de cima fica a 0,6 + 1,0 m."""
+    c = cq.no_vao(_metade(), 12.0, 0.6)
+    d, _n = cq.espelhar(c, set(c.barras), (6.0, 0.3))
+    assert d.barras["BS2"].b == pytest.approx((12.0, 1.6)) and d.barras["BI1"].b == pytest.approx((12.0, 0.6))

@@ -50,7 +50,9 @@ def test_as_cantoneiras_ficam_de_costas_com_a_chapa_no_meio(obra):
     perfis = {k: b.perfil for k, b in t.barras}
     assert {v for k, v in perfis.items() if k[0] == "D"} == {D2}
     assert {v for k, v in perfis.items() if k[0] == "M"} == {B, M2}
-    assert len(t.chapas) == 2 * 7 + 2 + 2 * 2                                        # 7 nós de dentro em cada banzo, os 2 cantos de cima e as 4 do contraventamento
+    presilhas = [c for c in t.chapas if (c.chapa.largura, c.chapa.altura) == (85.0, 60.0)]          # MET.37g: duas em cada uma das 7 + 8 barras
+    assert len(presilhas) == 2 * 15
+    assert len(t.chapas) - len(presilhas) == 2 * 7 + 2 + 2 * 2                       # 7 nós de dentro em cada banzo, os 2 cantos de cima e as 4 do contraventamento
     assert pf.perfil(cj.padroes(cj.TESOURA)["diagonal"]).forma == "L" and cj.padroes(cj.TESOURA)["cantoneiras"] == cj.DUAS_EM_U
 
 
@@ -69,7 +71,7 @@ def test_a_chapa_de_no_nao_atravessa_a_alma_e_encosta_nela(obra):
     vistas = 0
     for c in t.chapas:
         pontos = np.array([p for face in c.faces for p in face], float) / 1000
-        if np.ptp(pontos[:, 1]) > 0.011:                                             # a do contraventamento, deitada
+        if np.ptp(pontos[:, 1]) > 0.011 or c.chapa.altura == 60.0:                   # a do contraventamento, deitada, e as presilhas
             continue
         vistas += 1
         longe = []

@@ -15,6 +15,7 @@ from estructo.modelo import perfis_metalicos as pf
 
 LARGURA, ALTURA, VEZES = 132, 96, 3                       # px na tela; o arquivo tem três vezes, para a tela ampliada
 H, W, L = "W 200 × 46,1", "W 310 × 38,7", 'L 2.1/2" × 1/4"'
+DE_COSTAS, EM_U = '2L 3" × 1/4" (6,3 mm)', '2L 2.1/2" × 1/4" em U (144 mm)'
 TUBO, TUBINHO = "TQ 150 × 6,30", "TQ 80 × 4,75"
 LARGO = "W 250 × 73,0"                                    # o pilar das ligações na alma e das de quatro colunas de parafusos
 RECEBE, CHEGA, CHAPA, PARAFUSO, SOLDA, ARESTA = "#8DA2B8", "#6FB9B2", "#E9A93A", "#2F3A48", "#C62828", "#2B3543"
@@ -59,6 +60,10 @@ def _barras(m: ct.Modelo) -> list[tuple]:
         return [((-1.5, 0, 0.2), (1.5, 0, 2.2), L, "Diagonal"), ((1.5, 0, 0.2), (-1.5, 0, 2.2), L, "Diagonal")]
     if m.tipo == lm.EM_VOLTA:
         return [((0, 0, 1.0), (0, 0, 2.4), H, "Pilar"), viga, ((0, 0, 1.2), (0, -1.6, 1.2), W, "Viga"), ((0, 0, 1.2), (1.5, -1.5, 1.2), L, "Contraventamento")]
+    if m.id == "travejamento-dois-perfis":
+        return [((-0.65, y, 1.2), (0.65, y, 1.2), 'U 6" × 12,20', "Viga", giro) for y, giro in ((-0.10, math.pi), (0.10, 0.0))]
+    if m.tipo == lm.TRAVEJAMENTO:
+        return [((-0.45, 0, 1.2), (0.45, 0, 1.2), EM_U if m.id == "travejamento-em-u" else DE_COSTAS, "Diagonal")]
     if m.tipo == lm.ENRIJECEDORES:
         return [((-1.2, 0, 1.2), (1.2, 0, 1.2), W, "Viga")]
     if m.tipo == lm.SOBRE and m.passos[0].aceita == ct.PILAR:
@@ -124,8 +129,8 @@ def exemplo(m: ct.Modelo):
     e = Edificio(nome="Exemplo", uso="Residencial", tipo_estrutura=pm.METALICA, pavimentos=[Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     projeto = Projeto(obra=Obra("X", autores=["A"]))
     adicionar_edificio(projeto, e)
-    for k, (a, b, perfil, funcao) in enumerate(_barras_da_escada(m) if m.da_estrutura else _barras(m), 1):
-        x = bm.BarraMetalica(f"B{k}", inicio=tuple(map(float, a)), fim=tuple(map(float, b)), perfil=perfil, funcao=funcao)
+    for k, (a, b, perfil, funcao, *giro) in enumerate(_barras_da_escada(m) if m.da_estrutura else _barras(m), 1):
+        x = bm.BarraMetalica(f"B{k}", inicio=tuple(map(float, a)), fim=tuple(map(float, b)), perfil=perfil, funcao=funcao, angulo=giro[0] if giro else 0.0)
         if funcao == "Pilar":
             x.angulo = bm.giro_para(x.inicio, x.fim, (0.0, 1.0, 0.0) if _pela_alma(m) else (1.0, 0.0, 0.0))
         if m.id in NO_BANZO_U and funcao != "Diagonal":         # o U aberto para cima e as costas das cantoneiras no plano da treliça
@@ -189,6 +194,8 @@ def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
         return (0.25, 1.0, 0.18), 0.36
     if m.tipo == lm.TAMPA:
         return (0.75, -1.0, 0.75), 0.36 if m.id == "tampa-duas" else 0.20
+    if m.tipo == lm.TRAVEJAMENTO:
+        return (0.55, -1.0, -0.45 if "costas" in m.id else -0.80 if m.id == "travejamento-em-u" else 0.70), 0.36 if m.id == "travejamento-dois-perfis" else 0.27
     if m.tipo == lm.DUAS:
         return (0.45, 1.0, 0.62 if m.id == "duas-vigas-viga" else 0.42), 0.36
     if _de_um_lado(m):

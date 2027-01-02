@@ -34,8 +34,8 @@ def _bibliotecas() -> dict:
 
 
 def _nucleo() -> dict:
-    import estructo_nucleo
-    return {"versao": str(estructo_nucleo.VERSAO)}
+    # por nome: a biblioteca compilada só existe na cópia instalada e em quem a compilou (`tools/conferir_chamadas.py`)
+    return {"versao": str(importlib.import_module("estructo_nucleo").VERSAO)}
 
 
 def _render() -> dict:

@@ -168,8 +168,10 @@ def _textos(p, e, pedaco) -> list[str]:
 
 
 def test_perfis_da_abertura_com_todas_as_dobras():
-    """Painel de 70 e rufo pedido de 50: a tampa passa a 70 + 20 + 30 = 120. Abertura: 20 + 120 + 50 + 20 + 15 + 10 = 235; pingadeira: 20 + 120 + 2 · 70 + 10 = 290."""
+    """Painel de 70 e rufo pedido de 50: a tampa passa a 70 + 20 + 30 = 120. Abertura: 20 + 120 + 50 + 20 + 15 + 10 = 235; pingadeira: 20 + 120 + 2 · 70 + 10 = 290,
+    com a dobra de 70 a 70 + 20 = 90 da ponta de fora."""
     textos = _textos(*_parede_com_janela(0.05), ft.NOME)
+    assert textos.count("90") == 2                                                                       # esta e o A da tabela do perfil do topo, 70 + 20
     assert textos.count("TAMPA 120") == 2
     for t in ("PERFIL DA ABERTURA, DESENV. 235 mm", "PINGADEIRA DA VERGA, DESENV. 290 mm"):
         assert any(t in x for x in textos), t

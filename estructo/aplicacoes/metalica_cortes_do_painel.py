@@ -229,7 +229,7 @@ def _deitado(f: _Folha, o, d, c, tudo, p: mp.Painel, _no_piso: bool) -> None:
         encosta = encosta or not da_longarina and min(ys) < 5.0
         alvo = (lado * longe, (min(ys) + min(max(ys), c.meia[1][1])) / 2) if da_longarina else ((min(xs) + max(xs)) / 2, max(ys))
         notas.append(([_nome(o, corpo)], alvo, lado if da_longarina else -lado))
-    notas += [(t, q, -lado if "PERFIL DA" in t[0] else lado) for t, q, _l in _na_abertura(f, d, c, e, leva, encosta)]
+    notas += [(t, q, -lado if "PERFIL DA" in t[0] or t is REBITE else lado) for t, q, _l in _na_abertura(f, d, c, e, leva, encosta)]
     em_coluna(f, caixa, notas)
 
 

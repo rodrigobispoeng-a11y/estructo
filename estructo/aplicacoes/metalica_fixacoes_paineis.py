@@ -358,7 +358,9 @@ def da_abertura(f: _Folha, p: Painel, x0: float, y0: float) -> list:
         def pingadeira(f, x, y, pontos=pinga, t=tampa):
             f.em(x, y, GRANDE)
             q = [(h, u) for u, h in pontos]
-            dobras(f, [q[0], q[1], q[5], q[6]], 1.0, {}, (), {1: f"TAMPA {_mm(t)}"}, troca=(1,))
+            dobras(f, [q[0], q[1], q[5], q[6]], 1.0, sem=(1,))
+            f.medida(q[2], q[5], (0.0, -1.0), COTA_1)        # da ponta de fora, que não muda com a tampa, até a dobra de 70
+            f.medida(q[1], q[5], (0.0, -1.0), COTA_2, f"TAMPA {_mm(t)}")
             grossa(f, N_CHAPA, [q[2], q[3]], 2.4 / f.k)      # a dobra de 70, com a chapa indo e voltando
             f.medida(q[2], q[3], (-1.0, 0.0), COTA_1)
         for tipo, nome, desenhar, pontos, onde in ((ar.CONTORNO, "PERFIL DA ABERTURA", perfil, abertura, "Em volta das aberturas"), (ar.DA_VERGA, "PINGADEIRA DA VERGA", pingadeira, pinga, "Debaixo das vergas")):

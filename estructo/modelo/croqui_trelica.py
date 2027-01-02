@@ -772,6 +772,8 @@ def composicao(c: Croqui) -> tuple[tuple[float, ...], bool, str]:
         return (), False, "os banzos não vão da base ao topo"
     if abs((pontas[1][0][1] - pontas[0][0][1]) - (pontas[1][1][1] - pontas[0][1][1])) > TOL:
         return (), False, "os banzos não são paralelos"
+    if abs(pontas[0][1][1] - pontas[0][0][1]) > TOL:          # a conta é no eixo do pilar: a distância entre os banzos é a de través
+        return (), False, "os banzos estão inclinados em relação à linha marcada"
     lado = {k: [0 if encosta(um, p) else 1 if encosta(dois, p) else None for p in b.pontas] for k, b in alma.items()}
     if solta := next((k for k, x in lado.items() if set(x) != {0, 1}), None):
         return (), False, f"a {solta} não vai de um banzo ao outro"

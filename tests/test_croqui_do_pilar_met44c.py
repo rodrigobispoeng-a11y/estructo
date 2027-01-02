@@ -104,7 +104,8 @@ def test_composicao_diz_por_que_nao_ha_conta():
     assert niveis == pytest.approx(range(9)) and not levam and not motivo
     assert cq.composicao(cq.dividir(c, 4, cq.A_DIREITA))[1:] == (True, "")
     assert cq.composicao(cq.dividir(c, 4, cq.EM_X))[1:] == (False, "")
-    for errado, texto in ((cq.mudar_largura_no_topo(c, 0.40), "paralelos"), (cq.criar_ponto(c, (4.0, 0.30)), "peça reta só"), (cq.apagar(c, ["D3"]), "trecho sem diagonal"),
+    inclinados = cq.inclinar(cq.inclinar(c, "BS1", 0.10), "BI1", 0.10)           # paralelos entre si: o afastamento de través e o comprimento já não são os da linha
+    for errado, texto in ((inclinados, "inclinados em relação"), (cq.mudar_largura_no_topo(c, 0.40), "paralelos"), (cq.criar_ponto(c, (4.0, 0.30)), "peça reta só"), (cq.apagar(c, ["D3"]), "trecho sem diagonal"),
                           (cq.dividir(c, 4, cq.A_DIREITA, montantes=False), "falta travessa entre"), (cq.desenhar(c, cq.MONTANTE, (2.5, -0.3), (2.5, 0.3))[0], "outra barra"),
                           (cq.desenhar(c, cq.DIAGONAL, (2.0, -0.3), (2.5, 0.0))[0], "banzo ao outro")):
         assert texto in cq.composicao(errado)[2]

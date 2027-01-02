@@ -229,7 +229,7 @@ class JanelaCroqui(QDialog):
         sentidos = cq.SENTIDOS_DO_PILAR if self.pilar else cq.SENTIDOS
         self.sentido = CampoEscolha([(s, s) for s in sentidos], cq.NENHUMA if self.pilar and not any(k[:1] == "D" for k in self.croqui.barras) else sentidos[0])
         self.com_montantes = QCheckBox("Travessas em cada divisão" if self.pilar else "Montantes em cada divisão",
-                                       checked=sum(k[:1] == "M" for k in self.croqui.barras) > 1)
+                                       checked=not self.pilar or sum(k[:1] == "M" for k in self.croqui.barras) > 1)
         self.botao_dividir = QPushButton("Dividir")
         self.botao_dividir.clicked.connect(self.dividir)
         self.onde_divide = QLabel(wordWrap=True)

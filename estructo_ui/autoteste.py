@@ -91,6 +91,10 @@ def rodar(saida: str, projeto: str = "") -> int:
     if projeto:
         etapas.append(("calculo", lambda: _calculo(projeto)))
     etapas.append(("janela", lambda: _janela(projeto, destino.with_suffix(".png"))))
+    import faulthandler
+    # uma queda nativa (VTK, Qt, driver de vídeo) não passa pelo except: o rastro fica neste arquivo, ao lado do relatório
+    quedas = open(destino.with_suffix(".queda.log"), "w", encoding="utf-8")   # noqa: SIM115 (aberto até o fim)
+    faulthandler.enable(quedas)
     relatorio: dict = {"instalado": bool(getattr(sys, "frozen", False)), "etapas": {}}
 
     def gravar() -> None:

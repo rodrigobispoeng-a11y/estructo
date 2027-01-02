@@ -66,6 +66,11 @@ jobs:
           # sem Python no caminho: a cópia tem de andar só com o que o instalador trouxe
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           $pasta = "$env:LOCALAPPDATA\Programs\Estructo"
+          # o computador do GitHub não tem placa de vídeo e só oferece OpenGL 1.1; o VTK pede 3.2. Para abrir a janela com o
+          # 3D, usa o OpenGL por software que já vem com o Qt. Vale só aqui: o instalador não leva essa troca.
+          $gl = Get-ChildItem $pasta -Recurse -Filter opengl32sw.dll | Select-Object -First 1
+          if (-not $gl) { "opengl32sw.dll não veio no instalador"; exit 1 }
+          Copy-Item $gl.FullName "$pasta\opengl32.dll"
           $p = Start-Process "$pasta\Estructo.exe" -ArgumentList "--estructo-autoteste","$PWD\autoteste.json","`"$pasta\_internal\exemplos\Edificio-exemplo-completo.estr`"" -PassThru
           $max = 0
           $fim = (Get-Date).AddMinutes(25)
@@ -74,6 +79,7 @@ jobs:
           }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "tempo esgotado" }
           Get-Content autoteste.json -Encoding utf8
+          Get-Content autoteste.queda.log -Encoding utf8 -ErrorAction SilentlyContinue
           "Processos do Estructo ao mesmo tempo: $max"
           $r = Get-Content autoteste.json -Raw -Encoding utf8 | ConvertFrom-Json
           $ruins = @($r.etapas.PSObject.Properties | Where-Object { -not $_.Value.ok })

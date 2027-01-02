@@ -12,7 +12,7 @@ import math
 from estructo.analitico.estabilidade_limites import NBR_6118, LimitesDeslocamento
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo.elementos import ALVEOLAR
-from estructo.modelo.pre_moldado import _criterio, e_pre_moldado, fck_final_da_peca
+from estructo.modelo.pre_moldado import _criterio, e_misto, e_pre_moldado, fck_final_da_peca, segue_a_9062
 
 AUTOMATICO = "Automático"
 GALPAO, TERREO, MEZANINO, VARIOS = "Galpão", "Térreo com laje", "Um pavimento (mezanino)", "Vários pavimentos"
@@ -101,24 +101,27 @@ def e_peca(edificio, elemento, tipo: str) -> bool:
 
 def sem_majoracao_axial(edificio, criterios=()) -> bool:
     """O pré-moldado não tem o encurtamento dos pilares corrigido na obra: sem o MULAXI (D-3610)."""
+    pilares = [p for p in edificio.pilares if not p.estaca_broca and not p.ficticio]
+    if e_misto(edificio) and not (pilares and all(e_peca(edificio, p, "Pilar") for p in pilares)):
+        return False                     # D-4611: com algum pilar moldado no local ou de aço, a majoração do edifício de concreto
     return e_pre_moldado(edificio) and not _criterio("pre_moldados_mulaxi", edificio, criterios)
 
 
 # --- deslocamento e γz -----------------------------------------------------------------------------------------------------
 def limites_de_deslocamento(edificio, criterios=()) -> LimitesDeslocamento:
-    if not e_pre_moldado(edificio) or _criterio("pre_moldados_alvenaria_encunhada", edificio, criterios):
+    if not segue_a_9062(edificio) or _criterio("pre_moldados_alvenaria_encunhada", edificio, criterios):
         return NBR_6118
     tipo = tipo_da_edificacao(edificio, criterios)
     return LimitesDeslocamento(*LIMITES[tipo], f"NBR 9062, 5.4.3.3, tabela 7, {tipo.lower()}, sem alvenaria encunhada")
 
 
 def usa_gama_z_inteiro(edificio, criterios=()) -> bool:
-    return e_pre_moldado(edificio) and bool(_criterio("pre_moldados_gama_z_inteiro", edificio, criterios))
+    return segue_a_9062(edificio) and bool(_criterio("pre_moldados_gama_z_inteiro", edificio, criterios))
 
 
 def avisos_do_gama_z(projeto, edificio, gamas) -> list[str]:
     """Os avisos da NBR 9062 (5.1.2.12) pelo maior γz das combinações (`desaprumo.GamaZ`)."""
-    if not e_pre_moldado(edificio):
+    if not segue_a_9062(edificio):
         return []
     pede = "a NBR 9062 (5.1.2.12 e Anexo A) pede a 2ª ordem com não linearidade geométrica e física, e os redutores de rigidez usados não valem mais"
     instaveis = [g for g in gamas if g.valor is None and any(a.startswith("S6-GAMA-Z-INSTAVEL") for a in g.avisos)]

@@ -38,7 +38,7 @@ class PosicaoPainel:
     verificacoes: list = field(default_factory=list)         # (nome da laje, motivo da laje inteira, `VerificacaoPainel` ou None)
 
     pi: bool = False                                         # PRE.23: painel π
-    ocorrencias: list = field(default_factory=list)          # do π: (id do pavimento, repetição, id da laje, índice do painel nela)
+    ocorrencias: list = field(default_factory=list)          # (id do pavimento, repetição, id da laje, índice do painel nela)
 
     @property
     def quantidade(self) -> int:
@@ -127,7 +127,7 @@ def _agrupar(edificio, verificar: bool = False) -> tuple[list[PosicaoPainel], di
                     p = achadas[chave] = PosicaoPainel(nome, n.painel, planta, *cortes, tabela=da_tabela[0], armacao=da_tabela[1], pi=pi)
                 p.onde[pav.id] += 1
                 p.lajes[(pav.id, laje.nome)] = p.lajes.get((pav.id, laje.nome), 0) + 1
-                if pi:
+                if pi or verificar:
                     p.ocorrencias.append((pav.id, vez, laje.id, i))
                 if v is not None:
                     p.verificacoes.append((laje.nome, v.motivo, None if v.motivo else v.paineis[i]))

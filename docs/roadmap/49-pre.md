@@ -151,14 +151,15 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 
 **E. Produzir e montar**
 
-- [ ] PRE.15 Agrupar peças iguais em fôrma e em armação (VP1, PP1, LP1), com a contagem; reusa «Igualar elementos»
+- [x] PRE.15 Agrupar peças iguais em fôrma e em armação (VP1, PP1, LP1), com a contagem; reusa «Igualar elementos»
   - [x] PRE.15a Vigas de mesma fôrma com uma armadura só, pela envoltória, com limite de aço a mais em critério
     Feito em 01/01/2027: D-4540; com o critério em 0, o padrão, nada muda
   - [x] PRE.15b O mesmo para os pilares, na prancha e no memorial
     Feito em 01/01/2027: D-4540
   - [x] PRE.15c Nome do grupo e letra de cada peça («FV1-a») na lista de peças, com o desenho de armação ao lado
     Feito em 01/01/2027: D-4541
-  - [ ] PRE.15d Viga girada 180° como a mesma peça
+  - [x] PRE.15d Viga girada 180° como a mesma peça
+    Feito em 02/01/2027: D-4543
 - [x] PRE.16 Pranchas de fabricação no formato do TQS (pedido do Eng. Rodrigo, 24/12/2026: «detalhamento de fôrmas e armaduras dos
   elementos pré-moldados idêntico ao TQS»; passa à frente da fila), em partes:
   _Conferido no código em 29/12/2026: PRE.16a a PRE.16g na main._
@@ -177,9 +178,9 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: D-2824
 - [x] PRE.16g Barras e laços por dentro do estribo mais grosso da ponta, e costura abaixo das barras de cima
   Feito em 26/12/2026: D-3623
-- [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
-  _Em parte (29/12/2026): plantas de montagem das vigotas (PRE.8e) e dos painéis π (PRE.23a3), por pavimento. Faltam as vigas e os pilares, a
-  separação por etapa e a planilha._
+- [x] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
+  _Em parte (29/12/2026): plantas de montagem das vigotas (PRE.8e) e dos painéis π (PRE.23a3), por pavimento._
+  Feito em 01/01/2027: vigas e pilares por pavimento e etapa, relatório e planilha (D-4542). As plantas dos painéis seguem por pavimento
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas
 

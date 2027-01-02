@@ -18,7 +18,8 @@ if __name__ == "__main__":
     for c in ed.conjuntos_metalicos:
         if c.nome.startswith("PN"):
             c.pontos = [(13.2 if x > 12 else x, *r) for x, *r in c.pontos]
-    for d in md.documentos(ed, projeto.criterios)[0]:
+    nomes = frozenset(i.nome for i in md.inventario(md.montar(ed, projeto.criterios)) if "steel deck" in i.nome)
+    for d in md.documentos(ed, projeto.criterios, md.Escolha(desenhos=nomes))[0]:
         if "steel deck" in d.nome:
             nome = os.path.join(saida, f"AS.9j-{d.nome.replace(' ', '-')}.pdf")
             saida_folha.exportar_pdf_documento(d, nome)

@@ -1,5 +1,6 @@
 """AS.9b: a prancha de telhamento. Oráculos à mão no galpão de `test_fechamentos_as9a`: cada água tem L = 6·√1,01 = 6,02993 m, a telha passa 0,10 m do
 beiral e das pontas das terças, e 15,20/0,98 m dão 15 chapas inteiras e uma de 0,50 m por água."""
+import dataclasses
 import math
 
 import numpy as np
@@ -96,7 +97,8 @@ def test_planta_de_telhamento():
     assert t.count("15× TL1-1") == 2 and t.count("i = 10,0 %") == 2
     # 30 × 0,98 × 6,12993 × 4,81 kg e 2 × 0,50 × 6,12993 × 4,81 kg
     assert _linha(t, "TL1-1") == ["TL1-1", "30", "980", "6130", "Inteira", "866,9"] and _linha(t, "TL1-2") == ["TL1-2", "2", "500", "6130", "Cortada", "29,5"]
-    assert _linha(t, "TL1-A1")[1:5] == ["1", "Cumeeira", "600", "15200"] and _linha(t, "TL1-A2")[1:5] == ["4", "Rufo lateral", "400", "6130"]
+    assert _linha(t, "TL1-A1")[1:5] == ["1", "Cumeeira", "600", "15200"] and _linha(t, "TL1-A2")[1:5] == ["4", "Rufo lateral", "440", "6130"]
+    # rufo: 200 + 200 + 20 da pingadeira + 2 × 10 das bainhas (D-4587)
     # 2 × 15,20 × 6,129925 = 186,350 − 0,0003 m²; ao longo da água: beiral de 100 e as terças a cada L/4 = 1507 mm
     assert t.count("1507") >= 8 and t.count("100") == 2 and "186,3 m²" in t and "15200" in t
     assert {"A", "B", "C"} <= set(t) and not any("recortadas" in x for x in t)
@@ -403,9 +405,22 @@ def test_corte_interrompido():
     assert t.count("1200") == 2 and "04x POR TELHA EM CADA LONGARINA" in t
 
 
-def test_painel_isotermico_nao_ganha_parafuso_de_telha():
+def test_isofachada_com_o_clipe_e_os_parafusos_do_manual():
+    """AS.2z6, pedido do Eng. Rodrigo de 02/01/2027: 1 clipe por painel em cada longarina e 2 parafusos 12-14 × 1.1/2" por clipe (manual do Isofachada)."""
     p, e, _f, _telha = _parede(produto={"linha": pr.ISOTERMICO, "produto": "Isofachada 1100", "espessura": "50 mm"})
     t = _textos(_docs(p, e)["Detalhes do telhamento - TP1"])
+    assert "DISPOSIÇÃO DOS PAINÉIS" in t and not any(x.startswith("SEÇÃO") or "pelo fabricante" in x for x in t)
+    assert {"CLIPE PAINEL 50 mm", "01x POR PAINEL EM CADA LONGARINA", 'PFS 12-14x1.1/2"', "02x POR CLIPE"} <= set(t)
+
+
+def test_painel_isotermico_nao_ganha_parafuso_de_telha(monkeypatch):
+    """O de que não há manual; a mesma seção com outro nome."""
+    outro = dataclasses.replace(pr.PRODUTOS["Isofachada 1100"], nome="Painel frigorífico 1100")
+    monkeypatch.setitem(pr.PRODUTOS, outro.nome, outro)
+    p, e, _f, _telha = _parede(produto={"linha": pr.ISOTERMICO, "produto": outro.nome, "espessura": "50 mm"})
+    docs = _docs(p, e)
+    assert not any(n.startswith("Fixações") for n in docs)
+    t = _textos(docs["Detalhes do telhamento - TP1"])
     assert "DISPOSIÇÃO DOS PAINÉIS" in t and not any("PFS" in x or x.startswith("SEÇÃO") for x in t) and any("pelo fabricante" in x for x in t)
 
 

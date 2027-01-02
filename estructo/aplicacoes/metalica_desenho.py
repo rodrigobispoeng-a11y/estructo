@@ -36,6 +36,7 @@ from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_deck_detalhes as dt
 from estructo.aplicacoes import metalica_gabarito as mg
+from estructo.aplicacoes import metalica_fixacoes_tipicas as ft
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import metalica_nomes as nm
@@ -312,6 +313,8 @@ def inventario(obra: Obra) -> list[Item]:
             saida.append(Item(GRUPO_LIGACOES, f"{mtl.DAS_CALHAS} - {d.nome}", ", ".join(das_calhas), tipo=DE_CALHAS))
         if mtl.tem_recortadas(d):
             saida.append(Item(GRUPO_LIGACOES, f"{mtl.RECORTADAS} - {d.nome}", d.p.produto.nome, tipo=_DA_MACRO[d.macro.tipo]))
+    for xs in (tipicas := ft.grupos(obra.telhas)):                                       # AS.2z6
+        saida.append(Item(GRUPO_LIGACOES, ft.nome(xs, tipicas), ", ".join(t.lower() for t in ft.titulos(obra.o, xs)), tipo=_DA_MACRO[xs[0].macro.tipo]))
     das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas if not c.perfil}
     dos_tubos = []
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
@@ -432,6 +435,8 @@ def _telhamento(obra: Obra, quer) -> list:
                   if any(x.da_calha or not calhas for x in d.cortes) and quer(f"{nome} - {d.nome}")]
     corpos = mtl.corpos(o.edificio, obra.telhas) if dos_cortes else []
     docs += [mtl.detalhes(o, d, corpos, (1200 if calhas else 1000) + 10 * k, calhas) for k, d, calhas in dos_cortes]
+    tipicas = ft.grupos(obra.telhas)
+    docs += [ft.documento(o, xs, nome, _tabela, 1400 + k) for k, xs in enumerate(tipicas) if quer(nome := ft.nome(xs, tipicas))]
     for k, d in enumerate(obra.telhas):
         if quer(nome := f"{mtl.RECORTADAS} - {d.nome}"):
             novos = mtl.recortadas(o, d, 1500 + 10 * k)

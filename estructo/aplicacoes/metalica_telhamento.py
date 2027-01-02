@@ -52,6 +52,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import calhas
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
+from estructo.modelo import fixacoes_fechamento as fx
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import produtos_fechamento as pr
@@ -65,6 +66,7 @@ FICA, EMENDA_DO_CORTE = 260.0, 30.0       # mm: o que se vê da ponta da chapa a
 ESCALAS_DAS_RECORTADAS = (20, 25, 30, 40, 50, 75, 100)
 RECORTADA_MM, LINHA_DE_RECORTADAS_MM, ALTURA_DAS_RECORTADAS_MM = 150.0, 620.0, 440.0       # no papel
 DENTRO = 0.30                # m: um eixo a menos disto da parede ainda é dela
+NOTAS_MM = 145.0             # no papel, a largura das notas
 NO_VALE = 0.012              # m, da borda da chapa: o corte ao longo dela passa pelo vale da onda
 COM_CALHA = "BEIRAL COM CALHA"
 ENTRE_AGUAS, NO_CONDUTOR = "CALHA ENTRE ÁGUAS", "CALHA ENTRE ÁGUAS NO CONDUTOR"                    # AS.9o
@@ -291,6 +293,11 @@ ENTRE_ONDAS_MM = 0.5                     # no papel: duas linhas da onda mais ju
 RAMPA_MM = 1.0                           # no papel: rampa mais estreita do que isto sai só com a borda da onda alta
 
 
+def _no_vale(produto) -> float:
+    """m da borda da telha a um ponto do vale; na que começa no meio da onda alta, depois da rampa."""
+    return NO_VALE + (produto.crista / 2 + produto.rampa if produto.borda_na_crista else 0.0)
+
+
 def dobras_da_onda(produto, escala: int) -> list[float]:
     """Onde a telha vista de frente muda de plano, em m da largura útil: o pé e o alto de cada rampa; na ondulada, o alto e o baixo de cada onda. O que
     fica junto demais no papel se reduz às bordas da onda alta e, menor ainda, ao meio dela. Vazio nas chapas lisas."""
@@ -304,6 +311,8 @@ def dobras_da_onda(produto, escala: int) -> list[float]:
     meia = [alta / 2] if alta >= menor else [0.0]
     if rampa >= RAMPA_MM * escala / 1000 and alta >= menor and p - alta - 2 * rampa >= menor:
         meia.append(alta / 2 + rampa)
+    if produto.borda_na_crista:
+        return sorted({x for k in range(ondas + 1) for m in meia for lado in (-1, 1) if 1e-6 < (x := round(k * p + lado * m, 6)) < produto.util - 1e-6})
     return sorted({round((k + 0.5) * p + lado * m, 6) for k in range(ondas) for m in meia for lado in (-1, 1)})
 
 
@@ -823,7 +832,7 @@ def _vale(d: DaMacro, k: int, s0: float, s1: float, perto: float) -> float | Non
     """t no vale de uma chapa que vai de s0 a s1, a mais perto de `perto`."""
     from shapely.geometry import LineString
     regiao = d.p.faces[k].regiao.buffer(1e-6)
-    ts = [c.t0 + NO_VALE for c in d.p.chapas if c.face == k]
+    ts = [c.t0 + _no_vale(d.p.produto) for c in d.p.chapas if c.face == k]
     ts = [t for t in ts if regiao.contains(LineString([(t, s0), (t, s1)]))]
     return min(ts, key=lambda t: abs(t - perto), default=None)
 
@@ -934,7 +943,7 @@ def _junto_de_um_suporte(d: DaMacro, k: int, calha) -> float:
     t0, _s0, t1, _s1 = face.regiao.bounds
     ts = [t for f in b.faixas for t in calha.posicoes_dos_suportes(*f)]
     onda = [(a[0] + b[0]) / 2 for a, b in pairwise(d.p.produto.secao(d.p.variante)) if a[2] == b[2] == min(q[2] for q in d.p.produto.secao(d.p.variante))]
-    vales = sorted(c.t0 + x for c in d.p.chapas if c.face == k and c.inteira for x in (NO_VALE, *(x for x in onda if 0.03 < x < d.p.produto.util - 0.03)))
+    vales = sorted(c.t0 + x for c in d.p.chapas if c.face == k and c.inteira for x in (_no_vale(d.p.produto), *(x for x in onda if 0.03 < x < d.p.produto.util - 0.03)))
     dentro = [t for t in vales if t0 + LONGE_DO_OITAO < t < t1 - LONGE_DO_OITAO] or vales
     return min(dentro, key=lambda t: min(abs((s - t) * atras - ATRAS / 2000) for s in ts))
 
@@ -1090,7 +1099,13 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int, das_calhas: bool = Fal
     desde = len(f.objetos)
     solta = False
     if not das_calhas and mt.tem_onda(d):
-        x = mt.secao(f, d, x, y, apoio)
+        antes = len(f.objetos)
+        direita = mt.secao(f, d, x, y, apoio)
+        if x > coluna and direita > PLANTA_MM[0] * f.mm:     # não cabe ao lado da disposição: vai para baixo dela
+            del f.objetos[antes:]
+            x, y = coluna, f.caixa()[1] - 14.0 * f.mm
+            direita = mt.secao(f, d, x, y, apoio)
+        x = direita
         solta = x + mt.LARGURA_DA_COSTURA * f.mm > PLANTA_MM[0] * f.mm                # não cabe ao lado: abre a fila dos cortes
         if not solta:
             x = mt.costura(f, d, x, y)
@@ -1106,10 +1121,10 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int, das_calhas: bool = Fal
         titulo, q = f"CORTE {c.letra} - {c.titulo}", c.mapa((0.0, c.meia[1][1]))[1]
         antes = len(f.objetos)
 
-        def desenhar(x, y, c=c, titulo=titulo, q=q, antes=antes) -> tuple:
-            """Com a origem do corte em x. Devolve a caixa."""
+        def desenhar(x, y, desce=0.0, c=c, titulo=titulo, q=q, antes=antes) -> tuple:
+            """Com a origem do corte em x, o título em y e o corte `desce` mais para baixo (negativo, para cima: sem o vão da janela vazia). Devolve a caixa."""
             del f.objetos[antes:]
-            f.em(x, y - 14.0 * f.mm - q / 1000)
+            f.em(x, y - desce - 14.0 * f.mm - q / 1000)
             fim = _um_corte(f, o, d, c, tudo, apoio)
             meio = len(f.objetos)
             f.sublinhado(titulo, (fim[0], y), f"1:{ESCALA_DOS_CORTES}")
@@ -1118,12 +1133,13 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int, das_calhas: bool = Fal
         x0, y0, x1, y1 = desenhar(0.0, 0.0)                  # primeiro para medir, com as chamadas
         if x > coluna and x + x1 - x0 > PLANTA_MM[0] * f.mm:
             x, y = coluna, fundo - 14.0 * f.mm
-        x0, y0, x1, y1 = desenhar(x - x0, y - max(0.0, y1 + 10.0 * f.mm))
+        x0, y0, x1, y1 = desenhar(x - x0, y, y1 + 10.0 * f.mm)
         fundo = min(fundo, y0)
         x = x1 + 14.0 * f.mm
     f.em(0.0, 0.0)
     if not das_calhas and (notas := mt.notas(d)):
-        escrever_notas(f, notas, 0.0, f.caixa()[1] - 10.0 * f.mm)
+        ao_lado = x + NOTAS_MM * f.mm <= PLANTA_MM[0] * f.mm                          # na fila do último corte, quando sobra lugar
+        escrever_notas(f, notas, *((x, y) if ao_lado else (0.0, f.caixa()[1] - 10.0 * f.mm)))
     return _documento(f, f"{nome} - {d.nome}", LIGACOES, ordem)
 
 
@@ -1177,8 +1193,8 @@ def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:
             for a, b in trechos[:2]:
                 abas.append((a, b) if math.dist(b, dobra) < math.dist(a, dobra) else (b, a))
                 n = _para_cima(b - a)
-                _cotar(f, oc, a, b, n if n @ ((a + b) / 2 - m) >= 0 else -n, COTA_1, f"{1000 * x.desenvolvimento / 2:.0f}")
-    fixacoes = mt.fixar(f, oc, d, c, ls, lambda p: c.mapa(no_corte(p)), visivel, abas, mt.caixa_alta(d), apoio, lambda face, s: _barras_em(o.edificio, face, s)) if mt.tem_onda(d) else []
+                _cotar(f, oc, a, b, n if n @ ((a + b) / 2 - m) >= 0 else -n, COTA_1, f"{1000 * x.aba:.0f}")
+    fixacoes = mt.fixar(f, oc, d, c, ls, lambda p: c.mapa(no_corte(p)), visivel, abas, mt.caixa_alta(d), apoio, lambda face, s: _barras_em(o.edificio, face, s)) if mt.tem_onda(d) or fx.com_detalhe(d.p.produto, d.p.variante) else []
     for textos, p in fixacoes:
         _chamar(f, oc, textos, [p], c.meia)
     # uma chamada por peça que o plano corta ou que se vê bem

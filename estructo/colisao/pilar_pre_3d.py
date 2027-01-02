@@ -17,6 +17,8 @@ PAREDE_BAINHA = 0.0005                  # m, da chapa corrugada
 COR_BAINHA = (0.36, 0.44, 0.52)
 OPACIDADE_BAINHA = 0.75
 LADOS_BAINHA = 24
+NO_MEIO = 0.03                          # m do eixo do pilar: o grampo que abraça a barra do meio da face
+PERTO = 0.05                            # m, na altura: as barras que o grampo pode encontrar
 
 
 def dados(p) -> dict:
@@ -62,14 +64,39 @@ def bainhas(d: dict) -> list[b3.Barra3D]:
     return saida
 
 
-def _alcas(d: dict, barras) -> list[b3.Barra3D]:
-    """As duas na face −y, a da fôrma que mostra as alças, com o laço ao longo do pilar, no meio dela ou ao lado do furo de levantamento."""
+def _alcas(d: dict, barras, contatos=()) -> tuple[list[b3.Barra3D], list[b3.Barra3D]]:
+    """(barras, alças): as duas na face −y, a da fôrma que mostra as alças, com o laço ao longo do pilar, no meio dela ou ao lado do furo de
+    levantamento. O estribo ou grampo que ainda encontra uma delas sobe ou desce o preciso (D-4539), como na viga (PRE.23q)."""
     if not d.get("alca"):
-        return []
-    meia, fora = d["h"] / 2, d["alca"]["fora"]
+        return list(barras), []
+    meia, fora, c = d["h"] / 2, d["alca"]["fora"], d["cobrimento"]
+
+    def em_pe(b, **campos):
+        return replace(b, pontos=tuple((y, meia - z, x) for x, y, z in b.pontos), **campos)
     deitadas = [replace(b, pontos=tuple((z, x, meia - y) for x, y, z in b.pontos)) for b in barras]
     alcas = a3.colocar(d["alca"], [(fora, False, 1.0), (-fora, True, -1.0)], d["comprimento"], d["h"], deitadas, d["nome"])
-    return [replace(b, pontos=tuple((y, meia - z, x) for x, y, z in b.pontos), sai_por=(0.0, -1.0, 0.0, meia)) for b in alcas]
+    afastadas = a3.afastar_estribos(alcas, deitadas, d["comprimento"], contatos,
+                                    lambda b, x: c <= x - b.diametro() / 2000.0 and x + b.diametro() / 2000.0 <= d["comprimento"] - c)
+    alcas = [em_pe(b, sai_por=(0.0, -1.0, 0.0, meia)) for b in alcas]
+    barras = [b if nova is antes else em_pe(nova) for b, antes, nova in zip(barras, deitadas, afastadas)]
+    return _grampos_do_outro_lado(barras, alcas, contatos), alcas
+
+
+def _grampos_do_outro_lado(barras, alcas, contatos) -> list[b3.Barra3D]:
+    """O grampo da barra do meio da face que corre onde está o gancho de uma alça passa a abraçar a barra pelo outro lado, se ali ficar livre."""
+    from estructo.colisao import ocorrencias as oc
+    saida, contatos = list(barras), tuple(contatos)
+    for k, g in enumerate(saida):
+        if g.papel != "estribo" or g.fechada or len(g.pontos) != 2 or not oc.interpenetracoes([g, *alcas], contatos):
+            continue
+        eixo = 0 if abs(g.pontos[0][0] - g.pontos[1][0]) < 1e-9 else 1
+        if abs(g.pontos[0][eixo]) > NO_MEIO:
+            continue
+        outro = replace(g, pontos=tuple(tuple(-v if i == eixo else v for i, v in enumerate(p)) for p in g.pontos))
+        perto = [*alcas, *(b for b in saida if b.id != g.id and min(p[2] for p in b.pontos) < g.pontos[0][2] + PERTO and max(p[2] for p in b.pontos) > g.pontos[0][2] - PERTO)]
+        if not any(g.id in o.ids for o in oc.interpenetracoes([outro, *perto], contatos)):
+            saida[k] = outro
+    return saida
 
 
 def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, list]:
@@ -153,8 +180,9 @@ def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, l
         nova(d["marca_esperas"], ((x, y, topo - embutida), (x, y, topo + altura), ponta), phi_e, "50A", sai_por=(0.0, 0.0, 1.0, topo))
     concreto = [hp.Prisma(d["nome"], ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)), d["comprimento"], cobrimento=c, papel="pilar")]
     barras += dos_consolos
-    barras += _alcas(d, [*barras, *bainhas(d)])
-    concreto += misulas
     tubos = bainhas(d)
+    todas, alcas = _alcas(d, [*barras, *tubos], contatos)
+    barras = [*todas[:len(barras)], *alcas]
+    concreto += misulas
     vista = [cn._solido(f"{d['nome']}:{x.id}", d["nome"], BAINHA, cn.tubo(x, lados=LADOS_BAINHA), COR_BAINHA, OPACIDADE_BAINHA) for x in tubos]
     return barras, concreto, contatos, vista, tubos

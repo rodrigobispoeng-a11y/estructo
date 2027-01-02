@@ -255,12 +255,13 @@ class ArranjoCircular:
 
 
 def catalogo_circular(diametro: float, *, bitolas, cobrimento: float = 0.03, estribo_mm: float = 5.0,
-                      dmax_agregado_mm: float = 19.0) -> list[ArranjoCircular]:
+                      dmax_agregado_mm: float = 19.0, espacamento_maximo_mm: float = 400.0) -> list[ArranjoCircular]:
     """Arranjos da seção circular que cabem, em ordem de peso (18.4.2.2): n ≥ 6; distância entre eixos de vizinhas
     (corda 2r·sen(π/n)) ≤ mín(2·D; 400 mm), com bmín = D; espaço livre entre barras ≥ máx(20 mm; φ; 1,2·dmáx).
-    Empate de área: menos barras, depois bitola maior."""
+    Empate de área: menos barras, depois bitola maior. `espacamento_maximo_mm`: o critério, no lugar dos 400 mm (D-4539)."""
+    from estructo.pilares.verificacao import limite_dos_eixos
     out = []
-    lim = min(2.0 * diametro * 1000.0, 400.0)
+    lim = limite_dos_eixos(diametro, espacamento_maximo_mm)
     for phi in sorted(bitolas):
         r = ArranjoCircular(phi, 6, diametro).raio(cobrimento=cobrimento, estribo_mm=estribo_mm)
         if r <= 0.0:
@@ -311,16 +312,16 @@ _CATALOGOS_MAX = 256
 
 
 def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: float = 5.0,
-                       dmax_agregado_mm: float = 19.0) -> list[ArranjoPoligonal]:
+                       dmax_agregado_mm: float = 19.0, espacamento_maximo_mm: float = 400.0) -> list[ArranjoPoligonal]:
     """`_catalogo_poligonal` guardado pelos argumentos exatos (PG.70): só depende do contorno, e a busca de cada bitola,
     a troca do estribo e a uniformização entre os lances pediam o mesmo catálogo de novo."""
     from estructo.pilares.verificacao import chave_dos_aneis
     bitolas = tuple(bitolas)
-    chave = (chave_dos_aneis(secao), repr((bitolas, cobrimento, estribo_mm, dmax_agregado_mm)))
+    chave = (chave_dos_aneis(secao), repr((bitolas, cobrimento, estribo_mm, dmax_agregado_mm, espacamento_maximo_mm)))
     cat = _CATALOGOS.get(chave)
     if cat is None:
         cat = tuple(_catalogo_poligonal(secao, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm,
-                                        dmax_agregado_mm=dmax_agregado_mm))
+                                        dmax_agregado_mm=dmax_agregado_mm, espacamento_maximo_mm=espacamento_maximo_mm))
         if len(_CATALOGOS) >= _CATALOGOS_MAX:
             _CATALOGOS.clear()
         _CATALOGOS[chave] = cat
@@ -328,12 +329,12 @@ def catalogo_poligonal(secao, *, bitolas, cobrimento: float = 0.03, estribo_mm: 
 
 
 def _catalogo_poligonal(secao, *, bitolas, cobrimento: float, estribo_mm: float,
-                        dmax_agregado_mm: float) -> list[ArranjoPoligonal]:
+                        dmax_agregado_mm: float, espacamento_maximo_mm: float) -> list[ArranjoPoligonal]:
     """Arranjos que cabem, em ordem de peso: para cada bitola, distância-alvo de mín(2·bmín; 400 mm) para baixo em
     passos de 25 mm até o espaçamento livre mínimo da 18.4.2.2 (máx(20 mm; φ; 1,2·dmáx)) entre barras da mesma
-    aresta. Empate de área: menos barras, depois bitola maior."""
-    bmin = menor_espessura(secao)
-    s_max = min(2.0 * bmin * 1000.0, 400.0)
+    aresta. Empate de área: menos barras, depois bitola maior. `espacamento_maximo_mm`: o critério, no lugar dos 400 mm (D-4539)."""
+    from estructo.pilares.verificacao import limite_dos_eixos
+    s_max = limite_dos_eixos(menor_espessura(secao), espacamento_maximo_mm)
     vistos, out = set(), []
     for phi in sorted(bitolas):
         d = cobrimento + mm_para_m(estribo_mm) + mm_para_m(phi) / 2.0
@@ -367,7 +368,8 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
                             estribo_mm: float = 5.0, dmax_agregado_mm: float = 19.0, emenda_traspasse: bool = True,
                             fator_vertice: float = 1.25, gama_n: float = 1.0, torcao: dict | None = None,
                             catalogo=None, circular: bool = False, aceita=None, aceita_secao=None,
-                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, aco=None, **kw_lance):
+                            pilar_padrao: dict | None = None, taxa_maxima: float = 0.08, aco=None,
+                            espacamento_maximo_mm: float = 400.0, **kw_lance):
     """Arranjo de menor peso do `catalogo_poligonal` que passa no detalhamento (U.10a, com a D-301) e em todas as
     seções do lance com a 2ª ordem pelo método geral (`lance_metodo_geral`, U.10b2d), refeitas por arranjo (a lei
     M-1/r depende da armadura). `lance.secao` dá o concreto e o contorno; as barras dela são ignoradas.
@@ -397,7 +399,8 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
 
     base = replace(lance.secao, barras=[])
     cat = list(catalogo) if catalogo is not None else catalogo_poligonal(
-        base, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm, dmax_agregado_mm=dmax_agregado_mm)
+        base, bitolas=bitolas, cobrimento=cobrimento, estribo_mm=estribo_mm, dmax_agregado_mm=dmax_agregado_mm,
+        espacamento_maximo_mm=espacamento_maximo_mm)
     if not cat:
         raise SemArranjo("nenhum arranjo cabe na seção")
 
@@ -448,7 +451,7 @@ def menor_arranjo_poligonal(lance, esforcos, rotacao: float, *, bitolas, cobrime
         det = verificar_arranjo(sec, [("Nd", nd, 0.0, 0.0)], dmax_agregado_mm=dmax_agregado_mm,
                                 emenda_traspasse=emenda_traspasse, cobrimento=cobrimento, estribo_mm=estribo_mm,
                                 aproveitamento=False, fator_vertice=fator_vertice, circular=circular,
-                                taxa_maxima=taxa_maxima)
+                                taxa_maxima=taxa_maxima, espacamento_maximo_mm=espacamento_maximo_mm)
         falha = next((v for v in det if not v.ok), None)
         if falha is not None:
             recusados.append((arr, f"{falha.item}: {falha.porque}"))

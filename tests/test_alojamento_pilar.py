@@ -73,6 +73,14 @@ def test_alternativas_atendem_pela_conta_a_mao_e_a_escolha_fica_no_pilar(process
     p.alojamentos = {la.lance_id: al.como_dict(alts[1].arranjo)}
     r = dimensionar_lance_do_modelo(ed, p, la.lance_id, la.esforcos)
     assert r.escolha.arranjo == alts[1].arranjo
+    # D-4539: o critério do espaçamento máximo orienta a busca; o arranjo escolhido fica só com o limite da 18.4.2.2
+    from estructo.pilares.opcoes import OpcoesPilar
+    op, vao = OpcoesPilar(espacamento_maximo_mm=100.0), (B - 2 * (c + 0.005 + 0.005)) / (alts[1].arranjo.nx - 1)
+    assert vao > 0.10
+    assert dimensionar_lance_do_modelo(ed, p, la.lance_id, la.esforcos, opcoes=op).escolha.arranjo == alts[1].arranjo
+    p.alojamentos = {}
+    livre = dimensionar_lance_do_modelo(ed, p, la.lance_id, la.esforcos, opcoes=op).escolha.arranjo
+    assert (B - 2 * (c + 0.005 + 0.005)) / (livre.nx - 1) <= 0.103
     # um arranjo que não atende (4 ø10 só nos cantos): o lance não dimensiona
     p.alojamentos = {la.lance_id: al.como_dict(ArranjoRetangular(2, 2, 10.0))}
     with pytest.raises(ValueError):

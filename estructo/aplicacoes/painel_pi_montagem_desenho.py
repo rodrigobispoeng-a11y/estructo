@@ -51,10 +51,7 @@ def documentos(edificio, criterios=()) -> list[dd.DocumentoDesenho]:
     construcao = _criterio("pre_moldados_vigota_carga_construcao", edificio, criterios)
     saida = []
     for pav in edificio.pavimentos:
-        lajes: dict[str, set[int]] = {}
-        for pav_id, vez, laje, _i in (x for p in pecas.values() for x in p.posicao.ocorrencias):
-            if pav_id == pav.id:
-                lajes.setdefault(laje, set()).add(vez)
+        lajes = mp.lajes_das_posicoes((p.posicao for p in pecas.values()), pav.id)
         if not lajes:
             continue
 
@@ -72,16 +69,9 @@ def documento(edificio, pavimento, pecas: dict, construcao: float, escala: int, 
     mm, objetos, rotulos = f.mm, f.objetos, []
     ld._forma(objetos, edificio, pavimento.id, mm, titulos, rotulos, da_etapa.fora)
     vez = da_etapa.repeticoes[0]
-    marcas: dict[str, dict[int, str]] = {}           # laje → a marca de cada painel dela nesta repetição
-    for peca in pecas.values():
-        for pav_id, k, laje_id, i in peca.posicao.ocorrencias:
-            if (pav_id, k) == (pavimento.id, vez):
-                marcas.setdefault(laje_id, {})[i] = peca.nome
+    marcas = mp.marcas_das_lajes((p.posicao for p in pecas.values()), pavimento.id, vez)
     lidas = [pt.ler(x, pavimento.id, vez) for x in pavimento.lajes if x.id in marcas]
-    for laje in lidas:
-        if laje.id in da_etapa.de_pe:
-            for anel in (a for q in laje.nervura.paineis for a in (q.contorno, *q.furos)):
-                f.prim(mpd.N_JA, "Polilinha", list(anel), fechada=True)
+    _ja_montadas(f, lidas, da_etapa)
     lajes = [x for x in lidas if x.id in da_etapa.sobem]
     for laje in lajes:
         for i, q in enumerate(laje.nervura.paineis):
@@ -96,13 +86,21 @@ def documento(edificio, pavimento, pecas: dict, construcao: float, escala: int, 
     x0, y0, _x1, y1 = mpd.quadro_da_etapa(f, edificio, pavimento, da_etapa, titulos)
     linhas = _linhas_do_quadro(daqui, quantos)
     y = td.quadro_simples(objetos, "Montagem dos painéis duplo T", COLUNAS, linhas, x0, y0 - 8.0 * mm, mm)
-    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(pavimento.id, pecas, quantos, da_etapa), mpd.notas_da_etapa(pavimento, da_etapa, etapas))
+    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(pavimento.id, [p.posicao for p in pecas.values()], quantos, da_etapa), mpd.notas_da_etapa(pavimento, da_etapa, etapas))
     nome = mpd.titulo_da_etapa(objetos, pavimento, f"{pavimento.nome} - Montagem dos painéis duplo T", da_etapa, etapas, x0, y1, escala)
     doc = dd.DocumentoDesenho(tipo=pd.TIPO, nome=nome, escala=escala, niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=list(objetos))
     doc.pasta, doc.pavimento_id = pd.PASTA, pavimento.id
     doc.aplicacao = {"tipo": APLICACAO, "escala": escala, "lajes": [x.id for x in lajes], "paineis": [p.nome for p in daqui],
                      "objetos": [o.id for o in doc.objetos]}
     return doc
+
+
+def _ja_montadas(f, lidas, da_etapa: mp.LajesDaEtapa) -> None:
+    """Os painéis que já estão de pé, só no contorno."""
+    for laje in lidas:
+        if laje.id in da_etapa.de_pe:
+            for anel in (a for q in laje.nervura.paineis for a in (q.contorno, *q.furos)):
+                f.prim(mpd.N_JA, "Polilinha", list(anel), fechada=True)
 
 
 def _painel(f, laje, q, peca: lpi.PecaPi) -> None:
@@ -186,15 +184,15 @@ def _linhas_do_quadro(pecas: list, quantos: Counter) -> list[tuple]:
     return saida
 
 
-def _repeticoes(pavimento_id: str, pecas: dict, quantos: Counter, da_etapa: mp.LajesDaEtapa) -> list[str]:
+def _repeticoes(pavimento_id: str, posicoes: list, quantos: Counter, da_etapa: mp.LajesDaEtapa) -> list[str]:
     """A planta é a da primeira das repetições dela; a que leva outras peças sai escrita."""
     _primeira, *outras = da_etapa.repeticoes
     if not outras:
         return []
     notas = [] if da_etapa.etapa is not None else [f"O quadro é de um pavimento; a planta se repete em {len(outras) + 1}."]
     for k in outras:
-        desta = Counter({p.nome: sum((pav, vez) == (pavimento_id, k) and laje in da_etapa.sobem for pav, vez, laje, _i in p.posicao.ocorrencias)
-                         for p in pecas.values()})
+        desta = Counter({p.nome: sum((pav, vez) == (pavimento_id, k) and laje in da_etapa.sobem for pav, vez, laje, _i in p.ocorrencias)
+                         for p in posicoes})
         if +desta != quantos:
             notas.append(f"ATENÇÃO: a {k}ª repetição leva outros painéis: " + ", ".join(f"{n} {nome}" for nome, n in desta.items() if n) + ".")
     return notas

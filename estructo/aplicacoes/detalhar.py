@@ -693,10 +693,12 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
     from estructo.aplicacoes import painel_alveolar_desenho as pad
+    from estructo.aplicacoes import painel_alveolar_montagem_desenho as pam
     from estructo.aplicacoes import painel_pi_desenho as pip
     from estructo.aplicacoes import painel_pi_montagem_desenho as ppm
     from estructo.lajes import ponta_pi
     from estructo.modelo import bainhas_da_capa as bc
+    from estructo.modelo import pecas_alveolares as pal
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
     lista = pc.pecas(edificio, criterios)
@@ -710,7 +712,9 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     esperas_do_pi = ponta_pi.do_edificio(projeto, edificio, diafragmas)
     avisos += [f"{x.peca}: painel π sem as barras da ponta que passam a força do vento para a cinta: {x.motivo}" for x in esperas_do_pi.values() if x.motivo]
     do_pi = pip.documentos(edificio, criterios, esperas_do_pi) + ppm.documentos(edificio, criterios)
-    return pd.documentos(edificio, criterios, da_forma) + pad.documentos(edificio, criterios) + do_pi, avisos
+    posicoes = pal.posicoes(edificio)
+    alveolares = pad.documentos(edificio, criterios, posicoes) + pam.documentos(edificio, criterios, posicoes)
+    return pd.documentos(edificio, criterios, da_forma) + alveolares + do_pi, avisos
 
 
 def _do_diafragma(ctx, avisos: list) -> list:
@@ -955,7 +959,8 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
     _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar"),
                                                 ("forma_pre_moldado", "painel_pi"), ("armadura_laje", "painel_pi"),
-                                                ("forma_pre_moldado", "montagem_paineis_pi"), ("forma_pre_moldado", "montagem_pecas")},
+                                                ("forma_pre_moldado", "montagem_paineis_pi"), ("forma_pre_moldado", "montagem_alveolares"),
+                                                ("forma_pre_moldado", "montagem_pecas")},
          _pecas_com_diafragma),
     # MET.22: também só geometria, na etapa da estrutura metálica
     _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
@@ -1306,7 +1311,7 @@ def _montagem_em_outras_etapas(doc, docs, edificio) -> bool:
         return set(a.get("lajes") or a.get("elementos") or ())
     tipo = (doc.aplicacao or {}).get("tipo")
     novas = [d for d in docs if d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == tipo]
-    if tipo not in ("montagem_vigotas", "montagem_paineis_pi", "montagem_pecas") or not novas:
+    if tipo not in ("montagem_vigotas", "montagem_paineis_pi", "montagem_alveolares", "montagem_pecas") or not novas:
         return False
     existem = {x.id for x in (*edificio.pilares, *(x for p in edificio.pavimentos for x in (*p.vigas, *p.lajes)))}
     return pecas(doc) & existem <= set().union(*map(pecas, novas))

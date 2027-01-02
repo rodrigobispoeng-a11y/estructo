@@ -102,6 +102,25 @@ class LajesDaEtapa:
     fora: frozenset[str] = frozenset()      # vigas, pilares e lajes de peças que em alguma delas ainda não subiram
 
 
+def lajes_das_posicoes(posicoes, pavimento_id: str) -> dict[str, set[int]]:
+    """Id da laje do pavimento → as repetições em que ela tem painéis das `posicoes` (`pecas_alveolares.PosicaoPainel`), para `das_lajes`."""
+    saida: dict[str, set[int]] = {}
+    for pav_id, vez, laje, _i in (x for p in posicoes for x in p.ocorrencias):
+        if pav_id == pavimento_id:
+            saida.setdefault(laje, set()).add(vez)
+    return saida
+
+
+def marcas_das_lajes(posicoes, pavimento_id: str, vez: int) -> dict[str, dict[int, str]]:
+    """Id da laje → {índice do painel nela: marca dele} na repetição `vez` do pavimento."""
+    saida: dict[str, dict[int, str]] = {}
+    for p in posicoes:
+        for pav_id, k, laje, i in p.ocorrencias:
+            if (pav_id, k) == (pavimento_id, vez):
+                saida.setdefault(laje, {})[i] = p.nome
+    return saida
+
+
 def das_lajes(edificio, pavimento, lajes, etapas: Etapas) -> list[LajesDaEtapa]:
     """Uma por etapa em que sobe alguma das `lajes` (ids) do `pavimento`; as repetições em que sobem as mesmas ficam juntas. Sem etapas, uma só.
     Com `lajes` num dicionário, {id: repetições em que ela é de peças}: a exceção pode trocar o tipo da laje numa delas."""

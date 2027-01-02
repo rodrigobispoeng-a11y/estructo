@@ -2520,11 +2520,14 @@ class Verificador:
                 self.conjuntos.append((None, q, "falta banzo no pórtico", [], []))
                 continue
             de_lado = np.cross(q.t, q.eixos[0])
-            for k in ks:                                         # D-3815
+            for k in ks if not q.acima else ():                                         # D-3815
                 p = self.pecas[k]
                 lados = [(np.asarray(w, float), *self._travamentos(q, ks, w)) for w in (q.eixos[0], de_lado)]
                 p.no_pilar = _NoPilar(_das_duas_maneiras([(w, tuple((a, b, "") for a, b in zip(presos, presos[1:])) + (((presos[-1], p.L, "j"),) if solto else ())) for w, presos, solto in lados]),
                                       ((0.0, p.L, ""),), (), frozenset({p.elemento.id}))
+            if q.motivo:                                         # D-4623
+                self.conjuntos.append((None, q, f"{q.motivo}: fora do cálculo do pilar treliçado", ks, []))
+                continue
             if any(pf.perfil(b.perfil).alturas for b in q.banzos):
                 self.conjuntos.append((None, q, "banzo de altura variável: fora do cálculo do pilar treliçado", ks, []))
                 continue
@@ -2542,13 +2545,13 @@ class Verificador:
 
     def _normais_do_conjunto(self, q, ks, normal_de) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(meio de cada painel, compressão banzo × combinação × painel, a parte vertical das diagonais). `normal_de(k)`: combinação × estação, da peça `k`."""
-        centros = (np.arange(round(q.comprimento / q.painel)) + 0.5) * q.painel
+        centros = (np.add(q.niveis[1:], q.niveis[:-1]) / 2 if q.niveis else (np.arange(round(q.comprimento / q.painel)) + 0.5) * q.painel)
         normais = np.stack([[np.interp(centros, self._estacoes[k][1], -linha) for linha in normal_de(k)] for k in ks])
         da_alma = np.zeros(normais.shape[1:])
         for b, _eixo, papel in q.alma:
             if papel == "Diagonal" and b.id in self._onde:
                 reta = np.subtract(b.fim, b.inicio)
-                n = int(np.dot(np.add(b.inicio, reta / 2) - q.pe, q.t) / q.painel)
+                n = q.painel_em(float(np.dot(np.add(b.inicio, reta / 2) - q.pe, q.t)))
                 da_alma[:, n] -= normal_de(self._onde[b.id]).mean(axis=1) * abs(float(np.dot(reta, q.t))) / b.comprimento
         return centros, normais, da_alma
 
@@ -2632,14 +2635,14 @@ class Verificador:
             somar(k, np.ones(len(x), dtype=bool), 0, soma + curvas)
         for b, eixo, papel in q.alma:
             k = onde.get(b.id)
-            if k is None or papel == "Montante" and not q.so_travessas:
+            if k is None or papel == "Montante" and not q.so_travessas and not q.travessas_levam:
                 continue
             z = float(np.dot(np.subtract([(u + v) / 2 for u, v in zip(b.inicio, b.fim)], q.pe), q.t))
             for t, _n, _m1, curva, mais, _fora in achados:
                 if t.eixo != eixo or not t.x0 - 1e-6 <= z <= t.x1 + 1e-6:
                     continue
                 v, h0, tudo = t.cortante(curva + mais) / c.lados, q.h[eixo], np.ones(len(self._estacoes[k][1]), dtype=bool)
-                if papel == "Diagonal":
+                if papel == "Diagonal" or not q.so_travessas:          # a travessa entre duas diagonais leva o cortante inteiro: o comprimento dela é h0
                     somar(k, tudo, 0, v * b.comprimento / h0)
                     continue
                 _i, iv, im = pt.no_plano(b, q.t, secao(b.perfil))

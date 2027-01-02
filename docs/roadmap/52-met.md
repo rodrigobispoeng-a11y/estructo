@@ -698,4 +698,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.44 [validação] Tesoura por dois pontos quaisquer no 3D: marcar os apoios, com prévia, e configurar na janela da macro (D-4620)
 - [x] MET.44b [validação] Treliça por croqui no plano dela: barras livres por layer de função, modelos de partida, divisão em espaços iguais, altura e inclinação que levam os
   montantes e as diagonais, pontos de controle que se arrastam, cadeado por barra, atenção fora do nó, apoios de referência, medição e cotas (D-4621 e D-4622)
-- [ ] MET.44c [validação] O mesmo croqui nos pilares treliçados
+- [x] MET.44c [validação] O mesmo croqui nos pilares treliçados, de pé, com as quatro faces a partir da face da largura e o pilar inteiro verificado com painéis desiguais (D-4623)

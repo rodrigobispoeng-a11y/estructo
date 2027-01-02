@@ -21,6 +21,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import contorno_da_parede as cp
 from estructo.modelo import encosto_longarinas as el
+from estructo.modelo import fixacoes_fechamento as fx
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import calha_central, calhas
 from estructo.modelo.conjuntos_metalicos import PERTO, ConjuntoInvalido, _escalar, _soma, _unitario
@@ -694,6 +695,8 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
                                   for x0, x1 in trechos])
             cheia = unary_union(alto) if contorno is not None and vm["vaos"] == cj.TODOS else unary_union(alto).intersection(faixas)
             buracos = [(x, vao) for vao in abertos if (x := na_parede(vao, pe, u, largura))]
+            if fx.do_isofachada(pr.do_painel(v)[0]):
+                buracos = [(x, vao) if vao.contorno else _ate_a_face(edificio, pe, u, n, afastamento, x, vao) for x, vao in buracos]
             regiao = cheia.difference(unary_union([vao.na_parede(pe, u) for _x, vao in buracos])) if buracos else cheia
             regiao = regiao.simplify(1e-4)
             x0, pe_da_telha, x1, alto_da_telha = regiao.bounds
@@ -723,6 +726,28 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
     return faces
 
 
+def _ate_a_face(edificio, pe, u, n, afastamento: float, x: tuple, vao) -> tuple:
+    """AS.2z7: o vão do Isofachada, que vai até a face das barras em volta dele, e não ao eixo delas, para o painel cobrir a mesa inteira, como nas figuras do
+    manual: ((x0, x1), vão). A barra que não encosta no painel não muda o lado dela."""
+    from dataclasses import replace
+    (x0, x1), z0, z1 = x, vao.z0, vao.z1
+    lados = {"x0": 0.0, "x1": 0.0, "z0": 0.0, "z1": 0.0}
+    for b in (b for b in edificio.barras_metalicas if b.funcao in (bm.LONGARINA, bm.OMBREIRA, bm.MONTANTE)):
+        p, q = ([i - j for i, j in zip(w, pe)] for w in (b.inicio, b.fim))
+        if max(abs(_escalar(w, n)) for w in (p, q)) > NA_LINHA or abs(_escalar(bm.deslocamento(b), n) + _altura_do_perfil(b) / 2 - afastamento) > NA_LINHA / 2:
+            continue
+        xs, zs, meia = sorted((_escalar(p, u), _escalar(q, u))), sorted((b.inicio[2], b.fim[2])), _largura_do_perfil(b) / 2
+        if zs[1] - zs[0] <= NA_LINHA and min(xs[1], x1) - max(xs[0], x0) > (x1 - x0) / 2:
+            lados |= {k: meia for k, z in (("z0", z0), ("z1", z1)) if abs(zs[0] - z) <= NA_LINHA}
+        elif xs[1] - xs[0] <= NA_LINHA and min(zs[1], z1) - max(zs[0], z0) > (z1 - z0) / 2:
+            lados |= {k: meia for k, t in (("x0", x0), ("x1", x1)) if abs(xs[0] - t) <= NA_LINHA}
+    a, b, c, d = lados["x0"], lados["x1"], lados["z0"], lados["z1"]
+    if min(x1 - x0 - a - b, z1 - z0 - c - d) < NA_LINHA:
+        return x, vao
+    da_esquerda = a if _escalar(vao.u, u) > 0 else b
+    return (x0 + a, x1 - b), replace(vao, p=_soma(vao.p, (da_esquerda, vao.u), (c, (0.0, 0.0, 1.0))), largura=vao.largura - a - b, altura=vao.altura - c - d)
+
+
 def _sem_repetir(valores) -> list[float]:
     from estructo.modelo.macros_secundarias import _sem_repetir as sem
     return sem(valores)
@@ -740,8 +765,12 @@ def areas(edificio, c, v: dict) -> list[Face]:
     lados, n = (math.dist(a, b), math.dist(a, d)), bm._vetorial(u, w)  # noqa: SLF001
     n = n if n[2] > 1e-6 or abs(n[2]) <= 1e-6 and _escalar(n, c.normal) >= 0 else tuple(-x + 0.0 for x in n)
     faces = []
+    marcados = lados
     for r, desvio in cj._repeticoes(v, n):  # noqa: SLF001
-        o = _soma(a, (1.0, desvio))
+        o, lados = _soma(a, (1.0, desvio)), marcados
+        if v["linha"] == pr.DECK and v["borda"] == cj.ATE_A_MESA and abs(n[2]) > 1 - 1e-3:
+            antes, depois = _ate_a_mesa(edificio, c, o, u, w, n, lados)
+            o, lados = _soma(o, (-antes[0], u), (-antes[1], w)), tuple(x + y + z for x, y, z in zip(antes, lados, depois))
         nos_eixos = _apoios_da_area(edificio, o, u, w, n, lados)
         total = [sum(x.t1 - x.t0 for x in xs) for xs in nos_eixos]
         # as chapas atravessam os apoios que mais correm na área; sem apoio, o lado menor
@@ -764,6 +793,42 @@ def areas(edificio, c, v: dict) -> list[Face]:
         if achados is not None:
             _abrir_a_area(faces[-1], achados, edificio)
     return faces
+
+
+def _ate_a_mesa(edificio, c, o, u, w, n, lados) -> tuple[list[float], list[float]]:
+    """AS.2z7: m que cada lado da laje anda até a ponta de fora da mesa da viga de aço debaixo dele: (no começo, no fim), em u e em w. O lado fica onde foi
+    marcado se outra laje encosta nele, se já passa da mesa ou se as vigas não o acompanham inteiro. Cada lado anda o que pede a viga de mesa mais estreita dele."""
+    from shapely.geometry import LineString, Polygon
+
+    from estructo.modelo import perfis_metalicos as pf
+    outras = []                                              # as lajes da mesma cota, com as repetidas
+    for x in edificio.conjuntos_metalicos:
+        if x.tipo == cj.AREA and x.id != c.id and len(x.pontos) == 4:
+            vx = {**cj.padroes(cj.AREA), **x.parametros}
+            if any(abs(x.pontos[0][2] + desvio[2] - o[2]) <= NA_LINHA for _r, desvio in cj._repeticoes(vx, (0.0, 0.0, 1.0))):  # noqa: SLF001
+                outras.append(Polygon([p[:2] for p in x.pontos]))
+    embaixo = []                                             # (ponta, ponta em (u, w), meia mesa)
+    for p, q, folga, _tipo, peca, *_ in _pecas_sob_a_area(edificio):
+        w0, w1 = ([x - y for x, y in zip(z, o)] for z in (p, q))
+        if peca.perfil and max(abs(_escalar(w0, n)), abs(_escalar(w1, n))) <= folga:
+            embaixo.append((*((_escalar(x, u), _escalar(x, w)) for x in (w0, w1)), pf.perfil(peca.perfil).b / 2000))
+    saida: tuple[list, list] = ([0.0, 0.0], [0.0, 0.0])
+    for k in (0, 1):
+        outro = 1 - k
+        for ponta, onde, fora in ((0, 0.0, -1.0), (1, lados[k], 1.0)):
+            nela = [(min(p[outro], q[outro]), max(p[outro], q[outro]), fora * (p[k] - onde) + meia) for p, q, meia in embaixo
+                    if abs(p[k] - q[k]) <= NA_LINHA and abs(p[k] - onde) < meia]
+            coberto, ate = 0.0, 0.0
+            for t0, t1, _anda in sorted(nela):
+                coberto += max(0.0, min(t1, lados[outro]) - max(t0, ate))
+                ate = max(ate, t1)
+            if coberto < 0.9 * lados[outro]:
+                continue
+            anda = min(x[2] for x in nela)
+            cantos = [_soma(o, ((onde + fora * (anda / 2 + 0.01)), (u, w)[k]), (t, (u, w)[outro]))[:2] for t in (0.05 * lados[outro], 0.95 * lados[outro])]
+            if not any(x.distance(LineString(cantos)) < anda / 2 + 0.01 for x in outras):
+                saida[ponta][k] = max(0.0, anda)
+    return saida
 
 
 def _abrir_a_area(face: Face, achados, edificio) -> None:

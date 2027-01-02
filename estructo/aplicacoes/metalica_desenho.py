@@ -436,13 +436,19 @@ def _telhamento(obra: Obra, quer) -> list:
     corpos = mtl.corpos(o.edificio, obra.telhas) if dos_cortes else []
     docs += [mtl.detalhes(o, d, corpos, (1200 if calhas else 1000) + 10 * k, calhas) for k, d, calhas in dos_cortes]
     tipicas = ft.grupos(obra.telhas)
-    docs += [ft.documento(o, xs, nome, _tabela, 1400 + k) for k, xs in enumerate(tipicas) if quer(nome := ft.nome(xs, tipicas))]
+    for k, xs in enumerate(tipicas):
+        if quer(nome := ft.nome(xs, tipicas)):
+            docs += _do_item(ft.documentos(o, xs, nome, _tabela, 1400 + 5 * k), nome)
     for k, d in enumerate(obra.telhas):
         if quer(nome := f"{mtl.RECORTADAS} - {d.nome}"):
-            novos = mtl.recortadas(o, d, 1500 + 10 * k)
-            for x in novos:
-                x.aplicacao[ITEM] = nome
-            docs += novos
+            docs += _do_item(mtl.recortadas(o, d, 1500 + 10 * k), nome)
+    return docs
+
+
+def _do_item(docs: list, nome: str) -> list:
+    """Os desenhos que continuam respondem pelo item do primeiro na lista do «Gerar detalhamento»."""
+    for x in docs:
+        x.aplicacao[ITEM] = nome
     return docs
 
 

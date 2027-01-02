@@ -43,8 +43,8 @@ def _docs(p, e, pedaco: str) -> dict:
 
 
 def _tipicas(p, e) -> list[str]:
-    (_nome, textos), = _docs(p, e, ft.NOME).items()
-    return textos
+    """Os textos dos desenhos de fixações, que continuam noutro quando não cabem num só (AS.2z7)."""
+    return [t for textos in _docs(p, e, ft.NOME).values() for t in textos]
 
 
 # --- os números dos manuais ---------------------------------------------------------------------------------------------
@@ -136,7 +136,7 @@ def test_mesa_do_apoio_e_a_mais_estreita_das_tercas_da_telha():
     estreita.perfil = "Ue 75 × 40 × 15 × 1,50"
     from estructo.modelo import perfis_metalicos as pf
     mesa = pf.perfil(estreita.perfil).b
-    assert ft._do_apoio(d.o, *d.telhas).b == mesa == min(pf.perfil(b.perfil).b for b in e.barras_metalicas if b.id in tercas.barras.values())
+    assert ft.do_apoio(d.o, *d.telhas).b == mesa == min(pf.perfil(b.perfil).b for b in e.barras_metalicas if b.id in tercas.barras.values())
 
 
 def test_painel_fino_nao_ganha_o_detalhe(monkeypatch):
@@ -162,7 +162,7 @@ def test_folha_da_trapezoidal():
 def test_isotelha_prende_pela_crista_na_secao_e_nos_cortes():
     p, e, *_ = _telhado(**ISOTELHA, espessura="PIR 30 mm", comprimento=4.0, recobrimento=0.15)
     t = _tipicas(p, e)
-    assert "NA ONDA ALTA" in t and "02x POR TELHA EM CADA TERÇA" in t
+    assert "NO ALTO DO TRAPÉZIO" in t and "02x POR TELHA EM CADA TERÇA" in t
     (_n, d), = _docs(p, e, "Detalhes do telhamento").items()
     assert any(x.startswith('PFS 12-14x4"') for x in d)
     assert "04x POR TELHA EM CADA ABA" in d and "04x POR TELHA NA ONDA ALTA" in d
@@ -182,7 +182,7 @@ def test_isotelha_com_pouca_inclinacao_avisa():
 def test_folha_do_isofachada_no_piso_e_suspenso():
     p, e, *_ = _parede(OITAO, produto=dict(**ISOFACHADA, espessura="50 mm"))
     t = _tipicas(p, e)
-    assert ft.PAINEL in t and ft.ENCAIXE in t and ft.TOPO in t
+    assert ft.PAINEL in t and ft.TOPO in t
     assert (ft.U_DO_PISO in t) != (ft.SUSPENSO in t)
     assert "CLIPE PAINEL 50 mm" in t and 'PFS 12-14x1.1/2"' in t
 

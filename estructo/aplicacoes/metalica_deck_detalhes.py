@@ -314,19 +314,39 @@ def cortes(o, todas):
 
 def _do_tipo(f: _Folha, o, xs, y: float) -> float:
     """Os cortes do tipo, três por fila; cada um sai da primeira área que o tem. Devolve o fundo."""
-    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(o, xs), _emenda(o, xs)) if c]
     fundo, x0 = y, 0.0
-    for k, (titulo, x, fazer, esquerda) in enumerate(largos):
+    for k, corte in enumerate(_do_mesmo_tipo(o, xs)):
         if k and k % 3 == 0:
             y, x0 = fundo - 12.0 * f.mm, 0.0
-        desde = len(f.objetos)
-        c = _Corte(f, o, x)
-        f.em(x0 + (esquerda / ESCALA + 26.0) * f.mm, y - (c.alto + 27.0) * f.mm)
-        fazer(c)
-        caixa = f.caixa(f.objetos[desde:])
-        f.sublinhado(titulo, (min(caixa[0], x0 + 3.0 * f.mm), y), f"1:{ESCALA}")
+        caixa = _um_corte(f, o, corte, x0, y)
         fundo, x0 = min(fundo, caixa[1]), caixa[2] + 12.0 * f.mm
     return fundo
+
+
+def _do_mesmo_tipo(o, xs) -> list[tuple]:
+    return [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(o, xs), _emenda(o, xs)) if c]
+
+
+def _um_corte(f: _Folha, o, corte, x0: float, y: float) -> tuple:
+    titulo, x, fazer, esquerda = corte
+    desde, c = len(f.objetos), _Corte(f, o, x)
+    f.em(x0 + (esquerda / ESCALA + 26.0) * f.mm, y - (c.alto + 27.0) * f.mm)
+    fazer(c)
+    caixa = f.caixa(f.objetos[desde:])
+    f.sublinhado(titulo, (min(caixa[0], x0 + 3.0 * f.mm), y), f"1:{ESCALA}")
+    return caixa
+
+
+def avulsos(o, todas, nova=lambda: _Folha(ESCALA)) -> list[tuple[str, _Folha]]:
+    """AS.2z7: cada corte e cada detalhe típico sozinho, [(título, folha)], para a biblioteca de detalhes típicos. `nova`: faz a folha de cada um."""
+    saida = []
+    for corte in _do_mesmo_tipo(o, todas):
+        _um_corte(f := nova(), o, corte, 0.0, 0.0)
+        saida.append((corte[0].split(" - ")[1], f))
+    for titulo, fazer in _tipicos(o, todas):
+        fazer(f := nova(), 0.0, 0.0)
+        saida.append((titulo, f))
+    return saida
 
 
 def _apoio_interno(xs):
@@ -370,7 +390,7 @@ def _ponta(xs):
         f, peca = c.f, a.peca(c.o.edificio)[0]
         borda = min(alem, BALANCO_INTEIRO)
         meio = (88.0, 100.0) if alem > BALANCO_INTEIRO else None
-        meia = _viga(f, peca, a.nome, 0.0)
+        meia = _viga(f, peca, a.nome, 0.0, borda + 8.0 if 10.0 < borda < 150.0 else 18.0)       # além da linha da cota
         for p, q in ([(-MEIO, meio[0]), (meio[1], borda)] if meio else [(-MEIO, borda)]):
             _ao_longo(f, c.produto, p, q)
             c.concreto(p, q, (True, q < borda))
@@ -382,7 +402,7 @@ def _ponta(xs):
                     y, 8.0, meio)
         c.contencao(borda, max(8.0, (meia - borda) / ESCALA + 5.0), True, borda - ABA < meia, peca)
         if abs(alem) > 1:
-            f.medida((0.0, 0.0), (borda, 0.0), (0.0, -1.0), 17.0, _mm(abs(alem)))
+            f.medida((0.0, 0.0), (borda, 0.0), (0.0, -1.0), 21.0, _mm(abs(alem)))
         c.altura(-MEIO)
         c.forma(-MEIO + 60, meia)
     return "CORTE B - BORDA NA PONTA DAS CHAPAS", x, fazer, MEIO
@@ -498,7 +518,7 @@ def _emenda(o, xs):
         y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60, chamar=MEIO)
         if (barra := next((b for b in x.apoios if b.nome == a.nome), None)) is not None:
             c.barra(barra, max(-MEIO + 15, -barra.antes * 1000), min(MEIO - 15, barra.depois * 1000), y, 14.0)
-        f.cadeia([-CAPA / 2, CAPA / 2] if de_topo else [-de_la, 0.0, de_ca], lambda v: (v, 0.0), (0.0, -1.0), 17.0)
+        f.cadeia([-CAPA / 2, CAPA / 2] if de_topo else [-de_la, 0.0, de_ca], lambda v: (v, 0.0), (0.0, -1.0), 21.0)
         alem = CAPA / 2 if de_topo else de_ca
         _nota(f, [f"CAPA DE {_mm(CAPA)} mm", "DA CHAPA DA FÔRMA"] if de_topo else ["TRANSPASSE DAS CHAPAS"], (alem, 0.25 * c.hf), (alem / ESCALA + 8.0, -8.0), 1.0)
         c.altura(-MEIO)
@@ -531,26 +551,35 @@ def secao_da_chapa(f: _Folha, x: al.DaArea, x0: float, y: float, escala: int = 1
 def tipicos(o, todas):
     """A perspectiva da viga mista, a solda do pino, a costura das chapas e o recorte no pilar, com os perfis da obra."""
     f = _Folha(ESCALA)
-    x = next((x for x in todas if x.valores["viga_mista"] and dk._apoio_de_dentro(x) is not None), todas[0])
-    de_aco = [a for a in x.face.donos if a.peca(o.edificio)[0].perfil]
-    a = next((a for a in (dk._apoio_de_dentro(x), *de_aco) if a in de_aco), None)
     f.sublinhado("DETALHES TÍPICOS DA LAJE DE STEEL DECK", (0.0, 0.0), "", vm.TITULO_DETALHE_MM, vm.N_TITULO)
-    alto, x0 = -16.0 * f.mm, 0.0
-    peca = a.peca(o.edificio)[0] if a is not None else None
-    if peca is not None:
-        x0 = _perspectiva(f, x, peca, x0, alto) + 16.0 * f.mm
-        if x.valores["viga_mista"]:
-            x0 = _solda_do_pino(f, o, x, a, x0, alto) + 16.0 * f.mm
-        com_ponta, com_lado = (next((k for k in todas if livre(k)), None) for livre in (dk.ponta_livre, dk.lado_livre))
-        if (da_borda := com_ponta or com_lado) is not None:
-            x0 = _bordas(f, da_borda, peca, x0, alto, com_ponta is not None, com_lado is not None) + 16.0 * f.mm
-    direita = _costura(f, x, x0, alto)
-    pilar = next((k for p in o.edificio.pilares for k in p.lances if k.perfil), None)
-    if pilar is not None:
-        _no_pilar(f, x, pilar, direita + 16.0 * f.mm, alto)
+    x0 = 0.0
+    for _titulo, fazer in _tipicos(o, todas):
+        fazer(f, x0, -16.0 * f.mm)
+        x0 = f.caixa()[2] + 16.0 * f.mm
     f.em(0.0, 0.0)
     f.texto(N_QUADRO, NOTA, (0.0, f.caixa()[1] - 8.0 * f.mm), alinhar="esquerda")
     return _documento(f, dk.TIPICOS, LIGACOES, 996)
+
+
+def _tipicos(o, todas) -> list[tuple]:
+    """[(título, desenho(folha, x0, y))] dos que a obra tem."""
+    x = next((x for x in todas if x.valores["viga_mista"] and dk._apoio_de_dentro(x) is not None), todas[0])
+    de_aco = [a for a in x.face.donos if a.peca(o.edificio)[0].perfil]
+    a = next((a for a in (dk._apoio_de_dentro(x), *de_aco) if a in de_aco), None)
+    saida = []
+    if a is not None:
+        peca = a.peca(o.edificio)[0]
+        saida.append(("VIGA MISTA" if x.valores["viga_mista"] else "LAJE MISTA", lambda f, x0, y: _perspectiva(f, x, peca, x0, y)))
+        if x.valores["viga_mista"]:
+            saida.append(("FIXAÇÃO DO PINO", lambda f, x0, y: _solda_do_pino(f, o, x, a, x0, y)))
+        com_ponta, com_lado = (next((k for k in todas if livre(k)), None) for livre in (dk.ponta_livre, dk.lado_livre))
+        if (da_borda := com_ponta or com_lado) is not None:
+            saida.append(("BORDA DA LAJE", lambda f, x0, y: _bordas(f, da_borda, peca, x0, y, com_ponta is not None, com_lado is not None)))
+    saida.append(("COSTURA DAS CHAPAS", lambda f, x0, y: _costura(f, x, x0, y)))
+    pilar = next((k for p in o.edificio.pilares for k in p.lances if k.perfil), None)
+    if pilar is not None:
+        saida.append(("FÔRMA NO PILAR", lambda f, x0, y: _no_pilar(f, x, pilar, x0, y)))
+    return saida
 
 
 def _cilindro(cx: float, cy: float, d: float, z0: float, z1: float) -> vs.Corpo:

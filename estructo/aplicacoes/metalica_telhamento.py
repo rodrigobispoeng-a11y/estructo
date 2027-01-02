@@ -10,6 +10,7 @@ from itertools import groupby, pairwise
 
 import numpy as np
 
+from estructo.aplicacoes import metalica_cortes_do_painel as mcp
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_telha_detalhes as mt
 from estructo.aplicacoes import metalica_vistas as mv
@@ -1117,6 +1118,9 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int, das_calhas: bool = Fal
         antes = len(f.objetos)
         x = mt.costura(f, d, x, y)
         fundo = f.caixa(f.objetos[antes:])[1]
+    if any(mcp.e_deste(o.edificio, d, c) for c in cortes):               # AS.2z7
+        from estructo.aplicacoes import metalica_fixacoes_tipicas as tipicas
+        do_painel = tipicas.do_apoio(o, d), tipicas.no_piso(o, [d])
     for c in cortes:
         titulo, q = f"CORTE {c.letra} - {c.titulo}", c.mapa((0.0, c.meia[1][1]))[1]
         antes = len(f.objetos)
@@ -1125,7 +1129,7 @@ def detalhes(o, d: DaMacro, das_telhas: list, ordem: int, das_calhas: bool = Fal
             """Com a origem do corte em x, o título em y e o corte `desce` mais para baixo (negativo, para cima: sem o vão da janela vazia). Devolve a caixa."""
             del f.objetos[antes:]
             f.em(x, y - desce - 14.0 * f.mm - q / 1000)
-            fim = _um_corte(f, o, d, c, tudo, apoio)
+            fim = mcp.corte(f, o, d, c, tudo, *do_painel) if mcp.e_deste(o.edificio, d, c) else _um_corte(f, o, d, c, tudo, apoio)
             meio = len(f.objetos)
             f.sublinhado(titulo, (fim[0], y), f"1:{ESCALA_DOS_CORTES}")
             f.objetos[antes:] = f.objetos[meio:] + f.objetos[antes:meio]                 # o título antes das peças

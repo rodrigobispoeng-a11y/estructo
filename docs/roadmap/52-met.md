@@ -458,6 +458,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2z4 As duas diagonais do X na elevação, base e chumbador na folha da locação e perspectivas na maior escala que couber (apontamentos do Eng. Rodrigo, 01/01/2027)
 - [x] AS.2z5 Base em quatro quadrantes, ondas das telhas nas vistas dos fechamentos e caixas dos tipos de detalhe no «Gerar detalhamento» (pedidos do Eng. Rodrigo, 01/01/2027)
 - [x] AS.2z6 Fixações típicas das telhas e do Isofachada pelos manuais da Kingspan e bordas do steel deck pelos modelos do escritório (pedidos do Eng. Rodrigo, 02/01/2027)
+- [x] AS.2z7 Detalhes típicos das telhas e do Isofachada com as figuras dos manuais, borda do steel deck até a ponta da mesa, cortes do Isofachada refeitos e 74 detalhes na biblioteca de típicos (pedidos do Eng. Rodrigo, 02/01/2027)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas

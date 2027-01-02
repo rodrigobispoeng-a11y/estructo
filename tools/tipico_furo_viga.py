@@ -36,7 +36,8 @@ def incluir(bib: dt.BibliotecaDetalhes, variante: tf.Variante = tf.CIRCULAR) -> 
 
 def compactar(caminho) -> None:
     """Regrava o arquivo sem espaços e com os números a 4 casas (0,1 mm nas coordenadas em m), como a biblioteca padrão
-    é gravada desde o DT.1 (a cópia para o PC aceita até 25 MB; com `indent=1` e 17 casas ela passa de 40 MB)."""
+    é gravada desde o DT.1 (a cópia para o PC aceita até 25 MB; com `indent=1` e 17 casas ela passa de 40 MB).
+    As primitivas perdem os campos nulos da geometria, que a leitura repõe (AS.2z7: sem isto ela passava dos 25 MB)."""
     import json
 
     def arred(v):
@@ -49,6 +50,11 @@ def compactar(caminho) -> None:
         return v
     caminho = Path(caminho)
     dados = arred(json.loads(caminho.read_text(encoding="utf-8")))
+    for d in dados["detalhes"]:
+        for p in d["primitivas"]:
+            for campo in ("fechada", "raio", "inicio", "varredura"):
+                if not p.get(campo, 1):
+                    del p[campo]
     caminho.write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 

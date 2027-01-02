@@ -45,6 +45,8 @@ def _por(e, tipo, pontos=(), base=(), u=(1.0, 0.0, 0.0), normal=(0.0, 1.0, 0.0),
     if tipo == cj.TERCAS:                                    # as contas daqui são com uma terça só na cumeeira; com duas: test_tercas_na_cumeeira_as9n
         valores.setdefault("cumeeira", cj.UMA)
         valores.setdefault("calha", cj.UMA)
+    if tipo == cj.AREA:                                      # e com a laje até a linha marcada; até a ponta da mesa: test_fixacoes_kingspan_as2z7
+        valores.setdefault("borda", cj.NA_MARCA)
     c = cj.ConjuntoMetalico(cj.proximo_nome(e, tipo), tipo, list(pontos), u, normal, list(base), valores)
     cm.aplicar(e, cj.lancar(e, c))
     return next(x for x in e.conjuntos_metalicos if x.id == c.id)

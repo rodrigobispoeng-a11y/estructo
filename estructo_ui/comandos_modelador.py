@@ -200,6 +200,10 @@ class ComandosModelador:
 
     def pedido(self, planta, tipo: str, estilo: str, pontos) -> bool:
         """`desenhoPedido` dos comandos deste módulo; True volta a planta ao Selecionar."""
+        comando = next((COMANDO_DO_PONTO.get(c, "") for c, v in COMANDOS_PONTO_MODELADOR.items() if v[0] == tipo), "")
+        if comando in self.j.registro.fora_do_tipo:      # D-4610: começado antes de o edifício mudar de tipo
+            self.j.registro.foraDoTipoDeEstrutura.emit(comando)
+            return True
         if tipo == "InerciaPontos":
             return self.inercia_dos_pontos(pontos)
         if tipo == "ChamadaDetalhe":

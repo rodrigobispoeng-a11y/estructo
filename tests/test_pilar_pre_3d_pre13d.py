@@ -17,14 +17,16 @@ def doc(com_bainhas):  # noqa: F811
 
 
 def test_barras_estribos_e_bainhas_da_peca(doc):
-    """Pilar 40 × 40 de 7,60 m, cobrimento 2,5 cm: 8 ø16 de 7,55 m e um estribo por unidade da prancha. As bainhas ø38 vão de face a face, a
+    """Pilar 40 × 40 de 7,60 m, cobrimento 2,5 cm: 8 ø16 de 7,55 m e um estribo por unidade da prancha, com dois grampos nas barras do
+    meio das faces (D-4539: 33 cm entre cantos, mais que os 30 do critério). As bainhas ø38 vão de face a face, a
     9,30 e 16,43 cm das laterais (a conta está em `test_bainhas_no_lugar_das_barras_da_capa`), ou 10,70 e 3,57 cm do eixo."""
     c = co.do_documento(doc)
     longas = [b for b in c.barras if b.uso == "longitudinal" and b.marca]        # as alças não têm número
-    estribos = [b for b in c.barras if b.uso == "estribo"]
+    estribos = [b for b in c.barras if b.uso == "estribo" and len(b.pontos) > 2]
+    grampos = [b for b in c.barras if b.uso == "estribo" and len(b.pontos) == 2]
     assert len(longas) == 8 and {b.bitola for b in longas} == {16.0}
     assert all((b.pontos[0][2], b.pontos[-1][2]) == pytest.approx((0.025, 7.575)) for b in longas)
-    assert len(estribos) == sum(f[2] for f in doc.aplicacao["modelo_3d"]["faixas"])
+    assert len(estribos) == sum(f[2] for f in doc.aplicacao["modelo_3d"]["faixas"]) == len(grampos) / 2
     zs = [round(b.pontos[2][2], 4) for b in estribos]
     assert min(zs) > 0.025 and max(zs) < 7.575 and all(b - a > 0.0063 for a, b in zip(sorted(set(zs)), sorted(set(zs))[1:]))
     assert sorted(b.pontos[0][1] for b in c.bainhas) == pytest.approx([-0.1070, -0.0357, 0.0357, 0.1070], abs=2e-4)

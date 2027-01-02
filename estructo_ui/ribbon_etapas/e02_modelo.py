@@ -124,7 +124,7 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                                palavras=("superfície", "painel", "área", "telhado", "kN/m²", "faixas", "CYPE 3D")),
                                             _p("metalica.editar_carga", "Editar carga", "carga_editar", palavras=("mudar", "apagar carga")),
                                             _p("metalica.tabela_cargas", "Tabela de cargas", "carga_tabela", palavras=("lista", "soma", "casos")))),
-        GrupoRibbon("Pré-moldado", (_g("premoldado.etapas", "Etapas de montagem", "etapas_montagem", funcionalidade="pre_moldados",     # PRE.9b
+        GrupoRibbon("Pré-moldado", (_g("premoldado.etapas", "Etapas de montagem", "etapas_montagem",     # PRE.9b
                                        palavras=("região", "solidarizar", "sequência", "fases", "construtivas", "içamento")),)),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
@@ -265,18 +265,18 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                        palavras=("treliçada", "alvenaria", "parede", "vigota dupla", "EPS")),
                                     _p("lajes.apagar_enchimentos", "Apagar enchimentos da laje", "apagar_enchimentos",
                                        palavras=("cubetas", "limpar")))),
-        GrupoRibbon("Pré-moldados", (_g("lajes.alveolar", "Laje alveolar", "laje_alveolar", funcionalidade="pre_moldados",     # PRE.8
+        GrupoRibbon("Pré-moldados", (_g("lajes.alveolar", "Laje alveolar", "laje_alveolar",     # PRE.8
                                         palavras=("painel", "alvéolo", "laje protendida", "LP", "pré-moldado", "capa")),
                                      # PRE.8d: os encontros dos painéis
-                                     _g("lajes.painel_no_elemento", "Recortar no elemento", "painel_no_elemento", funcionalidade="pre_moldados",
+                                     _g("lajes.painel_no_elemento", "Recortar no elemento", "painel_no_elemento",
                                         palavras=("pilar", "folga", "encontro", "painel alveolar", "recorte")),
-                                     _g("lajes.recortar_painel", "Recortar painel", "recortar_painel", funcionalidade="pre_moldados",
+                                     _g("lajes.recortar_painel", "Recortar painel", "recortar_painel",
                                         palavras=("recorte", "contorno", "painel alveolar", "furo")),
-                                     _p("lajes.pi", "Laje π", "laje_pi", funcionalidade="pre_moldados",                          # PRE.23
+                                     _p("lajes.pi", "Laje π", "laje_pi",                          # PRE.23
                                         palavras=("duplo T", "painel pi", "nervura", "TT", "pré-moldado", "capa")),
-                                     _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta", funcionalidade="pre_moldados",
+                                     _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta",
                                         palavras=("encurtar", "esticar", "comprimento do painel", "apoio")),
-                                     _p("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes", funcionalidade="pre_moldados",
+                                     _p("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes",
                                         palavras=("painel alveolar", "distribuição automática", "desfazer recortes")))),
         GrupoRibbon("Capitéis e nervuras", (_p("lajes.capiteis", "Capitéis", "capitel"),
                                             _p("lajes.capitel_poligonal", "Capitel poligonal", "capitel_poligonal",

@@ -24,12 +24,13 @@ NIVEIS = ((N_SECAO, "Peça"), (pd.N_AUXILIAR, "Alvéolos e capa"), (N_COTA, "Cot
           (pd.N_SUBTITULO, "Títulos das vistas"), (N_TITULO, "Título"))
 
 
-def documentos(edificio, criterios=()) -> list[dd.DocumentoDesenho]:
+def documentos(edificio, criterios=(), posicoes=None) -> list[dd.DocumentoDesenho]:
+    """`posicoes`: as do edifício, já verificadas; None: lidas agora."""
     escala = round(pc._criterio("pre_moldados_alveolar_escala", edificio, criterios))
     da_secao = round(pc._criterio("pre_moldados_escala_secao", edificio, criterios))
     repeticoes = {p.id: len(edificio.instancias_de(p.id)) for p in edificio.pavimentos}
     pavimentos = {p.id: p.nome + (f" ({repeticoes[p.id]}×)" if repeticoes[p.id] > 1 else "") for p in edificio.pavimentos}
-    return [_documento(p, escala, da_secao, pavimentos, k) for k, p in enumerate(pal.posicoes(edificio))]
+    return [_documento(p, escala, da_secao, pavimentos, k) for k, p in enumerate(pal.posicoes(edificio) if posicoes is None else posicoes)]
 
 
 def _documento(posicao, escala: int, da_secao: int, pavimentos: dict, ordem: int) -> dd.DocumentoDesenho:

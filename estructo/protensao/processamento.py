@@ -69,6 +69,11 @@ class ProtensaoDaViga:
     moveis: tuple = ()                # D-4224: os diagramas da carga concentrada do piso no pórtico, um por posição, característicos
     ocorrencias: tuple = ()          # D-4228: (ocorrência do piso, os esforços por natureza dela), quando o steel deck muda entre elas
 
+    @property
+    def ap_total(self) -> float:
+        """cm², a área de todas as cordoalhas da viga."""
+        return self.dimensionamento.n * self.parametros.ap
+
     def s(self, x) -> np.ndarray:
         return np.asarray(x, float) + self.s_origem
 
@@ -376,6 +381,36 @@ def esforco_equivalente(esforco_elu: EsforcoViga, prot: ProtensaoDaViga, entrada
     return EsforcoViga(esforco_elu.viga_id, esforco_elu.origem, tuple(diagramas), ident, esforco_elu.avisos)
 
 
+def _sem_momento(sf: dm.SecaoFlexao, entrada, prot: ProtensaoDaViga, desprezivel: float) -> bool:
+    """D-4557: o negativo desprezível (D-2352) no apoio extremo em viga, pelo maior Md da protensão (ELU com o
+    hiperestático) no trecho negativo que chega nele. O M_eq não serve: é quase nulo sempre que a ativa basta, e a mínima sumia dali."""
+    if sf.md >= 0.0 or sf.resultado.as_calc > 1e-3:
+        return False
+    apoio, extremos = dm.apoio_do_rotulo(entrada, sf), sorted(entrada.apoios, key=dm.chave_do_apoio)
+    if apoio is None or apoio.tipo != dm.VIGA or apoio not in (extremos[0], extremos[-1]):
+        return False
+    r = prot.dimensionamento
+    xs, md = np.asarray(prot.s(r.x), float), np.asarray(r.md[1], float)
+    aqui = np.flatnonzero((xs >= apoio.s0 - 0.10) & (xs <= apoio.s1 + 0.10) & (md < 0.0))
+    if not len(aqui):
+        return True
+    i, j = int(aqui[0]), int(aqui[-1])
+    while i > 0 and md[i - 1] < 0.0:
+        i -= 1
+    while j < len(md) - 1 and md[j + 1] < 0.0:
+        j += 1
+    return float(md[i:j + 1].min()) > -desprezivel
+
+
+def minima_da_secao(prot: ProtensaoDaViga, sec: fx.Secao) -> float:
+    """D-4557: a mínima (cm²) da seção dali. O VigaCalc tem uma seção só, a de referência; na viga de altura ou largura variável o lado maior pede mais:
+    máx(ρmín − 0,5·ρp; 0,5·ρmín)·A, com ρp = Ap/A (17.3.5.2.1 e Tabela 19.1, a hipótese do motor), e a mesa da seção de cálculo. Nunca menor que a dele."""
+    r, ref = prot.dimensionamento, prot.secao
+    area = sec.bw * sec.h + ref.area - ref.bw * ref.h
+    rho = fx.pm.rho_min_tabela(prot.fck)
+    return max(float(r.as_min), rho * area - 0.5 * prot.ap_total, 0.5 * rho * area)
+
+
 def dimensionamento_da_passiva(entrada, esforco_elu: EsforcoViga, prot: ProtensaoDaViga, par: dm.ParametrosViga
                                ) -> dm.ResultadoViga:
     """`vigas.dimensionamento.dimensionar_viga` com o M_eq da passiva; a mínima de cada seção passa a ser a da
@@ -387,16 +422,20 @@ def dimensionamento_da_passiva(entrada, esforco_elu: EsforcoViga, prot: Protensa
     # área da passiva só com o d′ e a seção com que foi montado, e o cortante da protendida não foi conferido no RELDTVeT
     res = dm.dimensionar_viga(entrada, esf, replace(par, estribo_do_vao_d=False, cg_minimo_positivo_d=False,
                                                     positivo_pontos_leitura=0, cortante_eixo_apoio_tqs=False,
-                                                    cortante_yg_tqs=False))
-    r = prot.dimensionamento
-    flexao = []
-    for sf in res.flexao:
-        rf = replace(sf.resultado, as_min=float(r.as_min), as_min_md=0.0)
-        flexao.append(replace(sf, resultado=rf, lado_que_manda="", do_meio=None))
+                                                    cortante_yg_tqs=False, negativo_desprezivel_apoio_viga=0.0))
+
+    def com_a_minima(sf):
+        """A seção com a mínima da protendida; a do apoio volta à do meio dele, sem a mínima do lado que mandava."""
+        sf = sf.do_meio or sf
+        return replace(sf, resultado=replace(sf.resultado, as_min=minima_da_secao(prot, sf.resultado.sec), as_min_md=0.0), lado_que_manda="", do_meio=None)
+    # D-4557: os lados de apoio também, para a conferência da As de cima, e o apoio volta a levar a do lado que pede mais
+    flexao, lados, faces = ([com_a_minima(sf) for sf in secoes if not _sem_momento(sf, entrada, prot, par.negativo_desprezivel_apoio_viga)]
+                            for secoes in (res.flexao, res.flexao_lados, res.flexao_faces))
+    flexao = dm.apoio_pelas_faces(entrada, flexao, faces)
     # os avisos da mínima do concreto armado não valem: a mínima é a da protendida
     avisos = tuple(a for a in res.avisos if "As,min" not in a and "mínima" not in a.lower())
-    return replace(res, flexao=tuple(flexao), flexao_faces=(), avisos=avisos + ("Viga protendida: passiva pelo motor do VigaCalc "
-                                                               "(ELU com a ativa, mínima e ato), D-532.",))
+    return replace(res, flexao=tuple(flexao), flexao_lados=tuple(lados), flexao_faces=tuple(faces),
+                   avisos=avisos + ("Viga protendida: passiva pelo motor do VigaCalc (ELU com a ativa, mínima e ato), D-532.",))
 
 
 def area_da_passiva(prot: ProtensaoDaViga, s: float, face: str = "inf") -> float:
@@ -516,6 +555,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
         vp.avisos += list(am.cobertura(vp.armacao.barras, vp.dimensionamento, par_arm, final=True))
         if not passiva_do_tqs(projeto, edificio, pav, v):
             vp.sem_barra = am.sem_barra(vp.armacao.barras, vp.dimensionamento, par_arm)          # D-2707
+            vp.falta_no_apoio = am.falta_no_apoio(vp.armacao.barras, vp.dimensionamento)     # D-4557
     # 18.3.6: a protendida que recebe outra viga e a viga armada que recebe uma protendida também levam a suspensão
     pv.suspensoes(proc, projeto, edificio)
 

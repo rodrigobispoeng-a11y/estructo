@@ -57,6 +57,7 @@ class QuadroCroqui(QWidget):
         self.atencoes: list[cq.Atencao] = []
         self.referencias: list[tuple] = []           # (nome, a, b) do que já está no edifício, neste plano
         self.cotas_do_apoio = (0.0, 0.0)             # as cotas do edifício, para escrever nos apoios
+        self.pe_engastado = False                    # do pilar
         self.ferramenta, self.funcao = SELECIONAR, cq.DIAGONAL
         self.nomes = True
         self.cota_escolhida = -1
@@ -85,14 +86,21 @@ class QuadroCroqui(QWidget):
         pontos = [*self.croqui.apoios, *(p for b in self.croqui.barras.values() for p in (*b.pontas, cq.ponto_em(b, 0.5))), *(x.lugar for x in self.croqui.cotas)]
         (x0, x1), (z0, z1) = ((min(v), max(v)) for v in zip(*pontos))
         self._centro = (x0 + x1) / 2, (z0 + z1) / 2
+        (x0, x1), (z0, z1) = self.de_pe(((x0, x1), (z0, z1)))
         self._escala = max(2.0, min((self.width() - 2 * MARGEM_PX) / max(x1 - x0, 0.5), (self.height() - 2 * MARGEM_PX) / max(z1 - z0, 0.5)))
         self._ajustar = False
 
+    def de_pe(self, par) -> tuple:
+        """O par (x, z) do croqui como se vê na tela: no pilar, que o croqui guarda deitado, os eixos se trocam. Serve nos dois sentidos."""
+        return (par[1], par[0]) if self.croqui.pilar else tuple(par)
+
     def na_tela(self, p) -> QPointF:
-        return QPointF(self.width() / 2 + (p[0] - self._centro[0]) * self._escala, self.height() / 2 - (p[1] - self._centro[1]) * self._escala)
+        dx, dz = self.de_pe((p[0] - self._centro[0], p[1] - self._centro[1]))
+        return QPointF(self.width() / 2 + dx * self._escala, self.height() / 2 - dz * self._escala)
 
     def no_plano(self, q) -> tuple[float, float]:
-        return self._centro[0] + (q.x() - self.width() / 2) / self._escala, self._centro[1] - (q.y() - self.height() / 2) / self._escala
+        dx, dz = self.de_pe(((q.x() - self.width() / 2) / self._escala, (self.height() / 2 - q.y()) / self._escala))
+        return self._centro[0] + dx, self._centro[1] + dz
 
     def resizeEvent(self, ev) -> None:  # noqa: N802
         super().resizeEvent(ev)
@@ -115,7 +123,7 @@ class QuadroCroqui(QWidget):
 
     def lugar_do_cadeado(self, chave: str) -> QRectF:
         b = self.croqui.barras[chave]
-        p = self.na_tela(cq.ponto_em(b, 0.36))
+        p = self.na_tela(cq.ponto_em(b, 0.44 if self.croqui.pilar and cq.do_banzo(chave) else 0.36))
         return QRectF(p.x() - 8, p.y() - 9, 16, 18)
 
     def _cadeados(self) -> list[str]:
@@ -195,7 +203,8 @@ class QuadroCroqui(QWidget):
         q = ev.position()
         if self._mao is not None:
             d, self._mao = q - self._mao, q
-            self._centro = self._centro[0] - d.x() / self._escala, self._centro[1] + d.y() / self._escala
+            dx, dz = self.de_pe((d.x() / self._escala, -d.y() / self._escala))
+            self._centro = self._centro[0] - dx, self._centro[1] - dz
             self.update()
             return
         if self._janela is not None:
@@ -250,7 +259,8 @@ class QuadroCroqui(QWidget):
             if self._eixo != "x":
                 para = (para[0], next((n[1] for n in self._outros(de) if abs(n[1] - para[1]) <= folga), para[1]))
         self._cursor, self.captura = para, None
-        self.cursorMudou.emit(f"X {metros(para[0])}   Z {metros(para[1])} m   dX {metros(para[0] - de[0])}   dZ {metros(para[1] - de[1])}")
+        (x, z), (dx, dz) = self.de_pe(para), self.de_pe((para[0] - de[0], para[1] - de[1]))
+        self.cursorMudou.emit(f"X {metros(x)}   Z {metros(z)} m   dX {metros(dx)}   dZ {metros(dz)}")
         self.arrastou.emit(chave, de, para, acabou)
         self.update()
 
@@ -273,8 +283,8 @@ class QuadroCroqui(QWidget):
         if self.ferramenta == SELECIONAR:
             pega = self._no_em(q) is not None or any(self.lugar_do_cadeado(k).contains(q) for k in self._cadeados())
             self.setCursor(Qt.CursorShape.PointingHandCursor if pega or self.barra_em(q) else Qt.CursorShape.ArrowCursor)
-        texto = f"X {metros(p[0])}   Z {metros(p[1])} m"
-        self.cursorMudou.emit(texto + (f"   {self.captura.tipo}" if self.captura else ""))
+        x, z = self.de_pe(p)
+        self.cursorMudou.emit(f"X {metros(x)}   Z {metros(z)} m" + (f"   {cq.dito(self.croqui, self.captura.tipo)}" if self.captura else ""))
         self.update()
 
     @property
@@ -341,15 +351,29 @@ class QuadroCroqui(QWidget):
         p.end()
 
     def _referencias(self, p) -> None:
+        eixo = self.na_tela((0.0, 0.0)).x()
         for nome, a, b in self.referencias:
             a, b = self.na_tela(a), self.na_tela(b)
             p.setPen(_caneta(CORES.borda_forte, 5.0))
             p.drawLine(a, b)
-            deitada = abs(a.x() - b.x()) >= abs(a.y() - b.y())
             p.setPen(QColor(CORES.texto_secundario))
+            if self.croqui.pilar:                             # só as vigas e os banzos que chegam nele, na ponta de fora
+                longe = max(a, b, key=lambda q: abs(q.x() - eixo))
+                if abs(a.y() - b.y()) < 0.3 * abs(a.x() - b.x()):
+                    largura = QFontMetricsF(p.font()).horizontalAdvance(nome)
+                    p.drawText(longe + QPointF(0.0 if longe.x() < eixo else -largura, 16), nome)
+                continue
+            deitada = abs(a.x() - b.x()) >= abs(a.y() - b.y())
             p.drawText(a + QPointF(8, -8) if deitada else QPointF(a.x() + 10, min(max(a.y(), b.y()), self.height() - 12.0)), nome)
 
     def _apoios(self, p) -> None:
+        if self.croqui.pilar:
+            pes = [self.na_tela(q) for q in self.croqui.apoios]
+            for q in pes:
+                desenhar_apoio(p, q, nm.ENGASTADO if self.pe_engastado else nm.ARTICULADO, QColor(CORES.texto))
+            if pes:
+                self._texto(p, QPointF(sum(q.x() for q in pes) / len(pes), pes[0].y() + 33), f"Base   {formatar_numero(self.cotas_do_apoio[0] + 0.0, 2)}", QColor(CORES.texto))
+            return
         for i, (q, cota) in enumerate(zip(map(self.na_tela, self.croqui.apoios), self.cotas_do_apoio), 1):
             desenhar_apoio(p, q, nm.ARTICULADO, QColor(CORES.texto))
             self._texto(p, QPointF(q.x(), q.y() + 33), f"Apoio {i}   {formatar_numero(cota + 0.0, 2)}", QColor(CORES.texto))
@@ -376,9 +400,10 @@ class QuadroCroqui(QWidget):
         ang = math.degrees(math.atan2(c.y() - a.y(), c.x() - a.x()))
         p.save()
         p.translate(meio)
-        p.rotate(ang if ang < 89.5 else ang - 180)
+        p.rotate(ang - 180 if ang >= 89.5 else ang + 180 if ang < -90.5 else ang)
         p.setPen(cor_da(cq.funcao(chave)) if CORES.fundo_vista.upper() > "#888888" else QColor(CORES.texto))
-        p.drawText(QRectF(-30, 5 if chave.startswith("BI") else -20, 60, 15), Qt.AlignmentFlag.AlignCenter, chave)
+        embaixo = chave.startswith("BS" if self.croqui.pilar else "BI")          # por fora: no pilar, a letra de pé tem o «embaixo» à direita
+        p.drawText(QRectF(-30, 5 if embaixo else -20, 60, 15), Qt.AlignmentFlag.AlignCenter, cq.no_pilar(chave) if self.croqui.pilar else chave)
         p.restore()
 
     def _nos(self, p) -> None:
@@ -453,12 +478,28 @@ class QuadroCroqui(QWidget):
         self._texto(p, (qa + qb) / 2, formatar_numero(valor, 3), cor)
 
     def cotas_de_altura(self) -> list[cq.Cota]:
-        """A altura dos montantes das pontas, por fora da treliça, e a do central, ao lado dele. Acompanham o desenho, também durante o arrasto."""
+        """A altura dos montantes das pontas, por fora da treliça, e a do central, ao lado dele. No pilar, a altura dele e a largura na base e no topo.
+        Acompanham o desenho, também durante o arrasto."""
+        if self.croqui.pilar:
+            return self._cotas_do_pilar()
         saida, chaves = [], cq.montantes_cotados(self.croqui)
         for i, k in enumerate(chaves):
             a, b = sorted(self.croqui.barras[k].pontas, key=lambda q: q[1])
             lado = -44.0 if i == 0 and a[0] < self.croqui.vao / 2 else 44.0 if i == len(chaves) - 1 else 30.0
             saida.append(cq.Cota(cq.LINEAR, (a, b), (a[0] + lado / self._escala, (a[1] + b[1]) / 2)))
+        return saida
+
+    def _cotas_do_pilar(self) -> list[cq.Cota]:
+        c, px, saida = self.croqui, 1 / self._escala, []
+        banzos = [[q for k, b in c.barras.items() if k.startswith(letra) for q in b.pontas] for letra in ("BI", "BS")]
+        for ponta, lugar in ((min, -58 * px), (max, 34 * px)):
+            if all(banzos):
+                a, b = (ponta(x) for x in banzos)
+                if abs(a[1] - b[1]) > cq.TOL:
+                    saida.append(cq.Cota(cq.LINEAR, (a, b), (ponta(a[0], b[0]) + lugar, (a[1] + b[1]) / 2)))
+        if banzos[0]:
+            de, ate = min(banzos[0]), max(banzos[0])
+            saida.append(cq.Cota(cq.LINEAR, (de, ate), ((de[0] + ate[0]) / 2, min(q[1] for q in banzos[0]) - 64 * px)))
         return saida
 
     def _arco(self, p, pontos, lugar, cor: QColor) -> None:
@@ -479,11 +520,12 @@ class QuadroCroqui(QWidget):
         if self._arrastando and self._pegou is not None:
             de = self.na_tela(self._pegou[1])
             p.setPen(_caneta(CORES.ambar, 1.0, Qt.PenStyle.DashLine))          # a referência: a horizontal e a vertical de onde o ponto saiu
-            p.drawLine(QPointF(0, de.y()), QPointF(self.width(), de.y()))
-            if not self._pegou[0]:
+            if not self._pegou[0] or not self.croqui.pilar:          # o montante só corre ao longo da treliça
+                p.drawLine(QPointF(0, de.y()), QPointF(self.width(), de.y()))
+            if not self._pegou[0] or self.croqui.pilar:
                 p.drawLine(QPointF(de.x(), 0), QPointF(de.x(), self.height()))
             if self._cursor is not None:
-                q, (x, z) = self.na_tela(self._cursor), (self._cursor[i] - self._pegou[1][i] for i in (0, 1))
+                q, (x, z) = self.na_tela(self._cursor), self.de_pe([self._cursor[i] - self._pegou[1][i] for i in (0, 1)])
                 texto = "   ".join(f"{n} {metros(v)}" for n, v in (("dX", x), ("dZ", z)) if abs(v) > 5e-4) or "0,000"
                 self._texto(p, q + QPointF(58, -24), texto, QColor(CORES.texto), True)
             return
@@ -528,7 +570,10 @@ class QuadroCroqui(QWidget):
                 self._texto(p, alvo + QPointF(70, 26), f"{metros(math.dist(*pontas))} m", QColor(CORES.texto), True)
         elif self.ferramenta == ESPELHAR:
             p.setPen(_caneta(CORES.petroleo, 1.4, Qt.PenStyle.DashDotLine))
-            p.drawLine(QPointF(alvo.x(), 0.0), QPointF(alvo.x(), float(self.height())))
+            if self.croqui.pilar:
+                p.drawLine(QPointF(0.0, alvo.y()), QPointF(float(self.width()), alvo.y()))
+            else:
+                p.drawLine(QPointF(alvo.x(), 0.0), QPointF(alvo.x(), float(self.height())))
             for k, b in self.espelhado(self._cursor).items() if self.espelhado else ():
                 p.setPen(_caneta(cor_da(cq.funcao(k)), 2.0, Qt.PenStyle.DashLine))
                 p.drawPolyline(QPolygonF([self.na_tela(cq.ponto_em(b, i / 32)) for i in range(33)]))
@@ -569,10 +614,10 @@ class QuadroCroqui(QWidget):
                 p.drawRect(QRectF(alvo.x() - 7, alvo.y() - 7, 14, 14))
             else:
                 p.drawPolygon(QPolygonF([alvo + QPointF(-7, 0), alvo + QPointF(0, -7), alvo + QPointF(7, 0), alvo + QPointF(0, 7)]))
-            p.drawText(alvo + QPointF(12, -10), self.captura.tipo)
+            p.drawText(alvo + QPointF(12, -10), cq.dito(self.croqui, self.captura.tipo))
 
-    @staticmethod
-    def texto_da_distancia(a, b) -> str:
+    def texto_da_distancia(self, a, b) -> str:
+        a, b = self.de_pe(a), self.de_pe(b)
         d = math.dist(a, b)
         if d <= cq.TOL:
             return "0,000 m"

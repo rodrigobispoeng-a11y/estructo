@@ -1149,7 +1149,8 @@ def com_chapas_nas_abas(edificio) -> dict[str, float]:
     return saida
 
 
-def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
+def eixos_do_pilar(c: ConjuntoMetalico) -> tuple[Ponto3, float, Ponto3, Ponto3, Ponto3]:
+    """(base, comprimento, para cima, a largura, a profundidade) do pilar treliçado."""
     a, b = c.pontos
     if a[2] > b[2]:
         a, b = b, a
@@ -1158,11 +1159,16 @@ def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
     t = _unitario([q - p for p, q in zip(a, b)])
     u = _unitario(_soma(c.u, (-_escalar(c.u, t), t)))
     n = tuple(x + 0.0 for x in bm._vetorial(t, u))  # noqa: SLF001
-    n = n if _escalar(n, c.normal) >= 0 else tuple(-x for x in n)
+    return a, math.dist(a, b), t, u, n if _escalar(n, c.normal) >= 0 else tuple(-x for x in n)
+
+
+def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
+    a, H, t, u, n = eixos_do_pilar(c)
+    if c.croqui:
+        return _pilar_do_croqui(c, v, a, t, u, n)
     larg, quatro = v["largura"], v["banzos"] == "4"
     x0 = {CENTRO: -larg / 2, BANZO_1: 0.0, BANZO_2: -larg}[v["linha"]]
     fundo = v["profundidade"] if quatro else 0.0
-    H = math.dist(a, b)
     paineis, rigida = _partes(H, v["painel"]), v["trelicado"] == TRAVESSAS
     dentro = v["alma"] != "No plano do treliçado"
     saida = _Barras()
@@ -1184,6 +1190,24 @@ def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
     return saida
 
 
+def _pilar_do_croqui(c: ConjuntoMetalico, v: dict, a, t, u, n) -> _Barras:
+    """MET.44c: as barras desenhadas na face da largura, com os perfis do painel; com 4 banzos, as outras faces saem dela."""
+    from estructo.modelo import croqui_trelica as cq
+    fundo, dentro, saida = v["profundidade"] if v["banzos"] == "4" else 0.0, v["alma"] != "No plano do treliçado", _Barras()
+    barras: list[tuple] = []
+    rigida = cq.pilar(c, bool(fundo), lambda *x: barras.append(x))
+    for r, desvio in _repeticoes(v, c.normal):
+        for chave, *pontas in barras:
+            p, q = (_soma(a, (z, u), (f * fundo - fundo / 2, n), (x, t), (1.0, desvio)) for x, z, f in pontas)
+            if chave.startswith("BZ"):
+                saida.por(r + chave, p, q, v["banzo"], "Banzo", (v["pe"] == "Articulada" and pontas[0][0] <= cq.TOL, False), n if dentro else u)
+            elif chave[0] == "T":
+                saida.por(r + chave, p, q, v["travessa_rigida" if rigida else "travessa"], "Montante", (not rigida, not rigida))
+            else:
+                saida.por(r + chave, p, q, v["diagonal"], "Diagonal")
+    return saida
+
+
 @dataclass(frozen=True)
 class PilarTrelicado:
     """Um pilar treliçado da macro com as barras que estão no edifício. Eixo 0: a largura (`u`); 1: a profundidade, só com 4 banzos."""
@@ -1197,10 +1221,19 @@ class PilarTrelicado:
     painel: float                             # m
     comprimento: float
     so_travessas: bool
+    # MET.44c: o do croqui
+    niveis: tuple[float, ...] = ()            # m, da base ao topo, onde a alma chega; vazio, painéis iguais
+    travessas_levam: bool = False             # o cortante passa de uma diagonal à outra por elas
+    motivo: str = ""                          # por que fica fora do cálculo de barra composta
+    acima: tuple = ()                         # os trechos dos banzos que não saem da base
 
     @property
     def ids(self) -> set[str]:
-        return {b.id for b in self.banzos} | {b.id for b, *_ in self.alma}
+        return {b.id for b in (*self.banzos, *self.acima)} | {b.id for b, *_ in self.alma}
+
+    def painel_em(self, s: float) -> int:
+        """O índice do painel em que está a subida `s`."""
+        return max(0, sum(x <= s for x in self.niveis[:-1]) - 1) if self.niveis else int(s / self.painel)
 
     @property
     def pe(self) -> Ponto3:
@@ -1220,6 +1253,13 @@ def pilares_trelicados(edificio) -> tuple[list[PilarTrelicado], list[str]]:
             minhas = {k[len(prefixo):]: por_id[i] for k, i in c.barras.items() if k.startswith(prefixo) and i in por_id}
             if not minhas:
                 continue
+            if c.croqui:
+                q = _trelicado_do_croqui(c, v, f"{c.id}|{r + 1}", nome, minhas, {k[len(prefixo):] for k in c.barras if k.startswith(prefixo)})
+                if q is None:
+                    desfeitos.append(nome)
+                else:
+                    saida.append(q)
+                continue
             banzos = [minhas.get(f"BZ{k + 1}") for k in range(int(v["banzos"]))]
             if None in banzos or any(math.dist([q - p for p, q in zip(b.inicio, b.fim)], [q - p for p, q in zip(banzos[0].inicio, banzos[0].fim)])
                                      > PERTO for b in banzos):
@@ -1237,6 +1277,29 @@ def pilares_trelicados(edificio) -> tuple[list[PilarTrelicado], list[str]]:
                                         tuple(_unitario(w) for w in lados), _unitario([q - p for p, q in zip(pes[0], banzos[0].fim)]),
                                         banzos[0].comprimento / niveis, banzos[0].comprimento, v["trelicado"] == TRAVESSAS))
     return saida, desfeitos
+
+
+def _trelicado_do_croqui(c: ConjuntoMetalico, v: dict, ident: str, nome: str, minhas: dict, eram: set[str]) -> PilarTrelicado | None:
+    """O pilar desenhado no croqui; None se perdeu banzo ou teve banzo mudado de lugar à mão. Com banzos inclinados ou em trechos ele é um pilar para o vento, a planta e a
+    fundação, e leva o `motivo` de não ter a conta do conjunto."""
+    from estructo.modelo import croqui_trelica as cq
+    a, H, t, _u, _n = eixos_do_pilar(c)
+    if any(k.startswith("BZ") and k not in minhas for k in eram):
+        return None
+    cantos = [sorted((b for k, b in minhas.items() if k[:3] == f"BZ{i + 1}"), key=lambda b: _escalar(b.inicio, t)) for i in range(int(v["banzos"]))]
+    if not all(cantos):
+        return None
+    niveis, levam, motivo = cq.composicao(cq.no_vao(cq.de_dados(c.croqui), *cq.medidas_dos_apoios(c)))
+    banzos = tuple(x[0] for x in cantos)
+    retas = [[q - p for p, q in zip(b.inicio, b.fim)] for b in banzos]
+    if not motivo and any(math.dist(x, retas[0]) > PERTO for x in retas):
+        return None
+    pes = [b.inicio for b in banzos]
+    lados = [tuple(q - p for p, q in zip(pes[0], pes[k])) for k in ((1, 3) if len(pes) == 4 else (1,))]
+    alma = tuple((b, "ABCD".index(k[1]) % 2 if k[1] in "ABCD" else 0, "Montante" if k[0] == "T" else "Diagonal") for k, b in minhas.items() if k[0] in "TD")
+    return PilarTrelicado(ident, nome, banzos, alma, tuple(math.sqrt(_escalar(w, w)) for w in lados), tuple(_unitario(w) for w in lados), t,
+                          max((q - p for p, q in zip(niveis, niveis[1:])), default=H), H, all(papel == "Montante" for _b, _e, papel in alma),
+                          niveis, levam, motivo, tuple(b for x in cantos for b in x[1:]))
 
 
 def banzos_de_pilar(edificio) -> set[str]:

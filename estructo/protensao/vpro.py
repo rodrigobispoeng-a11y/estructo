@@ -882,24 +882,32 @@ class _DimPassiva:
 @dataclass
 class _ProtPassiva:
     dimensionamento: _DimPassiva
+    secao: object            # cm, a da calculadora (a de referência da mínima, D-4557)
+    fck: float
+    ap_total: float          # cm², a soma dos cabos
     s_origem: float = 0.0
 
     def s(self, x):
         return np.asarray(x, float) + self.s_origem
 
 
+def area_dos_cabos(res: ResultadoVPro) -> float:
+    """cm², a soma dos cabos da viga."""
+    return sum(c.n * c.area for c in res.viga.cabos)
+
+
 def as_minima(res: ResultadoVPro) -> float:
     """Passiva mínima com ativa não aderente, a mesma do VigaCalc: ρs ≥ ρmin − 0,5·ρp ≥ 0,5·ρmin (cm²)."""
     sec = res.viga.secao
     rho_min = pm.rho_min_tabela(res.viga.fck)
-    rho_p = sum(c.n * c.area for c in res.viga.cabos) / sec.area
+    rho_p = area_dos_cabos(res) / sec.area
     return max(rho_min - 0.5 * rho_p, 0.5 * rho_min) * sec.area
 
 
 def prot_da_passiva(res: ResultadoVPro) -> _ProtPassiva:
     s = res.viga.s_inicio + res.x / 100.0
     d = _DimPassiva(s, res.as_inf, res.as_sup, res.ato["As_inf"], res.ato["As_sup"], res.md, as_minima(res))
-    return _ProtPassiva(d)
+    return _ProtPassiva(d, res.viga.secao, res.viga.fck, area_dos_cabos(res))
 
 
 def entrada_avulsa(viga: VigaVPro):

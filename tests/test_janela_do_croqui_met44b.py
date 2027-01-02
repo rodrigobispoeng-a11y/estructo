@@ -94,8 +94,8 @@ def test_montante_arrastado_e_cadeado(d):
     assert d.croqui.barras[k].a[0] == x and "travada" in d.aviso.text()
 
 
-def test_desenhar_no_layer_com_encaixe_e_atencao(d):
-    d.usar_layer(cq.DIAGONAL)
+def test_desenhar_com_encaixe_e_atencao(d):
+    d.desenhar_barra(cq.DIAGONAL)
     _clicar(d, (4.03, 0.03))                                            # perto do nó de baixo: encaixa nele
     _clicar(d, (4.9, 1.10))                                             # em cima do banzo, longe dos nós
     k, b = list(d.croqui.barras.items())[-1]
@@ -153,8 +153,41 @@ def test_medir_cotar_e_pontos_de_controle(d):
     d.quadro.grab()
 
 
+def test_botao_barra_pergunta_o_tipo(d):
+    """Pedidos do Eng. Rodrigo de 02/01/2027: a cada clique, banzo, diagonal ou montante; sem os dois banzos, só o banzo."""
+    for _ in range(2):
+        d.acoes[qc.BARRA].trigger()
+        assert d.tipos.isVisible() and [(a.text(), a.isEnabled()) for a in d.tipos.actions()] == [("Banzo", True), ("Diagonal", True), ("Montante", True)]
+        d.tipos.close()
+        assert d.quadro.ferramenta == qc.SELECIONAR and d.acoes[qc.SELECIONAR].isChecked()          # fechada sem escolher, nada muda
+    d._fazer(lambda c: cq.apagar(c, [k for k in c.barras if k != "BI1"]))
+    d.acoes[qc.BARRA].trigger()
+    assert [a.isEnabled() for a in d.tipos.actions()] == [True, False, False]
+    d.tipos.actions()[0].trigger()
+    d.tipos.close()
+    assert d.quadro.ferramenta == qc.BARRA and d.acoes[qc.BARRA].isChecked()
+    _clicar(d, (0.0, 1.0))
+    _clicar(d, (12.0, 1.0))
+    assert set(d.croqui.barras) == {"BI1", "BS1"}                        # acima do inferior: é o superior
+    assert len({qc.cor_da(f).name() for f in cq.FUNCOES}) == 4
+
+
+def test_montante_de_um_clique_no_banzo(d):
+    """A 5 m do apoio, com 0,60 m e 10 %: o montante tem 1,10 m, clicando no banzo de cima ou no de baixo."""
+    d.desenhar_barra(cq.MONTANTE)
+    _clicar(d, (5.0, 1.10))
+    k = list(d.croqui.barras)[-1]
+    x = d.croqui.barras[k].a[0]
+    assert k[0] == "M" and x == pytest.approx(5.0, abs=0.03) and d.croqui.barras[k].pontas == (pytest.approx((x, 0.0)), pytest.approx((x, 0.60 + 0.10 * x)))
+    _clicar(d, (7.0, 0.0))
+    assert len(d.croqui.barras) == len(cq.da_macro(d.conjunto).barras) + 2 and d.quadro.ferramenta == qc.BARRA          # segue para o próximo
+    antes = d.croqui
+    _clicar(d, (4.0, 0.0))
+    assert d.croqui == antes and "em cima da" in d.aviso.text()
+
+
 def test_ponto_digitado_e_esc(d, qtbot):
-    d.usar_layer(cq.MONTANTE)
+    d.desenhar_barra(cq.DIAGONAL)
     for texto in ("3;0", "@0;0,9"):
         d.coordenada.setText(texto)
         d._digitado()

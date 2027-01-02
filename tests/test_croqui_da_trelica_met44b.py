@@ -370,3 +370,20 @@ def test_montante_do_beiral_nao_leva_o_perfil_do_apoio(c):
     n, k = cq.desenhar(n, cq.MONTANTE, (-1.0, 0.0), (-1.0, 0.50))
     barras = cj.gerar(replace(_macro(), croqui=cq.para_dados(n)))
     assert barras[k].perfil == barras[_no_x(n, 2.0)].perfil != barras[_no_x(n, 0.0)].perfil and barras[k].articulada_inicio
+
+
+def test_sem_os_dois_banzos_nao_ha_montante_nem_diagonal():
+    c = cq.Croqui(12.0)
+    for f in (cq.MONTANTE, cq.DIAGONAL):
+        with pytest.raises(cq.CroquiInvalido, match="dois banzos"):
+            cq.desenhar(c, f, (0.0, 0.0), (1.0, 1.0))
+    with pytest.raises(cq.CroquiInvalido, match="dois banzos"):
+        cq.criar_montante(c, (3.0, 0.0))
+    assert cq.qual_banzo(c, (0.0, 0.0), (12.0, 0.0)) == cq.INFERIOR and cq.qual_banzo(c, (0.0, 1.0), (12.0, 1.0)) == cq.SUPERIOR
+    c, _k = cq.desenhar(c, cq.SUPERIOR, (0.0, 0.0), (6.0, 1.2))
+    assert cq.qual_banzo(c, (6.0, 1.2), (12.0, 0.0)) == cq.SUPERIOR                # continua a água
+    assert cq.qual_banzo(c, (0.5, -0.5), (11.0, -0.5)) == cq.INFERIOR
+    c, _k = cq.desenhar(c, cq.INFERIOR, (0.0, -0.6), (12.0, -0.6))
+    assert cq.criar_montante(c, (3.0, 0.6))[0].barras["M1"].pontas == ((3.0, -0.6), pytest.approx((3.0, 0.6)))
+    with pytest.raises(cq.CroquiInvalido, match="clique num ponto do banzo"):      # a 9 m ainda não há banzo superior
+        cq.criar_montante(c, (9.0, -0.6))

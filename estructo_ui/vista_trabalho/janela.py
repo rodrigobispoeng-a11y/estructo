@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
                                QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.aco import conferencia_modelo as cma
@@ -165,6 +165,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.aplicar.connect(self.aplicar_macro)
         self.painel.soltar.connect(self.soltar_macro)
         self.painel.apagar.connect(self.apagar_macro)
+        self.painel.abrir_croqui.connect(self.abrir_croqui)
+        self.painel.largar_croqui.connect(self.largar_croqui)
         self.painel.abrir_abertura.connect(self.marcar_abertura)
         self.painel.tirar_abertura.connect(self.tirar_abertura)
         self.painel.formaDaParede.connect(self._trocar_forma_da_parede)
@@ -571,7 +573,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         """A do painel, desfeita, refeita ou mudada noutra tela. A tesoura ainda não criada só refaz a prévia."""
         if self.macro is not None:
             macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
-            if macro is None or (macro.parametros, macro.pontos) != self._mostrados:
+            if macro is None or (macro.parametros, macro.pontos, macro.croqui) != self._mostrados:
                 self._mostrar_macro(macro)
             else:
                 self.macro = macro
@@ -915,6 +917,23 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             return self._lancar_macro(replace(self.macro, parametros=self.painel.valores()))
         return self._lancar_macro(self._nova_macro(self.apoios))
 
+    def abrir_croqui(self) -> bool:
+        """MET.44b: a janela do croqui da treliça do painel; aceito, ela se refaz numa ação só."""
+        if self.macro is None or self.macro.tipo != cj.TESOURA:
+            return False
+        from estructo_ui.vista_trabalho.croqui import JanelaCroqui
+        conjunto = replace(self.macro, parametros=self.painel.valores())
+        try:
+            janela = JanelaCroqui(self.edificio, conjunto, self)
+        except cj.ConjuntoInvalido as erro:
+            self.avisar(f"Não feito: {erro}.")
+            return False
+        self._croqui = janela
+        return janela.exec() == QDialog.DialogCode.Accepted and self._lancar_macro(janela.resultado())
+
+    def largar_croqui(self) -> bool:
+        return self.macro is not None and self._lancar_macro(replace(self.macro, parametros=self.painel.valores(), croqui={}))
+
     def abrir_macro(self, ident: str) -> None:
         """Os valores de uma macro do edifício, pela árvore ou pela seleção no 3D da janela principal."""
         c = next((c for c in self.edificio.conjuntos_metalicos if c.id == ident), None)
@@ -935,7 +954,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.setVisible(conjunto is not None)
         self._mostrar_ou_nao_propriedades()
         if conjunto is not None:
-            self._mostrados = dict(conjunto.parametros), list(conjunto.pontos)
+            self._mostrados = dict(conjunto.parametros), list(conjunto.pontos), dict(conjunto.croqui)
             self.painel.abrir(conjunto.tipo, conjunto)
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}

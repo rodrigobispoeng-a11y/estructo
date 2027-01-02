@@ -918,8 +918,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         return self._lancar_macro(self._nova_macro(self.apoios))
 
     def abrir_croqui(self) -> bool:
-        """MET.44b: a janela do croqui da treliça do painel; aceito, ela se refaz numa ação só."""
-        if self.macro is None or self.macro.tipo != cj.TESOURA:
+        """MET.44b: a janela do croqui da treliça ou do pilar treliçado do painel; aceito, ela se refaz numa ação só."""
+        if self.macro is None or self.macro.tipo not in (cj.TESOURA, cj.PILAR):
             return False
         from estructo_ui.vista_trabalho.croqui import JanelaCroqui
         conjunto = replace(self.macro, parametros=self.painel.valores())

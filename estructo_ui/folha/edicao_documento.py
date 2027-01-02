@@ -75,7 +75,7 @@ DESENHO_A_MAO = (*BOTOES_DESENHO, "Hachura", "Texto com chamada", "Tag", "Tag in
                  "Hachura retangular", "Eixo horizontal", "Eixo vertical", "Eixo inclinado", "Elipse", "Polígono")
 
 
-def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = False):
+def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = False, tqs: bool = False):
     """O ribbon do editor de armaduras (pedido do Eng. Rodrigo, 22/11/2026): abas Armaduras, Desenhar e Modificar,
     e Exibir, com os ícones do app. `extra`: botões a mais da janela ((texto, nome, ação)), no grupo Histórico."""
     from estructo_ui.ribbon import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon, Ribbon
@@ -141,7 +141,7 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
         # T.7b (30/12/2026): «Tornar editável» solta os ferros do TQS neste detalhe, sem apagar a armadura importada
         *((GrupoRibbon("TQS", (g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),
                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"),)),)
-          if tipo_documento in ("armadura_pilar", "armadura_fundacao", "armadura_laje") else ()),
+          if tqs and tipo_documento in ("armadura_pilar", "armadura_fundacao", "armadura_laje") else ()),
         # grupo do elemento: a laje liga e desliga armaduras (vigotas na treliçada), faixas e diagramas da grelha, na
         # direção escolhida, e edita as faixas de esforços (pedidos do Eng. Rodrigo, 22/11/2026, editor de lajes do TQS)
         *((GrupoRibbon("Visualizar", (g("ver_armaduras", "Armaduras", "ver_armaduras"),
@@ -232,8 +232,8 @@ def ribbon_do_editor(extra=(), tipo_documento: str = "", protendida: bool = Fals
                              # pele no trecho escolhido (pedido do Eng. Rodrigo, 23/11/2026)
                              g("armadura_lateral", "Armadura lateral", "armadura_lateral"),
                              # T.5N2b: a armadura importada do TQS fica travada até ser liberada (24/11/2026)
-                             g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),      # T.7b
-                             g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro"))),
+                             *((g("tornar_editavel_tqs", "Tornar editável", "cadeado_aberto"),      # T.7b
+                                g("liberar_tqs", "Liberar armadura do TQS", "editar_ferro")) if tqs else ()))),
         # atalhos às calculadoras com a seção da viga, de fácil acesso como no editor de vigas do TQS (grupo
         # «Calculadoras» da aba Geral do EAG; pedido do Eng. Rodrigo, 13/12/2026); as calculadoras são as nossas
         GrupoRibbon("Calculadoras", (g("calc_viga", "Flexão, cortante e torção", "viga"),
@@ -295,7 +295,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
 
     def criar_ribbon(self, extra):
         doc = getattr(self.vista, "doc", None)
-        return ribbon_do_editor(extra, getattr(doc, "tipo", ""), protendida=isinstance(getattr(doc, "aplicacao", None), dict) and "protensao" in doc.aplicacao)
+        return ribbon_do_editor(extra, getattr(doc, "tipo", ""), protendida=isinstance(getattr(doc, "aplicacao", None), dict) and "protensao" in doc.aplicacao,
+                                tqs=bool(doc is not None and self.armadura_tqs()))      # MA.4: só no detalhe importado
 
     def acoes_proprias(self) -> dict:
         return {}

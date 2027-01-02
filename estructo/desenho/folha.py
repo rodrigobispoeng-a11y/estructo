@@ -369,18 +369,22 @@ def _caixa_ocupada(doc, criterios=None):
     import math as _m
 
     from estructo.desenho import documento as dd
+    from estructo.desenho.fonte_romans import largura_do_texto
     d = na_folha(doc, criterios)
     c = dd.caixa(d)
     if c is None:
         return None
     x1, y1 = c[2], c[3]
     k = getattr(doc, "escala", 50) / 1000.0
+    metalica = (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estrutura_metalica"
     for o in d.visiveis():
         a = o.anotacao
         if a is None or a.tipo != "Texto" or not a.texto or not a.pontos:
             continue
         alt = (a.altura_texto or 2.5) * k
         larg = LARGURA_LETRA * alt * max(len(linha) for linha in a.texto.splitlines() or [""])
+        if metalica:               # AS.2z: a nota comprida em maiúsculas passa da média das letras e caía no desenho ao lado
+            larg = max(larg, max(largura_do_texto(linha, alt) for linha in a.texto.splitlines() or [""]))
         x, y = a.pontos[0]
         sen = _m.sin(a.angulo or 0.0)
         if abs(sen) < 1e-6:

@@ -22,7 +22,7 @@ _SINGULAR = {PERFIS: "perfil", ACOS: "aço", MEIOS: "meio de ligação", PRODUTO
 _GUARDAR = {PERFIS: bb.guardar_perfil, ACOS: bb.guardar_aco, MEIOS: bb.guardar_meio, PRODUTOS: bb.guardar_produto}
 _LISTA = dict(zip(GRUPOS, ("perfis", "acos", "meios", "produtos")))
 _EM_MM = ("util", "altura", "passo", "crista", "rampa", "laje_minima")
-_DO_PRODUTO = ("nome", "linha", "fonte", "comprimento", *_EM_MM, "espessuras", "isolante", "inclinacao")
+_DO_PRODUTO = ("nome", "linha", "fonte", "comprimento", *_EM_MM, "espessuras", "isolante", "inclinacao", "borda_na_crista")
 _MEDIDAS_DO_PERFIL = ("tipo", "h", "b", "tw", "tf", "raio", "enrijecedor", "mesa", "b_inf", "tf_inf")
 _DA_ESPESSURA = ("e", "peso", "apoio", "nucleo")
 _DO_DECK = tuple(c for c, *_ in ct.CAMPOS)
@@ -79,7 +79,8 @@ def para_json(x) -> dict:
         d = {"e": _mm(v.e), "peso": v.peso, "apoio": v.apoio} | ({"nucleo": _mm(v.nucleo)} if x.linha in pp.COM_NUCLEO else {})
         espessuras.append(d | ({"laje": dict(zip(_DO_DECK, x.deck[k]))} if x.deck else {}))
     return {"nome": x.nome, "linha": x.linha, "fonte": x.fonte, "comprimento": x.comprimento, **{c: _mm(getattr(x, c)) for c in _EM_MM}, "espessuras": espessuras} | (
-        {"isolante": x.isolante} if x.linha in pp.COM_NUCLEO else {}) | ({"inclinacao": x.inclinacao} if x.inclinacao != 0.05 else {})
+        {"isolante": x.isolante} if x.linha in pp.COM_NUCLEO else {}) | ({"inclinacao": x.inclinacao} if x.inclinacao != 0.05 else {}) | (
+        {"borda_na_crista": True} if x.borda_na_crista else {})
 
 
 def _campos(d, permitidos, onde: str) -> dict:
@@ -143,7 +144,7 @@ def _produto(dados: dict) -> pp.ProdutoProprio:
     return pp.completo(pp.ProdutoProprio(d["nome"], linha, comprimento=_numeros(d, ("comprimento",), "produto")["comprimento"], variantes=tuple(variantes),
                                          cor=next((p.cor for p in pr.PRODUTOS.values() if p.linha == linha), (0.7, 0.7, 0.7)), fonte=d.get("fonte", ""), isolante=d.get("isolante", "PIR"),
                                          inclinacao=_numeros({"inclinacao": 0.05} | d, ("inclinacao",), "produto")["inclinacao"],
-                                         deck=tuple(deck) if linha == pr.DECK else (), **medidas))
+                                         deck=tuple(deck) if linha == pr.DECK else (), borda_na_crista=d.get("borda_na_crista", False), **medidas))
 
 
 def _copia(grupo: str, nome: str, livre: str, tipo: str = ""):

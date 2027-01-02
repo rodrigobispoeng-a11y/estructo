@@ -204,7 +204,7 @@ def test_a_chapa_fora_do_u_avisa_na_verificacao_e_na_folha(trelicado):
     [d, *_] = [d for d in md.documentos(e, p.criterios)[0] if str(d.aplicacao.get("marca", "")).startswith("TS")]
     textos = [x.texto for o in d.objetos for x in (o.anotacao, o.primitiva) if x is not None and getattr(x, "texto", "")]
     assert any(q.startswith("CHAPAS DE NÓ SEM VERIFICAÇÃO") for q in textos)
-    assert any(q.startswith("Presilhas CH") for q in textos) and 0 < len([q for q in textos if " c/ " in q]) < 12
+    assert any(q.startswith("Presilhas ch") for q in textos) and 0 < len([q for q in textos if " c/ " in q]) < 12
 
 
 def test_a_forca_minima_nao_alivia_a_solda_do_banzo():
@@ -276,6 +276,6 @@ def test_a_folha_chama_as_presilhas_uma_vez_por_posicao(de_costas):
     textos = [x.texto for o in d.objetos for x in (o.anotacao, o.primitiva) if x is not None and getattr(x, "texto", "")]
     linhas = [q for t in textos for q in t.split("\n")]
     assert len([q for q in linhas if " c/ " in q]) == 2       # a dos montantes e a das diagonais
-    assert any(q.startswith("Presilhas CH") for q in linhas) and any("com penetração total" in q and "chanfro" in q for q in linhas)
+    assert any(q.startswith("Presilhas ch") for q in linhas) and any("com penetração total" in q and "chanfro" in q for q in linhas)
     [t] = fb.fabricacao(e, p.criterios).trelicas
     assert sum(c.chapa.altura == 60.0 for c in t.peca.chapas) == 30

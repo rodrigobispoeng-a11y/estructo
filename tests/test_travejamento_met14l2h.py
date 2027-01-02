@@ -258,6 +258,19 @@ def test_as_pranchas_trazem_um_detalhe_so(barras, valores, por_face):
         assert f"({len(e.chapas_metalicas) // por_face}X)" in textos and "CONTRAVENTAMENTO" not in textos and "CORTE NOS PARAFUSOS" in textos
 
 
+@pytest.mark.parametrize("fim", ((3.0, 0.0, 1.0), (3.0, 0.0, 3.0), (0.0, 0.0, 4.0)))
+def test_a_barra_inclinada_ou_em_pe_tem_o_mesmo_detalhe(fim):
+    """A chapa de 60 × 76,2 mm com um parafuso no meio: 30 + 30 ao longo da barra e 38,1 + 38,1 através dela, seja qual for a inclinação."""
+    from estructo.desenho import etapas_detalhamento as etd
+    p, e, _h = _lancar((((0.0, 0.0, 1.0), fim, L3),), prender=lm.PARAFUSADA)
+    cm.aplicar(e, etd.estrutura_metalica(p, e).diferenca)
+    d = next(d for d in e.documentos if d.nome == "Detalhe 01")
+    cotas = [o.anotacao.texto for o in d.objetos if o.anotacao is not None and o.anotacao.texto in ("30", "38,1", "46,1", "48,3")]
+    assert sorted(cotas) == ["30", "30", "38,1", "38,1"]
+    ys = [q[1] for o in d.objetos if o.anotacao is not None for q in o.anotacao.pontos]
+    assert max(ys) - min(ys) < 1.0                                                  # m, em 1:5: 200 mm de papel
+
+
 def test_cada_lugar_e_um_no_com_as_chapas_das_duas_faces():
     _p, e, _h = _lancar(_duas(W), prender=lm.PARAFUSADA)
     lugares = lm.lugares_do_travejamento(e)
@@ -287,7 +300,7 @@ def test_o_conjunto_soldado_diz_em_que_lados_vai_a_solda():
     p, e, _h = _lancar(_duas(W))
     cm.aplicar(e, etd.estrutura_metalica(p, e).diferenca)
     textos = " ".join(str(getattr(o.anotacao, "texto", "") or "") for d in e.documentos for o in d.objetos if o.anotacao is not None)
-    assert "SOLDA EM TRÊS LADOS DE CADA PERFIL, SEM O DO VÃO ENTRE ELES: CH1" in textos
+    assert "SOLDA EM TRÊS LADOS DE CADA PERFIL, SEM O DO VÃO ENTRE ELES: ch1" in textos
 
 
 def test_a_ligacao_governa_na_combinacao_que_soma_mais():

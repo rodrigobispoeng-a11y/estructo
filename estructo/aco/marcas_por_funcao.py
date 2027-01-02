@@ -50,9 +50,14 @@ def _eixo(p: pd.PecaDetalhada) -> np.ndarray | None:
 
 def _direcoes(pecas) -> list[np.ndarray]:
     """As direções em planta das vigas, das longarinas e das terças."""
+    return em_planta(e for p in pecas if p.partes and p.partes[0].tipo == pd.PERFIL and funcao(p) in (VIGA, LONGARINA, TERCA) and (e := _eixo(p)) is not None)
+
+
+def em_planta(eixos) -> list[np.ndarray]:
+    """As direções diferentes dos eixos em planta; o em pé não conta."""
     saida: list[np.ndarray] = []
-    for p in pecas:
-        if p.partes and p.partes[0].tipo == pd.PERFIL and funcao(p) in (VIGA, LONGARINA, TERCA) and (e := _eixo(p)) is not None and (n := float(np.hypot(*e[:2]))) > 0.5:
+    for e in eixos:
+        if (n := float(np.hypot(*e[:2]))) > 0.5:
             d = e[:2] / n
             if all(abs(d[0] * q[1] - d[1] * q[0]) > NA_PAREDE / 2 for q in saida):
                 saida.append(d)
@@ -60,9 +65,13 @@ def _direcoes(pecas) -> list[np.ndarray]:
 
 
 def _na_cobertura(p: pd.PecaDetalhada, direcoes) -> bool:
-    """O contraventamento do plano da cobertura: deitado e, em planta, atravessado. O das paredes, mesmo pouco inclinado, é paralelo a elas."""
     e = _eixo(p)
-    if e is None or abs(float(e[2])) >= DE_PE:
+    return e is not None and atravessado(e, direcoes)
+
+
+def atravessado(e, direcoes) -> bool:
+    """O contraventamento do plano da cobertura: deitado e, em planta, atravessado. O das paredes, mesmo pouco inclinado, é paralelo a elas."""
+    if abs(float(e[2])) >= DE_PE:
         return False
     d = e[:2] / np.hypot(*e[:2])
     return all(abs(float(d[0] * q[1] - d[1] * q[0])) > NA_PAREDE for q in direcoes)

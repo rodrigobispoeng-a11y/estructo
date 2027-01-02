@@ -140,8 +140,8 @@ def test_esticador_crescente_e_com_a_massa_da_tabela(nome):
 def test_esticador_nao_vai_para_o_corte_de_chapa(obra):
     p, e, *_r, f, _o = obra
     marca = next(m for c, m in f.chapas.items() if c.esticador)
-    assert marca.startswith("ES") and f.quantas[next(c for c in f.chapas if c.esticador)] == 2
-    assert "ES" not in {x.marca[:2] for x in exportar_cnc.linhas(e, p.criterios)}
+    assert marca.startswith("es") and f.quantas[next(c for c in f.chapas if c.esticador)] == 2
+    assert "es" not in {x.marca[:2] for x in exportar_cnc.linhas(e, p.criterios)}
 
 
 # --- a verificação ---------------------------------------------------------------------------------------------------

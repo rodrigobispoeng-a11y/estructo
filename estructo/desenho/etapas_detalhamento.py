@@ -135,10 +135,13 @@ INTEIRA = "inteira"                # em `aplicacao`: o desenho saiu com a obra i
 def estrutura_metalica(projeto, edificio, escolha=None) -> ResultadoEtapa:
     """MET.22: os desenhos de montagem e fabricação da estrutura metálica em dia com o modelo (`_em_dia`). `escolha` (MET.22e,
     `metalica_desenho.Escolha`): só esses são refeitos, e os outros ficam como estão."""
+    from estructo.aco import numeracao as nu
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_folha as mf
-    m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios, escolha)
-    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha))
+    with nu.passar_aos_codigos_novos(escolha is None or escolha.inteira):
+        c = md.com_os_codigos_novos(edificio, projeto.criterios, escolha)
+        m = md.com_as_marcas_dos_perfis(c.edificio, projeto.criterios, escolha)
+        return c.juntar(m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", escolha)))
 
 
 def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
@@ -149,7 +152,27 @@ def estrutura_metalica_nas_folhas(projeto, edificio) -> ResultadoEtapa:
     m = md.com_as_marcas_dos_perfis(edificio, projeto.criterios)
     ja = {dt.chave(d) for d in m.edificio.documentos if d.tipo == mf.TIPO}
     inteira = any(d.tipo == mf.TIPO and d.aplicacao.get(INTEIRA) for d in edificio.documentos)
-    return m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja))
+    das_calhas = _calhas_sem_desenho(m.edificio)
+    r = m.juntar(_em_dia(projeto, m.edificio, "metalicas", mf.TIPO, "Desenhos da estrutura metálica", so=None if inteira else ja | das_calhas.keys()))
+    r.avisos += [f"{nome}: os cortes das calhas saíram de «{antes}» para este desenho; use «Gerar detalhamento» para pô-lo na folha"
+                 for (*_x, nome), antes in das_calhas.items() if nome in r.nomes]
+    return r
+
+
+def _calhas_sem_desenho(edificio) -> dict[tuple, str]:
+    """AS.2z5: {chave do desenho das calhas que falta: nome do desenho do telhamento, de antes, que ainda leva os cortes delas}. O editado ou
+    verificado à mão não é refeito e fica com eles."""
+    from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import metalica_folha as mf
+    from estructo.aplicacoes import metalica_telhamento as mtl
+    from estructo.desenho import verificacao as vf
+    docs, falta = {dt.chave(d): d for d in edificio.documentos if d.tipo == mf.TIPO}, {}
+    for (*resto, nome), d in docs.items():
+        nova = (*resto, nome.replace(mtl.CORTES, mtl.DAS_CALHAS, 1))
+        if nome.startswith(mtl.CORTES) and d.verificacao == vf.GERADA and nova not in docs and any(
+                o.anotacao is not None and (o.anotacao.texto or "").startswith("CORTE ") and "CALHA" in o.anotacao.texto for o in d.objetos):
+            falta[nova] = nome
+    return falta
 
 
 def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escolha=None, so=None) -> ResultadoEtapa:

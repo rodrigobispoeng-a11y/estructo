@@ -7,13 +7,56 @@ sem escala, para o formato maior. No A3 e no A4 o carimbo é uma faixa no pé da
 """
 from __future__ import annotations
 
-from estructo.aplicacoes.metalica_folha import CHAPAS, CONJUNTOS, LIGACOES
+from estructo.aplicacoes.metalica_folha import CHAPAS, CONJUNTOS, ITEM, LIGACOES, LISTAS, MONTAGEM
 from estructo.modelo.pranchas import INDIVIDUAL, VARIAS
 
-GRUPOS = {CONJUNTOS: "Peças e conjuntos", CHAPAS: "Chapas", LIGACOES: "Ligações e bases"}
+GRUPOS = {CONJUNTOS: "Peças e conjuntos", CHAPAS: "Chapas", LIGACOES: "Ligações"}
 OPCOES = ((), (INDIVIDUAL, "A4"), (INDIVIDUAL, "A3"), (INDIVIDUAL, "A2"), (VARIAS, "A2"), (VARIAS, "A1"))
 FOLGA_MM = 6.0                         # entre o desenho e a moldura
 SERIE = ("A4", "A3", "A2", "A1", "A0")
+
+# AS.2z3 (Eng. Rodrigo, 01/01/2027: «Não misture as pranchas: perspectivas deve ficar em uma folha, locação em outra, elevações e cortes em
+# outra, etc» e «Siga a mesma sequência e lógica do detalhe da quadra»): o assunto de cada folha, na ordem em que saem. É o sufixo do título
+PERSPECTIVAS, LOCACAO, PLANTAS, ELEVACOES, TORRES, TELHAS, PISOS = (
+    " - perspectivas", " - locação dos pilares e bases", " - plantas de montagem", " - elevações e cortes", " - torres e escadas",
+    " - telhamento e fechamentos", " - lajes de steel deck")
+DAS_LIGACOES, DETALHES_DAS_TELHAS, DETALHES_DOS_PISOS = (
+    " - ligações", " - detalhes do telhamento e dos fechamentos", " - detalhes das lajes de steel deck e dos pinos")
+DOS_CONJUNTOS, DAS_CHAPAS, DAS_LISTAS = " - conjuntos", " - chapas", " - lista de material"
+ASSUNTOS = (PERSPECTIVAS, LOCACAO, PLANTAS, ELEVACOES, TORRES, TELHAS, PISOS, DAS_LIGACOES, DETALHES_DAS_TELHAS, DETALHES_DOS_PISOS,
+            DOS_CONJUNTOS, DAS_CHAPAS, DAS_LISTAS)
+# pelo começo do item do inventário ou, sem ele, do nome do desenho: o primeiro que serve
+_MONTAGEM = (("Perspectiva", PERSPECTIVAS), ("Locação", LOCACAO), ("Planta de telhamento", TELHAS), ("Fechamento da parede", TELHAS),
+             ("Paginação dos painéis", TELHAS), ("Laje de steel deck", PISOS), ("Pinos da laje", PISOS), ("Planta", PLANTAS),
+             ("Detalhes das torres", TORRES))
+_LIGACOES = (("Lista de telhas", DAS_LISTAS), ("Detalhes do telhamento", DETALHES_DAS_TELHAS), ("Detalhes das calhas", DETALHES_DAS_TELHAS), ("Fixações típicas", DETALHES_DAS_TELHAS),
+             ("Chapas recortadas", DETALHES_DAS_TELHAS),
+             ("Cortes da laje de steel deck", DETALHES_DOS_PISOS), ("Detalhes típicos da laje", DETALHES_DOS_PISOS),
+             ("Vigas mistas", DETALHES_DOS_PISOS))
+_DA_VISTA = {"Vista 3D": PERSPECTIVAS, "Planta": PLANTAS}            # a vista criada pelo usuário, com o nome dele: pelo tipo
+
+
+def assunto(doc, criterios=None) -> str:
+    """O assunto da folha do desenho metálico (um dos `ASSUNTOS`); vazio no que não é da fabricação metálica."""
+    from estructo.aplicacoes import trelicada_desenho as td
+    ap = doc.aplicacao or {}
+    grupo, nome = ap.get(td.FOLHA_LAJES), ap.get(ITEM) or doc.nome or ""
+    if grupo == CONJUNTOS:
+        return DOS_CONJUNTOS
+    if grupo == LISTAS:
+        return DAS_LISTAS
+    if grupo == CHAPAS and nome.startswith("Chumbador"):     # «junto com o detalhe da base na mesma folha da locação» (Eng. Rodrigo, 01/01/2027)
+        return LOCACAO
+    if grupo == CHAPAS:       # com uma chapa por folha, a simbologia dos furos vai com a lista, e não sozinha
+        return DAS_LISTAS if not ap.get("marca") and (nome.startswith("Lista") or uma_por_folha(criterios, CHAPAS)) else DAS_CHAPAS
+    if grupo not in (MONTAGEM, LIGACOES):
+        return ""
+    if ap.get("vista_id"):
+        return _DA_VISTA.get(ap.get("tipo_da_vista"), ELEVACOES) if grupo == MONTAGEM else DAS_LIGACOES
+    if grupo == LIGACOES and "pecas" in ap:                  # só o detalhe da base guarda as peças; o nome dele o usuário pode trocar
+        return LOCACAO                                       # «Faça o detalhe de base junto com a planta de locação» (Eng. Rodrigo, 01/01/2027)
+    regras, resto = (_MONTAGEM, ELEVACOES) if grupo == MONTAGEM else (_LIGACOES, DAS_LIGACOES)
+    return next((a for comeco, a in regras if nome.startswith(comeco)), resto)
 
 
 def rotulo(opcao, padrao: str = "A1") -> str:

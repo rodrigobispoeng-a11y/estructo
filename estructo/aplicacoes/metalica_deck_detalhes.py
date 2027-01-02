@@ -1,5 +1,6 @@
 """Os cortes em 1:5 e os detalhes típicos da laje de steel deck (AS.9j), no padrão de montagem do escritório: fôrma, fixações, tampa da onda, contenção
-do concreto com a cinta, pinos, tela e barras. Medidas em mm, com o zero na face de cima da mesa. As fixações são as típicas de montagem. Sem Qt."""
+do concreto com a cinta, pinos, tela e barras. Medidas em mm, com o zero na face de cima da mesa. As fixações são as típicas de montagem. A contenção, a cinta, a
+tampa da onda e a capa da emenda de topo são as dos modelos de steel deck do escritório no Tekla (AS.2z6, D-4588). Sem Qt."""
 from __future__ import annotations
 
 import math
@@ -40,13 +41,15 @@ ESCALA = 5
 MEIO = 300.0                 # mm de laje de cada lado do apoio
 BALANCO_INTEIRO = 330.0      # mm: o balanço maior sai interrompido
 ALMA = 190.0                 # mm da viga mostrados abaixo da mesa
-ABA, LABIO, DOBRA = 75.0, 50.0, 20.0        # da contenção do concreto
-CINTA = 200.0                # mm da borda à ponta da cinta
+ABA, LABIO = 50.0, 29.0      # da contenção do concreto: a aba embaixo da fôrma e o lábio de cima, dobrado a 45° para dentro
+CINTA, PE_DA_CINTA = 50.0, 50.0             # mm: a largura da cinta, que desce a 45° do lábio até a fôrma, e o pé dela
+TAMPA = 25.0                 # mm da aba da tampa da onda em cima da fôrma
+CAPA = 50.0                  # mm da capa na emenda de topo, da mesma chapa da fôrma
 FUROU = 12.7                 # mm: a maior mesa que o parafuso autoperfurante atravessa
 LINHA_DO_TEXTO = 3.3         # mm de papel
 NA_VIGA = ('PFS 12-24x1.1/2"', "CAB. LENTILHA")
 NA_CHAPA = 'PFS 1/4"-14x1"'
-CADA_ONDA = "01x CADA ONDA, MÁX. 300 mm"
+CADA_ONDA = ("01x CADA ONDA,", "MÁX. 300 mm")
 NOTA = "Fixações típicas de montagem (PFS: parafuso autoperfurante); conferir com o fornecedor da fôrma."
 
 
@@ -149,8 +152,8 @@ def _viga(f: _Folha, peca, marca: str, x: float, nome: float = 18.0) -> float:
 def _na_mesa(peca) -> tuple[str, ...]:
     """Como a fôrma prende na mesa: a mesa grossa não se fura, pede solda bujão."""
     if not peca.perfil:
-        return "FIXADOR A PÓLVORA", CADA_ONDA
-    return ("SOLDA BUJÃO", CADA_ONDA) if pf.perfil(peca.perfil).tf > FUROU else (*NA_VIGA, CADA_ONDA)
+        return "FIXADOR A PÓLVORA", *CADA_ONDA
+    return ("SOLDA BUJÃO", *CADA_ONDA) if pf.perfil(peca.perfil).tf > FUROU else (*NA_VIGA, *CADA_ONDA)
 
 
 def _prender(f: _Folha, peca, xs, y: float = 3.0) -> None:
@@ -163,6 +166,18 @@ def _prender(f: _Folha, peca, xs, y: float = 3.0) -> None:
 
 def _longe(candidatos, pinos) -> float:
     return max(candidatos, key=lambda x: min((abs(x - p) for p in pinos), default=0.0) if pinos else 0.0)
+
+
+def pe_da_cinta(linhas, ht: float, hf: float) -> float:
+    """mm da borda ao pé da cinta, com a chapa cortada de través e a borda no zero: a 45°, ou mais deitada até o pé caber na onda alta."""
+    altas = [sorted((-a[0], -b[0])) for linha in linhas for a, b in zip(linha, linha[1:]) if min(a[1], b[1]) > hf - 8.5 and a != b]
+    juntas: list[list[float]] = []
+    for a, b in sorted(altas):
+        if juntas and a <= juntas[-1][1] + 1e-6:
+            juntas[-1][1] = max(b, juntas[-1][1])
+        else:
+            juntas.append([a, b])
+    return min((max(a, ht - hf) for a, b in juntas if max(a, ht - hf) + PE_DA_CINTA <= b + 1.0), default=ht - hf)
 
 
 # --- cortes ---------------------------------------------------------------------------------------------------------
@@ -252,28 +267,35 @@ class _Corte:
         `y`: a altura da chapa ali."""
         _nota(self.f, [f"FÔRMA {self.produto.nome.upper()}, {self.x.valores['espessura']}"], (a - 35, y), (min(a / ESCALA - (18.0 if meia > 80 else 10.0), ate - 38.0), -5.5), 1.0)
 
-    def contencao(self, x: float, direita: float, tampa: bool, na_viga: bool, peca=None) -> None:
-        """A contenção do concreto na borda em `x`, a cinta e as chamadas, à direita."""
+    def contencao(self, x: float, direita: float, tampa: bool, na_viga: bool, peca=None, pe: float = 0.0) -> None:
+        """A contenção do concreto na borda em `x`, a cinta e as chamadas, à direita. `pe`: mm da borda ao pé da cinta; 0: com ela a 45°."""
         f, ht, hf = self.f, self.ht, self.hf
-        _grossa(f, [(x - ABA, -1.2), (x, -1.2), (x, ht), (x - LABIO, ht), (x - LABIO, ht - DOBRA)])
-        _pfs(f, x - LABIO, ht - 11, 25.0, 6.3, 90.0)
+        pe = pe or ht - hf
+        meio = LABIO / 2 / math.sqrt(2)
+        _grossa(f, [(x - ABA, -1.2), (x, -1.2), (x, ht), (x - 2 * meio, ht - 2 * meio)])
         col = x / ESCALA + direita
-        pontos = [(x - LABIO, ht - DOBRA), (x - CINTA + 25, hf + 1), (x - CINTA - 15, hf + 1)]
+        pontos = [(x - 3.0, ht - 0.5), (x - pe, hf + 2.5), (x - pe - PE_DA_CINTA, hf + 2.5)]
         f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in pontos])
-        _pfs(f, x - CINTA + 5, hf + 1, 25.0, 6.3)
-        _nota(f, ["CINTA METÁLICA", "01x A CADA 550 mm"], tuple((np.array(pontos[0]) + pontos[1]) / 2), (col, self.alto + 14.0), 1.0)
-        _nota(f, [NA_CHAPA, "01x CADA PONTA DE CINTA"], (x - LABIO + 12, ht - 11), (col, self.alto + 5.0), 1.0)
-        _nota(f, ["CONTENÇÃO DE CONCRETO", f"H={_mm(ht)}, ABA {_mm(ABA)}"], (x + 1, 0.70 * ht), (col, self.alto - 4.5), 1.0)
+        _pfs(f, x - meio - 2.0, ht - meio + 2.0, 25.0, 6.3, 45.0)
+        _pfs(f, x - pe - PE_DA_CINTA / 2, hf + 2.5, 25.0, 6.3)
+        u = 0.55
+        notas = [([f"CINTA METÁLICA {_mm(CINTA)} mm", "01x A CADA 550 mm"], (x - 3.0 - u * (pe - 3.0), ht - 0.5 - u * (ht - hf - 3.0)), self.alto + 14.0),
+                 ([NA_CHAPA, "01x CADA PONTA DE CINTA"], (x - meio, ht - meio + 6.0), self.alto + 5.0),
+                 (["CONTENÇÃO DE CONCRETO", f"H={_mm(ht)}, ABA {_mm(ABA)},", f"LÁBIO {_mm(LABIO)} A 45°"], (x + 1, 0.70 * ht), self.alto - 4.5)]
         if tampa:
-            _grossa(f, [(x - 4, 3.0), (x - 4, hf), (x - 34, hf)], 0.8)
-            _pfs(f, x - 22, hf + 1.5, 25.0, 6.3)
-            _nota(f, ["TAMPA DA ONDA", f"{NA_CHAPA}, 01x CADA ONDA"], (x - 3, 0.6 * hf), (col, self.alto - 14.5), 1.0)
+            _grossa(f, [(x - 4, 3.0), (x - 4, hf + 1.0), (x - 4 - TAMPA, hf + 1.0)], 0.8)
+            _pfs(f, x - 17, hf + 2.0, 25.0, 6.3)
+            notas.append(([f"TAMPA DA ONDA {_mm(TAMPA)}x{_mm(hf)}", NA_CHAPA, "01x CADA ONDA"], (x - 3, 0.6 * hf), self.alto - 14.5))
         if na_viga:
-            _prender(f, peca, (x - ABA + 22,))
+            _prender(f, peca, (x - ABA / 2,))
         else:
-            _pfs(f, x - ABA + 22, 3.0, 25.0, 6.3)
-        textos = _na_mesa(peca) if na_viga else (NA_CHAPA, "01x CADA ONDA BAIXA")
-        _nota(f, textos, (x - ABA + 24, -16.0), (col, -5.5), 1.0)
+            _pfs(f, x - ABA / 2, 3.0, 25.0, 6.3)
+        notas.append((_na_mesa(peca) if na_viga else (NA_CHAPA, "01x CADA ONDA BAIXA"), (x - ABA / 2 + 2, -16.0), -5.5))
+        livre = math.inf                                                      # de cima para baixo, sem uma encostar na outra
+        for textos, alvo, y in notas:
+            y = min(y, livre)
+            _nota(f, textos, alvo, (col, y), 1.0)
+            livre = y - len(textos) * LINHA_DO_TEXTO - 1.2
 
 
 def cortes(o, todas):
@@ -296,19 +318,39 @@ def cortes(o, todas):
 
 def _do_tipo(f: _Folha, o, xs, y: float) -> float:
     """Os cortes do tipo, três por fila; cada um sai da primeira área que o tem. Devolve o fundo."""
-    largos = [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(o, xs), _emenda(o, xs)) if c]
     fundo, x0 = y, 0.0
-    for k, (titulo, x, fazer, esquerda) in enumerate(largos):
+    for k, corte in enumerate(_do_mesmo_tipo(o, xs)):
         if k and k % 3 == 0:
             y, x0 = fundo - 12.0 * f.mm, 0.0
-        desde = len(f.objetos)
-        c = _Corte(f, o, x)
-        f.em(x0 + (esquerda / ESCALA + 26.0) * f.mm, y - (c.alto + 27.0) * f.mm)
-        fazer(c)
-        caixa = f.caixa(f.objetos[desde:])
-        f.sublinhado(titulo, (min(caixa[0], x0 + 3.0 * f.mm), y), f"1:{ESCALA}")
+        caixa = _um_corte(f, o, corte, x0, y)
         fundo, x0 = min(fundo, caixa[1]), caixa[2] + 12.0 * f.mm
     return fundo
+
+
+def _do_mesmo_tipo(o, xs) -> list[tuple]:
+    return [c for c in (_apoio_interno(xs), _ponta(xs), _ao_lado(o, xs), _paralela(o, xs), _emenda(o, xs)) if c]
+
+
+def _um_corte(f: _Folha, o, corte, x0: float, y: float) -> tuple:
+    titulo, x, fazer, esquerda = corte
+    desde, c = len(f.objetos), _Corte(f, o, x)
+    f.em(x0 + (esquerda / ESCALA + 26.0) * f.mm, y - (c.alto + 27.0) * f.mm)
+    fazer(c)
+    caixa = f.caixa(f.objetos[desde:])
+    f.sublinhado(titulo, (min(caixa[0], x0 + 3.0 * f.mm), y), f"1:{ESCALA}")
+    return caixa
+
+
+def avulsos(o, todas, nova=lambda: _Folha(ESCALA)) -> list[tuple[str, _Folha]]:
+    """AS.2z7: cada corte e cada detalhe típico sozinho, [(título, folha)], para a biblioteca de detalhes típicos. `nova`: faz a folha de cada um."""
+    saida = []
+    for corte in _do_mesmo_tipo(o, todas):
+        _um_corte(f := nova(), o, corte, 0.0, 0.0)
+        saida.append((corte[0].split(" - ")[1], f))
+    for titulo, fazer in _tipicos(o, todas):
+        fazer(f := nova(), 0.0, 0.0)
+        saida.append((titulo, f))
+    return saida
 
 
 def _apoio_interno(xs):
@@ -352,7 +394,7 @@ def _ponta(xs):
         f, peca = c.f, a.peca(c.o.edificio)[0]
         borda = min(alem, BALANCO_INTEIRO)
         meio = (88.0, 100.0) if alem > BALANCO_INTEIRO else None
-        meia = _viga(f, peca, a.nome, 0.0)
+        meia = _viga(f, peca, a.nome, 0.0, borda + 8.0 if 10.0 < borda < 150.0 else 18.0)       # além da linha da cota
         for p, q in ([(-MEIO, meio[0]), (meio[1], borda)] if meio else [(-MEIO, borda)]):
             _ao_longo(f, c.produto, p, q)
             c.concreto(p, q, (True, q < borda))
@@ -362,9 +404,9 @@ def _ponta(xs):
         if barra is not None:
             c.barra(barra, max(-MEIO + 15, -(barra.antes if fim else barra.depois) * 1000), min(borda - 25, (barra.depois if fim else barra.antes) * 1000) if not meio else borda - 25,
                     y, 8.0, meio)
-        c.contencao(borda, max(8.0, (meia - borda) / ESCALA + 5.0), True, borda - ABA < meia, peca)
+        c.contencao(borda, max(6.0, (meia - borda) / ESCALA + 5.0), True, borda - ABA < meia, peca)
         if abs(alem) > 1:
-            f.medida((0.0, 0.0), (borda, 0.0), (0.0, -1.0), 17.0, _mm(abs(alem)))
+            f.medida((0.0, 0.0), (borda, 0.0), (0.0, -1.0), 21.0, _mm(abs(alem)))
         c.altura(-MEIO)
         c.forma(-MEIO + 60, meia)
     return "CORTE B - BORDA NA PONTA DAS CHAPAS", x, fazer, MEIO
@@ -383,9 +425,10 @@ def _ao_lado(o, xs):
         f = c.f
         v = dk._viga_da_borda(o, x)
         meia = _viga(f, v[0], v[0].nome, -v[1]) if v else 0.0
-        for linha in ondas_no_corte(c.produto, [mistas.Onda(0.0, lt, 0.0)], lt, esq, 0.0) if no_fim else [onda(c.produto, esq, 0.0)]:
+        linhas = ondas_no_corte(c.produto, [mistas.Onda(0.0, lt, 0.0)], lt, esq, 0.0) if no_fim else [onda(c.produto, esq, 0.0)]
+        for linha in linhas:
             f.prim(N_CHAPA, "Polilinha", [f.p(q) for q in linha])
-        presa = bool(v) and -v[1] - meia < -ABA / 2 and 22.0 - ABA + 8.0 < meia - v[1]     # a contenção cai na mesa da viga
+        presa = bool(v) and -v[1] - meia < -ABA / 2 and 8.0 - ABA / 2 < meia - v[1]     # a contenção cai na mesa da viga
         if v:
             lado = 1.0 if no_fim else -1.0
             pinos = [lado * (u + v[1]) for u in c.pinos(v[0].id, -v[1], lado)]
@@ -396,7 +439,7 @@ def _ao_lado(o, xs):
                 _nota(f, _na_mesa(v[0]), (fixar[0] - 1, -14.0), (fixar[0] / ESCALA - 6.0, -12.0), -1.0)
         c.concreto(esq, 0.0, (True, False))
         c.tela([(esq + 15, -25.0)], esq + 40, True)
-        c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, presa, v[0] if v else None)
+        c.contencao(0.0, max(10.0, (meia - v[1]) / ESCALA + 5.0) if v and not v[0].perfil else 10.0, False, presa, v[0] if v else None, pe_da_cinta(linhas, c.ht, c.hf))
         c.altura(esq)
         c.forma(esq + 60, ate=(-v[1] - meia) / ESCALA - 5.0 if v else 1e9, y=c.hf)
     return "CORTE C - BORDA AO LONGO DAS CHAPAS", x, fazer, -esq
@@ -465,21 +508,26 @@ def _emenda(o, xs):
 
     def fazer(c: _Corte) -> None:
         f, peca = c.f, a.peca(c.o.edificio)[0]
-        meia = _viga(f, peca, a.nome, 0.0, de_ca + 12.0)
+        de_topo = de_ca + de_la < 1.0
+        meia = _viga(f, peca, a.nome, 0.0, (CAPA / 2 if de_topo else de_ca) + 12.0)
         _ao_longo(f, c.produto, -MEIO, de_ca)
-        _ao_longo(f, c.produto, -de_la, MEIO, 2.0)
-        for u, s in ((de_ca, 0.0), (-de_la, 2.0)):
+        _ao_longo(f, c.produto, -de_la, MEIO, 0.0 if de_topo else 2.0)
+        if de_topo:
+            for v in (0.0, c.hf):
+                _grossa(f, [(-CAPA / 2, v + 2.5), (CAPA / 2, v + 2.5)], 0.8)
+        for u, s in ((-CAPA / 2, 2.5), (CAPA / 2, 2.5), (0.0, 0.0)) if de_topo else ((de_ca, 0.0), (-de_la, 2.0)):
             _grossa(f, [(u, s), (u, c.hf + s)], 0.6)
-        _apoiado(c, a, peca, meia, MEIO, -de_la / ESCALA - 4.0)
+        _apoiado(c, a, peca, meia, MEIO, -max(de_la, CAPA / 2) / ESCALA - 4.0)
         c.concreto(-MEIO, MEIO)
         y = c.tela([(-MEIO + 15, MEIO - 15)], -MEIO + 60, chamar=MEIO)
         if (barra := next((b for b in x.apoios if b.nome == a.nome), None)) is not None:
             c.barra(barra, max(-MEIO + 15, -barra.antes * 1000), min(MEIO - 15, barra.depois * 1000), y, 14.0)
-        f.cadeia([-de_la, 0.0, de_ca], lambda v: (v, 0.0), (0.0, -1.0), 17.0)
-        _nota(f, ["TRANSPASSE DAS CHAPAS"], (de_ca, 0.25 * c.hf), (de_ca / ESCALA + 8.0, -8.0), 1.0)
+        f.cadeia([-CAPA / 2, CAPA / 2] if de_topo else [-de_la, 0.0, de_ca], lambda v: (v, 0.0), (0.0, -1.0), 21.0)
+        alem = CAPA / 2 if de_topo else de_ca
+        _nota(f, [f"CAPA DE {_mm(CAPA)} mm", "DA CHAPA DA FÔRMA"] if de_topo else ["TRANSPASSE DAS CHAPAS"], (alem, 0.25 * c.hf), (alem / ESCALA + 8.0, -8.0), 1.0)
         c.altura(-MEIO)
         c.forma(-MEIO + 60, meia)
-    return "CORTE E - TRANSPASSE DAS CHAPAS", x, fazer, MEIO
+    return "CORTE E - EMENDA DE TOPO DAS CHAPAS" if de_ca + de_la < 1.0 else "CORTE E - TRANSPASSE DAS CHAPAS", x, fazer, MEIO
 
 
 # --- a seção da chapa, no quadro da planta ---------------------------------------------------------------------------
@@ -507,23 +555,35 @@ def secao_da_chapa(f: _Folha, x: al.DaArea, x0: float, y: float, escala: int = 1
 def tipicos(o, todas):
     """A perspectiva da viga mista, a solda do pino, a costura das chapas e o recorte no pilar, com os perfis da obra."""
     f = _Folha(ESCALA)
-    x = next((x for x in todas if x.valores["viga_mista"] and dk._apoio_de_dentro(x) is not None), todas[0])
-    de_aco = [a for a in x.face.donos if a.peca(o.edificio)[0].perfil]
-    a = next((a for a in (dk._apoio_de_dentro(x), *de_aco) if a in de_aco), None)
     f.sublinhado("DETALHES TÍPICOS DA LAJE DE STEEL DECK", (0.0, 0.0), "", vm.TITULO_DETALHE_MM, vm.N_TITULO)
-    alto, x0 = -16.0 * f.mm, 0.0
-    peca = a.peca(o.edificio)[0] if a is not None else None
-    if peca is not None:
-        x0 = _perspectiva(f, x, peca, x0, alto) + 16.0 * f.mm
-        if x.valores["viga_mista"]:
-            x0 = _solda_do_pino(f, o, x, a, x0, alto) + 16.0 * f.mm
-    direita = _costura(f, x, x0, alto)
-    pilar = next((k for p in o.edificio.pilares for k in p.lances if k.perfil), None)
-    if pilar is not None:
-        _no_pilar(f, x, pilar, direita + 16.0 * f.mm, alto)
+    x0 = 0.0
+    for _titulo, fazer in _tipicos(o, todas):
+        fazer(f, x0, -16.0 * f.mm)
+        x0 = f.caixa()[2] + 16.0 * f.mm
     f.em(0.0, 0.0)
     f.texto(N_QUADRO, NOTA, (0.0, f.caixa()[1] - 8.0 * f.mm), alinhar="esquerda")
     return _documento(f, dk.TIPICOS, LIGACOES, 996)
+
+
+def _tipicos(o, todas) -> list[tuple]:
+    """[(título, desenho(folha, x0, y))] dos que a obra tem."""
+    x = next((x for x in todas if x.valores["viga_mista"] and dk._apoio_de_dentro(x) is not None), todas[0])
+    de_aco = [a for a in x.face.donos if a.peca(o.edificio)[0].perfil]
+    a = next((a for a in (dk._apoio_de_dentro(x), *de_aco) if a in de_aco), None)
+    saida = []
+    if a is not None:
+        peca = a.peca(o.edificio)[0]
+        saida.append(("VIGA MISTA" if x.valores["viga_mista"] else "LAJE MISTA", lambda f, x0, y: _perspectiva(f, x, peca, x0, y)))
+        if x.valores["viga_mista"]:
+            saida.append(("FIXAÇÃO DO PINO", lambda f, x0, y: _solda_do_pino(f, o, x, a, x0, y)))
+        com_ponta, com_lado = (next((k for k in todas if livre(k)), None) for livre in (dk.ponta_livre, dk.lado_livre))
+        if (da_borda := com_ponta or com_lado) is not None:
+            saida.append(("BORDA DA LAJE", lambda f, x0, y: _bordas(f, da_borda, peca, x0, y, com_ponta is not None, com_lado is not None)))
+    saida.append(("COSTURA DAS CHAPAS", lambda f, x0, y: _costura(f, x, x0, y)))
+    pilar = next((k for p in o.edificio.pilares for k in p.lances if k.perfil), None)
+    if pilar is not None:
+        saida.append(("FÔRMA NO PILAR", lambda f, x0, y: _no_pilar(f, x, pilar, x0, y)))
+    return saida
 
 
 def _cilindro(cx: float, cy: float, d: float, z0: float, z1: float) -> vs.Corpo:
@@ -564,9 +624,9 @@ def _pino(x: al.DaArea) -> tuple[float, float]:
     return cj.PINOS[x.valores["conector_d"]], x.valores["conector_h"]
 
 
-def _perspectiva(f: _Folha, x: al.DaArea, peca, x0: float, y: float) -> float:
-    corpos, pontos = _solidos(x, pf.perfil(peca.perfil))
-    az, el = math.radians(-62.0), math.radians(32.0)
+def _vista(f: _Folha, corpos, pontos: dict, x0: float, y: float, de_onde) -> tuple:
+    """Os corpos em 1:10, com o alto em `y`. Devolve (os pontos das chamadas na vista, o mesmo em mm de papel, esquerda, direita e topo em mm de papel)."""
+    az, el = (math.radians(v) for v in de_onde)
     para = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
     direita = np.array([-math.sin(az), math.cos(az), 0.0])
     cima = np.cross(para, direita)
@@ -574,17 +634,22 @@ def _perspectiva(f: _Folha, x: al.DaArea, peca, x0: float, y: float) -> float:
     k = 0.5                                                                  # 1:10
     xs, ys = [q[0] for v in ls for q in (v.a, v.b)], [q[1] for v in ls for q in (v.a, v.b)]
     f.em(x0 + 44.0 * f.mm - min(xs) * k / 1000, y - 22.0 * f.mm - max(ys) * k / 1000, k)
-    nivel = {"viga": N_PERFIL, "chapa": N_CHAPA, "concreto": N_CONCRETO, "tela": N_FURO, "pino": mv.N_CHUMBADOR}
+    nivel = {"viga": N_PERFIL, "chapa": N_CHAPA, "borda": N_PERFIL, "concreto": N_CONCRETO, "tela": N_FURO, "parafuso": N_FURO, "pino": mv.N_CHUMBADOR}
     for v in ls:
         f.reta(nivel[v.corpo.tipo], v.a, v.b)
-    f.sublinhado("LAJE MISTA" if not x.valores["viga_mista"] else "VIGA MISTA", (x0, y), "1:10")
     na_vista = {n: (float(np.array(q) @ direita), float(np.array(q) @ cima)) for n, q in pontos.items()}
-    esq, dire, topo = min(xs) * k / ESCALA, max(xs) * k / ESCALA, max(ys) * k / ESCALA
+    em = {n: (q[0] * k / ESCALA, q[1] * k / ESCALA) for n, q in na_vista.items()}
+    return na_vista, em, min(xs) * k / ESCALA, max(xs) * k / ESCALA, max(ys) * k / ESCALA
+
+
+def _perspectiva(f: _Folha, x: al.DaArea, peca, x0: float, y: float) -> float:
+    corpos, pontos = _solidos(x, pf.perfil(peca.perfil))
+    na_vista, em, esq, dire, topo = _vista(f, corpos, pontos, x0, y, (-62.0, 32.0))
+    f.sublinhado("LAJE MISTA" if not x.valores["viga_mista"] else "VIGA MISTA", (x0, y), "1:10")
 
     def nota(nome, textos, onde, lado):
         _nota(f, textos, na_vista[nome], onde, lado)
     pf_nome = pf.perfil(peca.perfil).nome
-    em = {n: (q[0] * k / ESCALA, q[1] * k / ESCALA) for n, q in na_vista.items()}
     nota("concreto", [f"CONCRETO C{x.valores['fck']:g}", f"H={_mm(x.valores['laje'] * 1000)}"], (em["concreto"][0] - 20.0, topo + 6.0), -1.0)
     nota("tela", [f"TELA {x.tela}"], (min(em["tela"][0] - 14.0, esq - 2.0), em["tela"][1] + 8.0), -1.0)
     nota("viga", [f"VIGA {pf_nome}"], (em["viga"][0] - 14.0, em["viga"][1] - 9.0), -1.0)
@@ -592,6 +657,80 @@ def _perspectiva(f: _Folha, x: al.DaArea, peca, x0: float, y: float) -> float:
     if x.valores["viga_mista"]:
         d, h = _pino(x)
         nota("pino", ["PINO COM CABEÇA", f"ø{x.valores['conector_d']} × {_mm(h * 1000)}"], (dire + 6.0, em["pino"][1] + 14.0), 1.0)
+    return f.caixa()[2]
+
+
+def _solidos_da_borda(x: al.DaArea, perfil, ponta: bool, lado: bool) -> tuple[list, dict]:
+    """O canto da laje antes da concretagem: as chapas ao longo de Y, com a ponta delas em y = 0 e a borda ao longo delas em x = 0."""
+    produto, ht = x.produto, x.valores["laje"] * 1000
+    hf, p = produto.altura * 1000, mistas.passo_da_nervura(produto) * 1000
+    compr, fundo, b, g, zero = 3.0 * p, 760.0, perfil.b, LABIO / math.sqrt(2), np.zeros(3)
+    em_x = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])                      # o contorno (y, z) levado ao longo de x
+    em_y = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]])                      # o contorno (x, z) levado ao longo de y
+
+    def dobrada(pontos, a, c, R, tipo):
+        return vs.prisma(list(LineString(pontos).buffer(0.9, cap_style="flat", join_style="mitre").exterior.coords)[:-1], a, c, R, zero, tipo=tipo)
+    contorno = [(b / 2 + u * 1000, v * 1000 - perfil.h / 2 - 2.5) for u, v in pf.contorno(perfil)]
+    linha = onda(produto, 0.0, compr)
+    corpos = [vs.prisma([*linha, *[(u, v + 2.0) for u, v in linha[::-1]]], 6.0 if ponta else 0.0, fundo, em_y, zero, tipo="chapa")]
+    contencao = [(ABA, -1.2), (0.0, -1.2), (0.0, ht), (g, ht - g)]
+    pe = {True: ht - hf, False: pe_da_cinta([[(-u, v) for u, v in linha[::-1]]], ht, hf)}
+    pontos, altas = {"chapa": (2.5 * p, fundo, hf)}, [(k + 0.5) * p for k in range(3)]
+
+    def cinta(c: float, R, na_ponta: bool) -> None:
+        d = pe[na_ponta]
+        corpos.append(dobrada([(2.5, ht + 0.5), (d, hf + 4.0), (d + PE_DA_CINTA, hf + 4.0)], c - CINTA / 2, c + CINTA / 2, R, "borda"))
+        for (u, v), n in (((d + PE_DA_CINTA / 2, hf + 5.0), (0.0, 1.0)), ((g / 2 + 2.5, ht - g / 2 + 2.5), (0.7071, 0.7071))):
+            eixo = R @ np.array([n[0], n[1], 0.0])
+            ao_longo = R @ np.array([0.0, 0.0, 1.0])
+            giro = np.column_stack([ao_longo, np.cross(eixo, ao_longo), eixo])
+            corpos.append(vs.prisma([(7 * math.cos(math.pi * k / 4), 7 * math.sin(math.pi * k / 4)) for k in range(8)], 0.0, 6.0, giro, R @ np.array([u, v, c]), tipo="parafuso"))
+    if ponta:
+        corpos += [vs.prisma(contorno, b + 2.0 if lado else -60.0, compr + 60.0, em_x, zero, tipo="viga"), dobrada(contencao, 0.0, compr, em_x, "borda"),
+                   dobrada([(3.5, 2.0), (3.5, hf + 3.2), (3.5 + TAMPA, hf + 3.2)], 4.0, compr, em_x, "chapa")]
+        for c in altas[1 if lado else 0::2]:
+            cinta(c, em_x, True)
+        pontos |= {"tampa": (2.0 * p - 35.0, 5.0, 0.6 * hf), "cinta": (altas[1 if lado else 0], 0.5 * (ht - hf), (ht + hf) / 2), "contencao": (compr, 0.0, 0.85 * ht), "viga": (compr + 60.0, b / 2, -0.6 * perfil.h)}
+    if lado:
+        corpos += [vs.prisma(contorno, -0.0 if ponta else -60.0, fundo + 60.0, em_y, zero, tipo="viga"), dobrada(contencao, 2.0 if ponta else 0.0, fundo, em_y, "borda")]
+        for c in (200.0, 200.0 + 500.0):
+            cinta(c, em_y, False)
+        if not ponta:
+            pontos |= {"cinta": (0.5 * pe[False], 200.0, (ht + hf) / 2), "contencao": (0.0, fundo, 0.85 * ht), "viga": (b / 2, fundo + 60.0, -0.6 * perfil.h)}
+    z, fio, malha = ht - x.cobrimento * 1000 - 4, 5.0, al.TELAS_Q[x.tela][1] * 10
+    de = 30.0
+    for k in range(int((compr - de) / malha) + 1):
+        c = de + k * malha
+        corpos.append(vs.prisma([(c, z), (c + fio, z), (c + fio, z + fio), (c, z + fio)], de, fundo + 40.0, em_y, zero, tipo="tela"))
+    for k in range(int((fundo - de) / malha) + 1):
+        c = de + k * malha
+        corpos.append(vs.prisma([(c, z - fio), (c + fio, z - fio), (c + fio, z), (c, z)], de, compr + 40.0, em_x, zero, tipo="tela"))
+    pontos["tela"] = (compr + 20.0, de + malha * int((fundo - de) / malha), z)
+    if x.valores["viga_mista"]:
+        d, h = _pino(x)
+        cabeca, alta = (v * 1000 for v in mistas.CABECAS[d])
+        dentro = min(b / 2, mistas.baixa(produto) * 500 - 15.0)
+        onde = ([(k * p + 30.0, max(b / 2, 40.0)) for k in range(1, 3)] if ponta else []) + ([(dentro, v) for v in (b + 60.0, b + 60.0 + 400.0) if v < fundo - 40.0] if lado else [])
+        for u, v in onde:
+            corpos += [_cilindro(u, v, d * 1000, 0.0, h * 1000 - alta), _cilindro(u, v, cabeca, h * 1000 - alta, h * 1000)]
+    return corpos, pontos
+
+
+def _bordas(f: _Folha, x: al.DaArea, peca, x0: float, y: float, ponta: bool, lado: bool) -> float:
+    """AS.2z6: a contenção, a cinta e a tampa da onda vistas de dentro da laje, antes da concretagem."""
+    perfil = pf.perfil(peca.perfil)
+    corpos, pontos = _solidos_da_borda(x, perfil, ponta, lado)
+    na_vista, em, esq, dire, topo = _vista(f, corpos, pontos, x0, y, (38.0, 36.0))
+    f.sublinhado("CANTO DA LAJE, ANTES DA CONCRETAGEM" if ponta and lado else "BORDA DA LAJE, ANTES DA CONCRETAGEM", (x0, y), "1:10")
+    textos = {"cinta": [f"CINTA METÁLICA {_mm(CINTA)} mm", "01x A CADA 550 mm"], "contencao": ["CONTENÇÃO DE CONCRETO"], "tampa": ["TAMPA DA ONDA", "NA PONTA DAS CHAPAS"],
+              "viga": [f"VIGA {perfil.nome}"], "chapa": [f"FÔRMA {x.produto.nome.upper()}", x.valores["espessura"]], "tela": [f"TELA {x.tela}"]}
+    for lado_, xs in ((-1.0, [n for n in pontos if em[n][0] < (esq + dire) / 2]), (1.0, [n for n in pontos if em[n][0] >= (esq + dire) / 2])):
+        xs.sort(key=lambda n: -em[n][1])
+        antes = None
+        for n in xs:                                         # em coluna, sem um texto em cima do outro
+            alto = em[n][1] + 4.0 if antes is None else min(em[n][1] + 4.0, antes - 10.0)
+            _nota(f, textos[n], na_vista[n], (esq - 4.0 if lado_ < 0 else dire + 6.0, alto), lado_)
+            antes = alto
     return f.caixa()[2]
 
 

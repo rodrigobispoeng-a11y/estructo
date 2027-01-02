@@ -21,6 +21,7 @@ import numpy as np
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import gabarito_tubo as gt
+from estructo.aco import numeracao as nu
 from estructo.aco import pecas_exatas as px
 from estructo.aco.conjuntos_soldados import faces_do_perfil
 from estructo.aplicacoes import importar_ligacoes as il
@@ -35,6 +36,7 @@ from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_escala as ms
 from estructo.aplicacoes import metalica_deck_detalhes as dt
 from estructo.aplicacoes import metalica_gabarito as mg
+from estructo.aplicacoes import metalica_fixacoes_tipicas as ft
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import metalica_nomes as nm
@@ -43,6 +45,7 @@ from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_parafusos as mpf
 from estructo.aplicacoes import metalica_perfis_dos_conjuntos as mpc
+from estructo.aplicacoes import metalica_quadrantes as mq
 from estructo.aplicacoes import metalica_trelica as mt
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import metalica_steel_deck as dk
@@ -89,6 +92,7 @@ from estructo.desenho import folha as fl
 from estructo.desenho import verificacao as vf
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
 from estructo.modelo import ligacoes_iguais as lgi
@@ -251,6 +255,26 @@ class Item:
     elementos: frozenset = frozenset()
     dados: tuple = ()
     trelica: bool = False
+    tipo: str = ""                # AS.2z5: o que não se tira do grupo nem do nome
+
+
+# AS.2z5 (Eng. Rodrigo, 01/01/2027: «adicione a opção de quais detalhes quero gerar automático para serem marcados ou desmarcados. Por exemplo, detalhes de
+# fechamento, detalhes de steel deck, piso, detalhes de calhas»): os tipos de detalhe, na ordem das folhas
+DE_PERSPECTIVAS, DE_BASES, DE_PLANTAS, DE_ELEVACOES, DE_TORRES, DE_TELHAS, DE_PAREDES, DE_CALHAS, DE_STEEL_DECK, DE_PAINEIS = (
+    "Perspectivas", "Locação, bases e chumbadores", "Plantas de montagem", "Elevações", "Torres e escadas", "Telhas da cobertura", "Fechamentos das paredes",
+    "Calhas", "Lajes de steel deck", "Pisos de painéis")
+DE_LIGACOES, DE_CONJUNTOS, DE_GABARITOS, DE_CHAPAS, DE_LISTAS = "Ligações", "Peças e conjuntos", "Gabaritos em 1:1", "Chapas", "Listas de material"
+TIPOS = (DE_PERSPECTIVAS, DE_BASES, DE_PLANTAS, DE_ELEVACOES, DE_TORRES, DE_TELHAS, DE_PAREDES, DE_CALHAS, DE_STEEL_DECK, DE_PAINEIS, DE_LIGACOES,
+         DE_CONJUNTOS, DE_GABARITOS, DE_CHAPAS, DE_LISTAS)
+
+
+def tipo_de_detalhe(x: Item) -> str:
+    """Um dos `TIPOS`."""
+    return x.tipo or {PERSPECTIVA: DE_PERSPECTIVAS, LOCACAO: DE_BASES, PLANTAS: DE_PLANTAS, TORRES: DE_TORRES, ELEVACOES: DE_ELEVACOES}.get(x.nome) or {
+        GRUPO_CONJUNTOS: DE_CONJUNTOS, GRUPO_GABARITOS: DE_GABARITOS, GRUPO_CHAPAS: DE_CHAPAS, GRUPO_CHUMBADORES: DE_BASES, GRUPO_LISTAS: DE_LISTAS}.get(x.grupo, DE_LIGACOES)
+
+
+_DA_MACRO = {cj.COBRIR: DE_TELHAS, cj.REVESTIR: DE_PAREDES, cj.AREA: DE_PAINEIS}
 
 
 def inventario(obra: Obra) -> list[Item]:
@@ -261,31 +285,36 @@ def inventario(obra: Obra) -> list[Item]:
     por: dict[str, list] = {}
     for x in obra.lugares:
         por.setdefault(x.detalhe, []).append(x)
-    for d in (*(mk.nome_da_base(b) for b in {b.numero: b for b in obra.bases}.values()), *(d.nome for d in obra.ligacoes)):
+    das_bases = [mk.nome_da_base(b) for b in {b.numero: b for b in obra.bases}.values()]
+    for d in (*das_bases, *(d.nome for d in obra.ligacoes)):
         onde = por.get(d, [])
         saida.append(Item(GRUPO_LIGACOES, d, (onde[0].onde + (f" e mais {len(onde) - 1}" if len(onde) > 1 else "")) if onde else "",
-                          frozenset(i for x in onde for i in x.elementos if i)))
+                          frozenset(i for x in onde for i in x.elementos if i), tipo=DE_BASES if d in das_bases else ""))
     for d in obra.lidas:
         saida.append(Item(GRUPO_LIGACOES, ll.nome_do_desenho(d), f"{d.quantidade}× {d.titulo}", frozenset(p.elemento_id for n in d.nos for p in n.pecas if p.elemento_id)))
     if obra.ligacoes or obra.lidas or obra.bases and obra.verificadas:
         saida.append(Item(GRUPO_LIGACOES, QUADRO, f"{len(obra.ligacoes) + len(obra.lidas)} detalhes"))
     if any(c.parametros.get("viga_mista") for c in obra.o.edificio.conjuntos_metalicos) and \
             (com_pinos := [t for t in vigas_mistas.trechos(obra.o.edificio)[0] if t.linhas]):                      # AS.9g
-        saida.append(Item(GRUPO_LIGACOES, vm.NOME, f"{sum(t.quantos for t in com_pinos)} pinos", frozenset(t.apoio.id for t in com_pinos)))
+        saida.append(Item(GRUPO_LIGACOES, vm.NOME, f"{sum(t.quantos for t in com_pinos)} pinos", frozenset(t.apoio.id for t in com_pinos), tipo=DE_STEEL_DECK))
     for x in obra.lajes:                                                                # AS.9j
-        saida.append(Item(GRUPO_MONTAGEM, dk.nome_da_planta(x, obra.lajes), f"{_dec(x.area * x.vezes, 1)} m²", frozenset(a.id for a in x.face.donos)))
+        saida.append(Item(GRUPO_MONTAGEM, dk.nome_da_planta(x, obra.lajes), f"{_dec(x.area * x.vezes, 1)} m²", frozenset(a.id for a in x.face.donos), tipo=DE_STEEL_DECK))
         if quantos := sum(t.quantos for t in vigas_mistas.trechos(obra.o.edificio)[0] if t.macro_id == x.macro.id and t.face == x.numero):
-            saida.append(Item(GRUPO_MONTAGEM, dk.nome_dos_pinos(x, obra.lajes), f"{quantos * x.vezes} pinos", frozenset(a.id for a in [*x.face.donos, *x.face.paralelas])))
+            saida.append(Item(GRUPO_MONTAGEM, dk.nome_dos_pinos(x, obra.lajes), f"{quantos * x.vezes} pinos", frozenset(a.id for a in [*x.face.donos, *x.face.paralelas]), tipo=DE_STEEL_DECK))
     if obra.lajes:
-        saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoios, bordas e transpasse, com as fixações"))
-        saida.append(Item(GRUPO_LIGACOES, dk.TIPICOS, "Perspectiva, pino, costura e pilar"))
+        saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoios, bordas e transpasse, com as fixações", tipo=DE_STEEL_DECK))
+        saida.append(Item(GRUPO_LIGACOES, dk.TIPICOS, "Perspectiva, pino, costura e pilar", tipo=DE_STEEL_DECK))
     for v in mtl.vistas(obra.o.eixos, obra.telhas):                                      # AS.9b
-        saida.append(Item(GRUPO_MONTAGEM, v.nome, f"{v.d.p.produto.nome}, {_dec(v.area, 1)} m²"))
+        saida.append(Item(GRUPO_MONTAGEM, v.nome, f"{v.d.p.produto.nome}, {_dec(v.area, 1)} m²", tipo=DE_PAREDES if v.em_pe else _DA_MACRO[v.d.macro.tipo]))
     for d in obra.telhas:
         if d.cortes:
-            saida.append(Item(GRUPO_LIGACOES, f"{mtl.CORTES} - {d.nome}", ", ".join(x.titulo.lower() for x in d.cortes)))
+            saida.append(Item(GRUPO_LIGACOES, f"{mtl.CORTES} - {d.nome}", ", ".join(x.titulo.lower() for x in d.cortes if not x.da_calha), tipo=_DA_MACRO[d.macro.tipo]))
+        if das_calhas := [x.titulo.lower() for x in d.cortes if x.da_calha]:
+            saida.append(Item(GRUPO_LIGACOES, f"{mtl.DAS_CALHAS} - {d.nome}", ", ".join(das_calhas), tipo=DE_CALHAS))
         if mtl.tem_recortadas(d):
-            saida.append(Item(GRUPO_LIGACOES, f"{mtl.RECORTADAS} - {d.nome}", d.p.produto.nome))
+            saida.append(Item(GRUPO_LIGACOES, f"{mtl.RECORTADAS} - {d.nome}", d.p.produto.nome, tipo=_DA_MACRO[d.macro.tipo]))
+    for xs in (tipicas := ft.grupos(obra.telhas)):                                       # AS.2z6
+        saida.append(Item(GRUPO_LIGACOES, ft.nome(xs, tipicas), ", ".join(t.lower() for t in ft.titulos(obra.o, xs)), tipo=_DA_MACRO[xs[0].macro.tipo]))
     das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas if not c.perfil}
     dos_tubos = []
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
@@ -357,8 +386,7 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
                 d.aplicacao[ITEM] = item
                 docs.append(d)
     if quer(PERSPECTIVA):
-        do_item(PERSPECTIVA, mp.dos_cantos(o, cena) if obra.lidas else
-                [mp.perspectiva(o, mp.da_perspectiva(cena), "PERSPECTIVA DA ESTRUTURA METÁLICA", 0, furos=mp.dos_furos(cena.pecas))])
+        do_item(PERSPECTIVA, mp.dos_cantos(o, cena))
     if obra.bases and quer(LOCACAO):
         do_item(LOCACAO, [mb.locacao(o, cena, obra.bases)])
     if quer(PLANTAS):
@@ -374,7 +402,7 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
     docs += mb.detalhes(o, cena, [b for b in obra.bases if quer(mk.nome_da_base(b))], verificada)
     for d in obra.ligacoes:
         if quer(d.nome):
-            do_item(d.nome, ml.desenhos(o, [d], verificada))
+            do_item(d.nome, mq.desenhos(o, [d], verificada))
     for d in obra.lidas:
         if quer(nome := ll.nome_do_desenho(d)):
             do_item(nome, ll.desenhos(o, [d]))
@@ -403,15 +431,24 @@ def _telhamento(obra: Obra, quer) -> list:
     for k, v in enumerate(mtl.vistas(o.eixos, obra.telhas)):
         if quer(v.nome):
             docs.append(mtl.paginacao(o, v, _tabela, 200 + k))
-    dos_cortes = [d for d in obra.telhas if d.cortes and quer(f"{mtl.CORTES} - {d.nome}")]
+    dos_cortes = [(k, d, calhas) for calhas, nome in ((False, mtl.CORTES), (True, mtl.DAS_CALHAS)) for k, d in enumerate(obra.telhas)
+                  if any(x.da_calha or not calhas for x in d.cortes) and quer(f"{nome} - {d.nome}")]
     corpos = mtl.corpos(o.edificio, obra.telhas) if dos_cortes else []
-    docs += [mtl.detalhes(o, d, corpos, 1000 + 10 * k) for k, d in enumerate(dos_cortes)]
+    docs += [mtl.detalhes(o, d, corpos, (1200 if calhas else 1000) + 10 * k, calhas) for k, d, calhas in dos_cortes]
+    tipicas = ft.grupos(obra.telhas)
+    for k, xs in enumerate(tipicas):
+        if quer(nome := ft.nome(xs, tipicas)):
+            docs += _do_item(ft.documentos(o, xs, nome, _tabela, 1400 + 5 * k), nome)
     for k, d in enumerate(obra.telhas):
         if quer(nome := f"{mtl.RECORTADAS} - {d.nome}"):
-            novos = mtl.recortadas(o, d, 1500 + 10 * k)
-            for x in novos:
-                x.aplicacao[ITEM] = nome
-            docs += novos
+            docs += _do_item(mtl.recortadas(o, d, 1500 + 10 * k), nome)
+    return docs
+
+
+def _do_item(docs: list, nome: str) -> list:
+    """Os desenhos que continuam respondem pelo item do primeiro na lista do «Gerar detalhamento»."""
+    for x in docs:
+        x.aplicacao[ITEM] = nome
     return docs
 
 
@@ -511,6 +548,53 @@ class DesenhosDosPerfis:
         apagados = tuple(x for d in self.original.documentos if d.id in sai for x in dt._entradas_apagar(self.original, d))
         dif = replace(dif, alterados=tuple(alterados), apagados=outros + tuple(sorted(apagados, key=lambda x: x.tipo == tipo)))
         return replace(r, diferenca=dif, avisos=list(dict.fromkeys([*self.avisos, *r.avisos])))
+
+
+def com_os_codigos_novos(edificio, criterios=(), escolha: Escolha | None = None) -> DesenhosDosPerfis:
+    """AS.2z (D-4586): a obra detalhada inteira antes dos códigos com ponto, sem numeração e sem edição à mão: cada desenho troca de nome, VG1 para VM.1, e
+    fica no lugar em que está na folha."""
+    saida = DesenhosDosPerfis(edificio, edificio)
+    if escolha is not None and not escolha.inteira or nu.com_os_codigos_de_antes(edificio):
+        return saida
+    with nu.passar_aos_codigos_novos(False):
+        if not nu.com_os_codigos_de_antes(edificio):
+            return saida
+        antes = fb.fabricacao(edificio, criterios)
+    novos = com_as_marcas_trocadas(edificio, antes, fb.fabricacao(edificio, criterios))
+    if novos:
+        saida.mudados = {d.id: d for d in edificio.documentos if d.id in novos}
+        saida.edificio = copy.copy(edificio)
+        saida.edificio.documentos = [novos.get(d.id, d) for d in edificio.documentos]
+    return saida
+
+
+def com_as_marcas_trocadas(edificio, f_antes: fb.Fabricacao, f_agora: fb.Fabricacao) -> dict[str, dd.DocumentoDesenho]:
+    """{id: o desenho com o nome de agora}: a mesma peça nas duas fabricações, com a marca que era e a que é."""
+    antes, agora = _marcas_por_peca(f_antes), _marcas_por_peca(f_agora)
+    trocas = {(k[0], marca): agora[k] for k, marca in antes.items() if k in agora}
+    novos: dict[str, dd.DocumentoDesenho] = {}
+    for d in edificio.documentos:
+        if d.tipo == TIPO and mpl.NA_FOLHA in d.aplicacao:
+            novos[d.id] = replace(d, aplicacao=d.aplicacao | {mpl.NA_FOLHA: [trocas.get(("", m), m) for m in d.aplicacao[mpl.NA_FOLHA]]})
+        if d.tipo != TIPO or not (marca := d.aplicacao.get("marca")):
+            continue
+        tipo, _, resto = d.nome.rpartition(" ")
+        nova = trocas.get(("Chapa" if tipo == "Chapa" else "Perfil" if tipo == "Perfil" else "", marca)) or trocas.get(("", marca))
+        if nova and nova != marca and resto == marca:
+            novos[d.id] = replace(d, nome=f"{tipo} {nova}".strip(), desatualizado=True, aplicacao=d.aplicacao | {"marca": nova})
+    return novos
+
+
+def _marcas_por_peca(f: fb.Fabricacao) -> dict[tuple, str]:
+    """{("" da montagem, «Perfil» ou «Chapa», a peça, a repetição): marca}: a mesma peça nas duas formas de numerar."""
+    saida = {("Chapa", forma): marca for forma, marca in f.chapas.items()}
+    for tipo, marcas in (("", f.marcas), ("Perfil", f.perfis)):
+        vezes: dict[tuple, int] = {}
+        for m in marcas:
+            quais = tuple(mj.trechos_do_perfil(m) if tipo else m.elementos)
+            k = vezes[quais] = vezes.get(quais, 0) + 1
+            saida[(tipo, quais, k)] = m.marca
+    return saida
 
 
 def com_as_marcas_dos_perfis(edificio, criterios=(), escolha: Escolha | None = None) -> DesenhosDosPerfis:

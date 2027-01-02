@@ -177,7 +177,7 @@ def documento(o, cena: mc.Cena, vista: vd.VistaDesenho, nome: str = "", ordem: i
         return None, f"{vista.nome}: nenhuma peça de aço dentro da caixa da vista"
     nome = nome or vista.nome
     titulo = vista.nome.upper()
-    dados = {"vista_id": vista.id, "elementos": sorted({i for p in parte.pecas for i in (p.elemento_id, *p.elementos, *p.outros) if i})}
+    dados = {"vista_id": vista.id, "tipo_da_vista": vista.tipo, "elementos": sorted({i for p in parte.pecas for i in (p.elemento_id, *p.elementos, *p.outros) if i})}
     if vista.tipo == vd.PERSPECTIVA:
         corpos = mp.da_perspectiva(parte)
         d = mp.perspectiva(o, corpos, titulo, ordem, VISTA_MM, mp.dos_furos(parte.pecas), (vista.azimute, vista.elevacao), vista.escala, nome, ESCALAS, **dados)
@@ -240,8 +240,8 @@ def _em_planta(o, parte: mc.Cena, vista, titulo: str) -> _Folha:
     mv.desenhar(f, ls)
     for x in ls:
         oc.reta(f.p(x.a), f.p(x.b))
-    for p in so_eixo:
-        mp.eixo_tracejado(f, oc, *(((q - centro) @ u, (q - centro) @ v) for q in mp.eixo_do_contraventamento(p, contra[p.elemento_id])))
+    for pontas in mp.eixos_dos_contraventamentos(so_eixo, contra):
+        mp.eixo_tracejado(f, oc, *(((q - centro) @ u, (q - centro) @ v) for q in pontas))
     vistos = set()
     for b in parte.parafusos:
         w = b.meio - centro
@@ -430,16 +430,16 @@ def _parte(o, cena, vista, lugar: Lugar, qual: str, escala: int) -> tuple:
         mp.linhas_da_perspectiva(f, mp.da_perspectiva(parte), *mp.olhar(vista.azimute, vista.elevacao), mp.dos_furos(parte.pecas))
         return f, "PERSPECTIVA"
     if b is not None and qual == vd.SUPERIOR:
-        mb.desenhar(f, o, b.numero, b, com_vista=False)
+        mb.desenhar(f, o, b)
         return f, "VISTA SUPERIOR EM CORTE"
     if b is not None and qual == vd.LATERAL:
-        mb._vista(f, o, b, "", 0.0, 0.0, 0.0)
+        mb._vista(f, o, b)
         return f, "VISTA LATERAL"
     if n is not None and n.tipo == mc.NO_PILAR and qual == vd.SUPERIOR:
         ml._no_pilar(f, oc, n)
         return f, "VISTA SUPERIOR EM CORTE"
     if n is not None and n.tipo != mc.NO_PILAR and qual == vd.FRONTAL:
-        ml._travejamento(o, f, oc, n, False) if n.tipo == mc.TRAVEJAMENTO else ml._suporte(o, f, oc, n, False) if n.tipo == mc.DE_TERCA else ml._contraventamento(o, f, oc, n, False) if n.tipo == mc.DE_BARRA else ml._cruzamento(o, f, oc, n) if n.tipo == mc.CRUZAMENTO else ml._em_vista(f, oc, n)
+        ml._travejamento(f, oc, n) if n.tipo == mc.TRAVEJAMENTO else ml._suporte(o, f, oc, n) if n.tipo == mc.DE_TERCA else ml._contraventamento(o, f, oc, n) if n.tipo == mc.DE_BARRA else ml._cruzamento(o, f, oc, n) if n.tipo == mc.CRUZAMENTO else ml._em_vista(f, oc, n)
         return f, "VISTA FRONTAL"
     frente, lado = horizontais(lugar)
     if qual == vd.SUPERIOR:

@@ -122,7 +122,7 @@ def test_solta_tem_marca_propria_e_entra_na_lista(g):
     fazer(g, CL, g.v1, g.p1)
     fazer(g, CL, g.v1, g.p3)
     [m] = [m for m in fb.fabricacao(g.e).marcas if m.marca.startswith("CL")]
-    assert (m.marca, m.quantidade, m.peca.perfil) == ("CL1", 4, L) and m.peca.peso == pytest.approx(1.97, abs=0.02)
+    assert (m.marca, m.quantidade, m.peca.perfil) == ("CL.1", 4, L) and m.peca.peso == pytest.approx(1.97, abs=0.02)
     furos = m.peca.furos
     assert len(furos) == 6 and Counter(f.eixo for f in furos) in (Counter(u=3, v=3),)
 
@@ -135,13 +135,13 @@ def test_numerar_guarda_a_marca_da_soldada(g):
     fazer(g, CL, g.v1, g.p1, na_viga=SOL)
     fazer(g, CL, g.v1, g.p3, na_viga=SOL)
     [antes] = [x for x in np_.linhas(g.e) if x.funcao == fb.CANTONEIRA]
-    assert (antes.marca, antes.quantidade, len(antes.ids)) == ("CL1", 4, 4)
+    assert (antes.marca, antes.quantidade, len(antes.ids)) == ("CL.1", 4, 4)
     g.h.executar(np_.numerar(g.e))
     with pytest.raises(cm.ComandoRecusado, match="em dia"):
         np_.numerar(g.e)
     criterios = [Criterio("metalicas_prefixo_cantoneira", "LL")]
     [m] = [x for x in np_.linhas(g.e, criterios) if x.funcao == fb.CANTONEIRA]
-    assert m.marca == "CL1"                                # a guardada não muda com o prefixo
+    assert m.marca == "CL.1"                                # a guardada não muda com o prefixo
     f = fb.fabricacao(g.e, criterios, do_zero=True)
     assert {q.marca for p in f.do_modelo.pecas for q in p.partes if q.nome == L} == {"LL1"}
 
@@ -157,7 +157,7 @@ def test_soldada_na_viga_que_passa_nao_junta_os_dois_trechos(g):
         ss = [x[0] for f in perfil.faces for x in f]
         # entre eixos 6000, menos 5,25 + 10 de folga no P2 e 5,25 + 16 da chapa de topo típica na outra ponta
         assert max(ss) - min(ss) == pytest.approx(5963.5, abs=0.1)
-        assert [q.marca for q in p.partes if q.nome == L] == ["CL1", "CL1"]
+        assert [q.marca for q in p.partes if q.nome == L] == ["CL.1", "CL.1"]
 
 
 def test_quadro_de_nos_conta_os_parafusos_das_duas_abas(g):
@@ -173,7 +173,7 @@ def test_quadro_de_nos_conta_os_parafusos_das_duas_abas(g):
 def test_cnc_tem_uma_linha_por_cantoneira(g, na_viga):
     fazer(g, CL, g.v1, g.p1, na_viga=na_viga)
     linhas = [x for x in ec.linhas(g.e) if x.descricao.startswith("L 3.1/2")]
-    assert [(x.marca, x.quantidade, x.avisos, x.peca is not None) for x in linhas] == [("CL1", 2, [], True)]
+    assert [(x.marca, x.quantidade, x.avisos, x.peca is not None) for x in linhas] == [("CL.1", 2, [], True)]
 
 
 # --- da calculadora ao 3D -----------------------------------------------------------------------------------------------

@@ -325,7 +325,7 @@ def test_a_marca_da_chapa_nao_cai_sobre_as_barras():
             fazer(g, lgm.NO, *no(g, banzo, x))
     f = fb.fabricacao(g.e)
     doc = md._trelica_na_escala(md.montar(g.e).o, f.trelicas[0], 0, 25)  # noqa: SLF001
-    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("CH")
+    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("ch")
               and dd.caixa_objeto(o)[1] > 0]                       # abaixo de zero fica o quadro das chapas
     assert len(marcas) == len(f.trelicas[0].peca.chapas) == 6
     linhas = [LineString(q) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") for q in [o.primitiva.pontos] if len(q) > 1]

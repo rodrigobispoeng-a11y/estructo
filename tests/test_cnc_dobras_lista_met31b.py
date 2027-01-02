@@ -31,12 +31,12 @@ def _parte(vertices, t, raio, comprimento, furos=(), R=None, facetas=8):
     q = list(LineString(eixo).buffer(t / 2, cap_style="flat", join_style="mitre").exterior.coords)[:-1]
     a, b = [(0.0, u, v) for u, v in q], [(comprimento, u, v) for u, v in q]
     faces = [a, b, *([a[k - 1], a[k], b[k], b[k - 1]] for k in range(len(q)))]
-    return pd.ParteDetalhada(pd.CHAPA, "", "CH1", "A36", [[tuple(R @ np.array(p, float)) for p in f] for f in faces],
+    return pd.ParteDetalhada(pd.CHAPA, "", "ch1", "A36", [[tuple(R @ np.array(p, float)) for p in f] for f in faces],
                              [(*(R @ np.array(f[:3], float)), *(R @ np.array([0.0, *f[3:5]])), f[5]) for f in furos], espessura=float(t))
 
 
 def _nc(parte):
-    p, avisos = cp.da_chapa("CH1", px.chapa(parte), parte)
+    p, avisos = cp.da_chapa("ch1", px.chapa(parte), parte)
     assert avisos == []
     return p
 
@@ -174,7 +174,7 @@ def test_arco_que_nao_se_reconhece_nao_vira_dobras_falsas():
     parte = _parte([(0, 0), (100, 0), (100, 32), (200, 32)], 8, 12, 300)
     c = px.chapa(parte)
     assert c.dobra and not c.linhas_de_dobra
-    assert "linhas de dobra" in cp.da_chapa("CH1", c, parte)[1][0]
+    assert "linhas de dobra" in cp.da_chapa("ch1", c, parte)[1][0]
 
 
 # três chapas dobradas criadas no Tekla Structures 2025 em 25/12/2026: (seção do sólido dele no plano xy, largura em z, t, furos no espaço, e do NC dele:
@@ -233,8 +233,8 @@ def test_bloco_ka_no_arquivo_e_na_volta(tmp_path):
     assert [float(v) for v in linhas[k + 1].split()] == pytest.approx([p.dobras[0].x1, 0, p.dobras[0].x2, 150, p.dobras[0].angulo, p.dobras[0].raio])
     assert linhas[k + 2].startswith("   ") and len(linhas[k + 2].split()) == 6
     assert nc.ler(texto).dobras == p.dobras and p.dobras[0] in p.geometria[-1]
-    plana = px.ChapaExata("CH1", 100, 60, 8.0, "A36", ((0, 0), (100, 0), (100, 60), (0, 60)))
-    assert "KA" not in nc.escrever(cp.da_chapa("CH1", plana)[0]).splitlines()
+    plana = px.ChapaExata("ch1", 100, 60, 8.0, "A36", ((0, 0), (100, 0), (100, 60), (0, 60)))
+    assert "KA" not in nc.escrever(cp.da_chapa("ch1", plana)[0]).splitlines()
     cnc_dxf.exportar(p, tmp_path / "a.dxf")
     ms = ezdxf.readfile(tmp_path / "a.dxf").modelspace()
     assert [(e.dxf.start.x, e.dxf.end.y) for e in ms.query('LINE[layer=="BEND"]')] == [(d.x1, 150) for d in p.dobras]
@@ -313,7 +313,7 @@ def test_lista_da_obra_fecha_com_a_fabricacao(obra, tmp_path):
     quantas = {m: sum(int(a[2]) * int(h[a[3]][5]) for a in lig if a[1] == m) + (int(h[m][5]) if m in h else 0) for m in f.chapas.values()}
     assert quantas == {m: f.quantas[c] for c, m in f.chapas.items()}
     # o pilar pronto: do chão ao topo, com a chapa de base de 25 mm; dos seis, os dois do meio não levam chapa de nó de contraventamento (MET.22b)
-    assert [float(v) for v in h["PL1"][-3:]] == [6.95, 0.39, 0.43] and int(h["PL1"][5]) == 2 and int(h["PL1"][22]) == 12
+    assert [float(v) for v in h["PM.1"][-3:]] == [6.95, 0.39, 0.43] and int(h["PM.1"][5]) == 2 and int(h["PM.1"][22]) == 12
     gravados = {a.name for a in r.arquivos}
     assert {x[1] for x in regs if x[0] == "N"} == gravados - {"Galpao.xsr"}
 
@@ -322,16 +322,16 @@ def test_lista_completa_o_conjunto_da_peca_escolhida(obra, tmp_path):
     from estructo.aplicacoes import exportar_cnc as ec
     p, e = obra
     xs = ec.linhas(e, p.criterios)
-    tp = [x for x in xs if x.marca == "TP1"]
+    tp = [x for x in xs if x.marca == "tp1"]
     r = ec.gravar(tp, tmp_path, (ec.NC, ec.LISTA), ordem="", todas=xs)
     regs = [x.split("#") for x in r.arquivos[-1].read_text().splitlines()]
     assert r.arquivos[-1].name == "lista.xsr"
     # a viga vem na lista, mas sem N: o arquivo dela não foi gravado
-    assert [(x[0], x[4]) for x in regs if x[0] in "HW"] == [("H", "VG2"), ("W", "TP1")] and [x[1] for x in regs if x[0] == "N"] == ["TP1.nc1"]
+    assert [(x[0], x[4]) for x in regs if x[0] in "HW"] == [("H", "VM.2"), ("W", "tp1")] and [x[1] for x in regs if x[0] == "N"] == ["tp1.nc1"]
     # a peça de um conjunto da lista que não tem medida de fabricação é dita
-    sem = [ec.Linha(**{**x.__dict__, "peca": None}) if x.marca == "ER1" else x for x in xs]
-    cs, fora = ec.lista(sem, [x for x in sem if x.marca == "PF1"])
-    assert fora == ["ER1"] and [q.marca for q, _n in cs[0].partes] == ["B1", "LT1"]
+    sem = [ec.Linha(**{**x.__dict__, "peca": None}) if x.marca == "er1" else x for x in xs]
+    cs, fora = ec.lista(sem, [x for x in sem if x.marca == "pm1"])
+    assert fora == ["er1"] and [q.marca for q, _n in cs[0].partes] == ["b1", "lt1"]
 
 
 def test_dois_conjuntos_de_mesma_marca_nao_se_misturam(obra):
@@ -341,11 +341,11 @@ def test_dois_conjuntos_de_mesma_marca_nao_se_misturam(obra):
     def linha(marca, chapa, massa, lugares):
         peca = nc.PecaCNC(marca, "A36", "" if chapa else "W 310 × 38,7", "B" if chapa else "I", 200.0, (100.0, 10.0, 0.0, 0.0, 0.0), 0.0, 0.0)
         return ec.Linha(marca, chapa, "", "A36", sum(d.conjuntos * d.n for d in lugares), peca, massa=massa, lugares=lugares)
-    um, dois = ec.NoConjunto("VG1", 3, numero=0), ec.NoConjunto("VG1", 2, numero=1)
-    xs = [linha("P1", False, 100.0, [replace(um, principal=True), replace(dois, principal=True)]), linha("CH1", True, 2.0, [um, dois]), linha("CH2", True, 5.0, [dois])]
+    um, dois = ec.NoConjunto("VM.1", 3, numero=0), ec.NoConjunto("VM.1", 2, numero=1)
+    xs = [linha("P1", False, 100.0, [replace(um, principal=True), replace(dois, principal=True)]), linha("ch1", True, 2.0, [um, dois]), linha("ch2", True, 5.0, [dois])]
     conjuntos, fora = ec.lista(xs, xs)
     assert not fora
-    assert [(c.marca, c.quantidade, [(p.marca, n) for p, n in c.partes]) for c in conjuntos] == [("VG1", 3, [("CH1", 1)]), ("VG1-B", 2, [("CH1", 1), ("CH2", 1)])]
+    assert [(c.marca, c.quantidade, [(p.marca, n) for p, n in c.partes]) for c in conjuntos] == [("VM.1", 3, [("ch1", 1)]), ("VM.1-B", 2, [("ch1", 1), ("ch2", 1)])]
     assert sum(c.quantidade * (c.principal.massa + sum(p.massa * n for p, n in c.partes)) for c in conjuntos) == pytest.approx(3 * 102 + 2 * 107)
 
 
@@ -354,7 +354,7 @@ def test_janela_grava_a_lista_e_desenha_as_dobras(obra, tmp_path):
     app = QApplication.instance() or QApplication([])
     from estructo_ui.janelas.exportar_cnc import JanelaExportarCNC
     p, e = obra
-    j = JanelaExportarCNC(p, e, str(tmp_path), marcas=["VG2"])
+    j = JanelaExportarCNC(p, e, str(tmp_path), marcas=["VM.2"])
     j.nc.setChecked(False)
     j.dxf.setChecked(False)
     assert j.botao.isEnabled() and "1 arquivo" in j.contagem.text()

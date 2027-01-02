@@ -102,7 +102,7 @@ def test_prancha_da_peca_curva(lado, r):
     from estructo.aplicacoes import metalica_desenho as md
     p, e, _b = _obra(curva_para=lado)
     ds = md.documentos(e, p.criterios)[0]
-    t = repr(next(d for d in ds if d.nome == "BR1").objetos)
+    t = repr(next(d for d in ds if d.nome == "BR.1").objetos)
     assert "R 5000 NO EIXO" in t and "CORDA DO EIXO" in t and "'6000'" in t and "'1000'" in t
     assert f"{r[0]} por dentro e {r[1]} por fora; desenvolvimento de" in t
     lista = repr([d.objetos for d in ds])

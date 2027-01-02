@@ -17,6 +17,8 @@ from functools import lru_cache
 from itertools import pairwise
 from typing import ClassVar
 
+import numpy as np
+
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
 from estructo.aco import numeracao as nu
@@ -892,6 +894,7 @@ class _Montador:
         self.tipicos = tipicos                               # MET.22b: `nos_tipicos.Tipicos`
         from estructo.aco import ligacoes_tipicas as lt
         self.num = nu.numerador(edificio, criterios, do_zero)                             # AS.2
+        self._direcoes: list | None = None                                               # AS.2z: as das vigas e das terças em planta
         self.criterios, self.r = criterios, regras(edificio, criterios)
         self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
         self.tipicas = lt.montar(edificio, self.r, self.cobertos)                         # MET.28d: as da viga inclinada e do pilar U
@@ -1493,12 +1496,23 @@ class _Montador:
             f.avisos.append(SEM_RESISTENCIA)
         return f
 
+    def _do_prefixo(self, x) -> str:
+        """AS.2z: o contraventamento deitado e atravessado em planta é o da cobertura; o das paredes, mesmo pouco inclinado, é paralelo a elas."""
+        from estructo.aco import marcas_por_funcao as mpf
+        nome = funcao(x)
+        if nome != "Contraventamento":
+            return nome
+        if self._direcoes is None:
+            pecas = (*self.prontos, *self.soldadas.soldados)
+            self._direcoes = mpf.em_planta(_ao_longo(y) for y in pecas if y.elemento == VIGA or funcao(y) in ("Terça", "Longarina", "Viga de cobertura"))
+        return nu.DA_COBERTURA if mpf.atravessado(_ao_longo(x), self._direcoes) else nome
+
     def _marcar(self, pecas: list) -> list[Marca]:
         """[(peça, assinatura)] → as iguais juntas, cada grupo com a marca dele."""
         grupos: dict[str, list] = {}
         for x, forma in pecas:
             grupos.setdefault(forma, []).append(x)
-        return [Marca(self.num.marca(mf.PECA, forma, self.num.prefixo(mf.PECA, funcao(xs[0]))), xs[0], xs) for forma, xs in grupos.items()]
+        return [Marca(self.num.marca(mf.PECA, forma, self.num.prefixo(mf.PECA, self._do_prefixo(xs[0]))), xs[0], xs) for forma, xs in grupos.items()]
 
     def _marcar_os_perfis(self) -> None:
         """AS.2w (D-4570): por último, para as marcas das peças e das chapas não mudarem com as dos perfis."""
@@ -1519,7 +1533,7 @@ class _Montador:
             grupos.setdefault(forma, []).append(m)
         self.num.preparar(mf.PERFIL, itens)
         for forma, ms in grupos.items():
-            marca = self.num.marca(mf.PERFIL, forma, self.num.prefixo(mf.PERFIL, ""))
+            marca = self.num.marca(mf.PERFIL, forma, self.num.prefixo(mf.PERFIL, self._do_prefixo(ms[0].peca)))
             f.perfis.append(MarcaDoPerfil(marca, ms[0].peca, [x for m in ms for x in m.pecas], marca, conjuntos=ms))
             for m in ms:
                 m.perfil = marca
@@ -1627,7 +1641,7 @@ class _Montador:
     def _juntar_as_do_modelo(self) -> list:
         """MET.25: os conjuntos soldados, depois das outras peças, e as chapas lançadas no modelo."""
         f, tipicas = self.f, self.tipicos.ids if self.tipicos is not None else ()
-        saida = self.soldadas.marcar(lambda x: self.num.marca(mf.PECA, nu.assinatura(x.chave), self.num.prefixo(mf.PECA, funcao(x))))
+        saida = self.soldadas.marcar(lambda x: self.num.marca(mf.PECA, nu.assinatura(x.chave), self.num.prefixo(mf.PECA, self._do_prefixo(x))))
         for marca, g, iguais, pecas in saida:
             {PILAR: f.pilares, VIGA: f.vigas}.get(iguais[0].elemento, f.barras).append(Marca(marca, pecas[0], pecas))
             self.soldados[marca] = iguais[0]
@@ -1686,6 +1700,11 @@ def nome_na_lista(x) -> str:
     if not isinstance(x, px.Exata):
         return x.elemento
     return x.geometria.nome if x.elemento != VIGA else x.geometria.peca.nome or x.geometria.nome          # AS.2y: a longarina que trabalha como viga
+
+
+def _ao_longo(x) -> np.ndarray:
+    """A direção da peça no edifício; a do conjunto soldado é a da principal dele."""
+    return x.R[:, 0] if isinstance(x, cs.Soldado) else np.array(x.origem[1], float)
 
 
 def funcao(x) -> str:

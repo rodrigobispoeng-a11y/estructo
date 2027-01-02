@@ -1,7 +1,7 @@
 """MET.30c: as tags e os símbolos de solda que se arrastam, dobram e apontam para várias peças; as tags que leem espessura e dimensão; os botões de
 solda.
 
-Oráculos: a CH1 é 220 × 400 × 12,5 em ASTM A36 e a B1 é 360 × 480 × 25 (`capturar_met25.montar`); as posições, por contas à mão."""
+Oráculos: a ch1 é 220 × 400 × 12,5 em ASTM A36 e a B1 é 360 × 480 × 25 (`capturar_met25.montar`); as posições, por contas à mão."""
 from __future__ import annotations
 
 import copy
@@ -41,7 +41,7 @@ def folhas(galpao):
 
 @pytest.fixture
 def pilar(folhas):
-    return copy.deepcopy(folhas["PL3"])
+    return copy.deepcopy(folhas["PM.3"])
 
 
 def _usar(doc, nome: str, *cliques, **opcoes) -> list:
@@ -72,7 +72,7 @@ def _chamada(doc, texto: str) -> str:
                 and fm.marca_editavel(doc, o.id) is not None)
 
 
-def _tag(texto="CH1", pontos=((0.0, 0.0), (0.1, 0.1)), **conteudo):
+def _tag(texto="ch1", pontos=((0.0, 0.0), (0.1, 0.1)), **conteudo):
     return DesenhoPlanta(tipo="Marca", pontos=list(pontos), texto=texto, altura_texto=2.0, conteudo={"moldura": "Sem moldura", **conteudo})
 
 
@@ -81,20 +81,20 @@ def _setas_desenhadas(d) -> list:
 
 
 # --- as tags que leem da peça -----------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("ferramenta, ch1, b1", [("Marca da peça", "CH1", "B1"), ("Espessura da peça", "e = 12,5", "e = 25"),
+@pytest.mark.parametrize("ferramenta, ch1, b1", [("Marca da peça", "ch1", "b1"), ("Espessura da peça", "e = 12,5", "e = 25"),
                                                  ("Dimensão da peça", "220 × 400 × 12,5", "360 × 480 × 25"),
-                                                 ("Marca e dimensão", "CH1\n220 × 400 × 12,5", "B1\n360 × 480 × 25")])
+                                                 ("Marca e dimensão", "ch1\n220 × 400 × 12,5", "b1\n360 × 480 × 25")])
 def test_tag_le_a_peca_apontada(pilar, ferramenta, ch1, b1):
-    c, b = _peca(pilar, "CH1"), _peca(pilar, "B1")
+    c, b = _peca(pilar, "ch1"), _peca(pilar, "b1")
     assert _usar(pilar, ferramenta, _meio(c), _fora(c))[0].anotacao.texto == ch1
     beira = (b[0] + 0.02 * (b[2] - b[0]), b[1] + 0.1 * (b[3] - b[1]))
     assert _usar(pilar, ferramenta, beira, _fora(b))[0].anotacao.texto == b1
 
 
 def test_nota_mistura_texto_livre_com_os_dados(pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     o = _usar(pilar, "Nota associativa", _meio(c), _fora(c), texto="Chapa <marca> em <aco>, L = <comprimento>")[0]
-    assert o.anotacao.texto == "Chapa CH1 em ASTM A36, L = 400"
+    assert o.anotacao.texto == "Chapa ch1 em ASTM A36, L = 400"
 
 
 def test_tag_do_perfil_e_da_chapa_sozinha(folhas, pilar):
@@ -102,16 +102,16 @@ def test_tag_do_perfil_e_da_chapa_sozinha(folhas, pilar):
     no_perfil = (_meio(m)[0], m[3] - 0.05)
     assert _usar(pilar, "Dimensão da peça", no_perfil, (m[2] + 0.2, m[3]))[0].anotacao.texto == "HP 250 × 62,0"
     assert _usar(pilar, "Espessura da peça", no_perfil, (m[2] + 0.2, m[3]))[0].anotacao.texto == "e = alma 10,5 / mesa 10,7"
-    chapa = copy.deepcopy(folhas["Chapa CH1"])
+    chapa = copy.deepcopy(folhas["Chapa ch1"])
     assert _usar(chapa, "Espessura da peça", (0.05, 0.05), (-0.1, -0.1))[0].anotacao.texto == "e = 12,5"
 
 
 def test_desenho_de_antes_pede_para_refazer_e_o_detalhamento_o_completa(galpao, pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     del pilar.aplicacao["dados_das_pecas"]
     with pytest.raises(cd.ComandoRecusado, match="Refazer do modelo"):
         _usar(pilar, "Espessura da peça", _meio(c))
-    assert _usar(pilar, "Marca da peça", _meio(c), _fora(c))[0].anotacao.texto == "CH1"            # a marca não depende dos dados
+    assert _usar(pilar, "Marca da peça", _meio(c), _fora(c))[0].anotacao.texto == "ch1"            # a marca não depende dos dados
     novo = copy.deepcopy(pilar)
     novo.aplicacao["dados_das_pecas"] = {}
     assert dtl._aplicacao_sem_objetos(pilar) == dtl._aplicacao_sem_objetos(novo)                    # não conta como mudança do desenho
@@ -119,7 +119,7 @@ def test_desenho_de_antes_pede_para_refazer_e_o_detalhamento_o_completa(galpao, 
 
 # --- mover ------------------------------------------------------------------------------------------------------------------
 def test_chamada_da_folha_se_arrasta_pelo_texto_e_pela_ponta(pilar):
-    ident = _chamada(pilar, "CH1")
+    ident = _chamada(pilar, "ch1")
     alvo, cotovelo, _meio_da_linha = fm.pontos_da_chamada(pilar, ident)
     linhas = [o.primitiva.pontos for o in pilar.objetos if o.conjunto == next(x.conjunto for x in pilar.objetos if x.id == ident) and o.primitiva is not None]
     assert any(math.dist(alvo, q) < 1e-9 for p in linhas for q in p)
@@ -128,19 +128,19 @@ def test_chamada_da_folha_se_arrasta_pelo_texto_e_pela_ponta(pilar):
     cd.aplicar(pilar, dif)
     nova = dif.criados[0].objeto
     assert len(dif.apagados) == 4 and len(pilar.objetos) == quantos - 3                             # texto, duas linhas e seta viram uma tag
-    assert nova.anotacao.texto == "CH1" and nova.anotacao.conteudo["modelo"] == "<marca>"
+    assert nova.anotacao.texto == "ch1" and nova.anotacao.conteudo["modelo"] == "<marca>"
     assert nova.anotacao.pontos[0] == pytest.approx(alvo) and nova.anotacao.pontos[-1] == pytest.approx((cotovelo[0] + 0.3, cotovelo[1] + 0.2))
     cd.aplicar(pilar, dif.inversa())
     assert len(pilar.objetos) == quantos
 
 
 def test_titulo_da_folha_nao_vira_tag(pilar):
-    titulo = next(o for o in pilar.objetos if o.anotacao is not None and o.anotacao.texto == "PL3")
+    titulo = next(o for o in pilar.objetos if o.anotacao is not None and o.anotacao.texto == "PM.3")
     assert fm.pontos_da_chamada(pilar, titulo.id) == []
 
 
 def test_ponta_levada_a_outra_peca_le_a_outra(pilar):
-    c, b = _peca(pilar, "CH1"), _peca(pilar, "B1")
+    c, b = _peca(pilar, "ch1"), _peca(pilar, "b1")
     na_b1 = (b[0] + 0.02 * (b[2] - b[0]), b[1] + 0.1 * (b[3] - b[1]))
     o = _usar(pilar, "Espessura da peça", _meio(c), _fora(c))[0]
     cd.aplicar(pilar, fm.mover_da_chamada(pilar, o.id, 0, na_b1))
@@ -152,7 +152,7 @@ def test_ponta_levada_a_outra_peca_le_a_outra(pilar):
 
 
 def test_o_meio_da_linha_vira_dobra_e_endireitar_a_tira(pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     o = _usar(pilar, "Marca da peça", _meio(c), _fora(c))[0]
     pts = fm.pontos_da_chamada(pilar, o.id)
     assert len(pts) == 3 and pts[2] == pytest.approx(((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2))
@@ -169,7 +169,7 @@ def test_o_meio_da_linha_vira_dobra_e_endireitar_a_tira(pilar):
 
 
 def test_texto_nao_cai_em_cima_da_ponta(pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     o = _usar(pilar, "Marca da peça", _meio(c), _fora(c))[0]
     with pytest.raises(cd.ComandoRecusado, match="em cima da ponta"):
         fm.mover_da_chamada(pilar, o.id, 1, _meio(c))
@@ -187,7 +187,7 @@ def test_duas_setas_saem_do_texto_ou_da_ultima_dobra(moldura):
 
 
 def test_adicionar_e_tirar_seta_na_solda(pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     o = _usar(pilar, "Solda de filete", (c[2], c[1]), (c[2] + 0.1, c[1] - 0.05))[0]
     outra = (c[2], c[3])
     _usar(pilar, "Adicionar seta", (c[2] + 0.1, c[1] - 0.05), outra)
@@ -209,7 +209,7 @@ def test_seta_em_marca_sem_linha_e_recusada(pilar):
 
 
 def test_arrumar_mantem_todas_as_setas(pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     o = _usar(pilar, "Marca da peça", _meio(c), (c[0] + 0.001, c[1] + 0.001))[0]
     cd.aplicar(pilar, fm.com_a_seta(pilar, o.id, (c[2], c[3])))
     cd.aplicar(pilar, me.arrumar_marcas(pilar, [o.id]))
@@ -229,8 +229,8 @@ def test_botao_de_solda_poe_o_simbolo_direto(pilar, nome, tipo, dois, contorno):
 
 
 def test_filete_do_botao_usa_a_perna_do_modelo(pilar):
-    x = next(x for x in pilar.aplicacao["pecas_no_desenho"] if x["marca"] == "CH1")
-    o = _usar(pilar, "Solda de filete", _meio(_peca(pilar, "CH1")), _fora(_peca(pilar, "CH1")), tamanho="8")[0]
+    x = next(x for x in pilar.aplicacao["pecas_no_desenho"] if x["marca"] == "ch1")
+    o = _usar(pilar, "Solda de filete", _meio(_peca(pilar, "ch1")), _fora(_peca(pilar, "ch1")), tamanho="8")[0]
     assert o.anotacao.conteudo["abaixo"]["tamanho"] == x["solda"]["abaixo"]["tamanho"] == "5"
 
 
@@ -250,17 +250,17 @@ def test_filete_em_corte_tem_a_perna_da_peca(pilar):
 
 # --- refazer do modelo ------------------------------------------------------------------------------------------------------
 def test_refazer_le_a_peca_de_novo_e_mantem_o_lugar(galpao, folhas):
-    """A CH1 passa a 450 de altura: as tags leem a chapa nova, a movida fica onde foi posta e não volta a sair a da folha."""
+    """A ch1 passa a 450 de altura: as tags leem a chapa nova, a movida fica onde foi posta e não volta a sair a da folha."""
     p, e = galpao
-    antes, doc = folhas["PL3"], copy.deepcopy(folhas["PL3"])
-    c = _peca(doc, "CH1")
+    antes, doc = folhas["PM.3"], copy.deepcopy(folhas["PM.3"])
+    c = _peca(doc, "ch1")
     dimensao = _usar(doc, "Dimensão da peça", _meio(c), (c[2] + 0.2, c[1]))[0]
     livre = _usar(doc, "Texto com linha", _meio(c), (c[2] + 0.2, c[1] + 0.1), texto="LIXAR")[0]
     solda = _usar(doc, "Filete em todo o contorno", (c[2], c[1]), (c[2] + 0.1, c[1] - 0.05))[0]
     cd.aplicar(doc, fm.com_a_seta(doc, solda.id, (c[0], c[1])))
-    ident = _chamada(doc, "CH1")
+    ident = _chamada(doc, "ch1")
     lugar = fm.pontos_da_chamada(doc, ident)[1]
-    quantas = sum(o.anotacao is not None and o.anotacao.texto == "CH1" for o in doc.objetos)
+    quantas = sum(o.anotacao is not None and o.anotacao.texto == "ch1" for o in doc.objetos)
     dif = fm.mover_da_chamada(doc, ident, 1, (lugar[0] - 0.05, lugar[1] + 0.05))
     cd.aplicar(doc, dif)
     movida = dif.criados[0].objeto.id
@@ -292,17 +292,17 @@ def _na_chamada_do_corte(doc, texto: str, corte: str) -> tuple:
 
 
 def test_no_corte_a_tag_le_a_chapa_e_nao_o_perfil(pilar):
-    _ident, ponta = _na_chamada_do_corte(pilar, "CH1", "B")
+    _ident, ponta = _na_chamada_do_corte(pilar, "ch1", "B")
     longe = (ponta[0] + 0.1, ponta[1] + 0.1)
     assert _usar(pilar, "Espessura da peça", ponta, longe)[0].anotacao.texto == "e = 12,5"
-    assert _usar(pilar, "Marca da peça", ponta, longe)[0].anotacao.texto == "CH1"
+    assert _usar(pilar, "Marca da peça", ponta, longe)[0].anotacao.texto == "ch1"
 
 
 def test_fora_das_pecas_a_tag_de_medida_e_recusada(pilar):
     v = next(v["caixa"] for v in pilar.aplicacao["projecoes"] if v["nome"] == "mesa 0")
     with pytest.raises(cd.ComandoRecusado, match="clique em cima"):
         _usar(pilar, "Espessura da peça", (v[0] - 0.05, v[3] + 0.05))
-    assert _usar(pilar, "Marca da peça", (v[0] - 0.05, v[3] + 0.05), (v[0] - 0.2, v[3] + 0.1))[0].anotacao.texto == "PL3"
+    assert _usar(pilar, "Marca da peça", (v[0] - 0.05, v[3] + 0.05), (v[0] - 0.2, v[3] + 0.1))[0].anotacao.texto == "PM.3"
 
 
 def test_segundo_perfil_do_conjunto_da_a_dimensao_dele(galpao):
@@ -344,7 +344,7 @@ def test_so_a_viga_soldada_chega_no_pilar_da_ponta(galpao):
 
 
 def test_ponta_um_pouco_fora_da_peca_continua_ligada_a_ela(pilar):
-    c, b = _peca(pilar, "CH1"), _peca(pilar, "B1")
+    c, b = _peca(pilar, "ch1"), _peca(pilar, "b1")
     o = _usar(pilar, "Espessura da peça", (c[2] + 0.005, _meio(c)[1]), _fora(c))[0]
     assert o.anotacao.texto == "e = 12,5"
     cd.aplicar(pilar, fm.mover_da_chamada(pilar, o.id, 0, (b[0] + 0.02 * (b[2] - b[0]), b[1] + 0.1 * (b[3] - b[1]))))
@@ -352,7 +352,7 @@ def test_ponta_um_pouco_fora_da_peca_continua_ligada_a_ela(pilar):
 
 
 def test_tirar_a_primeira_seta_le_a_peca_da_que_fica(pilar):
-    c, b = _peca(pilar, "CH1"), _peca(pilar, "B1")
+    c, b = _peca(pilar, "ch1"), _peca(pilar, "b1")
     na_b1 = (b[0] + 0.02 * (b[2] - b[0]), b[1] + 0.1 * (b[3] - b[1]))
     o = _usar(pilar, "Espessura da peça", _meio(c), _fora(c))[0]
     cd.aplicar(pilar, fm.com_a_seta(pilar, o.id, na_b1))
@@ -363,16 +363,16 @@ def test_tirar_a_primeira_seta_le_a_peca_da_que_fica(pilar):
 def test_marcar_todas_poe_tags_que_se_releem(pilar):
     pilar.objetos = [o for o in pilar.objetos if not o.conjunto.startswith(cm.MARCA)]
     cd.aplicar(pilar, me.marcar_todas(pilar))
-    o = next(o for o in pilar.objetos if o.anotacao is not None and o.anotacao.tipo == "Marca" and o.anotacao.texto == "CH1")
-    b = _peca(pilar, "B1")
+    o = next(o for o in pilar.objetos if o.anotacao is not None and o.anotacao.tipo == "Marca" and o.anotacao.texto == "ch1")
+    b = _peca(pilar, "b1")
     cd.aplicar(pilar, fm.mover_da_chamada(pilar, o.id, 0, (b[0] + 0.02 * (b[2] - b[0]), b[1] + 0.1 * (b[3] - b[1]))))
-    assert next(x for x in pilar.objetos if x.id == o.id).anotacao.texto == "B1"
+    assert next(x for x in pilar.objetos if x.id == o.id).anotacao.texto == "b1"
 
 
 def test_barra_da_trelica_da_o_perfil_dela():
     from test_pilar_trelicado_met20f import _galpao_trelicado
     p, e = _galpao_trelicado()
-    doc = next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "PT1")
+    doc = next(d for d in md.documentos(e, p.criterios)[0] if d.nome == "PT.1")
     perfis = {b.perfil for b in e.barras_metalicas}
     vistos = set()
     for x in doc.aplicacao["barras_do_desenho"]:
@@ -382,13 +382,13 @@ def test_barra_da_trelica_da_o_perfil_dela():
 
 
 def test_peca_sem_o_dado_recusa_a_tag(pilar):
-    pilar.aplicacao["dados_das_pecas"]["CH1"]["espessura"] = ""
+    pilar.aplicacao["dados_das_pecas"]["ch1"]["espessura"] = ""
     with pytest.raises(cd.ComandoRecusado, match="não tem esse dado"):
-        _usar(pilar, "Espessura da peça", _meio(_peca(pilar, "CH1")))
+        _usar(pilar, "Espessura da peça", _meio(_peca(pilar, "ch1")))
 
 
 def test_limite_de_setas_avisa(pilar):
-    c = _peca(pilar, "CH1")
+    c = _peca(pilar, "ch1")
     o = _usar(pilar, "Marca da peça", _meio(c), _fora(c))[0]
     for k in range(22):
         cd.aplicar(pilar, fm.com_a_seta(pilar, o.id, (c[0] + 0.001 * k, c[1])))
@@ -400,8 +400,8 @@ def test_limite_de_setas_avisa(pilar):
 def test_refazer_troca_a_marca_da_chamada_arrastada_no_corte(galpao, folhas):
     """Só a chapa do primeiro pilar cresce: ela ganha outra marca, e a chamada arrastada no corte acompanha as da folha."""
     p, e = galpao
-    antes, doc = folhas["PL3"], copy.deepcopy(folhas["PL3"])
-    ident, ponta = _na_chamada_do_corte(doc, "CH1", "B")
+    antes, doc = folhas["PM.3"], copy.deepcopy(folhas["PM.3"])
+    ident, ponta = _na_chamada_do_corte(doc, "ch1", "B")
     dif = fm.mover_da_chamada(doc, ident, 1, (ponta[0] + 0.15, ponta[1] + 0.1))
     cd.aplicar(doc, dif)
     doc.aplicacao["originais"] = mr.originais(antes, doc)

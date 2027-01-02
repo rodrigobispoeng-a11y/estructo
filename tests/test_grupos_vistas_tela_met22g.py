@@ -301,7 +301,7 @@ def test_filtro_nao_deixa_marcar_o_escondido(tela):
     j, e = tela
     m = j._escolha_metalica(e)
     m.desmarcar_tudo()
-    m.filtro.setText("PL1")
+    m.filtro.setText("PM.1")
     pai = next(m.arvore.topLevelItem(k) for k in range(m.arvore.topLevelItemCount()) if not m.arvore.topLevelItem(k).isHidden())
     assert not pai.flags() & Qt.ItemFlag.ItemIsUserCheckable
     m.filtro.clear()

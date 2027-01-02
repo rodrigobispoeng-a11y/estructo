@@ -1,6 +1,6 @@
 """MET.30f e MET.30g: a vista de cima e a de frente vinculadas, e o corte de seção em qualquer ponto da peça.
 
-Oráculo à mão, da VG1 do galpão de exemplo em 1:5: as duas vistas mostram os mesmos trechos da peça. Em 1:2 o contorno das duas cresce 2,5 vezes no
+Oráculo à mão, da VM.1 do galpão de exemplo em 1:5: as duas vistas mostram os mesmos trechos da peça. Em 1:2 o contorno das duas cresce 2,5 vezes no
 documento, a partir do mesmo começo; a distância entre as molduras é de papel e não muda. No corte, 50 mm da peça são 0,05 m do documento."""
 from __future__ import annotations
 
@@ -26,12 +26,12 @@ from estructo.desenho import projecao_metalica as pj
 
 # --- as vistas vinculadas (MET.30f) --------------------------------------------------------------------------------------------
 def test_quem_se_vincula(folhas):  # noqa: F811
-    assert pj.vinculadas(folhas["VG1"], "alma") == ["mesa 0", "alma"] == pj.vinculadas(folhas["VG1"], "mesa 0")
-    assert pj.vinculadas(folhas["VG1"], "corte A") == ["corte A"]
-    assert pj.vinculadas(folhas["PL3"], "alma")[:2] == ["mesa 0", "alma"]
+    assert pj.vinculadas(folhas["VM.1"], "alma") == ["mesa 0", "alma"] == pj.vinculadas(folhas["VM.1"], "mesa 0")
+    assert pj.vinculadas(folhas["VM.1"], "corte A") == ["corte A"]
+    assert pj.vinculadas(folhas["PM.3"], "alma")[:2] == ["mesa 0", "alma"]
 
 
-@pytest.mark.parametrize("peca,nome", [("VG1", "alma"), ("VG1", "mesa 0"), ("PL3", "alma"), ("PL3", "mesa 0")])
+@pytest.mark.parametrize("peca,nome", [("VM.1", "alma"), ("VM.1", "mesa 0"), ("PM.3", "alma"), ("PM.3", "mesa 0")])
 def test_a_escala_de_uma_e_a_das_outras(galpao, folhas, peca, nome):  # noqa: F811
     s, (p, e) = Sessao(folhas[peca]), galpao
     juntas, antes, k = pj.vinculadas(s.doc, nome), {v["nome"]: v for v in pj.projecoes(folhas[peca])}, s.doc.escala / 2.0
@@ -51,7 +51,7 @@ def test_a_escala_de_uma_e_a_das_outras(galpao, folhas, peca, nome):  # noqa: F8
 
 
 def test_o_que_se_desenhou_a_mao_continua_na_vista_dele(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     ids = {}
     for n in ("mesa 0", "alma"):
         c = s.vista(n)["caixa"]
@@ -64,7 +64,7 @@ def test_o_que_se_desenhou_a_mao_continua_na_vista_dele(folhas):  # noqa: F811
 
 
 def test_mover_ao_longo_da_peca_leva_as_duas(galpao, folhas):  # noqa: F811
-    s, (p, e) = Sessao(folhas["VG1"]), galpao
+    s, (p, e) = Sessao(folhas["VM.1"]), galpao
     antes = {n: s.vista(n)["caixa"] for n in ("mesa 0", "alma", "corte A")}
     c = antes["alma"]
     meio = ((c[0] + c[2]) / 2, (c[1] + c[3]) / 2)
@@ -78,19 +78,19 @@ def test_mover_ao_longo_da_peca_leva_as_duas(galpao, folhas):  # noqa: F811
 @pytest.mark.parametrize("escala", [2, 3, 4, 10, 20])
 def test_a_cota_acumulada_feita_a_mao_diz_o_mesmo(galpao, folhas, escala):  # noqa: F811
     """Achado da revisão: 0, 50 e 100 mm saíam 0, 125 e 250, medidos pela vista do lado."""
-    s, (p, e) = Sessao(folhas["VG1"]), galpao
+    s, (p, e) = Sessao(folhas["VM.1"]), galpao
     c = s.vista("mesa 0")["caixa"]
     novos = s.usar("Cota acumulada", (c[0], c[1]), (c[0] + 0.05, c[1]), (c[0] + 0.1, c[1]), None, (c[0], c[1] - 0.05))
     era = sorted(_textos(novos))
     assert {"0", "50", "100"} <= set(era)
-    outros = {o.id for o in folhas["VG1"].objetos}
+    outros = {o.id for o in folhas["VM.1"].objetos}
     s.fazer(mp.alterar(s.doc, "mesa 0", escala=escala, escala_escrita=False))
     dela = [o for o in s.doc.objetos if o.id not in outros]
     assert sorted(_textos(dela)) == era and {o.id for o in dela} <= set(pj.da_vista(s.doc, "mesa 0"))
     assert _refeito(e, p.criterios, s.gravado())[0].igual
 
 
-@pytest.mark.parametrize("peca,escala", [("PL3", 2), ("PL3", 3), ("PL2", 3), ("PL2", 4)])
+@pytest.mark.parametrize("peca,escala", [("PM.3", 2), ("PM.3", 3), ("PM.2", 3), ("PM.2", 4)])
 def test_a_caixa_da_chapa_fica_na_vista_dela(folhas, peca, escala):  # noqa: F811
     s = Sessao(folhas[peca])
 
@@ -101,7 +101,7 @@ def test_a_caixa_da_chapa_fica_na_vista_dela(folhas, peca, escala):  # noqa: F81
     assert onde(s.doc) == era
 
 
-@pytest.mark.parametrize("peca", ["VG1", "PL3"])
+@pytest.mark.parametrize("peca", ["VM.1", "PM.3"])
 def test_as_vistas_ficam_no_lugar_e_o_resto_abre_espaco(galpao, folhas, peca):  # noqa: F811
     s, (p, e) = Sessao(folhas[peca]), galpao
     n, antes = s.doc.escala, mp.molduras(s.doc)
@@ -117,20 +117,20 @@ def test_as_vistas_ficam_no_lugar_e_o_resto_abre_espaco(galpao, folhas, peca):  
 
 
 def test_desenho_que_chega_desvinculado_se_alinha(folhas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.fazer(pj.mover_vista(s.doc, "alma", 0.3, 0.0))
     mp.ampliar(s.doc, "alma", 2.5)
     s.fazer(mp.alterar(s.doc, "alma", escala=2))
     a, b = (s.vista(n) for n in ("mesa 0", "alma"))
     assert a["k"] == b["k"] == 2.5 and a["caixa"][0] == pytest.approx(b["caixa"][0], abs=1e-6)
-    s = Sessao(folhas["VG1"])
+    s = Sessao(folhas["VM.1"])
     s.fazer(pj.mover_vista(s.doc, "alma", 0.3, 0.0))
     s.fazer(pj.mover_com_as_vinculadas(s.doc, "alma", 0.0, -0.1))
     assert s.vista("mesa 0")["caixa"][0] == pytest.approx(s.vista("alma")["caixa"][0], abs=1e-6)
 
 
 # --- o corte de seção (MET.30g) ------------------------------------------------------------------------------------------------
-def _secao(folhas, pecas, nome="VG1", vista="alma", ao_longo=0.1, fundo=0.05, **opcoes):  # noqa: F811
+def _secao(folhas, pecas, nome="VM.1", vista="alma", ao_longo=0.1, fundo=0.05, **opcoes):  # noqa: F811
     s = Sessao(folhas[nome])
     c, em_pe = s.vista(vista)["caixa"], s.vista(vista)["eixo"] == "y"
     p = ((c[0] + c[2]) / 2, c[1] + ao_longo) if em_pe else (c[0] + ao_longo, (c[1] + c[3]) / 2)
@@ -143,7 +143,7 @@ def test_corte_de_secao_com_tres_cliques(galpao, folhas, pecas):  # noqa: F811
     s, (p, e) = _secao(folhas, pecas), galpao
     d = s.doc.aplicacao["criadas"][-1]
     assert (d["titulo"], d["ve"], d["para"], d["escala"], d["limites"]) == ("CORTE B-B", 50.0, [-1.0, 0.0, 0.0], 5, None)
-    assert d["ponto"][0] - pecas["VG1"].desenho.acabado[0] == pytest.approx(100.0, abs=0.1)
+    assert d["ponto"][0] - pecas["VM.1"].desenho.acabado[0] == pytest.approx(100.0, abs=0.1)
     assert _lados(s.vista(_criada(s))) == pytest.approx([0.165, 0.310], abs=1e-3)                   # só o W 310 x 38,7, em tamanho natural
     outro = _secao(folhas, pecas, fundo=-0.08).doc.aplicacao["criadas"][-1]                         # a caixa para o outro lado
     assert (outro["ve"], outro["para"]) == (80.0, [1.0, 0.0, 0.0])
@@ -157,15 +157,15 @@ def test_a_profundidade_da_caixa_diz_o_que_o_corte_mostra(folhas, pecas):  # noq
 
 
 def test_corte_de_secao_no_pilar_e_na_vista_de_cima(folhas, pecas):  # noqa: F811
-    d = _secao(folhas, pecas, "PL3", ao_longo=0.7).doc.aplicacao["criadas"][-1]
+    d = _secao(folhas, pecas, "PM.3", ao_longo=0.7).doc.aplicacao["criadas"][-1]
     assert abs(d["para"][0]) == 1.0 and d["ve"] > 0
     d = _secao(folhas, pecas, vista="mesa 0").doc.aplicacao["criadas"][-1]
     assert (d["mae"], d["ve"]) == ("mesa 0", 50.0)
 
 
 def test_previa_e_recusas_do_corte_de_secao(folhas, pecas):  # noqa: F811
-    s = Sessao(folhas["VG1"])
-    f, c = fd.nova(M + "Corte de seção", nivel=232, peca=copy.deepcopy(pecas["VG1"])), s.vista("alma")["caixa"]
+    s = Sessao(folhas["VM.1"])
+    f, c = fd.nova(M + "Corte de seção", nivel=232, peca=copy.deepcopy(pecas["VM.1"])), s.vista("alma")["caixa"]
     p = (c[0] + 0.1, (c[1] + c[3]) / 2)
     assert f.objetos_da_previa(s.doc, (50.0, 50.0)) == [] and "Ponto da peça" in f.pedido
     (linha,) = f.objetos_da_previa(s.doc, p)
@@ -192,7 +192,7 @@ def test_corte_de_secao_pelo_botao(editor):  # noqa: F811
     assert not editor.alterado()
 
 
-@pytest.mark.parametrize("peca", ["VG1", "PL3"])
+@pytest.mark.parametrize("peca", ["VM.1", "PM.3"])
 def test_o_simbolo_de_solda_da_folha_anda_com_a_vista_e_com_a_ponta_dele(galpao, folhas, peca):  # noqa: F811
     """MET.25b: o símbolo é da vista em que aponta; na escala nova a seta segue no mesmo ponto da peça e o símbolo guarda o tamanho de papel."""
     s, dono = Sessao(folhas[peca]), pj.vista_do_objeto(folhas[peca])

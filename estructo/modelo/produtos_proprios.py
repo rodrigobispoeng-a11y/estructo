@@ -54,7 +54,9 @@ def concreto_na_onda(altura: float, passo: float, crista: float, rampa: float) -
 
 
 def completo(p: ProdutoProprio) -> ProdutoProprio:
-    """Com o que sai das medidas: o concreto da onda e, vazia, a altura mínima da laje."""
+    """Com o que sai das medidas: o concreto da onda e, vazia, a altura mínima da laje. Na senoide não há crista onde a borda encostar."""
+    if p.borda_na_crista and not p.crista:
+        p = replace(p, borda_na_crista=False)
     if p.linha != pr.DECK:
         return p
     return replace(p, concreto=concreto_na_onda(p.altura, p.passo, p.crista, p.rampa), laje_minima=p.laje_minima or round(p.altura + COBRIMENTO_MINIMO, 4))
@@ -65,7 +67,7 @@ def problemas(p: ProdutoProprio) -> str:
     from estructo.modelo.catalogo_steel_deck import CAMPOS
     if p.linha not in LINHAS:
         return f"tipo de produto desconhecido: {p.linha}"
-    if not isinstance(p.fonte, str) or not isinstance(p.isolante, str) or not isinstance(p.variantes, tuple) or not isinstance(p.deck, tuple) \
+    if not isinstance(p.fonte, str) or not isinstance(p.isolante, str) or not isinstance(p.variantes, tuple) or not isinstance(p.deck, tuple) or not isinstance(p.borda_na_crista, bool) \
             or not all(isinstance(v, pr.Variante) and isinstance(v.nome, str) and all(map(_numero, (v.e, v.peso, v.apoio, v.nucleo))) for v in p.variantes) \
             or not all(map(_numero, (p.util, p.comprimento, p.altura, p.passo, p.crista, p.rampa, p.concreto, p.laje_minima, p.inclinacao))) \
             or not isinstance(p.cor, tuple) or len(p.cor) != 3 or not all(_numero(c) and 0 <= c <= 1 for c in p.cor):

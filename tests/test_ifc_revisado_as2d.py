@@ -14,7 +14,7 @@ from estructo.aplicacoes import numerar_pecas as np_
 from estructo.aplicacoes import revisar_ifc as ri
 from estructo.bim import leitura_aco_ifc as la
 from estructo.desenho import etapas_detalhamento as etapas
-from estructo.modelo import Obra, Projeto, arquivo
+from estructo.modelo import Criterio, Obra, Projeto, arquivo
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo import marcas_fixas as mf
@@ -340,6 +340,9 @@ def test_na_tela_atualiza_e_desfaz(tmp_path, qtbot, monkeypatch):
     assert not vistas[1].barra.botao_aplicar.isEnabled() and vistas[1].tabela.rowCount() == 0
 
 
+VG = [Criterio("metalicas_prefixo_viga", "VG")]
+
+
 def _sem_marca(*comprimentos):
     def monta(a):
         for k, c in enumerate(comprimentos):
@@ -349,13 +352,13 @@ def _sem_marca(*comprimentos):
 
 
 def test_marca_da_peca_criada_no_programa_nao_se_repete(tmp_path):
-    """O arquivo sem marcas deu VG1 e VG2; a viga criada no programa é a VG3; a que chega no arquivo novo não pode ser VG3."""
+    """O arquivo sem marcas deu VG1 e VG2; a viga criada no programa, que tem o prefixo dele, é a VG3; a que chega no arquivo novo não pode ser VG3."""
     e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
     h.executar(cm.criar(e, el.Viga(nome="V90", perfil="W 360 × 44,6", pontos=[(0.0, 20.0), (6.0, 20.0)]), e.pavimentos[1].id))
-    h.executar(np_.numerar(e))
+    h.executar(np_.numerar(e, VG))
     r = _revisar(e, h, _crua(tmp_path, _sem_marca(5000, 5500, 5200)))
     assert ("VG4", ri.NOVA, "Viga", 1) in _muda(r)
-    assert sorted(m.marca for m in fb.fabricacao(e).vigas) == ["VG1", "VG2", "VG3", "VG4"]
+    assert sorted(m.marca for m in fb.fabricacao(e, VG).vigas) == ["VG1", "VG2", "VG3", "VG4"]
 
 
 def test_marca_do_perfil_soldado_no_programa_nao_se_repete(tmp_path):
@@ -376,7 +379,7 @@ def test_marca_do_perfil_soldado_no_programa_nao_se_repete(tmp_path):
 def test_marca_escrita_no_arquivo_igual_a_do_programa_avisa(tmp_path):
     e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
     h.executar(cm.criar(e, el.Viga(nome="V90", perfil="W 360 × 44,6", pontos=[(0.0, 20.0), (6.0, 20.0)]), e.pavimentos[1].id))
-    h.executar(np_.numerar(e))
+    h.executar(np_.numerar(e, VG))
 
     def monta(a):
         _sem_marca(5000, 5500)(a), _viga(a, 0, 8000.0, "VG3")

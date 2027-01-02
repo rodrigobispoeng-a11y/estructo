@@ -356,7 +356,7 @@ def test_grava_le_e_duplica(galpao, tmp_path):
 # --- busca --------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("condicoes, todas, quantas", [
     ([("Peça", "é", "viga")], True, 8), ([("Peça", "não é", "Viga")], True, 6), ([("Perfil", "contém", "310 x 38,7")], True, 8),
-    ([("Marca", "começa com", "PL")], True, 6), ([("Nome", "não contém", "1")], True, 9), ([("Pavimento", "é", "Mezanino")], True, 4),
+    ([("Marca", "começa com", "PM.")], True, 6), ([("Nome", "não contém", "1")], True, 9), ([("Pavimento", "é", "Mezanino")], True, 4),
     ([("Peso (kg)", "a partir de", "300")], True, 6), ([("Comprimento (mm)", "até", "6.000")], True, 8), ([("Espessura de chapa (mm)", "é", "25")], True, 6),
     ([("Nome", "é", "V1"), ("Pavimento", "é", "Cobertura")], True, 2), ([("Nome", "é", "V1"), ("Pavimento", "é", "Cobertura")], False, 12),
     ([("Lote", "é", "")], True, 14), ([("Lote", "não é", "")], True, 0)])

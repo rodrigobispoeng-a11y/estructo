@@ -7,7 +7,7 @@ from estructo.desenho import cotas_metalica as ctm
 from tests.test_macros_metalicas_met20d import _completo
 
 
-@pytest.mark.parametrize("marca, gabarito, aba", [("CV1", "25,4", "50,8"), ("CV2", "31,8", "63,5")])
+@pytest.mark.parametrize("marca, gabarito, aba", [("CC.1", "25,4", "50,8"), ("CV.1", "31,8", "63,5")])
 def test_gabarito_no_corte(marca, gabarito, aba):
     p, e, *_ = _completo()
     doc = next(d for d in md.documentos(e, p.criterios)[0] if d.aplicacao.get("marca") == marca)

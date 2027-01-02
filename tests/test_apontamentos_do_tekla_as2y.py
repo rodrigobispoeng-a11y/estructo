@@ -17,6 +17,7 @@ from estructo.aco import marcas_por_funcao as mf
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_ligacoes_lidas as ll
 from estructo.aplicacoes import metalica_parafusos as mp
 from estructo.aplicacoes import metalica_pilar as mpl
 from estructo.aplicacoes import metalica_trelica_lida as mtd
@@ -158,6 +159,24 @@ def test_detalhe_em_quatro_quadrantes_com_o_titulo_embaixo_a_esquerda(galpao):
     linhas = [p for x in doc.objetos if x.primitiva is not None for p in x.primitiva.pontos if p[1] > titulo.pontos[0][1]]
     mx, my = (c[0] + c[2]) / 2, (titulo.pontos[0][1] + c[3]) / 2
     assert {(x > mx, y > my) for x, y in (p[:2] for p in linhas)} == {(False, False), (False, True), (True, False), (True, True)}
+
+
+def test_as_vistas_do_detalhe_ficam_a_8_mm_uma_da_outra():
+    """Caixas de mão, em mm de papel (1:1000 → 1 mm = 1 m): cada vista a 8 mm da vizinha, a planta na prumada da elevação, a lateral no nível dela."""
+    f = _Folha(1000)
+    def quadro(c):
+        g = _Folha(1000)
+        g.anel(0, [(1000.0 * x, 1000.0 * y) for x, y in ((c[0], c[1]), (c[2], c[1]), (c[2], c[3]), (c[0], c[3]))])
+        return g.objetos
+    caixas = [(-20.0, -30.0, 20.0, 30.0), (-30.0, -10.0, 25.0, 10.0), (-15.0, -30.0, 15.0, 40.0), (0.0, 0.0, 50.0, 35.0)]
+    m = ll._Montado(SimpleNamespace(nome="DET. 01", quantidade=1, espelhados=0, titulo="X", numero=1), f, [quadro(c) for c in caixas], caixas)
+    doc = ll._detalhe(m)
+    postas = [(min(x), min(y), max(x), max(y)) for o in doc.objetos[:4] for x, y in [zip(*(p[:2] for p in o.primitiva.pontos))]]
+    e, p, l, v = postas
+    assert l[0] - e[2] == pytest.approx(8.0) and l[1] == pytest.approx(e[1])
+    assert p[1] - l[3] == pytest.approx(8.0) and p[0] - e[0] == pytest.approx(-10.0)           # a planta passa da vista de lado, mais alta
+    assert v[0] - p[2] == pytest.approx(8.0) and v[1] - l[3] == pytest.approx(8.0)
+    assert min(e[0], p[0]) == pytest.approx(0.0) and e[1] == pytest.approx(16.0)
 
 
 def test_as_quatro_perspectivas_em_1_100_na_mesma_folha(galpao):

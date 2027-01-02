@@ -23,10 +23,10 @@ from estructo.aplicacoes.metalica_folha import (
     LIGACOES,
     _documento,
     _Folha,
+    _largura,
     _mm,
     _unicos,
 )
-from estructo.desenho import documento as dd
 from estructo.desenho.projecao_metalica import deslocado
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -50,6 +50,9 @@ class Ligacao:
     parafusos: list
     pecas: list                               # a primeira é a que apoia
     ponto: np.ndarray                         # o meio dos parafusos
+    alem: float = ALEM
+    do_modelo: mc.No | None = None            # AS.2z: o nó da estrutura modelada no programa, no lugar do do arquivo
+    funcoes: dict = field(default_factory=dict)              # {id da peça: o que ela é}, no nó do modelo
     repetido: bool = False                    # como no nó lançado, para `metalica_plantas.etiquetas`: aqui cada um leva a sua
 
     @property
@@ -68,6 +71,9 @@ class Ligacao:
     def vigas(self) -> list:
         """O nome que `metalica_nos.Tipo` e as elevações usam para as peças que chegam."""
         return self.pecas[1:]
+
+    def nome(self, p: mc.Peca) -> str:
+        return self.funcoes.get(id(p)) or _singular(p.nome)
 
     def dos(self, p: mc.Peca) -> list:
         return [b for b in self.parafusos if any(q is p for q in b.pecas)]
@@ -401,16 +407,17 @@ def _recortados(n: Ligacao) -> tuple[list[vs.Corpo], list[tuple]]:
     """(os corpos do nó, com as peças compridas interrompidas perto dele; [(peça, pontos do corte, direção da peça)]). Da tesoura ficam o banzo e o que
     está preso no nó."""
     pontas = np.array([p for b in n.parafusos for p in (b.p, b.p + b.d * b.mm)] or [n.ponto])
-    lo, hi = pontas.min(0) - ALEM, pontas.max(0) + ALEM
+    lo, hi = pontas.min(0) - n.alem, pontas.max(0) + n.alem
     presas = {id(c) for c in _presas(n.parafusos)}
     corpos, cortes = [], []
     for p in n.pecas:
         if leve(p):
             corpos += p.corpos
             continue
+        fora = {id(c) for c in p.corpos} - {id(c) for c in n.do_modelo.do_apoio} if n.do_modelo is not None and p is n.apoio else set()      # as do detalhe de outro nó
         trechos = [_principal(n, p), *(c for c in p.corpos if id(c) in presas)]
         if p.elemento == pd.ESCADA or len(p.corpos) < 8:     # a dobra do banzo, as almas da barra composta
-            trechos += [c for c in p.corpos if c.tipo == pd.PERFIL and c.dados.nome == p.perfil and ml._afastado(c, n.ponto) < ALEM / 2]
+            trechos += [c for c in p.corpos if c.tipo == pd.PERFIL and c.dados.nome == p.perfil and ml._afastado(c, n.ponto) < ALEM / 2 and _ate(c, n.ponto) < 2 * ALEM]
         limites = []
         for c in {id(c): c for c in trechos}.values():
             if float(max(c.caixa[1] - c.caixa[0])) < LEVE / 2:
@@ -418,7 +425,7 @@ def _recortados(n: Ligacao) -> tuple[list[vs.Corpo], list[tuple]]:
                 continue
             e = _eixo(c)
             s = pontas @ e
-            a, b = float(s.min()) - ALEM, float(s.max()) + ALEM
+            a, b = float(s.min()) - n.alem, float(s.max()) + n.alem
             dele = np.vstack(c.faces) @ e
             planos = [(a * e, e), (b * e, -e)]
             x, y = ml.cortado([c], planos), mk.aparado(c, planos)
@@ -430,7 +437,7 @@ def _recortados(n: Ligacao) -> tuple[list[vs.Corpo], list[tuple]]:
             cortes += [(p, q[np.abs(q @ e - t) < 1.0], e) for t, passa in ((a, dele.min() < a - 1), (b, dele.max() > b + 1)) if passa]
         for c in p.corpos:                                   # as chapas da peça junto do nó
             m = (c.caixa[0] + c.caixa[1]) / 2
-            if c.tipo == pd.CHAPA and id(c) not in presas and p.elemento != pd.ESCADA and (c.caixa[0] < hi).all() and (c.caixa[1] > lo).all() and \
+            if c.tipo == pd.CHAPA and id(c) not in presas and id(c) not in fora and p.elemento != pd.ESCADA and (c.caixa[0] < hi).all() and (c.caixa[1] > lo).all() and \
                     all(a < float(m @ e) < b for e, a, b in limites):
                 corpos.append(c)
     return corpos, cortes
@@ -445,78 +452,117 @@ class _Montado:
     caixas: list
 
 
-def _montar(o, d: Tipo) -> _Montado:
-    """De frente para os parafusos, por cima e de lado, cada uma na origem dela, e a perspectiva."""
-    n = d.nos[0]
-    f = _Folha(o.escala(nome_do_desenho(d), ESCALA))
-    x, y, z = _quadro(n)
+def _montar(o, d: mn.Tipo, n: Ligacao | None = None) -> _Montado:
+    """De frente para os parafusos, por cima e de lado, cada uma na origem dela, e a perspectiva. `n`: o nó do modelo, em `metalica_quadrantes`."""
+    tipica = ESCALA if n is None else o.escala_tipica("ligacao")
+    f = _Folha(o.escala(nome_do_desenho(d), min(tipica, ml.ESCALA_DO_TRAVEJAMENTO) if n is not None and n.do_modelo.tipo == mc.TRAVEJAMENTO else tipica))
+    n = n or d.nos[0]
+    frente = _frente_do_modelo(o, n)
+    x, y, z = _quadro(n) if frente is None else frente[0]
     corpos, cortes = _recortados(n)
+    if frente is not None and n.apoio.elemento == pd.PILAR:
+        corpos += ml._porcas_da_base(o, n.do_modelo, [c for c in corpos if not isinstance(c, _Trecho) and c.tipo == pd.CHAPA], n.do_modelo.eixo_do_apoio)
     vistas = [(x, y), (x, -z), (-z, y)]                      # de frente, por cima e da direita
     inteiros = _vistos(corpos, None)
-    falta = _chamadas(o, n, inteiros, vistas)
+    falta = _chamadas(o, n, inteiros, vistas) if frente is None else [[], [], []]           # a frente já chama tudo
     partes, caixas = [], []
     f.em(0.0, 0.0)
     for k, (direita, cima) in enumerate(vistas):
         q = np.vstack([v for c in inteiros for v in c.faces]) - n.ponto
         caixa = (float((q @ direita).min()), float((q @ cima).min()), float((q @ direita).max()), float((q @ cima).max()))
-        _vista(f, n, _vistos(corpos, np.cross(direita, cima)), cortes, direita, cima, caixa, falta[k])
+        if frente is not None and k == 0:
+            frente[1](f, mv.Ocupado())
+        elif frente is not None and k == 2 and n.do_modelo.tipo == mc.TRAVEJAMENTO:
+            ml.corte_do_travejamento(f, n.do_modelo)
+        else:
+            _vista(f, n, _vistos(corpos, np.cross(direita, cima)), cortes, direita, cima, caixa, falta[k])
+            if frente is not None and k == 2:
+                ml.alturas_na_lateral(f, mv.Ocupado(), n.do_modelo)
         partes.append(f.objetos[:])
-        caixas.append(f.caixa(f.objetos))
+        caixas.append(_caixa(f))
         f.objetos.clear()
-    direita, cima = mp.olhar(*_de_onde(z))
-    mp.linhas_da_perspectiva(f, [*inteiros, *mp.miudos(n.parafusos, [])], direita, cima)
+    direita, cima = mp.olhar(*_de_onde(z, n))
+    mp.linhas_da_perspectiva(f, [*inteiros, *mp.miudos([b for b in n.parafusos if not isinstance(b, mc.SoldaDaBarra)], [])], direita, cima)
     partes.append(f.objetos[:])
-    caixas.append(f.caixa(f.objetos))
+    caixas.append(_caixa(f))
     f.objetos.clear()
     return _Montado(d, f, partes, caixas)
 
 
+def _caixa(f: _Folha) -> tuple:
+    """A caixa da vista com os textos deitados na largura que eles têm no papel."""
+    x0, y0, x1, y1 = f.caixa(f.objetos)
+    textos = [o.anotacao for o in f.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and abs(o.anotacao.angulo) < 1e-6]
+    return x0, y0, max([x1, *(a.pontos[0][0] + _largura(a.texto, a.altura_texto) * f.mm for a in textos)]), y1
+
+
+def _frente_do_modelo(o, n: Ligacao) -> tuple | None:
+    """((direita, para cima, para quem olha), como desenhar) a chapa de nó, o cruzamento e o suporte de terça do modelo, que levam de frente as medidas do
+    ponto de trabalho, os rasgos e as folgas. None: a vista é a das ligações do arquivo."""
+    no = n.do_modelo
+    if no is None or no.tipo not in mc.DAS_BARRAS:
+        return None
+    x, y = ml.eixos_do_no(no)
+
+    def desenhar(f: _Folha, oc) -> None:
+        if no.tipo == mc.DE_TERCA:
+            ml._suporte(o, f, oc, no)
+        elif no.tipo == mc.TRAVEJAMENTO:
+            ml._travejamento(f, oc, no)
+        elif no.tipo == mc.DE_BARRA or no.em_tubo:
+            ml._contraventamento(o, f, oc, no)
+        else:
+            ml._cruzamento(o, f, oc, no)
+    return (x, y, np.cross(x, y)), desenhar
+
+
 TITULO_MM = 16.0                 # do pé do título ao pé das vistas
-ENTRE_MM = 6.0                   # entre um quadrante e o outro
-# o lugar de um detalhe na folha A1, com os espaçamentos de fábrica: três ou duas colunas, três ou duas linhas
-LARGURAS, ALTURAS = (248.0, 383.0), (171.0, 267.0)
-NA_ESQUERDA = 0.58               # da largura: as chamadas e as cotas ficam do lado da elevação
+ENTRE_MM = 8.0                   # de papel, entre uma vista e a outra, com as cotas e as chamadas delas
 
 
-def _quadrantes(m: _Montado) -> tuple[float, float, float, float]:
-    """(largura da esquerda, da direita, altura de baixo, de cima) de que o detalhe precisa, mm de papel: a planta em cima da elevação e a vista de
-    lado ao lado dela, na mesma prumada e no mesmo nível."""
-    (e, p, l, v), mm = m.caixas, m.f.mm
-    return ((max(e[2], p[2]) - min(e[0], p[0])) / mm, max(l[2] - l[0], v[2] - v[0]) / mm, (max(e[3], l[3]) - min(e[1], l[1])) / mm, max(p[3] - p[1], v[3] - v[1]) / mm)
+def _detalhe(m: _Montado, sob: str = ""):
+    d, sob = m.d, sob or m.d.titulo.upper()
+    em_quadrantes(m.f, m.partes, m.caixas, f"{d.nome} ({d.quantidade}X)", sob)
+    return _documento(m.f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
-def _dividir(a: float, b: float, lugares, fixo: float, parte: float) -> tuple[float, float]:
-    """Os dois lados do quadrante no menor dos `lugares` em que `a` e `b` cabem, com a divisão em `parte` dele ou o mais perto dela que os dois deixam."""
-    livre = next((t for t in lugares if a + b + fixo <= t), a + b + fixo) - fixo
-    lado = min(max(parte * livre, a), livre - b)
-    return lado, livre - lado
+def em_quadrantes(f: _Folha, partes, caixas, titulo: str, sob: str) -> None:
+    """A planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda. Cada vista fica a `ENTRE_MM` da
+    vizinha; a planta na prumada da elevação e a vista de lado no nível dela. `partes` e `caixas`: elevação, planta, lado e perspectiva."""
+    mm = f.mm
+    pe_mm = TITULO_MM + 3.4 * sob.count("\n")
+    e, p, l, v = caixas
+    vao = ENTRE_MM * mm
 
-
-def _detalhe(m: _Montado):
-    """Os quatro quadrantes: a planta e a perspectiva em cima, a elevação e a vista de lado embaixo, com o título no canto de baixo à esquerda."""
-    d, f, mm = m.d, m.f, m.f.mm
-    e, p, l, v = m.caixas
-    a, b, c, g = _quadrantes(m)
-    w0, w1 = (x * mm for x in _dividir(a, b, LARGURAS, ENTRE_MM, NA_ESQUERDA))
-    h0, h1 = (x * mm for x in _dividir(c, g, ALTURAS, TITULO_MM + ENTRE_MM, 0.5))
-    y0 = TITULO_MM * mm
-    x1, y1 = w0 + ENTRE_MM * mm, y0 + h0 + ENTRE_MM * mm
-
-    def no_meio(de: float, tem: float, lo: float, hi: float) -> float:
-        return de + (tem - (hi - lo)) / 2 - lo
-    dx = no_meio(0.0, w0, min(e[0], p[0]), max(e[2], p[2]))
-    dy = no_meio(y0, h0, min(e[1], l[1]), max(e[3], l[3]))
-    lugares = ((dx, dy), (dx, no_meio(y1, h1, p[1], p[3])), (no_meio(x1, w1, l[0], l[2]), dy), (no_meio(x1, w1, v[0], v[2]), no_meio(y1, h1, v[1], v[3])))
-    for objetos, (i, j) in zip(m.partes, lugares):
-        f.objetos += [deslocado(q, i, j) for q in objetos]
+    def acima(x0: float, x1: float, baixo: float, postas) -> float:
+        """Quanto subir a vista de x0 a x1, com o pé em `baixo`, para passar das `postas` que ficam debaixo dela."""
+        return max((c[3] + vao - baixo for c in postas if c[0] < x1 + vao and c[2] > x0 - vao), default=-math.inf)
+    dl = e[2] + vao - l[0]
+    lado = (l[0] + dl, l[1], l[2] + dl, l[3])
+    dp = acima(p[0], p[2], p[1], [e, lado])
+    planta = (p[0], p[1] + dp, p[2], p[3] + dp)
+    # a perspectiva no meio da vista de lado e da planta, sem encostar em nenhuma
+    largura, altura = v[2] - v[0], v[3] - v[1]
+    x0 = max((lado[0] + lado[2] - largura) / 2, planta[2] + vao)
+    y0 = max((planta[1] + planta[3] - altura) / 2, acima(x0, x0 + largura, 0.0, [e, lado]))
+    lugares = [(0.0, 0.0), (0.0, dp), (dl, 0.0), (x0 - v[0], y0 - v[1])]
+    esquerda, pe = min(e[0], planta[0]), min(e[1], lado[1])
+    for objetos, (i, j) in zip(partes, lugares):
+        f.objetos += [deslocado(q, i - esquerda, j - pe + pe_mm * mm) for q in objetos]
     f.em(0.0, 0.0)
-    mv.titulo(f, f"{d.nome} ({d.quantidade}X)", (0.8 * mm, y0 - 6.0 * mm), sob=d.titulo.upper())
-    return _documento(f, nome_do_desenho(d), LIGACOES, 300 + d.numero, no=d.nome, quantidade=d.quantidade, espelhados=0, **{dd.CELULA: [0.0, 0.0, x1 + w1, y1 + h1]})
+    mv.titulo(f, titulo, (0.8 * mm, (pe_mm - 6.0) * mm), sob=sob)
 
 
-def _de_onde(z) -> tuple[float, float]:
-    az = math.degrees(math.atan2(z[1], z[0])) if abs(float(z[2])) < 0.9 else mp.AZIMUTE
-    return az + 35.0, 25.0
+def _de_onde(z, n: Ligacao) -> tuple[float, float]:
+    """(azimute, elevação) da perspectiva. No nó do modelo visto de cima, do canto para o qual as barras saem: do outro, o banzo esconde a chapa."""
+    if abs(float(z[2])) < 0.9:
+        return math.degrees(math.atan2(z[1], z[0])) + 35.0, 25.0
+    az = mp.AZIMUTE + 35.0
+    if n.do_modelo is not None:
+        d = sum(ml.para_fora(n.do_modelo, v) for v in n.do_modelo.vigas)
+        if math.hypot(d[0], d[1]) > 0.2:
+            az = max((az + 90.0 * k for k in range(4)), key=lambda a: round(d[0] * math.cos(math.radians(a)) + d[1] * math.sin(math.radians(a)), 6))
+    return az, 25.0
 
 
 def _chamadas(o, n: Ligacao, corpos, vistas) -> list[list]:
@@ -536,26 +582,28 @@ def _chamadas(o, n: Ligacao, corpos, vistas) -> list[list]:
     vistos = set()
     for p in n.pecas:
         meus = [c for c in corpos if c.dono is p]
-        compridos = [c for c in meus if c.tipo == pd.PERFIL and c.dados.nome == p.perfil and not leve(p)]
-        if compridos and (k := (p.nome, p.perfil)) not in vistos:
+        compridos = [c for c in meus if c.tipo == pd.PERFIL and (n.do_modelo is not None or c.dados.nome == p.perfil) and not leve(p)]
+        if compridos and (k := (n.nome(p), p.perfil)) not in vistos:
             vistos.add(k)
             c = min(compridos, key=lambda c: float(np.linalg.norm((c.caixa[0] + c.caixa[1]) / 2 - n.ponto)))
             e = _eixo(c)
             rosca = ["ROSCA E PORCAS A DEFINIR"] if redonda(p) and not n.parafusos else []
-            por([_singular(p.nome).upper(), p.perfil, *rosca], [c], [1.0 - 0.8 * abs(float(e @ q)) for q in aonde])
+            por([n.nome(p).upper(), p.perfil, *rosca], [c], [1.0 - 0.8 * abs(float(e @ q)) for q in aonde])
         for c in meus:
             if any(c is q for q in compridos):
                 continue
             marca = getattr(c.dados, "marca", "")
-            if (k := marca or c.dados.nome) in vistos:
+            if (k := marca or getattr(c.dados, "nome", "") or getattr(c.dados, "chapa", id(c))) in vistos:
                 continue
             vistos.add(k)
             maior = max(c.faces, key=lambda fa: float(np.linalg.norm(np.cross(fa - fa[0], np.roll(fa, -1, 0) - fa[0]).sum(0))))
-            por(_textos_da_chapa(n, p, c), [c], [abs(float(vs.normal(maior) @ q)) for q in aonde])
+            por(_textos_da_chapa(o, n, p, c), [c], [abs(float(vs.normal(maior) @ q)) for q in aonde])
     return saida
 
 
-def _textos_da_chapa(n: Ligacao, p: mc.Peca, c: vs.Corpo) -> list[str]:
+def _textos_da_chapa(o, n: Ligacao, p: mc.Peca, c: vs.Corpo) -> list[str]:
+    if n.do_modelo is not None:
+        return ml._texto_da_chapa(o, n.do_modelo, c) or [n.nome(p).upper(), getattr(c.dados, "nome", "")]
     marca = c.dados.marca
     nome = f"{marca} ({_singular(p.nome).upper()} {p.marca})" if marca != p.marca else marca
     soldas = sorted({(perna, lados) for a, _b, perna, lados, *_r in p.soldas if a is c}, reverse=True)
@@ -576,7 +624,8 @@ def _vista(f: _Folha, n: Ligacao, corpos, cortes, x, y, caixa, chamadas) -> None
     oc, para = mv.Ocupado(), np.cross(x, y)
     ml._linhas(f, oc, corpos, n, x, y, ocultas=lambda _c: True)           # a alma atrás da mesa, a aba da cantoneira, o enrijecedor do Ue
     vistos = set()
-    for b in sorted(n.parafusos, key=lambda b: -float(b.meio @ para)):         # dos que caem no mesmo lugar, o da frente
+    parafusos = [b for b in n.parafusos if not isinstance(b, mc.SoldaDaBarra)]
+    for b in sorted(parafusos, key=lambda b: -float(b.meio @ para)):         # dos que caem no mesmo lugar, o da frente
         if (k := tuple(round(float(v @ u) / 4) for v in (b.p - n.ponto, b.p + b.d * b.mm - n.ponto) for u in (x, y))) not in vistos:
             vistos.add(k)
             mv.parafuso_na_vista(f, b, n.ponto, x, y, corpos)
@@ -610,7 +659,7 @@ def _vista(f: _Folha, n: Ligacao, corpos, cortes, x, y, caixa, chamadas) -> None
         ml._chamar(f, oc, [(textos, np.array(alvo), _para(np.array(alvo) - meio))])
 
 
-DISTANCIAS = (6.0, 9.0, 12.0, 16.0, 20.0, 25.0)
+DISTANCIAS = ml.DISTANCIAS
 
 
 def _para(v) -> np.ndarray:
@@ -620,7 +669,7 @@ def _para(v) -> np.ndarray:
 
 def _cotas(f: _Folha, oc, n: Ligacao, x, y, para, caixa) -> None:
     """Os furos vistos de frente e a borda das chapas que eles prendem: embaixo e à esquerda ou, na barra inclinada, ao longo dela."""
-    frente = [b for b in n.parafusos if abs(float(b.d @ para)) > DE_FRENTE]
+    frente = [b for b in n.parafusos if not isinstance(b, mc.SoldaDaBarra) and abs(float(b.d @ para)) > DE_FRENTE]
     no_papel = lambda p: np.array([(p - n.ponto) @ x, (p - n.ponto) @ y])
     inclinados: dict[int, tuple] = {}
     for p in n.pecas:
@@ -648,12 +697,17 @@ def _cotas(f: _Folha, oc, n: Ligacao, x, y, para, caixa) -> None:
         ml._cadeia(f, oc, [tuple(r * v + g * borda) for v in s], tuple(g), 7.0)
     dos_inclinados = {id(b) for _p, _c, _r, meus in inclinados.values() for b in meus}
     retos = [b for b in frente if id(b) not in dos_inclinados]
-    bordas = [no_papel(b.meio)[None] for b in retos]
-    for c in _presas(retos):
-        faces = [np.array([no_papel(v) for v in fa]) for fa in c.faces]
-        if float(max(c.caixa[1] - c.caixa[0])) < LEVE / 2 and _no_esquadro(faces):
-            q = np.vstack(faces)
-            bordas.append(np.array([q.min(0), q.max(0)]))
+
+    def dos_furos(bs) -> list:
+        """Os furos e a borda das chapas que eles prendem."""
+        saida = [no_papel(b.meio)[None] for b in bs]
+        for c in _presas(bs):
+            faces = [np.array([no_papel(v) for v in fa]) for fa in c.faces]
+            if float(max(c.caixa[1] - c.caixa[0])) < LEVE / 2 and _no_esquadro(faces):
+                q = np.vstack(faces)
+                saida.append(np.array([q.min(0), q.max(0)]))
+        return saida
+    bordas = dos_furos(retos)
     if not n.parafusos:                                      # as barras rosqueadas vistas de ponta, e a altura da peça que elas atravessam
         pontas = []
         for p in n.vigas:
@@ -667,17 +721,24 @@ def _cotas(f: _Folha, oc, n: Ligacao, x, y, para, caixa) -> None:
             extremos = np.tile(pontas[0], (2, 1))
             extremos[:, r] = q[:, r].min(), q[:, r].max()
             bordas = [*pontas, extremos]
-    if not bordas:
-        return
-    bordas = np.vstack(bordas)
     f.com_meio = True
+    # no nó do modelo, uma corrente por viga que chega: a chapa de topo na mesa e a chapa simples na alma têm furações diferentes
+    grupos = [dos_furos(g) for v in n.vigas if (g := [b for b in retos if any(q is v for q in b.pecas)])] if n.do_modelo is not None else [bordas]
     for k in (0, 1):
-        vs_ = _unicos([float(v) for v in bordas[:, k]], 1.0)
-        if len(vs_) < 2:
-            continue
-        na_folha = [f.p((v, 0.0) if k == 0 else (0.0, v))[k] for v in vs_]
-        pe = f.p((caixa[0], caixa[1]))[1 - k]
-        mv.corrente(f, na_folha, pe - 7.0 * f.mm, k == 1, pes=dict.fromkeys(na_folha, pe), oc=oc)
+        postas: list[list] = []
+        for g in grupos:
+            vs_ = _unicos([float(v) for v in np.vstack(g)[:, k]], 1.0) if g else []
+            if len(vs_) < 2 or any(len(vs_) == len(q) and np.abs(np.subtract(vs_, q)).max() < 1.0 for q in postas):
+                continue
+            lado, fila = (-1.0, 1.0)[len(postas) % 2], 7.0 + 6.0 * (len(postas) // 2)    # embaixo e à esquerda; a segunda, do outro lado
+            postas.append(vs_)
+            na_folha = [f.p((v, 0.0) if k == 0 else (0.0, v))[k] for v in vs_]
+            pe = f.p((caixa[0], caixa[1]) if lado < 0 else (caixa[2], caixa[3]))[1 - k]
+            antes = len(oc.caixas)
+            mv.corrente(f, na_folha, pe + lado * fila * f.mm, k == 1, pes=dict.fromkeys(na_folha, pe), oc=oc)
+            if n.do_modelo is not None:                      # a chamada prefere cruzar as linhas a ficar sobre um número ou encostada nele
+                d = 1.2 * f.mm
+                oc.caixas += [(c[0] - d, c[1] - d, c[2] + d, c[3] + d) for c in oc.caixas[antes:]] * 3
 
 
 def _no_esquadro(faces) -> bool:

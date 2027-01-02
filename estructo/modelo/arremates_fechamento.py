@@ -1,6 +1,6 @@
 """Arremates das telhas e dos painéis (AS.9c, D-3584): cumeeira, rufos laterais e do alto, cantos das paredes e contorno das aberturas. Sem Qt.
 
-Cada um é chapa de aço dobrada em duas abas iguais. A peça guarda as abas como retângulos no espaço; a espessura entra no sólido e no peso."""
+Cada um é chapa de aço dobrada em duas abas iguais; os rufos da lateral e do alto ganham a pingadeira e as bainhas do manual do fabricante (AS.2z6). A peça guarda as abas como retângulos no espaço; a espessura entra no sólido e no peso."""
 from __future__ import annotations
 
 import math
@@ -8,20 +8,25 @@ from dataclasses import dataclass
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import fixacoes_fechamento as fx
+from estructo.modelo import produtos_fechamento as pr
 
 ESPESSURA = 0.0005           # m
 PESO = 7850 * ESPESSURA      # kg/m²: NBR 8800, massa específica do aço
 NOME = "chapa de aço 0,50 mm"
+DESVIO = fx.PINGADEIRA / 1000 / math.sqrt(2)         # m da pingadeira, para fora e para baixo
 FOLGA = 0.002                # m: a aba fica sobre a onda, sem tocar nela
+DA_DOBRA, BAINHAS = fx.PINGADEIRA / 1000, 2 * fx.BAINHA / 1000     # m: a dobra de baixo do rufo, a 135° da aba, e as duas bainhas
 MENOR_PECA = 0.30           # m: resto de canto menor que isto fica com a peça vizinha
 MESMO_CANTO = 0.5            # m entre os eixos de duas paredes que se encontram
 CUMEEIRA, LATERAIS, ALTO, CANTOS, CONTORNO = "Cumeeira", "Laterais", "Fechamento no alto", "Cantos", "Contorno das aberturas"
 CALHA, SUPORTE, PINGADEIRA, CONDUTOR = "Calha do beiral", "Suportes da calha", "Pingadeira", "Condutores"          # AS.9m
 ESCORA = "Escoras dos suportes da calha"                                                                            # AS.9q
+DA_VERGA = "Pingadeira da verga"                                                                                    # AS.2z7: a do Isofachada
 DE_BARRA = (SUPORTE, ESCORA)                                                                                       # em barra chata
 DA_CALHA = (CALHA, *DE_BARRA, PINGADEIRA, CONDUTOR)
 
-NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura",
+NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura", DA_VERGA: "Pingadeira da verga",
          CALHA: "Calha", SUPORTE: "Suporte da calha", ESCORA: "Escora do suporte", PINGADEIRA: "Pingadeira", CONDUTOR: "Condutor"}
 
 
@@ -36,6 +41,12 @@ class Arremate:
     vao: tuple = ()                           # AS.9b: (largura, altura) do vão, no contorno da abertura
     espessura: float = ESPESSURA              # m
     medida: str = ""                          # AS.9m: vem depois do nome, como o diâmetro do condutor
+    bainhas: float = 0.0                      # AS.2z6: m de chapa dobrada sobre ela mesma nas pontas; são as abas de índice 3 e 4 de cada trecho
+
+    @property
+    def aba(self) -> float:
+        """m de cada uma das duas abas, sem a pingadeira nem as bainhas."""
+        return (self.desenvolvimento - self.bainhas - (DA_DOBRA if self.bainhas else 0.0)) / 2
 
     @property
     def peca(self) -> str:
@@ -92,13 +103,19 @@ def _do_telhado(v: dict, alto: float, faces) -> list[Arremate]:
                 abas = []
                 for a, b in zip(cotas, cotas[1:]):
                     abas += [_quadro(f, [t, t, t - sinal * aba, t - sinal * aba], [a, b, b, a], [alto] * 4),
-                             _quadro(f, [t + sinal * FOLGA] * 4, [a, b, b, a], [alto, alto, alto - aba, alto - aba])]
-                saida.append(Arremate(tipo, f.pavimento_id, s1 - s0, 2 * aba, abas, k))
+                             _quadro(f, [t + sinal * FOLGA] * 4, [a, b, b, a], [alto, alto, alto - aba, alto - aba]),
+                             _quadro(f, [t + sinal * FOLGA] * 2 + [t + sinal * (FOLGA + DESVIO)] * 2, [a, b, b, a], [alto - aba] * 2 + [alto - aba - DESVIO] * 2),
+                             _quadro(f, [t - sinal * aba] * 2 + [t - sinal * (aba - BAINHAS / 2)] * 2, [a, b, b, a], [alto + ESPESSURA] * 4),
+                             _quadro(f, [t + sinal * (FOLGA + DESVIO)] * 2 + [t + sinal * (FOLGA + DESVIO / 2)] * 2, [a, b, b, a], [alto - aba - DESVIO + ESPESSURA] * 2 + [alto - aba - DESVIO / 2 + ESPESSURA] * 2)]
+                saida.append(Arremate(tipo, f.pavimento_id, s1 - s0, 2 * aba + DA_DOBRA + BAINHAS, abas, k, bainhas=BAINHAS))
                 continue
             t0, t1, s, tangente = dados
             if tipo == ALTO:
-                saida.append(Arremate(tipo, f.pavimento_id, t1 - t0, 2 * aba, [_quadro(f, [t0, t1, t1, t0], [s, s, s - aba, s - aba], [alto] * 4),
-                                                                              _quadro(f, [t0, t1, t1, t0], [s + FOLGA] * 4, [alto, alto, alto - aba, alto - aba])], k))
+                saida.append(Arremate(tipo, f.pavimento_id, t1 - t0, 2 * aba + DA_DOBRA + BAINHAS, [
+                    _quadro(f, [t0, t1, t1, t0], [s, s, s - aba, s - aba], [alto] * 4), _quadro(f, [t0, t1, t1, t0], [s + FOLGA] * 4, [alto, alto, alto - aba, alto - aba]),
+                    _quadro(f, [t0, t1, t1, t0], [s + FOLGA] * 2 + [s + FOLGA + DESVIO] * 2, [alto - aba] * 2 + [alto - aba - DESVIO] * 2),
+                    _quadro(f, [t0, t1, t1, t0], [s - aba] * 2 + [s - aba + BAINHAS / 2] * 2, [alto + ESPESSURA] * 4),
+                    _quadro(f, [t0, t1, t1, t0], [s + FOLGA + DESVIO] * 2 + [s + FOLGA + DESVIO / 2] * 2, [alto - aba - DESVIO + ESPESSURA] * 2 + [alto - aba - DESVIO / 2 + ESPESSURA] * 2)], k, bainhas=BAINHAS))
                 continue
             # cumeeira: as abas das duas águas se encontram no plano de pé que passa pela linha dela
             s += (f.afastamento + alto) * tangente
@@ -160,9 +177,31 @@ def _do_poligono(f, k: int, vao, poligono, aba: float, alto: float) -> Arremate:
     return Arremate(CONTORNO, f.pavimento_id, sum(math.dist(*x) for x in lados), 2 * aba, abas, k, (round(vao[1] - vao[0], 2), round(vao[3] - vao[2], 2)))
 
 
+def _do_painel(f, k: int, vao, poligono, aba: float, e: float) -> list[Arremate]:
+    """AS.2z7: o contorno do vão no Isofachada, com as dobras das figuras do manual para janelas e portas, e a pingadeira debaixo da verga."""
+    from shapely.geometry import box
+    x0, x1, z0, z1, no_pe = vao
+    lados, medida = _lados(box(x0, z0, x1, z1) if poligono is None else poligono, no_pe), (round(x1 - x0, 3), round(z1 - z0, 3))
+    tampa = fx.tampa_da_abertura(1000 * e, 1000 * aba)
+
+    def peca(tipo, dobras, dos_lados):
+        abas = []
+        for (xa, za), (xb, zb) in dos_lados:
+            comp = math.dist((xa, za), (xb, zb))
+            nx, nz = (zb - za) / comp, (xa - xb) / comp                                     # do vão para o painel
+            for (u0, h0), (u1, h1) in zip(dobras, dobras[1:]):
+                (u0, u1), (h0, h1) = (u0 / 1000, u1 / 1000), (h0 / 1000, h1 / 1000)
+                abas.append(_quadro(f, [xa + u0 * nx, xb + u0 * nx, xb + u1 * nx, xa + u1 * nx], [za + u0 * nz, zb + u0 * nz, zb + u1 * nz, za + u1 * nz], [h0, h0, h1, h1]))
+        return Arremate(tipo, f.pavimento_id, sum(math.dist(*x) for x in dos_lados), fx.desenvolvimento(dobras) / 1000, abas, k, medida)
+    saida = [peca(CONTORNO, fx.perfil_da_abertura(1000 * e, tampa), lados)]
+    if vergas := [(p, q) for p, q in lados if p[0] - q[0] > 0.9 * math.dist(p, q)]:
+        saida.append(peca(DA_VERGA, fx.pingadeira_da_verga(1000 * e, tampa), vergas))
+    return saida
+
+
 def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate]:
     aba, saida = v["rufo"], []
-    vizinhas = _paredes_do_lado(edificio, conjunto, v, alto, faces)
+    vizinhas, do_painel = _paredes_do_lado(edificio, conjunto, v, alto, faces), fx.do_isofachada(pr.do_painel(v)[0])
     for k, f in enumerate(faces):
         minha = next(x for x in vizinhas if x[1] is f)[0]
         metros = 0.0
@@ -186,6 +225,12 @@ def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate
                 saida.append(Arremate(CANTOS, f.pavimento_id, b - a, 2 * aba, [_quadro(f, [onde, onde, dentro, dentro], [a, b, b, a], [alto] * 4),
                                                                               _quadro(f, [onde] * 4, [a, b, b, a], [alto, alto, fundo, fundo])], k))
         f.arremates[CANTOS] = metros
+        if aba and do_painel:
+            dos_vaos = [x for i, vao in enumerate(f.vaos) for x in _do_painel(f, k, vao, f.contornos.get(i), aba, alto - FOLGA)]
+            saida += dos_vaos
+            if vergas := sum(x.comprimento for x in dos_vaos if x.tipo == DA_VERGA):
+                f.arremates[DA_VERGA] = vergas
+            continue
         saida += [_contorno(f, k, vao, aba, alto, -aba) if i not in f.contornos else _do_poligono(f, k, vao, f.contornos[i], aba, alto)
                   for i, vao in enumerate(f.vaos if aba else ())]
     return saida
@@ -195,7 +240,6 @@ def _paredes_do_lado(edificio, conjunto, v: dict, alto: float, faces) -> list[tu
     """(ordem, face, altura da onda) de todas as paredes revestidas do mesmo lado, com as desta macro. A de ordem menor fica com a peça do canto: a
     que foi lançada antes, e a que não tem arremate por último."""
     from estructo.modelo import fechamentos as fc
-    from estructo.modelo import produtos_fechamento as pr
     ids = [c.id for c in edificio.conjuntos_metalicos]
     minha = ids.index(conjunto.id) if conjunto.id in ids else len(ids)
     saida = [((not v["rufo"], minha, k), f, alto) for k, f in enumerate(faces)]
@@ -210,6 +254,24 @@ def _paredes_do_lado(edificio, conjunto, v: dict, alto: float, faces) -> list[tu
         except cj.ConjuntoInvalido:
             continue
     return saida
+
+
+def painel_do_encontro(edificio, d, face: int, x) -> tuple[str, str] | None:
+    """AS.2z7: (produto, variante) da outra parede do canto `x`; None sem outra parede revestida. `d`: a macro, com a paginação em `p` e a lançada em `macro`."""
+    f = d.p.faces[face]
+    eixo = min((c[2] for c in f.cantos), key=lambda q: math.dist(q, x.abas[0][0][:2]), default=None)
+    for c in edificio.conjuntos_metalicos if eixo else ():
+        if c.tipo != cj.REVESTIR:
+            continue
+        try:
+            dela = cj.conferir(c.tipo, c.parametros)
+            from estructo.modelo import fechamentos as fc
+            if any(_do_encontro(f, eixo, o) for o in fc._paredes(edificio, c, dela)):  # noqa: SLF001
+                produto, variante = pr.do_painel(dela)
+                return produto.nome, variante.nome
+        except cj.ConjuntoInvalido:
+            continue
+    return None
 
 
 def _do_encontro(f, eixo, outra) -> list[tuple]:

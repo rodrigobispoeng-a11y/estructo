@@ -3,7 +3,7 @@ peças e conjuntos, chapas e listas) e o formato da folha de cada conjunto de pe
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 from estructo.aco.numeracao import _lista
 from estructo.aplicacoes import metalica_desenho as md
@@ -17,6 +17,7 @@ from estructo_ui.vistas_desenho_tela import DESENHOS
 
 PAPEL = Qt.ItemDataRole.UserRole
 VISTAS = "Vistas criadas"
+COLUNAS_DOS_TIPOS = 4
 MARCADO, DESMARCADO = Qt.CheckState.Checked, Qt.CheckState.Unchecked
 
 
@@ -47,20 +48,25 @@ class EscolhaMetalica(QGroupBox):
         self.filtro.textChanged.connect(self._filtrar)
         botoes.addWidget(self.filtro, 1)
         coluna.addLayout(botoes)
+        coluna.addLayout(self._caixas_dos_tipos())
         self.arvore = QTreeWidget()
         self.arvore.setObjectName("arvoreMetalica")
         self.arvore.setHeaderHidden(True)
+        self.arvore.setMinimumHeight(130)
         self.arvore.setColumnCount(2)
         self.arvore.itemChanged.connect(lambda *_: self._contar())
         coluna.addWidget(self.arvore, 1)
         self._montar()
-        form = QFormLayout()
+        form = QGridLayout()
         self.formatos = {}
-        for grupo, rotulo in fm.GRUPOS.items():
+        for k, (grupo, rotulo) in enumerate(fm.GRUPOS.items()):
             c = CampoEscolha([(fm.rotulo(o, padrao), " ".join(o)) for o in fm.OPCOES], " ".join(fm.arranjo(criterios, grupo)))
             c.setObjectName(f"formato_{grupo}")
             self.formatos[grupo] = c
-            form.addRow(f"Folha de {rotulo[0].lower()}{rotulo[1:]}", c)
+            nome = QLabel(f"Folha de {rotulo[0].lower()}{rotulo[1:]}")
+            nome.setBuddy(c)
+            form.addWidget(nome, 0, k)
+            form.addWidget(c, 1, k)
         coluna.addLayout(form)
         self.refazer = QCheckBox()
         self.refazer.setObjectName("metalica_refazer")
@@ -123,6 +129,32 @@ class EscolhaMetalica(QGroupBox):
             pai.setExpanded(grupo in (VISTAS, md.GRUPO_MONTAGEM))
         self.arvore.setColumnWidth(0, 250)
         self.arvore.blockSignals(False)
+
+    # --- os tipos de detalhe (AS.2z5) ----------------------------------------------------------------------------------
+    def _caixas_dos_tipos(self) -> QGridLayout:
+        """Uma caixa por tipo de detalhe que a obra tem: marca e desmarca de uma vez os desenhos dele na árvore."""
+        self.tipo_de = {(x.grupo, x.nome): md.tipo_de_detalhe(x) for x in self.itens}
+        grade, self.tipos = QGridLayout(), {}
+        tem = set(self.tipo_de.values()) | ({VISTAS} if self.edificio.vistas_desenho else set())
+        for k, tipo in enumerate(t for t in (VISTAS, *md.TIPOS) if t in tem):
+            c = QCheckBox(tipo)
+            c.setObjectName(f"tipo_{normalizar(tipo).replace(' ', '_')}")
+            c.setToolTip("Marca ou desmarca todos os desenhos deste tipo")
+            c.clicked.connect(lambda _=False, t=tipo: self.marcar_tipo(t, not self._tudo_do_tipo(t)))
+            grade.addWidget(c, k // COLUNAS_DOS_TIPOS, k % COLUNAS_DOS_TIPOS)
+            self.tipos[tipo] = c
+        return grade
+
+    def _do_tipo(self, tipo: str) -> list[QTreeWidgetItem]:
+        return [i for i in self.folhas_da_arvore if self.tipo_de.get(i.data(0, PAPEL), VISTAS) == tipo]
+
+    def _tudo_do_tipo(self, tipo: str) -> bool:
+        return all(i.checkState(0) == MARCADO for i in self._do_tipo(tipo))
+
+    def marcar_tipo(self, tipo: str, ligado: bool) -> None:
+        do_tipo = {i.data(0, PAPEL) for i in self._do_tipo(tipo)}
+        antes = self.marcados()
+        self._marcar(lambda g, c: ligado if (g, c) in do_tipo else (g, c) in antes)
 
     # --- marcar -------------------------------------------------------------------------------------------------------
     def _marcar(self, quais) -> None:
@@ -187,6 +219,9 @@ class EscolhaMetalica(QGroupBox):
             self.arvore.blockSignals(True)
             pai.setText(1, f"{n} de {pai.childCount()}")
             self.arvore.blockSignals(False)
+        for tipo, c in self.tipos.items():
+            estados = {i.checkState(0) for i in self._do_tipo(tipo)}
+            c.setCheckState(estados.pop() if len(estados) == 1 else Qt.CheckState.PartiallyChecked)
         das_folhas = {v.id for v in self.edificio.vistas_folha}                  # os esquemas de localização saem com o desenho deles
         n = sum(i in das_folhas for i in fm.nas_folhas(self.edificio, self.nomes())[0])
         self.refazer.setText(f"Refazer as folhas já montadas destes desenhos ({n})")

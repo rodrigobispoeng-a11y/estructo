@@ -6,7 +6,7 @@ região passa da base dele. O que não tem região está em todas as etapas, e p
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import etapas_montagem as em
 from estructo.modelo import pecas_pre_moldadas as pc
@@ -152,6 +152,29 @@ def das_lajes(edificio, pavimento, lajes, etapas: Etapas) -> list[LajesDaEtapa]:
         saida.append(LajesDaEtapa(etapa, tuple(ks), vezes, sobem, frozenset(x for x in onde if all(k in onde[x] and quando[x, k] < etapa for k in ks)),
                                   frozenset(x for (x, k), quando_sobe in quando.items() if k in ks and quando_sobe > etapa)))
     return sorted(saida, key=lambda x: (x.etapa, x.repeticoes))
+
+
+def de_desenho_igual(edificio, pavimento, plantas: list[LajesDaEtapa], lajes: dict[str, set[int]]) -> list[LajesDaEtapa]:
+    """As `plantas` de painéis separadas pelas repetições em que eles ficam no mesmo lugar, com os mesmos cortes, faixas no local e capa: a exceção dá a uma
+    repetição a distribuição dela, às vezes com as mesmas marcas em outra ordem (D-4545). `lajes`, como em `das_lajes`."""
+    from estructo.modelo import pavimento_tipo as pt
+    por_id = {x.id: x for x in pavimento.lajes}
+
+    def anel(pontos):
+        return tuple((round(x, 4), round(y, 4)) for x, y in pontos)
+
+    def desenho(laje_id: str, k: int) -> tuple:
+        laje = pt.ler(por_id[laje_id], pavimento.id, k)
+        n = laje.nervura
+        return (laje_id, round(laje.espessura, 4), round(n.capa, 4), n.armacao, tuple(map(anel, n.faixas_moldadas)),
+                tuple((anel(q.contorno), tuple(map(anel, q.furos)), round(q.corte_0, 4), round(q.corte_1, 4)) for q in n.paineis))
+    saida = []
+    for p in plantas:
+        iguais: dict[frozenset, list[int]] = {}
+        for k in p.repeticoes:
+            iguais.setdefault(frozenset(desenho(x, k) for x in p.sobem | p.de_pe if k in lajes[x]), []).append(k)
+        saida += [replace(p, repeticoes=tuple(ks), sobem=frozenset(x for x in p.sobem if ks[0] in lajes[x])) for ks in iguais.values()]
+    return saida
 
 
 def nome_das_letras(marca: str, letras) -> str:

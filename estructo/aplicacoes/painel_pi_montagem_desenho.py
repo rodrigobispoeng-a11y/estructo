@@ -86,7 +86,7 @@ def documento(edificio, pavimento, pecas: dict, construcao: float, escala: int, 
     x0, y0, _x1, y1 = mpd.quadro_da_etapa(f, edificio, pavimento, da_etapa, titulos)
     linhas = _linhas_do_quadro(daqui, quantos)
     y = td.quadro_simples(objetos, "Montagem dos painéis duplo T", COLUNAS, linhas, x0, y0 - 8.0 * mm, mm)
-    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(pavimento.id, [p.posicao for p in pecas.values()], quantos, da_etapa), mpd.notas_da_etapa(pavimento, da_etapa, etapas))
+    _notas(objetos, daqui, lajes, construcao, x0, y, mm, _repeticoes(da_etapa), mpd.notas_da_etapa(pavimento, da_etapa, etapas))
     nome = mpd.titulo_da_etapa(objetos, pavimento, f"{pavimento.nome} - Montagem dos painéis duplo T", da_etapa, etapas, x0, y1, escala)
     doc = dd.DocumentoDesenho(tipo=pd.TIPO, nome=nome, escala=escala, niveis=[dd.NivelDesenho(n, t) for n, t in NIVEIS], objetos=list(objetos))
     doc.pasta, doc.pavimento_id = pd.PASTA, pavimento.id
@@ -184,18 +184,10 @@ def _linhas_do_quadro(pecas: list, quantos: Counter) -> list[tuple]:
     return saida
 
 
-def _repeticoes(pavimento_id: str, posicoes: list, quantos: Counter, da_etapa: mp.LajesDaEtapa) -> list[str]:
-    """A planta é a da primeira das repetições dela; a que leva outras peças sai escrita."""
-    _primeira, *outras = da_etapa.repeticoes
-    if not outras:
-        return []
-    notas = [] if da_etapa.etapa is not None else [f"O quadro é de um pavimento; a planta se repete em {len(outras) + 1}."]
-    for k in outras:
-        desta = Counter({p.nome: sum((pav, vez) == (pavimento_id, k) and laje in da_etapa.sobem for pav, vez, laje, _i in p.ocorrencias)
-                         for p in posicoes})
-        if +desta != quantos:
-            notas.append(f"ATENÇÃO: a {k}ª repetição leva outros painéis: " + ", ".join(f"{n} {nome}" for nome, n in desta.items() if n) + ".")
-    return notas
+def _repeticoes(da_etapa: mp.LajesDaEtapa) -> list[str]:
+    """Sem etapas, em quantos pavimentos a planta se repete: as repetições dela têm os mesmos painéis nos mesmos lugares."""
+    n = len(da_etapa.repeticoes)
+    return [f"O quadro é de um pavimento; a planta se repete em {n}."] if n > 1 and da_etapa.etapa is None else []
 
 
 def _notas(objetos, pecas, lajes, construcao: float, x0: float, topo: float, mm: float, repeticoes=(), da_etapa=()) -> None:

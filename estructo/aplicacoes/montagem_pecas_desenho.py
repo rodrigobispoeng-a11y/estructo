@@ -189,10 +189,12 @@ def _complemento(p: Planta | mp.LajesDaEtapa, etapas: mp.Etapas) -> str:
 
 
 def com_lajes(edificio, pavimento, lajes, escala: int, fazer) -> list[dd.DocumentoDesenho]:
-    """D-4544: as plantas de painéis ou de vigotas do `pavimento`, uma por etapa em que sobe alguma das `lajes` (como em `das_lajes`), todas na mesma escala: a
-    primeira, a partir de `escala`, em que cabem na folha. `fazer(planta, etapas, escala)` desenha uma (`montagem_pecas.LajesDaEtapa`)."""
+    """D-4544: as plantas de painéis ou de vigotas do `pavimento`, uma por etapa em que sobe alguma das `lajes` (como em `das_lajes`; no dicionário,
+    o dos painéis, também uma por desenho das repetições), todas na mesma escala: a primeira, a partir de `escala`, em que cabem na folha. `fazer(planta, etapas, escala)` desenha uma (`montagem_pecas.LajesDaEtapa`)."""
     etapas = mp.Etapas(edificio)
     das_etapas, docs = mp.das_lajes(edificio, pavimento, lajes, etapas), []
+    if isinstance(lajes, dict):
+        das_etapas = mp.de_desenho_igual(edificio, pavimento, das_etapas, lajes)
     for n in sorted({escala, *(x for x in ld.ESCALAS_PLANTA_LAJES if x > escala)}):
         docs = [fazer(p, etapas, n) for p in das_etapas]
         if all(map(ld._cabe_na_folha, docs)):

@@ -66,9 +66,9 @@ def test_quadro_na_mao():
     # por laje: o da borda recortado no pilar, seis inteiros e o serrado; em duas lajes e quatro repetições
     assert [(len(d.apoios), round(d.posicao.largura, 3)) for d in daqui] == [(8, 1.25), (48, 1.25), (8, 0.85)]
     assert all(a == pytest.approx(0.10) for d in daqui for a in d.apoios)
-    inteiro = pam._linhas_do_quadro(daqui, Counter(LA2=6))
+    _borda, inteiro, _serrado = pam._linhas_do_quadro(daqui, Counter(LA2=6))
     peso = f"{(area_da_secao_na_mao() + 0.05 * 0.20) * 7.80 * 25.0 / 9.80665:.2f}".replace(".", ",")
-    assert inteiro == [("LA2", "6", "Teste 20", "780", "125", "20", peso, "forte", "10,0", "8,0", "atende")]
+    assert inteiro == ("LA2", "6", "Teste 20", "780", "125", "20", peso, "forte", "10,0", "8,0", "atende")
     textos = _quadro(pam.documentos(e)[0])
     k = textos.index("Peças")
     assert textos[k + 1:k + 4] == ["1", "6", "1"] and textos.count("atende") == 3
@@ -162,6 +162,42 @@ def test_laje_sem_paineis_numa_repeticao():
     for d in pam.documentos(e):
         achadas.setdefault(d.aplicacao["etapa"], []).append(d.aplicacao["repeticoes"])
     assert {k: sorted(v) for k, v in achadas.items()} == {"Etapa 1": [[1, 2]], "Etapa 2": [[1, 2], [3, 4]], "Depois da Etapa 2": [[4]]}
+
+
+@pytest.mark.parametrize("muda", ["lado", "capa"])
+@pytest.mark.parametrize("etapas", [False, True])
+def test_repeticao_com_painel_em_outro_lugar_ou_outra_capa(muda, etapas):
+    """Com pilares que não recortam os painéis, trocar o lado do serrado na 2ª repetição dá as mesmas marcas e quantidades; a capa também não muda a marca."""
+    from copy import deepcopy
+    from dataclasses import replace
+
+    from estructo.modelo import pavimento_tipo as pt
+    p, e, pav = montar(etapas=etapas)
+    for q in e.pilares:
+        for lance in q.lances:
+            lance.b = lance.h = 0.20
+    laje = pav.lajes[0]
+
+    def distribuir(crit, capa=0.05):
+        cm.Historico(p).executar(al.distribuir_nas_lajes(e, [laje.id], secao(LARGO), capa, 90.0, crit, tabela=pav.lajes[1].nervura.tabela))
+        atual = next(x for x in pav.lajes if x.id == laje.id)
+        return deepcopy(atual.nervura), atual.espessura
+    outra, h = distribuir(replace(FIXA, lado=al.INICIO)) if muda == "lado" else distribuir(FIXA, 0.10)
+    distribuir(FIXA)
+    laje = next(x for x in pav.lajes if x.id == laje.id)
+    laje.excecoes = {pt.chave(pav.id, 2): {"nervura": outra, "espessura": h}}
+    docs = [d for d in pam.documentos(e) if laje.id in d.aplicacao["lajes"]]
+    titulos = [d.nome.split("alveolares")[1] for d in docs]
+    assert titulos == ([", Etapa 1 (repetição 1)", ", Etapa 1 (repetição 2)", ", Etapa 2 (repetições 3 e 4)"] if etapas else [" (repetições 1, 3 e 4)", " (repetição 2)"])
+    primeira, segunda = docs[:2]
+    if muda == "capa":
+        assert any("Capa de 5,0 cm" in t for t in _quadro(primeira)) and any(t.startswith("Capa de 10,0 ") for t in _quadro(segunda)) and "h=30" in _textos(segunda)
+        return
+
+    def serrado(doc) -> float:
+        return min(q[0] for o in doc.objetos if o.nivel == pd.N_AUXILIAR for q in o.primitiva.pontos if q[0] < 10.0)
+    dentro = primeira.escala / 1000                             # o serrado vai da borda da esquerda (0,20) para a da direita (9,80)
+    assert serrado(primeira) == pytest.approx(0.20 + dentro) and serrado(segunda) == pytest.approx(9.80 - dentro)
 
 
 def test_no_gerar_detalhamento_e_ao_trocar_as_etapas():

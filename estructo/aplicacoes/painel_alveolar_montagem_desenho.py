@@ -102,7 +102,7 @@ def documento(edificio, pavimento, posicoes: list, escala: int, titulos: bool, d
     daqui = _da_planta(edificio, pavimento, posicoes, da_etapa)
     x0, y0, _x1, y1 = mpd.quadro_da_etapa(f, edificio, pavimento, da_etapa, titulos)
     y = td.quadro_simples(objetos, "Montagem dos painéis alveolares", COLUNAS, _linhas_do_quadro(daqui, quantos), x0, y0 - 8.0 * mm, mm)
-    notas = [*mpd.notas_da_etapa(pavimento, da_etapa, etapas), *_notas(lajes, serrado), *ppm._repeticoes(pavimento.id, posicoes, quantos, da_etapa),
+    notas = [*mpd.notas_da_etapa(pavimento, da_etapa, etapas), *_notas(lajes, serrado), *ppm._repeticoes(da_etapa),
              *_atencoes(daqui)]
     for n, texto in enumerate(notas):
         td._txt(objetos, td.N_TABELA_TEXTO, texto, x0, y - (6.0 + ppm.NOTA_MM * n) * mm, ppm.TEXTO_MM, mm=mm)
@@ -138,7 +138,7 @@ def _da_planta(edificio, pavimento, posicoes: list, da_etapa: mp.LajesDaEtapa) -
 
 
 def _painel(f, laje, q, posicao: pal.PosicaoPainel) -> bool:
-    """Contorno, a linha do lado serrado e, no meio, a marca com o peso. Devolve se o painel é cortado no comprimento."""
+    """Contorno, a linha do lado serrado e, no meio, a marca com o peso. Devolve se a linha saiu."""
     mm, n = f.mm, laje.nervura
     for anel in (q.contorno, *q.furos):
         f.prim(N_PAINEL, "Polilinha", list(anel), fechada=True)
@@ -151,11 +151,13 @@ def _painel(f, laje, q, posicao: pal.PosicaoPainel) -> bool:
         return xa + u[0] * s - u[1] * t, ya + u[1] * s + u[0] * t
     # a borda `corte_0` da seção é a de y menor no sistema do painel, à direita de quem olha ao longo dele
     lados = [t for serrado, t in ((q.corte_0 > 1e-3, -1.0), (q.corte_1 < n.painel.largura - 1e-3, 1.0)) if serrado]
+    marcado = False
     for lado in lados:
         t = lado * (m.largura / 2.0 - SERRADO_MM * mm)
         corte = LineString([ponto(0.0, t), ponto(c, t)]).intersection(Polygon(q.contorno, q.furos))
         for g in getattr(corte, "geoms", [corte]):
             if g.geom_type == "LineString" and g.length > 1e-6:
+                marcado = True
                 td._tracejado(f.objetos, pd.N_AUXILIAR, g.coords[0], g.coords[-1], ppm.TRACO_MM * mm, ppm.VAZIO_MM * mm)
     giro = math.remainder(n.angulo, 180.0)
     giro = giro if giro > -90.0 + 1e-9 else 90.0
@@ -173,7 +175,7 @@ def _painel(f, laje, q, posicao: pal.PosicaoPainel) -> bool:
     meio = ponto(_perto(c / 2.0, c, lambda s, dentro=Polygon(q.contorno, q.furos): dentro.contains(caixa(s))), 0.0)
     for texto, h, dy in linhas:
         td._txt(f.objetos, N_MARCA, texto, meio[0] - math.sin(a) * dy * mm, meio[1] + math.cos(a) * dy * mm, h, "c", giro, mm)
-    return bool(lados)
+    return marcado
 
 
 def _perto(s0: float, c: float, serve) -> float:
@@ -225,7 +227,7 @@ def _linhas_do_quadro(daqui: list[DaPlanta], quantos: Counter) -> list[tuple]:
         return _numero(v * 100, casas)
     return [(p.nome, str(quantos[p.nome]), f"{p.secao.nome} {p.secao.fabricante}".strip(), cm(p.comprimento), cm(p.largura), cm(p.secao.altura),
              _numero(p.peso / KN_POR_TF), p.armacao, cm(min(d.apoios), 1), cm(d.apoio_pedido, 1) if d.apoio_pedido > 0.0 else "", d.situacao)
-            for d in daqui for p in (d.posicao,) if quantos[p.nome]]
+            for d in daqui for p in (d.posicao,)]
 
 
 def _notas(lajes, serrado: bool) -> list[str]:

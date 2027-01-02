@@ -1,7 +1,7 @@
 """Arquivo local da licença: %APPDATA%\\EstructoCalc\\licenca.json (D-920), com o comprovante assinado, o token de
 renovação deste computador e a última abertura (para atrasar o relógio não estender a licença).
 
-O arquivo não guarda senha. Apagá-lo só pede uma ativação nova; nenhum projeto depende dele.
+O arquivo não guarda senha. Apagá-lo só pede para entrar e instalar de novo; nenhum projeto depende dele.
 """
 from __future__ import annotations
 

@@ -16,8 +16,8 @@ DICAS_GERAIS = {
                       "pronto. F1 com o mouse sobre um botão abre direto nele.",
     "programa.manual": "Manual do programa: capítulos com figuras e exemplos, a lista de todos os comandos, busca e "
                        "exportação em PDF.",
-    "programa.licenca": "Licença deste computador: ativa com o login do site EstructoCalc, mostra até quando vale sem "
-                        "internet (30 dias) e libera o computador para ativar outro.",
+    "programa.licenca": "Gerenciador de licenças: entra com a conta do site, mostra as suas licenças pelo número de série e "
+                        "instala ou desinstala a deste computador. Sem internet, a licença vale por 24 horas.",
     "programa.sobre": "Versão do programa e as novidades de cada versão.",
     "programa.pesquisar": "Acha pelo nome um comando, um critério ou um pavimento.",
     "modelagem.capturas": "Menu das capturas do cursor na planta (ponta, meio, interseção...) e do modo ortogonal.",

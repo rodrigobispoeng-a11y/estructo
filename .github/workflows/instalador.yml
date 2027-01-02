@@ -1,0 +1,95 @@
+name: instalador
+# G15.3 (02/01/2027): gera o instalador do Windows num computador do GitHub e confere noutro, limpo (sem o Python do
+# programa nem o repositório), com o autoteste da cópia instalada (estructo_ui/autoteste.py). À mão, ou num PR que mexe
+# no empacotamento. Nunca nos computadores do escritório.
+# O instalador sai como RASCUNHO de versão do GitHub: o repositório é público, e um artefato de rodada ou uma versão
+# publicada poderia ser baixado por qualquer pessoa; o rascunho só aparece para quem tem acesso de escrita.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["instalador/**", "requirements-instalador.txt", "estructo_ui/autoteste.py", ".github/workflows/instalador.yml"]
+
+concurrency:
+  group: instalador-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  RASCUNHO: instalador-teste-${{ github.run_id }}
+
+jobs:
+  gerar:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                  # a versão é a contagem de commits
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Inno Setup 6
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version 6.7.1 -y --no-progress }
+      - name: gerar
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File .\instalador\construir.ps1 -Teste
+      - name: rascunho da versão
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist\Estructo-*-instalador.exe | Select-Object -First 1
+          (Get-FileHash $exe -Algorithm SHA256).Hash + "  " + $exe.Name | Out-File dist\sha256.txt
+          "{0}: {1:N0} MB" -f $exe.Name, ($exe.Length / 1MB) >> $env:GITHUB_STEP_SUMMARY
+          gh release create $env:RASCUNHO $exe.FullName dist\sha256.txt --draft --title "Instalador de teste" --notes "Gerado pela rodada $env:GITHUB_RUN_ID."
+
+  conferir:
+    needs: gerar
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: baixar e instalar
+        shell: pwsh
+        run: |
+          gh release download $env:RASCUNHO -p "*-instalador.exe" -O instalador.exe
+          $p = Start-Process .\instalador.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=instalar.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content instalar.log -Tail 40; exit 1 }
+          "Instalado: {0:N0} MB" -f ((Get-ChildItem "$env:LOCALAPPDATA\Programs\Estructo" -Recurse | Measure-Object Length -Sum).Sum / 1MB) >> $env:GITHUB_STEP_SUMMARY
+      - name: autoteste da cópia instalada
+        shell: pwsh
+        run: |
+          # sem Python no caminho: a cópia tem de andar só com o que o instalador trouxe
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $pasta = "$env:LOCALAPPDATA\Programs\Estructo"
+          # o computador do GitHub não tem placa de vídeo e só oferece OpenGL 1.1; o VTK pede 3.2. Para abrir a janela com o
+          # 3D, usa o OpenGL por software que já vem com o Qt. Vale só aqui: o instalador não leva essa troca.
+          $gl = Get-ChildItem $pasta -Recurse -Filter opengl32sw.dll | Select-Object -First 1
+          if (-not $gl) { "opengl32sw.dll não veio no instalador"; exit 1 }
+          Copy-Item $gl.FullName "$pasta\opengl32.dll"
+          $p = Start-Process "$pasta\Estructo.exe" -ArgumentList "--estructo-autoteste","$PWD\autoteste.json","`"$pasta\_internal\exemplos\Edificio-exemplo-completo.estr`"" -PassThru
+          $max = 0
+          $fim = (Get-Date).AddMinutes(25)
+          while (-not $p.HasExited -and (Get-Date) -lt $fim) {
+            $max = [Math]::Max($max, @(Get-Process Estructo -ErrorAction SilentlyContinue).Count); Start-Sleep 2
+          }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "tempo esgotado" }
+          Get-Content autoteste.json -Encoding utf8
+          Get-Content autoteste.queda.log -Encoding utf8 -ErrorAction SilentlyContinue
+          "Processos do Estructo ao mesmo tempo: $max"
+          $r = Get-Content autoteste.json -Raw -Encoding utf8 | ConvertFrom-Json
+          $ruins = @($r.etapas.PSObject.Properties | Where-Object { -not $_.Value.ok })
+          if ($ruins.Count -or -not $r.instalado) { exit 1 }
+      - name: guardar o relatório no rascunho
+        if: always()
+        shell: pwsh
+        run: gh release upload $env:RASCUNHO (Get-ChildItem autoteste.* | Where-Object Length | ForEach-Object FullName) --clobber
+      - name: desinstalar
+        shell: pwsh
+        run: |
+          Start-Process "$env:LOCALAPPDATA\Programs\Estructo\unins000.exe" -ArgumentList "/VERYSILENT","/NORESTART" -Wait
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Estructo\Estructo.exe") { exit 1 }

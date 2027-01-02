@@ -1,7 +1,7 @@
-"""G15.2 (D-920): janela Arquivo › Licença, primeira abertura e modo de leitura e emissão na janela principal.
+"""G15.4 (D-923): entrar, gerenciador de licenças, portão da abertura e fim da licença com o programa aberto.
 
 O site é o falso de tests/test_licenca.py (mesmas respostas de `estructocalc-site/app/licenca_estructo.py`, assinadas
-com a semente do TEST 1 da RFC 8032). Capturas em docs/capturas/G15.2-*.png.
+com a semente do TEST 1 da RFC 8032). Capturas em docs/capturas/G15.4-*.png.
 """
 from __future__ import annotations
 
@@ -11,20 +11,21 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings
-from test_licenca import MAQ, PUBLICA_B64, SiteFalso, _t
+from PySide6.QtWidgets import QMessageBox
+from test_licenca import MAQ, PUBLICA_B64, SERIE, SiteFalso, _t
 
 from estructo.licenca import modo
-from estructo.licenca.comprovante import Estado, Modo
+from estructo.licenca.comprovante import Estado
 from estructo.licenca.servico import Licenca
 
 # capturas só quando pedidas (ESTRUCTO_CAPTURAS=docs/capturas); na suíte a imagem é desenhada e descartada
 CAPTURAS = Path(os.environ["ESTRUCTO_CAPTURAS"]) if os.environ.get("ESTRUCTO_CAPTURAS") else None
 
 
-def _licenca(tmp_path, relogio, site=None):
-    site = site or SiteFalso(lambda: relogio[0])
+def _licenca(tmp_path, relogio, site=None, **kw):
+    site = site or SiteFalso(lambda: relogio[0], **kw)
     return Licenca(pasta=tmp_path / "lic", chave_publica=PUBLICA_B64, exigir=True, id_maquina=MAQ,
-                   nome_maquina="NOTE-RODRIGO", versao="0.1.900", agora=lambda: relogio[0], cliente_site=site), site
+                   nome_maquina="NOTE-RODRIGO", versao="0.1.900", agora=lambda: relogio[0], decorrido=lambda: 0.0, cliente_site=site), site
 
 
 @pytest.fixture
@@ -59,92 +60,215 @@ def test_ids_livres_em_leitura_existem(janela):
         assert any(i.startswith(prefixo) for i in ids), prefixo
 
 
-def test_primeira_abertura_sem_ativacao_fica_em_leitura_e_emissao(janela, tmp_path, qtbot):
-    relogio = [_t("2026-11-29T03:00:00Z")]
+@pytest.fixture
+def relogio():
+    return [_t("2026-11-29T03:00:00Z")]
+
+
+def _instalada(tmp_path, relogio):
+    lic, site = _licenca(tmp_path, relogio)
+    lic.entrar("eng@exemplo.com", "certa")
+    lic.instalar(SERIE)
+    return lic, site
+
+
+def _janela_licenca(qtbot, lic, pai=None, **kw):
+    from estructo_ui.janelas.licenca import JanelaLicenca
+    dialogo = JanelaLicenca(lic, pai, **kw)
+    qtbot.addWidget(dialogo)
+    return dialogo
+
+
+def _entrar(dialogo, senha="certa"):
+    dialogo.email.setText("eng@exemplo.com")
+    dialogo.senha.setText(senha)
+    dialogo.entrar()
+    dialogo.esperar()
+
+
+def test_entrar_escolher_a_licenca_instalar_e_ok(tmp_path, qtbot, relogio):
     lic, _ = _licenca(tmp_path, relogio)
-    janela.iniciar_licenca(lic, perguntar=False)
-    assert janela.modo_leitura and janela.botao_licenca.isVisibleTo(janela)
-    assert "LEITURA E EMISSÃO" in janela.botao_licenca.text()
-    janela.resize(1366, 768)
-    _capturar(janela.statusBar(), "G15.2-barra-de-estado-leitura.png")
+    d = _janela_licenca(qtbot, lic, portao=True)
+    assert d.paginas.currentWidget() is d.pagina_entrar and not d.botao_ok.isEnabled()
+    _capturar(d, "G15.4-1-entrar.png")
+    _entrar(d, "errada")
+    assert "senha incorretos" in d.mensagem.text() and d.senha.text() == ""
+    _entrar(d)
+    assert d.paginas.currentWidget() is d.pagina_licencas
+    assert [d.tabela.item(0, j).text() for j in range(4)] == [SERIE, "Disponível", "—", "31/12/2027"]
+    assert d.botao_instalar.isEnabled() and not d.botao_ok.isEnabled() and not d.botao_desinstalar.isEnabled()
+    assert not d.botao_testar.isVisibleTo(d)              # quem tem licença no cadastro não testa
+    _capturar(d, "G15.4-2-disponivel.png")
+    d.botao_instalar.click()
+    d.esperar()
+    assert d.tabela.item(0, 1).text() == "Instalada" and "(este)" in d.tabela.item(0, 2).text()
+    assert d.botao_ok.isEnabled() and not d.botao_instalar.isEnabled() and d.tarja.property("aviso") == "ok"
+    _capturar(d, "G15.4-3-instalada.png")
+
+
+def test_sem_licenca_no_cadastro_habilita_o_teste(tmp_path, qtbot, relogio):
+    lic, site = _licenca(tmp_path, relogio, com_licenca=False)
+    d = _janela_licenca(qtbot, lic, portao=True)
+    _entrar(d)
+    assert d.sem_licencas.isVisibleTo(d) and d.botao_testar.isEnabled() and not d.botao_instalar.isVisibleTo(d)
+    _capturar(d, "G15.4-4-teste-de-15-dias.png")
+    d.botao_testar.click()
+    d.esperar()
+    assert "restam 15 dias" in d.rotulo_estado.text() and d.botao_ok.isEnabled()
+    relogio[0] += timedelta(days=16)
+    site.teste = "usado"
+    lic2, _ = _licenca(tmp_path, relogio, site)
+    d = _janela_licenca(qtbot, lic2, portao=True)
+    _entrar(d)
+    assert not d.botao_testar.isEnabled() and not d.botao_ok.isEnabled() and "teste terminou" in d.rotulo_motivo.text()
+
+
+def test_instalar_licenca_aberta_em_outro_computador_pergunta(tmp_path, qtbot, relogio, monkeypatch):
+    from estructo_ui.janelas import licenca as tela
+    lic, site = _licenca(tmp_path, relogio)
+    site.instaladas, site.aberta_em = {"b" * 64: "PC-ESCRITORIO"}, "PC-ESCRITORIO"
+    d = _janela_licenca(qtbot, lic, portao=True)
+    _entrar(d)
+    respostas, perguntas = ["sair", "aqui"], []
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda em_uso, *a, **k: perguntas.append(em_uso["computador"]) or respostas.pop(0))
+    for ativa in (False, True):
+        d.botao_instalar.click()
+        d.esperar()
+        assert (d.situacao.estado == Estado.ATIVA) is ativa
+    assert perguntas == ["PC-ESCRITORIO"] * 2
+
+
+@pytest.mark.parametrize("botao,resposta", [(0, "aqui"), (1, "gerenciar"), (2, "sair")])
+def test_pergunta_de_qual_computador_fica(qtbot, botao, resposta):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from estructo_ui.janelas.licenca import perguntar_em_uso
+
+    em_uso = {"computador": "PC-ESCRITORIO", "conectado": botao != 2, "livre_em": "2026-11-30T15:00:00Z"}
+
+    def clicar():
+        caixa = QApplication.activeModalWidget()
+        assert "PC-ESCRITORIO" in caixa.text()
+        if botao == 0:
+            _capturar(caixa, "G15.4-5-em-uso.png")
+        if botao == 2:
+            assert "30/11 às" in caixa.informativeText()
+            _capturar(caixa, "G15.4-7-presa-sem-internet.png")
+        caixa.buttons()[[b.text()[:4] for b in caixa.buttons()].index(("Usar", "Gere", "Sair")[botao])].click()
+    QTimer.singleShot(50, clicar)
+    assert perguntar_em_uso(em_uso, None) == resposta
+
+
+def test_portao_da_abertura(tmp_path, qtbot, relogio, monkeypatch):
+    from estructo_ui.janelas import licenca as tela
+    from estructo_ui.principal.licenca import abrir_com_licenca
+    perguntas = []
+    monkeypatch.setattr(tela, "resolver_licenca", lambda lic, motivo="": perguntas.append((lic.em_uso.get("computador", ""), motivo)) or False)
+    lic, _ = _licenca(tmp_path, relogio)
+    assert abrir_com_licenca(licenca=lic) is None and perguntas == [("", "")]
+    lic, site = _instalada(tmp_path, relogio)
+    relogio[0] += timedelta(days=5)
+    assert abrir_com_licenca(licenca=lic) is lic and len(perguntas) == 1       # com internet volta sem perguntar
+    site.aberta_em = "NOTE"
+    assert abrir_com_licenca(licenca=lic) is None and perguntas[-1][0] == "NOTE"
+
+
+def test_escolher_usar_aqui_assume_a_licenca(tmp_path, qtbot, relogio, monkeypatch):
+    from estructo_ui.janelas import licenca as tela
+    lic, site = _instalada(tmp_path, relogio)
+    site.aberta_em = "NOTE"
+    with pytest.raises(Exception, match="NOTE"):
+        lic.renovar()
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda *a, **k: "sair")
+    assert not tela.resolver_licenca(lic)
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda *a, **k: "aqui")
+    monkeypatch.setattr(tela, "REPETIR_PEDIDO_S", 0.05)
+    site.demora = 2                                       # o outro computador só para no terceiro pedido
+    assert tela.resolver_licenca(lic) and site.aberta_em == "" and lic.situacao().estado == Estado.ATIVA
+
+
+def test_outro_computador_sem_internet_nao_cede_a_licenca(tmp_path, qtbot, relogio, monkeypatch):
+    from estructo_ui.janelas import licenca as tela
+    lic, site = _instalada(tmp_path, relogio)
+    site.aberta_em, site.demora = "NOTE", None
+    with pytest.raises(Exception, match="NOTE"):
+        lic.renovar()
+    respostas, vistos = ["aqui", "sair"], []
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda em_uso, *a, **k: vistos.append(em_uso["conectado"]) or respostas.pop(0))
+    assert not tela.resolver_licenca(lic) and vistos == [False, False]
+    assert lic.situacao().estado == Estado.SEM_ATIVACAO
+
+
+def test_espera_o_outro_computador_parar(qtbot):
+    from estructo_ui.janelas.licenca import EsperaLicenca
+    espera = EsperaLicenca(lambda: None, "PC-ESCRITORIO", None)
+    qtbot.addWidget(espera)
+    espera.show()
+    _capturar(espera, "G15.4-6-esperando.png")
+    qtbot.waitUntil(lambda: espera.erro is not None)      # sem conexão: para de esperar
+    assert not espera.conseguiu
+
+
+def test_sem_internet_avisa_e_ao_fim_das_24_horas_para(janela, tmp_path, qtbot, relogio, monkeypatch):
+    lic, site = _instalada(tmp_path, relogio)
+    janela.iniciar_licenca(lic)
+    site.fora_do_ar = True
+    assert not janela.botao_licenca.isVisibleTo(janela)
+    terminou = []
+    monkeypatch.setattr(janela, "_licenca_terminou", terminou.append)
+    relogio[0] += timedelta(hours=19)
+    janela.conferir_licenca()
+    janela.esperar_renovacao()
+    assert "fecha em 5 h" in janela.botao_licenca.text() and janela.botao_licenca.property("aviso") == "ambar"
+    relogio[0] += timedelta(hours=4, minutes=20)
+    janela.conferir_licenca()
+    avisos = [a for a in janela.findChildren(QMessageBox) if a.isVisible()]
+    assert len(avisos) == 1 and "menos de 1 hora" in avisos[0].text() and not avisos[0].isModal()
+    avisos[0].close()
+    relogio[0] += timedelta(hours=1)
+    janela.conferir_licenca()
+    assert janela.modo_leitura and len(terminou) == 1
     executados = []
     janela.registro.definir_acao("modelagem.pilar", lambda: executados.append("pilar"))
     janela.registro.definir_acao("ferramentas.medir", lambda: executados.append("medir"))
     with qtbot.waitSignal(janela.registro.bloqueadoPelaLicenca):
         janela.registro.executar("modelagem.pilar")
     janela.registro.executar("ferramentas.medir")
-    assert executados == ["medir"]
-    assert "Arquivo › Licença" in janela.statusBar().currentMessage()
-    assert janela._executar_dominio(object()) is False       # nem chega a validar a diferença
+    assert executados == ["medir"] and janela._executar_dominio(object()) is False
 
 
-def test_ativar_pela_janela_libera_a_edicao(janela, tmp_path, qtbot):
-    from estructo_ui.janelas.licenca import JanelaLicenca
-    relogio = [_t("2026-11-29T03:00:00Z")]
-    lic, _ = _licenca(tmp_path, relogio)
-    janela.iniciar_licenca(lic, perguntar=False)
-    dialogo = JanelaLicenca(lic, janela, primeira=True, ao_mudar=janela.aplicar_licenca)
-    qtbot.addWidget(dialogo)
-    assert dialogo.botao_fechar.text() == "Continuar em leitura e emissão"
-    assert dialogo.tarja.property("aviso") == "erro"
-    _capturar(dialogo, "G15.2-primeira-abertura.png")
-    dialogo.email.setText("eng@exemplo.com")
-    dialogo.senha.setText("errada")
-    dialogo.ativar()
-    dialogo.esperar()
-    assert "senha incorretos" in dialogo.mensagem.text() and dialogo.senha.text() == ""
-    _capturar(dialogo, "G15.2-senha-errada.png")
-    dialogo.senha.setText("certa")
-    dialogo.ativar()
-    dialogo.esperar()
-    assert dialogo.situacao.estado == Estado.ATIVA and dialogo.tarja.property("aviso") == "ok"
-    assert not janela.modo_leitura and not janela.botao_licenca.isVisibleTo(janela)
-    assert dialogo.campos["email"].text() == "eng@exemplo.com" and dialogo.botao_fechar.text() == "Fechar"
-    assert not dialogo.grupo_ativar.isVisibleTo(dialogo) and dialogo.botao_trocar.isVisibleTo(dialogo)
-    _capturar(dialogo, "G15.2-licenca-ativa.png")
-    dialogo.botao_trocar.click()
-    assert dialogo.grupo_ativar.isVisibleTo(dialogo) and dialogo.email.text() == ""
+def test_perdeu_a_vez_com_o_programa_aberto(janela, tmp_path, qtbot, relogio, monkeypatch):
+    from estructo_ui.janelas import licenca as tela
+    lic, site = _instalada(tmp_path, relogio)
+    janela.iniciar_licenca(lic)
+    respostas, fechou = ["aqui", "sair"], []
+    monkeypatch.setattr(tela, "perguntar_em_uso", lambda *a, **k: respostas.pop(0))
+    monkeypatch.setattr(janela, "close", lambda: fechou.append(True))
+    for continua in (True, False):
+        site.aberta_em = "NOTE"
+        janela._renovada_em = float("-inf")
+        janela.conferir_licenca()
+        janela.esperar_renovacao()
+        assert janela.modo_leitura is not continua and bool(fechou) is not continua
 
 
-def test_renovacao_silenciosa_na_abertura_e_aviso_de_poucos_dias(janela, tmp_path, qtbot):
-    relogio = [_t("2026-11-29T03:00:00Z")]
-    lic, site = _licenca(tmp_path, relogio)
-    lic.ativar("eng@exemplo.com", "certa")
-    relogio[0] += timedelta(days=25)                     # 5 dias de tolerância, sem internet
-    site.fora_do_ar = True
-    lic2, _ = _licenca(tmp_path, relogio, site)
-    janela.iniciar_licenca(lic2)
-    janela.esperar_renovacao()
-    assert not janela.modo_leitura and "5 dia(s)" in janela.botao_licenca.text()
-    assert janela.botao_licenca.property("aviso") == "ambar"
-    site.fora_do_ar = False                               # internet de volta: renova sozinho e o aviso some
-    lic3, _ = _licenca(tmp_path, relogio, site)
-    janela.iniciar_licenca(lic3)
-    janela.esperar_renovacao()
-    assert janela.situacao_licenca.dias_restantes == 30 and not janela.botao_licenca.isVisibleTo(janela)
-
-
-def test_vencida_e_liberar_computador(janela, tmp_path, qtbot, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-
-    from estructo_ui.janelas.licenca import JanelaLicenca
-    relogio = [_t("2026-11-29T03:00:00Z")]
-    lic, site = _licenca(tmp_path, relogio)
-    lic.ativar("eng@exemplo.com", "certa")
-    relogio[0] += timedelta(days=31)
-    site.fora_do_ar = True
-    janela.iniciar_licenca(lic, renovar=False)
-    assert janela.situacao_licenca.estado == Estado.VENCIDA and janela.modo_leitura
-    dialogo = JanelaLicenca(lic, janela, ao_mudar=janela.aplicar_licenca)
-    qtbot.addWidget(dialogo)
-    assert dialogo.botao_liberar.isVisibleTo(dialogo) and "Passaram os dias" in dialogo.rotulo_motivo.text()
-    _capturar(dialogo, "G15.2-vencida-leitura.png")
-    site.fora_do_ar = False
+def test_arquivo_licenca_com_o_programa_aberto(janela, tmp_path, qtbot, relogio, monkeypatch):
+    lic, _ = _instalada(tmp_path, relogio)
+    janela.iniciar_licenca(lic)
+    janela.abrir_licenca()
+    d = janela.janela_licenca
+    assert d.sem_internet.isVisibleTo(d)
+    d.sem_internet.click()
+    assert lic.reservar
+    _capturar(d, "G15.4-8-arquivo-licenca.png")
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    dialogo.liberar()
-    dialogo.esperar()
-    assert site.liberadas == [MAQ] and dialogo.situacao.estado == Estado.SEM_ATIVACAO
-    assert janela.situacao_licenca.modo == Modo.LEITURA
+    d.botao_desinstalar.click()
+    d.esperar()
+    assert d.tabela.item(0, 1).text() == "Disponível" and janela.modo_leitura
+    d.botao_trocar.click()
+    assert lic.sessao == "" and d.paginas.currentWidget() is d.pagina_entrar
+    d.close()
 
 
 def test_copia_de_desenvolvimento_nao_pede_licenca(janela, tmp_path):
@@ -153,4 +277,4 @@ def test_copia_de_desenvolvimento_nao_pede_licenca(janela, tmp_path):
     assert not janela.modo_leitura and janela.janela_licenca is None
     janela.registro.executar("programa.licenca")
     assert janela.janela_licenca.tarja.property("aviso") == "info"
-    assert not janela.janela_licenca.grupo_ativar.isVisibleTo(janela.janela_licenca)
+    assert not janela.janela_licenca.paginas.isVisibleTo(janela.janela_licenca)

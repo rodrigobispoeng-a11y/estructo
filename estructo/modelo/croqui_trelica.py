@@ -278,8 +278,8 @@ def _conferida(barras: dict[str, Barra]) -> dict[str, Barra]:
     """`CroquiInvalido` quando alguma barra some ou repete outra."""
     vistas = []
     for k, b in barras.items():
-        if b.comprimento < MINIMO - 1e-9:
-            raise CroquiInvalido(f"a barra {k} ficaria com menos de {100 * MINIMO:.0f} cm")
+        if b.comprimento < MINIMO + 1e-6:                       # no limite, a tesoura gerada a perderia
+            raise CroquiInvalido(f"a barra {k} ficaria com {100 * MINIMO:.0f} cm ou menos")
         if (igual := next((j for j, x in vistas if {True} == {na_ponta(x, p) for p in b.pontas} and not mesmo(*b.pontas) and abs(x.flecha - b.flecha) <= TOL), None)):
             raise CroquiInvalido(f"a barra {k} ficaria em cima da {igual}")
         vistas.append((k, b))
@@ -482,7 +482,7 @@ def qual_banzo(c: Croqui, a, b) -> str:
 def montante_em(c: Croqui, p) -> tuple[Ponto, Ponto] | None:
     """As pontas do montante que passa por `p`, de um banzo ao outro; None onde faltam os dois ou eles se encontram."""
     baixo, alto = (_altura_da(c.barras, letra, p[0], p[1]) for letra in ("BI", "BS"))
-    return None if baixo is None or alto is None or abs(alto - baixo) < MINIMO else ((p[0], baixo), (p[0], alto))
+    return None if baixo is None or alto is None or abs(alto - baixo) < MINIMO + 1e-6 else ((p[0], baixo), (p[0], alto))
 
 
 def criar_montante(c: Croqui, p) -> tuple[Croqui, str]:
@@ -498,7 +498,7 @@ def criar_montante(c: Croqui, p) -> tuple[Croqui, str]:
         return {k[:2] for k, b in c.barras.items() if do_banzo(k) and encosta(b, q)}
 
     def cabe(i: str, b: Barra) -> bool:
-        return b.comprimento >= MINIMO and not any(na_ponta(x, b.a) and na_ponta(x, b.b) for j, x in barras.items() if j != i) and not any(
+        return b.comprimento >= MINIMO + 1e-6 and not any(na_ponta(x, b.a) and na_ponta(x, b.b) for j, x in barras.items() if j != i) and not any(
             do_banzo(j) and encosta(x, b.a) and encosta(x, b.b) for j, x in barras.items())
     for k, b in c.barras.items():
         de, ate = sorted(b.pontas)
@@ -702,7 +702,7 @@ def dividir(c: Croqui, paineis: int, sentido: str = PARA_O_MEIO, montantes: bool
     usadas = dict(c.barras)
 
     def por(f: str, p: Ponto, q: Ponto) -> None:
-        if math.dist(p, q) < MINIMO or any(na_ponta(b, p) and na_ponta(b, q) for b in barras.values()) or \
+        if math.dist(p, q) < MINIMO + 1e-6 or any(na_ponta(b, p) and na_ponta(b, q) for b in barras.values()) or \
                 any(do_banzo(k) and encosta(b, p) and encosta(b, q) for k, b in barras.items()):          # no canto, a diagonal correria dentro do banzo
             return
         k = livres[LETRAS[f]].pop(0) if livres[LETRAS[f]] else chave_nova(usadas, f)

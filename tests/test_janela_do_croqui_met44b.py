@@ -122,7 +122,7 @@ def test_campos_de_altura_inclinacao_e_divisao(d):
     d.graus.valorAlterado.emit(0.7853981633974483)                       # 45°: 1 + 6
     assert cq.cumeeira(d.croqui)[1] == pytest.approx(7.0) and d.porcento.valor() == pytest.approx(1.0)
     d.altura_apoio.valorAlterado.emit(0.0)                               # os montantes dos apoios sumiriam
-    assert "menos de 5 cm" in d.aviso.text() and d.altura_apoio.valor() == pytest.approx(1.0)
+    assert "5 cm ou menos" in d.aviso.text() and d.altura_apoio.valor() == pytest.approx(1.0)
 
 
 def test_janela_apagar_e_dividir_entre_dois_pontos(d):

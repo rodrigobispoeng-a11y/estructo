@@ -451,7 +451,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   escondido em tracejado, perspectivas em 1/100 na mesma folha, localização uma vez por folha de pilares, parafuso comprido e a treliça e o meio banzo na
   posição da obra; peça parafusada sai solta (D-4583 a D-4585)
 - [x] AS.2y3 Vistas dos detalhes de ligação a 8 mm uma da outra (pedido do Eng. Rodrigo, 01/01/2027)
-- [ ] AS.2z [validação] «Gerar detalhamento» da estrutura modelada no programa na forma aprovada na obra do Tekla: ligações em quatro quadrantes, códigos
+- [x] AS.2z «Gerar detalhamento» da estrutura modelada no programa na forma aprovada na obra do Tekla: ligações em quatro quadrantes, códigos
   pela função (PM.1, pm1) e quatro perspectivas em 1:100 (pedido do Eng. Rodrigo, 01/01/2027; D-4586)
 - [x] AS.2z2 Perspectiva do detalhe: linha de encontro entre chapas e perfis e entre chapas, e raio de fora nos perfis dobrados (pedido do Eng. Rodrigo, 01/01/2027)
 - [x] AS.2z3 Uma folha para cada tipo de desenho da estrutura metálica, na sequência da obra aprovada (pedido do Eng. Rodrigo, 01/01/2027)

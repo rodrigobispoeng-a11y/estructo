@@ -946,6 +946,7 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
 def _diferenca(r: Revisao, criterios):
     from estructo.modelo import comandos as cm
     from estructo.modelo import elementos as el
+    from estructo.modelo.pre_moldado import nascer_no_local
     e = r.edificio
     com_niveis = _com_os_niveis(e, r.lida.pavimentos) if r.niveis_mudam else e
     copia, aqui, novos = _copia_leve(com_niveis), _elementos(e), _elementos(r.lida)
@@ -963,6 +964,7 @@ def _diferenca(r: Revisao, criterios):
         if i not in r.continuam:
             novo = copy.deepcopy(novo)
             novo.nome = _livre(usados[pav], "V" if pav else "P")
+            nascer_no_local(e, (novo,))
             cm.aplicar(copia, cm.criar(copia, novo, pav))
             refeitos.add(i)
             continue

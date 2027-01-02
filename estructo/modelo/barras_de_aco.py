@@ -182,13 +182,15 @@ def _nomes(elementos) -> str:
 
 def avisos_da_central(projeto, edificio) -> list:
     from estructo.avisos import AVISO, ERRO, ESTRUTURA_METALICA, Aviso
-    from estructo.modelo.pre_moldado import e_metalico
+    from estructo.modelo.pre_moldado import e_metalico, e_misto
     barras = [*edificio.pilares, *_vigas(edificio), *edificio.barras_metalicas]
     aco = barras_do_edificio(edificio)
     saida = []
     if aco and not e_metalico(edificio):
-        saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica: " + _nomes(aco) + "."))
-    if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):
+        saida.append(("ACO-02", AVISO, "perfil de aço num edifício que não é do tipo Metálica nem Mista: " + _nomes(aco) + "."))
+    if e_misto(edificio) and (pecas := [x for x in aco if not getattr(x, "moldada_no_local", True)]):      # D-4611
+        saida.append(("ACO-02", AVISO, "perfil de aço marcado como peça pré-moldada; em «Moldada no local», escolha Sim: " + _nomes(pecas) + "."))
+    if e_metalico(edificio) and not e_misto(edificio) and (sem := [x for x in barras if not de_aco(x)]):
         saida.append(("ACO-03", AVISO, "sem perfil de aço, tratados como concreto armado: " + _nomes(sem) + "."))
     from estructo.aco.laje_mista import avisos as das_lajes
     from estructo.modelo.vigas_mistas import trechos as com_pinos

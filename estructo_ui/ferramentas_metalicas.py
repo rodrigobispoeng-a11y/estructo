@@ -1,7 +1,7 @@
 """Os comandos que dependem do tipo de estrutura do edifício de trabalho. Sem Qt.
 
 Regra geral do Eng. Rodrigo (01/01/2027, D-4610): ferramenta de estrutura metálica só no edifício metálico (`SO_NO_METALICO`) e
-de pré-moldado só no pré-moldado (`SO_NO_PRE_MOLDADO`). Comando novo de uma das duas áreas entra na lista dela.
+de pré-moldado só no pré-moldado (`SO_NO_PRE_MOLDADO`); no misto, todas (D-4611). Comando novo de uma das duas áreas entra na lista dela.
 As calculadoras avulsas das duas áreas ficam livres em qualquer edifício e sem projeto (decisão dele, na mesma data), menos a de vento,
 que já era só do metálico (VN.1).
 
@@ -13,7 +13,7 @@ concreto e a documentação (D-3070). Comando novo aparece no edifício metálic
 """
 from __future__ import annotations
 
-from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
+from estructo.modelo.pre_moldado import e_metalico, e_misto, e_pre_moldado
 
 FORA_IDS = frozenset({
     # Modelo: consolos, ligações do concreto, escada, enchimentos e capitéis
@@ -68,6 +68,8 @@ def fora(ids) -> frozenset[str]:
 def fora_do_edificio(edificio, ids) -> frozenset[str]:
     """Dos comandos `ids`, os que o tipo de estrutura de `edificio` deixa indisponíveis. None: nenhum edifício, e as duas áreas ficam
     indisponíveis."""
+    if edificio is not None and e_misto(edificio):                 # «Deixe tudo liberado nesse caso» (02/01/2027)
+        return frozenset()
     if edificio is not None and e_metalico(edificio):
         return fora(ids) | SO_NO_PRE_MOLDADO
     if edificio is not None and e_pre_moldado(edificio):

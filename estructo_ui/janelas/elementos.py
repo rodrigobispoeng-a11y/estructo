@@ -23,6 +23,7 @@ from estructo.modelo import muros as muros_mod
 from estructo.modelo import cortinas as cortinas_mod
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 from estructo.modelo.consolos import LADOS as _LADOS_CONSOLO
+from estructo.modelo.pre_moldado import e_misto
 from estructo.modelo.titulos import PadraoTitulo, padrao_do_tipo, proximo_titulo
 from estructo.propriedades import CALCULADO, ESCOLHA, NUMERO, TEXTO, DescricaoObjeto, Propriedade
 from estructo.unidades import formatar_grandeza, formatar_numero
@@ -289,7 +290,8 @@ def _moldada_no_local(edificio) -> tuple:
         return ()
     return (Propriedade("moldada_no_local", "Moldada no local", "Modelo", ESCOLHA, opcoes=SIM_NAO,
                         ajuda="No edifício pré-moldado, vigas e pilares são peças de fábrica. A peça moldada no local fica "
-                              "fora da lista, dos avisos e das pranchas de peças pré-moldadas."),)
+                              "fora da lista, dos avisos e das pranchas de peças pré-moldadas. No edifício misto, a viga e o pilar novos nascem "
+                              "moldados no local: escolha Não para torná-los peças pré-moldadas."),)
 
 
 def _calice(edificio) -> tuple:
@@ -371,8 +373,11 @@ def descricao_viga(edificio, objetos=()) -> DescricaoObjeto:
     if perfis := _propriedades_do_perfil(edificio, objetos):           # MET.20b
         props = DESCRICAO_VIGA.propriedades
         k = next(i for i, p in enumerate(props) if p.chave == "b")
-        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, _contraflecha(), *props[k:],
-                                                                   *_propriedades_da_flambagem(complemento=". Vale para cada vão da viga")))
+        props = (*props[:k], *perfis, _contraflecha(), *props[k:], *_propriedades_da_flambagem(complemento=". Vale para cada vão da viga"))
+        if edificio is not None and e_misto(edificio):                 # D-4611: a viga do misto é de concreto, pré-moldada ou de aço
+            k = next(i for i, p in enumerate(props) if p.chave == "trabalho")
+            props = (*props[:k], *_moldada_no_local(edificio), *props[k:], *_propriedades_da_peca())
+        return dataclasses.replace(DESCRICAO_VIGA, propriedades=props)
     marca = _moldada_no_local(edificio)
     if not marca:
         return DESCRICAO_VIGA
@@ -2910,7 +2915,12 @@ class AtributosViga(_NaOcorrencia, _ComFlambagem):
         """PRE.4b: as medidas que a seção escolhida na tela não usa, e a peça inteira na viga moldada no local."""
         from estructo.geometria import secoes_pecas as sp
         if "perfil_familia" in valores:
-            return _ocultos_pelo_perfil(valores)
+            do_perfil = _ocultos_pelo_perfil(valores)
+            if "moldada_no_local" not in valores:
+                return do_perfil
+            familia = valores["perfil_familia"]                    # D-4611, no misto: a viga de aço também não tem os campos da peça
+            sem_perfil = {k: v for k, v in valores.items() if k != "perfil_familia"}
+            return do_perfil | (set(el.VIGA_PECA) if isinstance(familia, str) and familia else AtributosViga.ocultos_para(sem_perfil))
         if valores.get("moldada_no_local") is True:
             return set(el.VIGA_PECA)
         usa = sp.MEDIDAS.get(valores.get("secao_peca"))
@@ -2964,7 +2974,8 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
     """Pilar com seção padrão, nascendo na planta mais baixa e chegando à mais alta (D-590: cada lance fica na planta a
     que chega, como no TQS); com uma planta só, nasce e morre nela."""
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Pilar"), [p.nome for p in edificio.pilares]))
+    pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Pilar"), [p.nome for p in edificio.pilares]),
+                     moldada_no_local=e_misto(edificio))          # D-4611
     if edificio.pilares:                 # 10/11/2026 (C-01): o pilar do painel nasce 1 m à direita das seções, sem encostar
         from estructo.geometria.solidos import contorno_do_pilar
         xs = [p.x for p in edificio.pilares]
@@ -2982,9 +2993,10 @@ def novo_pilar(edificio: Edificio, padroes: list[PadraoTitulo] | None = None) ->
     return pilar
 
 
-def nova_viga(pavimento: Pavimento, padroes: list[PadraoTitulo] | None = None) -> el.Viga:
+def nova_viga(pavimento: Pavimento, padroes: list[PadraoTitulo] | None = None, edificio: Edificio | None = None) -> el.Viga:
     """Viga com seção padrão; a numeração segue a do TQS por planta (V1, V2…)."""
-    return el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Viga"), [v.nome for v in pavimento.vigas]))
+    return el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes or [], "Viga"), [v.nome for v in pavimento.vigas]),
+                   moldada_no_local=e_misto(edificio))
 
 
 # --- PS.3b: parede de concreto e piscina (pedido do Eng. Rodrigo, 28/11/2026) ----------------------------------------

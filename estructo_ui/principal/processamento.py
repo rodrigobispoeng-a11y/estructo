@@ -2357,7 +2357,7 @@ class ProcessamentoMixin:
 
         def edificio():
             """O edifício em que a calculadora abriu, enquanto o projeto dele estiver aberto."""
-            return next((e for e in self.projeto.edificios if e is aberto and e.tipo_estrutura == pm.METALICA), None) if self.projeto else None
+            return next((e for e in self.projeto.edificios if e is aberto and pm.e_metalico(e)), None) if self.projeto else None
 
         def levar(vento) -> bool:
             novo = copy.copy(aberto)

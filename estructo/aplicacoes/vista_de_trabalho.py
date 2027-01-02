@@ -653,6 +653,7 @@ def _pavimentos_do_pilar(edificio, z0: float, z1: float) -> tuple[str, str] | No
 def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str = bm.FUNCOES[0], angulo: float = 0.0,
            articulada: bool = False, so_tracao: bool = False, padroes=()) -> cm.Diferenca:
     """A diferença que lança o perfil de `a` a `b` (x, y e cota). `angulo` em rad."""
+    from estructo.modelo.pre_moldado import e_misto
     from estructo.modelo.titulos import padrao_do_tipo, proximo_titulo
     a, b = (tuple(round(float(c), 6) for c in p) for p in (a, b))
     if math.dist(a, b) < bm.COMPRIMENTO_MINIMO:
@@ -665,14 +666,15 @@ def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str =
         if ja is not None:
             raise cm.ComandoRecusado(f"o pilar {ja.nome} já está nesse trecho")
         pilar = el.Pilar(nome=proximo_titulo(padrao_do_tipo(padroes, "Pilar"), [p.nome for p in edificio.pilares]), x=a[0], y=a[1],
-                         angulo=angulo, nasce_pavimento_id=nasce, morre_pavimento_id=morre, lances=[el.LancePilar("", perfil=perfil)])
+                         angulo=angulo, nasce_pavimento_id=nasce, morre_pavimento_id=morre, lances=[el.LancePilar("", perfil=perfil)],
+                         moldada_no_local=e_misto(edificio))
         el.sincronizar_perfil(pilar.lances[0])
         return cm.criar(edificio, pilar)
     if tipo == "Viga":
         inst = _na_cota(edificio, a[2])
         pav = next(p for p in edificio.pavimentos if p.id == inst.pavimento_id)
         viga = el.Viga(nome=proximo_titulo(padrao_do_tipo(padroes, "Viga"), [v.nome for v in pav.vigas]), pontos=[a[:2], b[:2]],
-                       perfil=perfil)
+                       perfil=perfil, moldada_no_local=e_misto(edificio))
         el.sincronizar_perfil(viga)
         return cm.criar(edificio, viga, pav.id)
     for x in edificio.barras_metalicas:

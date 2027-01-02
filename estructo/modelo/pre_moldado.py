@@ -16,7 +16,9 @@ from estructo.normas.pre_moldados_9062 import (ELEMENTOS, FABRICACOES, FCK_MINIM
 
 MOLDADA_NO_LOCAL, PRE_MOLDADA = "Concreto moldado no local", "Concreto pré-moldado"
 METALICA = "Metálica"                  # MET.20a
-TIPOS_ESTRUTURA = (MOLDADA_NO_LOCAL, PRE_MOLDADA, METALICA)
+MISTA = "Mista"                        # D-4611: concreto moldado no local, peças pré-moldadas e perfis de aço no mesmo edifício
+TIPOS_ESTRUTURA = (MOLDADA_NO_LOCAL, PRE_MOLDADA, METALICA, MISTA)
+COM_PRE_MOLDADO, COM_ACO = (PRE_MOLDADA, MISTA), (METALICA, MISTA)
 FUNCIONALIDADE = "pre_moldados"
 SAQUE, LEVANTAMENTO = "saque", "levantamento"
 FASES = (SAQUE, LEVANTAMENTO)
@@ -54,12 +56,45 @@ class PreMoldado:
 
 
 def e_pre_moldado(edificio) -> bool:
-    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == PRE_MOLDADA
+    """O edifício aceita peças pré-moldadas: o pré-moldado e o misto. Quais vigas e pilares são peças, a marca de cada um diz."""
+    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) in COM_PRE_MOLDADO
+
+
+def e_misto(edificio) -> bool:
+    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == MISTA
+
+
+def _vigas_e_pilares(edificio) -> list:
+    return [*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas)]
+
+
+def segue_a_9062(edificio) -> bool:
+    """D-4611: as regras do edifício inteiro (deslocamento, γz inteiro) valem no pré-moldado e no misto com viga ou pilar pré-moldado."""
+    return e_pre_moldado(edificio) and (not e_misto(edificio) or any(not x.moldada_no_local for x in _vigas_e_pilares(edificio)))
+
+
+def nascer_no_local(edificio, elementos) -> None:
+    """D-4611: a viga e o pilar que entram no misto, também os que vêm do TQS, do Tekla e do IFC, não são peça pré-moldada até alguém dizer."""
+    if e_misto(edificio):
+        for x in elementos:
+            if hasattr(x, "moldada_no_local"):
+                x.moldada_no_local = True
+
+
+def preparar_misto(edificio, tipo_anterior: str) -> None:
+    """D-4611: ao virar misto, nada muda de natureza: o que era concreto ou aço fica marcado «Moldada no local», e o pré-moldado mantém as
+    marcas que tinha (só os perfis de aço dele deixam de ser peças)."""
+    from estructo.modelo.barras_de_aco import de_aco
+    if not e_misto(edificio) or tipo_anterior == MISTA:
+        return
+    for x in _vigas_e_pilares(edificio):
+        if tipo_anterior != PRE_MOLDADA or de_aco(x):
+            x.moldada_no_local = True
 
 
 def e_metalico(edificio) -> bool:
     """MET.20a: vigas e pilares em perfil de aço; fundações e lajes seguem em concreto."""
-    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == METALICA
+    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) in COM_ACO
 
 
 def ligar_funcionalidade(projeto, edificio) -> bool:
@@ -90,9 +125,9 @@ def sem_dados_inativos(dados: dict) -> dict:
         dados = {k: v for k, v in dados.items() if k != "nos_metalicos"}
     if not dados.get("cargas_de_plano"):             # MET.35
         dados = {k: v for k, v in dados.items() if k != "cargas_de_plano"}
-    if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes
+    if dados.get("tipo_estrutura") not in COM_ACO and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes
         dados = {**dados, "vento": {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}}
-    if dados.get("tipo_estrutura") == PRE_MOLDADA:
+    if dados.get("tipo_estrutura") in COM_PRE_MOLDADO:
         pre = dados.get("pre_moldado")               # PRE.9: sem regiões nem etapas, a assinatura de antes delas
         return {**dados, "pre_moldado": {k: v for k, v in pre.items() if v or k not in ("regioes", "etapas")}} if isinstance(pre, dict) else dados
     fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")
@@ -101,7 +136,7 @@ def sem_dados_inativos(dados: dict) -> dict:
 
 def criterios_de_outro_tipo(tipo_estrutura: str | None) -> tuple[str, ...]:
     """Os prefixos dos critérios que só valem noutro tipo de estrutura."""
-    return tuple(p for p, tipo in (("pre_moldados_", PRE_MOLDADA), ("metalicas_", METALICA)) if tipo_estrutura != tipo)
+    return tuple(p for p, tipo in (("pre_moldados_", COM_PRE_MOLDADO), ("metalicas_", COM_ACO)) if tipo_estrutura not in tipo)
 
 
 def criterios_lidos(edificio, criterios) -> list:

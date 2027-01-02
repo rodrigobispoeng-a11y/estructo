@@ -215,7 +215,7 @@ def modelo_estrutural(projeto, edificio) -> me.Secao:
     radier = (f"; {_br(c('portico_radier_estacas_inercia'), 1)}·Eci·Ic no radier com estacas pela sondagem"           # D-2851
               if any(pela_sondagem(laje) for pav in edificio.pavimentos for laje in pav.lajes) else "")
     pre = []                                                                                                     # PRE.7
-    if e7.e_pre_moldado(edificio):
+    if e7.segue_a_9062(edificio):
         cr = projeto.criterios
         lim = e7.limites_de_deslocamento(edificio, cr)
         pre = [("ELU, peças pré-moldadas (NBR 9062, Anexo A)",

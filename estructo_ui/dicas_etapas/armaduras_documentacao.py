@@ -21,5 +21,6 @@ DICAS = {
     "documentacao.planta_cargas": "Planta de cargas da fundação: escolha os casos (envoltórias ELU1, ELU2, FOGO, "
                                   "COMBFLU, combinações e casos simples) e as componentes Fx a Mz; gera a tabela "
                                   "geral de cargas desenhada e a põe na prancha de locação.",
-    "documentacao.memorial": "Memorial de cálculo do edifício selecionado, em PDF.",
+    "documentacao.memorial": "Memorial de cálculo do edifício selecionado (em construção). Enquanto isso, o PDF do cálculo sai em "
+                              "Análise › Relatórios.",
 }

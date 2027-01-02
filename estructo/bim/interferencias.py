@@ -113,15 +113,17 @@ def interferencias(prismas: Iterable, malhas: Iterable, folga: float = 0.01, pas
 def anotacoes(achados: Iterable[Interferencia], disciplina: str, nomes: dict[str, str], existentes=(),
               pavimentos: dict[str, str] | None = None, data: str = "", autor: str = "") -> list:
     """Uma anotação de compatibilização por interferência nova (a mesma peça × o mesmo elemento de IFC não se repete
-    entre rodadas: a chave «IFC [guid]» fica na descrição). Marcação «Texto» no ponto da interferência."""
+    entre rodadas: a chave «IFC [guid]» fica na descrição). A L1 de outro pavimento é outra peça (MA.4). Marcação «Texto»
+    no ponto da interferência."""
     from estructo.modelo.anotacoes import Anotacao, Marcacao
-    ja = {a.descricao.split("IFC [", 1)[1].split("]", 1)[0] + "|" + a.elemento for a in existentes
+    ja = {(a.descricao.split("IFC [", 1)[1].split("]", 1)[0], a.elemento, a.pavimento_id or "") for a in existentes
           if "IFC [" in (a.descricao or "")}
     saida, vistos = [], set()
     for i in achados:
         nome = nomes.get(i.elemento_id) or i.tipo
-        chave = f"{i.ifc_guid}|{nome}"
-        if chave in ja or chave in vistos:
+        pavimento = (pavimentos or {}).get(i.prisma_id, "")
+        chave = (i.ifc_guid, nome, pavimento)
+        if chave in ja or (i.ifc_guid, nome, "") in ja or chave in vistos:       # sem pavimento: anotação sem andar
             continue
         vistos.add(chave)
         rotulo = i.ifc_nome or i.ifc_classe
@@ -132,7 +134,7 @@ def anotacoes(achados: Iterable[Interferencia], disciplina: str, nomes: dict[str
                        f"{i.profundidade * 100:.0f} cm). IFC [{i.ifc_guid}]. Ponto ({x:.2f}; {y:.2f}; {z:.2f}) m."),
             categoria="Verificação", status="Pendente", autor=autor, data=data, origem="Vista 3D",
             disciplina=disciplina, elemento=nome,
-            pavimento_id=(pavimentos or {}).get(i.prisma_id, ""),
+            pavimento_id=pavimento,
             marcacoes=[Marcacao(tipo="Texto", pontos=[(x, y, z), (x + 0.3, y + 0.3, z + 0.3)], texto=nome)]))
     return saida
 
@@ -148,14 +150,16 @@ def furos_sugeridos(achados: Iterable[Interferencia], edificio, malhas, prismas,
     altura da viga ao centro do furo, positiva para cima). Diâmetro = a dimensão do tubo na seção (a 2ª maior da caixa
     do elemento do IFC) + `folga`. A verificação normativa do furo (NBR 6118, 13.2.5.1) é a das vigas (VIG-09/VIG-10)
     no processamento; aqui só a sugestão. Tubo vertical (a maior dimensão é a altura) não vira furo de viga: aviso.
-    Um furo por planta, viga e posição (± 5 cm), mesmo que a planta se repita. Devolve (pares (pavimento_id, furo),
+    Um furo por planta, viga e posição (± 5 cm), mesmo que a planta se repita ou a verificação
+    rode de novo. Devolve (pares (pavimento_id, furo),
     avisos)."""
     from estructo.modelo import FuroViga
     from estructo.modelo.elementos import posicao_na_viga
     por_guid = {m.guid: m for m in malhas}
     meios = {p.id: (float(p.z0) + float(p.z1)) / 2 for p in prismas}
     plantas = {p.id: p for p in getattr(edificio, "pavimentos", ())}
-    pares, avisos, feitos = [], [], []
+    pares, avisos = [], []
+    feitos = [(pid, f.viga_id, f.posicao) for pid, p in plantas.items() for f in getattr(p, "furos_viga", ())]      # MA.4: os já criados
     for i in achados:
         if i.tipo != "Viga":
             continue

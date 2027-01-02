@@ -112,6 +112,7 @@ class Estudio:
                 vistos.append(d)
                 d.show()
                 if tamanho:
+                    d.setWindowState(Qt.WindowState.WindowNoState)      # o editor abre maximizado
                     d.resize(*tamanho)
                 if antes is not None:
                     self.assentar(1)
@@ -523,6 +524,138 @@ def dimensionamento(f: Estudio, j) -> None:
         f.solta(nome, j, f"dimensionamento.{metodo}.resultados", tamanho, 300)
 
 
+def botao(d, nome: str):
+    """O botão da janela pelo `objectName`, clicado."""
+    from PySide6.QtWidgets import QAbstractButton
+    return next(b for b in d.findChildren(QAbstractButton) if b.objectName() == nome)
+
+
+def armaduras(f: Estudio, j) -> None:
+    """Capítulo 15."""
+    if not f.quer("arm_"):
+        return
+    from PySide6.QtTest import QTest
+    from tools.manual import exemplo as ex
+    s = ex.Sobrado(j).montar()
+    s.processar_na_tela()
+    sup, tela = s.pavimento("Superior"), (1500, 860)
+
+    def editor(nome: str, pav: str, elemento, antes=None) -> None:
+        s.planta(pav).caixaSelecionou.emit([elemento.id], False)
+
+        def preparar(d) -> None:
+            QTest.qWait(400)
+            if antes is not None:
+                antes(d)
+                QTest.qWait(400)
+        f.dialogo(nome, lambda: j.registro.executar("detalhamento.armaduras"), antes=preparar, tamanho=tela)
+    v4 = next(v for v in sup.vigas if v.nome == "V4")
+    p2 = next(p for p in s.edificio.pilares if p.nome == "P2")
+
+    def impor(d) -> None:
+        f.dialogo("arm_impor", lambda: botao(d, "editor.impor_bitola").click(), tamanho=(470, 300),
+                  antes=lambda x: x.combos[0].setCurrentIndex(x.combos[0].findData(ex.V4_BARRAS_FINAS["Vão 1"])))
+    editor("arm_viga", "Superior", v4, impor)
+    editor("arm_pilar", "Superior", p2, lambda d: f.dialogo(
+        "arm_alojamento", lambda: botao(d, "editor.escolher_alojamento").click()))
+    editor("arm_laje", "Superior", sup.lajes[0])
+    editor("arm_sapata", "Fundação", next(x for x in s.pavimento("Fundação").sapatas if x.nome == "S2"))
+
+    def em_3d(d) -> None:
+        antigas = list(f.app.topLevelWidgets())
+        botao(d, "ferrosEm3d").click()
+        QTest.qWait(2500)
+        w = next(w for w in f.app.topLevelWidgets() if w.isVisible() and w.width() > 300 and not any(w is a for a in antigas))
+        w.resize(1200, 640)
+        QTest.qWait(300)
+        f.isometrica(w)
+        f.gravar("arm_3d", f.foto(w))
+        w.close()
+        w.deleteLater()
+    f.dialogo("zzz", lambda: (s.planta("Superior").caixaSelecionou.emit([v4.id], False),
+                              j.registro.executar("detalhamento.armaduras")), antes=em_3d, tamanho=tela)
+    s.com_v4_de_barras_finas().processar_na_tela()
+    editor("arm_viga_depois", "Superior", v4)
+
+
+def documentacao(f: Estudio, j) -> None:
+    """Capítulo 16."""
+    if not f.quer("doc_"):
+        return
+    from PySide6.QtTest import QTest
+    from tools.manual import exemplo as ex
+    s = ex.Sobrado(j).montar()
+    s.processar_na_tela()
+    r, e = j.registro, s.edificio
+    f.dialogo("doc_gerar", lambda: r.executar("documentacao.gerar_detalhamento"), antes=lambda d: d.marcar(set(d.caixas)))
+    s.gerar_folhas()
+    f.dialogo("doc_lista", lambda: r.executar("documentacao.lista_emissao"), tamanho=(1500, 640))
+
+    def folha(nome: str, n: int) -> None:
+        aba = j.abrir_folha(e.id, e.folhas[n - 1].id)
+        QTest.qWait(1500)
+        aba.vista.enquadrar()
+        f.assentar()
+        f.gravar(nome, f.foto(j), area(j, aba))
+    folha("doc_folha_vigas", 8)
+    folha("doc_folha_perspectivas", 1)
+    f.dialogo("doc_emitir", lambda: r.executar("documentacao.exportar"), tamanho=(900, 760))
+
+
+def bim(f: Estudio, j) -> None:
+    """Capítulo 17. Os arquivos vão para uma pasta temporária."""
+    if not f.quer("bim_"):
+        return
+    import pathlib
+
+    from PySide6.QtTest import QTest
+
+    from estructo_ui.principal import edificio_do_ifc
+    from estructo_ui.vista3d.widget import Vista3D
+    from tools.manual import exemplo as ex
+    pasta = pathlib.Path(tempfile.mkdtemp())
+    s = ex.Sobrado(j).montar().com_hidraulica(pasta / "Sobrado-HID.ifc")
+    j.perguntar_criar_furos = lambda _n: True
+    j.verificar_interferencias()
+    w = j.abrir_3d_compatibilizacao(s.edificio)
+    w.resize(1400, 760)
+    QTest.qWait(1500)
+    for v3 in w.findChildren(Vista3D):
+        v3.definir_exibicao("transparente")
+    f.isometrica(w)
+    f.gravar("bim_3d", f.foto(w))
+    w.close()
+
+    def hidraulica(d) -> None:
+        d.area.setCurrentIndex(next(k for k in range(d.area.count()) if "HID" in d.area.itemText(k)))
+        d.tabela.selectRow(0)
+    f.dialogo("bim_itens", lambda: j.editar_anotacoes(compatibilizacao=True), antes=hidraulica, tamanho=(1240, 560))
+    f.dialogo("bim_viewer", lambda: j.gerar_viewer(caminho=str(pasta / "v.html")))
+    j.perguntar_escopo_ifc, j.perguntar_armaduras_ifc = (lambda _o: "edificio"), (lambda: False)
+    arquivo = str(pasta / "Sobrado.ifc")
+    j.exportar_ifc(s.edificio, arquivo)
+    f.dialogo("bim_montar", lambda: edificio_do_ifc.importar(j, arquivo), tamanho=(1040, 480))
+    s = ex.Sobrado(j).montar().com_base_furada()
+    pl = s.planta("Cobertura")
+    pl.caixaSelecionou.emit([s.pavimento("Cobertura").volumetria[-1].id], False)
+    QTest.qWait(300)
+    f.isometrica(j)
+    f.gravar("bim_volumetria", f.foto(j))
+
+    def trelica(d) -> None:
+        from PySide6.QtWidgets import QTreeWidget
+        arvore = d.findChild(QTreeWidget)
+        arvore.setCurrentItem(arvore.findItems("Treliça Pratt, duas águas", Qt.MatchFlag.MatchRecursive)[0])
+        QTest.qWait(300)
+    f.dialogo("bim_trelica", lambda: r_trelica(j, pl), antes=trelica, tamanho=(1040, 720))
+
+
+def r_trelica(j, pl) -> None:
+    j.registro.executar("volumetria.trelica")
+    for p in ((0.0, 2.5), (10.0, 2.5)):
+        pl.ponto_escolhido(p)
+
+
 def quadro(v3, largura: int = 760, altura: int = 520):
     from estructo_ui.blocos.vista3d_bloco import Vista3DBloco
     v3.desenhar()
@@ -572,6 +705,9 @@ def main() -> None:
     cargas(f, j)
     analise(f, j)
     dimensionamento(f, j)
+    armaduras(f, j)
+    documentacao(f, j)
+    bim(f, j)
     sys.stdout.flush()
     os._exit(0)                          # o VTK fora da tela não fecha bem no Linux
 

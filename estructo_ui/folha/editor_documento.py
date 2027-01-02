@@ -389,7 +389,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                             f"documento mudam junto ao gravar.")
         self.botao_verificar.setEnabled(estado != "Verificada")
         self.vista.restaurar_vista(vista)
-        for refazer in ("_listar_niveis", "_conferir", "_mostrar_escala_do_detalhe", "_listar_detalhes"):
+        for refazer in ("mostrar_botoes_do_tqs", "_listar_niveis", "_conferir", "_mostrar_escala_do_detalhe", "_listar_detalhes"):
             if hasattr(self, refazer):
                 getattr(self, refazer)()
         self.vista.documentoMudou.emit()

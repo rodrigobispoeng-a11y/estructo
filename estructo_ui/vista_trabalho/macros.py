@@ -58,6 +58,8 @@ ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.R
           cj.GUARDA_CORPO: "Escolha um piso metálico, vigas ou longarinas de escada."}
 SEM_SOLTAR = (cj.ESCADA, cj.ESCADA_LU, cj.ESCADA_CENTRAL, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
+DO_DESENHO = frozenset({"contorno", "inclinacao", "flecha", "altura", "inferior", "trelicado", "painel", "apoio", "beiral"})      # MET.44b: no croqui, quem diz é ele
+
 _COM_MODELO = {m.tipo for m in ct.MODELOS if m.tipo}
 
 
@@ -100,6 +102,8 @@ class PainelMacro(QFrame):
     marcar_parede = Signal()
     listar = Signal()
     verificar_laje = Signal()
+    abrir_croqui = Signal()          # MET.44b: desenhar a treliça barra a barra
+    largar_croqui = Signal()
     guardarPadrao = Signal()         # MET.38c e, nas escadas, AS.11b
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
     AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
@@ -147,6 +151,15 @@ class PainelMacro(QFrame):
             botao.clicked.connect(sinal)
             das_aberturas.addWidget(botao)
         coluna.addLayout(das_aberturas)
+        do_croqui = QHBoxLayout()                          # MET.44b
+        self.pelo_croqui = False
+        self.botao_croqui = QPushButton("Treliça por croqui…", toolTip="Desenha e ajusta a treliça barra a barra: layers, espaços iguais, alturas, pontos que se "
+                                        "arrastam, medidas e cotas.")
+        self.botao_sem_croqui = QPushButton("Voltar aos valores", toolTip="Larga o croqui: a geometria volta a ser a dos valores do painel.")
+        for botao, sinal in ((self.botao_croqui, self.abrir_croqui), (self.botao_sem_croqui, self.largar_croqui)):
+            botao.clicked.connect(sinal)
+            do_croqui.addWidget(botao)
+        coluna.addLayout(do_croqui)
         da_parede = QHBoxLayout()                          # AS.9z2
         self._formas: dict[bool, str] = {}                  # a última da parede (True) e a do vão
         self.forma_parede = QComboBox(toolTip="Como se marca a parede ou o vão na vista")
@@ -173,6 +186,7 @@ class PainelMacro(QFrame):
     def abrir(self, tipo: str, conjunto=None) -> None:
         """Os parâmetros da macro que vai ser criada ou, com `conjunto`, os dela."""
         self._calado = True
+        self.pelo_croqui = conjunto is not None and bool(getattr(conjunto, "croqui", None))
         if tipo != self.tipo:
             self._montar(tipo)
         self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
@@ -182,6 +196,10 @@ class PainelMacro(QFrame):
         self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
                           else "Mude os valores e aplique. Apagada, volta o que a macro da telha tiver." if tipo in cj.DE_AGUA
                           else self.AO_MUDAR)
+        if self.pelo_croqui:
+            self.como.setText("A geometria é a do croqui. Aqui se mudam os perfis, os apoios e a repetição.")
+        self.botao_croqui.setVisible(conjunto is not None and tipo == cj.TESOURA)
+        self.botao_sem_croqui.setVisible(self.pelo_croqui)
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
@@ -296,7 +314,7 @@ class PainelMacro(QFrame):
         return saida
 
     def valido(self) -> bool:
-        valem = self.fonte.valendo(self.tipo, self.valores())
+        valem = self.fonte.valendo(self.tipo, self.valores()) - (DO_DESENHO if self.pelo_croqui else set())
         return all(c.valido() for k, c in self.campos.items() if k in valem and isinstance(c, CampoNumerico))
 
     def _escrever(self, valores: dict) -> None:
@@ -334,6 +352,8 @@ class PainelMacro(QFrame):
         valem = self.fonte.valendo(self.tipo, self.valores())
         if self.tipo == cj.FECHAMENTO and self.forma_parede.currentText() == cj.POLIGONAL:
             valem -= {"oitao"}                               # o alto é o do contorno
+        if self.pelo_croqui:
+            valem -= DO_DESENHO
         for chave, campo in self.campos.items():
             campo.setVisible(chave in valem)
             self._rotulos[chave].setVisible(chave in valem)

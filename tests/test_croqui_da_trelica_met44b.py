@@ -1,0 +1,313 @@
+"""MET.44b: a treliça por croqui. Os valores esperados são contas à mão numa treliça de duas águas de 12 m, com 0,60 m no apoio, 10 % de inclinação (1,20 m na
+cumeeira) e montantes a cada 2 m: no banzo superior, z(x) = 0,60 + 0,10·x até o meio."""
+import copy
+import json
+import math
+from dataclasses import replace
+
+import pytest
+from test_macros_metalicas_met20d import H, VAO, _galpao
+
+from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import croqui_trelica as cq
+from estructo.modelo.arquivo_provisorio import _json, de_dicionario, para_dicionario
+
+
+def _macro(**outros):
+    v = {**cj.padroes(cj.TESOURA), "altura": 0.60, "painel": 2.0, **outros}
+    return cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 0.0, H), (VAO, 0.0, H)], (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), [], v)
+
+
+@pytest.fixture
+def c():
+    return cq.da_macro(_macro())
+
+
+def _montantes(c):
+    return sorted(round(b.a[0], 6) for k, b in c.barras.items() if k[0] == "M")
+
+
+def _no_x(c, x):
+    return next(k for k, b in c.barras.items() if k[0] == "M" and abs(b.a[0] - x) < 1e-6 and abs(b.b[0] - x) < 1e-6)
+
+
+def _tudo_em_no(c):
+    return [a.texto for a in cq.atencoes(c)]
+
+
+# --- da macro para o croqui e de volta --------------------------------------------------------------------------------
+@pytest.mark.parametrize("contorno", cj.CONTORNOS)
+def test_o_croqui_sem_mudanca_da_as_mesmas_barras(contorno):
+    """Todos os treliçados do telhado, com e sem altura no apoio, beiral, repetição e desnível: as barras do croqui são as da macro, uma a uma."""
+    def ler(barras):
+        return [(k, b.perfil, b.funcao, round(b.angulo, 6), b.articulada_inicio, b.articulada_fim, b.flecha, tuple(round(x, 5) for x in (*b.inicio, *b.fim)))
+                for k, b in barras.items()]
+    feitos = 0
+    base = {**cj.padroes(cj.TESOURA), "contorno": contorno}
+    for alma in cj.opcoes(cj.TESOURA, "trelicado", base):
+        for extra in ({}, {"altura": 0.0}, {"beiral": 0.8, "quantidade": 3, "afastamento": -5.0}, {"montante_apoio": cj.SEM_MONTANTE, "apoio": "Banzo superior"}):
+            for dz in (0.0, 1.5) if contorno in (cj.UMA_AGUA, cj.PARALELOS) else (0.0,):
+                m = cj.ConjuntoMetalico("TS1", cj.TESOURA, [(1.0, 2.0, 6.0), (10.6, 9.2, 6.0 + dz)], (0.8, 0.6, 0.0), (0.6, -0.8, 0.0), [],
+                                        {**base, "trelicado": alma, **extra})
+                try:
+                    dos_valores = cj.gerar(m)
+                except cj.ConjuntoInvalido:                          # a própria macro não aceita
+                    continue
+                assert ler(cj.gerar(replace(m, croqui=cq.para_dados(cq.da_macro(m))))) == ler(dos_valores), (alma, extra, dz)
+                feitos += 1
+    assert feitos >= 8
+
+
+def test_a_trelica_do_exemplo(c):
+    assert _montantes(c) == [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0] and sum(k[0] == "D" for k in c.barras) == 6
+    assert cq.cumeeira(c) == pytest.approx((6.0, 1.20)) and cq.altura_no_apoio(c) == pytest.approx(0.60)
+    assert [k for k, b in c.barras.items() if b.travada] == [_no_x(c, 0.0), _no_x(c, 12.0)]          # os montantes dos apoios nascem travados
+    assert _tudo_em_no(c) == []
+
+
+def test_vai_ao_arquivo_e_volta(c):
+    p, e = _galpao()
+    c = cq.desenhar(c, cq.DIAGONAL, (0.0, 0.0), (2.0, 0.8))[0]
+    c.cotas.append(cq.Cota(cq.LINEAR, ((0.0, 0.0), (2.0, 0.0)), (1.0, -0.5)))
+    cm.aplicar(e, cj.lancar(e, replace(_macro(), croqui=cq.para_dados(c))))
+    lido = de_dicionario(json.loads(_json(para_dicionario(p))))
+    [de_volta] = lido.edificios[0].conjuntos_metalicos
+    assert cq.de_dados(de_volta.croqui) == c and de_volta.croqui == e.conjuntos_metalicos[0].croqui
+
+
+def test_as_barras_que_ficam_sao_as_mesmas_no_edificio(c):
+    _p, e = _galpao()
+    cm.aplicar(e, cj.lancar(e, _macro()))
+    antes = dict(e.conjuntos_metalicos[0].barras)
+    meio = _no_x(c, 4.0)
+    novo, d = cq.desenhar(cq.mover_montante(c, meio, 0.5), cq.DIAGONAL, (0.0, 0.0), (2.0, 0.8))
+    cm.aplicar(e, cj.lancar(e, replace(e.conjuntos_metalicos[0], croqui=cq.para_dados(novo))))
+    agora = e.conjuntos_metalicos[0].barras
+    assert {k: agora[k] for k in antes} == antes and set(agora) - set(antes) == {d}
+    b = next(b for b in e.barras_metalicas if b.id == agora[meio])
+    assert (b.inicio, b.fim) == (pytest.approx((4.5, 0.0, H)), pytest.approx((4.5, 0.0, H + 1.05)))
+
+
+def test_os_apoios_que_mudam_de_lugar_esticam_o_croqui(c):
+    m = replace(_macro(), croqui=cq.para_dados(c), pontos=[(0.0, 0.0, 6.0), (18.0, 0.0, 6.9)])          # 1,5 vez o vão, 0,90 m de desnível
+    novo = cq.da_macro(m)
+    assert novo.barras[_no_x(novo, 6.0)].pontas[1] == pytest.approx((6.0, 1.00 + 0.30))                   # o que estava em x = 4, com 1,00 m
+    assert cj.gerar(m)["BI1"].fim == pytest.approx((18.0, 0.0, 6.9))
+
+
+# --- forma: pontos de controle, alturas e inclinações ------------------------------------------------------------------
+def test_subir_a_cumeeira_leva_montantes_e_diagonais(c):
+    n = cq.mover(c, (6.0, 1.20), (6.0, 1.80))                         # a inclinação passa a 20 %
+    assert _montantes(n) == _montantes(c) and _tudo_em_no(n) == []
+    assert n.barras[_no_x(n, 2.0)].pontas[1] == pytest.approx((2.0, 1.00)) and n.barras[_no_x(n, 10.0)].pontas[1] == pytest.approx((10.0, 1.00))
+
+
+def test_cumeeira_para_o_lado_mantem_os_montantes_no_prumo_e_os_travados_no_lugar(c):
+    n = cq.mover(c, (6.0, 1.20), (7.5, 1.20))
+    # à esquerda, 7,5/6 = 1,25; à direita, 4,5/6 = 0,75
+    assert _montantes(n) == pytest.approx([0.0, 2.5, 5.0, 7.5, 9.0, 10.5, 12.0])
+    assert all(abs(b.a[0] - b.b[0]) < 1e-9 for k, b in n.barras.items() if k[0] == "M") and _tudo_em_no(n) == []
+    preso = cq.travar(c, [_no_x(c, 4.0)], True)
+    n = cq.mover(preso, (6.0, 1.20), (7.5, 1.20))                     # de 4 a 7,5: o nó de x = 6 anda, e o de 2 fica entre dois travados
+    assert _montantes(n) == pytest.approx([0.0, 2.0, 4.0, 7.5, 9.0, 10.5, 12.0])
+    assert n.barras[_no_x(n, 4.0)].pontas[1] == pytest.approx((4.0, 0.60 + 0.60 * 4.0 / 7.5))              # só a ponta se ajusta
+    with pytest.raises(cq.CroquiInvalido, match="barra travada"):
+        cq.mover(preso, (6.0, 1.20), (3.0, 1.20))
+
+
+def test_ponta_do_banzo_arrastada_vira_beiral_com_o_montante_do_apoio_travado(c):
+    n = cq.mover(c, (0.0, 0.60), (-1.5, 0.45))                        # na mesma reta: 10 %
+    assert _montantes(n) == _montantes(c) and n.barras[_no_x(n, 0.0)].pontas == (pytest.approx((0.0, 0.0)), pytest.approx((0.0, 0.60)))
+    assert _tudo_em_no(n) == []
+    barras = cj.gerar(replace(_macro(), croqui=cq.para_dados(n)))
+    assert barras["BS1"].inicio == pytest.approx((-1.5, 0.0, H + 0.45)) and not barras["BS1"].articulada_inicio
+    solta = cq.mover(cq.travar(c, [_no_x(c, 0.0)], False), (0.0, 0.60), (0.0, 0.90))
+    assert solta.barras[_no_x(solta, 0.0)].pontas[1] == pytest.approx((0.0, 0.90))
+
+
+def test_mudar_as_alturas(c):
+    n = cq.mudar_altura_no_apoio(c, 1.0)                              # 0,40 m a mais em toda a treliça, com a mesma inclinação
+    assert cq.cumeeira(n) == pytest.approx((6.0, 1.60)) and n.barras[_no_x(n, 4.0)].comprimento == pytest.approx(1.40)
+    n = cq.mudar_altura_na_cumeeira(c, 1.80)
+    assert cq.altura_no_apoio(n) == pytest.approx(0.60) and n.barras[_no_x(n, 4.0)].comprimento == pytest.approx(1.40)
+    with pytest.raises(cq.CroquiInvalido, match="cumeeira"):
+        cq.mudar_altura_na_cumeeira(cq.da_macro(_macro(contorno=cj.PARALELOS)), 2.0)
+    junta = cq.da_macro(_macro(altura=0.0))                           # banzos juntos no apoio: só o superior sobe
+    n = cq.mudar_altura_no_apoio(junta, 0.5)
+    assert n.barras["BI1"] == junta.barras["BI1"] and n.barras["BS1"].a == pytest.approx((0.0, 0.5))
+
+
+def test_inclinacao_em_porcentagem_e_em_graus(c):
+    assert cq.inclinacao(c.barras["BS1"]) == pytest.approx(0.10) and cq.inclinacao(c.barras["BS2"]) == pytest.approx(-0.10)
+    assert cq.graus(c.barras["BS1"]) == pytest.approx(5.710593, abs=1e-5)          # arctg 0,10
+    n = cq.inclinar(c, "BS1", 0.25)                                   # gira no apoio: a cumeeira vai a 0,60 + 1,50
+    assert cq.cumeeira(n) == pytest.approx((6.0, 2.10)) and cq.inclinacao(n.barras["BS2"]) == pytest.approx(-0.25)
+    assert _tudo_em_no(n) == []
+    n = cq.inclinar(c, "BS2", -math.tan(math.radians(15.0)))
+    assert cq.cumeeira(n)[1] == pytest.approx(0.60 + 6.0 * 0.267949, abs=1e-5)
+
+
+def test_ponto_de_controle_criado_e_tirado(c):
+    n = cq.criar_ponto(c, (4.0, 1.0))
+    assert len(cq.pontos_de_controle(n)) == len(cq.pontos_de_controle(c)) + 1
+    n = cq.mover(n, (4.0, 1.0), (4.0, 1.5))                           # agora o banzo quebra ali
+    assert n.barras[_no_x(n, 2.0)].pontas[1] == pytest.approx((2.0, 1.05)) and _tudo_em_no(n) == []
+    de_volta = cq.tirar_ponto(n, (4.0, 1.5))
+    assert de_volta.barras[_no_x(c, 2.0)].pontas[1] == pytest.approx((2.0, 0.80)) and sum(k[:2] == "BS" for k in de_volta.barras) == 2
+    with pytest.raises(cq.CroquiInvalido):
+        cq.criar_ponto(c, (4.0, 0.5))
+
+
+# --- montantes e nós ---------------------------------------------------------------------------------------------------
+def test_montante_arrastado_leva_as_diagonais_com_os_banzos_fixos(c):
+    k = _no_x(c, 4.0)
+    ligadas = {j: [i for i, p in enumerate(b.pontas) if abs(p[0] - 4.0) < 1e-6] for j, b in c.barras.items() if j[0] == "D"}
+    n = cq.mover_montante(c, k, -0.75)
+    assert n.barras[k].pontas == (pytest.approx((3.25, 0.0)), pytest.approx((3.25, 0.925)))
+    assert all(n.barras[j] == c.barras[j] for j in c.barras if j[0] == "B")
+    assert sum(len(x) for x in ligadas.values()) == 2
+    for j, pontas in ligadas.items():
+        for i in (0, 1):
+            x = c.barras[j].pontas[i][0]
+            assert n.barras[j].pontas[i][0] == pytest.approx(3.25 if i in pontas else x)
+    assert _tudo_em_no(n) == []
+    with pytest.raises(cq.CroquiInvalido, match="travada"):
+        cq.mover_montante(c, _no_x(c, 0.0), 0.5)
+    with pytest.raises(cq.CroquiInvalido, match="não sai dos banzos"):
+        cq.mover_montante(c, k, -5.0)
+
+
+def test_na_trelica_em_k_o_no_do_meio_do_montante_acompanha():
+    c = cq.da_macro(_macro(contorno=cj.PARALELOS, trelicado="K", altura=2.0))
+    k = _no_x(c, 2.0)
+    n = cq.mover_montante(c, k, 0.5)
+    no_meio = [p for j, b in n.barras.items() if j[0] == "D" for p in b.pontas if abs(p[1] - 1.0) < 1e-6]
+    assert any(p[0] == pytest.approx(2.5) for p in no_meio) and not any(abs(p[0] - 2.0) < 1e-6 for p in no_meio) and _tudo_em_no(n) == []
+
+
+def test_mover_no_ao_longo_do_banzo(c):
+    n = cq.mover_no(c, (2.0, 0.0), (2.6, 0.9))                        # larga fora do banzo: corre nele
+    assert cq.mesmo(n.barras[_no_x(c, 2.0)].pontas[0], (2.6, 0.0))
+    with pytest.raises(cq.CroquiInvalido, match="travada"):
+        cq.mover_no(cq.travar(c, [_no_x(c, 2.0)], True), (2.0, 0.0), (2.6, 0.0))
+
+
+def test_as_cotas_seguem_os_pontos_medidos(c):
+    c.cotas.append(cq.Cota(cq.LINEAR, ((6.0, 0.0), (6.0, 1.20)), (6.3, 0.6)))
+    assert cq.mover(c, (6.0, 1.20), (6.0, 1.50)).cotas[0].pontos == ((6.0, 0.0), pytest.approx((6.0, 1.50)))
+
+
+# --- espaços iguais ------------------------------------------------------------------------------------------------------
+def test_dividir_em_espacos_iguais(c):
+    n = cq.dividir(c, 8)
+    assert _montantes(n) == pytest.approx([1.5 * i for i in range(9)]) and sum(k[0] == "D" for k in n.barras) == 8
+    assert all(b.pontas[0][1] > b.pontas[1][1] for k, b in n.barras.items() if k[0] == "D" and b.b[0] <= 6.0)          # à esquerda, descem para o meio
+    assert _tudo_em_no(n) == []
+    assert sum(k[0] == "D" for k in cq.dividir(c, 8, cq.EM_X).barras) == 16
+    warren = cq.dividir(c, 8, cq.ALTERNADAS, montantes=False)
+    assert _montantes(warren) == [0.0, 12.0] and sum(k[0] == "D" for k in warren.barras) == 8          # ficam os dos apoios, travados
+
+
+def test_dividir_reparte_entre_os_montantes_travados(c):
+    n = cq.dividir(cq.travar(c, [_no_x(c, 4.0)], True), 6)
+    # trechos de 4 e de 8 m: 2 e 4 espaços de 2 m
+    assert _montantes(n) == pytest.approx([0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0])
+    n = cq.dividir(c, 4, cq.NENHUMA, entre=(_no_x(c, 2.0), _no_x(c, 4.0)))
+    assert _montantes(n) == pytest.approx([0.0, 2.0, 2.5, 3.0, 3.5, 4.0, 6.0, 8.0, 10.0, 12.0])
+    assert sum(k[0] == "D" for k in n.barras) == 5                    # sai só a do espaço dividido
+
+
+# --- o que foge do usual, recusas, medidas -----------------------------------------------------------------------------
+def test_barra_fora_do_no_e_aceita_com_aviso(c):
+    n, k = cq.desenhar(c, cq.DIAGONAL, (0.0, 0.0), (3.0, 0.90))
+    [a] = cq.atencoes(n)
+    assert (a.chave, a.ponto) == (k, (3.0, 0.90)) and "fora de um nó" in a.texto
+    assert cj.gerar(replace(_macro(), croqui=cq.para_dados(n)))[k].fim == pytest.approx((3.0, 0.0, H + 0.90))
+    n, k = cq.desenhar(c, cq.MONTANTE, (3.0, 0.0), (3.0, 0.90))
+    assert [a.chave for a in cq.atencoes(n)] == [k, k]                # entre nós nas duas pontas
+    n, k = cq.desenhar(c, cq.DIAGONAL, (6.0, 1.2), (6.5, 2.0))
+    assert "não chega a nenhuma barra" in cq.atencoes(n)[0].texto
+    sem = cq.apagar(c, [j for j, b in c.barras.items() if j[0] != "B" and any(cq.mesmo(p, (6.0, 1.20)) for p in b.pontas)])
+    assert any("quebra num ponto sem" in a.texto for a in cq.atencoes(sem))
+
+
+def test_recusa_barra_repetida_e_curta(c):
+    with pytest.raises(cq.CroquiInvalido, match="em cima"):
+        cq.desenhar(c, cq.DIAGONAL, (2.0, 0.0), (2.0, 0.80))
+    with pytest.raises(cq.CroquiInvalido, match="5 cm"):
+        cq.desenhar(c, cq.DIAGONAL, (2.0, 0.0), (2.0, 0.01))
+    with pytest.raises(cj.ConjuntoInvalido):
+        cj.gerar(replace(_macro(), croqui={"vao": 12.0}))
+
+
+def test_trocar_a_funcao_troca_o_layer(c):
+    from estructo.modelo import layers_modelo as lm
+    k = next(j for j in c.barras if j[0] == "D")
+    n, [nova] = cq.trocar_funcao(c, [k], cq.MONTANTE)
+    barras = cj.gerar(replace(_macro(), croqui=cq.para_dados(n)))
+    assert k not in n.barras and lm.DA_FUNCAO[barras[nova].funcao] == "montantes"
+    assert {lm.DA_FUNCAO[b.funcao] for b in barras.values()} == {"banzos", "banzos_inferiores", "montantes", "diagonais"}
+
+
+def test_medidas(c):
+    assert cq.angulo((1.0, 0.0), (0.0, 0.0), (0.0, 3.0)) == pytest.approx(90.0) and cq.angulo((1.0, 0.0), (0.0, 0.0), (-1.0, 1.0)) == pytest.approx(135.0)
+
+
+def test_modelos_da_lista():
+    m = _macro()
+    nomes = dict(cq.modelos(m))
+    assert len(nomes) >= 15 and "Banzos paralelos: Warren" in nomes
+    for _nome, valores in cq.modelos(m):
+        assert cq.do_modelo(m, valores).barras
+    inclinada = replace(m, pontos=[(0.0, 0.0, 6.0), (12.0, 0.0, 7.0)])
+    assert {v["contorno"] for _n, v in cq.modelos(inclinada)} == {cj.UMA_AGUA, cj.PARALELOS}
+
+
+def test_banzo_curvo_guarda_a_curva():
+    m = _macro(contorno=cj.ARCO_CURVO, flecha=1.5)
+    c = cq.da_macro(m)
+    assert c.barras["BS1"].flecha == pytest.approx(1.5) and _tudo_em_no(c) == []
+    n = cq.mover_montante(c, _no_x(c, 4.0), 0.5)
+    raio = (36.0 + 1.5 ** 2) / 3.0                                    # R = (6² + f²)/(2f)
+    assert n.barras[_no_x(c, 4.0)].pontas[1] == pytest.approx((4.5, 0.60 + 1.5 - raio + math.sqrt(raio ** 2 - 1.5 ** 2)), abs=1e-5)
+    assert cj.gerar(replace(m, croqui=cq.para_dados(n)))["BS1"].flecha == pytest.approx(1.5)
+
+
+def test_as_funcoes_nao_mudam_o_croqui_recebido(c):
+    antes = copy.deepcopy(c)
+    cq.mover(c, (6.0, 1.20), (7.0, 2.0)), cq.dividir(c, 5), cq.inclinar(c, "BS1", 0.3), cq.apagar(c, ["M1"]), cq.travar(c, ["BS1"], True)
+    assert c == antes
+
+
+def test_encaixe_em_nos_e_barras(c):
+    def em(p, **k):
+        x = cq.capturar(c, p, 0.15, **k)
+        return (x.tipo, tuple(round(v, 4) for v in x.ponto)) if x else None
+    assert em((2.05, 0.75)) == (cq.NO, (2.0, 0.8)) and em((0.05, -0.05)) == (cq.APOIO, (0.0, 0.0))
+    assert em((5.0, 1.15)) == (cq.SOBRE, (5.005, 1.1005))          # pé da perpendicular em z = 0,6 + 0,1·x: x = (5 + 0,1·0,55)/1,01
+    assert em((3.55, 1.0), origem=(3.5, 0.0)) == (cq.PRUMO, (3.5, 0.95))
+    assert em((3.0, 3.0)) is None
+    # no X de 2 m por 0,60 a 0,80 as diagonais se cruzam em 0,6·2/1,4 = 0,8571 m
+    x = cq.dividir(c, 6, cq.EM_X)
+    assert cq.capturar(x, (0.86, 0.36), 0.05).ponto == pytest.approx((0.857143, 0.342857), abs=1e-5)
+
+
+def test_preferencia_pela_horizontal_e_pela_vertical():
+    assert cq.no_eixo((6.0, 1.2), (6.03, 1.8), 0.05) == ((6.0, 1.8), "z") and cq.no_eixo((6.0, 1.2), (7.0, 1.22), 0.05) == ((7.0, 1.2), "x")
+    assert cq.no_eixo((6.0, 1.2), (7.0, 1.8), 0.05) == ((7.0, 1.8), "") and cq.no_eixo((6.0, 1.2), (7.0, 1.8), 0.05, sempre=True) == ((7.0, 1.2), "x")
+
+
+def test_cota_na_horizontal_na_vertical_e_alinhada():
+    def medir(lugar):
+        return cq.linha_da_cota(cq.Cota(cq.LINEAR, ((0.0, 0.0), (4.0, 3.0)), lugar))
+    assert medir((2.0, -1.0)) == ((0.0, -1.0), (4.0, -1.0), 4.0) and medir((5.0, 1.0)) == ((5.0, 0.0), (5.0, 3.0), 3.0)
+    a, b, valor = medir((1.0, 2.0))
+    assert valor == 5.0 and math.dist(a, b) == pytest.approx(5.0) and a == pytest.approx((-0.6, 0.8))          # a 1 m: (1·(−3) + 2·4)/5
+
+
+def test_montantes_das_pontas_e_o_central_sempre_cotados(c):
+    assert [round(c.barras[k].comprimento, 6) for k in cq.montantes_cotados(c)] == [0.60, 1.20, 0.60]
+    n = cq.mover(c, (6.0, 1.20), (7.5, 1.50))                         # o central é o da cumeeira
+    assert [(round(n.barras[k].a[0], 6), round(n.barras[k].comprimento, 6)) for k in cq.montantes_cotados(n)] == [(0.0, 0.60), (7.5, 1.50), (12.0, 0.60)]
+    assert cq.montantes_cotados(cq.apagar(c, [k for k in c.barras if k[0] == "M"])) == []

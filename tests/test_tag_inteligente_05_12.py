@@ -229,3 +229,17 @@ def test_modelador_tem_a_tag_inteligente(qtbot):
     assert d.pontos[0] == pytest.approx((p.x, p.y)) and d.pontos[1] == pytest.approx((p.x + 1.0, p.y + 1.0))
     if janela.vista_principal.vista3d is not None:
         janela.vista_principal.vista3d.fechar()
+
+
+def test_tag_na_viga_continua_reconhece_qualquer_vao():
+    """MA.2: o pilar do meio corta a viga em dois contornos; no segundo vão a tag saía da laje."""
+    from estructo.modelo import Edificio, Laje, Pavimento, Pilar, Viga
+    from estructo.modelo.elementos import LancePilar
+    pv = Pavimento("Tipo", 3.0, 3.0, "Tipo")
+    e = Edificio("E", pavimentos=[Pavimento("Fundação", 0.0, 0.0, "Fundação"), pv])
+    e.pilares = [Pilar(f"P{k}", x=x, y=0.0, nasce_pavimento_id=e.pavimentos[0].id, morre_pavimento_id=pv.id,
+                       lances=[LancePilar(pv.id)]) for k, x in enumerate((0.0, 5.0, 10.0), 1)]
+    pv.vigas.append(Viga("V1", pontos=[(0.0, 0.0), (10.0, 0.0)]))
+    pv.lajes.append(Laje("L1", contorno=[(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)]))
+    assert [ti.elemento_na_planta(e, pv.id, (x, 0.0)).tipo for x in (2.5, 7.5)] == ["Viga", "Viga"]
+    assert ti.elemento_na_planta(e, pv.id, (7.5, 2.0)).tipo == "Laje"

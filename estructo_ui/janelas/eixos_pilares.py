@@ -34,6 +34,8 @@ class JanelaEixosPelosPilares(QDialog):
         f.addRow("Extensão além dos pilares", self.extensao)
         self.angulo = CampoNumerico("angulo", 0.0)
         f.addRow("Ângulo do sistema", self.angulo)
+        for campo in (self.distancia_maxima, self.extensao, self.angulo):
+            campo.setMinimumWidth(130)                  # campo e unidade: estreito, cortava o primeiro dígito («50,00 cm»)
         grade.addWidget(geracao, 0, 1)
         cotagem = QGroupBox("Cotagem")
         v = QVBoxLayout(cotagem)

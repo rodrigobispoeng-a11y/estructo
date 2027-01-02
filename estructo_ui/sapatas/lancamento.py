@@ -404,7 +404,7 @@ class DialogoCorrida(QDialog):
             self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
             return
         if v["das_paredes"] and v["largura_calculada"]:
-            self.info.setText("B pela carga das paredes de cima, no lançamento")
+            self.info.setText("B pela carga das paredes de cima")
             self.botoes.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
             return
         try:

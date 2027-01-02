@@ -172,3 +172,17 @@ def test_trechos_vizinhos_da_curva_nao_dao_intersecao():
     x = (1 - 0.25) ** 0.5                                   # y = 0,5 corta x² + y² = 1 em x = √0,75 (no traçado, perto)
     s = sn.resolver((x, 0.5), refs2, R, ativos={"Interseção"})
     assert s.tipo == "Interseção" and s.ponto == pytest.approx((x, 0.5), abs=0.01)
+
+
+def test_intersecao_de_circunferencias_e_exata():
+    # a curva é desenhada em cordas de 5°; num raio de 4 m a corda passa a 4 mm do arco, e o cruzamento saía errado.
+    # Oráculo: triângulo 3-4-5. Círculos r = 3 em (0; 0) e r = 4 em (5; 0) cruzam em x = 3²/5 = 1,80 e y = 3·4/5 = 2,40.
+    from estructo.geometria import formas as fm
+    a, b = fm.circulo((0.0, 0.0), (3.0, 0.0)), fm.circulo((5.0, 0.0), (1.0, 0.0))
+    refs = sn.referencias(curvas=[*a.segmentos(), *b.segmentos()], circulos=[a.circulo, b.circulo])
+    for y in (2.4, -2.4):
+        assert _so("Interseção", (1.82, y * 0.99), refs).ponto == pytest.approx((1.8, y), abs=1e-9)
+    # reta y = 0,5 com r = 3: x = √(9 − 0,25)
+    refs = sn.referencias(segmentos=[((-4.0, 0.5), (4.0, 0.5))], curvas=a.segmentos(), circulos=[a.circulo])
+    assert _so("Interseção", (2.97, 0.51), refs).ponto == pytest.approx((math.sqrt(8.75), 0.5), abs=1e-9)
+    assert _so("Interseção", (-2.97, 0.51), refs).ponto == pytest.approx((-math.sqrt(8.75), 0.5), abs=1e-9)

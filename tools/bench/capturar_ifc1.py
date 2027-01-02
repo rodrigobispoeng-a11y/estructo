@@ -1,4 +1,4 @@
-"""IFC.1: capturas de «Montar edifício do IFC»: a prévia, a planta com o 3D de cada pavimento pedido e o edifício inteiro.
+"""IFC.1: capturas de «Montar edifício do IFC»: a prévia, a planta com o 3D de cada pavimento pedido e o edifício inteiro, de frente e por trás.
 
 QT_SCALE_FACTOR=2 QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 3600x2100x24" python tools/bench/capturar_ifc1.py <arquivo.ifc> <pasta de saída> [índice do pavimento]...
 
@@ -64,5 +64,7 @@ if __name__ == "__main__":
         planta.enquadrar()
         v3.enquadrar(None)
         foto(j, f"pav{k}")
+    v3.orientar((-1, 1, 1))                      # por trás, de onde se veem os muros
+    foto(j, "atras")
     sys.stdout.flush()
     os._exit(0)                                  # sem a pergunta de salvar o projeto

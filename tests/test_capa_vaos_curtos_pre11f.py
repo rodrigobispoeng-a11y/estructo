@@ -4,7 +4,10 @@ Oráculo: conta à mão no trecho em que as barras finas do P2 não bastam sozin
 
 A conta supõe os momentos do pórtico com a rigidez da NBR 6118, 15.7.3 (pilares 0,8, vigas 0,4) e os pilares sem encurtar nos casos verticais, que
 era a do pré-moldado antes da D-3610 (PRE.7): `RIGIDEZ_DA_CONTA` a fixa. Com a da D-3610, o negativo passa do P1 e do P4 para o P3 (192 → 197 kN·m) e
-as barras finas do P2 não chegam ao limite que a conta examina; `test_com_a_rigidez_do_pre_moldado` confere as mesmas vigas com ela."""
+as barras finas do P2 não chegam ao limite que a conta examina; `test_com_a_rigidez_do_pre_moldado` confere as mesmas vigas com ela.
+
+V.8g (D-4555): no P2 da conta, 4 ø10 (3,14 cm²) não somam a As,mín de 4,59 cm² e ficam os 4 ø12,5. A troca da D-3708 passa a ser conferida no P3 dos
+vãos de 2, 2,5, 2,5 e 6 m com 35 kN/m (`SO_FINAS`), onde o trecho da grossa tinha 2,4 cm e as barras do P4 completam a mínima."""
 import math
 from collections import Counter
 
@@ -64,14 +67,58 @@ def test_negativo_que_nao_cabe_na_capa_e_recusado():
     assert not _capas(docs) and any("barras negativas do apoio P3 não cabem na capa" in a for a in avisos)
 
 
-def test_o_p2_fica_so_com_as_finas(monkeypatch):
+SO_FINAS = ((0.0, 2.0, 4.5, 7.0, 13.0), 35.0, {})                 # com a rigidez da D-3610
+
+
+def _as_minima() -> float:
+    """cm² (17.3.5.2.1, C40, topo tracionado), T de 30 × 65 com mesa de 90 × 5 cm. Ac = 1950 + 300 = 2250 cm²; topo ao CG = (1950·32,5 + 300·2,5)/2250 =
+    28,5 cm; I = 30·65³/12 + 1950·4² + 60·5³/12 + 300·26² = 921 188 cm⁴; W = 32 322 cm³; fctk,sup = 1,3·0,3·40^(2/3) = 4,56 MPa;
+    Md,mín = 0,8·W·fctk,sup = 117,9 kN·m; d = 61 cm e z = 59,6 cm: As = 11 790/(43,48·59,6) = 4,55 cm²."""
+    w = (30 * 65 ** 3 / 12 + 1950 * 4 ** 2 + 60 * 5 ** 3 / 12 + 300 * 26 ** 2) / 28.5
+    return 0.8 * w * 0.13 * 0.3 * 40 ** (2 / 3) / (50 / 1.15 * 59.6)
+
+
+def _area_em(barras, x: float) -> float:
+    """cm² das principais de cima em x, cada uma por dist/ℓb até a ponta mais próxima, e nada antes de 0,3·ℓb (9.4.2.5)."""
+    soma = 0.0
+    for b in barras:
+        fracao = min(x - b.s0, b.s1 - x) / _lb(b.phi)
+        if b.papel == am.PRINCIPAL and fracao >= 0.3:
+            soma += b.qtd * math.pi * b.phi ** 2 / 400.0 * min(1.0, fracao)
+    return soma
+
+
+def test_o_p2_soma_a_minima_nas_duas_faces(monkeypatch):
+    """V.8g (D-4555): os 4 ø10 no P2 davam 3,14 cm² e as do P3, que começam a 20 cm da face esquerda, 0,65: 3,79 de 4,59."""
+    assert _as_minima() == pytest.approx(4.55, abs=0.01)
+    assert 4 * math.pi / 4 < 0.7 * _as_minima()
     _doc, capa = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
+    (p2,) = [a for a in capa.dimensionamento.entrada.apoios if a.nome == "P2"]
+    for face in (p2.s0, p2.s1):
+        assert _area_em(capa.armacao.barras, face) >= _as_minima()
+
+
+def test_o_p3_fica_so_com_as_finas(monkeypatch):
+    """D-3708: 4 ø10 inteiros no P3, sem a ø12,5 de 2,4 cm; nas faces dele, com as barras do P4, passam da mínima."""
+    _doc, capa = _capa(monkeypatch, *SO_FINAS)
     principais = [b for b in capa.armacao.barras if b.papel == am.PRINCIPAL]
-    assert Counter((b.qtd, b.phi) for b in principais if "P2" in b.descricao) == {(4, 10.0): 1}
+    assert Counter((b.qtd, b.phi) for b in principais if "P3" in b.descricao) == {(4, 10.0): 1}
+    (p3,) = [a for a in capa.dimensionamento.entrada.apoios if a.nome == "P3"]
+    assert all(_area_em(principais, face) >= _as_minima() for face in (p3.s0, p3.s1))
+
+
+def test_as_vizinhas_resistem_onde_a_grossa_teria_2_cm(monkeypatch):
+    """Em s = 5,86 a 5,88 m: os 2 ø20 do P4, a 48 cm da ponta (ℓb = 95 cm), dão 3,2 cm² e os 2 ø10, 1,57: 4,7 cm² e 113 kN·m, contra 87."""
+    _doc, capa = _capa(monkeypatch, *SO_FINAS)
+    dec = capa.dimensionamento.decalada
+    for x in (5.858, 5.882):
+        area = _area_em(capa.armacao.barras, x)
+        momento = -min(m for s, m in zip(dec.x, dec.m_min) if abs(s - x) < 0.05)
+        assert area > 4.7 and 82.0 < momento < area * 50.0 / 1.15 * 0.9 * 0.61
 
 
 def test_as_vizinhas_resistem_onde_estava_a_barra_de_3_cm(monkeypatch):
-    """Em s = 4,79 a 4,82 m. Cada barra pela fração ancorada, ℓb = 76 cm no ø16 e 48 no ø10: passam de 7 cm² e de 160 kN·m, contra uns 82 do momento."""
+    """Em s = 4,79 a 4,82 m. Cada barra pela fração ancorada, ℓb = 76 cm no ø16 e 60 no ø12,5: passam de 7 cm² e de 160 kN·m, contra uns 82 do momento."""
     _doc, capa = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
     dec = capa.dimensionamento.decalada
     for x in (4.79, 4.806, 4.822):
@@ -99,18 +146,18 @@ def test_tabela_de_ferros_com_todas_as_barras(monkeypatch, xs, q):
 
 
 def test_sem_as_vizinhas_a_grossa_sai_com_a_ancoragem_dos_dois_lados(monkeypatch):
-    """Se a conferência recusar as finas sozinhas, a ø12,5 vai de 4,79 − ℓb (0,60) = 4,19 a, no mínimo, o fim da longa, que fica a menos de ℓb."""
+    """Se a conferência recusar as finas sozinhas, a ø12,5 vai de 5,86 − ℓb (0,60) = 5,26 a, no mínimo, o fim da longa, que fica a menos de ℓb."""
     original = am.descobertos
 
     def exige_a_grossa(barras, res, *a, **k):
         saida = original(barras, res, *a, **k)
-        tem = any(b.phi == 12.5 and b.descricao.startswith("negativo de P2") for b in barras)
-        return saida if tem else [*saida, (am.SUPERIOR, 4.79, 4.82, 0.0, 0.0, 0.0)]
+        tem = any(b.phi == 12.5 and b.descricao.startswith("negativo de P3") for b in barras)
+        return saida if tem else [*saida, (am.SUPERIOR, 5.858, 5.882, 0.0, 0.0, 0.0)]
     monkeypatch.setattr(am, "descobertos", exige_a_grossa)
-    _doc, capa = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
-    fim = max(b.s1 for b in capa.armacao.barras if b.phi == 10.0 and b.descricao.startswith("negativo de P2"))
-    (grossa,) = [b for b in capa.armacao.barras if b.phi == 12.5 and b.descricao.startswith("negativo de P2")]
-    assert grossa.s0 == pytest.approx(4.79 - _lb(12.5), abs=0.01) and grossa.s1 == pytest.approx(fim, abs=1e-6)
+    _doc, capa = _capa(monkeypatch, *SO_FINAS)
+    fim = max(b.s1 for b in capa.armacao.barras if b.phi == 10.0 and b.descricao.startswith("negativo de P3"))
+    (grossa,) = [b for b in capa.armacao.barras if b.phi == 12.5 and b.descricao.startswith("negativo de P3")]
+    assert grossa.s0 == pytest.approx(5.858 - _lb(12.5), abs=0.01) and grossa.s1 == pytest.approx(fim, abs=1e-6)
 
 
 def test_chamada_do_corte_nao_entra_no_corte_seguinte(monkeypatch):
@@ -124,3 +171,13 @@ def test_chamada_do_corte_nao_entra_no_corte_seguinte(monkeypatch):
     letra = (bitolas[0][0] - nomes[0]) / 3.0                                         # «N1» e um espaço
     for (x, texto), seguinte in zip((bitolas[0], bitolas[2], bitolas[4]), titulos[1:], strict=True):
         assert x + len(texto) * letra < seguinte - 2 * letra                         # a cota do corte seguinte fica à esquerda do título
+
+
+def test_cota_da_ponta_solta_nao_encosta_na_seta_do_corte(monkeypatch):
+    """V.8g: com os 4 ø12,5 no P2, o valor «98» da barra de baixo caía na ponta da seta do corte B, que fica 0,47 cm acima da letra (o desenho, em 1:50, é guardado com
+    0,5 por cm). Tem de sobrar 1 mm."""
+    doc, _capa_armada = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
+    textos = [(o.anotacao.pontos[0], o.anotacao.texto) for o in doc.objetos if o.anotacao is not None]
+    (valor,) = [p for p, t in textos if t == "98"]
+    seta = max(p[1] for p, t in textos if t == "B") + 0.5 * (0.054 + 0.42)
+    assert valor[1] >= seta + 0.5 * 0.1

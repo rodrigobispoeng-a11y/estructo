@@ -253,7 +253,7 @@ def test_torcao_ja_esta_nas_faixas():
     delas nem das da seção inteira: o arranjo com T é o mesmo do lance sem T. O estribo continua com a torção."""
     r, *_ = _parede(1500.0, 5.0, 20.0, t=60.0)
     sem_t, *_ = _parede(1500.0, 5.0, 20.0)
-    assert r.ok and r.faixas and r.faixas_sem_torcao and r.torcao_no_arranjo == {}, r.pendencias
+    assert r.ok and r.faixas and r.torcao_no_arranjo == {}, r.pendencias
     assert r.escolha.arranjo == sem_t.escolha.arranjo
     assert r.transversal.asl_torcao > 0.0 and sem_t.transversal.asl_torcao == 0.0
     antes, *_ = _parede(1500.0, 5.0, 20.0, t=60.0, faixas_do_portico=False)

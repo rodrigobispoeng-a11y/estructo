@@ -103,7 +103,8 @@ def test_dente_em_todas_as_pecas_ou_so_nas_pontas():
     assert [x.dentes for x in _vigas(e)] == [((0.2, 0.4), (0.2, 0.4))] * 2
     v.dente_so_nas_pontas = True
     assert [x.dentes for x in _vigas(e)] == [((0.2, 0.4), None), (None, (0.2, 0.4))]
-    assert len(pc.grupos(_vigas(e))) == 2
+    g, = pc.grupos(_vigas(e))                               # PRE.15d: girada 180°, a segunda é a primeira
+    assert g.quantidade == 2
 
 
 def test_dente_que_nao_cabe_avisa_e_fica_de_fora():

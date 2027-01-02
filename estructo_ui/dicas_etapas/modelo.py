@@ -18,7 +18,7 @@ DICAS = {
     "metalica.carga_plano": "Carga por m² num plano qualquer, marcado pelos cantos. O programa reparte pelas peças do plano, de uma à outra. " + CTRL_Z,
     "metalica.editar_carga": "Clique numa carga da estrutura de aço para mudar ou apagar. " + CTRL_Z,
     "metalica.tabela_cargas": "Lista as cargas dos nós, das barras e dos planos, com a soma por caso.",
-    "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
+    "metalica.tesoura": "Cria a tesoura inteira por dois apoios, marcados no 3D ou numa vista plana: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
     "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
                        + CTRL_Z,
     "metalica.contraventamento_cobertura": "Contraventa a cobertura entre os pórticos, nos vãos escolhidos. " + CTRL_Z,

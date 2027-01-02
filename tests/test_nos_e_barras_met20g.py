@@ -447,8 +447,8 @@ def test_janela_de_ponta_a_ponta(qtbot):
     for _ in range(8):
         w.desfazer()
     assert not e.barras_metalicas and not e.nos_metalicos
-    w.usar("Tesoura")                                              # a macro volta para a vista plana
-    assert not w.em_3d and w.quadro is w.quadro_plano and w.tipo_da_macro == "Tesoura"
+    w.usar("Pilar treliçado")                                      # a macro volta para a vista plana; a tesoura fica no 3D (MET.44)
+    assert not w.em_3d and w.quadro is w.quadro_plano and w.tipo_da_macro == "Pilar treliçado"
     w.close()
 
 

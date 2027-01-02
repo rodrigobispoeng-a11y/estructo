@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 from estructo.pilares.laminas import LaminaPilar
 
@@ -106,11 +107,10 @@ def divisoes(altura: float, largura: float) -> int:
     return max(1, math.ceil(razao))
 
 
-def rigidez_torcao(faixas: list[Faixa], altura: float, e: float = 1.0) -> float:
-    """Mz (por radiano) do modelo isolado do lance com o topo girado em torno da vertical que passa pelo centroide."""
+def _modelo_isolado(faixas, altura: float, e: float):
+    """(giro do topo, esforços das barras, nd) do modelo isolado do lance com o torsor unitário no topo, que gira em torno da
+    vertical do centroide. As barras verticais vêm primeiro: a do trecho k da faixa i é a i·nd + k."""
     from estructo.analitico.solver import nucleo as nu
-    if len(faixas) < 2 or altura <= TOL:
-        return 0.0
     g = e / E_POR_G
     area = sum(f.w * f.t for f in faixas)
     cx = sum(f.x * f.w * f.t for f in faixas) / area
@@ -151,8 +151,41 @@ def rigidez_torcao(faixas: list[Faixa], altura: float, e: float = 1.0) -> float:
             els.append(nu.Elemento(m, idx[(i, k)], 10 * e, 10 * g, ar, ir, ir, 2 * ir, v_ref=(0.0, 0.0, 1.0)))
     restr = {base: (True,) * 6, topo: (True,) * 5 + (False,)}
     r = nu.resolver(nu.Problema(nos, els, restr, {topo: (0.0, 0.0, 0.0, 0.0, 0.0, 1.0)}))
-    giro = r.deslocamentos[topo][5]
+    return r.deslocamentos[topo][5], r.esforcos, nd
+
+
+def rigidez_torcao(faixas: list[Faixa], altura: float, e: float = 1.0) -> float:
+    """Mz (por radiano) do modelo isolado do lance com o topo girado em torno da vertical que passa pelo centroide."""
+    if len(faixas) < 2 or altura <= TOL:
+        return 0.0
+    giro = _modelo_isolado(faixas, altura, e)[0]
     return 1.0 / giro if giro > 0 else 0.0
+
+
+@lru_cache(maxsize=256)
+def esforcos_por_torsor(faixas: tuple[Faixa, ...], altura: float) -> tuple[tuple[float, float, float, float, float], ...]:
+    """D-4635: o que um torsor unitário do lance põe em cada faixa, no modelo isolado de que sai o J: (N, M no plano e M fora do
+    plano na base; M no plano e M fora do plano no nível da metade de baixo em que cada um é maior), nos sinais de
+    `contrato.EsforcoLamina`. No topo valem os opostos (o modelo é antissimétrico em altura). O TQS grava os mesmos por giro
+    unitário, o maior de cada componente na altura, com o Mz que os leva ao torsor do pórtico (PNUCRIG.DAT). A torção própria das
+    barras (J_FAIXA) fica com parte do torsor; como a armadura das faixas não a verifica, aqui, nas pontas, o torsor inteiro vai
+    à flexão e à normal: tudo ÷ (1 − a fração dela na base), a favor da segurança (a meia altura sobra parte dela, D-4635)."""
+    _giro, esforcos, nd = _modelo_isolado(faixas, altura, 1.0)
+    saida = []
+    flexao = 1.0 + sum(float(esforcos[i * nd][3]) for i in range(len(faixas)))          # Mx próprio na ponta de baixo: −(a fração)
+    for i in range(len(faixas)):
+        plano, fora = [], []
+        for k in range((nd + 1) // 2):
+            q = esforcos[i * nd + k]
+            # eixos da barra: x para cima, z ao longo da faixa, y = z × x (o oposto do eixo 2); na ponta de baixo, a ação do
+            # trecho de cima sobre o de baixo é o oposto da força na barra
+            plano.append(q[4])
+            fora.append(-q[5])
+            if 2 * (k + 1) <= nd:
+                plano.append(-q[10])
+                fora.append(q[11])
+        saida.append(tuple(float(v) / flexao for v in (esforcos[i * nd][0], plano[0], fora[0], max(plano, key=abs), max(fora, key=abs))))
+    return tuple(saida)
 
 
 def j_laminar(faixas: list[Faixa], altura: float, divisor: float = 2.0) -> float:
@@ -162,4 +195,4 @@ def j_laminar(faixas: list[Faixa], altura: float, divisor: float = 2.0) -> float
     return mz * altura / (FATOR_TQS * e / E_POR_G) / divisor
 
 
-__all__ = ["Faixa", "faixa_do_retangulo", "faixas_das_laminas", "j_laminar", "rigidez_torcao"]
+__all__ = ["Faixa", "esforcos_por_torsor", "faixa_do_retangulo", "faixas_das_laminas", "j_laminar", "rigidez_torcao"]

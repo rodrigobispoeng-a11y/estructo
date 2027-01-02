@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
                                QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.aco import conferencia_modelo as cma
@@ -20,6 +20,7 @@ from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import unifilar as un
+from estructo.aplicacoes import tesoura_por_pontos as tp
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.aplicacoes.solidos_prontos import SolidosProntos
 from estructo.geometria import simbolo_de_solda as sb
@@ -164,6 +165,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.aplicar.connect(self.aplicar_macro)
         self.painel.soltar.connect(self.soltar_macro)
         self.painel.apagar.connect(self.apagar_macro)
+        self.painel.abrir_croqui.connect(self.abrir_croqui)
+        self.painel.largar_croqui.connect(self.largar_croqui)
         self.painel.abrir_abertura.connect(self.marcar_abertura)
         self.painel.tirar_abertura.connect(self.tirar_abertura)
         self.painel.formaDaParede.connect(self._trocar_forma_da_parede)
@@ -540,6 +543,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self._reler_ligacao()
         if self.em_3d:
             self._mostrar_3d(enquadrar)
+            self._reler_a_macro()
             self._reler_ajuste()
             return
         if self.vista is None:
@@ -549,12 +553,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.quadro.definir_conteudo(av.conteudo(self.edificio, self.vista, self.divisoes.value(), mostra=self._mostra(),
                                                 solidos=self._solidos.ler(self.edificio)), enquadrar)
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
-        if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
-            macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
-            if macro is None or (macro.parametros, macro.pontos) != self._mostrados:
-                self._mostrar_macro(macro)
-            else:
-                self.macro = macro
+        self._reler_a_macro()
         criada = self.vista.grupo == vt.SALVA
         self.botoes["renomear"].setEnabled(criada)
         self.botoes["apagar"].setEnabled(criada)
@@ -569,6 +568,17 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self.modelo is not None and self.quadro.ferramenta == qd.MACRO_NAS_BARRAS:      # AS.11b3: a peça escolhida pode ter saído do modelo
             self._atualizar_previa()
         self._reler_ajuste()
+
+    def _reler_a_macro(self) -> None:
+        """A do painel, desfeita, refeita ou mudada noutra tela. A tesoura ainda não criada só refaz a prévia."""
+        if self.macro is not None:
+            macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
+            if macro is None or (macro.parametros, macro.pontos, macro.croqui) != self._mostrados:
+                self._mostrar_macro(macro)
+            else:
+                self.macro = macro
+        elif self.apoios:
+            self._atualizar_previa()
 
     def _apoios_no_plano(self) -> list[tuple[tuple[float, float], str]]:
         """IU.EX3: os do unifilar que estão nesta vista."""
@@ -644,6 +654,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     def _usar(self, ferramenta: str) -> None:
         self._largar_ajuste()
+        self._largar_apoios()
+        self._antes_dos_apoios = ()
+        if self.em_3d and self.macro is not None:
+            self.quadro_3d.previa = []
         if ferramenta in cg.DE_CARGA:
             self._usar_carga(ferramenta)
             return
@@ -666,7 +680,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self.acoes[ferramenta].setChecked(True)
             self.abrir_3d()
             return
-        if self.em_3d and (macro or ferramenta in (qd.CHAPA, qd.CONTORNO)) and self.vista is not None:
+        if self.em_3d and (macro and ferramenta not in m3.MACROS or ferramenta in (qd.CHAPA, qd.CONTORNO)) and self.vista is not None:
             self.acoes[ferramenta].setChecked(True)
             self.abrir_vista(self.vista)
             if self.quadro.ferramenta == ferramenta or self.tipo_da_macro == ferramenta:
@@ -676,14 +690,18 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.macro = None
         tipo = au.da_vista(self.edificio, self.vista) if ferramenta == cj.ABERTURA else ferramenta
         self.tipo_da_macro = tipo if macro else ""
-        self.painel.setVisible(macro)
+        self.painel.setVisible(macro and not self.em_3d)         # no 3D, só depois dos dois apoios (MET.44)
         self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and (not self.em_3d or ferramenta == qd.PARAFUSOS))
         if ferramenta in qd.DE_PECAS:
             self.painel_pecas.abrir(ferramenta, self.em_3d)
         self._mostrar_ou_nao_propriedades()
         self._dica_da_coordenada(ferramenta)
         if self.em_3d:
-            self.quadro.definir_ferramenta(ferramenta)
+            self.quadro.definir_ferramenta(qd.MACRO if macro else ferramenta)
+            if macro:
+                self.painel.abrir(tipo)
+                self.quadro_3d.nos_escolhidos = []
+                self.definir_selecao(())
             self.acoes[ferramenta].setChecked(True)
             self.rotulo_instrucao.setText(m3.INSTRUCAO[ferramenta])
             self._ao_mudar_as_pecas()
@@ -713,6 +731,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     def _nova_macro(self, pontos=()):
         """A macro dos valores do painel, nos pontos dados ou sobre as barras escolhidas."""
         tipo, v = self.tipo_da_macro, self.vista
+        if self.em_3d and tipo == cj.TESOURA:
+            return tp.macro(self.edificio, *pontos, self.painel.valores())
         if tipo == cj.FECHAMENTO:
             return el.pelo_plano(self.edificio, cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, self._da_parede(pontos), v.u, v.normal, [], self.painel.valores()))
         if tipo in mc.DE_ABERTURA:
@@ -815,8 +835,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         tipo = self.macro.tipo if self.macro is not None else self.tipo_da_macro
         self._aguas = ada.aguas(self.edificio) if self.macro is None and tipo in cj.DE_AGUA else []
         self.quadro.areas = [(ada.contorno(a), a.face.nome, a.tercas <= self._das_aguas) for a in self._aguas]
-        if self.macro is not None or (self._das_aguas if tipo in cj.DE_AGUA else tipo in cj.POR_BARRAS and self.selecao):
-            conjunto = replace(self.macro, parametros=self.painel.valores()) if self.macro is not None else self._nova_macro()
+        if self.macro is not None or self.apoios or (self._das_aguas if tipo in cj.DE_AGUA else tipo in cj.POR_BARRAS and self.selecao):
+            conjunto = replace(self.macro, parametros=self.painel.valores()) if self.macro is not None else self._nova_macro(self.apoios)
             try:
                 if not self.painel.valido():
                     raise cj.ConjuntoInvalido("corrija os valores marcados")
@@ -851,7 +871,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)
-        self.painel.botao_aplicar.setVisible(self.macro is not None or tipo in cj.POR_BARRAS)
+        self.painel.botao_aplicar.setVisible(self.macro is not None or bool(self.apoios) or tipo in cj.POR_BARRAS)
         self.painel.botao_aplicar.setEnabled(pode)
         self.quadro.previa, self.posicao.previa = previa, previa if todas is None else todas
         self.quadro.update()
@@ -874,10 +894,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         modelo = self._largar_escada()
         if self.painel.tipo == conjunto.tipo and (modelo is None or not modelo.do_usuario):        # os valores de um padrão do usuário são só dele
             self.painel.guardados[conjunto.tipo] = self.painel.valores()
-        self.tipo_da_macro = ""
+        self.tipo_da_macro, self.apoios, self._antes_dos_apoios = "", (), ()
         self.quadro.definir_ferramenta(qd.SELECIONAR)      # criada, a macro fica escolhida para ajustar
         self.acoes[qd.SELECIONAR].setChecked(True)
-        self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
+        self.rotulo_instrucao.setText(self._instrucao_de_escolher())
         self.recarregar()
         self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
         if conjunto.tipo == cj.VAZAR:
@@ -895,13 +915,30 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
     def aplicar_macro(self) -> bool:
         if self.macro is not None:
             return self._lancar_macro(replace(self.macro, parametros=self.painel.valores()))
-        return self._lancar_macro(self._nova_macro())
+        return self._lancar_macro(self._nova_macro(self.apoios))
+
+    def abrir_croqui(self) -> bool:
+        """MET.44b: a janela do croqui da treliça ou do pilar treliçado do painel; aceito, ela se refaz numa ação só."""
+        if self.macro is None or self.macro.tipo not in (cj.TESOURA, cj.PILAR):
+            return False
+        from estructo_ui.vista_trabalho.croqui import JanelaCroqui
+        conjunto = replace(self.macro, parametros=self.painel.valores())
+        try:
+            janela = JanelaCroqui(self.edificio, conjunto, self)
+        except cj.ConjuntoInvalido as erro:
+            self.avisar(f"Não feito: {erro}.")
+            return False
+        self._croqui = janela
+        return janela.exec() == QDialog.DialogCode.Accepted and self._lancar_macro(janela.resultado())
+
+    def largar_croqui(self) -> bool:
+        return self.macro is not None and self._lancar_macro(replace(self.macro, parametros=self.painel.valores(), croqui={}))
 
     def abrir_macro(self, ident: str) -> None:
         """Os valores de uma macro do edifício, pela árvore ou pela seleção no 3D da janela principal."""
         c = next((c for c in self.edificio.conjuntos_metalicos if c.id == ident), None)
         if c is not None:
-            if self.em_3d and self.vista is not None:
+            if self.em_3d and self.vista is not None and c.tipo not in m3.MACROS:
                 self.abrir_vista(self.vista)
             self.usar(qd.SELECIONAR)
             self._mostrar_macro(c, escolher=True)
@@ -917,7 +954,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.setVisible(conjunto is not None)
         self._mostrar_ou_nao_propriedades()
         if conjunto is not None:
-            self._mostrados = dict(conjunto.parametros), list(conjunto.pontos)
+            self._mostrados = dict(conjunto.parametros), list(conjunto.pontos), dict(conjunto.croqui)
             self.painel.abrir(conjunto.tipo, conjunto)
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}
@@ -1076,6 +1113,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         if self._largar_escolha_de_fora() or self.quadro.largar_alca() or self._largar_alca() or self._largar_solda():    # MET.35c e MET.36
             return
         if self.quadro.largar_traco():
+            pass
+        elif self._largar_apoios():                        # MET.44
             pass
         elif self._abertura:
             self._fim_da_abertura()
@@ -1509,8 +1548,12 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self._simbolo_clicado(ident)
         elif len(novo) == 1:
             self._ler_do_escolhido(ident)
-        if self.quadro.ferramenta == qd.SELECIONAR and not self.em_3d:
-            self._mostrar_macro(cj.da_barra(self.edificio, ident) if len(novo) == 1 and ident else None)
+        if self.quadro.ferramenta == qd.SELECIONAR:
+            da_barra = cj.da_barra(self.edificio, ident) if len(novo) == 1 and ident else None
+            if not self.em_3d or da_barra is not None and da_barra.tipo in m3.MACROS:
+                self._mostrar_macro(da_barra)
+            else:
+                self._fechar_a_tesoura()
         if self.quadro.ferramenta == qd.SELECIONAR:
             ligacao = lgm.da_peca(self.edificio, ident) if len(novo) == 1 and ident and ident not in self._ids_dos_simbolos else None
             self.solda_escolhida = None
@@ -1636,9 +1679,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or \
             not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden() or not self.painel_chapas.isHidden() or \
             not self.painel_cargas.isHidden()
+        criando = criando or self.em_3d and self.macro is not None and len(self.selecao) > 1          # a tesoura inteira: só o painel dela
         self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
         self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden() and self.painel_chapas.isHidden() and
-                                   self.painel_cargas.isHidden() and self.painel_pecas.isHidden())
+                                   self.painel_cargas.isHidden() and self.painel_pecas.isHidden() and self.painel.isHidden())
         self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------

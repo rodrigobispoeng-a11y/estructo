@@ -1,7 +1,7 @@
 """IFC.1 (pedido do Eng. Rodrigo, 01/01/2027: «montar um edifício inteiro no Estructo a partir de uma importação de um IFC»). Sem Qt.
 
-`ler` abre o arquivo e diz o que há nele; `montar` cria o edifício com os elementos do Estructo: pavimentos, pilares, vigas, lajes e
-fundações de concreto, moldado no local ou pré-moldado, e a estrutura metálica pela leitura de `leitura_aco_ifc`. O que não tem elemento
+`ler` abre o arquivo e diz o que há nele; `montar` cria o edifício com os elementos do Estructo: pavimentos, pilares, vigas, lajes, escadas,
+rampas, muros de contenção (IFC.2) e fundações de concreto, moldado no local ou pré-moldado, e a estrutura metálica pela leitura de `leitura_aco_ifc`. O que não tem elemento
 correspondente fica no relatório, com o motivo.
 """
 from __future__ import annotations
@@ -88,10 +88,13 @@ def montar(lido: ArquivoLido, nome: str = "", tabela_de_cargas: dict | None = No
             m = Montagem(lido, e, relatorio)
             m.tabela_de_cargas, m.criterios = tabela_de_cargas or {}, list(criterios)
             _concretos(lido, e)
+            m.preparar()
             m.niveis_existentes()
             m.pilares()                                    # as paredes do núcleo
+            m.muros()
             m.vigas()
             m.lajes()
+            m.escadas()
             m.fundacoes()
             m.apoio_dos_pilares()
             relatorio.fechar(m.concreto)
@@ -102,14 +105,17 @@ def montar(lido: ArquivoLido, nome: str = "", tabela_de_cargas: dict | None = No
     m = Montagem(lido, e, relatorio)
     m.tabela_de_cargas, m.criterios = tabela_de_cargas or {}, list(criterios)
     _concretos(lido, e)
+    m.preparar()
     m.niveis()
     m.pilares()
+    m.muros()
     m.vigas()
     if tipo == pm.PRE_MOLDADA:
         from estructo.bim import edificio_ifc_pre as pre
         pre.montar(m)
     else:
         m.lajes()
+    m.escadas()
     m.fundacoes()
     m.apoio_dos_pilares()
     if tipo == pm.PRE_MOLDADA:

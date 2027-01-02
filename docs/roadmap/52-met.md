@@ -121,6 +121,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.14l2e As emendas da MET.14l e da MET.14l2 no 3D e no nó do projeto
 - [ ] MET.14l2f As emendas comparadas com o CYPE Connect
 - [x] MET.14l2g As travessas de perfis duplos (MET.14l2c) na calculadora: campos, detalhe em DXF e a nota da arruela em cunha no U
+- [x] MET.14l2h Travejamento de perfis duplos no modelador: chapa entre as costas, chapa ou cantoneira dobrada por fora, soldadas ou parafusadas, na biblioteca, na conta da barra e nas pranchas (D-4278)
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
 - [ ] MET.14o Tubos: pilar, diagonal, emenda e base de tubo redondo, quadrado e retangular (22 componentes)
@@ -607,6 +608,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.37d [validação] Montante do apoio da tesoura com o perfil do banzo, em U aberto para dentro, e canto com os banzos em chanfro (pedido do Eng. Rodrigo, 01/01/2027; D-4600)
 - [x] MET.37e [validação] Treliça de banzos em U com chapas de nó (gusset): opção da tesoura para todos os nós e ligação 812 da biblioteca, por cliques no banzo e nas barras do nó (pedidos do Eng. Rodrigo, 01/01/2027; D-4601)
 - [x] MET.37f [validação] Variação da chapa de nó no banzo em U: duas chapas no alinhamento das abas, com as cantoneiras afastadas; ligação 813 da biblioteca e opção da tesoura (pedido do Eng. Rodrigo, 01/01/2027; D-4602)
+- [x] MET.37g [validação] Resistência das chapas de nó e das soldas da treliça de banzos em U, solda do canto do montante do apoio e presilhas entre as cantoneiras de costas (pedido do Eng. Rodrigo,
+  01/01/2027; D-4603 a D-4606)
 - [x] MET.40 Caixa cinza da ligação, como no Advance Steel (pedido do Eng. Rodrigo, 27/12/2026): as 12 arestas em volta das chapas, dos parafusos e dos chumbadores
   aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Pronto com ok visual
 - [x] MET.40b As caixas das ligações ficam guardadas entre um comando e outro: em 990 ligações, a primeira passagem do mouse depois de cada comando cai de
@@ -692,3 +695,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.43g Rigidez da ligação, o que ficou: viga agrupada; rigidez de lado; grelha com o fator refeito quando o perfil muda; várias ligações
   calculadas ao mesmo tempo
 - [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS
+- [x] MET.44 [validação] Tesoura por dois pontos quaisquer no 3D: marcar os apoios, com prévia, e configurar na janela da macro (D-4620)
+- [x] MET.44b [validação] Treliça por croqui no plano dela: barras livres por layer de função, modelos de partida, divisão em espaços iguais, altura e inclinação que levam os
+  montantes e as diagonais, pontos de controle que se arrastam, cadeado por barra, atenção fora do nó, apoios de referência, medição e cotas (D-4621 e D-4622)
+- [x] MET.44c [validação] O mesmo croqui nos pilares treliçados, de pé, com as quatro faces a partir da face da largura e o pilar inteiro verificado com painéis desiguais (D-4623)

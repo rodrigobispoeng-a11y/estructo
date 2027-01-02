@@ -6737,9 +6737,13 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         return janela
 
     def abrir_macro_metalica(self, tipo: str):
-        """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
-        janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()
+        """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta. Sem nenhuma, a tesoura começa no 3D (MET.44)."""
+        nova = not self.vistas_de_trabalho
+        janela = self.abrir_vista_de_trabalho() if nova else self.vistas_de_trabalho[-1]
         if janela is not None:
+            from estructo_ui.vista_trabalho.estrutura3d import MACROS
+            if nova and tipo in MACROS:
+                janela.abrir_3d()
             escolhida = next((c for c in janela.edificio.conjuntos_metalicos if c.tipo == tipo and c.id in getattr(self, "_fora_da_arvore", ())), None)
             if escolhida is not None:                      # AS.9a: a telha escolhida no 3D abre com os valores dela
                 janela.abrir_macro(escolhida.id)

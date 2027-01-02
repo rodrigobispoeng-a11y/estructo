@@ -173,10 +173,14 @@ def levar_as_pecas(documentos) -> None:
         if ap.get("tipo") != "viga_peca" or not ap.get("modelo_3d"):
             continue
         guardadas: dict[tuple, None] = {}
+        giradas = {tuple(e) for e in ap.get("giradas") or ()}
+        larga = max(u for *_s, contorno in ap["modelo_3d"]["trechos"] for u, _v in contorno) if giradas else 0.0
         for elemento in ap.get("elementos") or ():
             p, barras = capas.get(tuple(elemento), ({}, ()))
             for b in barras:
                 pontos = tuple((round(x - p["x"], 5), round(y, 5), round(z, 5)) for x, y, z in b.pontos)
+                if tuple(elemento) in giradas:                      # PRE.15d: no sentido em que a peça está desenhada
+                    pontos = tuple((round(p["comprimento"] - x, 5), round(larga - y, 5), z) for x, y, z in pontos)
                 if min(q[0] for q in pontos) < p["comprimento"] and max(q[0] for q in pontos) > 0.0:
                     guardadas[b.bitola, b.aco, pontos] = None
         if guardadas:

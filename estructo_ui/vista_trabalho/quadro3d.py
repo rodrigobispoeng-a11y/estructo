@@ -37,7 +37,7 @@ CARGA_NO, CARGA_BARRA, CARGA_PLANO, EDITAR_CARGA = DE_CARGA = ("carga_no", "carg
 ESCOLHEM = (*qd.ESCOLHEM, CARGA_NO, CARGA_BARRA, EDITAR_CARGA)
 # o plano de carga fecha no primeiro ponto ou com Enter
 PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3, CARGA_PLANO: 1000, qd.PARAFUSOS: 2,
-          qd.PLANO_2: 2, qd.PLANO_3: 3, qd.PLANO_FACE: 1}
+          qd.PLANO_2: 2, qd.PLANO_3: 3, qd.PLANO_FACE: 1, qd.MACRO: 2}
 NA_FACE = (qd.PARAFUSOS, qd.PLANO_FACE)          # as que apontam uma face, e não um ponto do espaço
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX = 8.0
@@ -94,6 +94,7 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         self.nos_escolhidos: list = []
         self.ferramenta = qd.SELECIONAR
         self.rotulo_do_traco = None
+        self.previa_do_traco = None                           # MET.44: (a, b) → linhas da macro, com o segundo ponto ainda no cursor
         self.sem_nome: set[str] = set()
         self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
         self.partes: dict[str, tuple] = {}                    # AS.8c: ((caixa, cor) de cada vão) da viga com vãos em lotes diferentes
@@ -958,6 +959,10 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
             if self.alca is None:
                 p.setPen(qd._caneta(CORES.ambar, 2.2))  # noqa: SLF001
                 self._reta(p, ultimo, a.ponto)
+            if self.ferramenta == qd.MACRO and self.previa_do_traco is not None:
+                p.setPen(qd._caneta(CORES.ambar, 1.6))  # noqa: SLF001
+                for u, v in self.previa_do_traco(ultimo, a.ponto):
+                    self._reta(p, u, v)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(CORES.ambar))
         for q in self.marcados:
@@ -977,7 +982,8 @@ class Quadro3D(AlcasDoQuadro, QWidget, qd.DepoisDoQuadro):
         if ultimo is not None and self.rotulo_do_traco is not None and self.ferramenta == qd.BARRA:
             texto = self.rotulo_do_traco(ultimo, a.ponto) + (f"  {'XYZ'[a.eixo]}" if a.eixo is not None else "") + (f"  {texto}" if texto else "")
         elif ultimo is not None:
-            texto = "  ".join([*(f"d{'XYZ'[k]} {_m(v - u)}" for k, (u, v) in enumerate(zip(ultimo, a.ponto)) if abs(v - u) > 1e-6), *([texto] if texto else [])])
+            vao = [f"Vão {_m(math.dist(ultimo[:2], a.ponto[:2]))} m"] if self.ferramenta == qd.MACRO else []       # na tesoura, só ele e o desnível
+            texto = "  ".join([*vao, *(f"d{'XYZ'[k]} {_m(v - u)}" for k, (u, v) in enumerate(zip(ultimo, a.ponto)) if abs(v - u) > 1e-6 and (k == 2 or not vao)), *([texto] if texto else [])])
         if texto:
             qd.QuadroVista._etiqueta(self, p, QPointF(q.x() + 16, q.y() + 14), texto)  # noqa: SLF001
 

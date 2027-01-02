@@ -298,6 +298,8 @@ def _capa(edificio, viga, trecho) -> pe.Capa | None:
 def assinatura(p: PecaArmada) -> tuple:
     """O que precisa coincidir para duas peças saírem no mesmo desenho."""
     a, c = p.armada, p.armada.dados
+    forma, contraria = pc.de_fabrica(p.peca)              # PRE.15d: a peça girada 180° lida da outra ponta
+    lida = (lambda xs: tuple(reversed(xs))) if contraria else tuple
 
     i = a.icamento
     da_alca = i and (i.dispositivo and i.dispositivo.medidas, i.sem_dispositivo, i.dispensa)
@@ -307,8 +309,17 @@ def assinatura(p: PecaArmada) -> tuple:
 
     def verticais(x):
         return None if x is None else (x.quantidade, x.phi, round(x.s0, 3), round(x.s1, 3))
-    return (p.peca.forma, c.capa, c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, da_alca, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
-            tuple((f.quantidade, f.espacamento_cm, round(f.largura, 3)) for f in a.faixas),
+    return (forma, _capa_lida(c, contraria), c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, da_alca, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
+            tuple((f.quantidade, f.espacamento_cm, round(f.largura, 3)) for f in lida(a.faixas)),
             tuple((m.onde, m.phi, m.espacamento_cm) for m in a.mesas),
             tuple((laco(x.tirante), laco(x.costura), laco(x.adicionais), verticais(x.suspensao), verticais(x.estribos))
-                  for x in a.pontas))
+                  for x in lida(a.pontas)))
+
+
+def _capa_lida(c, contraria: bool) -> tuple | None:
+    """As faixas da capa na seção, com os lados trocados na peça lida da outra ponta."""
+    if c.capa is None:
+        return None
+    larga = max(u for u, _v in c.secao.contorno)
+    return c.capa.fck, tuple(sorted(tuple(round(x, 4) for x in ((larga - b, larga - a, v0, v1) if contraria else (a, b, v0, v1)))
+                                    for a, b, v0, v1 in c.capa.faixas))

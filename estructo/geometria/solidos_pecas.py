@@ -98,6 +98,23 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
     return saida
 
 
+def na_planta(vista, planta, terminam, folga: float) -> dict[tuple[str, int], tuple[tuple, tuple]]:
+    """{(viga, número da peça ao longo dela): (borda direita, borda esquerda)} das peças em planta, cada borda da ponta inicial à final, de uma
+    das leituras da planta (`pecas_pre_moldadas.leituras`)."""
+    from estructo.modelo import pecas_pre_moldadas as pc
+    saida, recebem = {}, pc.que_recebem(vista, planta, terminam)
+    for viga, entrada, _recebem, auxiliar in pc.entradas_da_planta(vista, planta, terminam):
+        entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
+        eixo = _Eixo(viga, entrada)
+        for n, (_p, _q, x0, x1, dentes, _fora) in enumerate(pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar), 1):
+            trechos = pc.trechos_no_eixo(viga, entrada, x0, x1, dentes)
+            if trechos:
+                ss = [x0, *eixo.vertices(x0, x1), x1]
+                u0, u1 = min(t.u0 for t in trechos), max(t.u1 for t in trechos)
+                saida[viga.id, n] = tuple(eixo.planta(s, u0) for s in ss), tuple(eixo.planta(s, u1) for s in ss)
+    return saida
+
+
 def vigas_perto(edificio, prismas) -> set[str]:
     """As vigas pré-moldadas e as de aço cujo eixo passa junto destes pilares e vigas: a ponta da peça depende da face deles."""
     from estructo.modelo.pre_moldado import e_pre_moldado

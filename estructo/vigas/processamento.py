@@ -51,6 +51,7 @@ class VigaProcessada:
     esforco: EsforcoViga | None = None
     dimensionamento: dm.ResultadoViga | None = None
     armacao: am.ArmacaoViga | None = None
+    armacao_calculo: am.ArmacaoViga | None = None  # D-4551: a de antes das edições gravadas na viga; None sem edição
     flechas: tuple = ()
     # M.3b (28/11/2026): abertura de fissuras (17.3.3.2) com o momento frequente e a armadura real (`fissuracao`)
     fissuracao: object = None
@@ -667,6 +668,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
             vp.armacao = am.armar_viga(vp.dimensionamento, parametros_armacao(projeto, edificio, v))
         if getattr(v, "edicoes_armadura", None) and not getattr(v, "armadura_tqs", None):           # «Juntar ferros»/«Agrupar» do editor (23/11/2026)
             from estructo.vigas import juncao
+            vp.armacao_calculo = vp.armacao
             vp.armacao, avisos_juncao = juncao.aplicar(vp.armacao, vp.dimensionamento, v.edicoes_armadura)
             vp.dimensionamento = am.refazer_furos(vp.dimensionamento, vp.armacao,
                                                   parametros_armacao(projeto, edificio, v))      # V.6c4b2

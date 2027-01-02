@@ -16,6 +16,7 @@ import numpy as np
 
 PILAR, VIGA, LAJE, PAREDE, FUNDACAO, ESTACA = "pilar", "viga", "laje", "parede", "fundação", "estaca"
 CONSOLO, CAPA_LAJE, CAPA_VIGA, CALICE, FORA = "consolo", "capa da laje", "capa da viga", "cálice", "fora"
+ESCADA, PATAMAR, RAMPA, CONTENCAO = "escada", "patamar", "rampa", "contenção"           # IFC.2
 CONCRETO, ACO, MADEIRA, ALVENARIA, OUTRO = "concreto", "aço", "madeira", "alvenaria", "outro"
 
 _MATERIAIS = (
@@ -32,6 +33,9 @@ _ACABAMENTO = ("IfcDoor", "IfcWindow", "IfcCovering", "IfcCurtainWall", "IfcFurn
 _DE_PILAR, _DE_VIGA = ("IfcColumn", "IfcColumnStandardCase"), ("IfcBeam", "IfcBeamStandardCase")
 _DE_LAJE = ("IfcSlab", "IfcSlabStandardCase", "IfcSlabElementedCase")
 _DE_PAREDE = ("IfcWall", "IfcWallStandardCase", "IfcWallElementedCase")
+_DE_ESCADA, _DE_RAMPA = ("IfcStair", "IfcStairFlight"), ("IfcRamp", "IfcRampFlight")
+# D-4593: o que diz que a parede é de contenção. «Muro» sozinho não diz: noutras línguas é qualquer parede; «parede cortina» é a de vidro
+_CONTENCAO = re.compile(r"(ARRIMO|CONTENC|RETAINING|CONTENTION|SOUTENEMENT|(?<!MURO )(?<!PAREDE )\bCORTINA\b(?! DE VIDRO| WALL))")
 LONGE = 10000.0             # m
 # medidas do TQS que vêm em cm; o resto (código, contagem, ângulo e carga) fica como está
 _SEM_MEDIDA = ("Angulo", "Carga_distribuida", "Estacas", "Blocos_por_nervura", "Perimetro", "Area", "Area_superficie", "Enchimento", "id")
@@ -127,10 +131,10 @@ def _papel(classe: str, tipo: str, g: dict, sistema: str, predefinido: str) -> t
         if sistema == CONCRETO:
             return PAREDE, ""
         return FORA, "parede de alvenaria ou sem material: não é elemento da estrutura" if sistema in (ALVENARIA, "") else f"parede de {sistema}"
-    if classe.startswith("IfcStair"):
-        return FORA, "escada: lance pelo comando Escada"
-    if classe.startswith("IfcRamp"):
-        return FORA, "rampa: lance como laje inclinada"
+    if classe in (*_DE_ESCADA, *_DE_RAMPA):
+        if sistema != CONCRETO:
+            return FORA, f"{'escada' if classe in _DE_ESCADA else 'rampa'} de {sistema or 'material desconhecido'}"
+        return (ESCADA if classe in _DE_ESCADA else RAMPA), ""
     return FORA, "sem elemento correspondente no Estructo"
 
 
@@ -147,6 +151,7 @@ def ler(caminho: str) -> ArquivoLido:
     f = next(a for (c, _t, _s), a in li._arquivos.items() if c == os.path.abspath(caminho))
     escala = uu.calculate_unit_scale(f)
     pecas, acabamentos, do_tqs, com_forma, predios = [], 0, False, set(), set()
+    malha_de = {m.guid: m for m in malhas if len(m.triangulos) and m.classe not in _ACABAMENTO}
     for m in malhas:
         if m.classe in _ACABAMENTO or m.classe.startswith("IfcReinforc") or not len(m.triangulos):
             acabamentos += m.classe in _ACABAMENTO
@@ -161,6 +166,9 @@ def ler(caminho: str) -> ArquivoLido:
         andar = ue.get_container(e)
         predios.add(_predio(andar, ue))
         planta = str(padrao.get("Planta") or (andar.Name if andar is not None and andar.is_a("IfcBuildingStorey") else "") or "")
+        papel = _pelo_conjunto(e, papel, psets, ue)
+        if papel in (ESCADA, RAMPA) and _repetido_nas_partes(m, [malha_de[x.GlobalId] for x in ue.get_parts(e) if x.GlobalId in malha_de]):
+            papel, motivo = FORA, "desenho do conjunto, repetido nas partes dele"
         if sistema not in (CONCRETO, ACO) and papel != FORA:
             papel, motivo = FORA, f"peça de {sistema}"
         vertices = np.asarray(m.vertices, float)
@@ -170,12 +178,35 @@ def ler(caminho: str) -> ArquivoLido:
         conhecido = not (nome_dele := _material_desconhecido(e, sistema, ue))
         pecas.append(Peca(m.guid, m.classe, papel, str(padrao.get("Titulo") or m.nome or "").strip(), sistema, vertices,
                           np.asarray(m.triangulos, int), planta, int(numero) if isinstance(numero, (int, float)) else 0,
-                          "pre" in normal(padrao.get("Tipo", "")).lower() or _pre_moldada(psets), fck, g, motivo, "" if conhecido else nome_dele))
+                          "pre" in normal(padrao.get("Tipo", "")).lower() or _pre_moldada(psets), fck, g, motivo, material_suposto="" if conhecido else nome_dele))
         pecas[-1].incompleta = _perdeu_pedaco(e, pecas[-1], escala)
     pecas += _sem_forma(f, com_forma)
     lido = ArquivoLido(caminho, pecas, _plantas(f, escala), _eixos(f, escala), _programa(f), do_tqs, acabamentos, max(1, len(predios - {None})))
     _para_perto(lido)
     return lido
+
+
+def _repetido_nas_partes(corpo, partes: list) -> bool:
+    """O corpo do conjunto é o mesmo concreto das partes, pelo volume. O guarda-corpo não conta, e só o patamar à parte não repete os lances."""
+    from estructo.bim.edificio_ifc_geometria import volume
+    v = lambda q: volume(np.asarray(q.vertices, float), np.asarray(q.triangulos, int))
+    return bool(partes) and sum(map(v, partes)) > 0.7 * v(corpo)
+
+
+def _pelo_conjunto(e, papel: str, psets: dict, ue) -> str:
+    """A laje que é patamar ou parte de uma rampa e a parede que é de contenção: a classe não diz, mas o conjunto, o tipo ou o nome dizem."""
+    if papel == LAJE:
+        dono = ue.get_aggregate(e)
+        classe = dono.is_a() if dono is not None else ""
+        if classe in _DE_RAMPA:
+            return RAMPA
+        return PATAMAR if classe in _DE_ESCADA or str(getattr(e, "PredefinedType", "") or "") == "LANDING" else LAJE
+    if papel == PAREDE:
+        tipo = ue.get_type(e)
+        textos = [e.Name, e.ObjectType, e.Description, getattr(e, "PredefinedType", ""), *((tipo.Name, getattr(tipo, "ElementType", "")) if tipo is not None else ())]
+        if _CONTENCAO.search(normal(" | ".join(str(t) for t in textos if t))) or psets.get("Estructo", {}).get("Tipo") == "Muro":
+            return CONTENCAO
+    return papel
 
 
 def _perdeu_pedaco(e, p: Peca, escala: float) -> bool:
@@ -247,8 +278,10 @@ def _sistema(e, m, padrao: dict, psets: dict, ue) -> tuple[str, float | None]:
                         break
     if not sistema and m.classe in (*_DE_PILAR, *_DE_VIGA, "IfcMember", "IfcPlate"):
         sistema = ACO if _perfil_de_aco(e) else ""
-    # viga, pilar, laje e fundação sem material dito: a estrutura de aço sai da seção, e o resto é concreto
-    if not sistema and m.classe in (*_DE_PILAR, *_DE_VIGA, *_DE_LAJE, "IfcFooting", "IfcPile"):
+    if not sistema and (dono := ue.get_aggregate(e)) is not None and dono.is_a() in (*_DE_ESCADA, *_DE_RAMPA):
+        sistema, fck = material([str(getattr(x, "Name", "") or "") for x in ue.get_materials(dono)])        # o material dito na escada inteira
+    # viga, pilar, laje, fundação, escada e rampa sem material dito: a estrutura de aço sai da seção, e o resto é concreto
+    if not sistema and m.classe in (*_DE_PILAR, *_DE_VIGA, *_DE_LAJE, *_DE_ESCADA, *_DE_RAMPA, "IfcFooting", "IfcPile"):
         sistema = CONCRETO
     return sistema, fck
 

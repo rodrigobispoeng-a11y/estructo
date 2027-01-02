@@ -15,7 +15,7 @@ OBRA-7 (V22; P9 25 × 170 em duas faixas de 25 × 85, lance de 3,24 m):
 O pilar «DSC 1» de uma faixa só (P7, 40 × 95) segue como uma barra, também sem a mola P1. A seção inteira só trabalha junta
 pelas barras horizontais (Vierendeel): o giro e o recalque da faixa sob a viga são maiores que os da barra única com o
 trecho rígido até a face, e o momento negativo da viga alivia. Os esforços do lance são a soma das faixas no centroide
-(U.11d, `combinacoes.esforcos_de_pilares`). Sem Qt; kN, m.
+(U.11d, `combinacoes.esforcos_de_pilares`), e cada faixa é armada com os dela (U.11d3, D-4532). Sem Qt; kN, m.
 """
 from __future__ import annotations
 

@@ -278,7 +278,7 @@ def test_filtro_de_caso_e_tabela(tela, qtbot):
     w.usar(qd.SELECIONAR)
     assert w.painel_cargas.isHidden() and not w.painel_nos.isHidden()
     t.close()
-    w.usar("Tesoura")                                              # no plano a ferramenta de carga larga
+    w.usar("Pilar treliçado")                                       # no plano a ferramenta de carga larga
     assert not w.em_3d and not w.ferramenta_de_carga
     w.usar("carga_no")
     assert w.em_3d and w.ferramenta_de_carga == "carga_no"

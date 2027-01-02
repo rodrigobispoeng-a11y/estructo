@@ -82,22 +82,35 @@ def documentos(edificio, armadas, criterios=()) -> list[dd.DocumentoDesenho]:
     grupos: dict[tuple, list] = {}
     for a in armadas:
         grupos.setdefault(va.assinatura(a), []).append(a)
-    return [documento(edificio, membros, criterios, f"VP{k}") for k, membros in enumerate(grupos.values(), 1)]
+    sentidos = _sentidos_da_forma(edificio, criterios, armadas)
+    return [documento(edificio, membros, criterios, f"VP{k}", sentidos) for k, membros in enumerate(grupos.values(), 1)]
 
 
-def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.DocumentoDesenho:
+def _sentidos_da_forma(edificio, criterios, armadas) -> dict[tuple, bool]:
+    """PRE.15d: {fôrma: o sentido em que a prancha de fôrma a desenha, o da primeira peça dela no edifício}; vazio se todas são simétricas."""
+    if all(pc.simetrica(a.peca) for a in armadas):
+        return {}
+    return {pc.de_fabrica(g.peca)[0]: pc.de_fabrica(g.peca)[1] for g in pc.grupos(pc.pecas(edificio, criterios)) if g.peca.elemento == pc.VIGA}
+
+
+def documento(edificio, membros, criterios=(), marca: str = "VP1", sentidos=None) -> dd.DocumentoDesenho:
     E = round(pc._criterio("pre_moldados_escala_armadura", edificio, criterios))
     S = round(pc._criterio("pre_moldados_escala_armadura_secao", edificio, criterios))
-    primeiro, quantos = membros[0], sum(m.peca.quantidade for m in membros)
+    quantos = sum(m.peca.quantidade for m in membros)
+    forma, sentido = pc.de_fabrica(membros[0].peca)
+    sentido = (sentidos or {}).get(forma, sentido)
+    # no sentido da prancha de fôrma, se alguma peça do grupo estiver nele
+    primeiro = next((m for m in membros if pc.de_fabrica(m.peca)[1] == sentido), membros[0])
     d = pdt._Det(E, S, pdt.ESTILOS[pdt.MODELO_LANCE])
     com_estribos = pc._criterio("pre_moldados_estribos_na_elevacao", edificio, criterios) >= 0.5
     prancha = _Prancha(d, primeiro, com_estribos)
     prancha.desenhar(marca, quantos)
     modelo_3d = vp3.dados(prancha)                                  # PRE.13e: só os ferros da peça, antes da fôrma e das notas
-    _notas(d, primeiro)
     com_forma = bool(pc._criterio("pre_moldados_forma_com_armadura", edificio, criterios))
+    grupo = pc.GrupoPecas(primeiro.peca, [m.peca for m in membros])
+    _notas(d, primeiro, ao_contrario=pc.de_fabrica(primeiro.peca)[1] != sentido, giradas=() if com_forma else pd.nota_das_giradas(grupo))
     if com_forma:
-        _forma_a_esquerda(d, edificio, [m.peca for m in membros], criterios, marca)
+        _forma_a_esquerda(d, edificio, grupo, criterios, marca)
     nomes = list(dict.fromkeys(m.peca.nome for m in membros))
     proprios = {n for n, _t in pdt.NIVEIS} | {pa.N_CALICE}
     niveis = [(n, "Seção" if n == pdt.N_PILAR else t) for n, t in pdt.NIVEIS]
@@ -120,13 +133,14 @@ def documento(edificio, membros, criterios=(), marca: str = "VP1") -> dd.Documen
                                  for f in flecha.fases] if flecha else [],
                      "pontas": [{k: round(v, 3) for k, v in p.necessarias.items()} for p in a.pontas],
                      "modelo_3d": modelo_3d, "elementos": [[m.peca.elemento_id, m.peca.pavimento_id, m.peca.ordem] for m in membros],
+                     "giradas": [[m.peca.elemento_id, m.peca.pavimento_id, m.peca.ordem] for m in membros if pc.girada_em_relacao(m.peca, primeiro.peca)],
                      "objetos": [o.id for o in d.objetos]}
     return doc
 
 
-def _forma_a_esquerda(d, edificio, pecas, criterios, marca: str) -> None:
+def _forma_a_esquerda(d, edificio, grupo, criterios, marca: str) -> None:
     """O desenho de fôrma, com o topo na mesma altura do da armadura e o nome do grupo em cima."""
-    da_forma = pd.documento_do_grupo(edificio, pc.GrupoPecas(pecas[0], list(pecas)), criterios, com_titulo=False)
+    da_forma = pd.documento_do_grupo(edificio, grupo, criterios, com_titulo=False)
     k = d.E / da_forma.escala
     caixa = pd.caixa(da_forma)
     dx = pdt.caixa_de(d.objetos, d.m)[0] - COLUNA * d.m - caixa[2] * k
@@ -142,7 +156,7 @@ def _forma_a_esquerda(d, edificio, pecas, criterios, marca: str) -> None:
     d.texto(pdt.N_TITULO, marca, ((caixa[0] * k + dx) / d.m, topo / d.m), pdt.T_TITULO)
 
 
-def _notas(d, p: va.PecaArmada) -> None:
+def _notas(d, p: va.PecaArmada, ao_contrario: bool = False, giradas=()) -> None:
     c, comprimento, i = p.armada.dados, p.peca.comprimento, p.armada.icamento
 
     def n(v, casas=1):
@@ -161,6 +175,9 @@ def _notas(d, p: va.PecaArmada) -> None:
     if c.capa:
         linhas.append(f"Capa no local, com {n(c.capa.altura * 100)} cm e fck {n(c.capa.fck)} MPa, com os estribos da peça dentro dela")
         linhas.append("Face de cima da peça rugosa, com 0,5 cm a cada 3 cm, limpa e molhada antes da concretagem")
+    if ao_contrario:
+        linhas.append("Peça desenhada girada 180° em relação à prancha de fôrma dela e ao ponto da planta de montagem")
+    linhas += giradas                                               # sem a fôrma ao lado, que já diz
     _x0, y0, _x1, _y1 = pdt.caixa_de(d.objetos, d.m)
     for k, linha in enumerate(linhas):
         d.texto(pdt.N_TEXTOS, linha, (0.0, y0 / d.m - 0.6 - 0.36 * k), T)

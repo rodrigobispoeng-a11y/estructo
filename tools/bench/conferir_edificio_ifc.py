@@ -23,7 +23,8 @@ def volumes(lido) -> dict:
     soma = defaultdict(float)
     for p in lido.pecas:
         if p.papel != "fora" and p.sistema == "concreto":
-            soma[p.papel] += volume(p.vertices, p.triangulos)
+            # o patamar e a rampa saem do programa como laje, e a base do muro, que no arquivo pode ser uma sapata, junto com ele
+            soma[{"patamar": "laje", "rampa": "laje", "contenção": "fundação"}.get(p.papel, p.papel)] += volume(p.vertices, p.triangulos)
     return soma
 
 

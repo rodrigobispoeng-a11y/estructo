@@ -173,6 +173,7 @@ class ConjuntoMetalico:
     eixos: tuple = ()                         # os eixos x e y da planta levados pelos giros e espelhos desde o lançamento; vazio: nenhum (D-4242)
     # só na macro copiada junto com os pórticos dela: as barras dos pórticos de cada original e, por último, as da cópia (D-4244)
     copias: list[list[str]] = field(default_factory=list)
+    croqui: dict = field(default_factory=dict)               # MET.44b: a treliça desenhada barra a barra (`croqui_trelica`); vazio: a dos parâmetros
 
 
 # --- parâmetros -----------------------------------------------------------------------------------------------------
@@ -996,15 +997,36 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
         raise ConjuntoInvalido("os apoios da tesoura ficam a pelo menos 50 cm em planta")
     d = ((b[0] - a[0]) / vao, (b[1] - a[1]) / vao, 0.0)
     n = (-d[1], d[0], 0.0) if _escalar((-d[1], d[0], 0.0), c.normal) >= 0 else (d[1], -d[0], 0.0)
-    if v["contorno"] in (DUAS_AGUAS, *EM_ARCO) and abs(a[2] - b[2]) > 0.01:
+    if not c.croqui and v["contorno"] in (DUAS_AGUAS, *EM_ARCO) and abs(a[2] - b[2]) > 0.01:
         raise ConjuntoInvalido("esta tesoura tem os dois apoios na mesma cota; com cotas diferentes use uma água ou banzos paralelos")
-    t = _trelica(v, vao)
+    t = None if c.croqui else _trelica(v, vao)
     desce, rampa = v["altura"] if v["apoio"] == "Banzo superior" else 0.0, (b[2] - a[2]) / vao
     curvo = v["contorno"] == ARCO_CURVO
     preso = v["banzo_apoio"] == "Articulados"
     saida = _Barras()
     em_pe = (-d[1], d[0], 0.0)                               # com a altura da seção para aí, a largura dela aponta para baixo
     alma = _da_alma(v)
+
+    def altura_do_banzo(nome: str, perfil: str):
+        return None if not _deitado(perfil, v) else n if do_catalogo(perfil).forma not in ("U", "Ue") else em_pe if nome == "BS" else (d[1], -d[0], 0.0)
+
+    def virar(nome: str, chave: str, perfil: str) -> None:
+        if nome == "BI" and not _deitado(perfil, v) and _mesa_em_cima(perfil):          # AS.4a: as costas da dupla, ou a alma do T, para dentro da tesoura, como no de cima
+            saida[chave].angulo = math.pi
+
+    def por_montante(chave: str, p, q, ponto) -> None:
+        no_apoio = min(abs(p[0]), abs(p[0] - vao)) <= tr.TOL and abs(p[0] - q[0]) <= tr.TOL
+        do_banzo = no_apoio and not curvo and v["perfil_apoio"] == IGUAL_AO_BANZO
+        perfil = v["banzo_superior"] if do_banzo else v["montante_do_apoio"] if no_apoio else alma["montante"]
+        para_dentro = 1.0 if p[0] < vao / 2 else -1.0
+        aberto = do_banzo and do_catalogo(perfil).forma in ("U", "Ue") and _deitado(perfil, v)          # as mesas para dentro da tesoura, como as dos banzos
+        saida.por(chave, ponto(p), ponto(q), perfil, "Montante",
+                  (not (no_apoio and v["montante_apoio"] == ENGASTADO), True),
+                  tuple(para_dentro * x for x in em_pe) if aberto else tuple(para_dentro * x for x in d)
+                  if do_catalogo(perfil).forma in (*DE_COSTAS, "2LU") else None)          # as costas no plano da tesoura e os dois lados iguais
+    if c.croqui:
+        _do_croqui(c, v, saida, lambda p, desvio: _soma((a[0], a[1], a[2] + p[1]), (p[0], d), (1.0, desvio)), n, altura_do_banzo, virar, por_montante, alma)
+        return saida
     for r, desvio in _repeticoes(v, n):
         def ponto(p):
             return _soma((a[0], a[1], a[2] - desce + p[1] + rampa * p[0]), (p[0], d), (1.0, desvio))
@@ -1025,9 +1047,8 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             trechos, solta = _retos(pts), preso and fora < MINIMA
             for k, (p, q) in enumerate(trechos, 1):
                 saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)),
-                          None if not _deitado(perfil, v) else n if do_catalogo(perfil).forma not in ("U", "Ue") else em_pe if nome == "BS" else (d[1], -d[0], 0.0))
-                if nome == "BI" and not _deitado(perfil, v) and _mesa_em_cima(perfil):          # AS.4a: as costas da dupla, ou a alma do T, para dentro da tesoura, como no de cima
-                    saida[f"{r}{nome}{k}"].angulo = math.pi
+                          altura_do_banzo(nome, perfil))
+                virar(nome, f"{r}{nome}{k}", perfil)
         montantes: dict = {}                                 # na K o montante é um só, com as diagonais no meio
         for papel, i, j in t.barras:
             if papel == "Montante":
@@ -1038,18 +1059,37 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
                     pe, alto = montantes.get(round(p[0], 6), (p, q))
                     montantes[round(p[0], 6)] = (min(pe, p, key=lambda x: x[1]), max(alto, q, key=lambda x: x[1]))
         for k, (p, q) in enumerate(sorted(montantes.values()), 1):
-            no_apoio = p[0] <= tr.TOL or p[0] >= vao - tr.TOL
-            do_banzo = no_apoio and not curvo and v["perfil_apoio"] == IGUAL_AO_BANZO
-            perfil = v["banzo_superior"] if do_banzo else v["montante_do_apoio"] if no_apoio else alma["montante"]
-            para_dentro = 1.0 if p[0] < vao / 2 else -1.0
-            aberto = do_banzo and do_catalogo(perfil).forma in ("U", "Ue") and _deitado(perfil, v)          # as mesas para dentro da tesoura, como as dos banzos
-            saida.por(f"{r}M{k}", ponto(p), ponto(q), perfil, "Montante",
-                      (not (no_apoio and v["montante_apoio"] == ENGASTADO), True),
-                      tuple(para_dentro * x for x in em_pe) if aberto else tuple(para_dentro * x for x in d)
-                      if do_catalogo(perfil).forma in (*DE_COSTAS, "2LU") else None)          # as costas no plano da tesoura e os dois lados iguais
+            por_montante(f"{r}M{k}", p, q, ponto)
         for k, (p, q) in enumerate(sorted((t.nos[i], t.nos[j]) for papel, i, j in t.barras if papel == "Diagonal"), 1):
             saida.por(f"{r}D{k}", ponto(p), ponto(q), alma["diagonal"], "Diagonal")
     return saida
+
+
+def _do_croqui(c, v: dict, saida: _Barras, ponto, n, altura_do_banzo, virar, por_montante, alma: dict) -> None:
+    """MET.44b: as barras desenhadas uma a uma, com os perfis e a posição das da tesoura dos parâmetros."""
+    from estructo.modelo import croqui_trelica as cq
+    curvo, preso = v["contorno"] == ARCO_CURVO, v["banzo_apoio"] == "Articulados"
+    for r, desvio in _repeticoes(v, n):
+        def no_lugar(p):
+            return ponto(p, desvio)
+
+        def por(chave: str, b, p, q, acaba_em_p: bool, acaba_em_q: bool) -> None:
+            nome = cq.familia(chave)
+            if nome == "M":
+                por_montante(r + chave, p, q, no_lugar)
+            elif nome == "D":
+                saida.por(r + chave, no_lugar(p), no_lugar(q), alma["diagonal"], "Diagonal")
+            else:
+                perfil = v[{"BS": "superior_curvo", "BI": "inferior_do_curvo"}[nome] if curvo else {"BS": "banzo_superior", "BI": "banzo_inferior"}[nome]]
+                saida.por(r + chave, no_lugar(p), no_lugar(q), perfil, "Banzo" if nome == "BS" else "Banzo inferior", (preso and acaba_em_p, preso and acaba_em_q),
+                          None if b.flecha else altura_do_banzo(nome, perfil), **({"flecha": b.flecha, "curva_para": bm.ACIMA} if b.flecha else {}))
+                if r + chave not in saida:
+                    return
+                if b.flecha and (texto := bm.erro_da_curva(saida[r + chave])):
+                    raise ConjuntoInvalido(f"banzo {chave}: {texto.rstrip('.')}")
+                if not b.flecha:
+                    virar(nome, r + chave, perfil)
+        cq.tesoura(c, por)
 
 
 def _deitado(perfil: str, v: dict) -> bool:
@@ -1109,7 +1149,8 @@ def com_chapas_nas_abas(edificio) -> dict[str, float]:
     return saida
 
 
-def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
+def eixos_do_pilar(c: ConjuntoMetalico) -> tuple[Ponto3, float, Ponto3, Ponto3, Ponto3]:
+    """(base, comprimento, para cima, a largura, a profundidade) do pilar treliçado."""
     a, b = c.pontos
     if a[2] > b[2]:
         a, b = b, a
@@ -1118,11 +1159,16 @@ def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
     t = _unitario([q - p for p, q in zip(a, b)])
     u = _unitario(_soma(c.u, (-_escalar(c.u, t), t)))
     n = tuple(x + 0.0 for x in bm._vetorial(t, u))  # noqa: SLF001
-    n = n if _escalar(n, c.normal) >= 0 else tuple(-x for x in n)
+    return a, math.dist(a, b), t, u, n if _escalar(n, c.normal) >= 0 else tuple(-x for x in n)
+
+
+def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
+    a, H, t, u, n = eixos_do_pilar(c)
+    if c.croqui:
+        return _pilar_do_croqui(c, v, a, t, u, n)
     larg, quatro = v["largura"], v["banzos"] == "4"
     x0 = {CENTRO: -larg / 2, BANZO_1: 0.0, BANZO_2: -larg}[v["linha"]]
     fundo = v["profundidade"] if quatro else 0.0
-    H = math.dist(a, b)
     paineis, rigida = _partes(H, v["painel"]), v["trelicado"] == TRAVESSAS
     dentro = v["alma"] != "No plano do treliçado"
     saida = _Barras()
@@ -1144,6 +1190,24 @@ def _pilar(c: ConjuntoMetalico, v: dict) -> _Barras:
     return saida
 
 
+def _pilar_do_croqui(c: ConjuntoMetalico, v: dict, a, t, u, n) -> _Barras:
+    """MET.44c: as barras desenhadas na face da largura, com os perfis do painel; com 4 banzos, as outras faces saem dela."""
+    from estructo.modelo import croqui_trelica as cq
+    fundo, dentro, saida = v["profundidade"] if v["banzos"] == "4" else 0.0, v["alma"] != "No plano do treliçado", _Barras()
+    barras: list[tuple] = []
+    rigida = cq.pilar(c, bool(fundo), lambda *x: barras.append(x))
+    for r, desvio in _repeticoes(v, c.normal):
+        for chave, *pontas in barras:
+            p, q = (_soma(a, (z, u), (f * fundo - fundo / 2, n), (x, t), (1.0, desvio)) for x, z, f in pontas)
+            if chave.startswith("BZ"):
+                saida.por(r + chave, p, q, v["banzo"], "Banzo", (v["pe"] == "Articulada" and pontas[0][0] <= cq.TOL, False), n if dentro else u)
+            elif chave[0] == "T":
+                saida.por(r + chave, p, q, v["travessa_rigida" if rigida else "travessa"], "Montante", (not rigida, not rigida))
+            else:
+                saida.por(r + chave, p, q, v["diagonal"], "Diagonal")
+    return saida
+
+
 @dataclass(frozen=True)
 class PilarTrelicado:
     """Um pilar treliçado da macro com as barras que estão no edifício. Eixo 0: a largura (`u`); 1: a profundidade, só com 4 banzos."""
@@ -1157,10 +1221,19 @@ class PilarTrelicado:
     painel: float                             # m
     comprimento: float
     so_travessas: bool
+    # MET.44c: o do croqui
+    niveis: tuple[float, ...] = ()            # m, da base ao topo, onde a alma chega; vazio, painéis iguais
+    travessas_levam: bool = False             # o cortante passa de uma diagonal à outra por elas
+    motivo: str = ""                          # por que fica fora do cálculo de barra composta
+    acima: tuple = ()                         # os trechos dos banzos que não saem da base
 
     @property
     def ids(self) -> set[str]:
-        return {b.id for b in self.banzos} | {b.id for b, *_ in self.alma}
+        return {b.id for b in (*self.banzos, *self.acima)} | {b.id for b, *_ in self.alma}
+
+    def painel_em(self, s: float) -> int:
+        """O índice do painel em que está a subida `s`."""
+        return max(0, sum(x <= s for x in self.niveis[:-1]) - 1) if self.niveis else int(s / self.painel)
 
     @property
     def pe(self) -> Ponto3:
@@ -1180,6 +1253,13 @@ def pilares_trelicados(edificio) -> tuple[list[PilarTrelicado], list[str]]:
             minhas = {k[len(prefixo):]: por_id[i] for k, i in c.barras.items() if k.startswith(prefixo) and i in por_id}
             if not minhas:
                 continue
+            if c.croqui:
+                q = _trelicado_do_croqui(c, v, f"{c.id}|{r + 1}", nome, minhas, {k[len(prefixo):] for k in c.barras if k.startswith(prefixo)})
+                if q is None:
+                    desfeitos.append(nome)
+                else:
+                    saida.append(q)
+                continue
             banzos = [minhas.get(f"BZ{k + 1}") for k in range(int(v["banzos"]))]
             if None in banzos or any(math.dist([q - p for p, q in zip(b.inicio, b.fim)], [q - p for p, q in zip(banzos[0].inicio, banzos[0].fim)])
                                      > PERTO for b in banzos):
@@ -1197,6 +1277,29 @@ def pilares_trelicados(edificio) -> tuple[list[PilarTrelicado], list[str]]:
                                         tuple(_unitario(w) for w in lados), _unitario([q - p for p, q in zip(pes[0], banzos[0].fim)]),
                                         banzos[0].comprimento / niveis, banzos[0].comprimento, v["trelicado"] == TRAVESSAS))
     return saida, desfeitos
+
+
+def _trelicado_do_croqui(c: ConjuntoMetalico, v: dict, ident: str, nome: str, minhas: dict, eram: set[str]) -> PilarTrelicado | None:
+    """O pilar desenhado no croqui; None se perdeu banzo ou teve banzo mudado de lugar à mão. Com banzos inclinados ou em trechos ele é um pilar para o vento, a planta e a
+    fundação, e leva o `motivo` de não ter a conta do conjunto."""
+    from estructo.modelo import croqui_trelica as cq
+    a, H, t, _u, _n = eixos_do_pilar(c)
+    if any(k.startswith("BZ") and k not in minhas for k in eram):
+        return None
+    cantos = [sorted((b for k, b in minhas.items() if k[:3] == f"BZ{i + 1}"), key=lambda b: _escalar(b.inicio, t)) for i in range(int(v["banzos"]))]
+    if not all(cantos):
+        return None
+    niveis, levam, motivo = cq.composicao(cq.no_vao(cq.de_dados(c.croqui), *cq.medidas_dos_apoios(c)))
+    banzos = tuple(x[0] for x in cantos)
+    retas = [[q - p for p, q in zip(b.inicio, b.fim)] for b in banzos]
+    if not motivo and any(math.dist(x, retas[0]) > PERTO for x in retas):
+        return None
+    pes = [b.inicio for b in banzos]
+    lados = [tuple(q - p for p, q in zip(pes[0], pes[k])) for k in ((1, 3) if len(pes) == 4 else (1,))]
+    alma = tuple((b, "ABCD".index(k[1]) % 2 if k[1] in "ABCD" else 0, "Montante" if k[0] == "T" else "Diagonal") for k, b in minhas.items() if k[0] in "TD")
+    return PilarTrelicado(ident, nome, banzos, alma, tuple(math.sqrt(_escalar(w, w)) for w in lados), tuple(_unitario(w) for w in lados), t,
+                          max((q - p for p, q in zip(niveis, niveis[1:])), default=H), H, all(papel == "Montante" for _b, _e, papel in alma),
+                          niveis, levam, motivo, tuple(b for x in cantos for b in x[1:]))
 
 
 def banzos_de_pilar(edificio) -> set[str]:

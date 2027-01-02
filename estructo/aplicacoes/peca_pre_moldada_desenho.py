@@ -1129,4 +1129,11 @@ def _notas(grupo) -> list[str]:
         notas += sd.quebrar("Vistas desenvolvidas pelo eixo. Dobra em planta: " + "; ".join(
             f"{_cm(s)} cm da ponta esquerda, {pc._numero(abs(g), 1)}° à {'esquerda' if g > 0 else 'direita'}"
             for s, g in peca.dobras[:3]) + ("; e outras" if len(peca.dobras) > 3 else ""))
-    return notas
+    return notas + nota_das_giradas(grupo)
+
+
+def nota_das_giradas(grupo) -> list[str]:
+    """PRE.15d: as vigas do grupo que vão à obra com a ponta esquerda do desenho na ponta final delas."""
+    if not grupo.giradas:
+        return []
+    return sd.quebrar("Montadas giradas 180°, com a ponta esquerda do desenho na ponta final da viga: " + pc._nomes([p.nome for p in grupo.giradas]))

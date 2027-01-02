@@ -79,8 +79,8 @@ def ler_por(conteudo: bytes | str) -> PorticoTQS:
             while len(alvo) < n and k < len(linhas):
                 p = linhas[k].split()
                 k += 1
-                if not p or not re.fullmatch(r"\d+", p[0]):
-                    continue
+                if not p or not re.fullmatch(r"\d+", p[0]) or (chave == "BARRAS" and len(p) == 1):
+                    continue                     # V26: a barra de faixa traz uma linha a mais, só com um número
                 try:
                     if chave == "NOS":
                         nos[int(p[0])] = (float(p[1]), float(p[2]), float(p[3]))

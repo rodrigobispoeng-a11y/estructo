@@ -13,6 +13,7 @@ import contextlib
 import copy
 import itertools
 import math
+import re
 from dataclasses import dataclass, field, replace
 
 from estructo.aco.materiais import CHUMBADORES as DOS_CHUMBADORES
@@ -39,11 +40,12 @@ SO_CORTAM = (ENCONTRO, NA_PONTA, ABERTURA)
 ASSENTO, SOBRE = "Viga em assento", "Viga sobre o apoio"      # MET.14k3
 MESAS, CRUZAMENTO, EM_VOLTA = "Chapas nas mesas da viga", "Cruzamento em X", "Chapa em volta do pilar"          # MET.38b
 TAMPA, DUAS = "Tampa de perfil", "Duas vigas no mesmo apoio"   # MET.38f
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, MESAS, SIMPLES, DUAS, CANTONEIRAS, CANTONEIRA, ASSENTO, SOBRE, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, CRUZAMENTO, EM_VOLTA, ENRIJECEDORES, REFORCO, SUPORTE, SUPORTE_DA_LONGARINA, ENCONTRO, NA_PONTA, ABERTURA, TAMPA, MONTADA)
+TRAVEJAMENTO = "Travejamento de perfis duplos"               # MET.14l2h
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, MESAS, SIMPLES, DUAS, CANTONEIRAS, CANTONEIRA, ASSENTO, SOBRE, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, CRUZAMENTO, EM_VOLTA, ENRIJECEDORES, REFORCO, SUPORTE, SUPORTE_DA_LONGARINA, ENCONTRO, NA_PONTA, ABERTURA, TAMPA, TRAVEJAMENTO, MONTADA)
 PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", CANTONEIRAS: "CL", CANTONEIRA: "CD",
             JOELHO: "JO", CUMEEIRA: "CM", ASSENTO: "VA", SOBRE: "SB",
             SUPORTE: "ST", SUPORTE_DA_LONGARINA: "SL", ENCONTRO: "RE", NA_PONTA: "RP", ABERTURA: "AB", REFORCO: "RA", MONTADA: "LM",
-            MESAS: "MV", CRUZAMENTO: "CX", EM_VOLTA: "CV", TAMPA: "TP", DUAS: "DV"}
+            MESAS: "MV", CRUZAMENTO: "CX", EM_VOLTA: "CV", TAMPA: "TP", DUAS: "DV", TRAVEJAMENTO: "TV"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRAS, CANTONEIRA, ASSENTO, MESAS)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
@@ -60,6 +62,8 @@ DEPOIS_DAS_PONTAS = (EM_VOLTA, CRUZAMENTO)                    # leem onde as lig
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
 MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
+ENTRE_AS_COSTAS, CHAPA_POR_FORA, CANTONEIRA_DOBRADA = "Chapa entre as costas", "Chapa por fora", "Cantoneira dobrada"
+EM_CIMA, EMBAIXO, NAS_DUAS_FACES = "Em cima", "Embaixo", "Nas duas faces"
 NO_BANZO_DUPLO = "Soldada, com o banzo duplo parafusado"
 JUSTA, RETANGULAR, ENVOLVE = "Acompanha as barras", "Retangular", "Cobre as barras"          # a última, como a da calculadora (MET.29h)
 PELO_MEIO, PELO_CG = "Pelo meio do perfil", "Pelo centro de gravidade"
@@ -319,6 +323,7 @@ def _na_chapa_da_barra(se=()) -> tuple[Parametro, ...]:
     return (_mm("passo", "Entre furos", None, 20.0, grupo=FURACAO, se=se), _mm("borda", "Do furo à ponta da barra e à borda da chapa", None, 5.0, grupo=FURACAO, se=se))
 
 
+_POR_FORA = (("peca", (AUTOMATICO, CHAPA_POR_FORA, CANTONEIRA_DOBRADA)),)
 _PARAFUSADAS, _EM_SANDUICHE = (("prender", (PARAFUSADA,)),), (("prender", (PARAFUSADA,)), ("tubo", (SANDUICHE,)))
 _NO_TUBO = (                                                                # MET.38f
     Parametro("tubo", "Tubo parafusado", LINGUA, opcoes=(LINGUA, SANDUICHE), grupo="Tubos", se=_PARAFUSADAS,
@@ -529,6 +534,20 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("passo", "Entre furos", 60.0, 20.0, grupo=FURACAO, se=_BARRA_PARAFUSADA),
         _mm("borda", "Do furo à ponta da barra", None, 5.0, grupo=FURACAO, se=_BARRA_PARAFUSADA),
         *_NO_TUBO, *_parafusos(_BARRA_PARAFUSADA), *_solda(ps.DOIS_LADOS, "Lados da chapa soldados")),
+    TRAVEJAMENTO: (                                                         # MET.14l2h
+        Parametro("peca", "Peça", AUTOMATICO, opcoes=(AUTOMATICO, ENTRE_AS_COSTAS, CHAPA_POR_FORA, CANTONEIRA_DOBRADA), grupo=CHAPA,
+                  ajuda="Automático: entre as costas nos perfis que se olham por elas, e por fora nos outros."),
+        Parametro("prender", "Prender", SOLDADA, opcoes=(SOLDADA, PARAFUSADA), grupo=CHAPA),
+        Parametro("face", "Face dos perfis", AUTOMATICO, opcoes=(AUTOMATICO, EM_CIMA, EMBAIXO, NAS_DUAS_FACES), grupo=CHAPA, se=_POR_FORA,
+                  ajuda="Automático: as faces planas em que os dois perfis ficam rentes."),
+        _mm("espessura", "Espessura", None, 3.0, 100.0, ajuda="Vazia: entre as costas, o afastamento dos dois perfis."),
+        _mm("comprimento", "Ao longo da barra", None, 20.0, 2000.0), _mm("largura", "De través", None, 20.0, 3000.0, ajuda="Vazia: a que a solda ou os furos pedem."),
+        _mm("aba", "Aba dobrada", 50.0, 20.0, 500.0, se=(("peca", (CANTONEIRA_DOBRADA,)),), ajuda="A que fica de pé, medida por fora."), _ACO,
+        _conta("quantidade", "Quantidade", 0, 200, grupo="Repetir", ajuda="Ao longo da barra. Vazia: a menor que a norma aceita."),
+        _mm("passo", "Espaçamento máximo", None, 50.0, 20000.0, grupo="Repetir", se=(("quantidade", (0, None)),), ajuda="De eixo a eixo. Vazio: pela esbeltez de cada perfil."),
+        _mm("recuo", "Da ponta à primeira", None, 0.0, 20000.0, grupo="Repetir", ajuda="Da ponta da barra ao eixo da peça. Vazio: nos dois perfis lançados à parte, uma em cada ponta; no perfil duplo, um espaçamento."),
+        *(replace(p, se=(("prender", (PARAFUSADA,)),)) for p in _DIAMETRO_E_CLASSE), _conta("filas", "Filas ao longo da barra", 0, se=(("prender", (PARAFUSADA,)),)),
+        _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.", se=(("prender", (SOLDADA,)),))),
     ENRIJECEDORES: (
         _chapa(9.5), Parametro("lado", "Posição na alma", DOIS_LADOS, opcoes=(DOIS_LADOS, UM_LADO, OUTRO_LADO), grupo=CHAPA),
         _mm("posicao", "Do início da peça", None, 0.0, 200000.0, ajuda="Vazio: no meio."), _mm("largura", "Largura", None, 10.0),
@@ -848,6 +867,16 @@ def sem_os_rasgos(edificio, x: LigacaoMetalica) -> list[str]:
 
 
 # --- consultas ----------------------------------------------------------------------------------------------------------
+def lugares_do_travejamento(edificio) -> dict[str, tuple[str, int]]:
+    """{id da chapa: (o travejamento, qual delas ao longo da barra)}; as das duas faces, no mesmo lugar."""
+    saida = {}
+    for x in edificio.ligacoes_metalicas:
+        for chave, i in x.criadas.items() if x.tipo == TRAVEJAMENTO else ():
+            if m := re.match(r"TV(\d+)[AB]?(.*)$", chave):
+                saida[i] = (x.id + m[2], int(m[1]))
+    return saida
+
+
 def da_peca(edificio, ident: str) -> LigacaoMetalica | None:
     """A ligação que criou a chapa, o grupo de parafusos ou a solda."""
     return next((x for x in edificio.ligacoes_metalicas if ident in x.criadas.values()), None)

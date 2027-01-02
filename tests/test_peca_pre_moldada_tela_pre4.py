@@ -49,7 +49,7 @@ def test_gerar_detalhamento_monta_a_folha_das_pecas(qtbot, monkeypatch):
         return QDialog.DialogCode.Accepted
     monkeypatch.setattr(gd.JanelaGerarDetalhamento, "exec", escolher)
     r = j.gerar_detalhamento()
-    assert [f.conteudo for f in r.novas] == ["Peças pré-moldadas"] and len(e.vistas_folha) == 2
+    assert [f.conteudo for f in r.novas] == ["Peças pré-moldadas"] and len(e.vistas_folha) == 4      # P1, V1-1 e as plantas de montagem (PRE.17)
     # a peça mudou: «Atualizar folhas» refaz o desenho dela
     for q in e.pilares:
         q.altura_fundacao = 0.80

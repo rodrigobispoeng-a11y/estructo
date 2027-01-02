@@ -468,20 +468,21 @@ def test_etapa_cria_os_desenhos_e_a_folha_das_pecas():
     from estructo.modelo import emissao as em
     p, e = portico()
     cm.aplicar(e, ed.pecas_pre_moldadas(p, e).diferenca)
-    assert sorted(d.nome for d in e.documentos) == ["P1", "V1-1"]
+    assert sorted(d.nome for d in e.documentos) == ["Cobertura - Montagem das peças", "Fundação - Montagem das peças", "P1", "V1-1"]
     r = gf.gerar(e, {gf.PRE_MOLDADOS}, None, p.criterios_pranchas)
     f, = r.novas
-    assert f.conteudo == em.CONTEUDO_PECAS and not f.pavimento_id and len(r.diferenca.criados) == 2
+    assert f.conteudo == em.CONTEUDO_PECAS and not f.pavimento_id and len(r.diferenca.criados) == 4
     assert not r.nao_couberam
     # refeita sem mudança: nada a fazer; o pilar mais comprido muda só o desenho dele; a peça que sai leva o desenho
     assert ed.pecas_pre_moldadas(p, e).diferenca.vazia
     for q in e.pilares:
         q.altura_fundacao = 0.80
     dif = ed.pecas_pre_moldadas(p, e).diferenca
-    assert [x.depois.nome for x in dif.alterados] == ["P1"]
+    # PRE.17: a planta em que o pilar sobe traz o peso dele
+    assert sorted(x.depois.nome for x in dif.alterados) == ["Fundação - Montagem das peças", "P1"]
     e.pavimentos[1].vigas[0].moldada_no_local = True
-    viga = next(d.id for d in e.documentos if d.nome == "V1-1")
-    assert [x.id for x in ed.pecas_pre_moldadas(p, e).diferenca.apagados] == [viga]
+    da_viga = {d.id for d in e.documentos if d.nome in ("V1-1", "Cobertura - Montagem das peças")}      # sem peça que suba, a planta sai
+    assert {x.id for x in ed.pecas_pre_moldadas(p, e).diferenca.apagados} == da_viga
 
 
 def test_nome_repetido_entre_pavimentos_leva_o_pavimento():

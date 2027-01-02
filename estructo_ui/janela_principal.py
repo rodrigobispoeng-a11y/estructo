@@ -41,7 +41,7 @@ from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
 from estructo.modelo.emissao import da_planta
 from estructo.modelo.barras_de_aco import PADRAO as PERFIL_PADRAO
-from estructo.modelo.pre_moldado import e_metalico, e_pre_moldado
+from estructo.modelo.pre_moldado import e_metalico, e_misto, e_pre_moldado
 from estructo.planta import elemento_da_dimensao as pl_elemento_da_dimensao
 from estructo.planta import marca_nivel_do_id as pl_marca_nivel_do_id
 from estructo.unidades import de_interna, formatar_numero, unidade_de_apresentacao
@@ -3986,7 +3986,8 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
             b, h, forma = f["secao"]
             nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo if self.projeto else [], "Pilar"),
                                   [x.nome for x in e.pilares])
-            novo = el.Pilar(nome=nome, forma=forma, insercao="Centro", lances=[el.LancePilar("", b, h)])
+            novo = el.Pilar(nome=nome, forma=forma, insercao="Centro", lances=[el.LancePilar("", b, h)],
+                            moldada_no_local=e_misto(e))
             self._fluxo_inclinado = None
             planta.fluxo_escada = None
             planta.pontos_viga, planta.base = [], None
@@ -6037,7 +6038,8 @@ class JanelaPrincipal(OrigemDasArmadurasMixin, ReferenciasExternasMixin, EdicaoP
         return resposta == QMessageBox.StandardButton.Yes
 
     def _em_edificio_metalico(self) -> bool:
-        return self.projeto is not None and e_metalico(self._edificio_de_trabalho())
+        """A viga e o pilar novos saem em perfil de aço; no misto (D-4611) saem em concreto."""
+        return self.projeto is not None and e_metalico(e := self._edificio_de_trabalho()) and not e_misto(e)
 
     def _aplicar_tipo_de_estrutura(self) -> None:
         """MET.20a e D-4610: a ribbon fica só com o que serve ao tipo de estrutura do edifício do pavimento de trabalho."""

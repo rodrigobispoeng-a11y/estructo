@@ -431,6 +431,7 @@ def criar_pilar(edificio, x: float, y: float, b: float = 20.0, h: float = 40.0, 
                 nome: str = "", forma: str = "Retangular", abas: list[list[float]] | None = None):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
+    from estructo.modelo.pre_moldado import e_misto
     plantas = sorted(edificio.pavimentos, key=lambda p: p.cota)
     if not plantas:
         raise cmd.ComandoRecusado("o edifício não tem plantas")
@@ -446,7 +447,7 @@ def criar_pilar(edificio, x: float, y: float, b: float = 20.0, h: float = 40.0, 
                      x=float(x), y=float(y), angulo=math.radians(float(angulo)),
                      insercao=_opcao("insercao", insercao, el.INSERCOES_PILAR),
                      nasce_pavimento_id=nasce, morre_pavimento_id=morre,
-                     lances=[el.LancePilar("", largura, altura)])
+                     lances=[el.LancePilar("", largura, altura)], moldada_no_local=e_misto(edificio))
     if not el.plantas_do_pilar(edificio, pilar):          # D-590: nasce e morre na mesma planta sem repetição
         raise cmd.ComandoRecusado("o pilar precisa chegar a uma planta acima da que nasce")
     if forma != "Retangular" or abas:                    # M.2e: as formas do lançamento (20/11/2026)
@@ -481,6 +482,7 @@ def criar_viga(edificio, pavimento_id: str, pontos: list[list[float]], b: float 
                dfs: float = 0.0, alinhamento: str = "Eixo", nome: str = "", ligar_pontas: bool = False):
     from estructo.modelo import comandos as cmd
     from estructo.modelo import elementos as el
+    from estructo.modelo.pre_moldado import e_misto
     pav = _pavimento(edificio, pavimento_id)
     eixo = _pontos("pontos", pontos, 2)
     if ligar_pontas and pav.vigas:
@@ -488,7 +490,7 @@ def criar_viga(edificio, pavimento_id: str, pontos: list[list[float]], b: float 
     viga = el.Viga(nome=_titulo("Viga", [v.nome for v in pav.vigas], nome),
                    alinhamento=_opcao("alinhamento", alinhamento, el.ALINHAMENTOS_VIGA),
                    b=_positivo("b", b) / 100.0, h=_positivo("h", h) / 100.0, dfs=float(dfs),
-                   pontos=eixo)
+                   pontos=eixo, moldada_no_local=e_misto(edificio))
     return cmd.criar(edificio, viga, pav.id)
 
 

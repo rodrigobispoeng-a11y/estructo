@@ -1216,7 +1216,7 @@ class ReferenciasExternasMixin:
             self.statusBar().showMessage("Escolha o pavimento de trabalho na barra superior", 4000)
             return None
         self._garantir_modelador(e)
-        viga = jel.nova_viga(pav, self.projeto.padroes_titulo)
+        viga = jel.nova_viga(pav, self.projeto.padroes_titulo, e)
         if ajustar is not None:
             ajustar(viga)
         if len(viga.pontos) > 1:                       # 22/11/2026 21h25: lançada pela face, o eixo fica no CG

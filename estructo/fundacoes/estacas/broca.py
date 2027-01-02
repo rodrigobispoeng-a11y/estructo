@@ -137,6 +137,7 @@ def nova(edificio, pavimento_id: str, ponto, diametro_m: float = 0.25, profundid
     vigas = [(v, dist) for v, dist in vigas if dist <= v.b / 2 + d / 2 + 1e-6]
     if not vigas:
         raise ValueError(f"clique sobre uma viga baldrame da planta {pav.nome}")
+    from estructo.modelo.pre_moldado import e_misto
     viga = min(vigas, key=lambda t: t[1])[0]
     baixo = [p for p in pavs if p.cota < pav.cota - 1e-9]
     if not baixo:
@@ -150,7 +151,8 @@ def nova(edificio, pavimento_id: str, ponto, diametro_m: float = 0.25, profundid
     x, y = _projetar(ponto, viga.pontos)
     pilar = el.Pilar(nome=nome_pilar, x=round(x, 9), y=round(y, 9), nasce_em=el.APOIOS_PILAR[0],
                      nasce_pavimento_id=baixo.id, morre_pavimento_id=pav.id,
-                     lances=[el.LancePilar(pav.id, d, d)], estaca_broca=True, rebaixo_base=max(0.0, rebaixo))
+                     lances=[el.LancePilar(pav.id, d, d)], estaca_broca=True, rebaixo_base=max(0.0, rebaixo),
+                     moldada_no_local=e_misto(edificio))
     el.definir_forma(pilar, "Circular")
     return pilar
 

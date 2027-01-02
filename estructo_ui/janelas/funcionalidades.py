@@ -53,11 +53,13 @@ class JanelaFuncionalidades(QDialog):
             caixa.setChecked(f.chave in ligadas)
             caixa.setEnabled(not f.obrigatoria)
             caixa.setToolTip(f.descricao + (" Sempre ligada." if f.obrigatoria else ""))
-            if f.chave == pm.FUNCIONALIDADE and (nomes := [e.nome for e in projeto.edificios if pm.e_pre_moldado(e)]):
-                # PRE.3: o tipo de estrutura do edifício manda; desligar aqui deixaria o edifício sem as ferramentas
-                caixa.setChecked(True)
+            if f.chave == pm.FUNCIONALIDADE:
+                # PRE.3 e D-4610: quem manda é o tipo de estrutura de cada edifício; a caixa só informa
+                nomes = [e.nome for e in projeto.edificios if pm.e_pre_moldado(e)]
+                caixa.setChecked(bool(nomes))
                 caixa.setEnabled(False)
-                caixa.setToolTip(f"Ligada pelo tipo de estrutura de {', '.join(nomes)} (Dados do edifício).")
+                caixa.setToolTip(f"Ligada pelo tipo de estrutura de {', '.join(nomes)} (Dados do edifício)." if nomes else
+                                 "Liga sozinha no edifício com o tipo de estrutura pré-moldado (Dados do edifício).")
             caixa.toggled.connect(lambda *_: self._atualizar())
             coluna.addWidget(caixa)
             descricao = QLabel(f.descricao)
@@ -75,7 +77,10 @@ class JanelaFuncionalidades(QDialog):
 
     def funcionalidades(self) -> list[str]:
         """Opcionais ligadas, na ordem do catálogo (concreto armado é implícito)."""
-        return [f.chave for f in fn.CATALOGO if not f.obrigatoria and self.caixas[f.chave].isChecked()] \
+        def ligada(chave: str) -> bool:
+            # a do pré-moldado gravada num projeto que já não tem edifício do tipo fica como está
+            return self.caixas[chave].isChecked() or chave == pm.FUNCIONALIDADE and chave in self.projeto.funcionalidades
+        return [f.chave for f in fn.CATALOGO if not f.obrigatoria and ligada(f.chave)] \
             + self._desconhecidas
 
     def _atualizar(self) -> None:

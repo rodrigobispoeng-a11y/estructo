@@ -42,7 +42,7 @@ def _responder(monkeypatch, classe, ajustar):
 
 
 def _projeto(perfil: str) -> Projeto:
-    e = Edificio(nome="Galpão", pavimentos=[Pavimento(nome="Cobertura")])
+    e = Edificio(nome="Galpão", tipo_estrutura="Metálica", pavimentos=[Pavimento(nome="Cobertura")])
     e.barras_metalicas = [BarraMetalica(nome="T1", perfil=perfil, inicio=(0.0, 0.0, 3.0), fim=(5.0, 0.0, 3.0))]
     return Projeto(edificios=[e])
 
